@@ -174,4 +174,103 @@ inline std::vector<std::byte> virt_like() {
   return b.finish();
 }
 
+// A tree shaped like QEMU's RISC-V `virt` machine with two harts (hw/riscv/virt.c): the
+// CLINT and the PLIC reach the harts' own controllers through `interrupts-extended`, the
+// UART the PLIC through `interrupts`.
+inline std::vector<std::byte> riscv_virt_like() {
+  builder tree;
+  tree.begin("")
+      .prop_cells("#address-cells", {2})
+      .prop_cells("#size-cells", {2})
+      .prop_strings("compatible", "riscv-virtio");
+  tree.begin("cpus").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {0});
+  for (const std::uint32_t hart : {0u, 1u})
+    tree.begin(hart ? "cpu@1" : "cpu@0")
+        .prop_cells("reg", {hart})
+        .prop_strings("compatible", "riscv")
+        .begin("interrupt-controller")
+        .prop_cells("#interrupt-cells", {1})
+        .prop("interrupt-controller", nullptr, 0)
+        .prop_strings("compatible", "riscv,cpu-intc")
+        .prop_cells("phandle", {hart ? 2u : 4u})
+        .end()
+        .end();
+  tree.end();
+  tree.begin("soc")
+      .prop_cells("#address-cells", {2})
+      .prop_cells("#size-cells", {2})
+      .prop_strings("compatible", "simple-bus")
+      .prop("ranges", nullptr, 0);
+  tree.begin("clint@2000000")
+      .prop_cells("interrupts-extended", {4, 3, 4, 7, 2, 3, 2, 7})
+      .prop_cells("reg", {0, 0x2000000, 0, 0x10000})
+      .prop_strings("compatible", std::string_view("sifive,clint0\0riscv,clint0", 26))
+      .end();
+  tree.begin("plic@c000000")
+      .prop_cells("phandle", {5})
+      .prop_cells("reg", {0, 0xc000000, 0, 0x600000})
+      .prop_cells("interrupts-extended", {4, 11, 4, 9, 2, 11, 2, 9})
+      .prop("interrupt-controller", nullptr, 0)
+      .prop_strings("compatible", std::string_view("sifive,plic-1.0.0\0riscv,plic0", 29))
+      .prop_cells("#address-cells", {0})
+      .prop_cells("#interrupt-cells", {1})
+      .end();
+  tree.begin("serial@10000000")
+      .prop_cells("interrupts", {10})
+      .prop_cells("interrupt-parent", {5})
+      .prop_cells("clock-frequency", {3686400})
+      .prop_cells("reg", {0, 0x10000000, 0, 0x100})
+      .prop_strings("compatible", "ns16550a")
+      .end();
+  tree.end().end();
+  return tree.finish();
+}
+
+// A tree shaped like Linux's vexpress-v2p-ca15 (the board of QEMU's vexpress-a15): the
+// motherboard's bus is an interrupt nexus, and its devices give one cell, a line of the
+// motherboard, with no `interrupt-parent` between them and the bus.
+inline std::vector<std::byte> vexpress_like() {
+  builder tree;
+  tree.begin("")
+      .prop_cells("#address-cells", {2})
+      .prop_cells("#size-cells", {2})
+      .prop_cells("interrupt-parent", {1})
+      .prop_strings("compatible", "arm,vexpress,v2p-ca15");
+  tree.begin("interrupt-controller@2c001000")
+      .prop_strings("compatible", "arm,cortex-a15-gic")
+      .prop_cells("#interrupt-cells", {3})
+      .prop_cells("#address-cells", {0})
+      .prop("interrupt-controller", nullptr, 0)
+      .prop_cells("reg", {0, 0x2c001000, 0, 0x1000, 0, 0x2c002000, 0, 0x2000})
+      .prop_cells("phandle", {1})
+      .end();
+  tree.begin("bus@8000000")
+      .prop_strings("compatible", "simple-bus")
+      .prop_cells("#address-cells", {2})
+      .prop_cells("#size-cells", {1})
+      .prop_cells("ranges", {3, 0, 0, 0x1c000000, 0x04000000})
+      .prop_cells("#interrupt-cells", {1})
+      .prop_cells("interrupt-map-mask", {0, 0, 63})
+      .prop_cells("interrupt-map", {0, 0, 0,  1, 0, 0,  4, //
+                                    0, 0, 5,  1, 0, 5,  4, //
+                                    0, 0, 11, 1, 0, 11, 4});
+  tree.begin("iofpga@300000000")
+      .prop_strings("compatible", "simple-bus")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#size-cells", {1})
+      .prop_cells("ranges", {0, 3, 0, 0x200000});
+  tree.begin("serial@90000")
+      .prop_strings("compatible", std::string_view("arm,pl011\0arm,primecell", 23))
+      .prop_cells("reg", {0x90000, 0x1000})
+      .prop_cells("interrupts", {5})
+      .end();
+  tree.begin("mmci@50000")
+      .prop_strings("compatible", std::string_view("arm,pl180\0arm,primecell", 23))
+      .prop_cells("reg", {0x50000, 0x1000})
+      .prop_cells("interrupts", {9, 10}) // not in this map
+      .end();
+  tree.end().end().end();
+  return tree.finish();
+}
+
 } // namespace vtr::devicetree::testing
