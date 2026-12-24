@@ -229,6 +229,28 @@ class TidyChanged(Fixture):
         self.assertEqual(run.stage_tidy_changed(run.Deadline(0), True), 0)
 
 
+class Tiers(unittest.TestCase):
+    """Outer runs one compiler; the last line runs every stage (the owner, 2026-12-23)."""
+
+    def test_outer_builds_and_tests_linux_gcc_alone(self):
+        presets = [s for s in run.OUTER if s in dict(run.PRESETS)]
+        self.assertEqual(presets, ['linux-gcc'])
+        self.assertIn('tidy-changed', run.OUTER)
+        self.assertNotIn('tidy', run.OUTER)
+
+    def test_the_last_line_holds_every_other_stage_and_the_full_tidy(self):
+        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {'tidy-changed'})
+        # The full tidy reads the image presets' trees: it comes after them.
+        for p in ('linux-clang', 'kvm-x86_64', 'qemu-riscv32'):
+            self.assertLess(run.LAST_LINE.index(p), run.LAST_LINE.index('tidy'))
+
+    def test_the_interop_runner_stage_requires_a_case_to_run(self):
+        seen = []
+        with patch.object(run, 'stage_preset', lambda *a, **k: seen.append(k) or 0):
+            run.STAGES['interop-runner'](run.Deadline(0), True)
+        self.assertEqual(seen, [{'must_run': True}])
+
+
 class Bases(unittest.TestCase):
     def test_cover_headers_takes_the_fewest_includers(self):
         chosen, left = run.cover_headers({'h1', 'h2', 'h3', 'h4'},
@@ -239,7 +261,8 @@ class Bases(unittest.TestCase):
         ledger = types.SimpleNamespace(
             data={run.TIDY_BASES: [{'commit': 'old', 'run': 'r1'}, {'commit': 'new', 'run': 'r2'}]},
             counts=lambda b: b['run'] == 'r1')
-        answers = {('cat-file', '-e', 'old^{commit}'): '', ('rev-parse', 'HEAD'): 'head',
+        answers = {('cat-file', '-e', 'old^{commit}'): '', ('cat-file', '-e', 'new^{commit}'): '',
+                   ('rev-parse', 'HEAD'): 'head',
                    ('merge-base', 'HEAD', 'main'): 'mb', ('rev-parse', 'HEAD^1'): 'parent'}
         with patch.object(run, 'git_out', lambda *a: answers.get(a)):
             self.assertEqual(run.tidy_base(ledger), ('old', 'the last completed tidy'))
