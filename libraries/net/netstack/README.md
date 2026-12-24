@@ -242,6 +242,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   kept as a lease's parts.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
+- `include/vtr/net/stack_reports.hpp`: `udp_error`, `udp6_error`, `router_flags6` and
+  `echo_reply`, what the stack reports as plain values (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks);
