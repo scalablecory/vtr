@@ -418,14 +418,6 @@ Done:
   REGEX`), a recorded result told apart from a current one. (From the KVM DNS limits
   self-review, 2026-12-19; also 12d throw-capture, 2026-12-14; 12g sim-week time,
   2026-12-21.)
-- [ ] **B7.** A passing test's lines shown: `check.py test --show REGEX` (measurement
-  lines, per-case refusal counts, a QEMU test's matched lines), and every failed
-  `CHECK_EQ`'s values in the summary. (From the 12g event-log self-review, 2026-12-15;
-  also 12g event-log wiring, 2026-12-15; 12g small-pools, 2026-12-17, asked again by the
-  (h) web-app twins and (c) self-reviews.)
-- [ ] **B8.** `check.py test` names the signal that killed a test binary, a test killed
-  for memory, and each test's peak resident size. (From the Windows PC's NetVSC, VMBus,
-  heap and shim self-reviews, 2026-12-22; also 12g (h), 2026-12-17.)
 - [ ] **B9.** `check.py list` prints test lists ready for `check.py test`: `--tests
   NAME|DIR|REGEX -p PRESET`, only what the preset registers, the names a `foreach`
   generates, the tests of examples and platforms (`--exact` names none for hello-web),
@@ -446,17 +438,10 @@ Done:
   failed the gate after the edited hosts passed.)
 - [ ] **B12.** `check.py labels LABEL`: every place under `tools/` that selects or
   excludes a ctest label. (From the QUIC/HTTP/3 suites self-review, 2026-12-23.)
-- [ ] **B13.** `keep_failed` retention for failed configure and build logs: timestamped
-  copies with preset and target before a later build overwrites the standard log, and
-  bounded compiler-error excerpts linked to the full diagnostics (`build()` still reports
-  the replaceable preset-build.log). (From the native TCP close self-review, 2026-12-20.)
 - [ ] **B14.** `check.py test --plan` establishes CTest metadata freshness, or reports a
   stale registration, before listing prerequisites, still building and running nothing.
   (From the capacity-contract owner self-review, 2026-12-19: after a registration moved,
   an old image label remained until a named build.ninja refresh.)
-- [ ] **B15.** `check.py test` says when a named test is registered only on another
-  preset instead of failing, and accepts the test names after `-p` or names the mistake.
-  (From tools batch 5, 2026-12-15.)
 - [ ] **B16.** Test names and filters: a quoted filter with a space stays whole, `*`
   matches as a glob, globs in test names (`m1_sim*`). (From the IGMPv3 and link-local
   self-review, 2026-12-16; also 12g (i3) lists and bitmaps, 2026-12-16.)
@@ -483,6 +468,26 @@ Done:
 
 Done:
 
+- [x] **B7.** `check.py test --show REGEX` prints a test's matching output lines after its
+  status line, whether it passes or not (at most 40; not with `--repeat`), and every
+  failed `CHECK_EQ`'s values are in the summary: under `ctest -V`, whose lines begin with
+  the test's number, the values, the failed cases' names and a sanitizer's frames had been
+  lost. (The Windows PC's tools batch 10, 2026-12-23; `tools/tests/test_check_show.py`.
+  From the 12g event-log self-review, 2026-12-15; also 12g event-log wiring, 2026-12-15;
+  12g small-pools, 2026-12-17, asked again by the (h) web-app twins and (c) self-reviews.)
+- [x] **B8.** `check.py test` names the signal that ended a test, its own crash apart from
+  a signal from outside, a kill for memory, and each test's peak resident size. (The same
+  batch; `tools/memory_use.py`. A kill for memory is a rise of `oom_kill` in /proc/vmstat
+  during the run: the whole machine's count, so it does not prove whose process it was,
+  and no real one was provoked here. The peak ends each test's log. From the Windows PC's
+  NetVSC, VMBus, heap and shim self-reviews, 2026-12-22; also 12g (h), 2026-12-17.)
+- [x] **B13.** The logs of failed configures, builds and gate steps are kept as failed
+  tests' are, named for the time and a build's targets, the newest five of each preset,
+  and the failure's line names the copy. (The same batch. From the native TCP close
+  self-review, 2026-12-20.)
+- [x] **B15.** `check.py test` says which presets register a test that this one does not
+  (it still fails), and names a preset given as the test and a test given as FILTER. (The
+  same batch. From tools batch 5, 2026-12-15.)
 - [x] **B26.** `ci.sh deps` checks the test labels of linux-gcc and of every configured
   no-OS preset (`build_target_labels.py --configured --check`), and that a test's targets
   make each file of the build tree its command names, images that a POST_BUILD writes
@@ -578,10 +583,6 @@ Done:
   `tools/gate_reach.py`). It is for an open batch; a finished item needs `gate NAME`.
   (From the 13j E8 sweep self-review, 2026-12-14: 20 gates ran for 4 real library changes,
   about 94 minutes; also hello-web directions, 2026-12-15.)
-- [ ] **C4.** A gate reports as it goes: a line as each step starts, failed tests apart
-  from the slowest, a build-time and test-time line per preset, and its five slowest
-  steps. (From the accept-loop batch self-review, 2026-12-22; also 12g https shared-pool
-  and NTP loose-ends, 2026-12-16; prepared heads, 2026-12-15.)
 - [ ] **C5.** Gate stage and aggregate results persist apart from the owning session:
   agent, handle, PID, revision and input identity, completed stages, start and end,
   monotonic elapsed and exit; a log-write interval is not elapsed time, per-stage passes
@@ -591,10 +592,6 @@ Done:
   parser experiments, 2026-12-20; selected source waits, 2026-12-21: a 590.15 s
   log-write interval, no stopwatch; selected exchange sources, 2026-12-21: 737.79 s;
   native capacity, 2026-12-21: 183.25 s, deps 108.2 s, tidy 17 units 9.2 s.)
-- [ ] **C6.** A gate stops on a lint failure (lint runs first, but the gate carries on to
-  the tests) and at its first failed build. (From the L1/L3 batch self-review,
-  2026-12-22: a lint-only failure came after 34 minutes of tests; also 13j E2/E3,
-  2026-12-13.)
 - [ ] **C7.** A gate checks the generated files first: the indexes before `ci.sh deps`'s
   slow steps, and it goes on past a deps failure that is only a stale `PLAN.md`. (From the
   12g request counts self-review, 2026-12-17: a stale decision index failed a
@@ -635,9 +632,6 @@ Done:
 - [ ] **C16.** `check.py lint --format-only` skips deleted paths instead of crashing, and
   formats C++ under `research/` too (then format research/web-minimal-api/). (From the
   12d HTTPS-on-host self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
-- [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
-  children alive: only the process it started is killed. `tools/mutate/contain.py` ends
-  them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
 - [ ] **C19.** The source checks and the size rule read what follows a function with a
   requires-clause. (Found by the PC's lead; the PC's tools batch 6, 2026-12-23.)
   - [x] The body after `void f() requires X` was taken for an initializer that runs to the
@@ -657,6 +651,20 @@ Done:
 
 Done:
 
+- [x] **C6.** A gate stops when lint or `ci.sh deps` fails and at the first configure or
+  build that fails, names the steps that did `NOT RUN`, and ends with `FAILED at ...` and
+  status 1; `-k` (`--keep-going`) runs every step whatever fails, and a failed test or
+  release check stops nothing. A release check whose preset cannot be configured now
+  fails: it was left out, and the gate could pass. (The Windows PC's tools batch 10,
+  2026-12-23; `tools/gate_progress.py`. From the L1/L3 batch self-review, 2026-12-22: a
+  lint-only failure came after 34 minutes of tests; also 13j E2/E3, 2026-12-13.)
+- [x] **C4.** A gate reports as it goes: a `[run]` line as each step starts, the failed
+  tests by name before the excerpt, each preset's build and test time, and its five
+  slowest steps. (The same batch. From the accept-loop batch self-review, 2026-12-22;
+  also 12g https shared-pool and NTP loose-ends, 2026-12-16; prepared heads, 2026-12-15.)
+- [x] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves none
+  of its children alive: landed with B25. (From the refusals, stage logs and fuzz
+  campaign self-review, 2026-12-23.)
 - [x] **C17.** The gate code is `tools/gate.py`, a pure move out of `tools/check.py`, whose
   options and output stay. (The Windows PC's tools batch 6, 2026-12-23; from the
   mutate-lock tools self-review, 2026-12-15.)
@@ -710,16 +718,6 @@ Done:
   and async frames, 2026-12-15, as `diff-main TARGET`; tools batch 5, 2026-12-15: a diff
   showed only main's drift; 12g IPv6 coverage and mDNS address-line, 2026-12-16; 12g (h),
   2026-12-17.)
-- [ ] **D3.** A grown function read without hand work: `footprint.py diff --symbols
-  --disasm NAME`, one symbol's instructions in both builds, addresses masked, also for an
-  explicit unaffected consumer (raw instructions kept; opcodes, operands and target
-  symbols compared after normalizing only address relocations), and the callees of a
-  symbol that differ between base and branch (tools/footprint/callees.py was the name
-  asked). (Filed with no source named: the ready line's +114 bytes were read by hand;
-  also native TCP close, 2026-12-20: an unchanged sizeof
-  hid a two-byte UDP initializer change; 12g T1 boundary-chain, 2026-12-21; the host
-  HTTPS handshake's L4 self-review, 2026-12-22: the Clang inlining shift showed only by
-  comparing `value<T>`'s sizes by hand.)
 - [ ] **D4.** Diff two chosen states: `diff --base REV --head REV TARGET`, both built in
   scratch worktrees (a feature's cost from before its first commit); `--patch FILE` on
   the head and `--base-patch FILE` on the base (a synthetic "feature removed" baseline);
@@ -835,6 +833,17 @@ Done:
 
 Done:
 
+- [x] **D3.** A grown function read without hand work: `footprint.py diff --symbols
+  --disasm REGEX` prints, for each function of the two builds that differs, its calls,
+  what is inlined in it with bytes and places, and the instructions' diff with what only
+  moved masked; the raw listings are kept in `build/disasm/`; an unaffected consumer is
+  another TARGET. (The Windows PC's tools batch 10, 2026-12-23;
+  `tools/footprint/disasm_diff.py`. `full_client::handle`, 310 to 807 bytes between
+  4ebc309fd and 8e7a2554a: 323 of them are `engine::interval`, newly inlined, 248 of
+  those the loops of `exp2_seconds`. Data that has no symbol is not told from other such
+  data, and a `movw`/`movt` address that only moved shows. Filed with no source named: the
+  ready line's +114 bytes were read by hand; also native TCP close, 2026-12-20; 12g T1
+  boundary-chain, 2026-12-21; the host HTTPS handshake's L4 self-review, 2026-12-22.)
 - [x] `footprint.py check --max-text [REGEX=]BYTES` (`tools/tests/test_footprint.py`).
 - [x] `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]`
   (e9a05ac89); names demangled, which answers the web minimal-API research
@@ -967,6 +976,11 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E60.** `tools/commit_checks.py` names the test files under `tools/tests/` that
+  import or start a changed tool, with the command that runs them: 8ed073262 changed the
+  arguments of `tools/mutate/contain.py`, and `test_mutate_held.py`, which starts it by
+  hand, failed until the next commit. (From the Windows PC's tools batch 10 self-review,
+  2026-12-23.)
 
 Done:
 
