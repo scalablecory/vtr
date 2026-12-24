@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `testing/refuse_nth.hpp`: the default pool refuses exactly the n-th request, for a test
+  that gives each frame of an operation its turn. `pool.hpp` asks it only in a program that
+  `vtr_test(... REFUSES_NTH)` builds; any other program is unchanged.
+  Usage guide unchanged: the header is for tests.
 - `testing/refused_frames.hpp`: a default pool that a test can empty, for tests of what a
   refused coroutine frame does. `usb`'s, `sd`'s and `lan95xx`'s use it.
   Usage guide unchanged: the header is for tests.

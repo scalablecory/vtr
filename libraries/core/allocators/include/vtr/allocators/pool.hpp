@@ -690,6 +690,12 @@ inline void pool_deallocate(void* p, std::size_t b) noexcept {
 }
 } // namespace detail
 
+#ifdef VTR_ALLOC_TEST_REFUSES
+// Whether default_pool refuses the request being made. Only in a test program built with
+// vtr_test's REFUSES_NTH, which defines the macro; testing/refuse_nth.hpp has the body.
+bool test_refuses() noexcept;
+#endif
+
 // The thread-safe bucketed pool singleton (see the top of this header).
 struct default_pool {
   // Requests up to this size (and aligned to at most 64) come from buckets; others from
@@ -701,6 +707,10 @@ struct default_pool {
   // time (review CA-10: out of line, every frame free computed it).
   VTR_ALLOC_FORCE_INLINE static void* allocate(std::size_t n,
                                                std::size_t align = natural) noexcept {
+#ifdef VTR_ALLOC_TEST_REFUSES
+    if (test_refuses())
+      return nullptr;
+#endif
     if (!valid_alignment(align)) [[unlikely]]
       return nullptr;
     if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
@@ -719,6 +729,10 @@ struct default_pool {
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
     static_assert(valid_alignment(A));
+#ifdef VTR_ALLOC_TEST_REFUSES
+    if (test_refuses())
+      return nullptr;
+#endif
     if constexpr (!buckets::bucketed(N, A, max_bucketed))
       return allocate_large(N, A);
     else
