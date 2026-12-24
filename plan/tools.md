@@ -1344,28 +1344,28 @@ Done:
 
 ## J. QEMU, netns, lab and interop scripts
 
-- [ ] **J1.** Held: `interop_runner.py --sweep`: every case's seconds and the total,
+- [ ] **J1.** `interop_runner.py --sweep`: every case's seconds and the total,
   refusing to start while old runner containers or networks exist. (From the QUIC/HTTP/3
   suites self-review, 2026-12-23.)
-- [ ] **J2.** Held: one runner case list, read by CMake, `interop_runner.py` and the
+- [ ] **J2.** One runner case list, read by CMake, `interop_runner.py` and the
   image's `run_endpoint.sh` (today three copies kept in step by hand). (From the
   QUIC/HTTP/3 suites self-review, 2026-12-23.)
-- [ ] **J3.** Held: hello-web's QEMU script takes one `--rtc` option in place of
+- [ ] **J3.** hello-web's QEMU script takes one `--rtc` option in place of
   `--no-rtc` and `--now-before-lease`. (From the mDNS and IPv6 self-review, 2026-12-23.)
-- [ ] **J4.** Held: `hello_linux_test.py --keep`, to rerun one fetch against a running
+- [ ] **J4.** `hello_linux_test.py --keep`, to rerun one fetch against a running
   host. (From the web::h3 batch self-review, 2026-12-22.)
-- [ ] **J5.** Held: `hello_qemu_test.py` streams its console to a file and keeps a passing
+- [ ] **J5.** `hello_qemu_test.py` streams its console to a file and keeps a passing
   run's console (`--keep-console FILE`). (From tools batch 5, 2026-12-15: the mDNS
   conflict work had none to check the ready line against, asked again by the ready-line
   rename work; also console cut, 2026-12-18: two aarch64 timeouts left nothing.)
-- [ ] **J6.** Held: the hello-web QEMU lab (netns, dnsmasq, chronyd) and its console
+- [ ] **J6.** The hello-web QEMU lab (netns, dnsmasq, chronyd) and its console
   helpers as a module that `examples/hello-web/tests/hello_qemu_test.py`,
   `link_local_qemu_test.py` and `tools/screenshots/` import; the QMP screendump and "wait
   for the console to go quiet" code move from `hello_qemu_test.py` into `qemu_run.py`;
   its scenario modes (`--mdns`, `--ipv6`, `--dns6-only`, ...) split into scenario
   functions or scripts. (From the 12g screenshots self-review, 2026-12-15; also 12g
   event-log, 2026-12-15; link-local loose-ends and 12g IPv6 coverage, 2026-12-16.)
-- [ ] **J7.** Held: `--dns6-late` waits, with a bound, for dnsmasq's first RA instead of a
+- [ ] **J7.** `--dns6-late` waits, with a bound, for dnsmasq's first RA instead of a
   fixed restart point. (From the 12g https shared-pool and NTP loose-ends self-reviews,
   2026-12-16.)
 - [ ] **J8.** `qemu_run.py` stops as soon as every `--expect` matches, where the run does
