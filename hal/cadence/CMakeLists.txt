@@ -16,10 +16,18 @@ vtr_fuzz(NAME cadence_gem_fuzz SOURCES fuzz/gem_fuzz.cpp DEPS cadence coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME cadence_bench SOURCES benchmarks/cadence_bench.cpp DEPS cadence)
 vtr_benchmark(NAME cadence_gem_bench SOURCES benchmarks/gem_bench.cpp DEPS cadence coro)
-vtr_example(NAME cadence_example SOURCES examples/uart_example.cpp DEPS cadence regs RUN
-  FOOTPRINT cadence)
-vtr_example(NAME cadence_gem_example SOURCES examples/gem_example.cpp DEPS cadence coro RUN)
-foreach(t cadence_gem_test cadence_gem_fuzz cadence_gem_bench cadence_gem_example)
+vtr_example(NAME cadence_first SOURCES examples/cadence_first.cpp examples/who_is_here.hpp
+  examples/board_bench.hpp DEPS cadence ethernet executor pools
+  OUTPUT examples/cadence_first.out FOOTPRINT cadence)
+vtr_example(NAME cadence_faults SOURCES examples/cadence_faults.cpp examples/who_is_here.hpp
+  examples/why.hpp examples/board_bench.hpp DEPS cadence ethernet executor pools
+  OUTPUT examples/cadence_faults.out)
+vtr_example(NAME cadence_serial SOURCES examples/cadence_serial.cpp DEPS cadence regs
+  OUTPUT examples/cadence_serial.out)
+# Booted by kernel_guides_cadence_qemu (platforms/aarch64-kernel).
+vtr_example(NAME cadence_board SOURCES examples/cadence_board.cpp examples/who_is_here.hpp
+  examples/why.hpp DEPS cadence ethernet executor pools aarch64 regs BOARD aarch64)
+foreach(t cadence_gem_test cadence_gem_fuzz cadence_gem_bench cadence_first cadence_faults)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
       ${VTR_ROOT}/libraries/net/phy/tests)

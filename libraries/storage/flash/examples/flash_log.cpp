@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -35,6 +36,7 @@ public:
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
+  // The log takes the whole chip, so it throws when there is something else and no entry.
   vtr::task<void> start() {
     number_ = 0;
     next_ = 0;
@@ -46,8 +48,12 @@ public:
         newest_at = at;
       }
     }
-    if (number_ == 0)
+    if (number_ == 0) {
+      const bool unused = co_await blank();
+      if (!unused)
+        throw std::runtime_error("no log is here, and something else is");
       co_return;
+    }
     next_ = wrapped((newest_at / size_.erase_unit + 1) * size_.erase_unit);
     // Flash may show the broken entry now and hide it later, so its number is not used again.
     // The gap in the numbers says that the log was started anew there.
@@ -89,6 +95,18 @@ public:
   }
 
 private:
+  // Whether the chip reads as a new one does.
+  vtr::task<bool> blank() {
+    std::vector<std::byte> memory(size_.erase_unit);
+    for (std::uint64_t at = 0; at < size_.bytes; at += size_.erase_unit) {
+      const auto got = co_await flash_->read(at, size_.erase_unit, vtr::lease::borrow(memory));
+      got.status.value();
+      if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
+        co_return false;
+    }
+    co_return true;
+  }
+
   // An entry takes whole program units, since each is programmed once between two erases.
   [[nodiscard]] std::uint32_t step() const {
     return (std::uint32_t{sizeof(entry)} + size_.program_unit - 1) / size_.program_unit *
@@ -102,6 +120,18 @@ private:
   std::uint64_t next_ = 0;
 };
 // guide: end
+
+// The chip reads as noise at first. Then somebody says that it may go.
+vtr::task<void> prepare(memory_device& flash) {
+  try {
+    co_await black_box(flash).start();
+  } catch (const std::exception& e) {
+    std::printf("%s; units erased: %llu\n", e.what(),
+                static_cast<unsigned long long>(flash.stats().units_erased));
+  }
+  const auto erased = co_await flash.erase(0, flash.geometry().bytes);
+  erased.value();
+}
 
 vtr::task<void> a_day(memory_device& flash, std::uint32_t rides) {
   black_box box(flash);
@@ -154,6 +184,7 @@ int main() {
   static std::array<std::byte, 16384> cells{}; // 4 erase units
   static std::array<vtr::flash::unit_state, cells.size() / 16> states{};
   memory_device flash(loop, cells, states, {.program_unit = 16});
+  vtr::exec::run(loop, prepare(flash), world);
   // Each ride takes two steps, and an erase two more.
   for (const auto& [rides, cut] :
        {std::pair{200u, 90u}, {200u, 91u}, {300u, 9999u}, {600u, 700u}}) {

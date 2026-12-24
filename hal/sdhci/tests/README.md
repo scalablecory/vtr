@@ -11,13 +11,16 @@ register model (`tests/sim_sdhci.hpp`) and fails on any register access the core
 refuse or any controller or card rule broken.
 
 - Initialization and its failures; both clock dividers.
+- The time between two writes to Host Control or Clock Control: the model counts register
+  accesses between them in every case, and one case has a running clock.
 - The block contract suite for SDHC and SDSC cards over the controller; multi-block
   transfers.
 - High speed: raised and taken back with the SD clock stopped, by the capabilities or a
   given clock, the block contract at 50 MHz; refused before init and after shutdown.
 - Every error mapping (command and data timeouts, CRC errors, removal); cancellation.
 - A stuck inhibit failed at `inhibit_limit` (not before); the interrupt line.
-- Shutdown and the requests after it (closed at once, also through `sd::card`).
+- Shutdown and the requests after it (closed at once, also through `sd::card`); a program
+  that starts the host again, or submits, when the shutdown tells it.
 - Stale status before a command; an early Transfer Complete (the model's
   `end_transfer_after`); the DAT line reset after a canceled read (the model's
   `dat_busy()`).

@@ -63,7 +63,7 @@ constexpr std::optional<baud_setting> uart_baud(std::uint64_t clock_hz,
 }
 
 // Polls of a full transmit FIFO are bounded: a UART that never drains drops characters
-// instead of hanging the machine, and counts them.
+// instead of hanging the machine, and counts them. The bound of init's wait too.
 inline constexpr unsigned uart_max_polls = 100000;
 
 template <regs::bus B>
@@ -71,8 +71,10 @@ class uart {
 public:
   explicit uart(B bus) noexcept : r_(bus) {}
 
-  // Both directions off and reset, interrupts off, 8N1, the baud rate, then on. False
-  // (the UART left off) for a rate the divisors cannot reach.
+  // Both directions off and reset, interrupts off, 8N1, the baud rate, then on, once the
+  // reset is over (its two bits clear themselves; Linux's xuartps waits for them too).
+  // False (the UART left off) for a rate the divisors cannot reach, and for a reset that
+  // does not end within uart_max_polls reads. What the FIFOs held is lost.
   bool init(std::uint64_t clock_hz, std::uint32_t baud) noexcept {
     const auto s = uart_baud(clock_hz, baud);
     if (!s)
@@ -84,6 +86,9 @@ public:
     r_.template write<u::baudgen>(s->cd);
     r_.template write<u::bauddiv>(s->bdiv);
     r_.template write<u::cr>(u::rxrst | u::txrst | u::rxdis | u::txdis);
+    for (unsigned i = 0; r_.template read<u::cr>().raw() & (u::rxrst | u::txrst); ++i)
+      if (i == uart_max_polls)
+        return false;
     r_.template write<u::cr>(u::rxen | u::txen);
     return true;
   }

@@ -202,15 +202,17 @@ struct config {
   // bounded by the controller's MDTS; at most 256 KiB (one PRP list of 64 entries).
   std::uint32_t max_transfer_bytes = 128u << 10;
   // Bounds on register polls: for CSTS.RDY after enabling or disabling, CSTS.SHST after a
-  // shutdown notification, and an admin command's completion during init. Each read is an
-  // MMIO exit under a hypervisor (microseconds), so the defaults are seconds.
+  // shutdown notification, and an admin command's completion during init. Each poll is one
+  // register read. An estimate, not measured: at a microsecond for a read over PCIe the
+  // defaults are about 4, 4 and 1 seconds. The controller's own limit (CAP.TO, in
+  // caps().timeout_500ms) is not used, and may be longer.
   std::uint32_t ready_polls = 4'000'000;
   std::uint32_t admin_polls = 4'000'000;
   std::uint32_t shutdown_polls = 1'000'000;
 };
 
 enum class init_error : std::uint8_t {
-  absent, // CAP reads all ones: no controller there
+  absent, // the registers read all ones: no controller there, or it went away
   no_nvm_command_set,
   no_4k_pages,        // the controller cannot use 4 KiB pages
   entry_size,         // it cannot take 64-byte submission or 16-byte completion entries

@@ -88,7 +88,7 @@ gem_device<B, Dma>::init(B bus, Dma& dma, std::span<std::byte> mem, buffer_pool&
   cfg_ = cfg;
   const std::uint32_t mid =
       (r_.template read<gem_reg::modid>().raw() >> gem_bits::modid_shift) & gem_bits::modid_mask;
-  if (mid < 2)
+  if (mid < 2 || mid == gem_bits::modid_mask) // all ones: a bus on which nobody answers
     return std::unexpected(gem_init_error::not_gem);
   const std::uint32_t dcfg6 = r_.template read<gem_reg::dcfg6>().raw();
   if (!(dcfg6 & gem_bits::dcfg6_addr64))
@@ -241,7 +241,9 @@ template <regs::bus B, machine::dma_domain Dma>
 io::outcome<void> gem_device<B, Dma>::try_transmit(vtr::lease l) {
   if (!ready_)
     io::raise_packet_failure(stop_code());
-  reclaim_tx();
+  settle_tx();
+  if (failed_)
+    io::raise_packet_failure(stop_code());
   if (!io::frame_fits(capabilities().mtu, l.bytes()))
     io::raise_packet_failure(io::error::invalid_argument);
   if (tx_in_flight() + 1 >= txn_) {
@@ -272,8 +274,8 @@ template <regs::bus B, machine::dma_domain Dma>
 bool gem_device<B, Dma>::poll() noexcept {
   bool progress = false;
   if (ready_) {
-    progress = reclaim_tx();
-    if (tx_clean_ != tx_tail_ && check_tx())
+    progress = settle_tx();
+    if (ready_ && tx_clean_ != tx_tail_ && check_tx())
       progress = true;
     if (spare_count_ > 0 && refill())
       progress = true;
@@ -502,11 +504,24 @@ bool gem_device<B, Dma>::reclaim_tx() noexcept {
     if (!(w1 & gem_bits::tx_used))
       break;
     barrier::dma_rmb(); // done with the buffer before it is handed on
-    if (w1 & gem_bits::tx_errors)
+    if (w1 & gem_bits::tx_errors) {
       ++stats_.tx_errors;
+      tx_error_seen_ = true;
+    }
     release(tx_lease_[tx_clean_], machine::dma_direction::to_device);
     tx_clean_ = next(tx_clean_, txn_);
     any = true;
+  }
+  return any;
+}
+
+template <regs::bus B, machine::dma_domain Dma>
+bool gem_device<B, Dma>::settle_tx() noexcept {
+  const bool any = reclaim_tx();
+  if (tx_error_seen_) {
+    if (r_.template read<gem_reg::txstatus>().raw() & gem_bits::txstatus_errors)
+      reset_tx();
+    tx_error_seen_ = false;
   }
   return any;
 }

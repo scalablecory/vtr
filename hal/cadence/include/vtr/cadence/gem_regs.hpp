@@ -61,12 +61,15 @@ inline constexpr std::uint32_t txstatus_retry_limit = 1u << 2, txstatus_go = 1u 
                                                  txstatus_underrun | txstatus_resp_not_ok;
 inline constexpr std::uint32_t rxstatus_bna = 1u << 0, rxstatus_all = 0xf;
 inline constexpr std::uint32_t isr_rx_complete = 1u << 1, isr_rx_used = 1u << 2,
-                               isr_tx_used = 1u << 3, isr_tx_complete = 1u << 7,
-                               isr_rx_overrun = 1u << 10, isr_resp_not_ok = 1u << 11,
-                               isr_all = 0x07ffffff;
+                               isr_tx_used = 1u << 3, isr_tx_underrun = 1u << 4,
+                               isr_tx_retry_limit = 1u << 5, isr_tx_corrupt = 1u << 6,
+                               isr_tx_complete = 1u << 7, isr_rx_overrun = 1u << 10,
+                               isr_resp_not_ok = 1u << 11, isr_all = 0x07ffffff;
 // What init enables with cfg.interrupts: receive, the transmitter stopping (a used
-// descriptor read: the end of what was queued) and frames sent, and the errors counted.
+// descriptor read: the end of what was queued; or a frame that failed, after which only
+// poll() starts it again) and frames sent, and the errors counted.
 inline constexpr std::uint32_t isr_enabled = isr_rx_complete | isr_rx_used | isr_tx_used |
+                                             isr_tx_underrun | isr_tx_retry_limit | isr_tx_corrupt |
                                              isr_tx_complete | isr_rx_overrun | isr_resp_not_ok;
 inline constexpr std::uint32_t mntnc_c22 = 1u << 30, mntnc_op_addr = 0u << 28,
                                mntnc_op_write = 1u << 28, mntnc_op_read = 2u << 28,

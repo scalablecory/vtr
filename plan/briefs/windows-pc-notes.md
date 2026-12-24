@@ -20,6 +20,25 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A `sync()` of `fat` or `exfat` that succeeds after a failed one is true now** (decision
+  0241, auto-accepted): the volume writes again what it still holds, or says the new error
+  `writes_lost` until `abandon()` and a new mount. A `switch` over either `error` needs a case
+  for it, a handle does not outlive its mount, and one filled in by hand is refused: use
+  `volume::handle(entry)`. A program that keeps bytes on a disk should read "When `sync`
+  fails" in `libraries/storage/fat/USAGE.md`. `storage_demo_uefi` is 3.4 KB larger.
+- **The guides of `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx`, and what their
+  readers found wrong in the drivers** (12l batch 15). What reaches your code:
+  `usb::control()` says `timed_out` at its own limit, and `canceled` only when the caller
+  stopped it; `lan95xx` and `ecm_device` say `not_connected` before their first start, where
+  they said `closed`. A USB disk's flush fails once when the stick may have lost what was
+  written before it (a reset, a power loss, `detach()`): write it again. `hello_web` and
+  `hello_minimal` on kvm-x86_64 are 624 bytes of `.text` smaller, so the README's and the
+  showcase's numbers have drifted once more; both files are yours. `web_app_rpi_3b` is 2 KB
+  larger, mostly a wait in `sdhci` that the next batch makes smaller.
+- **`io::within` and `exec::run`** (decision 0243): a limit for any call that takes a
+  `cancel_token`, which says `timed_out`; and a `run` that gives back a task's result, in
+  `<vtr/exec/run.hpp>`. `event_loop.hpp`'s `run` no longer takes a simulated source, whose
+  time it left standing; everything in the tree that includes it still compiles.
 - **`crypto`: a cipher's `seal` and `open` refuse a result that lies over what they still
   read** (0242 item 3): the content at another offset, and for `seal` the associated data or
   the nonce. They lost the content, or made a box that nobody can open, and answered `true`.
@@ -27,7 +46,6 @@ Since a596484f9:
   reading, no call of `tls`, `quic` or the tickets does what is refused. `hello_web`'s
   symbols grow by 267 bytes (kvm-x86_64) and 292 (qemu-aarch64), and a seal of 64 bytes by 29
   instructions of 1,080.
-
 - **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
   `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
   opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for

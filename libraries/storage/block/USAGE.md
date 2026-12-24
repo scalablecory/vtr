@@ -59,6 +59,7 @@ void try_it(const char* name, save_function save) {
     for (unsigned seed = 0; seed < 100; ++seed) {
       std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
       disk_type disk({}, media, cache, log); // 16 blocks, and a write cache as disks have
+      run(disk, scores::prepare(disk));
       disk.cut_power_after_writes(write, {.seed = seed * 100 + write});
 
       std::uint32_t saved = 0;
@@ -91,6 +92,7 @@ writes to:
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <vtr/coro/task.hpp>
@@ -129,18 +131,33 @@ vtr::task<score> load(Disk& disk) {
   co_return newest;
 }
 
-// Writes a score over the older of the two.
+template <vtr::io::block_device Disk>
+vtr::task<void> put(Disk& disk, score what) {
+  what.check = check_of(what);
+  std::vector<std::byte> memory(disk.geometry().block_size);
+  std::memcpy(memory.data(), &what, sizeof what);
+  vtr::lease bytes = vtr::lease::borrow(memory);
+  bytes.commit(static_cast<std::uint32_t>(memory.size()));
+  const auto written = co_await disk.write_blocks(what.number % 2, std::move(bytes));
+  written.status.value();
+}
+
+// Makes the two blocks the game's, whatever is on them: for a person to ask for, once.
+template <vtr::io::block_device Disk>
+vtr::task<void> prepare(Disk& disk) {
+  co_await put(disk, {.number = 1});
+  co_await put(disk, {.number = 2});
+  const auto safe = co_await disk.flush();
+  safe.value();
+}
+
+// Writes a score over the older of the two. Blocks without a score are somebody else's.
 template <vtr::io::block_device Disk>
 vtr::task<void> store(Disk& disk, std::uint32_t points) {
   const score in_force = co_await load(disk);
-  score next{.number = in_force.number + 1, .points = points};
-  next.check = check_of(next);
-  std::vector<std::byte> memory(disk.geometry().block_size);
-  std::memcpy(memory.data(), &next, sizeof next);
-  vtr::lease bytes = vtr::lease::borrow(memory);
-  bytes.commit(static_cast<std::uint32_t>(memory.size()));
-  const auto written = co_await disk.write_blocks(next.number % 2, std::move(bytes));
-  written.status.value();
+  if (in_force.number == 0)
+    throw std::runtime_error("no score of this game is here, and something else may be");
+  co_await put(disk, {.number = in_force.number + 1, .points = points});
 }
 
 // The same, and does not return before the score would survive a power cut. The first flush is
@@ -154,6 +171,19 @@ vtr::task<void> save(Disk& disk, std::uint32_t points) {
   new_one_safe.value();
 }
 
+// Call it at the start of the program, and before the next save when one has failed. A disk may
+// go on showing a score that it lost, so the one in force is written once more, to its own block:
+// the same bytes, which a power cut cannot make worse.
+template <vtr::io::block_device Disk>
+vtr::task<void> make_sure(Disk& disk) {
+  const score in_force = co_await load(disk);
+  if (in_force.number == 0)
+    co_return;
+  co_await put(disk, in_force);
+  const auto safe = co_await disk.flush();
+  safe.value();
+}
+
 } // namespace scores
 ```
 
@@ -165,7 +195,7 @@ with flush      the score is there 1000 times, an older one   0, none at all   0
 without flush   the score is there  577 times, an older one 372, none at all  51
 ```
 
-Without the flush, one game in two finds less than it had saved, and some find nothing.
+Without the flush, one game in two finds less than it had saved, and some find none of it.
 The disk had said "written" each time, and that is all it had promised.
 
 **Written is not safe; flushed is.** Until a `flush` returns, a disk may keep a write,
@@ -195,11 +225,16 @@ if (file.is_device() || file.geometry().block_count < 102) {
   return 1;
 }
 vtr::block::slice part(file, /*first=*/100, /*count=*/2); // its block 0 is the file's 100
-vtr::exec::run(loop, keep(part, points, status), ring);
+vtr::exec::run(loop, is_new ? begin(part, status) : keep(part, points, status), ring);
 ```
 
 <!-- output: examples/block_file.out -->
 ```text
+$ block_file game.img 700
+not saved: no score of this game is here, and something else may be
+changed by that: False
+$ block_file game.img --new
+ready for a score
 $ block_file game.img 700
 the score was 0
 $ block_file game.img 900
@@ -217,9 +252,12 @@ blocks of game.img that changed: 100 101
 and a request that leaves the slice is refused with `invalid_argument`. So a mistake in it
 cannot reach the rest of the disk.
 
-**A slice does not know what was in its blocks.** The program refuses a real disk, because
-on yours the blocks 100 and 101 are probably in use. Where the slice comes from a
-partition table, [partition](../partition/USAGE.md) finds it.
+**A slice does not know what was in its blocks.** Give the program a photo, and blocks 100
+and 101 are in the middle of the picture. So `store` writes only where it finds a score,
+and `prepare` makes the first ones, whatever is there. Call it when a person asks for it,
+as `--new` does here, and never because `load` found nothing. The program also refuses a
+real disk. Where the slice comes from a partition table,
+[partition](../partition/USAGE.md) finds it.
 
 The slice has to fit: `first` plus `count` past the end of the disk is a panic, not an
 error, so compare with `geometry()` first, as above. The disk must outlive the slice.
@@ -281,6 +319,7 @@ while (disk.poll()) {
 
 <!-- output: examples/block_trouble.out -->
 ```text
+not saved: no score of this game is here, and something else may be
 saved 700
 saved 900
 cannot look: I/O failure
@@ -315,11 +354,16 @@ first, or catch `std::exception`.
 After a failed write, the block may be old, new or half of each. After a failed flush, the
 same is true of every write since the last good one.
 
-**After a failed flush, do not call `save` again.** Linux reports a failure once. The next
-flush may succeed though the lost blocks never reached the disk, and reading still shows
-them. `save` would then take such a score for a safe one, and write over the only one that
-is. Stop, and tell somebody. The simulated disk does the same: let one of its flushes fail
-with `fail_next(1)`, flush again, cut the power, and look what is left.
+**After a failed flush, anything that you read may be gone**, until the disk is opened
+anew or loses its power. Linux reports a failure once. The next flush may succeed though
+the lost blocks never reached the disk, and reading still shows them. `save` alone would
+then take such a score for a safe one, and write over the only one that is.
+
+So write again before you go on: `make_sure` puts the score that it finds into the same
+block once more. Call it after a `save` that failed, and at each start of the program,
+since the one before may have ended with such a failure. The simulated disk loses blocks
+in the same way: [`block_scores_test.cpp`](tests/block_scores_test.cpp) lets a flush fail,
+saves again and cuts the power, with `make_sure` and without.
 
 ## Testing your program
 
@@ -380,5 +424,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: a slice that
   does not fit is a panic, so each caller compares. Wanted: `block::slice::of(file, 100,
   2)`, which throws.
+- `throw std::runtime_error("no score of this game is here, and something else may be");`
+  breaks 4: each program has to find out whether a place on a disk is its own. Wanted:
+  `block::kept<score> best(file, 100, "game score");`, which does.
 - "multiple queues, latency models" breaks 4: every request takes one `poll()`, so a
   program that is too slow on a disk is not found here. Wanted: a time for each request.

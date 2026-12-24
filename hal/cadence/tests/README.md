@@ -7,7 +7,8 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 `tests/cadence_test.cpp` against a register model: the baud computation against the
 TRM's table, init's register sequence, the bounded transmit wait (a FIFO that never
-drains), receive, init's FIFO resets (an earlier stage's characters gone), the receive
+drains), receive, init's FIFO resets (an earlier stage's characters gone; nothing enabled
+before the reset ends; a reset that never ends refused after a bound), the receive
 interrupt (raised by one character, cleared by `receive`), and, with RTRIG modelled as an
 event, a character arriving just after the drain left pending, not stranded.
 
@@ -31,7 +32,9 @@ event, a character arriving just after the drain left pending, not stranded.
   goes idle), and PHY loopback;
 - a frame completed while refill posts (the device run from the DMA domain's `map`: the
   receiver restarted), a lost transmit start written again, a transmit error resetting the
-  ring, a clear-on-write interrupt status, the MDC divider, the transmit interrupts,
+  ring, each cause of one (underrun, retry limit, bus error, refused access) waking a
+  program that sleeps with the next frame sent, whether or not the failed one came back, a
+  clear-on-write interrupt status, the MDC divider, the transmit interrupts,
   overruns and bus errors counted, a caller's lease with headroom posted from its start,
   MDIO data read only after the frame ends.
 

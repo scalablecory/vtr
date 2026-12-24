@@ -411,9 +411,27 @@ TEST_CASE("usb: a device that never answers is given up at the request limit") {
   io::result<void> r{};
   const auto t0 = b.w.now();
   REQUIRE(b.run(do_enumerate(b, 1, d, r)));
-  CHECK(!r && r.error() == io::error::canceled);
+  CHECK(!r && r.error() == io::error::timed_out); // nobody canceled it
   CHECK((b.w.now() - t0).ns >= request_limit.ns);
   CHECK_EQ(b.hc.running(), 0u);
+}
+
+task<void> ask_until(bench& b, io::cancel_token stop, io::result<void>& out) {
+  pipe p;
+  p.max_packet = 64;
+  const auto asked = co_await control(b.hc, b.ex, p, get_descriptor(descriptor::device, 0, 18),
+                                      b.pool.try_acquire(), stop);
+  out = asked.status ? io::result<void>{} : std::unexpected(asked.status.error());
+}
+
+TEST_CASE("usb: a request that its caller stops is canceled, and not timed out") {
+  bench b;
+  b.hc.hang = true;
+  io::cancel_source stop;
+  io::result<void> r{};
+  b.w.after(time::seconds(1), [&] { stop.request_cancel(); });
+  REQUIRE(b.run(ask_until(b, stop.token(), r)));
+  CHECK(!r && r.error() == io::error::canceled);
 }
 
 task<void> configs(bench& b, device& d, std::uint8_t index, lease& buf,
@@ -610,6 +628,47 @@ TEST_CASE("usb: ECM receive throws io_failure with the transfer's error, and can
   r = f.receive_now(); // nothing comes: the deadline cancels it
   CHECK(!r.status && r.status.error() == io::error::canceled);
   CHECK(!r.buffer.empty());
+}
+
+TEST_CASE("usb: an ECM receive canceled inside a frame does not leave its rest as the next frame") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.to_host.push_back(f.frame(300, 1));
+  io::cancel_source stop;
+  io::completion<std::size_t> cut{std::unexpected(io::error::closed), {}};
+  io::testing::caught thrown{};
+  start_detached(
+      io::testing::receive_caught(f.e, f.b.pool.try_acquire(), &cut, &thrown, stop.token()),
+      nullptr);
+  const std::uint64_t before = f.b.hc.packets;
+  for (int i = 0; i < 10 && f.b.hc.packets < before + 2; ++i)
+    (void)f.b.hc.poll();
+  REQUIRE(f.b.hc.packets == before + 2); // two packets of five
+  stop.request_cancel();
+  f.settle();
+  CHECK(!cut.status && cut.status.error() == io::error::canceled);
+  f.b.fn.to_host.push_back(f.frame(100, 9));
+  const auto next = f.receive_now();
+  REQUIRE(next.status.has_value());
+  CHECK_EQ(*next.status, 100u);
+  CHECK(next.buffer.bytes()[0] == std::byte{9});
+  CHECK_EQ(f.e.stats().rx_frames, 1u);
+  CHECK_EQ(f.e.stats().rx_discarded, 1u);
+}
+
+TEST_CASE("usb: ECM before its first start is not connected, so that a receive loop waits for it") {
+  bench b;
+  ecm e(b.hc, b.ex);
+  const io::testing::caught absent{io::testing::thrown::io_failure, io::error::not_connected};
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  io::testing::caught thrown{};
+  REQUIRE(b.run(ecm_fixture::receive_for(b.ex, e, b.pool.try_acquire(), time::milliseconds(50), out,
+                                         thrown)));
+  CHECK(thrown == absent);
+  lease frame = b.pool.try_acquire();
+  (void)frame.append(60);
+  CHECK(io::testing::caught_from([&] { (void)e.try_transmit(std::move(frame)); }) == absent);
+  CHECK_EQ(b.pool.available(), b.pool.count());
 }
 
 TEST_CASE("usb: ECM refuses receives and sends at once once a transfer found it gone") {

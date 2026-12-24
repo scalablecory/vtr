@@ -16,14 +16,15 @@
 //    of an R1b command's busy; data CRC and data timeout errors from the card's faults;
 //  - Normal and Error Interrupt Status latch only what Status Enable allows and clear by
 //    writing 1; the Error Interrupt summary bit is the OR of the error bits.
-// Every rule the driver breaks is recorded in `violations`: a command written while
-// Command Inhibit is set, or with data while Command Inhibit (DAT) is set; a command while
-// the bus is unpowered or the SD clock is off; the buffer read or written when it is not
-// ready, or past a block; a response type, CRC check or index check that does not fit the
-// command (R2: 136 bits, no index check; R3: no CRC or index check; R1b: busy); a block
-// size other than the memory card's (512, 64 for a switch status); High Speed Enable changed
-// while the SD clock runs. A memory card is told the clock and the timing it is run at, and
-// checks them against its speed (sim_card).
+// Every rule the driver breaks is recorded in `violations`: a command written while Command Inhibit
+// is set, or with data while Command Inhibit (DAT) is set; a command while the bus is unpowered or
+// the SD clock is off; the buffer read or written when it is not ready, or past a block; a response
+// type, CRC check or index check that does not fit the command (R2: 136 bits, no index check; R3:
+// no CRC or index check; R1b: busy); a block size other than the memory card's (512, 64 for a
+// switch status); High Speed Enable changed while the SD clock runs; Host Control or Clock Control
+// written twice with fewer than `crossing_accesses` register accesses between, which stand for the
+// time that the BCM2835's core needs (it can lose the second write). A memory card is told the
+// clock and the timing it is run at, and checks them against its speed (sim_card).
 //
 // With an SDIO card in the slot (sim_sdhci<sdio::testing::sim_io_card>): blocks of 1
 // to 512 bytes, whose last word is read with a value of its own in its spare bytes; a CMD53
@@ -72,6 +73,9 @@ struct sim_options {
   bool clock_never_stable = false;
   bool inhibit_sticks = false; // Command Inhibit (CMD) never clears
 };
+
+// Register accesses in 10 us, at a tenth of a microsecond each.
+inline constexpr std::uint64_t crossing_accesses = 100;
 
 // See the header comment.
 template <class Card = sd::testing::sim_card>
@@ -352,8 +356,17 @@ private:
     if (m.dat_active_)
       m.violations.push_back("Block Size or Count written during a transfer");
   }
+  // Host Control or Clock Control written; `last`: the register accesses there were at the
+  // write before.
+  void written_after(std::uint64_t& last) {
+    const std::uint64_t now = s.reads() + s.writes();
+    if (last != 0 && now - last < crossing_accesses)
+      violations.push_back("a register written again before the BCM2835 has the first write");
+    last = now;
+  }
   static void on_host_control(void* ctx, space::slot&, std::uint64_t w) noexcept {
     auto& m = *static_cast<self*>(ctx);
+    m.written_after(m.host_control_at_);
     const bool on = (w & bits::hc_high_speed) != 0;
     if (on != m.high_speed_ && (m.s.peek(reg::clock_control::offset) & bits::cc_sd_enable) != 0)
       m.violations.push_back("High Speed Enable changed while the SD clock runs");
@@ -361,6 +374,7 @@ private:
   }
   static void on_clock(void* ctx, space::slot& sl, std::uint64_t w) noexcept {
     auto& m = *static_cast<self*>(ctx);
+    m.written_after(m.clock_at_);
     if (w & (bits::reset_all | bits::reset_cmd | bits::reset_dat)) {
       ++m.resets;
       if (m.resets_stick)
@@ -581,7 +595,8 @@ private:
   std::uint32_t cmd_ = 0;
   bool pending_cmd_ = false, busy_end_ = false, dat_active_ = false, reading_ = false;
   bool buf_ready_ = false, buf_full_ = false;
-  bool high_speed_ = false; // Host Control 1's High Speed Enable
+  bool high_speed_ = false;                          // Host Control 1's High Speed Enable
+  std::uint64_t host_control_at_ = 0, clock_at_ = 0; // when each was last written, in accesses
   std::uint32_t want_blocks_ = 0, done_blocks_ = 0, at_ = 0;
   std::array<std::byte, 512> buf_{};
   // The running transfer's ADMA2: the next line, and what is left of the last one's piece.

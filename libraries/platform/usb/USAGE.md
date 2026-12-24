@@ -66,11 +66,6 @@ nothing is plugged in
 
 <!-- example: examples/usb_meet.hpp#meet -->
 ```cpp
-// The library gives up on a request after 5 seconds, and says `canceled` for that too.
-inline vtr::io::error reason(vtr::io::error why, const vtr::io::cancel_token& stop) {
-  return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;
-}
-
 // Waits up to two seconds for a device on the controller's own port, gives it address 1 and
 // leaves in `scratch` what its first configuration offers. `device` and the memory of `scratch`
 // stay where they are for as long as the device is used.
@@ -80,13 +75,13 @@ vtr::task<vtr::io::result<void>> meet(Host& host, vtr::exec::executor& time,
                                       vtr::io::cancel_token stop) {
   const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);
   if (!speed)
-    co_return std::unexpected(reason(speed.error(), stop));
+    co_return std::unexpected(speed.error());
   if (const auto known = co_await vtr::usb::enumerate(host, time, *speed, 1, scratch, device, stop);
       !known)
-    co_return std::unexpected(reason(known.error(), stop));
+    co_return known;
   const auto read = co_await vtr::usb::read_configuration(host, time, device, 0, scratch, stop);
   if (!read)
-    co_return std::unexpected(reason(read.error(), stop));
+    co_return std::unexpected(read.error());
   co_return vtr::io::result<void>{};
 }
 ```
@@ -122,7 +117,7 @@ vtr::task<vtr::io::error> typing(Host& host, vtr::exec::executor& time, keyboard
     co_return vtr::io::error::unsupported;
   auto& keys = on.keys.emplace(host, time);
   if (const auto ready = co_await keys.start(on.device, *found, std::move(scratch), stop); !ready)
-    co_return reason(ready.error(), stop);
+    co_return ready.error();
 
   vtr::io::cancel_source end;
   vtr::exec::task_scope reading(time);
@@ -219,11 +214,15 @@ For files there are [fat](../../storage/fat/README.md) and
 give them `usb::msc::legacy::disk` from `vtr/usb/mass_storage_legacy.hpp` in place of
 `usb::msc::disk`.
 
-**Writing can lose data**, and three rules keep it:
+**Writing can lose data**, and four rules keep it:
 
 - What was written after the last `disk.flush()` is gone when the stick is pulled out. A
   few sticks have no such command, and `flush()` returns well all the same;
   `disk.stats().sync_refused` counts that.
+- When a flush throws, write again all that you wrote since the last good one, and then
+  flush again. A second flush alone can succeed for data that is gone. The disk itself
+  makes the next flush fail when the stick lost its power for a moment and says so, and
+  once after you `start()` a stick while something was not flushed.
 - Destroy the file system's volume before you `start()` another stick. Otherwise what the
   first one still had to write goes onto the second.
 - A card that was exchanged in its reader can go unnoticed when the connection fails in
@@ -301,8 +300,7 @@ and Windows the system has the ports, and there is no way to them here.
 
 - `not_connected`: nothing is plugged in, or no longer. A card reader without a card says
   the same.
-- `timed_out`: it is there and does not answer. The library itself says `canceled` for
-  this, also when nobody canceled; `reason` in `meet` tells the two apart.
+- `timed_out`: it is there, and one request had no answer for 5 seconds.
 - `unsupported`: it is not of this kind, or refused a request.
 - `io_failure`: it answers, and the answers make no sense or do not arrive whole.
 - `message_too_long`: it says more about itself than `scratch` holds.
@@ -396,9 +394,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   by itself that the keyboard has gone. Wanted: `keys.run()` that returns `not_connected`.
 - `while (const auto key = keys.next())` breaks 1: keys are polled every 10 ms. Wanted:
   `const auto key = co_await keys.pressed(stop);`.
-- `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
-  breaks 2: a device that hangs is reported as if somebody had canceled. Wanted: the
-  library says `timed_out`.
 - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: the program has to know
   the size and the alignment. Wanted: a device that brings its own.
 - `const char* say(vtr::io::error why) {` breaks 2: `not_connected` stands for an empty
