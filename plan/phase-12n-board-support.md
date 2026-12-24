@@ -71,8 +71,10 @@ a passing run; the index says so, and that some of them skip on some machines.
         line that no emulator prints.
     - [x] The first runs: six on a real Hyper-V, 2026-12-23, all passed (the timer, four
           cores, the screen, the disks, the reset, and hello-web asked over the network).
-    - [ ] Hyper-V: the web application itself (`web_app_hyperv`) has no recorded run, and
-          no recorded run changes an adapter or removes a disk under load.
+    - [x] The web application itself (`web_app_hyperv`), 5,500 requests, and hello-web again
+          from the same commit (2026-12-23). hello-web's first run there failed at the name,
+          which 13g has as an open item; the second passed.
+    - [ ] Hyper-V: no recorded run changes an adapter or removes a disk under load.
     - [ ] The other boards. The Pi 3B's tests are those of 13k's check sheet; every other
           board needs its `hardware_tests` and its `board_mark` written with its bring-up
           image.
