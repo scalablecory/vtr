@@ -82,6 +82,46 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 9, platform, the machine
 
+- [ ] `regs` ([guide](../libraries/platform/regs/USAGE.md)): registers and fields said
+      once, and named without `.template`. Target example: examples/regs_target.cpp (new):
+      the serial port of `examples/regs_hello.cpp`, with a wait that has its bound built
+      in, and a model whose FIFO is a lambda.
+      - `using fifo_full = field<flags, 5, 1, access::ro, bool>;` breaks 1: wanted
+        `using fifo_full = bit<5>;` inside `flags`.
+      - `for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)` breaks 1:
+        wanted `uart.get(flags::fifo_full)`.
+      - `if (looks == 1000)` breaks 4: wanted
+        `uart.wait_until(flags::fifo_full, false, 1000)`.
+      - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
+        breaks 1: wanted a lambda that captures the model.
+      - `const char* text_of(fault_kind kind) {` breaks 2: wanted
+        `describe(port.chip.first_fault())`, as the shared item on errors asks.
+      - "`modify` can set every field of the register" breaks 4: wanted `set` of a
+        read-only field or a flag refused inside `modify` too.
+      - "indexed register arrays" breaks 4: wanted `dma.set<control::enable>(channel, true)`.
+      - Holds 3: the bench, a trace, a fixed address and one found at run time are each
+        another bus, and the driver does not change.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/asm_probe.cpp`.
+- [ ] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): the questions that
+      every image asks, answered in one call each. Target example:
+      examples/devicetree_target.cpp (new): what `examples/devicetree_board.cpp` prints,
+      and the free memory, from a boot loader's pointer, in ten lines.
+      - `return property ? property->string().value_or("?") : "?";` breaks 1: wanted
+        `node.text("model")`.
+      - `if (text(node, "device_type") == "memory")` breaks 4: wanted `tree.memory()`,
+        `tree.cpus()` and `tree.console()`.
+      - `if (text(node, "status") == "disabled")` breaks 4: wanted devices in use only,
+        unless asked.
+      - `return true; // go on to the next node` breaks 2: wanted
+        `for (dt::node node : tree.nodes())`.
+      - `size = size << 8 | std::to_integer<std::uint32_t>(address[i]);` breaks 1: wanted
+        `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
+      - "a caller leaves the reserved regions out itself" breaks 4: wanted
+        `tree.usable_memory()`.
+      - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 10, platform, the buses
 
 ### Batches 11 and 12, audio, signals and pictures

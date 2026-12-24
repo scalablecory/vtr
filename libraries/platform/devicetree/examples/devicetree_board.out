@@ -1,0 +1,17 @@
+qemu_raspi4b
+  model    Raspberry Pi 4 Model B (QEMU raspi4b)
+  memory   960 MiB
+  cpus     4 x arm,cortex-a72
+  console  arm,pl011 at 0xfe201000
+qemu_zcu102
+  model    ZynqMP ZCU102 (QEMU xlnx-zcu102)
+  memory   2048 MiB
+  cpus     4 x arm,cortex-a53
+  console  xlnx,zynqmp-uart at 0xff000000
+qemu_virt
+  model    linux,dummy-virt
+  memory   256 MiB
+  cpus     1 x arm,cortex-a76
+  console  arm,pl011 at 0x9000000
+README.md
+  device tree: bad magic
