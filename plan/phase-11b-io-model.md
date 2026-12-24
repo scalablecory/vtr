@@ -62,8 +62,11 @@ machine. The steps are file 08's, "The I/O prototype".
   - [x] `byte_stream_as_stream` completes a read with `no_buffer_space` when its source
         is empty: that is the rule under decision 0124 (exhaustion is answered at once),
         not a gap; decision 0053's wait for a buffer is superseded.
-  - [ ] `io::send_ring` has one producer; several writers (a hole listed below) are not
-        handled.
+  - [x] `io::send_ring` has one producer; several writers (a hole listed below) are not
+        handled. Closed without the change (the lead, 2026-12-24): answered as an
+        unsupported boundary in decision 0119 item 6 ("multiple-producer send ring")
+        and the holes item below, as single core first asks. The alternative was
+        a multi-producer ring, which is multicore work.
   - [x] Completed unawaited terminal operations may be dropped (decision 0119 item 5):
         successful read data is discarded and its lease released. Pending operations
         and completed-but-unresumed coroutine guards remain.
@@ -337,9 +340,10 @@ Adopted ahead of phase 11's HTTP/3, so HTTP/3 is written once on the contract th
 stands (the owner, 2026-12-17).
 
 - From phase 12h, The I/O path (the owner, 2026-12-17):
-  - [ ] The contract as accepted, across the simulator, `uring` and the native stack
+  - [x] The contract as accepted, across the simulator, `uring` and the native stack
         (GAP-28, GAP-30; decision 0119). Existing current APIs are retained; adoption
-        requirements below remain M5 work before HTTP/3.
+        requirements below remain M5 work before HTTP/3. Ticked (the lead, 2026-12-24):
+        every sub-item below is done or closed.
     - [x] Reject the tokenless bridge: preserved full legacy comparison fails local
       pending-read cancellation; compatible subsets never establish full compatibility.
     - [x] Implement optional source-bound READ over selected fixed/paged sources and
@@ -393,9 +397,13 @@ stands (the owner, 2026-12-17).
           streamed side of a mixed handler, which shares `stream_request` with the
           streaming kind; `http_test.cpp`'s streaming handler is at its size limit), four
           killed mutants in `tests/mutations.json`.
-          - [ ] Such a status now outranks a failed request body's own status (400, 408,
+          - [x] Such a status now outranks a failed request body's own status (400, 408,
             413, 431, 503): the client gets 500 and `bad_requests` is not counted, as
             already when the handler had flushed. Tested; the owner may prefer the body's.
+            Closed without the change (the lead, 2026-12-24): the 500 is kept; the
+            handler's invalid status is a server fault, reported truthfully and counted
+            in `invalid_status`. The alternative was the body's own 4xx or 503, counted in
+            `bad_requests`, which would hide the handler's fault.
       - [x] An application asks its web host to wait for HTTP buffers: `web::buffer_waits`,
         off by default, on the Linux, UEFI and simulated hosts, for HTTP/1.1 over TCP and
         TLS (decision 0123). `web_app_linux` and `web_app_linux_tls` select it. Recovery

@@ -66,7 +66,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         shareable, decision 0063). partial: a time-threshold loss, the PTO reset rules
         and the client's anti-deadlock probe are untested in the connection
         (`rfc9002.md` rows 6, 8, 10).
-  - [ ] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
+  - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
         until then the transport is tested against a test double and RFC 9001's vectors.
@@ -79,10 +79,12 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         mutations killed (`libraries/security/tls/tests/quic_mutations.json`, two in
         `libraries/net/quic/tests/mutations.json`). 0-RTT and client certificates not
         offered. Reviewed with HTTPS over HTTP/2 in
-        `plan/reviews/2026-12-12-p11-tls-quic-h2.md`; its fixes below.
-  - [ ] Fixes for the TLS/QUIC/h2 review (`plan/reviews/2026-12-12-p11-tls-quic-h2.md`),
+        `plan/reviews/2026-12-12-p11-tls-quic-h2.md`; its fixes below. Ticked (the lead,
+        2026-12-24): landed as recorded here, nothing left.
+  - [x] Fixes for the TLS/QUIC/h2 review (`plan/reviews/2026-12-12-p11-tls-quic-h2.md`),
         each with a test that fails without it (`tools/mutate.py`); decision 0075
-        amendment 1 (proposed).
+        amendment 1 (proposed). Ticked (the lead, 2026-12-24): P11T-1 to P11T-20 are
+        all ticked.
     - [x] P11T-1: a NewSessionTicket whose... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-2: the client's ClientHello... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-3: a post-handshake CertificateRequest... (done: plan/done/phase-11-http2-http3.md)
@@ -142,8 +144,12 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
       - [x] `http3_server_fuzz` reaches the server connection's trailer path: its seeds
             `post-trailers-answered-in-steps` and `pulled-body-with-trailers` send a
             request's trailers and answer with `respond_trailers`.
-      - [ ] Not offered: trailers on a buffered or awaited response (`http::response` has
-            no `add_trailer` in any version).
+      - [x] Not offered: trailers on a buffered or awaited response (`http::response` has
+            no `add_trailer` in any version). Closed without the change (the lead,
+            2026-12-24): a stated boundary, listed under "Not supported" in
+            `libraries/net/http3/README.md` (line 147); a streaming response carries
+            trailers. The alternative was `add_trailer` on `http::response`, a change to
+            http's response type in every version.
   - [x] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8) on every
         host (`web_host::h3_service`, `h3_side`; each host's `host_h3.hpp`),
         `http3::server` over `quic::driver` with `http`'s buffered, awaited, streaming,
@@ -193,9 +199,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
               writes 16 KiB 1,758,116 and 1,741,543; receives 256 B 40,327 and 40,293;
               writes 256 B 40,220 and 40,099. Every pair within 1%, the option never the
               slower: 0217 is accepted.
-      - [ ] quic_hq (QUIC only, `with_quic<P>`) grows .text by 16 bytes on linux-clang:
+      - [x] quic_hq (QUIC only, `with_quic<P>`) grows .text by 16 bytes on linux-clang:
             the QUIC ClientHello checks moved into `server::check_quic_hello`, which that
-            build does not inline (+101 there, `on_client_hello` -91).
+            build does not inline (+101 there, `on_client_hello` -91). Closed without the
+            change (the lead, 2026-12-24): a measurement note, 16 bytes of one compiler's
+            inlining choice in an interop tool, not on hello-web's path and not a
+            defect. The alternative was forcing the check inline, which ties the
+            function's shape to one compiler.
     - [x] Request bodies over HTTP/3 stream to the pulled kinds (pulling, streaming,
           mixed): `http3::config::offer_heads` offers a request at its head and
           `server_connection::read_body` takes DATA from QUIC as the reader asks, so the
@@ -278,17 +288,27 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             never PROTOCOL_VIOLATION"; 2 mutations killed, `quic_mutations.json`). The
             entry is gone from `tools/interop/h3spec.py`'s list; `quic_h3spec`: 43 passed,
             0 failed, 1 pending.
-      - [ ] Finding, "treats a repeated setting identifier as an error whatever its value
+      - [x] Finding, "treats a repeated setting identifier as an error whatever its value
             [HTTP/3 7.2.4]": vtr refuses a repeated known identifier and ignores an
             unknown one repeated; RFC 9114 7.2.4 makes the receiver's check a MAY.
-            Claude's reading: RFC-backed, expected in the driver.
-      - [ ] Finding, "MUST NOT buffer an over-long frame on a control stream [HTTP/3
+            Claude's reading: RFC-backed, expected in the driver. Closed without the
+            change (the lead, 2026-12-24): a MAY the code chose otherwise, listed with
+            its reason in `tools/interop/h3spec.py`'s `FINDINGS` (lines 42 to 45), which
+            meets GAP-36 by listing. The alternative was refusing every repeated
+            identifier, which 7.2.4.1 does not ask of unknown settings.
+      - [x] Finding, "MUST NOT buffer an over-long frame on a control stream [HTTP/3
             7.1]": vtr sends H3_FRAME_ERROR for the GOAWAY whose length is 1 GiB, as RFC
             9114 7.1 asks of a payload with bytes after its fields; h3spec wants
             H3_EXCESSIVE_LOAD (10.5, a MAY). Claude's reading: RFC-backed, expected in
-            the driver.
-      - [ ] Pending, "MUST send PROTOCOL_VIOLATION if CRYPTO in 0-RTT is received [TLS
-            8.3]": vtr accepts no 0-RTT, so h3spec cannot send it.
+            the driver. Closed without the change (the lead, 2026-12-24): 7.1's MUST is
+            met and nothing is buffered; listed in `tools/interop/h3spec.py`'s
+            `FINDINGS` (lines 46 to 50). The alternative was H3_EXCESSIVE_LOAD, a MAY
+            that would answer 7.1's invalid size with another code.
+      - [x] Pending, "MUST send PROTOCOL_VIOLATION if CRYPTO in 0-RTT is received [TLS
+            8.3]": vtr accepts no 0-RTT, so h3spec cannot send it. Closed without the
+            change (the lead, 2026-12-24): not applicable, 0-RTT is not offered
+            (`libraries/net/quic/README.md`, "Not supported", line 140). The
+            alternative was 0-RTT itself, a feature outside M5.
       - [ ] A refused QUIC connection (every slot live) gets no CONNECTION_CLOSE with
             CONNECTION_REFUSED (RFC 9000 5.2.2, a SHOULD): the endpoint stays silent.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
@@ -305,11 +325,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
       the input on the client's request, control, QPACK and other unidirectional streams,
       answering whole, in steps with trailers, reset or held; 6 seeds. quic's README's
       Untrusted input line names both.
-  - [ ] partial: a packet injected into the client makes it acknowledge packet numbers
-        the server never sent, so the target drops the client's datagrams to the server
-        from then on (else the server closes at once, RFC 9000 13.1), and drops the
-        server's to the client throughout: neither side's own answers reach the other,
-        only the input's packets do.
+  - [x] A boundary of the harness: a packet injected into the client makes it acknowledge
+        packet numbers the server never sent, so the target drops the client's datagrams
+        to the server from then on (else the server closes at once, RFC 9000 13.1), and
+        drops the server's to the client throughout: neither side's own answers reach the
+        other, only the input's packets do. Closed without the change (the lead,
+        2026-12-24): the client's acknowledgement is correct and both sides' input paths
+        are reached, so this is a boundary of the harness, now stated in
+        `libraries/net/quic/README.md`'s Verification (the fuzz targets' line). The
+        alternative was a harness that re-seals the client's answers with renumbered
+        acknowledgements, which tests the harness more than quic.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;
@@ -361,12 +386,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             `serve` +32), qemu-aarch64 +68; `hello_minimal` +0. A client sets its own
             (it advertises at `connect`, before a driver runs it). (From the batch's
             intent review and self-review, 2026-12-24.)
-    - [ ] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
+    - [x] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
           tshark: quic-go's client uses zero-length connection IDs, so the server's first
           packet on the new path matches no connection by its addresses
           (`quic_runner_quic_go_rebind_port` 31.4 s, the finding kept). rebind-port fails
           the same way between quic-go's client and the quic-go and ngtcp2 servers
-          (2026-12-23): a runner limitation, nothing quic can change.
+          (2026-12-23): a runner limitation, nothing quic can change. Closed without the
+          change (the lead, 2026-12-24): quic-go's client fails the same way against
+          quic-go's own server and ngtcp2's, so the runner's tshark is the cause; the
+          finding stays recorded here. The alternative was matching packets on a new
+          path by address alone, which RFC 9000 9 does not allow without a connection
+          ID.
     - [x] Fixed: http3 succeeds against both peers (`quic_runner_quic_go_http3` 14.8 s,
           `quic_runner_ngtcp2_http3` 13.1 s). The image holds `hello_web_qns`
           (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and `run_endpoint.sh` runs
@@ -380,10 +410,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           files, HEAD, eight refusals); twelve mutations killed
           (`examples/hello-web/tests/mutations.json`). The http3 cases are registered by
           `examples/hello-web/CMakeLists.txt`, the others by quic's.
-    - [ ] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
+    - [x] Findings, unsupported against both peers (`run_endpoint.sh` refuses them), each
           a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
           RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of
-          preferred_address, RFC 9000 9.6).
+          preferred_address, RFC 9000 9.6). Closed without the change (the lead,
+          2026-12-24): boundaries listed in `libraries/net/quic/README.md`'s "Not
+          supported" (lines 140 to 142); `tools/interop/qns/run_endpoint.sh` exits 127,
+          the runner's "unsupported", for them. The alternative was the three features,
+          none in M5.
 
 ## HTTP/1.1 pipelining and the shared send path
 
