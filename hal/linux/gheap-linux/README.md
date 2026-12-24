@@ -190,3 +190,37 @@ with small ones. That is an inference; the host's side cannot be seen from here.
 | frames | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc | default_pool |
 |---|---|---|---|---|---|---|
 | frames, ns | 9.3 | 5.7 | 10.1 | 9.4 | 5.2 | 10.4 |
+
+### A load that swings
+
+`gheap_compare`'s `swing`: of 2,000 blocks of 1 to 300 kB, nine of ten go and are allocated
+and written again, over and over. 2026-12-24, the same machine and build, at a 1-minute load
+average of 1.14 to 1.33; median of 3 rounds
+(`hal/linux/gheap-linux/benchmarks/compare.py --workload swing --rounds 3`):
+
+| swing | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
+|---|---|---|---|---|---|
+| at the peak, MiB | 340 | 340 | 291 | 293 | 294 |
+| a tenth left, MiB | 126 | 126 | 80 | 293 | 294 |
+| rounds 1 to 20, each, us | 20512.8 | 20275.9 | 21506.2 | 18684.5 | 17712.7 |
+| rounds 21 to 200, each, us | 17555.6 | 17458.0 | 17699.6 | 17300.2 | 17281.3 |
+| a tenth left after them, MiB | 274 | 274 | 289 | 352 | 310 |
+| all freed, us | 1798.5 | 1558.3~ | 6889.6 | 262.4 | 219.1 |
+
+What giving memory back by itself costs, against the same heap without its bound on free
+pages (a program of its own, median of 5 rounds, load 2.06 before and 1.33 after):
+
+| | with the bound | without | glibc |
+|---|---|---|---|
+| nine of ten freed, MiB resident | 115 | 276 | 78 |
+| the same on 8 threads | 703 | 1904 | 720 |
+| 20 rounds of the swing, ms | 543 | 441 | 603 |
+| 200 rounds, ms | 3660 | 3369 | 3716 |
+| down to half and back, 20 rounds, ms | 185 | 181 | 413 |
+| one block replaced at a time, 40,000 times, ms | 343 | 339 | 603 |
+| all freed, ms | 29 | 26 | 140 |
+
+The swing's loss, 23% in 20 rounds, is page faults: 44,489 against 806, nearly all in the
+first rounds, before the heap has learned to keep what is soon wanted again. An earlier run
+of 20 rounds, with the same faults, lost 19%. Over 200 rounds it is 9%: what was learned
+fades by half each second, so some pages go back and are wanted again.

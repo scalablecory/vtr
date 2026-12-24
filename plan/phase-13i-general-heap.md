@@ -185,10 +185,18 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         run is due; `later` while something waits out its delay; else `none` (decision 0205
         item 10; `gheap_heap_test`, `gheap_store_test`, `gheap_system_test`, and
         `gheap_fuzz`'s model). It answered `false` with segments and cached runs left.
-  - [ ] With nine of ten blocks freed the heap keeps far more than glibc: 2,000 vectors of
-        1 to 300 kB, 200 left, are 326 MiB resident here and 83 with glibc's `malloc`,
-        neither asked; after `give_back()` 54, after `malloc_trim(0)` 34 (2026-12-23, Ryzen 9
-        5950X; the program is `gheap_cache`, the other with `std::allocator`).
+  - [x] A heap bounds the free pages it keeps in segments in use by its pages in use, or 8
+        MiB (decision 0205 item 10; `gheap_retention_test`): 2,000 vectors of 1 to 300 kB,
+        200 left, are 129 MiB resident and not 326, unasked, where glibc's `malloc` has 83
+        (2026-12-24, Ryzen 9 5950X, `gheap_cache`).
+    - [ ] A program that swings between full and a tenth pays page faults until the bound has
+          risen: 20 rounds take 543 ms and not 441, 200 rounds 3660 and not 3369 (`gheap-linux`'s
+          README, "A load that swings"). Accepted for the memory (decision 0205 item 10).
+    - [ ] Blocks to 2 kB with nine of ten freed stay at 224 MiB, glibc's at 199: few of their
+          pages of 64 KiB empty, so the bound has nothing to return.
+  - [ ] No provider without an operating system takes free pages of a segment back: the system
+        page heap could give single pages to the pools that ask it for some. `mapped_provider`
+        says that it never does (`takes_pages`), so the bound is not compiled into images.
   - [ ] Under sanitizers the system pages give whole runs only, and a request over ASan's
         limit aborts instead of failing.
 - [x] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;

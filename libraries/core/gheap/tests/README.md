@@ -6,6 +6,13 @@ compilers, and what threads share under linux-tsan.
 - `gheap_page_test`, `gheap_heap_test`, `gheap_store_test`: every policy and shape, on
   linux-asan and linux-tsan too: blocks whole and apart under random churn, refusals at
   every provider call, the cache, delay and memory target, and who waits for the provider.
+- `gheap_retention_test`: the bound on free pages in segments in use, with a clock the test
+  drives. It holds after a burst, for each of eight heaps, after an idle hour, while pages go
+  back steadily, for a loop that heeds `collect()`'s answer, and for what other heaps freed
+  once the owner collects. The provider's calls are counted: at the bound, in slow waves, in a
+  fast swing, in freeing everything, and none below the floor or between full and half. A
+  provider that refuses is asked once, and over one that never takes pages the heap and the
+  store are smaller. On linux-asan and linux-tsan too.
 - `gheap_hardening_test`: a panic for each check, by name, from every way to give up a
   block; no link or mark left in a block handed out; and no key drawn twice.
 - `gheap_remote_test` and `gheap_system_test`: threads freeing each other's blocks, exits,
@@ -22,4 +29,5 @@ compilers, and what threads share under linux-tsan.
   larger than by hand, and no atomic instruction on one core.
 - `recording_provider.hpp` and `heap_fixture.hpp`: the provider, clock and heaps they
   share.
-- `mutations.json`: the mutations, each killed (`tools/mutate.py --spec`).
+- `mutations.json`: the mutations (`tools/mutate.py --spec`), each killed but two whose
+  entries say why nothing can.

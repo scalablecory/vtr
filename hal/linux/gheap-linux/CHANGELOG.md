@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: `general_heap` and `hugetlb_heap` (decision 0205), the general heap of a
   Linux process over `mmap_provider` and `hugetlb_provider`.
 - `gheap_compare`: a benchmark beside glibc's malloc, mimalloc and tcmalloc (decision 0206).
+- `gheap_compare`'s `swing`: nine of ten large blocks go and come back, over and over.
 - A child forked in a program with threads has a heap that works (`pthread_atfork`).
 - Known hazards (README): A fork during the first call can leave the child without a heap; A
   forked child keeps the other threads' free memory; Idle threads keep memory; A real-time
