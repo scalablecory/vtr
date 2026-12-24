@@ -180,8 +180,8 @@ them until the power goes. The sweeps:
 
 | What fails in turn | Runs | Then |
 |---|---|---|
-| each write and flush of eight changes and their `sync()` | 624 | the change is made again and saved (`writes_lost`: by a new mount, 48 runs), the power goes, and every file is as it was called saved |
-| the same, and the power at each write of the next try | 726 | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of nine changes and their `sync()` | 792 | the change is made again and saved (`writes_lost`: by a new mount, 56 runs), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1302 | the volume mounts, a repair finds no more to do, and no other file has changed |
 | each write and flush of `unmount()` | 72 | a volume that took another write asks for a repair, one that did not is unmounted again |
 | each write and flush of `mount()` | 32 | the second mount takes a file, and the volume asks for a repair after a cut |
 

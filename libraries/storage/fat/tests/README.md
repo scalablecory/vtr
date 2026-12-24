@@ -203,8 +203,8 @@ them until the power goes. The sweeps, on FAT12, FAT16 and FAT32:
 
 | What fails in turn | Runs | Then |
 |---|---|---|
-| each write and flush of seven changes and their `sync()` | 784, 784, 112 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
-| the same, and the power at each write of the next try | 1341, 1350 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of eight changes and their `sync()` | 928, 928, 132 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1692, 1701 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
 | each write and flush of `unmount()` | 96, 104, 14 | a volume that took another write asks for a repair, one that did not is unmounted again |
 | each write and flush of `mount()` | 32, 48, 6 | the second mount takes a file, and the volume asks for a repair after a cut |
 

@@ -306,7 +306,7 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   of a repair.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
-- `fat_flush_test` (13 cases): points 9 and 10. Each write and flush of seven changes, a
+- `fat_flush_test` (13 cases): points 9 and 10. Each write and flush of eight changes, a
   mount and an unmount fails in turn; what is then called saved survives a power cut, and
   a cut in the next try costs no other file.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.

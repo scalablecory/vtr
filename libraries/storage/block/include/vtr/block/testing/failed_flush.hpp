@@ -113,6 +113,10 @@ std::vector<volume_change<Case>> volume_changes() {
          const auto r = f.remove("/d/x0");
          return r || r.error() == error::not_found;
        }},
+      {"a directory that grows",
+       [](volume& f) {
+         return f.put("/d/" + std::string(120, 'n'), contents(28, 700)).has_value();
+       }},
       {"a directory", [](volume& f) {
          const auto r = f.mkdir("/new");
          return (r || r.error() == error::exists) && f.put("/new/file", contents(25, 700));
