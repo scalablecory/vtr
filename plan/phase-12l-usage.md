@@ -327,8 +327,10 @@ parts of the same area, each closed as a batch.
   - [x] `pools`: an informed demo. A fresh agent wrote a mixer that sends sound to several
         listeners from both kinds of pool; it compiled at the third try, because the guide
         did not name `fixed_buffer_pool`'s header, which it does now, with a packet that
-        gets its address in front. Found: `object_pool` is slower than `std::make_unique`
-        (12m). A fixed object pool is no wish: decision 0113 item 9 removed it.
+        gets its address in front. Found: `object_pool` is slower than `new` in random
+        order (12m); a first measurement said "always", because it zeroed the pool's large
+        objects and not the heap's. A fixed object pool is no wish: decision 0113 item 9
+        removed it.
   - [x] The second reader's second round: `buffer`'s line reader broke twice and is now a
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.

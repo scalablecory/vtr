@@ -119,8 +119,14 @@ try when a buffer may have come back.
 
 ## Lend out objects
 
-An `object_pool` makes your object in one of its places, and hands you a `pool_ptr`, which
-works like a `std::unique_ptr`, with `->`, `*` and `reset()`:
+An `object_pool` is two to five times as quick as `new` when what comes back is lent again
+at once, and **up to twice as slow when many objects come and go in random order**; the
+numbers are below. It also
+tells you how many are alive, needs no standard heap, and answers when a computer has no
+more memory instead of throwing.
+
+It makes your object in one of its places, and hands you a `pool_ptr`, which works like a
+`std::unique_ptr`, with `->`, `*` and `reset()`:
 
 <!-- example: examples/pools_fireworks.cpp#rockets -->
 ```cpp
@@ -156,20 +162,20 @@ rocket 2 bursts at 200 m
 in the air: 0
 ```
 
-**Do not take it for speed.** Where the standard heap is at hand, `std::make_unique` is as
-quick or quicker, and its pointer is smaller. In a list of 1000 that come and go in random
-order, replacing one took (Ryzen 9 5950X, `-O2`, on a busy machine):
+To give one object back and take another took this many nanoseconds, for objects of 20
+bytes and of 1500 (Ryzen 9 5950X, GCC 14 at `-O2`, load 3):
 
-| Object | `object_pool`, GCC 14 / Clang 20 | `std::make_unique` |
-|---|---|---|
-| 20 bytes | 14 / 19 ns | 10 / 19 ns |
-| 1500 bytes | 74 / 36 ns | 39 / 20 ns |
+| Alive | Which one goes back | `object_pool` | `new`, glibc | [`vtr::gheap`](../gheap/USAGE.md) |
+|---|---|---|---|---|
+| 1 | the same | 5 and 5 | 10 and 27 | 11 and 11 |
+| 1000 | the oldest | 8 and 10 | 10 and 18 | 9 and 8 |
+| 1000 | any | 18 and 18 | 10 and 20 | 10 and 20 |
+| 100,000 | any | 53 and 121 | 27 and 94 | 20 and 61 |
 
-Take it where there is no standard heap, where you want to know how many are alive, or
-where a computer without memory must be an answer and not an exception. It grows as long
-as there is memory; to have at most ten rockets, look at `live()`. Each place is a
-multiple of 64 bytes, so small objects waste most of theirs: put many in one
-`std::vector` instead.
+The pool grows as long as there is memory; to have at most ten rockets, look at `live()`.
+Each place is a multiple of 64 bytes, so small objects waste most of theirs, and a
+`pool_ptr` is three pointers large. Many small objects are better off in one
+`std::vector`.
 
 ## When it goes wrong
 
@@ -249,8 +255,8 @@ still kept somewhere.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Every packet in vtr's network stack lies in one of these buffers. The object pool is a
-convenience beside them, and not yet a fast one.
+Every packet in vtr's network stack lies in one of these buffers. The object pool is
+good at reuse in order, and not yet at random order.
 
 - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: a lease takes
   no text, so length, cast and copy are written by hand. Wanted: `letter.append(text)`.
@@ -259,6 +265,6 @@ convenience beside them, and not yet a fast one.
 - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
   breaks 3: old bytes look like new ones. Wanted: a debug build that overwrites what comes
   back.
-- "no faster than `std::make_unique`" breaks 4: whoever hears of an object pool wants it
-  for speed, and this one costs more. Wanted: one that beats the general heap for small
-  objects.
+- "An object pool is slow in random order." breaks 4: whoever hears of an object pool
+  wants it for speed, whatever comes back first. Wanted: one that is never slower than the
+  general heap.

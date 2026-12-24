@@ -100,9 +100,10 @@ No coroutines, no frames.
 
 - **A buffer comes back with its old bytes.** Nothing clears it, so `append` over bytes
   that are then not written shows, or sends, what the last borrower wrote.
-- **An object pool is not a fast heap.** It was no faster than `std::make_unique` in the
-  guide's measurement, and up to twice as slow. Its uses are a count, an answer instead of
-  an exception, and no standard heap.
+- **An object pool is slow in random order.** Where the object just given back is taken
+  again, it is two to five times as quick as `new`. Where many are alive and any of them
+  goes back, it takes up to twice as long as `new` ([USAGE.md](USAGE.md#lend-out-objects)
+  has the numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is

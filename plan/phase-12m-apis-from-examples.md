@@ -374,17 +374,29 @@ Each batch of 12l appends its components' items under its own heading below.
         `envelopes.in_use()`, as an object pool has `live()`.
       - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
         breaks 3: wanted a debug build that overwrites what comes back.
-      - "no faster than `std::make_unique`" breaks 4: wanted an object pool that beats
-        the general heap for small objects.
+      - "An object pool is slow in random order." breaks 4: wanted one that is never
+        slower than the general heap.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `object_pool` is slower than the heap it stands in for (measured with this guide,
-        2026-12-24, Ryzen 9 5950X, `-O2`, load about 14; one of 1000 live objects
-        replaced, in random order): 20 bytes 13.8 ns (GCC 14) and 19.1 (Clang 20) against
-        `std::make_unique`'s 10.3 and 18.8; 1500 bytes 73.6 and 35.6 against 38.5 and
-        19.5. Its handle is 24 bytes, and a slot of 20 bytes takes 64. Find where the
-        time goes (the give-back of slabs under scattered order is the first suspect),
-        and give small objects slots of their own size.
+  - [ ] `object_pool` is slower than the heap when objects go back in random order
+        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
+        wait for a quiet window). One object given back and another taken, for 20 and
+        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
+        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
+        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
+        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
+        constantly, so random order counts. A slot of 20 bytes takes 64.
+        A guess from the code, not profiled: no slab is searched for (the lease carries
+        it), but almost every pair moves two of them. The slab of the object that goes
+        back is usually full, so `release` unlinks it from `full_` and links it into
+        `partial_`; the current slab has no free buffer left, so the next `try_acquire`
+        goes through `grow`, which links that one into `full_` and takes the other out of
+        `partial_` again, with one free buffer in it. That is four list changes, which
+        write to the records of neighbouring slabs too, and with 100,000 alive those are
+        not in the cache.
+        The benchmark belongs in `pools_bench`. Every allocator there must construct the
+        same object: a first measurement zeroed the pool's and not the heap's, and said
+        wrongly that large objects take twice as long in the pool.
 
 ### Batch 2, I/O and the runtime's corners
 

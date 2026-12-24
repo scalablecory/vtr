@@ -242,6 +242,7 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `vtr::gheap` | the same, where a misused block must be noticed, or where there is no `malloc` |
 | `default_pool` | small blocks that come and go; also what coroutines use |
 | `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
+| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. In random order it is [slower than `new`](../pools/USAGE.md#lend-out-objects) |
 | `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
 | `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |
