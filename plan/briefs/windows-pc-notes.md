@@ -12,7 +12,10 @@ owner unless it says so.
 
 ## Urgent
 
-- **Main at 5af52958e does not compile for 32-bit targets** (qemu-cortex-m,
+- **Main does not build for Windows either** (a0f8be3cd): `crypto_aead_fuzz` and
+  `tls_bench` do not link, so `tools/ci.sh build-test windows-clang` fails. The repair is
+  `windows-pc-patches/windows-crypto.patch`; what was run with it is in the README there.
+- **Main (still so at a0f8be3cd) does not compile for 32-bit targets** (qemu-cortex-m,
   qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
   there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
   was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
@@ -37,8 +40,11 @@ owner unless it says so.
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
+- `windows` (952d01741, 2026-12-23): tests, plan and `windows-crypto.patch` only. It is
+  merged into `hyperv`, so merging `hyperv` brings both. From main's sources 360 of the
+  361 Windows tests pass; the other is `tls_bench_smoke`, whose program does not link.
 - `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
-  leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at fa5000618 is
+  leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at a0f8be3cd is
   merged in.
   - `hyperv::idle_source` now takes the clock too: `(offered, clock, synic)`. All 11 users
     are converted, one of them in `platforms/web-host/hyperv/found/src/found.cpp`, one
@@ -74,8 +80,8 @@ owner unless it says so.
 
 ## Patches
 
-The seven are on main (the Linux lead, 2026-12-23), and 13g's lines say that each is not
-yet run on Windows from main. The PC runs them there and ticks them.
+Two are waiting, both under "Urgent". The seven before them have run on Windows from main,
+and 13g's lines are ticked.
 
 ## Known gaps
 
