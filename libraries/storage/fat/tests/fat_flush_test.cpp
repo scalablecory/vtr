@@ -140,6 +140,31 @@ TEST_CASE("fat flush: a volume that takes writes after a failed mount is marked 
   }
 }
 
+TEST_CASE("fat flush: the free count on the disk is right after a failure and another sync") {
+  const auto start = image(fat32_blocks);
+  int runs = 0;
+  for (unsigned seed = 0; seed < 4; ++seed)
+    for (unsigned n = 1;; ++n) {
+      on_fat::disk d(start, {.seed = seed * 97ull + n});
+      on_fat::volume f(d);
+      REQUIRE(f.mount());
+      REQUIRE(f.put("/small", contents(5, 300)));
+      d.dev.fail_request(n);
+      (void)f.sync();
+      if (!d.dev.request_failed())
+        break;
+      ++runs;
+      REQUIRE(f.sync());
+      REQUIRE(f.unmount());
+      d.dev.power_cut(block::lose_every_unflushed_write);
+      d.dev.power_on();
+      REQUIRE(f.mount());
+      REQUIRE(!f.vol.needs_repair());
+      CHECK(!f.check().fsinfo_stale);
+    }
+  CHECK(runs > 8);
+}
+
 TEST_CASE("fat flush: what the cache still has is written again, data first") {
   on_fat::disk d(image());
   on_fat::volume f(d);

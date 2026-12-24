@@ -590,8 +590,10 @@ task<result<void>> volume<D, CacheSectors>::write_fsinfo() {
   // come back here.
   fsinfo_dirty_ = false;
   auto s = co_await sector(l_.fsinfo_sector, kind::boot, access::write);
-  if (!s)
+  if (!s) {
+    fsinfo_dirty_ = true;
     co_return std::unexpected(s.error());
+  }
   store_le32(*s + 488, free_count_);
   store_le32(*s + 492, l_.valid_cluster(next_free_) ? next_free_ : 0xffffffffu);
   // Written now, with the FAT group (a boot-kind sector is in no group of its own).
