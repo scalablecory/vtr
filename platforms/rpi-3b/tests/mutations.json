@@ -1,8 +1,8 @@
 [
  {
   "file": "examples/web-app/rpi.cpp",
-  "from": "if (start_sd(time::clock_ref(clock))) {",
-  "to": "if (false && start_sd(time::clock_ref(clock))) {",
+  "from": "if (start_sd(irq, time::clock_ref(clock))) {",
+  "to": "if (false && start_sd(irq, time::clock_ref(clock))) {",
   "test": "m1_rpi_3b",
   "preset": "qemu-aarch64-kernel",
   "why": "the image reads its SD card at boot and reports the card's size and digest"

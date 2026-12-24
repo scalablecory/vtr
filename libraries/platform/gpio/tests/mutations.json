@@ -43,10 +43,26 @@
  },
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
-  "from": "disarmed_while_waiting_ = true;",
-  "to": "disarmed_while_waiting_ = false;",
+  "from": "  end(error::disarmed);",
+  "to": "  (void)0;",
   "test": "gpio_test",
   "why": "disarm completes the waiter with disarmed"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "  waiter_->result_ = std::unexpected(why);",
+  "to": "  waiter_->result_ = std::unexpected(why == error::fault ? error::disarmed : why);",
+  "test": "gpio_test",
+  "filter": "a driver ends a wait with its own error",
+  "why": "the task is told another error than the driver's"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "  if (waiter_ == nullptr || pending())",
+  "to": "  if (waiter_ == nullptr)",
+  "test": "gpio_test",
+  "filter": "an end loses no edge that is latched",
+  "why": "an edge latched before the end is not reported by the wait"
  },
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",

@@ -108,12 +108,24 @@ void print_boot_timing() noexcept;
 // 63, below the msi lines in use) of the calling core through the board's controller:
 // a GIC SPI (`<0 n flags>`, rising edge or high level; aarch64::bind_spi), or a BCM2835
 // line (`<bank irq>`, delivered on the boot core). A level-triggered line is masked when
-// it fires, and `rearm_irq` unmasks it once the driver has serviced the device (it would
-// otherwise fire again at once); an edge line needs no rearm. False for a controller or
-// specifier this platform does not route (a PPI, a falling edge or low level, another
-// controller's specifier), or a line bound already.
-bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept;
+// it fires, because it would otherwise fire again at once, and unmasked by `rearm_irq`; an
+// edge line stays unmasked.
+
+// Unmasks `line` once the driver has serviced the device. An interrupt_source's wait calls
+// this; a program that serves its device without one calls it itself.
 void rearm_irq(unsigned line) noexcept;
+// How a wait opens a line here.
+struct irq_gate {
+  static void open(unsigned line) noexcept { rearm_irq(line); }
+};
+// The source for wired interrupts: its wait opens the line (decision 0237). A program with
+// MSIs and software lines alone can take exec::interrupt_source.
+using interrupt_source = exec::basic_interrupt_source<irq_gate>;
+// Takes the source that is, or will be, this core's sink: the tree says whether the line is
+// level-triggered, so one that never opens a line does not compile. False for a controller
+// or specifier this platform does not route (a PPI, a falling edge or low level, another
+// controller's specifier), or a line bound already.
+bool bind_irq(interrupt_source& sink, const devicetree::blob::specifier& s, unsigned line) noexcept;
 
 // --- PCI Express (src/pci.cpp: linked only into images that use it; decision 0090) --------
 // The tree's pci-host-ecam-generic host bridge (QEMU's virt). Its description, read from
@@ -127,10 +139,9 @@ pci::ecam_access pci_config() noexcept;
 const pci::host_bridge& pci_bridge() noexcept;
 pci::resources pci_resources() noexcept;
 // A function's INTx (pci::topology_view::intx) through the host's interrupt-map to a GIC
-// SPI, raising sink line `line` as bind_irq does. INTx is level-triggered: the line is
-// masked when it fires and rearm_irq unmasks it once the driver has serviced the
-// function. False without a host, a map entry or a controller bind_irq takes.
-bool pci_bind_intx(const pci::intx_route& r, unsigned line) noexcept;
+// SPI, raising `sink`'s line `line` as bind_irq does. INTx is level-triggered. False without
+// a host, a map entry or a controller bind_irq takes.
+bool pci_bind_intx(interrupt_source& sink, const pci::intx_route& r, unsigned line) noexcept;
 // The DMA domain of every function below the host (no IOMMU: they share it): bus
 // addresses are physical and coherent, as QEMU's virt describes its host (dma-coherent,
 // no iommu-map, no dma-ranges). Nothing when the tree says otherwise: a function's DMA

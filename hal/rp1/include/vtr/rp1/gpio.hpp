@@ -261,22 +261,6 @@ public:
   static constexpr std::uint32_t count = gpio_regs::pin_count;
   static constexpr bool edges = Edges;
   using level_awaiter = gpio::level_awaiter<gpio_bank>; // wait_level's (gpio/level.hpp)
-  // wait_edge's: gpio/edge.hpp's, whose latch knows a disarm only, with fault for a lost link.
-  class edge_awaiter : public gpio::edge_awaiter {
-  public:
-    edge_awaiter(gpio_bank& bank, std::uint32_t pin, io::cancel_token token) noexcept
-      requires Edges
-        : gpio::edge_awaiter(bank.e_.latches[pin], token), bank_(&bank) {}
-    gpio::result<gpio::edge_event> await_resume() noexcept {
-      gpio::result<gpio::edge_event> seen = gpio::edge_awaiter::await_resume();
-      if (!seen && seen.error() == gpio::error::disarmed && bank_->e_.lost)
-        return std::unexpected(gpio::error::fault);
-      return seen;
-    }
-
-  private:
-    gpio_bank* bank_;
-  };
 
   // Writes VOLTAGE_SELECT for `voltage`; nothing else changes until a pin is taken.
   gpio_bank(gpio_blocks<W>&& blocks, bank_voltage voltage) noexcept;
@@ -335,10 +319,10 @@ public:
       (void)b_->arm(io_.index().value(), gpio::edge::none);
     }
     // Ends with fault when a poll finds the link down; the pin stays armed.
-    edge_awaiter wait_edge(io::cancel_token t = {}) noexcept
+    gpio::edge_awaiter wait_edge(io::cancel_token t = {}) noexcept
       requires Edges
     {
-      return edge_awaiter(*b_, io_.index().value(), t);
+      return gpio::edge_awaiter(b_->e_.latches[io_.index().value()], t);
     }
     // level_input (gpio/level.hpp), through the pin's level interrupt; edges may be armed
     // too. fault when RIO_IN reads all ones, or a poll finds the link down.
@@ -450,7 +434,6 @@ private:
     gpio::level_waiters<gpio_bank> levels; // the suspended level waits
     std::uint32_t armed = 0;               // pins with edges armed
     bool ack_owed = false;                 // source 0 may be masked: the next poll acknowledges it
-    bool lost = false;                     // the last poll that read the chip found the link down
     std::uint64_t gone = 0, stray = 0;
   };
 

@@ -103,9 +103,9 @@ frames of its own: `wait_edge` and `wait_level` are awaiters in the caller's fra
   while waiting, a level reached, already there, canceled and with one waiter, mux and
   pads); claims; release on handle destruction, a level wait's too, and the next owner's
   wait before the poll; abandoned and destroyed waiters; latch destroyed under a waiter; a
-  stuck line; a lost interrupt; a pulse before the poll; a pin without edge detection; a
-  refused pad option changing nothing; contention; `mmio_pin` over a register model;
-  `bank_bit`.
+  wait that its driver ends, which loses no edge; a stuck line; a lost interrupt; a pulse
+  before the poll; a pin without edge detection; a refused pad option changing nothing;
+  contention; `mmio_pin` over a register model; `bank_bit`.
 - `gpio_refused_1` to `_3`: a repeated or out-of-range static claim and a toggle on a
   layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
 - `gpio_asm_check`: the code generated for static and run-time pins.

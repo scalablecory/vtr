@@ -9,7 +9,7 @@ state, one core, no MMU, no heap, no networking. The register-level drivers are 
 over a `regs` bus, so the host tests run them against simulated registers.
 [USAGE.md](USAGE.md) shows it in use.
 
-- The NVIC: interrupt lines handed to an `exec::interrupt_source`, a software trigger.
+- The NVIC: interrupt lines handed to a `cortex_m::interrupt_source`, a software trigger.
 - A clock from a free-running CMSDK APB timer, its passes through zero counted to 64 bits.
 - A one-shot CMSDK timer that the idle wait arms before WFI.
 - The main stack's hardware limit (MSPLIM).
@@ -23,11 +23,11 @@ Untrusted input: none (nothing is parsed; the UART is output only).
 Footprint gate: `cm_constrained_footprint`.
 
 API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nvic_lines`,
-`enable_line`, `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the
-exception entries for the vector table. `interrupt_hook.hpp` has
-`VTR_CORTEX_M_INTERRUPT_HOOK`, an image's own code on one exception. The register-level
-drivers are `cmsdk_uart.hpp` and `cmsdk_timer.hpp`, generic over a `regs` bus, so the host
-tests run them against simulated registers.
+`interrupt_source`, `enable_line`, `self_interrupt`, `idle_source`, `print`,
+`semihosting_exit`, and the exception entries for the vector table. `interrupt_hook.hpp`
+has `VTR_CORTEX_M_INTERRUPT_HOOK`, an image's own code on one exception. The
+register-level drivers are `cmsdk_uart.hpp` and `cmsdk_timer.hpp`, generic over a `regs`
+bus, so the host tests run them against simulated registers.
 
 ## Files
 
@@ -85,11 +85,12 @@ tests run them against simulated registers.
   masked for longer than one wrap, a pass is lost and the clock falls behind by a whole
   period. Nothing in the profile masks for that long; the fault and panic paths do not
   return.
-- **A line needs `enable_line` after each interrupt.** The handler shuts the line that it
-  takes; a driver that forgets the call gets no second interrupt. `self_interrupt` opens
-  its line itself.
-- **A device served by a coroutine brings one interrupt with nothing to serve** after
-  `enable_line`: the NVIC marks a line still held at the handler's return as pending, and
+- **A line is shut from its interrupt to the next wait on it** (decision 0237). The
+  handler shuts it, and the `wait` of a `cortex_m::interrupt_source` opens it, so serve
+  the device before that. A program that serves its device without a wait calls
+  `enable_line`. `self_interrupt` opens its line itself.
+- **A device served by a coroutine brings one interrupt with nothing to serve** when its
+  line opens: the NVIC marks a line still held at the handler's return as pending, and
   keeps that when the device lets go. Clearing it would lose a pulse that came meanwhile.
   Ask the device's status, as `examples/cortex_m_meter.cpp` does.
 - **A console that takes nothing loses text.** `print` and `write` wait once for the UART,
@@ -122,7 +123,9 @@ tests run them against simulated registers.
   - `cm_constrained_qemu`: timer sleeps, ten NVIC-raised lines handed to a task, frames
     all returned.
   - `cm_held_line_qemu`: a device that holds its line is taken once and does not keep
-    others from running; pulses on a shut line wait for `enable_line` and come as one.
+    others from running; pulses on a shut line wait for the next wait and come as one.
+  - `cm_setup_twice_qemu`, `cm_setup_lines_qemu`: a second setup, and a board with more
+    lines than an `interrupt_source` has, panic.
   - `cm_overflow_qemu`: a runaway recursion stops at MSPLIM and is reported.
   - `cm_frames_qemu`: a frame the pools cannot hold panics.
   - `cm_console_stall_qemu`: a console that nobody reads costs one wait, then says what

@@ -66,9 +66,15 @@ std::optional<block> find(const char* compatible) {
   check(found.has_value(), compatible);
   return found;
 }
-bool bind(const devicetree::node& node, std::size_t index, unsigned line) {
+// What every check runs on.
+struct loop {
+  platform::clock clock;
+  exec::executor ex{time::clock_ref(clock)};
+  platform::interrupt_source irq{ex};
+};
+bool bind(loop& on, const devicetree::node& node, std::size_t index, unsigned line) {
   const auto spec = tree().interrupt(node, index);
-  return spec && bind_irq(*spec, line);
+  return spec && bind_irq(on.irq, *spec, line);
 }
 
 struct work_done : detached_hook {
@@ -81,30 +87,27 @@ struct work_done : detached_hook {
 // Polls `driver` once, then when its line fires, until the work has ended and the line has
 // fired `least` times.
 template <class Driver>
-task<void> service(Driver& driver, exec::interrupt_source& irq, unsigned line,
+task<void> service(Driver& driver, platform::interrupt_source& irq, unsigned line,
                    const work_done& work, unsigned least) {
   (void)driver.poll();
   for (unsigned fired = 0; !work.done || fired < least; ++fired) {
     (void)co_await irq.wait(line);
     (void)driver.poll();
-    rearm_irq(line);
   }
 }
-// Runs `work`, `driver` serviced as above. Afterwards the line is armed: a level that poll()
-// left high would fire again.
+// Runs `work`, `driver` serviced as above. Afterwards the line is opened, as a next wait would:
+// a level that poll() left high would fire again.
 template <class Driver>
-void run(Driver& driver, unsigned line, task<void> work, unsigned least) {
-  platform::clock clock;
-  exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+void run(loop& on, Driver& driver, unsigned line, task<void> work, unsigned least) {
   interrupt_lines lines;
-  lines.set_sink(&irq);
+  lines.set_sink(&on.irq);
   idle_source idle;
   work_done hook;
   start_detached(std::move(work), &hook);
-  exec::run(ex, service(driver, irq, line, hook, least), idle, irq);
+  exec::run(on.ex, service(driver, on.irq, line, hook, least), idle, on.irq);
   const auto taken = interrupts_taken().device;
-  for (const time::instant end = clock.now() + time::milliseconds(2); clock.now() < end;)
+  rearm_irq(line);
+  for (const time::instant end = on.clock.now() + time::milliseconds(2); on.clock.now() < end;)
     ;
   check(interrupts_taken().device == taken, "the line is low once the driver was polled");
 }
@@ -138,10 +141,11 @@ task<void> eeprom(bsc_t& controller) {
     same = read.buffer.bytes()[1 + i] == static_cast<std::byte>(want[i]);
   check(same, "read back what was written");
 }
-void i2c_check(bcm2835::gpio_bank<bus>& pins) {
+void i2c_check(loop& on, bcm2835::gpio_bank<bus>& pins) {
   const auto at = find("brcm,bcm2835-i2c");
   const auto core = at ? tree().clock_rate(at->node, 0) : std::nullopt;
-  if (!core || !bcm2835::route(pins, bcm2835::pin_groups::bsc1) || !bind(at->node, 0, bsc_line)) {
+  if (!core || !bcm2835::route(pins, bcm2835::pin_groups::bsc1) ||
+      !bind(on, at->node, 0, bsc_line)) {
     check(false, "BSC1's clock, pins and interrupt");
     return;
   }
@@ -152,7 +156,7 @@ void i2c_check(bcm2835::gpio_bank<bus>& pins) {
   bsc_t controller(
       at->registers, clock,
       {.core_hz = static_cast<std::uint32_t>(*core), .restart_may_become_stop_start = true});
-  run(controller, bsc_line, eeprom(controller), 1);
+  run(on, controller, bsc_line, eeprom(controller), 1);
   print("i2c: an EEPROM page written and read back, and the line fired\n");
 }
 
@@ -171,16 +175,17 @@ task<void> flash(spi_t& controller) {
   print("spi: flash identity %02x %02x %02x\n", static_cast<unsigned>(id[0]),
         static_cast<unsigned>(id[1]), static_cast<unsigned>(id[2]));
 }
-void spi_check(bcm2835::gpio_bank<bus>& pins) {
+void spi_check(loop& on, bcm2835::gpio_bank<bus>& pins) {
   const auto at = find("brcm,bcm2835-spi");
   const auto core = at ? tree().clock_rate(at->node, 0) : std::nullopt;
-  if (!core || !bcm2835::route(pins, bcm2835::pin_groups::spi0) || !bind(at->node, 0, spi_line)) {
+  if (!core || !bcm2835::route(pins, bcm2835::pin_groups::spi0) ||
+      !bind(on, at->node, 0, spi_line)) {
     check(false, "SPI0's clock, pins and interrupt");
     return;
   }
   platform::clock clock;
   spi_t controller(at->registers, clock, {.core_hz = static_cast<std::uint32_t>(*core)});
-  run(controller, spi_line, flash(controller), 0);
+  run(on, controller, spi_line, flash(controller), 0);
 }
 
 // --- DMA -------------------------------------------------------------------------------
@@ -196,12 +201,12 @@ task<void> copy(channel_t& channel, std::uint32_t size) {
     same = done.destination.bytes()[i] == static_cast<std::byte>(i ^ (i >> 8));
   check(same, "a chained copy");
 }
-void dma_check() {
+void dma_check(loop& on) {
   const auto at = find("brcm,bcm2835-dma");
   const auto bus_zero = at ? tree().dma_address(at->node, 0) : std::nullopt;
   const auto property = at ? at->node.find("brcm,dma-channel-mask") : std::nullopt;
   const auto mask = property ? property->cell(0) : std::nullopt;
-  if (!bus_zero || !mask || !bind(at->node, dma_number, dma_line)) {
+  if (!bus_zero || !mask || !bind(on, at->node, dma_number, dma_line)) {
     check(false, "the DMA engine's ranges, mask and channel 4's interrupt");
     return;
   }
@@ -213,18 +218,19 @@ void dma_check() {
     check(false, "channel 4");
     return;
   }
-  run(channel, dma_line, copy(channel, 3072), 1);
+  run(on, channel, dma_line, copy(channel, 3072), 1);
   print("dma: 3072 bytes copied in 3 control blocks, and the line fired\n");
 }
 } // namespace
 
 int vtr::platform::app_main() noexcept {
+  loop on;
   if (const auto gpio = find("brcm,bcm2835-gpio")) {
     bcm2835::gpio_bank<bus> pins(gpio->registers);
-    i2c_check(pins);
-    spi_check(pins);
+    i2c_check(on, pins);
+    spi_check(on, pins);
   }
-  dma_check();
+  dma_check(on);
   if (ok)
     print("bus irq demo ok\n");
   return ok ? 0 : 1;
