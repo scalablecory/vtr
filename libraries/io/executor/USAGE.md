@@ -438,7 +438,7 @@ What else can happen, by what you see:
 - **A task does not notice what another thread did.** An executor, its tasks, sources and
   tokens belong to one thread, and no other may call them, not even `request_cancel()`.
   What comes from outside, such as a key or a signal, has to come through `poll` and
-  `wait` of your machine. The one call for other threads is `irq_line::raise`, in
+  `wait` of your machine. The one call for other threads is `interrupt_source::raise`, in
   `<vtr/exec/interrupt.hpp>`, and your `wait` has to wake up for it.
 - **Everything is slow in fits.** A task computes, and nobody else gets a turn. To find
   out, set a threshold. To cure it, step aside with `yield`. Two courses are computed

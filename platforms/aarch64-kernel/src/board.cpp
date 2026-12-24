@@ -51,7 +51,7 @@ unsigned local_core(std::uint64_t mpidr) noexcept { return static_cast<unsigned>
 // The BCM2836 local controller is the root on raspi3b: each core's IRQ shows its virtual
 // timer (local line 3) and its mailbox 0 (local line 4: the doorbell), and the boot core's
 // the BCM2835 controller (local line 8). A device line is masked when it fires and stays
-// masked until its driver calls rearm_irq. At most 32 lines in one entry.
+// masked until its driver's next wait (rearm_irq). At most 32 lines in one entry.
 void bcm_irq() noexcept {
   const unsigned core = local_core(aarch64::this_mpidr());
   const std::uint32_t src = local.p->source(core);
@@ -165,7 +165,8 @@ void early_failure() noexcept {
 
 namespace vtr::platform {
 
-bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept {
+bool bind_irq(interrupt_source& sink, const devicetree::blob::specifier& s,
+              unsigned line) noexcept {
   using namespace detail;
   if (line >= 64)
     return false;
@@ -174,7 +175,9 @@ bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept {
         !(s.provider.compatible("arm,gic-400") || s.provider.compatible("arm,cortex-a15-gic")))
       return false;
     const auto w = aarch64::gic::decode_spi(s.cells[0], s.cells[1], s.cells[2]);
-    return w.id && aarch64::bind_spi(w.id, line, w.edge);
+    if (!w.id)
+      return false;
+    return w.edge ? aarch64::bind_spi(w.id, line) : aarch64::bind_level_spi(sink, w.id, line);
   }
   if (!armctrl.p || s.count != 2 || !s.provider.compatible("brcm,bcm2836-armctrl-ic"))
     return false;

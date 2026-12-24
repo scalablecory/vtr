@@ -33,7 +33,9 @@ extern "C" void vtr_local_apic_fallback(detail::core_block& core,
 // `x2apic` (the CPU has it), else through its registers at 0xfee00000, and fills in `core`'s
 // APIC id and MSI address. x86_64::idle_source does not work after it: nothing arms its timer.
 // Panics if the APIC's registers are anywhere else (the page tables map only that address
-// uncached), or in the cases setup_cpu documents for the x2APIC.
+// uncached), if they are asked for while the APIC is in x2APIC mode, or in the cases setup_cpu
+// documents for the x2APIC. Called again, the last mode asked for holds; every core uses the
+// boot core's.
 void setup_local_apic_without_timer(detail::core_block& core, bool x2apic) noexcept;
 
 } // namespace vtr::x86_64
