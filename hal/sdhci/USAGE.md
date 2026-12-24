@@ -10,6 +10,11 @@ down what it does: an SD host controller, SDHCI for short. This library drives i
 **On a computer that runs Linux, use a file.** Linux has both drivers, and has met more
 bad cards than anybody. This is for a program that has the board to itself.
 
+Without Linux there is also [Circle](https://github.com/rsta2/circle), which has met real
+Pis and their cards for years, and brings the board and the files with it. This library is
+for a program made of this repository's coroutines, and one whose bad days with a card you
+want to test at your PC.
+
 Where it works today:
 
 | your slot | |
@@ -87,7 +92,7 @@ inline const char* why(vtr::io::error e) {
   case timed_out:
     return "the card does not get ready";
   default:
-    return "the card answers, and what it says makes no sense";
+    return "the card or the wires to it do not work";
   }
 }
 
@@ -110,12 +115,14 @@ vtr::task<bool> report(Card& card, void (*print)(const char*, ...)) {
 
 - **Two objects, one on the other.** `on.host` is the controller, this library's
   `vtr::sdhci::host`. `vtr::sd::card` is the card in it. It needs the loop for its time
-  limits: a card that says nothing is given up after a second at most.
+  limits: a command that the card does not answer is given up after a second at most, and a
+  call that sends several can take a few seconds. The limits hold while the loop polls
+  `host`.
 - **`init` greets whichever card is there.** The `{}` is where a program puts its way to
-  cancel the wait. What `init` cannot do comes back as an error code. The calls after it
-  throw when they fail.
+  cancel the wait. What `init` cannot do comes back as an error code; only when memory
+  runs out does it throw.
 - `4 wires` and `25 MHz` are what card and controller agreed on. That moves up to 12.5 MB
-  in a second. The card says how much it does itself.
+  in a second, if the card is that fast inside.
 
 `bench`, from [`slot_bench.hpp`](examples/slot_bench.hpp), is the model's surroundings: a
 clock, the loop that runs the program, and `host`. Link `vtr::sdhci`, `vtr::sd` and
@@ -142,7 +149,7 @@ vtr::task<void> look(slot_type& slot, vtr::exec::executor& loop, bool& good) {
   good = co_await report(card, &vtr::aarch64::print);
 }
 
-// `clock_hz` is what drives the controller: the Pi's firmware knows it, and it is 250 MHz on QEMU.
+// `clock_hz` is the clock that drives the controller. The Pi's firmware knows it.
 bool card_in_pi(std::uint32_t clock_hz) {
   // The slot's six wires go to one of the chip's two controllers.
   pi::gpio_bank<registers> pins(registers(0x3f20'0000));
@@ -169,27 +176,93 @@ A test boots this on QEMU's Pi with a small card, and once without one:
 QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz
 ```
 
-The function wants a start-up that has set the processor up and mapped the memory from
-`0x3f00'0000` on as device memory. This repository's
+The function wants a start-up that has set the processor and its counter up, mapped the
+memory from `0x3f00'0000` on as device memory, and has memory for coroutines, exceptions
+and a console. This repository's
 [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is one, and
 [calls it](../../platforms/aarch64-kernel/demo/guides_sd_demo.cpp).
 
 - **The slot has two possible controllers,** and `route` gives its wires to this one. The
   chip's other one is `bcm2835::sdhost`, and a `vtr::sd::card` takes that as well. On a Pi
   with Wi-Fi this one is also the only way to the Wi-Fi chip, so the card and the Wi-Fi
-  cannot both have it.
+  cannot both have it. A start-up that gave it the Wi-Fi's wires has to take them away.
 - **`card_detect_broken` is true on a Pi:** nothing tells the controller whether a card is
   in. So an empty slot is found only because nobody answers.
 - **The clock is a number that you must get right.** With one that is too low, the card
   runs too fast and its answers come out garbled. Ask the firmware:
   `firmware.clock_rate(pi::clock_id::emmc)`, with the `firmware` of
-  [`bcm2835`'s guide](../bcm2835/USAGE.md).
-- **The loop never sleeps here.** The controller has an interrupt, and a program that
-  sleeps calls `host.poll()` when it comes, as
+  [`bcm2835`'s guide](../bcm2835/USAGE.md). An answer of 0 is no answer: do not start with
+  it.
+- **The loop never sleeps here.** The controller has an interrupt. A program that sleeps
+  gives the slot to `exec::run` all the same, which starts the requests. When the
+  interrupt has come, a task of the program calls the slot's `poll()` and then turns the
+  interrupt's line on again, as
   [this one](../../platforms/aarch64-kernel/demo/sd_demo.cpp) does.
 - On another board, `init(registers, clock)` without the braces is right when the
-  controller says itself how fast its clock is and has a wire for the card. A chip whose
-  slot needs power or clocks switched on wants that done before.
+  controller says itself that it gives 3.3 volts and how fast its clock is, and has a wire
+  that tells whether a card is in. Its registers have to allow accesses of 32 bits. A chip
+  whose slot needs power or clocks switched on wants that done before.
+
+More about the board: [`bcm2835`](../bcm2835/USAGE.md) for the pins and the firmware,
+[`aarch64`](../aarch64/README.md) for the processor,
+[`regs`](../../libraries/platform/regs/README.md) for `mmio_bus`.
+
+## Keep a number without files
+
+A block is 512 bytes, and a card is a row of them. For a number, one is enough. This
+counts how often a machine was started:
+
+<!-- example: examples/sdhci_blocks.cpp#count -->
+```cpp
+using card_type = vtr::sd::card<bench::driver, vtr::exec::executor>;
+
+// What our block holds. The mark tells it from a block that somebody else wrote.
+struct starts {
+  std::uint32_t mark = 0x54524154, count = 0;
+};
+
+// Adds one to the count in block `at`, and returns it. 0: the block is not ours, or the card is
+// busy with another request. A card that fails throws vtr::failure.
+vtr::task<std::uint32_t> count_start(card_type& card, std::uint64_t at) {
+  vtr::static_storage<vtr::sd::block_bytes> block{}; // aligned as the controller wants it
+  const auto got = co_await card.read_blocks(at, 1, block.borrow());
+  if (!got.status)
+    co_return 0;
+  starts now;
+  std::memcpy(&now, block.bytes, sizeof(now));
+  if (now.mark != starts{}.mark)
+    co_return 0;
+
+  ++now.count;
+  std::memcpy(block.bytes, &now, sizeof(now));
+  vtr::lease bytes = block.borrow();
+  bytes.commit(bytes.tailroom()); // the whole block is to be written
+  const auto put = co_await card.write_blocks(at, std::move(bytes));
+  co_return put.status ? now.count : 0;
+}
+```
+
+Two starts, with the card in the slot:
+
+<!-- output: examples/sdhci_blocks.out -->
+```text
+start number 1
+start number 2
+```
+
+- **You choose the block, and nobody stops you.** Block 0 says where the partitions are,
+  and the files are behind that. On a card that a PC formatted, the blocks between the two
+  are often free, and a Pi's card has nothing in them. Make the mark at your PC, or
+  write it once by a button that somebody has to press: a program that finds no mark cannot
+  tell a new card from one that holds something.
+- **The memory starts at a multiple of 4,** or the request throws `invalid argument`.
+  `static_storage` does. A plain array with `alignas(4)` is right only when it is `static`
+  or in a type: g++ 14 ignores the word on a variable in a coroutine.
+- **A number is in `status` when the request did not run:** another one does
+  (`no_buffer_space`), or you canceled it. A card that fails throws.
+- One request takes up to 128 blocks. A finished write is on the card. When the power goes
+  during a write, the block can hold the old bytes, the new ones or neither, so a number
+  that must not be lost goes into two blocks in turn, each with a checksum.
 
 ## Write a line to a file
 
@@ -204,8 +277,8 @@ using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;
 using part_type = vtr::block::slice<card_type>;
 
 // Adds a line to the end of a file on the card's first partition, and makes the file if it is not
-// there. When this returns, the line outlives a power cut. `sectors` has room for eight blocks.
-// Whatever fails throws std::bad_expected_access.
+// there. When this returns, the line outlives a power cut. One call at a time. `sectors` is aligned
+// to 4 bytes and has room for eight blocks. Whatever fails throws: the line may be there or not.
 vtr::task<void> add_line(card_type& card, std::string path, std::string line,
                          std::span<std::byte> sectors) {
   vtr::lease block = vtr::lease::borrow(sectors);
@@ -216,12 +289,16 @@ vtr::task<void> add_line(card_type& card, std::string path, std::string line,
 
   fat::volume<part_type> volume;
   (co_await volume.mount(part, sectors)).value();
+  if (volume.needs_repair()) { // the power went, or the card, before an earlier unmount
+    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
+    (co_await fat::repair(volume, bitmap)).value();
+  }
   fat::file log = (co_await volume.open(path, {.create = true})).value();
   vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
   bytes.commit(bytes.tailroom()); // all of the line is to be written
   (co_await volume.write(log, log.size, std::move(bytes))).first.value();
-  std::printf("%s has %u bytes now\n", path.c_str(), log.size);
   (co_await volume.unmount()).value();
+  std::printf("%s has %u bytes now\n", path.c_str(), log.size);
 }
 ```
 
@@ -231,11 +308,13 @@ It notes when a door opens:
 ```cpp
 // Each time the door opens.
 vtr::task<void> door_opens(card_type& card, std::string when) {
-  static std::array<std::byte, 8UL * 512> sectors;
+  alignas(4) static std::array<std::byte, 8UL * 512> sectors;
   try {
+    if (!card.converted().ready()) // not greeted yet, or exchanged
+      (co_await card.converted().init({})).value();
     co_await add_line(card, "/door.txt", when + " open\n", sectors);
-  } catch (const std::exception& failed) {
-    std::printf("nothing is written: %s\n", failed.what());
+  } catch (const std::exception&) {
+    std::printf("the line of %s may be missing\n", when.c_str());
   }
 }
 ```
@@ -243,12 +322,20 @@ vtr::task<void> door_opens(card_type& card, std::string when) {
 <!-- output: examples/sdhci_log.out -->
 ```text
 /door.txt has 11 bytes now
+the line of 12:05 may be missing
 /door.txt has 22 bytes now
 ```
 
-`card` has met the card before, with `co_await card.converted().init({})`. On the card is
-then a file `door.txt` with two lines, for any PC.
+At 12:05 the card was not in the slot. On it is now a file `door.txt` with two lines, for
+any PC. `card.converted()` is the `vtr::sd::card` inside, for `init` and `ready`.
 
+- **One call at a time.** Two doors that open together would write over each other's lines:
+  let one task write for all.
+- **A line that was reported written is safe from a power cut after it.** A cut while a
+  later line is written can, on some cards, take earlier blocks with it. For a log that
+  matters begin a new file now and then.
+- **The volume is put in order first,** with `fat::repair`, when the last one was not
+  closed: the power went, or the card. Without that every later line would be refused.
 - **`add_line` opens and closes the file system for each line.** That is the simple way to
   have every line safe, and wears the card more than it must. For many lines keep the
   volume open and call `sync`: [`fat`'s guide](../../libraries/storage/fat/USAGE.md) keeps
@@ -256,27 +343,36 @@ then a file `door.txt` with two lines, for any PC.
 - **On a Pi this is the partition that it starts from.** A file more does no harm. A
   mistake there, and the Pi does not start until you repair the card at a PC. Try it with
   a card that you can spare.
-- For blocks without files, `card.write_blocks` and `card.read_blocks` take 512 bytes
-  each, up to 128 blocks at once, one request at a time. A finished write is on the card.
+- **Cards of more than 32 GB** come with exFAT, and `mount` refuses them:
+  [`exfat`](../../libraries/storage/exfat/README.md) is for those.
+- The parts: [`block`](../../libraries/storage/block/README.md) for the slice of a card,
+  [`partition`](../../libraries/storage/partition/README.md) for the table in block 0.
 
 ## When it goes wrong
 
-Somebody pulls the card, for one. This reads a block after each such event:
+Somebody pulls the card, for one. This reads a block after each such event, with `card` a
+plain `vtr::sd::card` and `storage` 512 bytes:
 
 <!-- example: examples/sdhci_faults.cpp#again -->
 ```cpp
-// Reads a block. Asks for the card anew when it is another one than before.
+// Reads a block. Greets the card first if it has not been, or is another one than before.
 vtr::task<void> look(card_type& card, const char* after) {
-  std::printf("%-20s ", after);
+  std::printf("%-15s ", after);
   try {
-    if (card.exchanged() && !co_await card.init({})) {
-      std::puts("no card yet");
-      co_return;
+    if (!card.ready()) {
+      const auto met = co_await card.init({});
+      if (!met) {
+        std::puts("no card");
+        co_return;
+      }
     }
-    (void)co_await card.read_blocks(0, 1, vtr::lease::borrow(storage));
-    std::printf("read from card %08x\n", vtr::sd::parse_cid(card.info().cid).serial);
+    const auto got = co_await card.read_blocks(0, 1, vtr::lease::borrow(storage));
+    if (got.status)
+      std::printf("read from card %08x\n", vtr::sd::parse_cid(card.info().cid).serial);
+    else // another request runs
+      std::puts("busy");
   } catch (const vtr::failure& failed) {
-    std::printf("%s%s\n", failed.what(), card.exchanged() ? ": it is another card, or none" : "");
+    std::printf("%s%s\n", failed.what(), card.ready() ? "" : ": another card, or none");
   }
 }
 ```
@@ -286,7 +382,6 @@ This is a bad day for the slot:
 <!-- example: examples/sdhci_faults.cpp#day -->
 ```cpp
 card_type card(on.host, on.loop);
-(void)co_await card.init({});
 co_await look(card, "at first:");
 
 on.slot.pull_card();
@@ -295,9 +390,17 @@ on.slot.put_card();
 co_await look(card, "put back:");
 
 on.slot.pull_card();
+co_await look(card, "pulled out:");
+co_await look(card, "still out:");
+co_await look(card, "still out:");
+on.slot.put_card();
+co_await look(card, "put back:");
+
+on.slot.pull_card();
 on.slot.card.o_.serial = 0xcafe; // somebody has a second card
 on.slot.put_card();
 co_await look(card, "another one:");
+co_await look(card, "and again:");
 co_await look(card, "and again:");
 
 on.slot.card.data_crc_errors = 1; // the wires are bad for a moment
@@ -307,38 +410,50 @@ co_await look(card, "and again:");
 
 <!-- output: examples/sdhci_faults.out -->
 ```text
-at first:            read from card 12345678
-pulled out:          not connected
-put back:            read from card 12345678
-another one:         timed out
-and again:           not found: it is another card, or none
-a bad contact:       I/O failure
-and again:           read from card 0000cafe
+at first:       read from card 12345678
+pulled out:     not connected
+put back:       read from card 12345678
+pulled out:     not connected
+still out:      not found: another card, or none
+still out:      no card
+put back:       read from card 12345678
+another one:    timed out
+and again:      not found: another card, or none
+and again:      read from card 0000cafe
+a bad contact:  I/O failure
+and again:      read from card 0000cafe
 ```
 
 - **The first request after a card was pulled fails.** The next one looks whether the same
-  card is back, by its maker and serial number, and goes on.
-- **With another card in the slot everything fails until you call `init`.** Otherwise a
-  program could write one card's directory onto another. After `init`, a file system has
-  to be mounted anew.
+  card is back, by the number that its maker gave it, and goes on. If it is not there, the
+  card counts as exchanged, also when it comes back later.
+- **After an exchange everything fails until you call `init`.** Otherwise a program could
+  write one card's directory onto another. After `init`, a file system has to be mounted
+  anew. `card.ready()` is false whenever `init` is due.
 - **A card that a PC wrote meanwhile looks like the same card.** A program that kept a
   file system open would then damage it. `add_line` mounts anew for each line, so it is
-  safe.
+  safe. Cheap cards that all have one number cannot be told apart either.
+- **After a restart nothing is known.** `exchanged()` compares with the card that `init`
+  met. To know a card again next week, keep its number.
 - **A bad contact costs one request.** Try it again, and after some failures in a row tell
-  somebody. The same goes for a card that is worn out.
+  somebody. The same goes for a card that is worn out. A contact that stays bad looks like
+  an exchanged card.
 - A write that was under way when the card went may be there, half there or not.
-- On a slot that cannot tell whether a card is in, as a Pi's, the text after a pulled card
-  is `timed out`.
-- A card with its switch on "lock" is not noticed: the switch is only a notch that the
-  slot can feel, and this driver does not ask it.
+- `not connected` comes also from a controller that was not started. On a slot that cannot
+  tell whether a card is in, as a Pi's, a pulled card is `timed out`, or `I/O failure` in
+  the middle of a transfer.
+- A card with its switch on "lock" is written all the same: the switch is only a notch
+  that the slot can feel, and this driver does not ask it.
 
 `host.stats()` counts what went wrong on the wires, and `card.stats()` what the card said.
 
 ## More than reading and writing
 
-- **Twice as fast.** `vtr::sd::high_speed_card`, from `<vtr/sd/high_speed.hpp>`, in the
-  place of `vtr::sd::card` raises the clock to 50 MHz when the card and the controller
-  can, and goes back when that fails. On real hardware nobody has tried it.
+- **Up to twice as fast.** `vtr::sd::high_speed_card`, from `<vtr/sd/high_speed.hpp>`, in
+  the place of `vtr::sd::card` raises the clock to 50 MHz at most when the card and the
+  controller can; from a Pi's 250 MHz that makes 41.7. After three requests in a row that
+  failed it goes back, and those three are lost. On real hardware nobody has tried it. For
+  files, `vtr::io::legacy_block_device` goes around it.
 - **The processor carries each word** between the controller and memory. With
   `vtr::sdhci::host<vtr::sdhci::adma2<registers, dma>>` the controller fetches the data
   itself, where it can. The Pi's cannot.
@@ -346,17 +461,23 @@ and again:           read from card 0000cafe
 - **A Wi-Fi chip in the place of a card:** `host<sdio_slot<registers>>` is for
   [`sdio`](../../libraries/storage/sdio/README.md).
 
-`host.shutdown()`, and the destructor, end what is under way and switch the clock off. Who
-waits then gets a failure, `closed`, and may call `host.init` again at once.
+`host.shutdown()` ends what is under way and switches the clock off. Who waits then gets a
+failure, `closed` (a write that waited for the card may get `timed out` half a second
+later), and may call `host.init` again at once. Then call `card.init` before anything
+else, and mount files anew. Destroy the host only when nothing runs on the card.
 
 ## Testing your program
 
 `slot_model` has the two models. `slot.card.block(n)` is a block's 512 bytes, for you to
-prepare and to look at afterwards. `slot_model({.blocks = 4096, .serial = 7})` is another
-card. `slot.card.data_crc_errors = 3` makes the next three blocks arrive broken,
-`data_stalls` lets them never come, and `never_powered_up = true` is a card that does not
-get ready. `slot.chip.violations` and `slot.card.violations` list each rule that a driver
-broke, and stay empty unless you change one.
+prepare and to look at afterwards; a new card is all zeros. `slot_model({.blocks = 4096,
+.serial = 7})` is another card, its size a multiple of 1024 blocks. For a new card in the
+same slot set `slot.card.o_.serial`, and the blocks, between `pull_card` and `put_card`.
+
+`slot.card.data_crc_errors = 3` makes the next three blocks arrive broken. `data_stalls`
+does not let the next blocks come that are read. `never_powered_up = true` is a card that
+does not get ready. `slot.chip.violations` and `slot.card.violations` list each rule that
+was broken. They stay empty, but for one line of the card's when it is exchanged between
+two requests, before the driver knows.
 
 With QEMU, `-M raspi3b -drive if=sd,format=raw,file=card.img` has the card in the Pi's
 slot. The size of `card.img` must be a power of two.

@@ -37,7 +37,9 @@ when it fires (all status enables and signal enables are on, so a level line ass
 anything is pending).
 
 Untrusted input: the controller's interrupt status while a request runs, fuzzed by
-`sdhci_status_fuzz` Footprint gate: `sdhci_footprint`
+`sdhci_status_fuzz`.
+
+Footprint gate: `sdhci_footprint`
 
 ## Files
 
@@ -93,6 +95,9 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
   waits for the inhibit bits at most `inhibit_limit` (750 ms by the clock `init` is
   given, longer than an SDXC erase's 500 ms busy), then the lines are reset and it fails
   with `io_failure`.
+- After each write to Host Control or Clock Control the driver reads for `crossing_time`
+  (10 µs), or `crossing_polls` (1000) times when the clock stands still: `init` waits so
+  six times, `set_clock` three times.
 - Before a command the completion, buffer and error status bits are cleared, so status
   left from an earlier request cannot end it; a Transfer Complete before every block moved
   fails the request (`io_failure`) after a DAT line reset.
@@ -118,6 +123,11 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - High Speed Enable on the BCM2835 is not tried on hardware. From memory, not checked for
   this driver: Linux leaves the bit alone on this block and only raises the clock. If a
   board fails at 41.7 MHz, `sd::high_speed_card` goes back to default speed.
+- Lost writes on the BCM2835: its block can lose the second of two writes to one register
+  within two SD clocks (Linux's `drivers/mmc/host/sdhci-iproc.c`, 6.12). The driver waits
+  after each write to Host Control and Clock Control, which it writes several times in a
+  row. A second clear of the interrupt status can be lost too: the bit then stays set,
+  and the next `poll()` clears it. Not tried on hardware.
 - That the BCM2835's block drops the card interrupt with its status enable, and ignores
   the spare bytes of a block's last word, is assumed from the standard; its manual does
   not say so.

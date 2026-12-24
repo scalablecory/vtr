@@ -52,7 +52,7 @@ vtr::task<void> prepare(driver& disk, std::span<std::byte> sectors) {
   (co_await volume.mount(part, sectors)).value();
   fat::file file = (co_await volume.open("/settings.txt", {.create = true})).value();
   constexpr std::string_view text = "language=en\nscreen=1920x1080\n";
-  alignas(4) std::array<std::byte, text.size()> bytes;
+  alignas(4) static std::array<std::byte, text.size()> bytes;
   std::ranges::copy(std::as_bytes(std::span(text)), bytes.begin());
   vtr::lease lent = vtr::lease::borrow(bytes);
   lent.commit(bytes.size());

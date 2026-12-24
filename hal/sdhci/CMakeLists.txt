@@ -22,6 +22,8 @@ vtr_benchmark(NAME sdhci_bench SOURCES benchmarks/sdhci_bench.cpp DEPS sdhci exe
 vtr_example(NAME sdhci_first SOURCES examples/sdhci_first.cpp examples/card_report.hpp
   examples/slot_bench.hpp DEPS sdhci sd executor OUTPUT examples/sdhci_first.out
   FOOTPRINT sdhci)
+vtr_example(NAME sdhci_blocks SOURCES examples/sdhci_blocks.cpp examples/slot_bench.hpp
+  DEPS sdhci sd executor OUTPUT examples/sdhci_blocks.out)
 vtr_example(NAME sdhci_log SOURCES examples/sdhci_log.cpp examples/slot_bench.hpp
   DEPS sdhci sd executor block fat partition OUTPUT examples/sdhci_log.out)
 vtr_example(NAME sdhci_faults SOURCES examples/sdhci_faults.cpp examples/slot_bench.hpp

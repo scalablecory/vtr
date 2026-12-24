@@ -26,7 +26,7 @@ vtr::task<void> look(slot_type& slot, vtr::exec::executor& loop, bool& good) {
   good = co_await report(card, &vtr::aarch64::print);
 }
 
-// `clock_hz` is what drives the controller: the Pi's firmware knows it, and it is 250 MHz on QEMU.
+// `clock_hz` is the clock that drives the controller. The Pi's firmware knows it.
 bool card_in_pi(std::uint32_t clock_hz) {
   // The slot's six wires go to one of the chip's two controllers.
   pi::gpio_bank<registers> pins(registers(0x3f20'0000));

@@ -11,6 +11,8 @@ register model (`tests/sim_sdhci.hpp`) and fails on any register access the core
 refuse or any controller or card rule broken.
 
 - Initialization and its failures; both clock dividers.
+- The time between two writes to Host Control or Clock Control: the model counts register
+  accesses between them in every case, and one case has a running clock.
 - The block contract suite for SDHC and SDSC cards over the controller; multi-block
   transfers.
 - High speed: raised and taken back with the SD clock stopped, by the capabilities or a

@@ -9,7 +9,9 @@
 #include <exception>
 #include <span>
 #include <string>
+#include <vector>
 #include <vtr/block/slice.hpp>
+#include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
 #include <vtr/fat/format.hpp>
 #include <vtr/partition/build.hpp>
@@ -24,8 +26,8 @@ using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;
 using part_type = vtr::block::slice<card_type>;
 
 // Adds a line to the end of a file on the card's first partition, and makes the file if it is not
-// there. When this returns, the line outlives a power cut. `sectors` has room for eight blocks.
-// Whatever fails throws std::bad_expected_access.
+// there. When this returns, the line outlives a power cut. One call at a time. `sectors` is aligned
+// to 4 bytes and has room for eight blocks. Whatever fails throws: the line may be there or not.
 vtr::task<void> add_line(card_type& card, std::string path, std::string line,
                          std::span<std::byte> sectors) {
   vtr::lease block = vtr::lease::borrow(sectors);
@@ -36,12 +38,16 @@ vtr::task<void> add_line(card_type& card, std::string path, std::string line,
 
   fat::volume<part_type> volume;
   (co_await volume.mount(part, sectors)).value();
+  if (volume.needs_repair()) { // the power went, or the card, before an earlier unmount
+    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
+    (co_await fat::repair(volume, bitmap)).value();
+  }
   fat::file log = (co_await volume.open(path, {.create = true})).value();
   vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
   bytes.commit(bytes.tailroom()); // all of the line is to be written
   (co_await volume.write(log, log.size, std::move(bytes))).first.value();
-  std::printf("%s has %u bytes now\n", path.c_str(), log.size);
   (co_await volume.unmount()).value();
+  std::printf("%s has %u bytes now\n", path.c_str(), log.size);
 }
 // guide: end
 
@@ -53,21 +59,26 @@ vtr::task<void> prepare(card_type& card, std::span<std::byte> sectors) {
 // guide: door
 // Each time the door opens.
 vtr::task<void> door_opens(card_type& card, std::string when) {
-  static std::array<std::byte, 8UL * 512> sectors;
+  alignas(4) static std::array<std::byte, 8UL * 512> sectors;
   try {
+    if (!card.converted().ready()) // not greeted yet, or exchanged
+      (co_await card.converted().init({})).value();
     co_await add_line(card, "/door.txt", when + " open\n", sectors);
-  } catch (const std::exception& failed) {
-    std::printf("nothing is written: %s\n", failed.what());
+  } catch (const std::exception&) {
+    std::printf("the line of %s may be missing\n", when.c_str());
   }
 }
 // guide: end
 
 vtr::task<void> day(bench& on) {
-  static std::array<std::byte, 8UL * 512> sectors;
+  alignas(4) static std::array<std::byte, 8UL * 512> sectors;
   card_type card(on.host, on.loop);
   (co_await card.converted().init({})).value();
   co_await prepare(card, sectors);
   co_await door_opens(card, "08:15");
+  on.slot.pull_card();
+  co_await door_opens(card, "12:05");
+  on.slot.put_card();
   co_await door_opens(card, "17:40");
 }
 

@@ -15,18 +15,24 @@ using card_type = vtr::sd::card<bench::driver, vtr::exec::executor>;
 alignas(4) std::array<std::byte, 512> storage;
 
 // guide: again
-// Reads a block. Asks for the card anew when it is another one than before.
+// Reads a block. Greets the card first if it has not been, or is another one than before.
 vtr::task<void> look(card_type& card, const char* after) {
-  std::printf("%-20s ", after);
+  std::printf("%-15s ", after);
   try {
-    if (card.exchanged() && !co_await card.init({})) {
-      std::puts("no card yet");
-      co_return;
+    if (!card.ready()) {
+      const auto met = co_await card.init({});
+      if (!met) {
+        std::puts("no card");
+        co_return;
+      }
     }
-    (void)co_await card.read_blocks(0, 1, vtr::lease::borrow(storage));
-    std::printf("read from card %08x\n", vtr::sd::parse_cid(card.info().cid).serial);
+    const auto got = co_await card.read_blocks(0, 1, vtr::lease::borrow(storage));
+    if (got.status)
+      std::printf("read from card %08x\n", vtr::sd::parse_cid(card.info().cid).serial);
+    else // another request runs
+      std::puts("busy");
   } catch (const vtr::failure& failed) {
-    std::printf("%s%s\n", failed.what(), card.exchanged() ? ": it is another card, or none" : "");
+    std::printf("%s%s\n", failed.what(), card.ready() ? "" : ": another card, or none");
   }
 }
 // guide: end
@@ -34,7 +40,6 @@ vtr::task<void> look(card_type& card, const char* after) {
 vtr::task<void> day(bench& on) {
   // guide: day
   card_type card(on.host, on.loop);
-  (void)co_await card.init({});
   co_await look(card, "at first:");
 
   on.slot.pull_card();
@@ -43,9 +48,17 @@ vtr::task<void> day(bench& on) {
   co_await look(card, "put back:");
 
   on.slot.pull_card();
+  co_await look(card, "pulled out:");
+  co_await look(card, "still out:");
+  co_await look(card, "still out:");
+  on.slot.put_card();
+  co_await look(card, "put back:");
+
+  on.slot.pull_card();
   on.slot.card.o_.serial = 0xcafe; // somebody has a second card
   on.slot.put_card();
   co_await look(card, "another one:");
+  co_await look(card, "and again:");
   co_await look(card, "and again:");
 
   on.slot.card.data_crc_errors = 1; // the wires are bad for a moment

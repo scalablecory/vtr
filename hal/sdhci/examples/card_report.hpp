@@ -17,7 +17,7 @@ inline const char* why(vtr::io::error e) {
   case timed_out:
     return "the card does not get ready";
   default:
-    return "the card answers, and what it says makes no sense";
+    return "the card or the wires to it do not work";
   }
 }
 
