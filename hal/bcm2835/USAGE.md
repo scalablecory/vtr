@@ -367,6 +367,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
   breaks 1: four numbers that a program copies. Wanted: a Pi 3 that hands out its parts.
+- `while (power.watchdog_start(10'000)) // milliseconds; each call begins again` breaks 2:
+  whoever thinks in seconds and writes 10 has a board that restarts all the time. Wanted:
+  it takes a duration.
 - `mast::work_guarded(power, work);` breaks 4: it brings the board back after a hang, and
   not after a crash. Wanted: a program can choose that it starts again.
 - `#include "../tests/firmware_model.hpp" // the models: only this file needs them` breaks

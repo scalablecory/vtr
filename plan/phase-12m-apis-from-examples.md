@@ -2020,6 +2020,8 @@ Each batch of 12l appends its components' items under its own heading below.
         address 0 and the program's code: a read through a null pointer gives a number
         today, and a write changes the program (seen in QEMU, 2026-12-24).
       - Held by the release check: `tests/drivers_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect; the water
+        meter's hook, which did, is gone.
 - [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
       function's name.
       Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
