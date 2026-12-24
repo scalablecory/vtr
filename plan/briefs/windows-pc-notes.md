@@ -86,6 +86,13 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
   that itself after its merges? Answer here.
 
+- **For the files that you keep under `.claude/`,** from the self-review of 12l's batch 1:
+  - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
+    tool drops it; that joined words in CMake lines more than once.
+  - The `measure` skill: before a comparison is reported, say what each side does to the
+    bytes. A pool that zeroed its objects was compared with a heap that did not, and the
+    finding turned round when both did the same.
+
 ## Known gaps
 
 - `usb::msc::disk` can still write to an exchanged medium in a card reader, when a bus

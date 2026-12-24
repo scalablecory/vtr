@@ -172,6 +172,32 @@ TEST_CASE("quic handshake: every client datagram with an Initial is padded to 12
   CHECK(initials >= 1);
 }
 
+TEST_CASE("quic parameters: the receive limit goes as max_udp_payload_size, else the send "
+          "size") {
+  harness h;
+  h.scfg->max_udp_payload_size = 2048;
+  h.reconfigure_server();
+  REQUIRE(h.handshake());
+  CHECK_EQ(h.client.peer_parameters().max_udp_payload_size, 2048u);
+  CHECK_EQ(h.server.peer_parameters().max_udp_payload_size, h.ccfg->max_datagram_size);
+  CHECK_EQ(h.ccfg->max_udp_payload_size, 0u);
+}
+
+TEST_CASE("quic parameters: a receive limit under the send size or past 65527 is refused") {
+  struct trial {
+    std::size_t limit;
+    bool starts;
+  };
+  // The send size is 1200: the last values inside and the first outside, each way.
+  for (const trial t : {trial{1199, false}, trial{1200, true}, trial{65527, true},
+                        trial{65528, false}, trial{0, true}}) {
+    harness h;
+    REQUIRE(h.ccfg->max_datagram_size == 1200);
+    h.ccfg->max_udp_payload_size = t.limit;
+    CHECK_EQ(h.start(), t.starts);
+  }
+}
+
 TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link") {
   harness h;
   REQUIRE(h.handshake());

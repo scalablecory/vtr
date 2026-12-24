@@ -174,7 +174,7 @@ bool server_connection::headers_payload(stream_record& s, std::span<const std::b
 }
 
 // Decodes the gathered section: blocked (held until the encoder stream catches up), the
-// request's head, or its trailers (decoded for QPACK's state and dropped).
+// request's head, or its trailers (keep_trailers).
 bool server_connection::decode_section(stream_record& s) noexcept {
   const std::span<const std::byte> section = s.section.bytes();
   // A line takes at least one octet and its decoded size at least 32; a literal grows at
@@ -225,10 +225,10 @@ bool server_connection::decode_section(stream_record& s) noexcept {
   else
     s.at = trailers ? stream_record::phase::trailers_done : stream_record::phase::body;
   s.section.release();
-  if (trailers)
-    return true;
   if (decoded->overflow || decoded->list_size > cfg_.max_field_section_size)
-    return answer_here(s, 431); // 4.2.2
+    return answer_here(s, 431); // 4.2.2 (a claimed request's trailers: H3_EXCESSIVE_LOAD)
+  if (trailers)
+    return keep_trailers(s, scratch.lines().first(decoded->count), scratch.fields());
   const auto built = build_head(s, scratch.lines().first(decoded->count), scratch.fields());
   if (built == head_result::malformed) {
     stream_error(s, error_code::message_error);
@@ -379,6 +379,31 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
   }
   s.head_request = method == "HEAD";
   return head_result::ok;
+}
+
+// The trailer section (4.1): regular fields only, checked as a head's are (4.2; a
+// pseudo-header field, 4.3, makes it malformed: H3_MESSAGE_ERROR, as valid_name refuses
+// its ':'), copied into the stream's arena as the head's trailers
+// (http::request_head::trailers).
+bool server_connection::keep_trailers(stream_record& s, std::span<const qpack::field_line> lines,
+                                      std::span<http::field> fields) noexcept {
+  std::size_t count = 0;
+  for (const qpack::field_line& x : lines) {
+    if (!detail::valid_name(x.name) || !detail::valid_value(x.value) ||
+        detail::connection_specific(x.name) || (x.name == "te" && x.value != "trailers")) {
+      stream_error(s, error_code::message_error);
+      return false;
+    }
+    fields[count++] = {x.name, x.value};
+  }
+  std::span<const http::field> kept;
+  if (count != 0 && !http::copy_fields(s.arena, fields.first(count), kept)) {
+    ++stats_.memory_refusals;
+    return answer_here(s, 503);
+  }
+  s.head.trailer_fields = kept.data();
+  s.head.trailer_count = static_cast<std::uint32_t>(kept.size());
+  return true;
 }
 
 // A DATA payload into the request's body, past max_body a 413 at once.

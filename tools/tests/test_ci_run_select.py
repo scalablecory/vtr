@@ -429,8 +429,10 @@ class Changed(Fixture):
             p.start()
             self.addCleanup(p.stop)
 
-    def recorded(self, ledger, key):
+    def recorded(self, ledger, key, tested_from=None):
         self.assertEqual(key, run.CHANGED_BASES)
+        # The base it took its change from: linux-gcc-dependents reads it.
+        self.assertEqual(tested_from, 'abc')
         self.bases += 1
 
     def stage(self, state='ok'):

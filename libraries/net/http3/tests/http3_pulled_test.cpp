@@ -153,7 +153,7 @@ TEST_CASE("http3 pulled: the head says the body's framing: none, length or chunk
   CHECK(ended);
 }
 
-TEST_CASE("http3 pulled: trailers are read and dropped, a frame after them closes") {
+TEST_CASE("http3 pulled: trailers are read into the head, a frame after them closes") {
   fixture fx(pulled());
   REQUIRE(fx.start());
   const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
@@ -162,6 +162,7 @@ TEST_CASE("http3 pulled: trailers are read and dropped, a frame after them close
                fx.headers(id, {{"x-trailer", "t"}})}),
           true);
   REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
+  CHECK(fx.server->request_head(id)->trailers().empty()); // not yet read
   bool ended = false, failed = false;
   std::string got;
   REQUIRE(fx.run([&] {
@@ -170,6 +171,11 @@ TEST_CASE("http3 pulled: trailers are read and dropped, a frame after them close
   }));
   CHECK(ended);
   CHECK_EQ(got, std::string("body"));
+  const auto trailers = fx.server->request_head(id)->trailers();
+  CHECK_EQ(trailers.size(), 1u);
+  REQUIRE(trailers.size() == 1);
+  CHECK_EQ(trailers[0].name, std::string_view("x-trailer"));
+  CHECK_EQ(trailers[0].value, std::string_view("t"));
 
   fixture after(pulled());
   REQUIRE(after.start());

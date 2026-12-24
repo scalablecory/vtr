@@ -119,6 +119,7 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
 bool server_connection::encode_head(stream_record& s, std::uint16_t status,
                                     std::span<const http::field> fields,
                                     std::uint64_t content_length, std::size_t after) noexcept {
+  const bool trailer = status == 0; // a trailer section: no :status, no framing
   const bool no_content = status < 200 || status == 204 || status == 304;
   const bool with_length = !no_content && content_length != unknown_length;
   // :status is exactly three digits (4.3.2).
@@ -141,7 +142,7 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
            !detail::equal_any_case(f.name, "content-length") && detail::valid_value(f.value);
   };
   const std::string_view status_text(digits, 3), length_text(length, length_size);
-  std::size_t room = qpack::encoder::max_line_size(":status", status_text);
+  std::size_t room = trailer ? 0 : qpack::encoder::max_line_size(":status", status_text);
   for (const http::field& f : fields)
     if (sent(f))
       room += qpack::encoder::max_line_size(f.name, f.value);
@@ -165,7 +166,8 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
     lines.commit(w.section);
     instructions.commit(w.stream);
   };
-  line(":status", status_text);
+  if (!trailer)
+    line(":status", status_text);
   for (const http::field& f : fields) // the encoder lowercases names (RFC 9114 4.2)
     if (sent(f))
       line(f.name, f.value);
@@ -272,6 +274,21 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
     flush(s->id, s->out, s->out_fin);
   else if (end)
     (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
+  return true;
+}
+
+bool server_connection::respond_trailers(quic::stream_id stream,
+                                         std::span<const http::field> trailers) noexcept {
+  stream_record* s = find(stream);
+  if (s == nullptr || s->gone || closed_ || s->at != stream_record::phase::responding)
+    return false;
+  if (trailers.empty()) // (a response without content ended with its head: not responding)
+    return respond_data(stream, {}, true);
+  if (!encode_head(*s, 0, trailers, unknown_length, 0))
+    return false;
+  s->out_fin = true;
+  s->at = stream_record::phase::answered;
+  flush(s->id, s->out, true);
   return true;
 }
 

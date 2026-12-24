@@ -290,12 +290,14 @@ struct fixture {
   struct response {
     std::string status;
     std::map<std::string, std::string> fields;
+    std::map<std::string, std::string> trailers; // a trailing HEADERS frame's
+    std::size_t trailer_sections = 0;            // HEADERS frames after the head
     std::string body;
     bool blocked = false;
   };
   std::size_t encoder_applied = 1; // octets of the server's encoder stream applied
   response read_response(stream_id id) {
-    response r;
+    response got;
     if (const auto es = server_stream(h3::stream_type::qpack_encoder)) {
       const auto& bytes = received[*es];
       const auto used =
@@ -310,20 +312,24 @@ struct fixture {
         const auto d = dec->decode(f.payload, {out, lines, ~std::uint64_t{0}});
         REQUIRE(d.has_value());
         if (d->blocked) {
-          r.blocked = true;
-          return r;
+          got.blocked = true;
+          return got;
         }
+        const bool trailing = !got.status.empty(); // a HEADERS after the head
+        got.trailer_sections += trailing ? 1 : 0;
         for (std::size_t i = 0; i < d->count; ++i) {
-          if (lines[i].name == ":status")
-            r.status = std::string(lines[i].value);
+          if (trailing)
+            got.trailers[std::string(lines[i].name)] = std::string(lines[i].value);
+          else if (lines[i].name == ":status")
+            got.status = std::string(lines[i].value);
           else
-            r.fields[std::string(lines[i].name)] = std::string(lines[i].value);
+            got.fields[std::string(lines[i].name)] = std::string(lines[i].value);
         }
       } else if (f.type == h3::frame_type::data) {
-        r.body += as_text(f.payload);
+        got.body += as_text(f.payload);
       }
     }
-    return r;
+    return got;
   }
 };
 
