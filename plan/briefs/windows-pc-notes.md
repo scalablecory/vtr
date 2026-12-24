@@ -10,6 +10,13 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
+## New work for the PC (the Linux lead, 2026-12-23)
+
+- The owner wants the PC to execute phase 12l, usage for every library, with its README
+  pass: the brief is [windows-pc-usage.md](windows-pc-usage.md), the phase
+  [plan/phase-12l-usage.md](../phase-12l-usage.md). Batch 0 (`usage.py` and the template)
+  first. It runs beside the PC's other work under the one-build-worker rule.
+
 ## Answered by the Linux lead (2026-12-23)
 
 - `hyperv` (with `speed` and `windows`), `pi` and `tools` are on main, with
