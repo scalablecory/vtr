@@ -51,7 +51,7 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
       best = i;
       break;
     }
-    if (!e.dirty && (best == CacheSectors || e.age < cache_[best].age))
+    if (!e.dirty && !e.unflushed && (best == CacheSectors || e.age < cache_[best].age))
       best = i;
   }
   if (best == CacheSectors)
@@ -71,7 +71,7 @@ task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
     // A FAT sector is written to each copy (copy 0's LBA plus c FATs), or to the active
     // copy alone when mirroring is off (its LBA is already the active one's).
     const std::uint64_t lba = e.lba + c * l_.fat_sectors;
-    need_flush_ = true;
+    flush_.written();
     const bool written =
         co_await block::transfer(*dev_, block::direction::write, lba, 1, {memory(i), ss_});
     ++stats_.sector_writes;
@@ -86,7 +86,7 @@ task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
         }
   }
   e.dirty = false;
-  e.fresh = false;
+  e.unflushed = true;
   co_return result<void>{};
 }
 
@@ -149,14 +149,18 @@ task<result<std::size_t>> volume<D, CacheSectors>::victim() {
   if (!e.valid)
     co_return slot;
   ++stats_.evictions;
-  if (e.dirty) {
+  if (e.dirty || e.unflushed) {
+    if (flush_.lost()) // a read: nothing is written any more, nor is a newer sector dropped
+      co_return std::unexpected(error::writes_lost);
     const bool data = group(e) == kind::data;
     if (!data)
       ++stats_.metadata_evictions;
     // Metadata: everything is written, in order. sync() may take this same slot for FSInfo;
-    // write_fsinfo() writes that back at once, so the slot is clean here either way.
+    // it writes and flushes that too, so the slot is clean here either way.
     if (auto r = co_await (data ? write_back(slot) : sync()); !r)
       co_return std::unexpected(r.error());
+    if (data)
+      flush_.left_cache();
   }
   co_return slot;
 }
@@ -195,10 +199,10 @@ task<result<void>> volume<D, CacheSectors>::set_dirty_flag(bool dirty) {
       if (auto r = co_await write_back(i); !r)
         co_return r;
   ++stats_.flushes;
-  if (auto r = co_await dev_->flush(); !r)
-    co_return std::unexpected(error::io);
-  need_flush_ = false;
-  co_return result<void>{};
+  auto request = dev_->flush();
+  flush_.asked();
+  const bool safe = (co_await std::move(request)).has_value();
+  co_return flush_answered(safe);
 }
 
 template <io::block_device D, std::size_t CacheSectors>

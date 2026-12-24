@@ -103,7 +103,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
-  need_flush_ = set_dirty_flag_ = was_dirty_ = false;
+  closing_ = marked_dirty_ = set_dirty_flag_ = was_dirty_ = false;
+  flush_ = block::flush_state(g.volatile_cache);
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
@@ -126,6 +127,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   // The root directory's size is its chain's length.
   root_ = {};
   root_.root = true;
+  root_.mount = mount_number_;
   root_.attributes = attr::directory;
   root_.first_cluster = l_.root_cluster;
   auto n = co_await chain_length(l_.root_cluster);
@@ -158,7 +160,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags | volume_flag::dirty));
         !r)
       co_return r;
-    set_dirty_flag_ = true;
+    set_dirty_flag_ = marked_dirty_ = true;
   }
   unless_mounted.device = nullptr;
   co_return result<void>{};
@@ -171,20 +173,25 @@ task<result<void>> volume<D, CacheSectors>::unmount() {
   if (!ro_) {
     if (auto r = co_await sync(); !r)
       co_return r;
+    closing_ = closing_ || set_dirty_flag_;
     if (set_dirty_flag_)
       if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags & ~volume_flag::dirty));
           !r)
         co_return r;
   }
-  dev_ = nullptr;
-  set_dirty_flag_ = needs_repair_ = false;
+  abandon(); // with nothing left to write
   co_return result<void>{};
 }
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::sync() {
-  if (ro_ || dev_ == nullptr)
+  if (dev_ == nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  if (ro_)
     co_return result<void>{};
+  flush_.unanswered(std::span<cache_entry>(cache_));
+  if (flush_.lost())
+    co_return std::unexpected(error::writes_lost);
   ++stats_.syncs;
   for (kind k : {kind::data, kind::alloc, kind::dir}) {
     for (std::size_t i = 0; i < CacheSectors; ++i) {
@@ -194,11 +201,13 @@ task<result<void>> volume<D, CacheSectors>::sync() {
       if (auto r = co_await write_back(i); !r)
         co_return r;
     }
-    if (need_flush_) {
+    if (flush_.needed()) {
       ++stats_.flushes;
-      if (auto r = co_await dev_->flush(); !r)
-        co_return std::unexpected(error::io);
-      need_flush_ = false;
+      auto request = dev_->flush(); // one whose frame is refused here was not asked for
+      flush_.asked();
+      const bool safe = (co_await std::move(request)).has_value();
+      if (auto r = flush_answered(safe); !r)
+        co_return r;
     }
   }
   co_return result<void>{};
@@ -342,6 +351,8 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+  if (c.dir.mount != mount_number_)
+    co_return std::unexpected(error::invalid_argument);
   if (!c.dir.is_dir())
     co_return std::unexpected(error::not_dir);
   scan_state s;
@@ -371,7 +382,7 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
   using out = std::pair<result<std::size_t>, vtr::lease>;
   if (f.is_dir())
     co_return out{std::unexpected(error::is_dir), std::move(l)};
-  if (l.empty())
+  if (l.empty() || f.mount != mount_number_)
     co_return out{std::unexpected(error::invalid_argument), std::move(l)};
   if (offset >= f.size)
     co_return out{std::size_t{0}, std::move(l)};
@@ -434,6 +445,8 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
+  if (f.mount != mount_number_)
+    co_return std::unexpected(error::invalid_argument);
   if (!f.writable)
     co_return std::unexpected(error::read_only);
   if (auto w = may_write(); !w)

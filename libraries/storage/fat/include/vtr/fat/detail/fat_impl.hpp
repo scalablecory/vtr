@@ -113,7 +113,9 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
              .alignment = disk.buffer_alignment};
   for (auto& e : cache_)
     e = {};
-  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_set_ = false;
+  closing_ = marked_dirty_ = false;
+  fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_set_ = false;
+  flush_ = block::flush_state(disk.volatile_cache);
   new_count_ = 0;
   l_ = {};
   l_.sector_size = ss_; // for the first read
@@ -184,7 +186,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   if (!ro_ && !was_dirty_) {
     if (auto r = co_await set_dirty_flag(true); !r)
       co_return r;
-    set_dirty_flag_ = true;
+    set_dirty_flag_ = marked_dirty_ = true;
   }
   unless_mounted.device = nullptr;
   co_return result<void>{};
@@ -197,23 +199,27 @@ task<result<void>> volume<D, CacheSectors>::unmount() {
   if (!ro_) {
     if (auto r = co_await sync(); !r) // everything else first
       co_return r;
+    closing_ = closing_ || set_dirty_flag_;
     if (set_dirty_flag_)
       if (auto r = co_await set_dirty_flag(false); !r)
         co_return r;
   }
-  dev_ = nullptr;
-  set_dirty_flag_ = needs_repair_ = false;
+  abandon(); // with nothing left to write
   co_return result<void>{};
 }
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::sync() {
-  if (ro_ || dev_ == nullptr)
+  if (dev_ == nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  if (ro_)
     co_return result<void>{};
+  flush_.unanswered(std::span<cache_entry>(cache_));
+  if (flush_.lost())
+    co_return std::unexpected(error::writes_lost);
   ++stats_.syncs;
-  // need_flush_ is set by every write, including data evicted between syncs: the
-  // first group's flush also covers those, so nothing written earlier can land after
-  // the FAT that names it.
+  // Every write asks for a flush, data evicted between syncs too: the first group's flush
+  // also covers those, so nothing written earlier can land after the FAT that names it.
   enum class pass : std::uint8_t { data, fats, new_files, directories };
   for (const pass now : {pass::data, pass::fats, pass::new_files, pass::directories}) {
     if (now == pass::fats && fsinfo_dirty_ && l_.fsinfo_sector != 0) {
@@ -229,12 +235,12 @@ task<result<void>> volume<D, CacheSectors>::sync() {
       if (e.valid && e.dirty && group(e) == k)
         written = co_await write_back(i);
     }
-    if (written && need_flush_) {
+    if (written && flush_.needed()) {
       ++stats_.flushes;
-      if (auto r = co_await dev_->flush(); !r)
-        written = std::unexpected(error::io);
-      else
-        need_flush_ = false;
+      auto request = dev_->flush(); // one whose frame is refused here was not asked for
+      flush_.asked();
+      const bool safe = (co_await std::move(request)).has_value();
+      written = flush_answered(safe);
     }
     if (now == pass::new_files)
       show_new_sizes();
@@ -360,6 +366,8 @@ task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+  if (c.mount != mount_number_)
+    co_return std::unexpected(error::invalid_argument);
   if (c.of_file)
     co_return std::unexpected(error::not_dir);
   scan_state s;
@@ -389,7 +397,7 @@ task<std::pair<result<std::size_t>, vtr::lease>>
 volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
   if (f.is_dir())
     co_return std::pair{result<std::size_t>(std::unexpected(error::is_dir)), std::move(l)};
-  if (l.empty())
+  if (l.empty() || f.mount != mount_number_)
     co_return std::pair{result<std::size_t>(std::unexpected(error::invalid_argument)),
                         std::move(l)};
   if (offset >= f.size)
@@ -446,6 +454,8 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
+  if (f.mount != mount_number_)
+    co_return std::unexpected(error::invalid_argument);
   if (!f.writable)
     co_return std::unexpected(error::read_only);
   if (auto w = may_write(); !w)

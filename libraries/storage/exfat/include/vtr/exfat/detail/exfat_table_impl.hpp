@@ -38,7 +38,7 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
       best = i;
       break;
     }
-    if (!e.dirty && (best == CacheSectors || e.age < cache_[best].age))
+    if (!e.dirty && !e.unflushed && (best == CacheSectors || e.age < cache_[best].age))
       best = i;
   }
   if (best == CacheSectors)
@@ -53,14 +53,14 @@ std::byte* volume<D, CacheSectors>::fast(std::uint64_t lba, kind k, access a) no
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::write_back(std::size_t i) {
   cache_entry& e = cache_[i];
-  need_flush_ = true;
+  flush_.written();
   const bool written =
       co_await block::transfer(*dev_, block::direction::write, e.lba, 1, {memory(i), ss_});
   ++stats_.sector_writes;
   if (!written)
     co_return std::unexpected(error::io);
   e.dirty = false;
-  e.fresh = false;
+  e.unflushed = true;
   co_return result<void>{};
 }
 
@@ -123,13 +123,17 @@ task<result<std::size_t>> volume<D, CacheSectors>::victim() {
   if (!e.valid)
     co_return slot;
   ++stats_.evictions;
-  if (e.dirty) {
+  if (e.dirty || e.unflushed) {
+    if (flush_.lost()) // a read: nothing is written any more, nor is a newer sector dropped
+      co_return std::unexpected(error::writes_lost);
     const bool data = group(e) == kind::data;
     if (!data)
       ++stats_.metadata_evictions;
     // Metadata: everything is written, in order.
     if (auto r = co_await (data ? write_back(slot) : sync()); !r)
       co_return std::unexpected(r.error());
+    if (data)
+      flush_.left_cache();
   }
   co_return slot;
 }
@@ -182,10 +186,10 @@ task<result<void>> volume<D, CacheSectors>::write_flags(std::uint16_t flags) {
       if (auto r = co_await write_back(i); !r)
         co_return r;
   ++stats_.flushes;
-  if (auto r = co_await dev_->flush(); !r)
-    co_return std::unexpected(error::io);
-  need_flush_ = false;
-  co_return result<void>{};
+  auto request = dev_->flush();
+  flush_.asked();
+  const bool safe = (co_await std::move(request)).has_value();
+  co_return flush_answered(safe);
 }
 
 template <io::block_device D, std::size_t CacheSectors>
