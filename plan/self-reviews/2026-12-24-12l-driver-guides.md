@@ -66,8 +66,8 @@ Where a gate's time went:
   next paragraph unless it ends with a full stop.
 - **Stale mutation entries** after rewriting a line. `mutate.py --check-spec` right after
   the edit finds them; it does not see case names that a macro makes.
-- **A guide's program that wrote over a stranger's block.** `nvme_keep` read a mark, did not
-  find it, and wrote its own record all the same. Two readers passed it, because the
+- **A guide's program that wrote over a stranger's block.** `nvme_keep` read a mark, did
+  not find it, and wrote its own record all the same. Two readers passed it, because the
   model's drive was full of zeros and the output looked right; the lead's intent review
   found it. A search of the other guides found the same in `block`'s scores and in
   `flash`'s settings and log. `sdhci_blocks` refused, but its output never showed it.
@@ -84,10 +84,10 @@ Where a gate's time went:
 
 ## The work product
 
-- **One defect was in most drivers with a waiting list.** Reset or shutdown resumed a
-  waiter while its own loop still held a reference into the state; the resumed caller
-  could start a request, or destroy the driver. The cure is the same everywhere: release
-  everything first, then resume, by identifiers copied beforehand.
+- **One defect was in four drivers:** nvme, virtio's disk, sdhci and the SDHOST. Reset or
+  shutdown resumed a waiter while its own loop still held a reference into the state; the
+  resumed caller could start a request, or destroy the driver. The cure is the same
+  everywhere: release everything first, then resume, by identifiers copied beforehand.
 - The sweep, one line for each driver:
 
 | Driver | Reset and shutdown |
@@ -126,7 +126,7 @@ Where a gate's time went:
 ## Instructions
 
 - `.claude/rules/drivers.md` lists what a driver must do on an expired bound, but not
-  what it must do before it resumes anyone. That was the most common defect.
+  what it must do before it resumes anyone. Four drivers had that wrong.
 - `CLAUDE.md`, "Strict pay-for-use: an unselected feature adds no code": it does not say
   that a workaround for one chip is such a feature. It is.
 - The `usage-guide` skill puts the readers after the checks. See Process.
@@ -146,9 +146,9 @@ Where a gate's time went:
   medium writes only where it finds its own mark, or where a person has said so by name. A
   block of zeros is not free. Its output shows the refusal, on a medium that holds
   something of somebody else's."
-- skill (`usage-guide`), a line for each guide that awaits: "At the first `co_await`, one or
-  two sentences: what allocates, what does not, and how large the frames are, with Clang
-  and with GCC (`tools/frames/frames.py list` on the example)."
+- skill (`usage-guide`), a line for each guide that awaits: "At the first `co_await`, one
+  or two sentences: what allocates, what does not, and how large the frames are, with
+  Clang and with GCC (`tools/frames/frames.py list` on the example)."
 - skill (`usage-guide`), a line for the opening: "Say first what only this library gives;
   then, in plain type, when something else is the better way."
 - skill (`usage-guide`), a line for the second reader: "Give it the data sheet. For each
