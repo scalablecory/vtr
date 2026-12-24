@@ -57,7 +57,7 @@ vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop
                              vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, mdns::port);
   if (!socket || !machine.join_group(mdns::group)) {
-    std::puts("this program has a responder already, or its stack is full");
+    std::puts("this stack has a responder already, or is full");
     co_return;
   }
   vtr::paged_buffer_pool<> buffers{2048};
@@ -125,7 +125,10 @@ int main() {
 - **`interface_address`** and `interface_on_link` let the responder read the machine's
   address, once a second. When the address changes, it tells the others.
 - **`run` works until you cancel its token.** Then it tells the others that the name is
-  gone. Let it end before you destroy the responder.
+  gone, and ends at once. Let it end before you destroy the responder.
+- **`exec::when_all`** runs tasks side by side until all have ended. If one ends by an
+  exception, it cancels `stop` for the others. If one just returns, the others go on:
+  whoever wants them to end calls `stop.request_cancel()`.
 - **The seed** spreads the first questions of machines that start together. Take it from
   the machine's entropy.
 - All texts must live as long as the responder, which keeps pointers to them.
@@ -153,7 +156,7 @@ public:
   using responder = vtr::mdns::responder<vtr::net::legacy::udp_socket, vtr::exec::executor, watcher,
                                          vtr::alloc::default_pool, 4>;
 
-  // Throws state_conflict when the program has a responder already, invalid_argument for a text
+  // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
   // that is not allowed, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)
@@ -393,6 +396,9 @@ another machine has the name
   65.0 s: another machine has our name, or our service's
 ```
 
+The last machine is switched on after five seconds. To hear that its name is taken, and to
+get the next one, takes it three instead of one.
+
 | It says | Then look at |
 |---|---|
 | somebody asked for us, and has the answer | the other side: the port that you named, or a firewall there. Or it was another computer that asked |
@@ -433,8 +439,11 @@ it stops
   for up to two minutes, and its service in their lists for up to 75. Nothing is broken
   then. They find nobody behind it, and the machine itself, once it is back, says all
   anew.
-- **Another address** is told as soon as the responder sees it, that is within a second.
-  It is at once if you say so, from the `bind` and `unbind` of your DHCP client's host:
+- **Another address** costs the name for a second: the machine checks it again before it
+  tells the others. `tag.name()` is null meanwhile, so a display shows the bare address.
+  It also takes the responder up to a second to see the change, and who asks in that time
+  gets the old address. Save that second with a call from the `bind` and `unbind` of your
+  DHCP client's host:
 
 <!-- example: examples/mdns_life.cpp#moved -->
 ```cpp
@@ -537,7 +546,10 @@ and not for a list that stays right: it does not hear when somebody comes or goe
   takes at most 32 services, and never trusts a length. Before you put a title into a web
   page, escape it as any other foreign text.
 - It asks over IPv4 only, and does not give you the remarks that a service may have in its
-  TXT record.
+  TXT record. Your own service can have some: `mdns::service::txt`, in the raw form of
+  such a record, each remark after a byte with its length.
+- It keeps nothing, so "not found" does not tell a machine that said goodbye from one that
+  lost its power.
 - It has met only responders of this library and the crooked ones of our tests, not yet
   the printers of a real house. A device that answers only to the whole group, and not to
   the one who asks, stays unseen: the class does not listen there.

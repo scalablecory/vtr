@@ -67,7 +67,9 @@ conflicts since the agent was made, a new candidate is probed at most once per
   `stack::set_address_lost_hook` to `lost()`. If the stack lives longer, clear the hook
   before the agent goes. Without the hook a lost address is not replaced.
 - **Without the ARP rewrite, a duplicate can stay unseen.** Nothing reports that a
-  composition did not attach its device with `broadcast_link_local_arp`.
+  composition did not attach its device with `broadcast_link_local_arp`. With it, two
+  hosts that had one address before their networks were joined can still both keep it for
+  long.
 - **A DHCP client beside the agent needs a host of its own.** It shares the probe series
   (below) and declares `broadcast_replies()`: the guide's `any_address.hpp` has one.
 - **One probe series for two.** The stack has one, which a DHCP client and the agent share

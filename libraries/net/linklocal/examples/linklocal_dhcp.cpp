@@ -29,7 +29,8 @@ vtr::task<void> report(any_address& address, vtr::exec::executor& loop, io::canc
 }
 // guide: end
 
-vtr::task<void> router_comes_and_goes(workshop& w, io::cancel_source& stop) {
+vtr::task<void> router_comes_and_goes(workshop& w, io::cancel_source& stop,
+                                      io::cancel_source& display_off) {
   co_await w.loop.sleep_for(vtr::time::seconds(60));
   std::printf("%6.0f s: (the router is plugged in)\n", w.seconds());
   w.router = true;
@@ -37,17 +38,20 @@ vtr::task<void> router_comes_and_goes(workshop& w, io::cancel_source& stop) {
   std::printf("%6.0f s: (it is pulled out)\n", w.seconds());
   w.router = false;
   co_await w.loop.sleep_for(vtr::time::seconds(3600));
-  std::printf("%6.0f s: (the machine is switched off)\n", w.seconds());
+  std::printf("%6.0f s: (the program stops its network)\n", w.seconds());
   stop.request_cancel();
+  co_await w.loop.sleep_for(vtr::time::seconds(1));
+  display_off.request_cancel();
 }
 
 vtr::task<void> both(workshop& w) {
   // guide: use
   any_address address(w.machine, w.card, w.loop, vtr::random::key{1, 2}, vtr::random::key{3, 4});
-  io::cancel_source stop;
-  co_await vtr::exec::when_all(stop, address.run(stop.token()),
-                               report(address, w.loop, stop.token()),
-                               router_comes_and_goes(w, stop));
+  io::cancel_source display_off;
+  io::linked_cancel_source stop(display_off.token()); // whoever stops the display stops both
+  co_await vtr::exec::when_all(display_off, address.run(stop.token()),
+                               report(address, w.loop, display_off.token()),
+                               router_comes_and_goes(w, stop.source(), display_off));
   // guide: end
 }
 

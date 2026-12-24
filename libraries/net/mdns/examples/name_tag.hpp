@@ -28,7 +28,7 @@ public:
   using responder = vtr::mdns::responder<vtr::net::legacy::udp_socket, vtr::exec::executor, watcher,
                                          vtr::alloc::default_pool, 4>;
 
-  // Throws state_conflict when the program has a responder already, invalid_argument for a text
+  // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
   // that is not allowed, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)

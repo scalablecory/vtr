@@ -17,13 +17,15 @@
 class any_address {
 public:
   // Waits `patience` for a server before it takes an address of its own. The two secrets come
-  // from the machine's entropy. Throws what udp_bind throws when the client's port is taken.
+  // from the machine's entropy, each by itself. `machine`, `card` and `loop` must outlive this.
+  // Throws what udp_bind throws when the client's port is taken.
   template <class Card>
   any_address(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
               vtr::random::key secret, vtr::random::key other_secret,
               vtr::time::duration patience = vtr::time::seconds(10))
       : machine_(&machine), loop_(&loop), patience_(patience), changed_(loop), lease_news_(loop),
-        socket_(machine.udp_bind(vtr::dhcp::client_port)), dhcp_side_(machine, lease_news_),
+        socket_(machine.udp_bind(vtr::dhcp::client_port)),
+        dhcp_side_(machine, changed_, lease_news_),
         client_(socket_, loop, dhcp_side_, machine.mac(), buffers_, {.seed = secret}),
         own_side_(machine, changed_),
         agent_(loop, own_side_, {.seed = other_secret, .mac = machine.mac()}) {
@@ -47,7 +49,8 @@ public:
     co_await vtr::exec::when_all(both.source(), client_.run(both.token()), stand_in(both.token()));
   }
 
-  // Until the address may have changed, or `stop`. For one caller at a time.
+  // Until the address may have changed or is gone, also because `run` ends; or until `stop`.
+  // For one caller at a time, who tells the others.
   vtr::task<void> wait_for_change(vtr::io::cancel_token stop) {
     (void)co_await changed_.wait(stop);
     changed_.reset();
@@ -67,17 +70,15 @@ private:
   // the machine may have an address that the server does not know.
   class dhcp_side : public vtr::net::dhcp_host_adapter {
   public:
-    dhcp_side(vtr::net::stack& machine, vtr::sync::event& news)
-        : dhcp_host_adapter(machine), series_(machine), news_(&news) {}
+    dhcp_side(vtr::net::stack& machine, vtr::sync::event& changed, vtr::sync::event& news)
+        : dhcp_host_adapter(machine), series_(machine), changed_(&changed), news_(&news) {}
     void bind(const vtr::dhcp::lease_info& lease) noexcept {
       dhcp_host_adapter::bind(lease);
-      leased_ = true;
-      news_->set();
+      now_leased(true);
     }
     void unbind() noexcept {
       dhcp_host_adapter::unbind();
-      leased_ = false;
-      news_->set();
+      now_leased(false);
     }
     void probe(vtr::io::ipv4_address address) noexcept { series_.probe(address); }
     void probe_done() noexcept { series_.done(); }
@@ -86,18 +87,29 @@ private:
     [[nodiscard]] bool leased() const noexcept { return leased_; }
 
   private:
+    void now_leased(bool leased) noexcept {
+      leased_ = leased;
+      changed_->set(); // for the program
+      news_->set();    // for stand_in
+    }
+
     vtr::net::probe_series series_;
+    vtr::sync::event* changed_;
     vtr::sync::event* news_;
     bool leased_ = false;
   };
   struct own_side : vtr::net::link_local_host_adapter {
-    own_side(vtr::net::stack& machine, vtr::sync::event& news) noexcept
-        : link_local_host_adapter(machine), news_(&news) {}
+    own_side(vtr::net::stack& machine, vtr::sync::event& changed) noexcept
+        : link_local_host_adapter(machine), changed_(&changed) {}
     void bind(vtr::io::ipv4_address address) noexcept {
       link_local_host_adapter::bind(address);
-      news_->set();
+      changed_->set();
     }
-    vtr::sync::event* news_;
+    void unbind() noexcept {
+      link_local_host_adapter::unbind();
+      changed_->set();
+    }
+    vtr::sync::event* changed_;
   };
 
   // Another machine has taken the address: whose was it?
@@ -114,7 +126,6 @@ private:
   // Has an address of our own whenever there has been no lease for `patience_`.
   vtr::task<void> stand_in(vtr::io::cancel_token stop) {
     while (!stop.requested()) {
-      changed_.set();
       lease_news_.reset();
       if (dhcp_side_.leased()) {
         (void)co_await lease_news_.wait(stop);

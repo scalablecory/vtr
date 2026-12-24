@@ -93,7 +93,8 @@ It takes six seconds, because the machine first asks three times whether anybody
 address already.
 
 - **The address** follows from the number of the network card, so it is the same after
-  each start, unless a neighbor has it.
+  each start, unless a neighbor has it. A machine that had to take another one keeps that
+  as long as the agent lives, and tries the first again after a restart.
 - **`host`** gives the address to the network stack.
 - **The hook** lets the stack tell the agent when another machine has taken the address.
   It keeps a pointer to the agent: take it back, as here, when the stack lives longer.
@@ -101,25 +102,29 @@ address already.
   the answers to "who has this address?" go to everybody. The standard wants that for
   these addresses, so that two machines with the same one notice it.
 - **`run` works until you cancel its token**, and then takes the address from the stack.
-  Let it end before you destroy the agent.
-- **The seed** decides which address comes next when the first is taken. Take it from the
-  machine's entropy.
+  Let it end before you destroy the agent. You may call it again.
+- **`exec::when_all`** runs tasks side by side until all have ended. If one ends by an
+  exception, it cancels `stop` for the others. If one just returns, the others go on.
+- **The seed** is for the next address when the first is taken. Take it from the
+  machine's entropy, so that nobody can tell in advance which one that is.
 
-Link `vtr::linklocal` and `vtr::netstack`; for the workshop of this page also `vtr::dhcp`
-and `vtr::simulation`.
+Link `vtr::linklocal` and `vtr::netstack`, for the next section also `vtr::dhcp`, and for
+the workshop of this page `vtr::simulation`.
 
 ## Beside dhcp
 
-A machine waits ten seconds for a server, then helps itself, and lets go of its own
-address as soon as a server gives it one:
+A machine waits ten seconds for a server, then helps itself, and changes to a server's
+address as soon as it gets one. The whole program is
+[`linklocal_dhcp.cpp`](examples/linklocal_dhcp.cpp):
 
 <!-- example: examples/linklocal_dhcp.cpp#use -->
 ```cpp
 any_address address(w.machine, w.card, w.loop, vtr::random::key{1, 2}, vtr::random::key{3, 4});
-io::cancel_source stop;
-co_await vtr::exec::when_all(stop, address.run(stop.token()),
-                             report(address, w.loop, stop.token()),
-                             router_comes_and_goes(w, stop));
+io::cancel_source display_off;
+io::linked_cancel_source stop(display_off.token()); // whoever stops the display stops both
+co_await vtr::exec::when_all(display_off, address.run(stop.token()),
+                             report(address, w.loop, display_off.token()),
+                             router_comes_and_goes(w, stop.source(), display_off));
 ```
 
 <!-- output: examples/linklocal_dhcp.out -->
@@ -130,7 +135,8 @@ co_await vtr::exec::when_all(stop, address.run(stop.token()),
   3600 s: (it is pulled out)
   3960 s: 0.0.0.0 (none)
   3975 s: 169.254.195.236, our own
-  7200 s: (the machine is switched off)
+  7200 s: (the program stops its network)
+  7200 s: 0.0.0.0 (none)
 ```
 
 `any_address` is yours to copy, from [`any_address.hpp`](examples/any_address.hpp). This
@@ -142,13 +148,15 @@ is what you call:
 class any_address {
 public:
   // Waits `patience` for a server before it takes an address of its own. The two secrets come
-  // from the machine's entropy. Throws what udp_bind throws when the client's port is taken.
+  // from the machine's entropy, each by itself. `machine`, `card` and `loop` must outlive this.
+  // Throws what udp_bind throws when the client's port is taken.
   template <class Card>
   any_address(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
               vtr::random::key secret, vtr::random::key other_secret,
               vtr::time::duration patience = vtr::time::seconds(10))
       : machine_(&machine), loop_(&loop), patience_(patience), changed_(loop), lease_news_(loop),
-        socket_(machine.udp_bind(vtr::dhcp::client_port)), dhcp_side_(machine, lease_news_),
+        socket_(machine.udp_bind(vtr::dhcp::client_port)),
+        dhcp_side_(machine, changed_, lease_news_),
         client_(socket_, loop, dhcp_side_, machine.mac(), buffers_, {.seed = secret}),
         own_side_(machine, changed_),
         agent_(loop, own_side_, {.seed = other_secret, .mac = machine.mac()}) {
@@ -172,7 +180,8 @@ public:
     co_await vtr::exec::when_all(both.source(), client_.run(both.token()), stand_in(both.token()));
   }
 
-  // Until the address may have changed, or `stop`. For one caller at a time.
+  // Until the address may have changed or is gone, also because `run` ends; or until `stop`.
+  // For one caller at a time, who tells the others.
   vtr::task<void> wait_for_change(vtr::io::cancel_token stop) {
     (void)co_await changed_.wait(stop);
     changed_.reset();
@@ -210,14 +219,17 @@ vtr::task<void> report(any_address& address, vtr::exec::executor& loop, io::canc
 - **The change ends connections.** Whoever is connected to the old address has to connect
   anew, and a program that shows or announces the address has to be told. Do it where
   `report` prints.
+- **A new server is found within about a minute**, here after seven seconds: the client
+  asks less and less often while nobody answers.
 - **A server that is gone is missed late.** The machine keeps the server's address until
   the loan ends, here for six minutes after the router was pulled out, and waits ten
   seconds more. That is right: a router that restarts must not cost the address.
-- **After a server's address has come, a laptop with a 169.254 address no longer reaches
-  the machine.** In a real house it gets one from the same server.
+- **After a server's address has come, a laptop with a 169.254 address gets no answer from
+  the machine any more**, for the answers go to the router. In a real house the laptop has
+  an address from the same server then.
 - **Nobody can guess 169.254.195.236.** Show it, or let the machine have a name:
   [`mdns`](../mdns/USAGE.md) works with such an address too. Call its `address_changed()`
-  in `report`.
+  where `report` prints; only one task may wait for the change.
 
 If you write your own class, three things in it are easy to miss. The first two are in the
 sides that it shows to the stack:
@@ -229,17 +241,15 @@ sides that it shows to the stack:
 // the machine may have an address that the server does not know.
 class dhcp_side : public vtr::net::dhcp_host_adapter {
 public:
-  dhcp_side(vtr::net::stack& machine, vtr::sync::event& news)
-      : dhcp_host_adapter(machine), series_(machine), news_(&news) {}
+  dhcp_side(vtr::net::stack& machine, vtr::sync::event& changed, vtr::sync::event& news)
+      : dhcp_host_adapter(machine), series_(machine), changed_(&changed), news_(&news) {}
   void bind(const vtr::dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
-    leased_ = true;
-    news_->set();
+    now_leased(true);
   }
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
-    leased_ = false;
-    news_->set();
+    now_leased(false);
   }
   void probe(vtr::io::ipv4_address address) noexcept { series_.probe(address); }
   void probe_done() noexcept { series_.done(); }
@@ -248,18 +258,29 @@ public:
   [[nodiscard]] bool leased() const noexcept { return leased_; }
 
 private:
+  void now_leased(bool leased) noexcept {
+    leased_ = leased;
+    changed_->set(); // for the program
+    news_->set();    // for stand_in
+  }
+
   vtr::net::probe_series series_;
+  vtr::sync::event* changed_;
   vtr::sync::event* news_;
   bool leased_ = false;
 };
 struct own_side : vtr::net::link_local_host_adapter {
-  own_side(vtr::net::stack& machine, vtr::sync::event& news) noexcept
-      : link_local_host_adapter(machine), news_(&news) {}
+  own_side(vtr::net::stack& machine, vtr::sync::event& changed) noexcept
+      : link_local_host_adapter(machine), changed_(&changed) {}
   void bind(vtr::io::ipv4_address address) noexcept {
     link_local_host_adapter::bind(address);
-    news_->set();
+    changed_->set();
   }
-  vtr::sync::event* news_;
+  void unbind() noexcept {
+    link_local_host_adapter::unbind();
+    changed_->set();
+  }
+  vtr::sync::event* changed_;
 };
 
 // Another machine has taken the address: whose was it?
@@ -285,7 +306,6 @@ void lost() noexcept {
 // Has an address of our own whenever there has been no lease for `patience_`.
 vtr::task<void> stand_in(vtr::io::cancel_token stop) {
   while (!stop.requested()) {
-    changed_.set();
     lease_news_.reset();
     if (dhcp_side_.leased()) {
       (void)co_await lease_news_.wait(stop);
@@ -334,11 +354,14 @@ a neighbor takes every address
 | A neighbor | What happens |
 |---|---|
 | has the address already | the machine takes the next one, three seconds later |
-| takes the address | the machine says once that it has it. If the neighbor insists, it gives in, and has another address after six seconds. Connections end |
+| takes the address | the machine says once that it has it. The neighbor says the same, so the machine gives in, and has another address after six seconds. Connections end |
 | takes every address | the machine has none. After ten attempts it tries one a minute, so as not to flood the network. `state().stats().conflicts` counts them |
 
 `own_address.state().current()` tells where it is: `waiting` and `probing` in the first
 seconds, `claiming` just before the end, `bound` when it has the address.
+
+A neighbor that had the same address before you joined the two networks says nothing, and
+both may keep it for long. Then a laptop reaches one or the other. Start one of them anew.
 
 If the address is there and nobody reaches the machine, look at the other side: a laptop
 that still waits for a server, which can take a minute, or one that has a server's address
@@ -359,12 +382,16 @@ frames sent: 5 in the first minute
   optimized one.
 - **It sends five small messages**, three questions and two announcements. After that it
   sleeps until something happens, and wakes nobody.
+- **`any_address` costs what the DHCP client costs**, and this comes on top. See
+  [its guide](../dhcp/USAGE.md#know-what-it-costs).
 
 ## Testing your program
 
 Copy [`workshop.hpp`](examples/workshop.hpp) into your tests. `w.router = true` plugs in
 the router, whose server gives 10.0.0.50 for ten minutes, and `false` pulls it out.
-`w.net.add_host(30, {address, 0, {}})` puts a neighbor on any address you like;
+`w.net.add_host(30, {address, 0, {}})` adds a neighbor that has had an address for long
+and does not speak of it; `w.net.add_host(30, false).net.configure({address, 0, {}})` adds
+one that takes it now and says so.
 `linklocal::first_candidate(mac)` is the one that a machine will try first. The clock
 jumps to where something happens, and with the same seeds every run is the same.
 

@@ -30,7 +30,7 @@ vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop
                              vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, mdns::port);
   if (!socket || !machine.join_group(mdns::group)) {
-    std::puts("this program has a responder already, or its stack is full");
+    std::puts("this stack has a responder already, or is full");
     co_return;
   }
   vtr::paged_buffer_pool<> buffers{2048};

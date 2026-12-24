@@ -34,18 +34,22 @@ struct workshop {
   // The time since the workshop opened.
   [[nodiscard]] double seconds() { return static_cast<double>(loop.now().ns) * 1e-9; }
 
-  // Whether a message from the laptop to the machine's present address arrives.
+  // Whether the laptop gets an answer from the machine's present address.
   vtr::task<bool> laptop_reaches_machine() {
     vtr::paged_buffer_pool<> buffers{2048};
-    auto to = machine.udp_bind(7);
-    auto from = laptop.udp_bind(0);
-    vtr::lease hello = buffers.try_acquire();
-    hello.append(5);
-    (void)co_await from.send_to(std::move(hello), {machine.interface().address, 7});
+    auto there = machine.udp_bind(7);
+    auto here = laptop.udp_bind(0);
     vtr::io::cancel_source late;
     vtr::exec::executor::deadline timer(loop, late, loop.now() + vtr::time::seconds(3));
-    const auto got = co_await to.receive_from(buffers.try_acquire(), late.token());
-    co_return got.status.has_value();
+    vtr::lease question = buffers.try_acquire();
+    question.append(5);
+    (void)co_await here.send_to(std::move(question), {machine.interface().address, 7});
+    auto heard = co_await there.receive_from(buffers.try_acquire(), late.token());
+    if (!heard.status)
+      co_return false;
+    (void)co_await there.send_to(std::move(heard.buffer), heard.status->source);
+    const auto answer = co_await here.receive_from(buffers.try_acquire(), late.token());
+    co_return answer.status.has_value();
   }
 
 private:

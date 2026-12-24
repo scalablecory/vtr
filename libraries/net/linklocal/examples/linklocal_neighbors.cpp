@@ -57,11 +57,8 @@ vtr::task<void> has_it(workshop& w, machine&, io::cancel_token) {
 vtr::task<void> takes_it(workshop& w, machine&, io::cancel_token stop) {
   (void)co_await w.loop.sleep_for(vtr::time::seconds(60), stop);
   std::printf("%6.1f s: (a neighbor takes the address)\n", w.seconds());
-  auto& thief = w.net.add_host(30, false).net;
-  for (int i = 0; i < 2; ++i) { // at the first claim the machine says "mine"; then it gives in
-    thief.configure({w.machine.interface().address, 0, {}});
-    (void)co_await w.loop.sleep_for(vtr::time::seconds(1), stop);
-  }
+  // Both say "mine" at once. The machine hears it a second time, and gives in.
+  w.net.add_host(30, false).net.configure({w.machine.interface().address, 0, {}});
 }
 
 // Takes each address that the machine tries, for ten minutes.
