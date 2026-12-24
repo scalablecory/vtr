@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `udp_socket::send_from`, `send_to` with an explicit IPv4 source: the interface's
+  own address, or 0.0.0.0 to the limited broadcast (RFC 1122 3.2.1.3), for a DHCP client
+  whose interface holds a link-local address (RFC 2131 4.1); any other source is
+  `invalid_argument`. `send_to` is unchanged, and a program that does not call it links
+  none of it. `udp_error`, `udp6_error`, `router_flags6` and `echo_reply` moved to
+  `stack_reports.hpp`, which `stack.hpp` includes.
+
 - Known hazard named: "A peer that stops acknowledging holds its lent writes until
   retransmission gives up" (the README's Known hazards), with its bounds.
 

@@ -242,6 +242,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   kept as a lease's parts.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
+- `include/vtr/net/stack_reports.hpp`: `udp_error`, `udp6_error`, `router_flags6` and
+  `echo_reply`, what the stack reports as plain values (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks);
@@ -281,6 +283,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   files.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
   `tcp6_connect` and `ping`, declared in `stack` and defined there.
+- `include/vtr/net/detail/stack_udp_send.hpp`: the body `send_to` and `send_from` share,
+  which `src/stack_udp.cpp` and `src/stack_udp_from.cpp` each instantiate once.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
   out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
@@ -302,6 +306,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
 - `src/stack_udp.cpp`: UDP send, receive and close.
+- `src/stack_udp_from.cpp`: `udp_socket::send_from`, linked only by a program that calls
+  it (a DHCP client whose host may hold a link-local address).
 - `src/stack_echo.cpp`: `stack::ping` and its replies, linked only by a composition that
   pings.
 - `src/stack_ipv6.cpp`: the IPv6 interface, addresses and their duplicate address
@@ -444,6 +450,9 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   (`address_unavailable`, `invalid_argument`) with no source address for the destination
   (before DAD passes) or an unspecified destination or port 0. The lease goes back to its
   pool as the exception leaves the awaiter; nothing was sent.
+- `send_from`: `send_to`'s values and throws, and `invalid_argument` (`invalid_argument`)
+  for a source that is neither the interface's address nor 0.0.0.0 to the limited
+  broadcast, sending nothing.
 
 Callers not yet converted (http, dhcp, dhcp6, dns, mdns, ntp, the
 compositions, until 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream`,
@@ -636,14 +645,15 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
   only in TCP reads and writes; UDP and other shared waiters retain their original
   initialization.
-- `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
-  discovery through a simulated router, IGMPv3 and its compatibility modes
-  (`tests/netstack_igmp_test.cpp`), address defense, another hardware address
-  (`tests/netstack_readdress_test.cpp`), the tables' run and its limits (every table and
-  slot inside its run, between guard bytes), and the connection chunks grown, given back
-  and refused, through the stack and alone, a stale handle resolving to nothing, and the
-  chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the connections' buffers leased,
-  returned and refused (`tests/netstack_buffers_test.cpp`).
+- `netstack_ipv4_test`: one host driven from a raw peer: UDP from a given source
+  (`send_from`: 0.0.0.0 to the limited broadcast, the interface's own, others refused),
+  reassembly, ICMP, path MTU discovery through a simulated router, IGMPv3 and its
+  compatibility modes (`tests/netstack_igmp_test.cpp`), address defense, another hardware
+  address (`tests/netstack_readdress_test.cpp`), the tables' run and its limits (every
+  table and slot inside its run, between guard bytes), and the connection chunks grown,
+  given back and refused, through the stack and alone, a stale handle resolving to
+  nothing, and the chunks' bitmaps (`tests/netstack_tables_test.cpp`), and the
+  connections' buffers leased, returned and refused (`tests/netstack_buffers_test.cpp`).
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4, with each connection's addresses.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in

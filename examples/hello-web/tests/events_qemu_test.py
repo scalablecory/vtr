@@ -3,7 +3,18 @@
 
 Uses the real TAP lab and DHCP-selected DNS; outgoing fetch is plain HTTP.
 
-usage: events_qemu_test.py IMAGE [--arch x86_64|aarch64] [--keep-console FILE]
+With --ipv6 (hello_web_events6_qemu: hello_web_events6, whose host builds fetcher6_for),
+the lab has IPv6 instead: dnsmasq's lease names no DNS server, and its RAs (SLAAC, the
+Other flag) and stateless DHCPv6 name HOST_ADDR6, which answers upstream.test with an AAAA
+record (HOST_ADDR6) and an A record (HOST_ADDR). Once the image has its SLAAC address and
+DHCPv6's DNS server, with upstream.test listening on HOST_ADDR6 alone (the IPv4 connection
+refused: Happy Eyeballs may try either first), GET /fetch is upstream.test's Date over IPv6
+from the SLAAC address, looked up at DHCPv6's server from that address (dnsmasq's query
+log); then, with
+upstream.test listening on HOST_ADDR alone, the IPv6 connection refused, over IPv4 from the
+leased address.
+
+usage: events_qemu_test.py IMAGE [--arch x86_64|aarch64] [--keep-console FILE] [--ipv6]
        (hello_lab.py's options)
 """
 from contextlib import closing
@@ -20,19 +31,28 @@ sys.path.insert(0, HERE)
 import hello_lab  # noqa: E402  (first: it finds the tools' modules)
 import hello_qemu_test as hello  # noqa: E402
 from events_linux_test import Upstream  # noqa: E402
-from hello_lab import HOST_ADDR, plain, wait_for  # noqa: E402
+from hello_lab import HOST_ADDR, HOST_ADDR6, plain, wait_for  # noqa: E402
 import netns  # noqa: E402
 
+# The UEFI host's lines: the lease, the SLAAC address (host_ipv6.hpp) and the event log's
+# DHCPv6 DNS server (hello_qemu_test.py reads the same lines).
+LEASE_LINE = r'^address (192\.168\.100\.\d+) at '
+SLAAC_LINE = r'IPv6 address (fd00:76:74:0:[0-9a-f:]+) at \d+ ms since power-on'
+DNS6_LINE = r' I dhcp DHCPv6 DNS server ' + re.escape(HOST_ADDR6) + '$'
 
-def fetch(address, upstream):
-    """The route copies the Date from exactly one completed upstream request."""
+
+def fetch(address, upstream, peer=None):
+    """The route copies the Date from exactly one completed upstream request, which came
+    from PEER (upstream.peers' form), by default the leased IPv4 address on a dual-stack
+    socket."""
     before = len(upstream.peers)
     got = hello.get(address, '/fetch')
     if len(upstream.peers) != before + 1 or got != (200, upstream.dates[-1]):
         raise RuntimeError('fetch did not copy upstream Date: %r, peers %r, dates %r' %
                            (got, upstream.peers, upstream.dates))
-    if upstream.peers[-1] != '::ffff:' + address:
-        raise RuntimeError('upstream peer is not the leased IPv4 address')
+    wanted = '::ffff:' + address if peer is None else peer
+    if upstream.peers[-1] != wanted:
+        raise RuntimeError('upstream peer %s, not %s' % (upstream.peers[-1], wanted))
 
 
 def resolver(answer):
@@ -97,8 +117,71 @@ def exercise(address, upstream, out, guest):
         raise RuntimeError('missing fetch DNS event')
 
 
+def resolver6():
+    """--ipv6's dnsmasq: a lease naming no DNS server; RAs and stateless DHCPv6 naming
+    HOST_ADDR6, where upstream.test has an AAAA record and an A record."""
+    return netns.Dnsmasq(dns_port=53, extra=[
+        '--no-resolv', '--no-hosts', '--address=/upstream.test/' + HOST_ADDR6,
+        '--address=/upstream.test/' + HOST_ADDR, '--dhcp-option=option:dns-server',
+        '--enable-ra', '--dhcp-range=::,constructor:tap0,ra-stateless,64,10m',
+        '--dhcp-option=option6:dns-server,[%s]' % HOST_ADDR6, '--log-queries',
+        hello_lab.NO_PING])
+
+
+def main6(args):
+    """--ipv6 (the docstring)."""
+    lab = hello_lab.Lab(ipv6=True, ntp=False)
+    started = time.monotonic()
+    out = lab.console(args.keep_console)
+    dns = resolver6()
+    # IPv6 alone first: RFC 6724's default policy ranks IPv4 above a unique local address,
+    # so with both open the race's winner would depend on which answer came first.
+    upstream = Upstream(dual=False, address=HOST_ADDR6)
+    guest = subprocess.Popen(hello_lab.boot_command(args.image, args.arch, lab.tmp, cpu=args.cpu),
+                             stdout=out, stderr=subprocess.STDOUT)
+    try:
+        address = wait_for(out, guest, LEASE_LINE, started + 45, 'lease').group(1)
+        slaac = wait_for(out, guest, SLAAC_LINE, started + 45, 'SLAAC address').group(1)
+        wait_for(out, guest, DNS6_LINE, started + 45, 'DHCPv6 DNS server')
+        if re.search(r'option:\s+6 dns-server', dns.read_log()):
+            raise RuntimeError('the lease named a DNS server (dnsmasq sent option 6)')
+        fetch(address, upstream, slaac)
+        asked = re.findall(r'query\[(A|AAAA)\] upstream\.test from (\S+)', dns.read_log())
+        if ('AAAA', slaac) not in asked:
+            raise RuntimeError('no AAAA query from %s at DHCPv6\'s server: %r' % (slaac, asked))
+        print('events6_qemu: fetched over IPv6 from %s, looked up at DHCPv6\'s %s' %
+              (slaac, HOST_ADDR6))
+        upstream.stop()
+        upstream = None  # not stopped twice if the next one cannot bind
+        upstream = Upstream(dual=False, address=HOST_ADDR)
+        fetch(address, upstream, address)
+        print('events6_qemu: with IPv6 refused, fetched over IPv4 from %s' % address)
+    except Exception:
+        print(plain(out)[-5000:])
+        raise
+    finally:
+        guest.kill()
+        guest.wait()
+        if upstream:
+            upstream.stop()
+        dns.stop()
+        out.close()
+    lab.done()
+    print('events6_qemu ok: %s, %.1f s' % (args.arch, time.monotonic() - started))
+
+
+def parse_args():
+    """hello_lab.py's options and --ipv6, from sys.argv."""
+    parser = hello_lab.arguments(__doc__)
+    parser.add_argument('--ipv6', action='store_true', help='the IPv6 lab (the docstring)')
+    return parser.parse_args()
+
+
 def main():
-    args = hello_lab.arguments(__doc__).parse_args()
+    args = parse_args()
+    if args.ipv6:
+        main6(args)
+        return
     lab = hello_lab.Lab(ntp=False)
     started = time.monotonic()
     out = lab.console(args.keep_console)

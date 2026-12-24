@@ -115,6 +115,76 @@ TEST_CASE("netstack-ipv4: an ICMP error goes to the UDP socket whose datagram it
   CHECK(e->destination == io::ipv4_endpoint{addr(99), 10});
 }
 
+namespace {
+// What one datagram brought to `s`: its source, or {} for none.
+task<void> receive_source(net::udp_socket& s, buffer_pool& pool, io::ipv4_endpoint* out,
+                          bool* done) {
+  auto r = co_await s.receive_from(pool.try_acquire());
+  if (r.status)
+    *out = r.status->source;
+  *done = true;
+}
+// The IPv4 source of each UDP datagram host addr(2)'s MAC put on the segment, in order.
+std::vector<io::ipv4_address> udp_sources(const raw_peer& p, io::mac_address from) {
+  std::vector<io::ipv4_address> out;
+  for (const auto& f : p.captured)
+    if (f.size() >= 34 && std::memcmp(f.data() + 6, from.bytes.data(), 6) == 0 &&
+        load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+        std::to_integer<std::uint8_t>(f[23]) == ip::proto::udp)
+      out.push_back(io::ipv4_address{load_be32(f.data() + 26)});
+  return out;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: send_from sends from 0.0.0.0 to the limited broadcast whatever the "
+          "interface holds, or from the interface's address; another source is refused") {
+  sim_network n(16);
+  auto& server = n.add_host(1);
+  auto& client = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  const io::ipv4_address link_local = io::ipv4_address::from_octets(169, 254, 1, 2);
+  client.net.configure({link_local, 0, {}}); // a link-local address held, no lease yet
+  auto listening = server.net.udp_bind(67);
+  auto sending = client.net.udp_bind(68);
+  fixed_buffer_pool<2048, 8> pool;
+  const io::ipv4_endpoint broadcast{io::ipv4_address::broadcast(), 67};
+  auto datagram = [&] {
+    vtr::lease out = pool.try_acquire();
+    std::memset(out.append(300).data(), 0x5a, 300);
+    return out;
+  };
+  // send_to leaves from the interface's address; send_from(0.0.0.0) from none.
+  CHECK(sending.send_to(datagram(), broadcast).result.status.has_value());
+  io::ipv4_endpoint seen{};
+  bool done = false;
+  n.ex.spawn(receive_source(listening, pool, &seen, &done));
+  advance(n, milliseconds(1));
+  CHECK(done);
+  CHECK(seen == io::ipv4_endpoint{link_local, 68});
+  done = false;
+  n.ex.spawn(receive_source(listening, pool, &seen, &done));
+  CHECK(sending.send_from(datagram(), io::ipv4_address{}, broadcast).result.status.has_value());
+  advance(n, milliseconds(1));
+  CHECK(done); // its checksum holds over the pseudo-header with source 0.0.0.0
+  CHECK(seen == io::ipv4_endpoint{io::ipv4_address{}, 68});
+  CHECK_EQ(server.net.stats().bad_udp, 0u);
+  // The interface's own address is a source too.
+  CHECK(sending.send_from(datagram(), link_local, broadcast).result.status.has_value());
+  advance(n, milliseconds(1));
+  // Refused, sending nothing: 0.0.0.0 to a unicast address, and an address not held.
+  const auto refused = [](const io::completion<std::size_t>& r) {
+    return !r.status && r.status.error() == io::error::invalid_argument && !r.buffer.empty();
+  };
+  CHECK(refused(sending.send_from(datagram(), io::ipv4_address{}, {addr(1), 67}).result));
+  CHECK(refused(sending.send_from(datagram(), addr(9), broadcast).result));
+  advance(n, milliseconds(1));
+  const std::vector<io::ipv4_address> wanted{link_local, io::ipv4_address{}, link_local};
+  CHECK(udp_sources(peer, client.port.mac()) == wanted);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 // --- fragments and reassembly ------------------------------------------------------------
 
 TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {

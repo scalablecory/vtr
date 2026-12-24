@@ -102,14 +102,15 @@ class Lab:
             self.peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24',
                                          *((HOST_ADDR6, NET6) if ipv6 else ()))
 
-    def dnsmasq_options(self, ipv6):
-        """DHCP and DNS on one address: pool.ntp.org is the host, and nothing is forwarded."""
+    def dnsmasq_options(self, ipv6, ping=False):
+        """DHCP and DNS on one address: pool.ntp.org is the host, and nothing is forwarded.
+        PING: dnsmasq pings an address before it offers it in an IPv4 lab too."""
         # An option without a value is one dnsmasq does not send.
         options = ['--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
                    '--dhcp-option=option:dns-server' + (',' + HOST_ADDR if self.lease_dns
                                                         else ''), '--log-queries']
         if not ipv6:
-            options.append(NO_PING)
+            options += [] if ping else [NO_PING]
         else:
             # RAs for SLAAC with the Other flag, stateless DHCPv6 naming the host's DNS server
             # (RFC 4861, 4862, 8415 18.3.6), and pool.ntp.org's AAAA record.
@@ -118,12 +119,13 @@ class Lab:
                         '--address=/pool.ntp.org/' + HOST_ADDR6]
         return options
 
-    def start_dnsmasq(self, ipv6=None):
+    def start_dnsmasq(self, ipv6=None, ping=False):
         """Starts dnsmasq, in the place of the one running; IPV6=False leaves out RAs and
-        DHCPv6 in a lab that has IPv6."""
+        DHCPv6 in a lab that has IPv6; PING keeps its ping of an address before it offers it
+        in an IPv4 lab (the OFFER 3 s after the DISCOVER)."""
         self.stop_dnsmasq()
         six = self.ipv6 if ipv6 is None else ipv6
-        self.dns = netns.Dnsmasq('tap0', dns_port=53, extra=self.dnsmasq_options(six))
+        self.dns = netns.Dnsmasq('tap0', dns_port=53, extra=self.dnsmasq_options(six, ping))
 
     def stop_dnsmasq(self):
         if self.dns:
