@@ -60,7 +60,8 @@ Claude's reading, the protocol both leads follow:
   stop between a Request and its answer gives the lease back.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Later corrections to `libraries/platform/usb`.
+  `skyworks` and `ti`. Also `xhci-defects`: headers and tests of `hal/xhci`, `hal/dwc2` and
+  `libraries/platform/usb`, where after a failed device the next port's requests reach it.
 - **PC lead, `fat-over-exfat`** (2026-12-24): headers and tests of `libraries/storage/fat`:
   a `format` cut short over an exFAT volume. Later corrections to `exfat`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
