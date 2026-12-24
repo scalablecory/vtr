@@ -4,8 +4,9 @@
 //       theme::from(0x6d28d9)                                  // the brand color
 //           .partner(theme::harmony::analogous)                // or a second color
 //           .with(danger, 0xb00020)                            // this one, exactly
-//           .add(track, theme::mix(surface, text, 0.1))        // a role of my own
-//           .require(theme::contrast(accent_text, track, 4.5)) // and what it must satisfy
+//           .add(track, theme::mix(surface, text, 0.1)         // a role of my own
+//                           .carries({text, accent_text}))     // and the text that lies on it
+//           .require(theme::apart(accent, second, 0.05))       // what else must hold
 //           .exempt(disabled, raised);                         // this pair, on purpose
 //
 // One recipe serves a light and a dark theme. It is a plain value: each call returns a copy
@@ -99,6 +100,7 @@ struct recipe {
   bounded_list<requirement, 32> requirements{};
   bounded_list<exemption, 32> exemptions{};
   std::uint32_t expected = 0; // the fingerprint of the seeds when it was saved; 0 for none
+  bool without_remarks = false;
 
   // The color put in the place of a role's rule, or null.
   [[nodiscard]] constexpr const replacement* replacement_of(role who, mode shown) const noexcept {
@@ -195,6 +197,13 @@ struct recipe {
   [[nodiscard]] constexpr recipe exempt(role first, role second) const noexcept {
     recipe out = *this;
     out.exemptions.add({first, second});
+    return out;
+  }
+  // `checked` (checked.hpp) then refuses a theme with a remark too, in the remark's words: to
+  // see them, or to have none that nobody knows of. An exempted pair has none.
+  [[nodiscard]] constexpr recipe no_remarks() const noexcept {
+    recipe out = *this;
+    out.without_remarks = true;
     return out;
   }
   // What fingerprint (derive.hpp) gave when the recipe was saved. Derivation may improve with

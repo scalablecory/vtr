@@ -1,8 +1,8 @@
 #1E88E5
   button #1e88e5, its text #091725
 2b1700
-  accent #675036, not #2b1700, which would not stand out from the surfaces; .with(accent, 0x2b1700) insists
-  button #675036, its text #ffffff
+  accent #7f674c, not #2b1700, which would not stand out from the surfaces; .with(accent, 0x2b1700) insists
+  button #7f674c, its text #ffffff
 #e11d2e
   accent #e11d2e is close to danger #d62250; where both are buttons, give one of them an outline or an icon
   button #e11d2e, its text #ffffff

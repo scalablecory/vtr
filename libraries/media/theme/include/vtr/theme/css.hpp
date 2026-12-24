@@ -98,7 +98,7 @@ inline constexpr auto css_bytes = [] {
   constexpr const palette &light = Theme.in_light.colors, &dark = Theme.in_dark.colors;
   for (const role& each : only)
     if (light.all(each).empty())
-      the_theme_has_no_such_role();
+      the_theme_has_no_such_role_add_it_to_the_recipe();
   constexpr std::size_t size = write_css({}, light, dark, only);
   std::array<char, size> out{};
   write_css(out, light, dark, only);

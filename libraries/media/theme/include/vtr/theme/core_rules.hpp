@@ -38,7 +38,7 @@ constexpr rule neutral(by_mode<double> lightness, by_mode<double> chroma) noexce
 constexpr rule status(double hue, by_mode<double> lightness, by_mode<double> chroma) noexcept {
   return fixed(by_mode<tone>{tone{lightness.in_light, chroma.in_light, hue},
                              tone{lightness.in_dark, chroma.in_dark, hue}})
-      .clear_of(roles::brand)
+      .turned_from(roles::brand)
       .seen_on(surfaces);
 }
 
@@ -97,14 +97,15 @@ inline constexpr detail::core_rule core_rules[] = {
     {roles::warning_text, detail::text_of(roles::warning, roles::warning_tint)},
     {roles::danger,
      detail::status(detail::danger_hue, {0.475, 0.57}, {0.19, 0.21})
-         .clear_of({roles::brand, roles::warning})
+         .turned_from({roles::brand, roles::warning})
          .apart_from({roles::success, roles::warning}, detail::told_apart_with_room)},
     {roles::on_danger, ink_on(roles::danger)},
     {roles::danger_hover, step(roles::danger, roles::on_danger, detail::hover)},
     {roles::danger_active, step(roles::danger, roles::on_danger, detail::active)},
     {roles::danger_tint, mix(roles::surface, roles::danger, detail::tint)},
     {roles::danger_text, detail::text_of(roles::danger, roles::danger_tint)},
-    {roles::info, detail::status(245, {0.55, 0.70}, 0.13)
+    // Darker or lighter than `success` by what it takes to be apart from it.
+    {roles::info, detail::status(245, {0.488, 0.728}, 0.13)
                       .apart_from({roles::success, roles::warning, roles::danger},
                                   detail::told_apart_with_room)},
     {roles::on_info, ink_on(roles::info)},
@@ -143,10 +144,16 @@ inline constexpr requirement core_requirements[] = {
     apart(roles::info, {roles::success, roles::warning, roles::danger}, detail::told_apart),
     // The rules keep the fills much farther away; this is for overrides.
     seen(roles::accent, detail::surfaces, detail::invisible),
+    seen(roles::accent_hover, detail::surfaces, detail::invisible),
+    seen(roles::accent_active, detail::surfaces, detail::invisible),
     seen(roles::second, detail::surfaces, detail::invisible),
+    seen(roles::second_hover, detail::surfaces, detail::invisible),
+    seen(roles::second_active, detail::surfaces, detail::invisible),
     seen(roles::success, detail::surfaces, detail::invisible),
     seen(roles::warning, detail::surfaces, detail::invisible),
     seen(roles::danger, detail::surfaces, detail::invisible),
+    seen(roles::danger_hover, detail::surfaces, detail::invisible),
+    seen(roles::danger_active, detail::surfaces, detail::invisible),
     seen(roles::info, detail::surfaces, detail::invisible),
 };
 

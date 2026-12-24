@@ -134,12 +134,13 @@ constexpr theme::role_set room{"room", 6}, over{"over", 6};
 
 constexpr auto look =
     theme::from(0x0f766e)
-        .add(track, theme::mix(surface, text, 0.08))         // from the surface towards the text
-        .add(room, theme::categories()                       // six of equal weight
-                       .clear_of({danger, warning, success}) // none that seems to mean something
+        .add(track, theme::mix(surface, text, 0.08) // from the surface a little towards the text
+                        .carries(text_soft))        // which has to be readable on it
+        .add(room, theme::categories()              // six of equal weight
+                       .clear_of({danger, warning, success, info}) // which mean something else
                        .readable_on(track, theme::for_marks))
         .add(over, theme::mix(room, track, 0.55).decorative()); // each room's color, faded
-constexpr theme::checked<look, theme::dark> night;
+constexpr theme::checked<look> colors;
 ```
 
 `mix(a, b, 0.55)` goes from `a` a little more than half of the way to `b`. `readable_on`
@@ -152,10 +153,11 @@ faded one for those that are over:
 
 <!-- example: examples/theme_lanes.cpp#draw -->
 ```cpp
-constexpr auto rooms = night.all<room>(), faded = night.all<over>();
-constexpr int now = 12;
-for (const auto& [in, from, to] : meetings)
-  bar(in, from, to, to <= now ? faded[in] : rooms[in]);
+void draw(theme::mode now, int hour) {
+  const auto rooms = colors.all<room>()[now], faded = colors.all<over>()[now];
+  for (const auto& [in, from, to] : meetings)
+    bar(in, from, to, to <= hour ? faded[in] : rooms[in]);
+}
 ```
 
 ![Six rooms, each with its color, the past meetings faded](examples/theme_lanes.svg)
@@ -235,8 +237,8 @@ std::optional<theme::palette> choose(std::string_view typed) {
 #1E88E5
   button #1e88e5, its text #091725
 2b1700
-  accent #675036, not #2b1700, which would not stand out from the surfaces; .with(accent, 0x2b1700) insists
-  button #675036, its text #ffffff
+  accent #7f674c, not #2b1700, which would not stand out from the surfaces; .with(accent, 0x2b1700) insists
+  button #7f674c, its text #ffffff
 #e11d2e
   accent #e11d2e is close to danger #d62250; where both are buttons, give one of them an outline or an icon
   button #e11d2e, its text #ffffff

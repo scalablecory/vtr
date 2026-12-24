@@ -6,19 +6,12 @@
 
 #include <vtr/theme/categories.hpp>
 #include <vtr/theme/core_rules.hpp>
+#include <vtr/theme/detail/demands.hpp>
 #include <vtr/theme/harmony.hpp>
 #include <vtr/theme/palette.hpp>
 #include <vtr/theme/recipe.hpp>
 
 namespace vtr::theme::detail {
-
-// How far a fill must be from what it lies on, in Oklab. One that is nearly grey needs more
-// than `asked`, or it looks switched off.
-constexpr double needed_difference(double asked, hex fill) noexcept {
-  constexpr double grey = 0.05, for_grey = 0.5; // of chroma; of difference, at none
-  const double chroma = tone_of(fill)[1];
-  return asked > 0 && chroma < grey ? for_grey + (asked - for_grey) * chroma / grey : asked;
-}
 
 // The colors of a set of categories in both modes. Its hues are chosen once, for both: a room
 // that is purple by day is purple at night.
@@ -39,7 +32,7 @@ constexpr palette nothing_yet(const recipe& from, mode which) noexcept {
 // and the palette must outlive the object.
 class derivation {
 public:
-  static constexpr int core_parts = 3;
+  static constexpr int core_parts = 12;
 
   static constexpr int parts(const recipe& from) noexcept {
     return core_parts + from.additions.count;
@@ -69,40 +62,52 @@ public:
       put(core_rules[i].who, color(core_rules[i].how, role::single));
   }
 
-  // The colors of a set, given both themes as they are before it.
-  static constexpr both_sets place_sets(const addition& set, const palette& light,
-                                        const palette& dark) noexcept {
+  // What the rule of a set asks in one theme, given that theme as it is before the set.
+  struct set_look {
+    category_options options{};
+    hex avoid[palette::most]{};
+    std::size_t avoided = 0;
+
+    [[nodiscard]] constexpr category_look view() const noexcept {
+      return {options, {avoid, avoided}};
+    }
+  };
+  static constexpr set_look look_of(const addition& set, const palette& theme) noexcept {
     constexpr by_mode<double> usual_lightness{0.62, 0.74};
     constexpr double blue = 250; // for a brand without a hue
-    const palette* const themes[2] = {&light, &dark};
-    const tone brand = tone_of(light.value[0]);
-    category_look looks[2]{};
-    hex avoid[2][few_roles::most]{};
-    for (int i = 0; i < 2; ++i) {
-      const palette& theme = *themes[i];
-      looks[i].options =
-          set.how.options.settled(usual_lightness[theme.shown], brand[1] == 0 ? blue : brand[2]);
-      needed_contrasts needed;
-      bool any = false;
-      for (const need& each : set.how.needs)
-        if (each.what == need::kind::readable) {
-          needed.add(read_from(theme, each.other, role::single), each.contrast_at(theme.wanted));
-          any = true;
-        }
-      if (any)
-        looks[i].options = readable_on(looks[i].options, needed);
-      std::size_t avoided = 0;
-      for (const role& each : set.how.avoid)
-        avoid[i][avoided++] = read_from(theme, each, role::single);
-      looks[i].avoid = {avoid[i], avoided};
-    }
-    constexpr int most = category_search::candidates;
-    const category_search found(set.who.count < most ? set.who.count : most, looks);
+    const tone brand = tone_of(theme.value[0]);
+    set_look out;
+    out.options =
+        set.how.options.settled(usual_lightness[theme.shown], brand[1] == 0 ? blue : brand[2]);
+    needed_contrasts needed;
+    for (const need& each : set.how.needs)
+      if (each.is_contrast())
+        needed.add(theme.of(theme.meant(each.other, role::single, 0)),
+                   each.contrast_at(theme.wanted));
+    if (!needed.empty())
+      out.options = readable_on(out.options, needed);
+    for (const role& each : set.how.avoid)
+      for (const hex one : theme.of(theme.meant(each, role::single, 0)))
+        if (out.avoided < palette::most)
+          out.avoid[out.avoided++] = one;
+    return out;
+  }
+  // The colors of a choice from it.
+  static constexpr both_sets sets_of(const addition& set, const category_wheel& wheel,
+                                     const category_choice& chosen) noexcept {
+    constexpr int most = category_wheel::candidates;
     both_sets out;
     for (int look = 0; look < 2; ++look)
       for (int i = 0; i < set.who.count && i < palette::most; ++i)
-        out.value[look][i] = i < most ? found.color_of(look, i) : out.value[look][i % most];
+        out.value[look][i] =
+            i < most ? wheel.color_of(look, chosen.member[i]) : out.value[look][i % most];
     return out;
+  }
+  static constexpr both_sets place_sets(const addition& set, const palette& light,
+                                        const palette& dark) noexcept {
+    const category_wheel wheel = category_wheel(set.who.count, look_of(set, light).view())
+                                     .with(look_of(set, dark).view());
+    return sets_of(set, wheel, wheel.choose());
   }
   // Puts the colors of a set in the theme.
   constexpr void take(const addition& set, const both_sets& placed) noexcept {
@@ -112,6 +117,7 @@ public:
 
 private:
   constexpr void add(const addition& each) noexcept {
+    size_ = each.set ? each.who.count : 0;
     if (!each.set)
       put(role{each.who.name}, color(each.how, role::single));
     else
@@ -121,12 +127,9 @@ private:
 
   // The color of a role that a rule names; for member `member` of a set, its own member of
   // the named set. A name that no color has yet is black, and the check reports it.
-  static constexpr hex read_from(const palette& theme, const role& name, int member) noexcept {
-    const int at = theme.index_for(name, member);
-    return at < 0 ? hex{} : theme.value[at];
-  }
   constexpr hex read(const role& name, int member) const noexcept {
-    return read_from(out_, name, member);
+    const int at = out_.index_for(name, member);
+    return at < 0 ? hex{} : out_.value[at];
   }
 
   constexpr void put(const role& who, hex value) noexcept {
@@ -210,14 +213,16 @@ private:
   }
 
   // Darker in a light theme and lighter in a dark one, or the other way when the text on the
-  // fill would lose its contrast.
+  // fill would lose its contrast. Below `black` a screen shows no difference, so a step goes
+  // no lower, and one up starts there.
   constexpr hex stepped(hex fill, hex on, double amount) const noexcept {
+    constexpr double black = 0.13;
     const tone from = tone_of(fill);
     const double first = out_.shown == mode::light ? -amount : amount;
     const double needed = for_text.at(out_.wanted);
     for (const double way : {first, -first}) {
-      const double lightness = from[0] + way;
-      if (lightness < 0 || lightness > 1)
+      const double lightness = (way > 0 && from[0] < black ? black : from[0]) + way;
+      if (lightness < black || lightness > 1)
         continue;
       const hex moved = fitted(shaded(from, lightness));
       if (contrast(moved, on) >= needed)
@@ -258,55 +263,20 @@ private:
     return hue_distance(up, opposite) <= hue_distance(down, opposite) ? up : down;
   }
 
+  // The color moved to where it has all that its rule asks.
   constexpr hex grounded(const rule& how, hex start, int member) const noexcept {
     if (how.needs.count == 0)
       return start;
-    constexpr int most = decltype(how.needs)::most;
-    needed_contrasts contrasts, ends; // what is readable; everything, for the likely end
-    color::color<color::oklab, double> behind[most]{};
-    sights unlike[most]{};
-    double difference[most]{}, distance[most]{};
-    int fills = 0, others = 0;
-    for (const need& each : how.needs) {
-      const hex other = read(each.other, member);
-      if (each.what == need::kind::apart) {
-        unlike[others] = sights(other);
-        distance[others++] = each.least[0];
-        continue;
-      }
-      ends.add(other, 1);
-      if (each.what == need::kind::readable) {
-        contrasts.add(other, each.contrast_at(out_.wanted));
-      } else {
-        behind[fills] = other.as<color::oklab>();
-        difference[fills++] = needed_difference(each.difference_in(out_.shown), start);
-      }
-    }
-    const double text_needed = for_text.at(out_.wanted);
-
-    return nearest_shade(start, ends.roomier_end(), [&](hex value) {
-      if (!contrasts.met_by(luminance(value)))
-        return false;
-      if (fills > 0) {
-        const auto here = value.as<color::oklab>();
-        for (int i = 0; i < fills; ++i)
-          if (color::delta_e_ok(here, behind[i]) < difference[i])
-            return false;
-        if (!carries_text(value, text_needed))
-          return false;
-      }
-      if (others == 0)
-        return true;
-      const sights here(value);
-      for (int i = 0; i < others; ++i)
-        if (least_distance(here, unlike[i]) < distance[i])
-          return false;
-      return true;
-    });
+    demands asked(start, out_.wanted, out_.shown);
+    for (const need& each : how.needs)
+      if (const auto named = out_.of(out_.meant(each.other, member, size_)); !named.empty())
+        asked.add(each, named); // a name that no color has is the check's to report
+    return asked.met();
   }
 
   const recipe& recipe_;
   palette& out_;
+  int size_ = 0; // of the set whose members are being derived; 0 for a single role
 };
 
 } // namespace vtr::theme::detail

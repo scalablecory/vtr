@@ -122,9 +122,12 @@ constexpr hex nearest_shade(hex like, double likely, Enough enough) noexcept {
   hex best = at(likely);
   double best_move = 2;
   for (const double end : {likely, 1 - likely}) {
-    if (!enough(at(end)))
+    // Towards the other end only what is nearer than the shade found towards the first.
+    double fails = from[0];
+    double holds = end > fails ? (fails + best_move < end ? fails + best_move : end)
+                               : (fails - best_move > end ? fails - best_move : end);
+    if (!enough(at(holds)))
       continue;
-    double fails = from[0], holds = end;
     constexpr int halvings = 11; // to 1/2000 of the lightness range, under one 8-bit step
     for (int i = 0; i < halvings; ++i) {
       const double middle = (fails + holds) / 2;
@@ -143,19 +146,21 @@ public:
   static constexpr std::size_t kept = 8;
 
   constexpr needed_contrasts() = default;
-  // The same contrast on any number of grounds, which must outlive the object.
-  constexpr needed_contrasts(std::span<const hex> grounds, double ratio) noexcept
-      : rest_ratio_(ratio) {
-    for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1))
-      add(grounds.front(), ratio);
-    rest_ = grounds;
+  constexpr needed_contrasts(std::span<const hex> grounds, double ratio) noexcept {
+    add(grounds, ratio);
   }
 
-  // Up to `kept` of them; a rule has no more.
-  constexpr void add(hex ground, double ratio) noexcept {
-    light_[count_] = luminance(ground);
-    ratio_[count_++] = ratio;
+  // The same contrast on any number of grounds, which must outlive the object. At most `kept`
+  // calls, as many as a rule has needs.
+  constexpr void add(std::span<const hex> grounds, double ratio) noexcept {
+    for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1)) {
+      light_[count_] = luminance(grounds.front());
+      ratio_[count_++] = ratio;
+    }
+    if (!grounds.empty())
+      more_[lists_++] = {grounds, ratio};
   }
+  [[nodiscard]] constexpr bool empty() const noexcept { return count_ == 0; }
   // Whether something with this luminance has every contrast, times `margin`.
   [[nodiscard]] constexpr bool met_by(double light, double margin = 1) const noexcept {
     return least_part(light, margin) >= margin;
@@ -176,17 +181,23 @@ private:
           now < least)
         if (least = now; least < enough && enough < 21)
           return least;
-    for (const hex ground : rest_)
-      if (const double now = color::contrast_of_luminance(light, luminance(ground)) / rest_ratio_;
-          now < least)
-        least = now;
+    for (std::size_t i = 0; i < lists_; ++i)
+      for (const hex ground : more_[i].grounds)
+        if (const double now =
+                color::contrast_of_luminance(light, luminance(ground)) / more_[i].ratio;
+            now < least)
+          least = now;
     return least;
   }
 
-  std::span<const hex> rest_{};
-  double rest_ratio_ = 1;
+  // The grounds beyond those whose luminance is kept.
+  struct list {
+    std::span<const hex> grounds{};
+    double ratio = 1;
+  };
+  list more_[kept]{};
   double light_[kept]{}, ratio_[kept]{};
-  std::size_t count_ = 0;
+  std::size_t count_ = 0, lists_ = 0;
 };
 } // namespace detail
 

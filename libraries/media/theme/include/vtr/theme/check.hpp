@@ -11,7 +11,9 @@
 //   on the three surfaces, on its button and on its own tint, outlines, the focus ring, the
 //   surfaces in order, that no fill is lost on a surface, and that success, warning, danger
 //   and info can be told apart with normal, protan, deutan and tritan vision (simulated);
-// - what the recipe's rules promise of the colors their roles ended up with (rule.hpp);
+// - what the recipe's rules promise of the colors their roles ended up with (rule.hpp); how far
+//   the colors of a set are from each other only where the program gave a color or a distance,
+//   for a theme never fails for what the library chose;
 // - the recipe's own requirements;
 // - that every given color is one sRGB has;
 // - that the recipe makes sense: names that exist, no role given twice, nothing too long;
@@ -58,7 +60,8 @@ constexpr bool close(hex first, hex second) noexcept {
 constexpr void remark_moved(report& out, const recipe& from, const palette& colors, role fill,
                             role given) noexcept {
   const auto now = colors.find(fill), wanted = colors.find(given);
-  if (!now || !wanted || *now == *wanted || from.replacement_of(fill, colors.shown) != nullptr)
+  if (!now || !wanted || *now == *wanted || from.exempts(fill, given) ||
+      from.replacement_of(fill, colors.shown) != nullptr)
     return;
   const bool text = carries_text(*wanted, for_text.at(colors.wanted));
   out.add({.what = text ? finding::kind::faint : finding::kind::wordless,
@@ -70,15 +73,13 @@ constexpr void remark_moved(report& out, const recipe& from, const palette& colo
 
 // The surface on which a fill has the least contrast, when that is less than WCAG asks of a
 // mark that must be seen to use the page (1.4.11). Only of a color that the program chose, as
-// a seed or an override: a yellow that the library picks, for `warning` or as the partner of a
-// blue, has no such contrast on white in any theme.
+// a seed or an override, or that a seed became: a yellow that the library picks, for `warning`
+// or as the partner of a blue, has no such contrast on white in any theme.
 constexpr void remark_blends(report& out, const recipe& from, const palette& colors,
                              role fill) noexcept {
   const auto given = colors.find(fill);
-  const bool chosen =
-      (fill == roles::accent && given == colors.find(roles::brand)) ||
-      (fill == roles::second && from.has_second && given == colors.find(roles::partner)) ||
-      from.replacement_of(fill, colors.shown) != nullptr;
+  const bool chosen = fill == roles::accent || (fill == roles::second && from.has_second) ||
+                      from.replacement_of(fill, colors.shown) != nullptr;
   if (!given || !chosen)
     return;
   finding worst{.what = finding::kind::blends, .first = fill, .first_color = *given};
@@ -94,8 +95,8 @@ constexpr void remark_blends(report& out, const recipe& from, const palette& col
     out.add(worst);
 }
 
-// The two most alike to some vision, of a set and what it keeps clear of, when the check asks
-// less of them than would be good.
+// The two most alike to some vision, of a set and what it keeps clear of, when they are nearer
+// than would be good and that is no finding.
 constexpr void remark_alike(report& out, const recipe& from, const palette& colors,
                             const addition& each) noexcept {
   if (each.how.how != rule::kind::categories)
@@ -104,13 +105,17 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
   const category_options& options = each.how.options;
   finding worst{.what = finding::kind::alike};
   double least = 1; // of what is wanted
-  // The check asks for `asked` of the first `kinds` visions: what is below that is a finding.
+  const auto given = [&](const role& who) {
+    return from.replacement_of(who, colors.shown) != nullptr;
+  };
+  // When the pair is `checked`, the check asks for `asked` of the first `kinds` visions.
   const auto look = [&](const role& first, hex a, const role& second, hex b, double wanted,
-                        double asked, int kinds) {
+                        double asked, int kinds, bool checked) {
     const sights here(a), there(b);
     for (int who = 0; who < sights::kinds; ++who)
       if (const double now = color::delta_e_ok(here.by[who], there.by[who]);
-          now < least * wanted && (who >= kinds || now >= asked) && !from.exempts(first, second)) {
+          now < least * wanted && (!checked || who >= kinds || now >= asked) &&
+          !from.exempts(first, second)) {
         least = now / wanted;
         worst.first = first;
         worst.second = second;
@@ -127,11 +132,16 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
       for (std::size_t k = 0; k < i; ++k)
         look(each.who[static_cast<int>(k)], set[k], member, set[i], options.wanted_between(),
              options.least_between(each.who.count),
-             options.for_everyone(each.who.count) ? sights::kinds : 1);
-    for (const role& avoided : each.how.avoid)
-      if (const auto other = colors.find(avoided); other && !from.exempts(each.who, avoided))
-        look(member, set[i], avoided, *other, kept_clear, kept_clear,
-             clear_kinds(options, each.who.count, each.how.avoid.count));
+             options.for_everyone(each.who.count) ? sights::kinds : 1,
+             options.least_apart >= 0 || given(member) || given(each.who[static_cast<int>(k)]));
+    for (const role& avoided : each.how.avoid) {
+      if (from.exempts(each.who, avoided))
+        continue;
+      const palette::run named = colors.meant(avoided, role::single, 0);
+      for (int other = named.first; other < named.first + named.count; ++other)
+        look(member, set[i], colors.who[other], colors.value[other], kept_clear, kept_clear,
+             clear_kinds(options, each.who.count, avoided_by(each.how, colors)), given(member));
+    }
   }
   if (least < 1)
     out.add(worst);
@@ -168,31 +178,72 @@ constexpr void remark_meaning(report& out, const recipe& from, const palette& co
   }
 }
 
-// Whether something that is checked names a role: its own rule, another's, or a requirement.
-constexpr bool is_checked(const recipe& from, const addition& role_added) noexcept {
+// Whether the recipe leaves open what a role of its own is for: nothing says what the role is
+// readable on, nor what is readable on it. Marks that lie on it, such as the bars of a chart,
+// say no more than that something does.
+constexpr void remark_unsettled(report& out, const recipe& from, const addition& asked) noexcept {
   using kind = rule::kind;
-  const rule& own = role_added.how;
-  if (own.needs.count > 0 || own.how == kind::categories || own.how == kind::ink ||
-      own.how == kind::step)
-    return true;
-  const std::string_view name = role_added.who.name;
+  const rule& own = asked.how;
+  if (own.settled || own.how == kind::ink || own.how == kind::step)
+    return;
+  for (const need& each : own.needs)
+    if (each.what != need::kind::apart)
+      return;
+  const std::string_view name = asked.who.name;
+  bool under = false; // something lies on it
   for (const requirement& each : from.requirements) {
-    if (each.first.name == name)
-      return true;
+    const bool contrast = each.what == requirement::kind::contrast;
+    if ((contrast || each.what == requirement::kind::seen) && each.first.name == name)
+      return;
     for (const role& other : each.others)
-      if (other.name == name)
-        return true;
+      if (other.name == name) {
+        if (contrast)
+          return;
+        under = under || each.what == requirement::kind::seen;
+      }
   }
   for (const addition& each : from.additions) {
-    if (each.how.how == kind::ink && each.how.from.name == name)
-      return true;
-    if (each.how.how == kind::step && each.how.to.name == name)
-      return true;
-    for (const need& asked : each.how.needs)
-      if (asked.other.name == name)
-        return true;
+    if ((each.how.how == kind::ink && each.how.from.name == name) ||
+        (each.how.how == kind::step && each.how.to.name == name))
+      return;
+    for (const need& each_need : each.how.needs) {
+      if (each_need.other.name != name || each_need.what == need::kind::apart)
+        continue;
+      // Text on it: one color, since a set of that contrast is as often one of marks.
+      if (each_need.what == need::kind::carried ||
+          (!each.set && each_need.what == need::kind::readable &&
+           each_need.least[0] >= for_text.standard))
+        return;
+      under = true;
+    }
   }
-  return false;
+  out.add({.what = under ? finding::kind::bare : finding::kind::unchecked, .first = role{name}});
+}
+
+// Whether a button that is pressed, or has the pointer on it, looks as it did.
+constexpr void remark_still(report& out, const recipe& from, const palette& colors,
+                            const role& stepped, const role& fill) noexcept {
+  constexpr double noticed = 0.012; // in Oklab
+  const auto now = colors.find(stepped), before = colors.find(fill);
+  if (now && before && !from.exempts(stepped, fill) && difference(*now, *before) < noticed)
+    out.add({.what = finding::kind::still,
+             .first = stepped,
+             .second = fill,
+             .first_color = *now,
+             .second_color = *before});
+}
+constexpr void remark_steps(report& out, const recipe& from, const palette& colors) noexcept {
+  for (const core_rule& each : core_rules)
+    if (each.how.how == rule::kind::step)
+      remark_still(out, from, colors, each.who, each.how.from);
+  for (const addition& each : from.additions)
+    if (each.how.how == rule::kind::step)
+      for (int i = 0; i < each.who.count; ++i) {
+        const int fill = colors.index_for(each.how.from, i);
+        if (fill >= 0)
+          remark_still(out, from, colors, each.set ? each.who[i] : role{each.who.name},
+                       colors.who[fill]);
+      }
 }
 } // namespace detail
 
@@ -210,14 +261,14 @@ constexpr bool is_checked(const recipe& from, const addition& role_added) noexce
 
 // What someone who chose these colors would want to know, though nothing is wrong:
 // - `accent` moved away from the brand color, or `second` from a second color that was given;
-// - a fill that the program chose (a brand color that did not move, an override) has less
-//   contrast on a surface than a mark needs, so that its button wants an outline;
+// - a fill that the program chose, as a seed or an override, has less contrast on a surface than
+//   a mark needs, so that its button wants an outline;
 // - two of `accent`, `second` and `danger` are nearly one color;
-// - two of a set, or one of it and a color it keeps clear of, look alike to some vision, where
-//   the check asks less: of more than four with one lightness, of more than six, and of a set
-//   that keeps clear of several colors;
+// - two of a set, or one of it and a color it keeps clear of, look alike to some vision. What
+//   the library chose is never a finding, only this;
 // - a member of a set is close to a status color that the set was not told to keep clear of;
-// - nothing checks a role of the recipe.
+// - nothing says what a role of the recipe is for, or which text lies on it;
+// - a button looks the same under the pointer, or pressed, as before.
 // An exempted pair, or a set exempted with itself, is left out.
 [[nodiscard]] constexpr report remarks(const recipe& from, const palette& colors) noexcept {
   report out;
@@ -242,9 +293,9 @@ constexpr bool is_checked(const recipe& from, const addition& role_added) noexce
   for (const addition& each : from.additions) {
     detail::remark_alike(out, from, colors, each);
     detail::remark_meaning(out, from, colors, each);
-    if (!each.how.unchecked_on_purpose && !detail::is_checked(from, each))
-      out.add({.what = finding::kind::unchecked, .first = role{each.who.name}});
+    detail::remark_unsettled(out, from, each);
   }
+  detail::remark_steps(out, from, colors);
   return out;
 }
 

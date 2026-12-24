@@ -24,6 +24,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include <vtr/theme/check.hpp>
 #include <vtr/theme/derive.hpp>
@@ -34,10 +35,11 @@
 namespace vtr::theme {
 
 namespace detail {
-// Which theme it is, and every finding on a line of its own.
-constexpr auto explain(const report& found, mode shown) noexcept {
+// Which theme it is, and every finding on a line of its own. `what` they are is "" or
+// ", a remark".
+constexpr auto explain(const report& found, mode shown, std::string_view what = "") noexcept {
   bounded_text<4096> out;
-  out.add(shown == mode::light ? "light theme: " : "dark theme: ");
+  out.add(shown == mode::light ? "light theme" : "dark theme").add(what).add(": ");
   for (const finding& each : found)
     out.add(&each == found.begin() ? "" : "\n  ").add(describe(each).view());
   if (found.more > 0)
@@ -47,13 +49,15 @@ constexpr auto explain(const report& found, mode shown) noexcept {
 
 // The theme after part `Part`, and the findings. Compilers limit the steps of one constant
 // expression (clang to about a million), so each part is one.
-template <const recipe& Recipe, int Part>
-struct placement; // of the set that a part derives
+template <const addition& Set, const palette& Light, const palette& Dark>
+struct placement;
 template <const recipe& Recipe, mode Mode, int Part = derivation::parts(Recipe) - 1>
 inline constexpr palette derived = [] {
   palette out = derived<Recipe, Mode, Part - 1>;
   if constexpr (constexpr const addition* set = derivation::set_of(Recipe, Part); set != nullptr)
-    derivation(Recipe, out).take(*set, placement<Recipe, Part>::both);
+    derivation(Recipe, out).take(
+        *set, placement<*set, derived<Recipe, mode::light, Part - 1>,
+                        derived<Recipe, mode::dark, Part - 1>>::both);
   else
     derivation(Recipe, out).run(Part);
   return out;
@@ -64,12 +68,28 @@ inline constexpr palette derived<Recipe, Mode, 0> = [] {
   derivation(Recipe, out).run(0);
   return out;
 }();
-// Chosen once, for both modes.
-template <const recipe& Recipe, int Part>
+// What category_wheel::choose gives, each attempt an expression of its own.
+template <const category_wheel& Wheel, int Which>
+inline constexpr category_choice attempted =
+    category_wheel::better(attempted<Wheel, Which - 1>, Wheel.attempt(Which));
+template <const category_wheel& Wheel>
+inline constexpr category_choice attempted<Wheel, 0> = Wheel.attempt(0);
+template <const category_wheel& Wheel, int Which = 0>
+consteval const category_choice& chosen() {
+  if constexpr (attempted<Wheel, Which>.good || Which + 1 == category_wheel::most_attempts)
+    return attempted<Wheel, Which>;
+  else
+    return chosen<Wheel, Which + 1>();
+}
+// The colors of a set, chosen once for both modes, given the themes before it: what
+// derivation::place_sets gives.
+template <const addition& Set, const palette& Light, const palette& Dark>
 struct placement {
-  static constexpr both_sets both = derivation::place_sets(*derivation::set_of(Recipe, Part),
-                                                           derived<Recipe, mode::light, Part - 1>,
-                                                           derived<Recipe, mode::dark, Part - 1>);
+  static constexpr derivation::set_look in_light = derivation::look_of(Set, Light);
+  static constexpr derivation::set_look in_dark = derivation::look_of(Set, Dark);
+  static constexpr category_wheel half{Set.who.count, in_light.view()};
+  static constexpr category_wheel wheel = half.with(in_dark.view());
+  static constexpr both_sets both = derivation::sets_of(Set, wheel, chosen<wheel>());
 };
 
 template <const recipe& Recipe, const palette& Colors, int Part>
@@ -90,8 +110,9 @@ consteval const palette& from_seeds() {
     return derived<seeds_of<Recipe>, Mode>;
 }
 template <const recipe& Recipe, int Which>
-inline constexpr both_sets probed = derivation::place_sets(
-    probes[Which], from_seeds<Recipe, mode::light>(), from_seeds<Recipe, mode::dark>());
+inline constexpr const both_sets& probed =
+    placement<probes[Which], from_seeds<Recipe, mode::light>(),
+              from_seeds<Recipe, mode::dark>()>::both;
 
 template <const recipe& Recipe, const palette& Colors>
 consteval report whole_report() {
@@ -106,6 +127,9 @@ consteval report whole_report() {
 
 template <const recipe& Recipe, mode Mode>
 inline constexpr report findings_of = whole_report<Recipe, derived<Recipe, Mode>>();
+// Worked out only in a program that reads them, or whose recipe wants none.
+template <const recipe& Recipe, mode Mode>
+inline constexpr report remarks_of = remarks(Recipe, derived<Recipe, Mode>);
 
 // The colors of a theme that passes; the only way to them, so that nothing reads others.
 //
@@ -115,12 +139,15 @@ inline constexpr report findings_of = whole_report<Recipe, derived<Recipe, Mode>
 template <const recipe& Recipe, mode Mode>
 consteval const palette& passed() {
   static_assert(findings_of<Recipe, Mode>.ok(), explain(findings_of<Recipe, Mode>, Mode));
+  if constexpr (Recipe.without_remarks)
+    static_assert(remarks_of<Recipe, Mode>.ok(),
+                  explain(remarks_of<Recipe, Mode>, Mode, ", a remark"));
   return derived<Recipe, Mode>;
 }
 #pragma GCC diagnostic pop
 
 // Not constexpr: calling it stops a constant expression, and its name is the message.
-inline void the_theme_has_no_such_role() {}
+inline void the_theme_has_no_such_role_add_it_to_the_recipe() {}
 } // namespace detail
 
 // The theme of a recipe: checked<look> has both modes, checked<look, dark> the one. `Recipe`
@@ -133,8 +160,9 @@ struct checked;
 template <const recipe& Recipe, mode Mode>
 struct checked<Recipe, Mode> {
   static constexpr const palette& colors = detail::passed<Recipe, Mode>();
-  // What is no fault but worth knowing (check.hpp). Worked out only in a program that reads it.
-  static constexpr report remarks = theme::remarks(Recipe, colors);
+  // What is no fault but worth knowing (check.hpp). The compiler prints none of it by itself:
+  // recipe::no_remarks makes it do so.
+  static constexpr const report& remarks = detail::remarks_of<Recipe, Mode>;
 
   consteval checked() { (void)detail::passed<Recipe, Mode>(); }
 
@@ -142,7 +170,7 @@ struct checked<Recipe, Mode> {
   consteval hex operator[](const role& who) const {
     const int at = colors.index(who);
     if (at < 0)
-      detail::the_theme_has_no_such_role();
+      detail::the_theme_has_no_such_role_add_it_to_the_recipe();
     return colors.value[at];
   }
 

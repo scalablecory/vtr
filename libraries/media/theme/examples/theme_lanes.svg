@@ -22,4 +22,7 @@
 <rect x="438" y="128" width="114" height="18" rx="3" fill="#8dbc61"/>
 <rect x="148" y="156" width="56" height="18" rx="3" fill="#765259"/>
 <rect x="322" y="156" width="230" height="18" rx="3" fill="#ef869e"/>
+<text x="446" y="58" fill="#b5bcbb">free</text>
+<text x="446" y="86" fill="#b5bcbb">free</text>
+<text x="446" y="114" fill="#b5bcbb">free</text>
 </svg>

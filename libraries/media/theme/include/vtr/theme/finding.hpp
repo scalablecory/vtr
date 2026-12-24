@@ -27,7 +27,7 @@ struct finding {
     unknown_role, // `first` is named by an override, a rule or a requirement and is no role
     given_twice,  // `first` has two overrides for one mode, or is added under a name in use
     bad_name,     // the name of `first` has more than lower-case letters, digits and '-'
-    too_long,     // the recipe has more of something than fits
+    too_long,     // the rule of `first`, or the recipe (then no role), has more than fits
     changed,      // the seeds give other colors than when the recipe was saved
     // From remarks, which never stop a theme:
     close,     // the fills `first` and `second` are nearly one color
@@ -36,7 +36,9 @@ struct finding {
     alike,     // `first`, of a set, and `second`, of it or avoided by it, look alike to `who`
     blends,    // the fill `first` has a contrast on `second`, `got`, below that of a mark
     meaning,   // `first`, of a set, is close to the status `second`, which has a meaning
-    unchecked, // nothing checks `first`, a role of the recipe
+    unchecked, // nothing says what `first`, a role of the recipe, is for
+    bare,      // the same, though other colors lie on it: which text does?
+    still,     // the step `first` has nearly the color of its fill, `second`
   };
 
   kind what = kind::contrast;
@@ -142,7 +144,10 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   if (found.what == finding::kind::alike) {
     name(out, found.first, found.first_color).add(" and ");
     name(out, found.second, found.second_color).add(" look alike").add(to_vision(found.who));
-    out.add("; give each of the set a label or a shape too");
+    out.add(": ").add_decimal(found.got, 3).add(" apart, ").add_decimal(found.needed, 3);
+    out.add(found.first.name == found.second.name
+                ? " is better; fewer colors, distinct() or a label helps"
+                : " is better; a label or a shape helps");
     return;
   }
   if (found.what == finding::kind::blends) {
@@ -158,8 +163,19 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     return;
   }
   if (found.what == finding::kind::unchecked) {
-    out.add("nothing checks ").add_role(found.first);
-    out.add("; add .readable_on(...) or .require(...), or .decorative() if nobody reads it");
+    out.add("nothing says what ").add_role(found.first).add(" is for: .carries({text}) for a ");
+    out.add("background, .readable_on(...) for what lies on one, .decorative() for neither");
+    return;
+  }
+  if (found.what == finding::kind::bare) {
+    out.add("other colors lie on ").add_role(found.first).add(", and nothing says which text ");
+    out.add("does: .carries({text}), or .carries({}) for none");
+    return;
+  }
+  if (found.what == finding::kind::still) {
+    name(out, found.first, found.first_color).add(" looks like ");
+    name(out, found.second, found.second_color).add(", so nobody sees the change; .with(");
+    out.add_role(found.first).add(", ...) or an outline shows it");
     return;
   }
   name(out, found.first, found.first_color).add(", not ").add(found.second_color.css());
@@ -187,6 +203,8 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     detail::name(out, found.second, found.second_color).add(" look alike");
     out.add(detail::to_vision(found.who)).add(": ");
     out.add_decimal(found.got, 3).add(" apart, needs ").add_decimal(found.needed, 3);
+    out.add("; change one, or .exempt(").add_role(found.first).add(", ");
+    out.add_role(found.second).add(")");
     break;
   case kind::unseen:
     detail::name(out, found.first, found.first_color).add(" is lost on ");
@@ -203,7 +221,8 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     out.add(found.suggestion.css());
     break;
   case kind::unknown_role:
-    out.add("no role \"").add_role(found.first).add("\" at the place where it is named");
+    out.add("no role \"").add_role(found.first).add("\" at the place where it is named; add it ");
+    out.add("before that: .add(").add_role(found.first).add(", ...)");
     break;
   case kind::given_twice:
     out.add_role(found.first).add(" is given twice");
@@ -213,7 +232,12 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     out.add("\" may have only lower-case letters, digits and '-', and starts with a letter");
     break;
   case kind::too_long:
-    out.add_role(found.first).add(": the recipe names more than fit in one list");
+    if (found.first.name.empty())
+      out.add("too much for one recipe: 32 roles or sets, 96 overrides, 32 requirements, 32 "
+              "exemptions and 192 colors at most");
+    else
+      out.add_role(found.first)
+          .add(": a list names at most 8 roles, and a rule asks something of 8 at most");
     break;
   case kind::changed:
     out.add("these seeds now give other colors than when the recipe was saved; to accept "
@@ -228,6 +252,8 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   case kind::blends:
   case kind::meaning:
   case kind::unchecked:
+  case kind::bare:
+  case kind::still:
     detail::describe_remark(out, found);
     break;
   }

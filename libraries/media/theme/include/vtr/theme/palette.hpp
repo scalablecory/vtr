@@ -55,6 +55,26 @@ struct palette {
       ++end;
     return {value + first, static_cast<std::size_t>(end - first)};
   }
+
+  // Colors that lie together: `count` of them from `first`.
+  struct run {
+    int first = 0, count = 0;
+  };
+  // What a rule asks of a color, it asks to these when it names `name`: that role; of a set,
+  // every member, but for member `member` of another set of `size`, its own. None for a name
+  // that no color has. A set of categories, which is placed as one, passes no member.
+  [[nodiscard]] constexpr run meant(const role& name, int member, int size) const noexcept {
+    if (const int at = index(name); at >= 0)
+      return {at, 1};
+    const int first = name.member == role::single ? index(role{name.name, 0}) : -1;
+    if (first < 0)
+      return {};
+    const int members = static_cast<int>(all(name).size());
+    return member >= 0 && members == size ? run{first + member, 1} : run{first, members};
+  }
+  [[nodiscard]] constexpr std::span<const hex> of(const run& which) const noexcept {
+    return {value + which.first, static_cast<std::size_t>(which.count)};
+  }
 };
 
 } // namespace vtr::theme

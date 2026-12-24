@@ -332,9 +332,9 @@ TEST_CASE("the colors of one brand are the ones this version of the library give
   }
   // Every color of the library's own roles, and of a set of each kind, in both modes, for three
   // kinds of brand.
-  CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0x1d2a6085u);
-  CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 3004831141u);
-  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 1269222898u);
+  CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0x7d9e8796u);
+  CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 3851963523u);
+  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 3709505283u);
 }
 
 TEST_CASE("the fingerprint is that of the seeds, whatever a recipe adds or overrides") {
@@ -416,22 +416,82 @@ TEST_CASE("each harmony gives a theme without a finding") {
 }
 
 TEST_CASE("sets of two to eight are readable and distinct whatever the brand color") {
-  int with_findings = 0;
-  for (unsigned i = 0; i < 40; ++i)
-    for (int size = 2; size <= 8; size += 2)
-      for (const theme::few_roles& avoided :
-           {theme::few_roles(danger), theme::few_roles{success, warning, danger, info}}) {
-        const theme::role_set level{"level", size}, spread{"spread", size};
-        const auto recipe =
-            theme::from(seed_of(i * 7))
-                .add(track, theme::mix(surface, text, 0.08))
-                .add(level,
-                     theme::categories().clear_of(avoided).readable_on(track, theme::for_marks))
-                .add(spread,
-                     theme::distinct().clear_of(avoided).readable_on(track, theme::for_marks));
-        const auto colors = theme::derive(recipe);
-        for (const theme::mode shown : {light, dark})
-          with_findings += !theme::check(recipe, colors[shown]).ok();
-      }
+  // Of the sets for marks at the usual contrast, none falls short of what it should have; text
+  // and level::high leave less room, but no theme is refused for it.
+  int with_findings = 0, short_marks = 0;
+  double least = 1;
+  for (const theme::level aim : {theme::level::standard, theme::level::high})
+    for (const theme::ratio& needed : {theme::for_marks, theme::for_text})
+      for (unsigned i = 0; i < 24; ++i)
+        for (int size = 2; size <= 8; size += 2)
+          for (const theme::few_roles& avoided :
+               {theme::few_roles(danger), theme::few_roles{success, warning, danger, info}}) {
+            const theme::role_set level{"level", size}, spread{"spread", size};
+            const auto recipe =
+                theme::from(seed_of(i * 7))
+                    .contrast(aim)
+                    .add(track, theme::mix(surface, text, 0.08).carries(text))
+                    .add(level, theme::categories().clear_of(avoided).readable_on(track, needed))
+                    .add(spread, theme::distinct().clear_of(avoided).readable_on(track, needed));
+            const auto colors = theme::derive(recipe);
+            for (const theme::mode shown : {light, dark}) {
+              with_findings += !theme::check(recipe, colors[shown]).ok();
+              for (const theme::role_set& set : {level, spread}) {
+                if (set.name == level.name && size > 4)
+                  continue; // hue alone cannot do that for every vision
+                const auto all = colors[shown].all(set);
+                for (std::size_t a = 0; a < all.size(); ++a)
+                  for (std::size_t b = 0; b < a; ++b) {
+                    const double apart = theme::least_difference(all[a], all[b]);
+                    least = std::fmin(least, apart);
+                    short_marks += aim == theme::level::standard && needed.high < 5 && size < 8 &&
+                                   apart < 0.03;
+                  }
+              }
+            }
+          }
   CHECK_EQ(with_findings, 0);
+  CHECK_EQ(short_marks, 0);
+  CHECK(least > 0.01);
+}
+
+TEST_CASE("a background softens until each text it carries is readable on it") {
+  const auto strong = theme::mix(surface, text, 0.45);
+  for (const theme::mode shown : {light, dark}) {
+    const auto plain = theme::derive(theme::from(0x1e88e5).add(track, strong), shown);
+    CHECK(theme::contrast(color(plain, text_soft), color(plain, track)) < 4.5);
+    const auto colors =
+        theme::derive(theme::from(0x1e88e5).add(track, strong.carries({text, text_soft})), shown);
+    CHECK(theme::contrast(color(colors, text_soft), color(colors, track)) >= 4.5);
+    CHECK(theme::contrast(color(colors, text), color(colors, track)) >= 4.5);
+    // No further than it takes.
+    CHECK(theme::contrast(color(colors, text_soft), color(colors, track)) < 4.6);
+  }
+}
+
+TEST_CASE("a rule meets every color of a set that it names") {
+  const theme::role badge{"badge"};
+  const auto lanes = theme::from(0x1e88e5).add(lane, theme::distinct());
+  for (const theme::mode shown : {light, dark}) {
+    const auto colors = theme::derive(
+        lanes.add(badge, theme::fixed(0xb0a030).clear_of(lane))
+            .add(note, theme::fixed(0x808080).readable_on(lane, 2.0).seen_on(lane, 0.1)),
+        shown);
+    for (const hex each : colors.all(lane)) {
+      CHECK(theme::least_difference(color(colors, badge), each) >= 0.05);
+      CHECK(theme::contrast(color(colors, note), each) >= 2);
+      CHECK(theme::difference(color(colors, note), each) >= 0.1);
+    }
+  }
+}
+
+TEST_CASE("black and nearly black buttons change under the pointer") {
+  for (const std::uint32_t seed : {0x000000u, 0x050505u, 0x0a0014u, 0x100000u}) {
+    const auto colors = theme::derive(theme::from(hex(seed)), light);
+    const hex rest = color(colors, accent), hover = color(colors, accent_hover),
+              pressed = color(colors, accent_active);
+    CHECK_EQ(rest.code, seed);
+    CHECK(theme::difference(rest, hover) > 0.03);
+    CHECK(theme::difference(hover, pressed) > 0.03);
+  }
 }

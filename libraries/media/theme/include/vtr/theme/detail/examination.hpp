@@ -23,6 +23,14 @@ constexpr bool good_name(std::string_view name) noexcept {
   return true;
 }
 
+// How many colors a set was told to keep clear of.
+constexpr int avoided_by(const rule& how, const palette& colors) noexcept {
+  int out = 0;
+  for (const role& each : how.avoid)
+    out += colors.meant(each, role::single, 0).count;
+  return out;
+}
+
 // Checks one theme, a part at a time as derivation does: the recipe and the library's
 // requirements, then what the rule of each addition promises, then the recipe's own
 // requirements. The recipe and the palette must outlive the object.
@@ -69,8 +77,15 @@ private:
     const int at = colors_.index_for(name, 0);
     if (at >= 0)
       return {at, static_cast<int>(colors_.all(name).size())};
-    out_.add({.what = kind::unknown_role, .first = name});
+    missing(name);
     return {};
+  }
+  // Said once of a name, however often the recipe has it.
+  constexpr void missing(const role& name) noexcept {
+    for (const finding& each : out_)
+      if (each.what == kind::unknown_role && each.first == name)
+        return;
+    out_.add({.what = kind::unknown_role, .first = name});
   }
 
   constexpr void examine_recipe() noexcept {
@@ -80,7 +95,7 @@ private:
       outside(roles::partner, recipe_.second_seed.value);
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
-      out_.add({.what = kind::too_long, .first = roles::brand});
+      out_.add({.what = kind::too_long}); // of no role in particular
     for (int i = 0; i < recipe_.replacements.count; ++i)
       examine_replacement(i);
     for (const addition& each : recipe_.additions)
@@ -96,7 +111,7 @@ private:
     if (!each.in[static_cast<int>(colors_.shown)])
       return;
     if (colors_.index(each.who) < 0)
-      out_.add({.what = kind::unknown_role, .first = each.who});
+      missing(each.who);
     if (each.color.outside)
       outside(each.who, each.color.value);
     for (int k = 0; k < which; ++k)
@@ -125,14 +140,19 @@ private:
       const int found =
           each.set ? colors_.index_for(name, each.who.count - 1) : colors_.index(name);
       if (found < 0 || found >= at)
-        out_.add({.what = kind::unknown_role, .first = name});
+        missing(name);
     };
     earlier(each.how.from);
     earlier(each.how.to);
+    const auto all_earlier = [&](const role& name) {
+      const palette::run meant = meant_by(each, name, each.who.count - 1);
+      if (meant.count == 0 || meant.first + meant.count > at)
+        missing(name);
+    };
     for (const role& name : each.how.avoid)
-      earlier(name);
+      all_earlier(name);
     for (const need& asked : each.how.needs)
-      earlier(asked.other);
+      all_earlier(asked.other);
     if (each.how.avoid.dropped || each.how.needs.dropped > 0)
       out_.add({.what = kind::too_long, .first = first});
   }
@@ -153,8 +173,24 @@ private:
     return false;
   }
 
+  // The colors meant by a name in what the rule of an addition asks of its member `member`.
+  constexpr palette::run meant_by(const addition& each, const role& name,
+                                  int member) const noexcept {
+    const bool own = each.set && each.how.how != rule::kind::categories;
+    return colors_.meant(name, own ? member : role::single, own ? each.who.count : 0);
+  }
+
+  // Whether the program chose this color, and not a rule.
+  constexpr bool given(int at) const noexcept {
+    return recipe_.replacement_of(colors_.who[at], colors_.shown) != nullptr;
+  }
+
   // What the rule of an addition promised holds for the color the role ended up with, be it
   // the rule's or an override. A role that is missing was reported with the recipe.
+  //
+  // How far the colors of a set are from each other, and from those it keeps clear of, is the
+  // library's own choice: that is a finding only where the program gave one of the colors, or
+  // the distance. Of the rest there is a remark.
   constexpr void examine_rule(const addition& each) noexcept {
     const rule& how = each.how;
     const int at = colors_.index(each.set ? each.who[0] : role{each.who.name});
@@ -165,23 +201,29 @@ private:
     if (categories)
       examine_within({at, count < colors_.count - at ? count : colors_.count - at},
                      how.options.least_between(count),
-                     how.options.for_everyone(count) ? sights::kinds : 1);
+                     how.options.for_everyone(count) ? sights::kinds : 1,
+                     how.options.least_apart < 0);
+    const int kinds = clear_kinds(how.options, count, avoided_by(how, colors_));
     for (int here = at; here < at + count && here < colors_.count; ++here) {
       const int member = colors_.who[here].member;
-      if (categories)
-        for (const role& avoided : how.avoid)
-          if (const int of = colors_.index_for(avoided, member); of >= 0)
+      if (categories && given(here))
+        for (const role& avoided : how.avoid) {
+          const palette::run named = colors_.meant(avoided, role::single, 0);
+          for (int of = named.first; of < named.first + named.count; ++of)
             examine_apart(here, sights(colors_.value[here]), of, sights(colors_.value[of]),
-                          kept_clear, clear_kinds(how.options, count, how.avoid.count));
+                          kept_clear, kinds);
+        }
       if (how.how == rule::kind::ink)
         if (const int on = colors_.index_for(how.from, member); on >= 0)
           examine_contrast(here, on, for_text.at(colors_.wanted));
       if (how.how == rule::kind::step)
         if (const int text = colors_.index_for(how.to, member); text >= 0)
           examine_contrast(text, here, for_text.at(colors_.wanted));
-      for (const need& asked : how.needs)
-        if (const int other = colors_.index_for(asked.other, member); other >= 0)
+      for (const need& asked : how.needs) {
+        const palette::run named = meant_by(each, asked.other, member);
+        for (int other = named.first; other < named.first + named.count; ++other)
           examine_need(asked, here, other);
+      }
     }
   }
 
@@ -189,6 +231,9 @@ private:
     switch (asked.what) {
     case need::kind::readable:
       examine_contrast(here, other, asked.contrast_at(colors_.wanted));
+      break;
+    case need::kind::carried:
+      examine_contrast(other, here, asked.contrast_at(colors_.wanted));
       break;
     case need::kind::seen:
       examine_seen(here, other, asked.difference_in(colors_.shown));
@@ -225,14 +270,21 @@ private:
     }
   }
 
-  // Each two of a set against each other, with the first `kinds` of the visions.
-  constexpr void examine_within(const place& set, double needed,
-                                int kinds = sights::kinds) noexcept {
+  // Each two of a set against each other, with the first `kinds` of the visions; or only those
+  // two of which the program gave one.
+  constexpr void examine_within(const place& set, double needed, int kinds = sights::kinds,
+                                bool only_given = false) noexcept {
+    bool chosen[palette::most]{}, any = !only_given;
+    for (int i = 0; i < set.count && only_given; ++i)
+      any = (chosen[i] = given(set.first + i)) || any;
+    if (!any)
+      return;
     sights seen[palette::most]{};
     for (int i = 0; i < set.count; ++i) {
       seen[i] = sights(colors_.value[set.first + i]);
       for (int k = 0; k < i; ++k)
-        examine_apart(set.first + i, seen[i], set.first + k, seen[k], needed, kinds);
+        if (!only_given || chosen[i] || chosen[k])
+          examine_apart(set.first + i, seen[i], set.first + k, seen[k], needed, kinds);
     }
   }
 
@@ -289,7 +341,7 @@ private:
     for (const role& name : each.others) {
       const int at = colors_.index(name);
       if (at < 0) {
-        out_.add({.what = kind::unknown_role, .first = name});
+        missing(name);
         return;
       }
       if (before >= 0) {

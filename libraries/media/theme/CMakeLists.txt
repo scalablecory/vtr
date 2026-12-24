@@ -47,18 +47,27 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it"
     "lane-2 #f0c040 on track #e6e6e9: contrast 1[.]36, needs 3[.]0. #ad7b00 has it"
     "the_theme_has_no_such_role" "the_theme_has_no_such_role"
-    "to accept them, [.]expect.0x1d2a6085"
+    "to accept them, [.]expect.0x7d9e8796"
     "a_color_has_six_digits"
     "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2"
     "the_theme_has_no_such_role"
-    "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2")
-  foreach(n RANGE 9)
+    "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2"
+    "dark theme, a remark: accent #6d28d9 on raised #22202a has contrast 2[.]25, and a mark"
+    "no role .*track.* at the place where it is named. add it before that: [.]add.track"
+    "compiles")
+  # A tenth less than clang allows in one constant expression, so that a theme does not end
+  # just below the limit.
+  set(theme_refused_steps)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(theme_refused_steps -fconstexpr-steps=950000)
+  endif()
+  foreach(n RANGE 12)
     add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-      -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags}
+      -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp)
     set_tests_properties(theme_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
-    if(NOT n EQUAL 0)
-      list(GET theme_refused_expect ${n} expect)
+    list(GET theme_refused_expect ${n} expect)
+    if(NOT expect STREQUAL "compiles")
       set_tests_properties(theme_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()

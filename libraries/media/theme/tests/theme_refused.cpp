@@ -1,5 +1,5 @@
 // Programs that must not compile, each for the reason that its test expects to read in the
-// compiler's message (CMakeLists.txt). Case 0 compiles.
+// compiler's message (CMakeLists.txt). Cases 0 and 12 compile.
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/css.hpp>
 
@@ -11,12 +11,27 @@ constexpr theme::role_set lane{"lane", 4};
 
 #if VTR_CASE == 0
 constexpr auto look = theme::from(0x6d28d9)
-                          .add(track, theme::mix(surface, text, 0.08))
+                          .add(track, theme::mix(surface, text, 0.08).carries(text))
                           .add(lane, theme::categories().readable_on(track, theme::for_marks))
-                          .expect(0x1d2a6085);
+                          .expect(0x7d9e8796);
 // The fingerprint is that of the seeds, also where an override changes what follows from them.
-constexpr auto changed = theme::from(0x6d28d9).with(danger, 0x7a0019).expect(0x1d2a6085);
+constexpr auto changed = theme::from(0x6d28d9).with(danger, 0x7a0019).expect(0x7d9e8796);
 constexpr theme::checked<changed> changed_colors;
+// Remarks are refused where there are any: this theme has one, in the dark.
+constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
+constexpr theme::checked<quiet, theme::light> quiet_colors;
+#elif VTR_CASE == 12 // compiles
+// Much for one constant expression: at this contrast most colors move, with a green brand
+// `info` too, and eight colors to keep clear of leave a set few hues.
+constexpr theme::role_set eight{"eight", 8};
+constexpr auto look =
+    theme::from(0x00ff00)
+        .contrast(theme::level::high)
+        .add(track, theme::mix(surface, text, 0.1).carries({text, text_soft}))
+        .add(lane, theme::categories()
+                       .clear_of({danger, success, warning, info, accent, second, brand, partner})
+                       .readable_on({surface, raised, ground, track}))
+        .add(eight, theme::distinct().clear_of(danger).readable_on({surface, track}));
 #elif VTR_CASE == 1 // an override that is hard to read
 constexpr auto look = theme::from(0x6d28d9).with(text_soft, 0x9a9a9a);
 #elif VTR_CASE == 2 // a member of a set of the program's own, against the promise of its rule
@@ -30,6 +45,11 @@ constexpr auto look = theme::from(0x6d28d9).expect(0x12345678);
 constexpr auto look = theme::from(0x16d28d9);
 #elif VTR_CASE == 7 // wrong in the mode that the program never reads
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
+#elif VTR_CASE == 10 // a remark, in a recipe that wants none; USAGE.md quotes the message
+constexpr auto look = theme::from(0x6d28d9).no_remarks();
+#elif VTR_CASE == 11 // a rule that names a role that was never added
+constexpr auto look =
+    theme::from(0x6d28d9).add(lane, theme::categories().readable_on(track, theme::for_marks));
 #elif VTR_CASE == 9 // one mode, read without an object
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0];

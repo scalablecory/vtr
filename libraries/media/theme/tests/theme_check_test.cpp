@@ -1,6 +1,7 @@
 // What is said about a theme (check.hpp, finding.hpp, repair.hpp): each kind of finding and
 // remark, the words for it, exemptions, and the way out of a finding.
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
 #include <string_view>
 
@@ -172,14 +173,31 @@ TEST_CASE("a recipe with more than fits is reported and not cut in silence") {
   for (const auto& look :
        {additions, replacements, requirements, exemptions,
         plain.add(theme::role_set{"many", 300}, theme::like(surface)),
-        plain.require(theme::contrast(text, {ground, surface, raised, accent_tint, border})),
+        plain.require(theme::contrast(text, {ground, surface, raised, accent_tint, border,
+                                             danger_tint, info_tint, success_tint, warning_tint})),
         plain.add(badge, theme::like(text)
                              .readable_on({ground, surface, raised, accent_tint})
                              .readable_on({danger_tint, info_tint, success_tint, warning_tint})
                              .readable_on(second_tint)),
-        plain.add(lane,
-                  theme::categories().clear_of({danger, success, warning, info}).clear_of(accent))})
+        plain.add(lane, theme::categories()
+                            .clear_of({danger, success, warning, info, accent, second, brand})
+                            .clear_of({partner, focus}))})
     CHECK_EQ(count(found(look), kind::too_long), 1);
+  // The words have the limits.
+  char limits[160]{};
+  const theme::recipe any{};
+  std::snprintf(limits, sizeof limits,
+                "%d roles or sets, %d overrides, %d requirements, %d exemptions and %d colors",
+                any.additions.most, any.replacements.most, any.requirements.most,
+                any.exemptions.most, theme::palette::most);
+  CHECK(says(only(found(additions)), limits));
+  CHECK_EQ(theme::few_roles::most, 8);
+  CHECK_EQ(theme::rule{}.needs.most, 8);
+  CHECK(says({.what = kind::too_long, .first = badge}, "badge: a list names at most 8 roles"));
+  const auto full = theme::categories().readable_on(surface, theme::for_marks);
+  CHECK(found(plain.add(lane, full.clear_of({danger, success, warning, info, accent, second, brand,
+                                             partner})))
+            .ok());
 }
 
 TEST_CASE("a report keeps the first findings and counts the rest") {
@@ -258,14 +276,46 @@ TEST_CASE("a fill of the program's own that was to stand out is checked after an
 
 TEST_CASE("a button in the color of what it lies on is reported, for each role that is one") {
   for (const theme::role& fill : {accent, second, success, warning, danger, info}) {
-    const auto lost = found(plain.with(fill, 0xfefefe));
-    CHECK_EQ(count(lost, kind::unseen), 3);
-    for (const theme::finding& each : lost)
-      if (each.what == kind::unseen) {
-        CHECK(each.first == fill);
+    int named = 0;
+    for (const theme::finding& each : found(plain.with(fill, 0xfefefe)))
+      if (each.what == kind::unseen && each.first == fill) {
+        ++named;
         CHECK(says(each, " #fefefe is lost on "));
       }
+    CHECK_EQ(named, 3);
   }
+}
+
+TEST_CASE("a button that vanishes under the pointer, or pressed, is reported") {
+  for (const theme::role& step : {accent_hover, accent_active, second_hover, second_active,
+                                  danger_hover, danger_active}) {
+    const auto lost = found(plain.with(step, 0xfefefe));
+    int named = 0;
+    for (const theme::finding& each : lost)
+      named += each.what == kind::unseen && each.first == step;
+    CHECK_EQ(named, 3);
+  }
+}
+
+TEST_CASE("a step that nobody sees is a remark, of the library's buttons and of the program's") {
+  CHECK_EQ(count(remarked(theme::from(0x000000)), kind::still), 0); // black turns lighter
+  CHECK_EQ(count(remarked(theme::from(0x000000), dark), kind::still), 0);
+  const auto look = plain.with(accent, 0x2a6f97).with(accent_hover, 0x2b7098);
+  const auto said = only(remarked(look));
+  CHECK(said.what == kind::still);
+  CHECK(said.first == accent_hover);
+  CHECK(said.second == accent);
+  CHECK(says(said, "accent-hover #2b7098 looks like accent #2a6f97, so nobody sees the change"));
+  CHECK(remarked(look.exempt(accent, accent_hover)).ok());
+  // Black text on this grey is just readable and white is not, so it cannot move at all.
+  const theme::role pressed{"pressed"}, note{"note"};
+  const auto stuck = plain.add(badge, theme::fixed(0x757575).carries({}))
+                         .add(note, theme::ink_on(badge))
+                         .add(pressed, theme::step(badge, note, 0.01));
+  const auto still = only(remarked(stuck));
+  CHECK(still.what == kind::still);
+  CHECK(still.first == pressed);
+  CHECK(still.second == badge);
 }
 
 TEST_CASE("info is checked against the other status colors") {
@@ -310,7 +360,7 @@ TEST_CASE("a large set that color blindness brings together is a remark and not 
   CHECK(said.what == kind::alike);
   CHECK(said.who != theme::vision::normal);
   CHECK(theme::difference(said.first_color, said.second_color, said.who) < 0.03);
-  CHECK(says(said, "give each of the set a label or a shape too"));
+  CHECK(says(said, " apart, 0.030 is better; fewer colors, distinct() or a label helps"));
   CHECK_EQ(count(remarked(look.exempt(eight, eight)), kind::alike), 0);
   CHECK_EQ(count(remarked(plain.add(theme::role_set{"six", 6}, theme::distinct())), kind::alike),
            0);
@@ -320,11 +370,14 @@ TEST_CASE("a large set that color blindness brings together is a remark and not 
 
 TEST_CASE("a set told to keep clear of several colors says which some vision takes for one") {
   constexpr theme::role_set eight{"eight", 8};
-  const auto look = plain.add(eight, theme::categories().clear_of({danger, warning, success, info}))
+  const auto look = plain.add(eight, theme::categories()
+                                         .clear_of({danger, warning, success, info})
+                                         .readable_on(surface, theme::for_marks))
                         .exempt(eight, eight);
   CHECK(found(look).ok());
   const auto said = only(remarked(look));
   CHECK(said.what == kind::alike);
+  CHECK(says(said, " apart, 0.050 is better; a label or a shape helps"));
   CHECK(said.second == danger || said.second == warning || said.second == success ||
         said.second == info);
   CHECK(said.who != theme::vision::normal);
@@ -352,24 +405,149 @@ TEST_CASE("a member close to a status that the set was not told of is a remark f
            0);
 }
 
-TEST_CASE("a role that nothing checks is a remark until something names it or it is decoration") {
+TEST_CASE("a role is a remark until something says which text it carries or what it lies on") {
   const auto rule = theme::mix(surface, text, 0.1);
   const auto look = plain.add(track, rule);
   const auto said = only(remarked(look));
   CHECK(said.what == kind::unchecked);
   CHECK(said.first == track);
-  CHECK(says(said, "nothing checks track; add .readable_on(...)"));
-  for (const auto& unpromising :
+  CHECK(says(said, "nothing says what track is for: .carries({text}) for a background"));
+  const auto unsettled = [](const theme::recipe& each) {
+    const auto all = remarked(each);
+    return count(all, kind::unchecked) + count(all, kind::bare);
+  };
+  for (const auto& open :
        {plain.add(badge, theme::fixed(0x112233)), plain.add(badge, theme::like(text)),
-        plain.add(badge, theme::fixed(0x112233).clear_of(danger)), plain.add(lane, rule)})
-    CHECK_EQ(count(remarked(unpromising), kind::unchecked), 1);
-  for (const auto& vouched :
+        plain.add(badge, theme::fixed(0x112233).clear_of(danger)), plain.add(lane, rule),
+        plain.add(lane, theme::categories()), look.require(theme::apart(track, danger, 0.05)),
+        plain.add(track, rule.apart_from(danger, 0.05)),
+        // The step promises the text on itself, not on the fill it starts from.
+        look.add(badge, theme::step(track, text, 0.02))})
+    CHECK_EQ(unsettled(open), 1);
+  for (const auto& settled :
        {plain.add(track, rule.decorative()), plain.add(track, rule.readable_on(text)),
-        look.require(theme::contrast(text, track)), look.require(theme::contrast(track, text, 3.0)),
+        plain.add(track, rule.carries({text, text_soft})), plain.add(track, rule.carries({})),
+        plain.add(track, rule.seen_on(danger, 0.01)), look.require(theme::contrast(text, track)),
+        look.require(theme::contrast(track, text, 3.0)),
+        look.require(theme::seen(track, danger, 0.05)),
         look.add(badge, theme::like(text).readable_on(track)),
-        look.add(badge, theme::ink_on(track)), plain.add(lane, theme::categories()),
+        look.add(badge, theme::fixed(0xffffff).carries(track)), look.add(badge, theme::ink_on(track)),
         plain.add(badge, theme::fixed(0x112233)).add(track, theme::step(surface, badge, 0.02))})
-    CHECK_EQ(count(remarked(vouched), kind::unchecked), 0);
+    CHECK_EQ(unsettled(settled), 0);
+}
+
+TEST_CASE("marks on a background do not say which text lies on it") {
+  const auto look = plain.add(track, theme::mix(surface, text, 0.45));
+  const auto bars = theme::categories().readable_on(track, theme::for_marks);
+  for (const auto& marked : {look.add(lane, bars),
+                             // A set readable as text may still be one of marks.
+                             look.add(lane, theme::categories().readable_on(track)),
+                             look.add(badge, theme::like(accent).readable_on(track, 3.0)),
+                             look.add(badge, theme::like(danger).seen_on(track, 0.05)),
+                             look.require(theme::seen(accent, track, 0.01))}) {
+    const auto all = remarked(marked);
+    REQUIRE(count(all, kind::bare) == 1);
+    for (const theme::finding& each : all)
+      if (each.what == kind::bare) {
+        CHECK(each.first == track);
+        CHECK(says(each, "nothing says which text does: .carries({text}), or .carries({}) for"));
+      }
+  }
+  CHECK_EQ(count(remarked(plain.add(track, theme::mix(surface, text, 0.45).carries(text))
+                              .add(lane, bars)),
+                 kind::bare),
+           0);
+}
+
+TEST_CASE("a text that a background was to carry is checked after an override of the latter") {
+  const auto look = plain.add(track, theme::mix(surface, text, 0.45).carries({text, text_soft}));
+  CHECK(found(look).ok());
+  CHECK(found(look.with(light, text_soft, 0x707070)).ok()); // the background follows its text
+  const auto dull = only(found(look.with(track, 0xa0a0a0)));
+  CHECK(dull.what == kind::contrast);
+  CHECK(dull.first == text_soft);
+  CHECK(dull.second == track);
+}
+
+TEST_CASE("a set that a rule names stands for each of its colors") {
+  const auto look = plain.add(lane, theme::distinct().readable_on(surface, theme::for_marks));
+  // Of another set, a member meets the one of its own number.
+  const theme::role_set word{"word", 6}, few{"few", 2};
+  const auto words = look.add(word, theme::ink_on(lane)).add(few, theme::fixed(0x101010));
+  CHECK(found(words).ok());
+  const auto paired = look.add(word, theme::like(lane).readable_on(lane, 1.0));
+  CHECK(found(paired).ok());
+  CHECK_EQ(count(found(look.add(few, theme::fixed(0x808080).readable_on(lane, 20.0))),
+                 kind::contrast),
+           12);
+  CHECK_EQ(count(found(look.add(word, theme::fixed(0x808080).readable_on(lane, 20.0))),
+                 kind::contrast),
+           6);
+  // One role, and a set of categories, meet them all.
+  CHECK_EQ(count(found(look.add(badge, theme::fixed(0x808080).readable_on(lane, 20.0))),
+                 kind::contrast),
+           6);
+  CHECK_EQ(count(found(look.add(badge, theme::fixed(0x808080).clear_of(lane)).with(badge, 0x0)
+                           .with(lane[3], 0x000001)),
+                 kind::apart),
+           1);
+  const auto second_set =
+      look.add(few, theme::categories().clear_of(lane)).with(few[1], 0x0).with(lane[3], 0x000001);
+  int against = 0;
+  for (const theme::finding& each : found(second_set))
+    against += each.what == kind::apart && each.first == few[1] && each.second == lane[3];
+  CHECK_EQ(against, 1);
+}
+
+TEST_CASE("a role that keeps clear of a color is checked against it, whatever its rule") {
+  for (const auto& rule : {theme::fixed(0x0b6b4f), theme::like(accent), theme::like(danger),
+                           theme::mix(surface, danger, 0.9)}) {
+    const auto look = plain.add(badge, rule.clear_of(danger));
+    CHECK(found(look).ok());
+    const auto same = only(found(look.with(badge, 0xae0718)));
+    CHECK(same.what == kind::apart);
+    CHECK(same.first == badge);
+    CHECK(same.second == danger);
+    CHECK_EQ(same.needed, 0.05);
+    CHECK(says(same, "; change one, or .exempt(badge, danger)"));
+  }
+}
+
+TEST_CASE("what the library chose for a set is a remark; what the program gave is a finding") {
+  // Text on a middling grey leaves a set no room.
+  const auto crowded = plain.contrast(theme::level::high)
+                           .add(lane, theme::categories().clear_of(danger).readable_on(surface));
+  int short_of = 0;
+  for (std::uint32_t seed = 0x102030; seed < 0xf00000; seed += 0x0a1b2c) {
+    auto look = crowded;
+    look.seed = hex(seed);
+    CHECK(found(look).ok());
+    short_of += count(remarked(look), kind::alike);
+  }
+  CHECK(short_of > 0);
+  // A color given for a member is held against the others, and only it.
+  const auto look = plain.add(lane, theme::distinct().readable_on(surface, theme::for_marks));
+  const auto twin = theme::derive(look, light).find(lane[1]);
+  REQUIRE(twin.has_value());
+  const auto same = only(found(look.with(light, lane[4], *twin)));
+  CHECK(same.what == kind::apart);
+  CHECK(same.first == lane[4]);
+  CHECK(same.second == lane[1]);
+}
+
+TEST_CASE("an accent that moved is a mark that can be seen, or a remark says that it is not") {
+  int moved = 0;
+  for (std::uint32_t seed = 0x010203; seed < 0xffffff; seed += 0x0053b5)
+    for (const theme::mode shown : {light, dark}) {
+      const auto colors = theme::derive(theme::from(hex(seed)), shown);
+      const auto fill = colors.find(accent).value_or(hex(0));
+      if (fill == hex(seed))
+        continue;
+      ++moved;
+      for (const theme::role& behind : {ground, surface, raised})
+        CHECK(theme::contrast(fill, colors.find(behind).value_or(fill)) >= 3);
+    }
+  CHECK(moved > 50);
 }
 
 TEST_CASE("a limit of the program's own is held for every vision, whatever the size of the set") {
