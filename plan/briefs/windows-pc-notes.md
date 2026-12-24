@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
+  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
+  others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
+- **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
+  `.out` with a space at the end of a line (`guide-tools`).
 - **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
   start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
   caller that is `noexcept` panics there.

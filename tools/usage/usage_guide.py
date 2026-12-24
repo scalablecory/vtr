@@ -515,4 +515,9 @@ def example_problems(d, tested, text=''):
     out += ['%s: it holds no word the output must have' % f.relative_to(d)
             for f in sorted(outputs) if f.is_file() and
             run_example.checks_nothing(f.read_text(encoding='utf-8'))]
+    # `git diff --check` refuses such a line, in the output and in the guide that shows it.
+    out += ['%s:%d: the line ends in a space: have the program print none' %
+            (f.relative_to(d), n) for f in sorted(outputs) if f.is_file()
+            for n, line in enumerate(f.read_text(encoding='utf-8').split('\n'), 1)
+            if line != line.rstrip()]
     return out

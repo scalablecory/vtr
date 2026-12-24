@@ -100,7 +100,8 @@ struct contract_fixture {
     } hook;
     hook.done = &done;
     hook.on_done = [](detached_hook* h) noexcept { *static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
+    if (!start_detached(std::move(t), &hook)) // no memory for its frame
+      return false;
     drive(done);
     return done;
   }
@@ -267,7 +268,10 @@ bool stage(task<void> t) noexcept {
   done_hook hook;
   hook.done = &done;
   hook.on_done = [](detached_hook* h) noexcept { *static_cast<done_hook*>(h)->done = true; };
-  start_detached(std::move(t), &hook);
+  if (!start_detached(std::move(t), &hook)) {
+    platform::print("no memory to start a stage\n");
+    return false;
+  }
   drive(done);
   return done;
 }
