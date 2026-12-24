@@ -79,6 +79,8 @@ Link `vtr::log`. Your clock is any type with `now()`. On Linux,
 [`vtr::log-linux`](../../../hal/linux/log-linux/README.md) has a ready output, in colour
 when it is a terminal.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Let a task write the log
 
 A program made of tasks starts `log::drain`, from `<vtr/log/drain.hpp>`, beside them. It

@@ -581,6 +581,16 @@ Done:
   the 12m coro-gheap and core-defects self-review, 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
+- [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
+  release step of a Windows component read linux-gcc's manifest, which has none, and said
+  ok: `check_release.py --only NAME` now finds a component that another preset has and
+  fails a name that none has. A gate whose `--only` steps do not apply fails (`--only
+  release` of an application had passed), a step a component does not have gets a `[skip]`
+  line in `gate` and `precheck`, the standalone tests fail when they select none, and a
+  Windows component's standalone step says that it built the library alone. Also read from
+  linux-gcc alone until now: the dependency rules (`check_deps.py`, which had never seen
+  `hal/windows/`; no error in them), the case counts of Windows tests, and `usage.py
+  refresh`. What stays: E62, G60, G61. (12l's pilot of batch 13b, 2026-12-24.)
 - [x] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
   linux-gcc) on linux-gcc only, and only when the QUIC path changed since the merge base
   (`libraries/net/quic`, `libraries/net/http3`, `tools/interop`, the qns program): a gate
@@ -1480,6 +1490,12 @@ Done:
   still record its base; `status outer`, which configures nothing, could call the stage
   done. From reading, not reproduced. (B27's defect; the Windows PC's tools batch 12,
   2026-12-24.)
+- [ ] **E62.** No tier builds or tests a Windows backend, and what the outer tier says of
+  one is wrong. `tools/ci/run.py` names no windows-clang; for a branch that changes
+  `hal/windows/iocp` alone, `stage_changed` ends `clean` with "no test is defined there;
+  the last line's linux-gcc builds them", which it does not: their tests are
+  windows-clang's. It says that, or runs them where the toolchain is. From reading, not
+  run. (The Windows PC's C62, 2026-12-24.)
 
 ## F. plan.py, indexes.py, decisions.py and adhoc.py
 
@@ -1558,6 +1574,16 @@ Done:
 
 ## G. Docs, release and source checks
 
+- [ ] **G60.** `ci.sh release` checks the Windows components too. It names them as
+  unchecked, since six of the eight fail today: names of test files, CHANGELOG entries, a
+  benchmark and a footprint gate. Once 12l's batch 13b has fixed those, `chosen` in
+  `tools/check-release/check_release.py` takes every preset's components in a whole run
+  as it does for `--only`. (C62, 2026-12-24.)
+- [ ] **G61.** `compliance.py check` takes ctest names from a configured linux-gcc alone
+  (`tree_names`): a row that names a test of another preset whose name no source spells out
+  is reported as missing, and without that build no target name is checked, which a note
+  says. `check_release.read_presets` has every preset's names with no build. (C62,
+  2026-12-24.)
 - [ ] **G2.** Headroom before an edit: `size_check.py` and `source_lint.py` report each
   file's and function's size against its limit or entry (`--headroom COMPONENT`,
   `--report`), not only `[ok]`, which they also say at exactly the limit. (From the

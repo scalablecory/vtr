@@ -116,7 +116,9 @@ class Registration(unittest.TestCase):
             it = cmake_tests.Interp({
                 'CMAKE_SOURCE_DIR': d, 'CMAKE_CURRENT_SOURCE_DIR': d, 'PROJECT_SOURCE_DIR': d,
                 'CMAKE_BINARY_DIR': d + '/b', 'CMAKE_HOST_SYSTEM_NAME': 'Linux',
-                'CMAKE_SYSTEM_NAME': 'Linux', **variables}, d)
+                'CMAKE_SYSTEM_NAME': 'Linux',
+                # Off by default in a project outside vtr's directory.
+                'VTR_BUILD_TESTS': 'ON', 'VTR_BUILD_EXAMPLES': 'ON', **variables}, d)
             it.run_file(d + '/CMakeLists.txt', new_scope=True)
             return it, d
 

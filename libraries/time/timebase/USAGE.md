@@ -55,6 +55,8 @@ clocks on the wall, stops for a leap second now and then, so subtract two moment
 never two dates. For the Galileo or the BeiDou satellites write `timebase::galileo` or
 `timebase::beidou` in place of `timebase::gps`. Link `vtr::timebase`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Make a clock of a timer
 
 A timer of 32 bits at 240 MHz is back at zero after 18 seconds, and its crystal is not

@@ -61,6 +61,8 @@ reads them lowest first, and `store_be32(place, value)` and `store_le32` write. 
 16-bit forms of each, and 64-bit ones for the lowest-first order. None of them can check a
 length, so check it first, as here. `raise` throws. Link `vtr::core`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Say which thing was wrong
 
 "Malformed data" is true of both files, but the half picture is worth fetching again. Give

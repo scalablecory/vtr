@@ -105,6 +105,8 @@ stereo ([measured](README.md#benchmarks) on a 2.8 GHz Haswell processor).
 
 Link `vtr::audio-dynamics`. (`examples/band_picture.cpp` draws the picture.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Keep the punch of a drum
 
 The blow of a drum is what you want to hear, the boom after it is not. `punch_preserve`

@@ -116,6 +116,8 @@ that you hold nodes, small values that point into the bytes, so keep the bytes.
   short for it, or has no end of a text; a number read as a text is not noticed.
 - `property->has_string("arm,pl011")` looks through a list of texts.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Find what your driver needs
 
 A driver is for a device, named in `compatible`, and needs its registers, its interrupt

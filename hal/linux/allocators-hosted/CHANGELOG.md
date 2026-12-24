@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The system page source is the archive `vtr::system-pages`, which `vtr::allocators` links.
+  The object library `vtr_allocators_hosted_pages` is gone: a program that linked it links
+  `vtr::allocators` alone.
 - `mmap_provider` is a `paging_provider` (decision 0205 item 11): `page_sizes`,
   `allocate_huge` (transparent huge pages, `MADV_HUGEPAGE`) and `decommit`
   (`MADV_DONTNEED`). New `hugetlb_provider`, which asks the reserved pool first

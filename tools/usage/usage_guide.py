@@ -18,6 +18,7 @@ text, and reads only what the guide names and the README beside it."""
 import pathlib
 import re
 import sys
+import textwrap
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import run_example  # noqa: E402
@@ -33,6 +34,8 @@ GRADES = ('shippable', 'informed demo')
 POINTS = 5  # the rubric's points (plan/phase-12l-usage.md)
 # What a reader is told above the first friction (the template's sentence too).
 NOTE = 'The list below is what we want to improve. What comes after "Wanted" does not exist yet.'
+# The paragraph that ends a guide's first section, with the path of libraries/USAGE.md.
+HOW = '[In your own program](%s#in-your-own-program): how CMake gets this library.'
 
 TITLE = re.compile(r'^# ([\w-]+): (\S.*)$', re.M)
 GRADE = re.compile(r'^Grade: \*\*([\w ]+)\*\*', re.M)
@@ -45,6 +48,7 @@ GAP = re.compile(r'^"([^"]+)" breaks (\d+)\b')
 GAP_WORDS = 3  # a shorter quotation says nothing of what the README states
 OUTPUT_SUFFIX = '.out'  # an example's expected output, shown as text
 PICTURE_SUFFIX = '.svg'  # and one shown as a picture
+WIDTH = 90
 
 
 class Block:
@@ -364,6 +368,45 @@ def note_problems(text):
     return ['"%s" %s (tools/usage/usage.py sync repairs it)' % (
         STANDS, 'lacks the sentence above its list, or has it elsewhere'
         if frictions(text) + gaps(text) else 'has a sentence about a list that it has not')]
+
+
+def with_how(text, index):
+    """The guide with HOW, its link going to `index`, as the last paragraph of its first
+    section, and nowhere else."""
+    lines = text.split('\n')
+    while True:
+        shown = prose('\n'.join(lines)).split('\n')
+        at = next((i for i, x in enumerate(shown) if x.startswith(HOW.split('(')[0] + '(')), None)
+        if at is None:
+            break
+        end = next((i for i in range(at, len(shown)) if not shown[i].strip()), len(shown))
+        del lines[at:end + 1]
+    heads = [i for i, x in enumerate(shown) if x.startswith('## ')]
+    if len(heads) < 2:
+        return text  # not a guide's shape: shape_problems says so
+    how = textwrap.wrap(HOW % index, WIDTH, break_long_words=False, break_on_hyphens=False)
+    lines[heads[1]:heads[1]] = how + ['']
+    return '\n'.join(lines)
+
+
+def how_problems(text, index):
+    if with_how(text, index) == text:
+        return []
+    return ['its first section does not end with the line that links "In your own program", '
+            'or the line is elsewhere (tools/usage/usage.py sync repairs it)']
+
+
+def with_files(d, text):
+    """`text`, a document in directory d that is no guide, with each code block replaced by
+    the whole file that the marker above it names, relative to d; ValueError on a bad one."""
+    lines = text.split('\n')
+    for b in reversed(blocks(text)):
+        f = pathlib.Path(d) / (b.path or '')
+        if b.kind != 'example' or b.region or not f.is_file():
+            raise ValueError('line %d: a code block is a whole file, which `<!-- example: '
+                             'path -->` names on the line above it' % b.line)
+        lines[b.start:b.end] = f.read_text(encoding='utf-8').rstrip('\n').split('\n')
+    return '\n'.join(lines)
 
 
 def squeeze(text):

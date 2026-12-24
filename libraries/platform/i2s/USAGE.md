@@ -121,6 +121,8 @@ played. The last buffer may be shorter.
 Nothing is allocated for a buffer. Each `play` has one frame from the heap, for as long as
 it plays. Link `vtr::i2s`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Listen to a microphone
 
 A reading works the same way, with `read(buffer, frames)`. Many microphones for I2S send

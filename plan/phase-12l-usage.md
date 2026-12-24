@@ -356,11 +356,11 @@ parts of the same area, each closed as a batch.
         named a function that never ran, and a child of `fork()` hung at its first throw.
         The handler now ends in the usual one, `print_trace` works from any library and
         shows what has no name by its file, and the hang is fixed in the library.
-  - [ ] No guide, nor `README.md`, says how a program outside this tree gets vtr: which
-        CMake line brings a library in. The C++ standard and the compilers are in
-        `README.md` only, as this tree's own. `throw-trace`'s fresh reader guessed all of
-        that and calls it the biggest gap. Wanted: one such page, with a small project
-        that a test builds, linked from `libraries/USAGE.md` and each guide.
+  - [x] "In your own program" in `libraries/USAGE.md` says how a program outside this tree
+        gets vtr, and each guide links it (`usage.py sync` writes the line). Its CMake
+        text is a project that a test builds (`tests/consumer/`). `throw-trace`'s fresh
+        reader had to guess all of that. Behind it, no program outside the tree that takes
+        memory linked, and two `add_subdirectory` calls failed: both work now.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

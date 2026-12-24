@@ -73,6 +73,8 @@ of 1 moves the measurement by 1 each second, as a rate does a clock. If a valve 
 0.2 litres a second when it is opened by 1, divide `kp` and `ki` of the gains by 0.2;
 without that, a loop can take hours or never come to rest.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Tell it how far the knob turns
 
 Every knob has an end. A loop that does not know it goes on asking for more, and has to

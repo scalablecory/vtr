@@ -66,6 +66,8 @@ Link `vtr::random`, and for the source one of these:
 | a PC without an operating system | `platform::cpu_entropy` | [`x86_64-uefi`](../../../platforms/x86_64-uefi/README.md) |
 | a test, and this page | `random::seeded_source` | here; **it is not secret** |
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Shuffle, and keep things apart
 
 <!-- example: examples/cards.hpp#shuffle -->
