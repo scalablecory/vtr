@@ -5,8 +5,8 @@
 
 #include <cstdio>
 #include <optional>
-#include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -37,7 +37,7 @@ vtr::task<void> report(const Client& client, address_watch& address, small_offic
                        io::cancel_source& stop) {
   const double begun = office.seconds();
   char text[16] = "none";
-  if (co_await address.wait_for_address(vtr::time::seconds(300)))
+  if (co_await address.wait_for_address(vtr::time::seconds(300), stop.token()))
     io::format(client.lease().address, text);
   std::printf("%-10s after %3.0f s\n", text, office.seconds() - begun);
   stop.request_cancel();
@@ -57,8 +57,8 @@ vtr::task<void> machine_life(small_office& office, notebook kept) {
   vtr::net::report_address_loss(office.machine, client);
 
   io::cancel_source stop;
-  co_await vtr::when_all(client.run(stop.token()), report(client, address, office, stop));
-  office.machine.set_address_lost_hook(nullptr, nullptr);
+  co_await vtr::exec::when_all(stop, client.run(stop.token()),
+                               report(client, address, office, stop));
 }
 
 vtr::task<void> mend(small_office& office, int seconds) {

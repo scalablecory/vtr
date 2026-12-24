@@ -25,3 +25,8 @@ the cable
    181 s: no address
    184 s: 2001:db8::51
    240 s: (the machine is switched off)
+the machine is carried away
+     6 s: 2001:db8::50
+    60 s: (it is in the socket of a network whose server says nothing to its address)
+   660 s: (it still has the old address, which is of no use here)
+   660 s: (the machine is switched off)

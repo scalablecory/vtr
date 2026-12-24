@@ -152,6 +152,13 @@ bound then stays configured: call the host's `unbind`.
   `set_address_lost_hook(nullptr, nullptr)` before the client goes.
 - **A stored address costs a minute in another network.** A server that does not know the
   client says nothing to its request (RFC 2131 4.3.2), and the client waits 60 s for it.
+- **A stored address is erased after a minute of silence.** The store is cleared when no
+  server answers INIT-REBOOT within 60 s, so a power cut that keeps the server away for
+  longer loses the address too.
+- **Silence keeps an address in the wrong network.** A link return without an answer keeps
+  the running lease (RFC 2131 3.2), also where the network is another one. `set_mac` with
+  the same MAC drops it and starts over.
+- **A stop during the probes releases nothing.** The server keeps the lease to its end.
 - **Whoever answers is believed.** DHCP has no authentication: any host on the link can
   give this one an address, a router and a name server.
 

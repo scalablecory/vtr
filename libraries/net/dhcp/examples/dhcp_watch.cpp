@@ -5,8 +5,8 @@
 
 #include <array>
 #include <cstdio>
-#include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
@@ -19,29 +19,36 @@ namespace {
 // Tells of each address that comes or goes, and without one, why: after 15 s, and then every
 // 90 s. The client pauses for up to 65 s between two attempts, so each 90 s hold one.
 template <class Client>
-vtr::task<void> report(const Client& client, address_watch& address, small_office& office,
-                       io::cancel_source& stop) {
-  while (true) {
+vtr::task<void> report(const Client& client, address_watch& address, vtr::exec::executor& loop,
+                       io::cancel_token stop) {
+  const auto say = [&loop](const char* what, const char* which = "") {
+    std::printf("%6.0f s: %s%s\n", static_cast<double>(loop.now().ns) * 1e-9, what, which);
+  };
+  while (!stop.requested()) {
     dhcp::client_stats before = client.stats();
     vtr::time::duration patience = vtr::time::seconds(15);
-    while (!co_await address.wait_for_address(patience)) {
-      std::printf("%6.0f s: %s\n", office.seconds(), why_no_address(before, client.stats()));
+    while (!co_await address.wait_for_address(patience, stop)) {
+      if (stop.requested())
+        co_return;
+      say(why_no_address(before, client));
       before = client.stats();
       patience = vtr::time::seconds(90);
     }
-
     char text[16] = {};
     io::format(client.lease().address, text);
-    std::printf("%6.0f s: the address is %s\n", office.seconds(), text);
+    say("the address is ", text);
 
-    if (!co_await address.wait_for_loss(vtr::time::seconds(4000))) {
-      stop.request_cancel(); // enough for this program; yours goes on
-      co_return;
-    }
-    std::printf("%6.0f s: the address is gone\n", office.seconds());
+    if (co_await address.wait_for_loss(stop))
+      say("the address is gone");
   }
 }
 // guide: end
+
+// Ends the program, long after the last trouble.
+vtr::task<void> switch_off(small_office& office, io::cancel_source& stop) {
+  (void)co_await office.loop.sleep_for(vtr::time::seconds(5000), stop.token());
+  stop.request_cancel();
+}
 
 // What goes wrong, and when it is put right.
 vtr::task<void> nothing(small_office&, vtr::buffer_pool&) { co_return; }
@@ -74,6 +81,12 @@ vtr::task<void> buffers_are_taken(small_office& office, vtr::buffer_pool& buffer
   co_await office.loop.sleep_for(vtr::time::seconds(110));
 }
 
+vtr::task<void> loans_are_short(small_office& office, vtr::buffer_pool&) {
+  office.server.lease_seconds = 3;
+  co_await office.loop.sleep_for(vtr::time::seconds(110));
+  office.server.lease_seconds = 3600;
+}
+
 vtr::task<void> server_dies(small_office& office, vtr::buffer_pool&) {
   co_await office.loop.sleep_for(vtr::time::seconds(60));
   office.server.now = manner::silent;
@@ -95,9 +108,9 @@ vtr::task<void> machine_life(small_office& office, trouble happens) {
 
   io::cancel_source stop;
   // The trouble comes first in the list, so that it is there when the client begins.
-  co_await vtr::when_all(happens(office, buffers), client.run(stop.token()),
-                         report(client, address, office, stop));
-  office.machine.set_address_lost_hook(nullptr, nullptr);
+  co_await vtr::exec::when_all(stop, happens(office, buffers), client.run(stop.token()),
+                               report(client, address, office.loop, stop.token()),
+                               switch_off(office, stop));
 }
 
 bool run(const char* what, trouble happens) {
@@ -115,6 +128,7 @@ int main() {
   ran &= run("a server that refuses, and after 50 s is silent", server_refuses_and_dies);
   ran &= run("a server that offers the broadcast address", server_is_bad<manner::offers_wrong>);
   ran &= run("a server that stops after its offer", server_is_bad<manner::stops_short>);
+  ran &= run("a server that lends for three seconds", loans_are_short);
   ran &= run("two addresses in use already", addresses_are_taken);
   ran &= run("no buffer free on this machine", buffers_are_taken);
   ran &= run("a server that dies after a minute, for an hour", server_dies);

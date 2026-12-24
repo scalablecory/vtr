@@ -28,8 +28,8 @@ time.
 #include "small_office.hpp"
 
 #include <cstdio>
-#include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -43,11 +43,18 @@ namespace {
 class telling_host : public vtr::net::dhcp_host_adapter {
 public:
   telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
-      : dhcp_host_adapter(machine), loop_(&loop) {}
+      : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop) {}
+  // Leaves the machine without the client, and without an address that nobody renews.
+  ~telling_host() {
+    machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
+    if (has_address_)
+      unbind(); // the client ended by an exception
+  }
 
   // We have an address, or may keep the one we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
+    has_address_ = true;
     char address[16] = {}, router[16] = {}, dns[16] = {};
     io::format(lease.address, address);
     io::format(lease.router, router);
@@ -59,34 +66,38 @@ public:
   // The address is no longer ours.
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
+    has_address_ = false;
     std::printf("%5.0f s: no address\n", seconds());
   }
 
 private:
   [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
+  vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
+  bool has_address_ = false;
 };
 
 // The program's own work. The client works beside it, until `stop`.
 vtr::task<void> work(vtr::exec::executor& loop, io::cancel_source& stop) {
-  co_await loop.sleep_for(vtr::time::seconds(7200));
+  (void)co_await loop.sleep_for(vtr::time::seconds(7200), stop.token());
   stop.request_cancel();
 }
 
 vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
                              vtr::random::key secret) {
   auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);
-  if (!socket)
+  if (!socket) {
+    std::puts("another part of the program has the client's port already");
     co_return;
+  }
   vtr::paged_buffer_pool<> buffers{2048};
-  telling_host host(machine, loop);
+  telling_host host(machine, loop); // before the client, so that it goes after it
   dhcp::client client(*socket, loop, host, machine.mac(), buffers,
                       {.seed = secret, .hostname = "coffee-machine"});
   vtr::net::report_address_loss(machine, client);
 
-  io::cancel_source stop;
-  co_await vtr::when_all(client.run(stop.token()), work(loop, stop));
-  machine.set_address_lost_hook(nullptr, nullptr); // the client ends here, the machine goes on
+  io::cancel_source stop; // when one of the two ends by an exception, this stops the other
+  co_await vtr::exec::when_all(stop, client.run(stop.token()), work(loop, stop));
 }
 
 } // namespace
@@ -116,12 +127,18 @@ whether one of them uses the address.
 - **The host** is told of each address, by `bind` and `unbind`.
   `vtr::net::dhcp_host_adapter` gives it to the network stack: the address, the router,
   the routes, the packet size. Derive from it, as here, when the program wants to know
-  too. The stack has no place for the name server: `lease.dns` is there for your resolver.
+  too. The stack has no place for the name server: `lease.dns` is there for your resolver,
+  and is 0.0.0.0 when the network names none.
 - **`run` works until you cancel its token.** Then it gives the address back, which takes
-  a tenth of a second. Let it end before you destroy the client.
+  a tenth of a second. Let it end before you destroy the client. If you stop it in its
+  first seconds, while it still checks the address, it does not give it back, and the
+  server keeps the address for this machine until the loan ends.
 - **`report_address_loss`** lets the stack tell the client when another machine has taken
-  the address. The stack keeps a pointer to the client, so take it back, as the last line
-  of `machine_life` does, when the stack lives longer.
+  the address. For that the stack keeps a pointer to the client. The host's destructor
+  takes it back, which matters when the stack lives longer than the client.
+- **`exec::when_all`** runs the client and your program side by side. When one of them
+  ends by an exception, it stops the other. The plain `vtr::when_all` would let the
+  program go on for its two hours without a client.
 - **The seed** makes the client's numbers hard to guess. Take it from the machine's
   entropy, and never a constant outside a test.
 - `hostname` is what many routers show in their list. The text must live as long as the
@@ -135,26 +152,40 @@ this repository's web host is a whole one, with its loop, its entropy and its ca
 ## Know why there is no address
 
 "No network" is the call that you will get. The client goes on trying by itself, for as
-long as it runs, and it counts what it meets. From the counters you can say what is wrong:
+long as it runs, and it counts what it meets. The counters, and what the client does now,
+say what is wrong:
 
 <!-- example: examples/address_watch.hpp#why -->
 ```cpp
-// Why no address came between two moments, from what the client had counted at each.
-inline const char* why_no_address(const vtr::dhcp::client_stats& before,
-                                  const vtr::dhcp::client_stats& now) {
-  if (now.send_no_buffer != before.send_no_buffer ||
-      now.receive_no_buffer != before.receive_no_buffer)
+// Why no address came, from what the client does now and what it has counted since `before`.
+template <class Client>
+const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {
+  using stats = vtr::dhcp::client_stats;
+  using vtr::dhcp::state;
+  const auto more = [&](auto counter) { return client.stats().*counter != before.*counter; };
+
+  if (more(&stats::send_no_buffer) || more(&stats::receive_no_buffer))
     return "this machine has no buffer free";
-  if (now.declines != before.declines)
+  if (more(&stats::send_short_buffer))
+    return "this machine's buffers are too short";
+  if (more(&stats::receive_errors))
+    return "this machine's network stack fails to receive";
+  if (more(&stats::declines))
     return "another machine uses the address that we were given";
-  if (now.naks != before.naks)
-    return "the server offers an address, then refuses it";
-  if (now.acks != before.acks)
+  if (more(&stats::naks))
+    return "a server refuses the address that it offered, or that we had";
+  if (more(&stats::expirations))
+    return "the loan is over before we have checked the address";
+  if (more(&stats::acks))
     return "we have one, and are checking that nobody else uses it";
-  if (now.offers != before.offers)
+  if (more(&stats::offers) || client.current() == state::requesting)
     return "a server offers an address, but does not confirm it";
-  if (now.ignored != before.ignored)
+  if (client.current() == state::rebooting)
+    return "no server confirms the address that we had before";
+  if (more(&stats::ignored))
     return "messages come, but no offer that we can use";
+  if (!more(&stats::discovers))
+    return "nothing new: the client waits before it asks again";
   return "no server answers";
 }
 ```
@@ -162,42 +193,46 @@ inline const char* why_no_address(const vtr::dhcp::client_stats& before,
 Compare with a moment since the trouble began, for the counters never go back: a server
 that refused last week is not the reason today. But leave the client time to meet
 something. It may pause for 65 seconds between two attempts, so after the first look this
-task takes 90 seconds for each. The first can come sooner, because the client begins at
-once; a good server needs about six seconds. The task runs beside the client, in the list
-of `when_all`, as `work` did above:
+task takes 90 seconds for each; if you change the client's `max_retransmit`, change that
+too. The first can come sooner, because the client begins at once; a good server needs
+about six seconds. The task runs beside the client, in the list of `exec::when_all`, as
+`work` did above:
 
 <!-- example: examples/dhcp_watch.cpp#report -->
 ```cpp
 // Tells of each address that comes or goes, and without one, why: after 15 s, and then every
 // 90 s. The client pauses for up to 65 s between two attempts, so each 90 s hold one.
 template <class Client>
-vtr::task<void> report(const Client& client, address_watch& address, small_office& office,
-                       io::cancel_source& stop) {
-  while (true) {
+vtr::task<void> report(const Client& client, address_watch& address, vtr::exec::executor& loop,
+                       io::cancel_token stop) {
+  const auto say = [&loop](const char* what, const char* which = "") {
+    std::printf("%6.0f s: %s%s\n", static_cast<double>(loop.now().ns) * 1e-9, what, which);
+  };
+  while (!stop.requested()) {
     dhcp::client_stats before = client.stats();
     vtr::time::duration patience = vtr::time::seconds(15);
-    while (!co_await address.wait_for_address(patience)) {
-      std::printf("%6.0f s: %s\n", office.seconds(), why_no_address(before, client.stats()));
+    while (!co_await address.wait_for_address(patience, stop)) {
+      if (stop.requested())
+        co_return;
+      say(why_no_address(before, client));
       before = client.stats();
       patience = vtr::time::seconds(90);
     }
-
     char text[16] = {};
     io::format(client.lease().address, text);
-    std::printf("%6.0f s: the address is %s\n", office.seconds(), text);
+    say("the address is ", text);
 
-    if (!co_await address.wait_for_loss(vtr::time::seconds(4000))) {
-      stop.request_cancel(); // enough for this program; yours goes on
-      co_return;
-    }
-    std::printf("%6.0f s: the address is gone\n", office.seconds());
+    if (co_await address.wait_for_loss(stop))
+      say("the address is gone");
   }
 }
 ```
 
 Here it meets one bad network after the other. The bad servers turn honest after 110
 seconds, unless the line says otherwise, and the machine has its address at the client's
-next attempt, without a restart:
+next attempt, without a restart. Each answer speaks of the time since the one before. So
+the server that is silent after 50 seconds still "refuses" at 105, for it did so within
+those 90 seconds, and the next answer has it right:
 
 <!-- output: examples/dhcp_watch.out -->
 ```text
@@ -208,12 +243,12 @@ a silent server
    105 s: no server answers
    131 s: the address is 10.0.0.50
 a server that refuses
-    15 s: the server offers an address, then refuses it
-   105 s: the server offers an address, then refuses it
+    15 s: a server refuses the address that it offered, or that we had
+   105 s: a server refuses the address that it offered, or that we had
    130 s: the address is 10.0.0.50
 a server that refuses, and after 50 s is silent
-    15 s: the server offers an address, then refuses it
-   105 s: the server offers an address, then refuses it
+    15 s: a server refuses the address that it offered, or that we had
+   105 s: a server refuses the address that it offered, or that we had
    195 s: no server answers
    285 s: no server answers
    319 s: the address is 10.0.0.50
@@ -225,6 +260,10 @@ a server that stops after its offer
     15 s: a server offers an address, but does not confirm it
    105 s: a server offers an address, but does not confirm it
    127 s: the address is 10.0.0.50
+a server that lends for three seconds
+    15 s: the loan is over before we have checked the address
+   105 s: the loan is over before we have checked the address
+   117 s: the address is 10.0.0.50
 two addresses in use already
     15 s: another machine uses the address that we were given
     31 s: the address is 10.0.0.52
@@ -241,12 +280,18 @@ a server that dies after a minute, for an hour
 
 | It says | Then look at |
 |---|---|
-| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then whether there is a server on this network at all |
+| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then whether there is a server on this network at all. A question that the network card refused to send looks the same |
+| no server confirms the address that we had before | nothing yet. It is in the first minute of a client that kept its address over a restart: the server does not know it, or is not there. After that minute the client asks for any address |
 | messages come, but no offer that we can use | the server's settings: it offers an address that no machine may have. On a busy network the messages may also be answers to other machines, and then it means the same as the line above |
-| the server offers an address, then refuses it | two servers on one network, or one that knows this machine and wants it elsewhere |
-| a server offers an address, but does not confirm it | the same; or its answers get lost, or give the address for zero seconds |
+| a server refuses the address that it offered, or that we had | once, after a restart or in another network: nothing, the client asks for a new one. Again and again: two servers on one network, or one that knows this machine and wants it elsewhere |
+| a server offers an address, but does not confirm it | the same two servers; or its answers get lost, or give the address for zero seconds |
+| we have one, and are checking that nobody else uses it | nothing: it takes about six seconds |
+| the loan is over before we have checked the address | the server's settings: it lends for less than those six seconds, and the client never gets to use it |
 | another machine uses the address that we were given | who has it: often someone typed it in by hand. The client asks for another one after ten seconds |
 | this machine has no buffer free | your program: who holds the buffers? One is enough for the client |
+| this machine's buffers are too short | your program: give the client a pool with buffers of 2048 bytes |
+| this machine's network stack fails to receive | your program: whether it has closed the client's socket or the stack |
+| nothing new: the client waits before it asks again | nothing: it is between two attempts, and the next answer will tell. Only a task that began to look later than the client says it |
 
 `address_watch`, on which the task waits, is a host as in the first program, with two
 events. It is yours to copy. The client never changes from one address to another without
@@ -254,12 +299,20 @@ an `unbind` between them:
 
 <!-- example: examples/address_watch.hpp#watch -->
 ```cpp
-// Gives each address to the machine's network stack, and wakes who waits for one.
+// Gives each address to the machine's network stack, and wakes who waits for one. Make it
+// before the client: it goes after the client then, and leaves the stack without either.
 class address_watch : public vtr::net::dhcp_host_adapter {
 public:
   address_watch(vtr::net::stack& machine, vtr::exec::executor& loop)
-      : dhcp_host_adapter(machine), loop_(&loop), there_(loop), gone_(loop) {
+      : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop), there_(loop), gone_(loop) {
     gone_.set();
+  }
+  address_watch(const address_watch&) = delete;
+  address_watch& operator=(const address_watch&) = delete;
+  ~address_watch() {
+    machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
+    if (there_.is_set())
+      unbind(); // the client ended by an exception
   }
   void bind(const vtr::dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -272,17 +325,26 @@ public:
     gone_.set();
   }
 
-  // Waits until there is an address, or until there is none; false when `limit` came first.
-  vtr::task<bool> wait_for_address(vtr::time::duration limit) { return wait(there_, limit); }
-  vtr::task<bool> wait_for_loss(vtr::time::duration limit) { return wait(gone_, limit); }
+  // Wait until there is an address, or until there is none. False when `limit` or `stop` came
+  // first.
+  vtr::task<bool> wait_for_address(vtr::time::duration limit, vtr::io::cancel_token stop) {
+    return wait(there_, loop_->now() + limit, stop);
+  }
+  vtr::task<bool> wait_for_loss(vtr::io::cancel_token stop) {
+    return wait(gone_, vtr::time::instant::max(), stop);
+  }
 
 private:
-  vtr::task<bool> wait(vtr::sync::event& event, vtr::time::duration limit) {
-    vtr::io::cancel_source late;
-    vtr::exec::executor::deadline timer(*loop_, late, loop_->now() + limit);
-    (void)co_await event.wait(late.token());
+  vtr::task<bool> wait(vtr::sync::event& event, vtr::time::instant end,
+                       vtr::io::cancel_token stop) {
+    while (!event.is_set() && !stop.requested() && loop_->now() < end) {
+      vtr::io::linked_cancel_source late(stop);
+      vtr::exec::executor::deadline timer(*loop_, late.source(), end);
+      (void)co_await event.wait(late.token());
+    }
     co_return event.is_set();
   }
+  vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
   vtr::sync::event there_, gone_;
 };
@@ -331,6 +393,10 @@ But it is not faster, and it can be much slower.
 
 - The client does not use the address before the server has confirmed it. Without a server
   there is none, as before.
+- **The server has to be there within a minute.** When none has answered by then, the
+  client erases the note and asks for any address: the third line got another one. A power
+  cut that restarts the router too, and keeps it busy for longer than that, does just
+  this. The router will often give the same address out again even so.
 - **A server that does not know the machine says nothing**, as the standard wants it to.
   The client asks four times, for a minute, before it begins anew. That is what happens to
   a machine that is carried to another network, so keep the address only in one that
@@ -380,7 +446,8 @@ renewals:   1
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
-  allocator of your own as here.
+  allocator of your own as here. The numbers are of this one hour, in which nothing went
+  wrong: they are what it took, and no upper limit.
 - **How many buffers?** One, while it sends or waits for an answer. Between two renewals
   it holds none. An answer may be 1500 bytes long, so let the pool have buffers of 2048,
   as here.
@@ -390,9 +457,14 @@ renewals:   1
 ## When it goes wrong
 
 No network makes the client throw, and `run` does not give up. Only memory that runs out
-for its coroutine frames ends it, with `vtr::out_of_space`. What changes is whether the
-machine has an address, and `bind` and `unbind` tell you.
-[`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has one:
+for its coroutine frames ends it, with `vtr::out_of_space`. The client then does not call
+`unbind`, and nobody renews the address. So the destructor of the hosts on this page takes
+it from the stack, and `exec::when_all` ends the rest and throws on. Catch it around
+`machine_life`, wait a little, and call that again.
+
+All else changes only whether the machine has an address, and `bind` and `unbind` tell
+you. [`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has
+one:
 
 <!-- output: examples/dhcp_losses.out -->
 ```text
@@ -426,21 +498,41 @@ the cable
    190 s: 10.0.0.51
    240 s: (the machine is switched off)
    240 s: no address
+the machine is carried away
+     6 s: 10.0.0.50
+    60 s: (it is in the socket of a network whose server does not know it)
+   660 s: still 10.0.0.50, which is of no use here
+   660 s: no address
+   660 s: (it asks anew)
+   666 s: 10.0.0.51
+   720 s: (the machine is switched off)
+   720 s: no address
 ```
 
-- **A dead server is no hurry.** The address is ours until the loan ends, and a server
-  that is back before that renews it without a gap.
+- **A dead server is no hurry.** The address is ours until the loan ends. The client asks
+  on, more often as the end comes near but at most once a minute, so a server that is back
+  a few minutes before it renews the loan without a gap.
 - **A loss is a loss at once.** When the loan ends, or the server or a neighbor takes the
   address away, the stack has none, and connections from the old one end. Whatever
   wrote the address down, a display or a name service, has to be told.
 - **Tell it of the cable.** The client cannot see it. Call `client.link_changed(true)`
   when the card's driver says that the link is back. The client then asks at once whether
-  its address is still right, and learns that it is in another network. Without the call
-  it finds out at a renewal, or when the loan ends.
+  its address is still right, and gives it up when a server says no. Without the call it
+  asks at the next renewal.
 - **A neighbor's address** can show at two times. If the server offers one that a neighbor
   has, the client tells the server, waits ten seconds and asks for another; after ten such
   offers in a row it waits a minute each time. If a neighbor takes ours while we have it,
   as here, the client asks for another at once.
+- **Silence is not a no.** The server of another network may say nothing to a machine that
+  it does not know, as in the last case. The client cannot tell this from its own server
+  being dead, and keeps the old address until the loan ends. For a machine that is carried
+  about, make this call when the link is back, in place of `link_changed`. It costs the
+  open connections each time, and mostly gives the same address in the same network:
+
+<!-- example: examples/dhcp_losses.cpp#anew -->
+```cpp
+client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine
+```
 
 ## Testing your program
 
@@ -463,24 +555,22 @@ struct coffee_machine {
     address_watch address(machine, loop);
     dhcp::client client(*socket, loop, address, machine.mac(), buffers, {.seed = secret});
     vtr::net::report_address_loss(machine, client);
-    co_await vtr::when_all(client.run(stop), show(client, address, stop));
-    machine.set_address_lost_hook(nullptr, nullptr);
+    io::linked_cancel_source both(stop); // or when one of the two ends by an exception
+    co_await vtr::exec::when_all(both.source(), client.run(both.token()),
+                                 show(client, address, both.token()));
   }
 
 private:
   template <class Client>
   vtr::task<void> show(const Client& client, address_watch& address, io::cancel_token stop) {
     while (!stop.requested()) {
-      if (co_await address.wait_for_address(vtr::time::seconds(10))) {
+      if (co_await address.wait_for_address(vtr::time::seconds(10), stop)) {
         char text[16] = {};
         io::format(client.lease().address, text);
         display = std::string("http://") + text;
-        while (!stop.requested())
-          if (co_await address.wait_for_loss(vtr::time::seconds(10)))
-            break;
-      } else {
-        display = "coffee only";
+        (void)co_await address.wait_for_loss(stop);
       }
+      display = "coffee only"; // at once, for nobody answers at the old address
     }
   }
 };
@@ -516,7 +606,9 @@ bool test(const char* what, manner of_the_server) {
   office.server.now = of_the_server;
   coffee_machine machine;
   io::cancel_source stop;
-  return office.run(both(office, machine, stop));
+  const bool ran = office.run(both(office, machine, stop));
+  std::printf("   at the end: %s\n", machine.display.c_str());
+  return ran;
 }
 ```
 
@@ -534,16 +626,19 @@ an honest server:
     12 s: http://10.0.0.50
     60 s: http://10.0.0.50
    120 s: http://10.0.0.50
+   at the end: coffee only
 a server that is silent at first:
      1 s: starting
     12 s: coffee only
     60 s: coffee only
    120 s: http://10.0.0.50
+   at the end: coffee only
 a server that refuses at first:
      1 s: starting
     12 s: coffee only
     60 s: coffee only
    120 s: http://10.0.0.50
+   at the end: coffee only
 ```
 
 Copy [`small_office.hpp`](examples/small_office.hpp) into your tests. `office.server.now`
@@ -566,17 +661,21 @@ is none.
 - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: the first thing
   that a program wants, to go on when there is an address, takes a class and two events.
   Wanted: `co_await client.wait_for_address(vtr::time::seconds(15))`.
-- `inline const char* why_no_address(const vtr::dhcp::client_stats& before,` breaks 4: the
-  client knows best what it met last, and leaves you to compare counters. Wanted:
-  `dhcp::describe(client.last_trouble())`.
+- `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
+  breaks 4: the client knows best what it met last, and leaves you to compare counters.
+  Wanted: `dhcp::describe(client.last_trouble())`.
 - `return "a server offers an address, but does not confirm it";` breaks 2: a confirmation
   that the client cannot use, with a bad address or for zero seconds, is not counted, so
   it looks like silence. Wanted: `client.stats().unusable_acks`.
 - `return "no server answers";` breaks 2: a question that could not be sent is not counted
   either. Wanted: `client.stats().send_errors`.
-- `machine.set_address_lost_hook(nullptr, nullptr); // the client ends here, the machine goes on`
+- `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
   breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
   Wanted: `vtr::net::address_loss_report lost(machine, client);`, which ends by itself.
+- `unbind(); // the client ended by an exception` breaks 2: the address outlives the
+  client that renews it. Wanted: `run` calls `unbind` before it throws.
+- `client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine`
+  breaks 3: the call is meant for a new network card. Wanted: `client.start_over()`.
 - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1: the
   socket of a client that needs just this one, on just this port, from a namespace called
   `legacy`. Wanted:

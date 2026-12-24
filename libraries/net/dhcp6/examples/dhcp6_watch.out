@@ -7,7 +7,7 @@ a router that speaks of the name servers alone
     15 s: the router has told us to ask for the name servers alone
    104 s: the address is 2001:db8::50
 a silent server
-    15 s: no server answers
+    15 s: no server has answered yet
    146 s: the address is 2001:db8::50
 a server without addresses
     15 s: a server answers, but has no address for us
@@ -16,7 +16,7 @@ a server that stops after its offer
     15 s: a server offers an address, but does not give it
    104 s: the address is 2001:db8::50
 an address in use already
-    15 s: another machine uses the address that we were given
+    15 s: a neighbor has the address, or our stack has no room for it
     20 s: the address is 2001:db8::51
 no buffer free on this machine
     15 s: this machine has no buffer free
@@ -24,5 +24,28 @@ no buffer free on this machine
 a server that dies after a minute, for 4000 s
      6 s: the address is 2001:db8::50
   3604 s: the address is gone
-  3619 s: no server answers
+  3619 s: no server has answered yet
   4098 s: the address is 2001:db8::50
+a server without addresses, and after 100 s silent for 9000
+    15 s: a server answers, but has no address for us
+   615 s: a server answers, but has no address for us
+  1215 s: a server answers, but has no address for us
+  1815 s: a server answers, but has no address for us
+  2415 s: a server answers, but has no address for us
+  3015 s: a server answers, but has no address for us
+  3615 s: a server answers, but has no address for us
+  4215 s: a server answers, but has no address for us
+  4815 s: no server answers
+  5415 s: no server answers
+  6015 s: no server answers
+  6615 s: no server answers
+  7215 s: no server answers
+  7815 s: no server answers
+  8415 s: no server answers
+  9015 s: no server answers
+  9615 s: no server answers
+ 10215 s: no server answers
+ 10815 s: no server answers
+ 11415 s: no server answers
+ 12015 s: no server answers
+ 12347 s: the address is 2001:db8::50

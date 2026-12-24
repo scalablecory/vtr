@@ -1,2 +1,4 @@
-     3 s: ask 2001:db8::53 for names
- 86403 s: ask 2001:db8::53 for names
+     3 s: ask for names: 2001:db8::53 2001:db8::54
+100000 s: (the network gets a third name server)
+172804 s: ask for names: 2001:db8::53 2001:db8::54 2001:db8::55
+200000 s: (its server names none any more)

@@ -11,6 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Hazards that were there before, and that the README now names:
   "A bound address is not yet a usable one",
   "The router-flags hook outlives the client",
+  "Silence keeps an address in the wrong network",
+  "Another address in a renewal is bound unchecked",
   "Clang's frame is 30 KB" and
   "Whoever answers is believed".
 

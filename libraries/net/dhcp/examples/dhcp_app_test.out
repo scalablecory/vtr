@@ -3,13 +3,16 @@ an honest server:
     12 s: http://10.0.0.50
     60 s: http://10.0.0.50
    120 s: http://10.0.0.50
+   at the end: coffee only
 a server that is silent at first:
      1 s: starting
     12 s: coffee only
     60 s: coffee only
    120 s: http://10.0.0.50
+   at the end: coffee only
 a server that refuses at first:
      1 s: starting
     12 s: coffee only
     60 s: coffee only
    120 s: http://10.0.0.50
+   at the end: coffee only

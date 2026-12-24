@@ -7,6 +7,7 @@
 #include <string>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -30,24 +31,22 @@ struct coffee_machine {
     address_watch address(machine, loop);
     dhcp::client client(*socket, loop, address, machine.mac(), buffers, {.seed = secret});
     vtr::net::report_address_loss(machine, client);
-    co_await vtr::when_all(client.run(stop), show(client, address, stop));
-    machine.set_address_lost_hook(nullptr, nullptr);
+    io::linked_cancel_source both(stop); // or when one of the two ends by an exception
+    co_await vtr::exec::when_all(both.source(), client.run(both.token()),
+                                 show(client, address, both.token()));
   }
 
 private:
   template <class Client>
   vtr::task<void> show(const Client& client, address_watch& address, io::cancel_token stop) {
     while (!stop.requested()) {
-      if (co_await address.wait_for_address(vtr::time::seconds(10))) {
+      if (co_await address.wait_for_address(vtr::time::seconds(10), stop)) {
         char text[16] = {};
         io::format(client.lease().address, text);
         display = std::string("http://") + text;
-        while (!stop.requested())
-          if (co_await address.wait_for_loss(vtr::time::seconds(10)))
-            break;
-      } else {
-        display = "coffee only";
+        (void)co_await address.wait_for_loss(stop);
       }
+      display = "coffee only"; // at once, for nobody answers at the old address
     }
   }
 };
@@ -78,7 +77,9 @@ bool test(const char* what, manner of_the_server) {
   office.server.now = of_the_server;
   coffee_machine machine;
   io::cancel_source stop;
-  return office.run(both(office, machine, stop));
+  const bool ran = office.run(both(office, machine, stop));
+  std::printf("   at the end: %s\n", machine.display.c_str());
+  return ran;
 }
 // guide: end
 

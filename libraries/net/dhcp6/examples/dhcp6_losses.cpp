@@ -26,11 +26,11 @@ void tell(small_office6& office, const char* what) {
 vtr::task<void> watch(small_office6& office, const client_type& client, int duration) {
   const vtr::time::instant end = office.loop.now() + vtr::time::seconds(duration);
   bool had = has_address(client);
-  while (co_await wait_for_address(client, office.loop, end - office.loop.now(), !had)) {
+  while (co_await wait_for_address(client, office.loop, end - office.loop.now(), {}, !had)) {
     had = !had;
     char address[48] = "no address";
     if (had)
-      io::format(client.current_lease().address, address);
+      address[io::format(client.current_lease().address, address)] = '\0';
     std::printf("%6.0f s: %s\n", office.seconds(), address);
   }
 }
@@ -77,6 +77,16 @@ vtr::task<void> cable_is_pulled(small_office6& office, client_type& client) {
   co_await watch(office, client, 60);
 }
 
+vtr::task<void> machine_moves(small_office6& office, client_type& client) {
+  ++office.server.next;
+  office.server.now = manner::tongue_tied;
+  client.link_changed(true);
+  tell(office, "it is in the socket of a network whose server says nothing to its address");
+  co_await watch(office, client, 600);
+  tell(office, has_address(client) ? "it still has the old address, which is of no use here"
+                                   : "it has given the old address up");
+}
+
 using story = vtr::task<void> (*)(small_office6&, client_type&);
 
 vtr::task<void> tell_story(small_office6& office, client_type& client, story happens,
@@ -114,5 +124,6 @@ int main() {
   ran &= run("the server takes the address back", server_withdraws);
   ran &= run("the router", router_changes);
   ran &= run("the cable", cable_is_pulled);
+  ran &= run("the machine is carried away", machine_moves);
   return ran ? 0 : 1;
 }

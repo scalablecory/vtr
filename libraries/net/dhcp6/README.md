@@ -117,6 +117,12 @@ bound then stays configured: call the host's `unbind`.
 - **The router-flags hook outlives the client.** `net::report_router_flags` leaves the
   stack a pointer to the client. If the stack lives longer, call
   `set_router_flags_hook(nullptr, nullptr)` before the client goes.
+- **Silence keeps an address in the wrong network.** A Confirm without an answer keeps the
+  address (RFC 8415 18.2.3), also where the network is another one. A machine that moves
+  needs a new client (`examples/dhcp6_moved.cpp`).
+- **Another address in a renewal is bound unchecked.** When a server answers the Request
+  after NoBinding with another address, the client goes on as `bound` while the host has
+  it tentative, and does not read DAD's verdict.
 - **Clang's frame is 30 KB.** See "Limits and frames".
 - **Whoever answers is believed.** Without authentication, any host on the link can give
   this one an address and a name server.

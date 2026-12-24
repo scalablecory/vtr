@@ -10,7 +10,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Hazards that were there before, and that the README now names:
   "The address-lost hook outlives the client",
-  "A stored address costs a minute in another network" and
+  "A stored address costs a minute in another network",
+  "A stored address is erased after a minute of silence",
+  "Silence keeps an address in the wrong network",
+  "A stop during the probes releases nothing" and
   "Whoever answers is believed".
 
 - Fixed: a server that offers an address and refuses each request for it (DHCPNAK) was

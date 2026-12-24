@@ -25,7 +25,8 @@ enum class manner {
   has_none,    // answers, but has no address left
   stops_short, // offers an address, then does not answer who asks for it
   withdraws,   // takes the address back from who asks to keep it
-  elsewhere    // the server of another network: tells a machine that its address is not from here
+  elsewhere,   // the server of another network: tells a machine that its address is not from here
+  tongue_tied  // the same, but it says nothing to a machine that asks whether its address is
 };
 
 struct small_server6 {
@@ -33,6 +34,7 @@ struct small_server6 {
   manner now = manner::honest;
   std::uint32_t valid_seconds = 14'400; // the machine should use the address for half of that
   std::uint16_t next = 0x50;            // it gives 2001:db8::50 first
+  std::uint16_t name_servers = 1;       // up to 3, from 2001:db8::53 on
 
   // What it saw.
   unsigned solicits = 0, declines = 0, releases = 0;
@@ -76,7 +78,11 @@ struct small_server6 {
       case message_type::release:
         ++releases;
         break;
-      default: // to confirm an address, or to ask for the name servers alone
+      case message_type::confirm:
+        if (now == manner::tongue_tied)
+          continue;
+        break;
+      default: // to ask for the name servers alone
         break;
       }
       if (now == manner::silent)
@@ -148,8 +154,15 @@ private:
     put(out, asked.id);
     option(out, codes::client_id, asked.client);
     option(out, codes::server_id, self.view());
-    const auto dns = vtr::io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x53);
-    option(out, codes::dns_servers, std::as_bytes(std::span(dns.bytes)));
+    if (name_servers != 0) {
+      put16(out, codes::dns_servers);
+      put16(out, 16 * name_servers);
+      for (std::uint16_t i = 0; i < name_servers; ++i) {
+        const auto each = static_cast<std::uint16_t>(0x53 + i);
+        const auto dns = vtr::io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, each);
+        put(out, std::as_bytes(std::span(dns.bytes)));
+      }
+    }
     if (asked.type == vtr::dhcp6::message_type::confirm) {
       put16(out, codes::status_code);
       put16(out, 2);

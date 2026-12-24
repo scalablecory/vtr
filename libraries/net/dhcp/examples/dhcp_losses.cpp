@@ -91,6 +91,22 @@ vtr::task<void> cable_is_pulled(small_office& office, client_type& client) {
   co_await office.loop.sleep_for(vtr::time::seconds(60));
 }
 
+vtr::task<void> machine_moves(small_office& office, client_type& client) {
+  ++office.server.next.value;
+  office.server.now = manner::forgetful; // it does not answer who had an address elsewhere
+  client.link_changed(true);
+  tell(office, "it is in the socket of a network whose server does not know it");
+  co_await office.loop.sleep_for(vtr::time::seconds(600));
+  char address[16] = {};
+  io::format(office.machine.interface().address, address);
+  std::printf("%6.0f s: still %s, which is of no use here\n", office.seconds(), address);
+  // guide: anew
+  client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine
+  // guide: end
+  tell(office, "it asks anew");
+  co_await office.loop.sleep_for(vtr::time::seconds(60));
+}
+
 using story = vtr::task<void> (*)(small_office&, client_type&);
 
 // Once the machine has had an address for a minute.
@@ -129,5 +145,6 @@ int main() {
   ran &= run("the server refuses to renew", server_refuses);
   ran &= run("a neighbor", neighbor_takes_it);
   ran &= run("the cable", cable_is_pulled);
+  ran &= run("the machine is carried away", machine_moves);
   return ran ? 0 : 1;
 }

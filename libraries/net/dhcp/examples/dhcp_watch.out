@@ -5,12 +5,12 @@ a silent server
    105 s: no server answers
    131 s: the address is 10.0.0.50
 a server that refuses
-    15 s: the server offers an address, then refuses it
-   105 s: the server offers an address, then refuses it
+    15 s: a server refuses the address that it offered, or that we had
+   105 s: a server refuses the address that it offered, or that we had
    130 s: the address is 10.0.0.50
 a server that refuses, and after 50 s is silent
-    15 s: the server offers an address, then refuses it
-   105 s: the server offers an address, then refuses it
+    15 s: a server refuses the address that it offered, or that we had
+   105 s: a server refuses the address that it offered, or that we had
    195 s: no server answers
    285 s: no server answers
    319 s: the address is 10.0.0.50
@@ -22,6 +22,10 @@ a server that stops after its offer
     15 s: a server offers an address, but does not confirm it
    105 s: a server offers an address, but does not confirm it
    127 s: the address is 10.0.0.50
+a server that lends for three seconds
+    15 s: the loan is over before we have checked the address
+   105 s: the loan is over before we have checked the address
+   117 s: the address is 10.0.0.50
 two addresses in use already
     15 s: another machine uses the address that we were given
     31 s: the address is 10.0.0.52

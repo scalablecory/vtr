@@ -1,12 +1,13 @@
 // Tests a program's own behavior in networks that give it an address, that let it make its own,
 // and that do neither, without any of them.
+#include "address_watch6.hpp"
 #include "small_office6.hpp"
 
 #include <cstdio>
 #include <string>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp6/dhcp6.hpp>
-#include <vtr/net/host_adapters.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -27,11 +28,12 @@ struct coffee_machine {
     if (!socket)
       co_return;
     vtr::paged_buffer_pool<> buffers{2048};
-    vtr::net::dhcp6_host_adapter host(machine);
+    tidy_host host(machine);
     dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
     vtr::net::report_router_flags(machine, client);
-    co_await vtr::when_all(client.run(stop), show(machine, loop, stop));
-    machine.set_router_flags_hook(nullptr, nullptr);
+    io::linked_cancel_source both(stop); // or when one of the two ends by an exception
+    co_await vtr::exec::when_all(both.source(), client.run(both.token()),
+                                 show(machine, loop, both.token()));
   }
 
 private:
@@ -50,6 +52,7 @@ private:
         display = "coffee only";
       (void)co_await loop.sleep_for(vtr::time::seconds(1), stop);
     }
+    display = "coffee only"; // the client gives the address back
   }
 };
 // guide: end
@@ -81,7 +84,9 @@ bool test(const char* what, manner of_the_server, bool own_addresses = false) {
   office.own_addresses = own_addresses;
   coffee_machine machine;
   io::cancel_source stop;
-  return office.run(both(office, machine, stop));
+  const bool ran = office.run(both(office, machine, stop));
+  std::printf("   at the end: %s\n", machine.display.c_str());
+  return ran;
 }
 // guide: end
 

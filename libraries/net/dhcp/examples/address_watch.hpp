@@ -6,12 +6,20 @@
 #include <vtr/sync/sync.hpp>
 
 // guide: watch
-// Gives each address to the machine's network stack, and wakes who waits for one.
+// Gives each address to the machine's network stack, and wakes who waits for one. Make it
+// before the client: it goes after the client then, and leaves the stack without either.
 class address_watch : public vtr::net::dhcp_host_adapter {
 public:
   address_watch(vtr::net::stack& machine, vtr::exec::executor& loop)
-      : dhcp_host_adapter(machine), loop_(&loop), there_(loop), gone_(loop) {
+      : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop), there_(loop), gone_(loop) {
     gone_.set();
+  }
+  address_watch(const address_watch&) = delete;
+  address_watch& operator=(const address_watch&) = delete;
+  ~address_watch() {
+    machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
+    if (there_.is_set())
+      unbind(); // the client ended by an exception
   }
   void bind(const vtr::dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -24,39 +32,61 @@ public:
     gone_.set();
   }
 
-  // Waits until there is an address, or until there is none; false when `limit` came first.
-  vtr::task<bool> wait_for_address(vtr::time::duration limit) { return wait(there_, limit); }
-  vtr::task<bool> wait_for_loss(vtr::time::duration limit) { return wait(gone_, limit); }
+  // Wait until there is an address, or until there is none. False when `limit` or `stop` came
+  // first.
+  vtr::task<bool> wait_for_address(vtr::time::duration limit, vtr::io::cancel_token stop) {
+    return wait(there_, loop_->now() + limit, stop);
+  }
+  vtr::task<bool> wait_for_loss(vtr::io::cancel_token stop) {
+    return wait(gone_, vtr::time::instant::max(), stop);
+  }
 
 private:
-  vtr::task<bool> wait(vtr::sync::event& event, vtr::time::duration limit) {
-    vtr::io::cancel_source late;
-    vtr::exec::executor::deadline timer(*loop_, late, loop_->now() + limit);
-    (void)co_await event.wait(late.token());
+  vtr::task<bool> wait(vtr::sync::event& event, vtr::time::instant end,
+                       vtr::io::cancel_token stop) {
+    while (!event.is_set() && !stop.requested() && loop_->now() < end) {
+      vtr::io::linked_cancel_source late(stop);
+      vtr::exec::executor::deadline timer(*loop_, late.source(), end);
+      (void)co_await event.wait(late.token());
+    }
     co_return event.is_set();
   }
+  vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
   vtr::sync::event there_, gone_;
 };
 // guide: end
 
 // guide: why
-// Why no address came between two moments, from what the client had counted at each.
-inline const char* why_no_address(const vtr::dhcp::client_stats& before,
-                                  const vtr::dhcp::client_stats& now) {
-  if (now.send_no_buffer != before.send_no_buffer ||
-      now.receive_no_buffer != before.receive_no_buffer)
+// Why no address came, from what the client does now and what it has counted since `before`.
+template <class Client>
+const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {
+  using stats = vtr::dhcp::client_stats;
+  using vtr::dhcp::state;
+  const auto more = [&](auto counter) { return client.stats().*counter != before.*counter; };
+
+  if (more(&stats::send_no_buffer) || more(&stats::receive_no_buffer))
     return "this machine has no buffer free";
-  if (now.declines != before.declines)
+  if (more(&stats::send_short_buffer))
+    return "this machine's buffers are too short";
+  if (more(&stats::receive_errors))
+    return "this machine's network stack fails to receive";
+  if (more(&stats::declines))
     return "another machine uses the address that we were given";
-  if (now.naks != before.naks)
-    return "the server offers an address, then refuses it";
-  if (now.acks != before.acks)
+  if (more(&stats::naks))
+    return "a server refuses the address that it offered, or that we had";
+  if (more(&stats::expirations))
+    return "the loan is over before we have checked the address";
+  if (more(&stats::acks))
     return "we have one, and are checking that nobody else uses it";
-  if (now.offers != before.offers)
+  if (more(&stats::offers) || client.current() == state::requesting)
     return "a server offers an address, but does not confirm it";
-  if (now.ignored != before.ignored)
+  if (client.current() == state::rebooting)
+    return "no server confirms the address that we had before";
+  if (more(&stats::ignored))
     return "messages come, but no offer that we can use";
+  if (!more(&stats::discovers))
+    return "nothing new: the client waits before it asks again";
   return "no server answers";
 }
 // guide: end

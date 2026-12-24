@@ -7,11 +7,9 @@ vtr_test(NAME dhcp6_test SOURCES tests/dhcp6_test.cpp DEPS dhcp6 netstack execut
 vtr_fuzz(NAME dhcp6_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp6 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME dhcp6_example SOURCES examples/dhcp6_example.cpp DEPS dhcp6
   OUTPUT examples/dhcp6_example.out FOOTPRINT dhcp6)
-foreach(example dhcp6_first dhcp6_names dhcp6_app_test)
-  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/small_office6.hpp
-    DEPS dhcp6 netstack executor simulation OUTPUT examples/${example}.out)
-endforeach()
-foreach(example dhcp6_watch dhcp6_losses)
+vtr_example(NAME dhcp6_first SOURCES examples/dhcp6_first.cpp examples/small_office6.hpp
+  DEPS dhcp6 netstack executor simulation OUTPUT examples/dhcp6_first.out)
+foreach(example dhcp6_names dhcp6_app_test dhcp6_watch dhcp6_losses dhcp6_moved)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch6.hpp
     examples/small_office6.hpp
     DEPS dhcp6 netstack executor simulation OUTPUT examples/${example}.out)

@@ -479,15 +479,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: wanted
         `co_await client.wait_for_address(vtr::time::seconds(15))`. First, because every
         program needs it.
-      - `inline const char* why_no_address(const vtr::dhcp::client_stats& before,` breaks 4:
-        wanted `dhcp::describe(client.last_trouble())`.
+      - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
+        breaks 4: wanted `dhcp::describe(client.last_trouble())`.
       - `return "a server offers an address, but does not confirm it";` breaks 2: wanted
         `client.stats().unusable_acks`; an ACK that `take_lease` refuses is not counted.
       - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
         client drops what `send` returns.
-      - `machine.set_address_lost_hook(nullptr, nullptr); // the client ends here, the machine goes on`
+      - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
         breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
         destructor clears the hook. The same for dhcp6's `report_router_flags`.
+      - `unbind(); // the client ended by an exception` breaks 2: wanted that `run` calls
+        `unbind` before an exception leaves it. The same for dhcp6.
+      - `client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine`
+        breaks 3: wanted `client.start_over()`, for a machine that is carried to a network
+        whose server is silent to it. dhcp6 has neither.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
         wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
         the client converts to decision 0096 (phase 13j, E9).
@@ -505,19 +510,24 @@ Each batch of 12l appends its components' items under its own heading below.
       address may be used, and why there is none, in the frames that one thing at a time
       needs. Target example: examples/dhcp6_target.cpp (new): one coffee machine for both
       families, with its test, in fifty lines, no server or router written.
-      - `co_await loop.sleep_for(vtr::time::milliseconds(250)); // the client has no event for it`
+      - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
         breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
         because `bind` misleads: it comes before duplicate address detection has ended.
-      - `const char* why_no_address(const vtr::dhcp6::client_stats& before, const Client& client) {`
-        breaks 4: wanted `dhcp6::describe(client.last_trouble())`.
+      - `class trouble_log {` breaks 4: wanted `dhcp6::describe(client.last_trouble())`. No
+        counter tells when a question was sent, and the pauses grow to an hour.
+      - `return "a neighbor has the address, or our stack has no room for it";` breaks 2:
+        wanted a count of its own for a full address table, and no Decline sent for it.
+      - `class carried_client {` breaks 4: wanted `client.start_over()`, as for dhcp.
       - `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2:
         wanted the states' frames in one place under Clang too (the item in phase 12h).
       - `return "a server answers, but has no address for us";` breaks 2: wanted
         `client.stats().no_addresses`.
-      - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
-        client drops what `send` returns, an empty pool included.
-      - `machine.set_router_flags_hook(nullptr, nullptr); // the client ends here, the machine goes on`
+      - `news = "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
+        client drops what `send` returns, an empty pool and a short buffer included.
+      - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
         breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
+      - `dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception` breaks 2:
+        wanted that `run` calls `unbind` before an exception leaves it.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
