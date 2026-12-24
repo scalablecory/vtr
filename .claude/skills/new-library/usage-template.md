@@ -35,7 +35,8 @@ which, and `tools/usage/usage.py sync NAME` writes the text, so leave a new bloc
 | `<!-- output: examples/first.out -->` | what the program prints, whole |
 
 - The first program is shown whole, so that nothing a newcomer needs is out of sight.
-  Later ones show the part that is new.
+  Later ones show the part that is new; a name in it that the reader has not met (an
+  alias, the object it is called on) is shown or said.
 - Shell commands and CMake calls are said in the text (`vtr::<name>`), not in a block.
 - One example for each task, `examples/<name>_<task>.cpp`. It opens with a line saying
   what it does, handles its errors as a real program would, and prints to standard output.
@@ -48,8 +49,9 @@ vtr_example(NAME <name>_first SOURCES examples/first.cpp DEPS <name>
   OUTPUT examples/first.out)
 ```
 
-- `tools/usage/run_example.py --write examples/first.out -- <the program>` writes the
-  file from a run. Read it: from then on it is the claim.
+- `tools/usage/run_example.py --write <component>/examples/first.out --
+  build/linux-gcc/vtr/<name>/<example>` writes the file from a run, once `check.py build`
+  has built the example. Read it: from then on it is the claim.
 - `...` stands for any text in a line, and alone on a line for any lines: for a time, an
   address or a measured rate only. Give a program fixed seeds and a simulated clock before
   you reach for it.

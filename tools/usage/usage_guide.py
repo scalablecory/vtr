@@ -197,11 +197,10 @@ def shape_problems(name, text):
         out.append('its first line is not `# %s: <what it is for, in a few words>`' % name)
     found = sections(text)
     titles = [t for t, _ in found]
-    missing = [t for t in FIXED if t not in titles]
-    out += ['no section "%s"' % t for t in missing]
-    out += ['two sections "%s"' % t for t in FIXED if titles.count(t) > 1]
-    if out and missing:
-        return out
+    count = [(t, titles.count(t)) for t in FIXED if titles.count(t) != 1]
+    if count:
+        return out + ['%s section "%s"' % ('more than one' if n else 'no', t)
+                      for t, n in count]
     if [t for t in titles if t in FIXED] != list(FIXED) or titles[0] != FIRST or \
             titles[-1] != STANDS:
         return out + ['its sections are not in the order: %s, the tasks, %s' %

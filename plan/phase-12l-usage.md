@@ -167,11 +167,26 @@ A batch lists directories; a `hal/` directory holding several components (`hal/l
 more than about twelve components once expanded are split by the batch's worker into
 parts of the same area, each closed as a batch.
 
-- [ ] Batch 0, the machinery: tools/usage/usage.py (new; `status`, `index`), the template
-      and the `usage-guide` skill, as "How the work runs" step 0 says, and the "Kept
-      current" check (the last item), so the guides are held current from the first one.
-      Its first `status` run lists every component under `libraries/` and `hal/` with
-      every step missing, and none unassigned.
+- [x] Batch 0, the machinery: `tools/usage/usage.py` (`status`, `sync`, `index`,
+      `check`), the template (`.claude/skills/new-library/usage-template.md`) and the
+      `usage-guide` skill, as "How the work runs" step 0 says. Its first `status` run
+      (2026-12-23) lists the 136 components under `libraries/` and `hal/` that a preset
+      builds, none unassigned and none done: the release step passes for 40 and fails for
+      96 on what `ratchet.json` holds, and every other step is missing for all. Tests:
+      `tools/tests/test_usage.py`, `tools/tests/test_usage_guide.py`,
+      `tools/tests/test_run_example.py`. Claude's choices:
+      - A code block names its source on the line above it
+        (`<!-- example: examples/x.cpp#part -->`); a part lies between `// guide: part`
+        and `// guide: end` in the example, so a guide can show ten lines of a program.
+      - "Checks its output" is `OUTPUT examples/x.out` in the `vtr_example`: the test
+        compares every line printed, and `...` matches what varies.
+      - A grade lives in the guide alone; `libraries/USAGE.md`, generated from it, is "the
+        component's 12l line", so no list here repeats it.
+      - A friction starts with its line of code, which an example must still have.
+  - [ ] The newcomer check (step 3) leaves nothing in the tree that `status` could read:
+        the batch's notes entry records it, and the lead checks that when a batch closes.
+  - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
+        whether its test starts one from WSL.
 - [ ] Batch 1, core: the pilots first (step 1), then `core`, `coro`, `buffer`, `pools`,
       `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`, `random`, `time`.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
@@ -195,8 +210,10 @@ parts of the same area, each closed as a batch.
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [ ] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
       `contour`, `text-grid`, `wav`.
-- [ ] Batch 13, the hosted and hypervisor backends: `hal/linux`, `hal/windows`,
-      `hal/uefi`, `hal/virtio`, `hal/hyperv`.
+- [ ] Batch 13a, the Linux backends: `hal/linux`.
+- [ ] Batch 13b, the Windows backends: `hal/windows`.
+- [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
+      `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
@@ -205,15 +222,22 @@ parts of the same area, each closed as a batch.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.
-- [ ] An index, libraries/USAGE.md (new), written by `usage.py index`: one line per
-      component with its grade and a link to its guide, and in the root README a pointer
-      to it; `ci.sh deps` fails when it is stale, as for `PLAN.md`'s generated section.
-- [ ] Kept current (the owner, 2026-12-23: "the usage examples would be kept up-to-date
+- [x] An index, `libraries/USAGE.md`, written by `usage.py index`: one line per component
+      with its grade and a link to its guide, the components without one named by area,
+      and in the root README a pointer to it; `ci.sh deps` fails when it is stale
+      (`usage.py check`, `tools/tests/test_usage.py`), as for `PLAN.md`'s generated
+      section.
+- [x] Kept current (the owner, 2026-12-23: "the usage examples would be kept up-to-date
       as code changes, too, always representing the best showcase of the individual
       library"; `plan/rules.md`, "Usage stays the best showcase"). Checked, not only
       asked: once a component has a `USAGE.md`, `check_release.py` (and so `check.py gate`
       and `ci.sh release`) refuses a guide whose code blocks are not examples its tests
       run, an example no test runs, and a change to the component's public headers in a
       branch that leaves its guide and examples untouched without a line saying why in the
-      CHANGELOG; the guide's examples run in the outer tier as its own tests. The
-      merge-worker brief template and `vtr-worker.md` say a change updates the guide.
+      CHANGELOG (`Usage guide unchanged: <why>`, a line the branch adds); the guide's
+      examples run in the outer tier as its own tests. A change of comments or layout, and
+      what a merge or a rebase brought from main, ask for nothing. Tests:
+      `tools/tests/test_usage_current.py`, `tools/tests/test_check_release.py`.
+  - [ ] The merge-worker brief template says a change updates the guide; `vtr-worker.md`
+        does, but does not name the check or the CHANGELOG line. The Linux lead's files:
+        the text is in the batch's self-review.

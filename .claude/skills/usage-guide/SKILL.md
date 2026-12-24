@@ -10,9 +10,9 @@ feature set". The guide is judged by whether a person enjoys reading it and then
 the program, not by whether the steps say `ok`.
 
 Read first: `plan/phase-12l-usage.md` ("What each component gets", "The rubric"),
-`.claude/skills/new-library/usage-template.md`, `.claude/rules/readme.md`, and one finished
-guide of the same kind (`libraries/USAGE.md` lists them). `tools/usage/usage.py status
-NAME` says what is left, with reasons, at any point.
+`.claude/skills/new-library/usage-template.md`, `.claude/rules/readme.md`, and one
+finished guide of the same kind (`libraries/USAGE.md` lists them).
+`tools/usage/usage.py status NAME` says what is left, with reasons, at any point.
 
 ## 1. Find the tasks
 
@@ -96,9 +96,9 @@ path and one of its tasks changed a little:
 > <a variation of a task>, to `<scratch path>`. Then list each point where you had to
 > guess, and what you guessed.
 
-Compile what it wrote with `tools/probe.py FILE --link <name>`. What stopped it is fixed in
-the guide, or becomes a friction when the API is the cause. Record in the batch's notes:
-the component, the task, whether it compiled and what changed.
+Compile what it wrote with `tools/probe.py FILE --link <name>`. What stopped it is fixed
+in the guide, or becomes a friction when the API is the cause. Record in the batch's
+notes: the component, the task, whether it compiled and what changed.
 
 ## 6. Close the component, then the batch
 
@@ -111,11 +111,11 @@ tools/usage/usage.py index
 tools/usage/usage.py status NAME
 ```
 
-Every step says `ok`. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent
-review (the `anti-monkeys-paw` skill) with the rubric and the owner's words, a second
-reader for every shippable grade and a sample of the others, `usage.py status --batch N`,
-`tools/plan.py write`, and the self-review. A batch changes only what
-`plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
+Every step says `ok`. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the
+intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's words, a
+second reader for every shippable grade and a sample of the others,
+`usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
+only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
 
 ## When the library changes later
 
