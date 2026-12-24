@@ -700,6 +700,7 @@ TEST_CASE("mass storage: a deferred error is an earlier write's, and the command
     CHECK(f.reads_as(4, 0));
     fails_one_flush(f);
     // One that the unit recovered from lost nothing, but its command was not carried out.
+    REQUIRE(f.write(4, 1, 6).ok());
     f.stick.attentions = {{scsi::sense_key::recovered_error, 0x0c, 1, true}};
     REQUIRE(f.write(5, 1, 7).ok());
     CHECK(f.reads_as(5, 7));
