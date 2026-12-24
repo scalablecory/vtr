@@ -77,7 +77,8 @@ vtr::task<void> measure(const char* what, auto& resolver, my_frames& frames) {
 }
 
 // A connect by name over sockets that reach IPv4 and IPv6: two lookups at once, then an attempt.
-vtr::task<void> connect(vtr::uring::ring& ring, vtr::exec::executor& loop, vtr::random::key secret) {
+vtr::task<void> connect(vtr::uring::ring& ring, vtr::exec::executor& loop,
+                        vtr::random::key secret) {
   vtr::uring::legacy::udp6_socket_source sockets{vtr::uring::udp6_socket_source{&ring}};
   vtr::uring::legacy::tcp6_stream_source streams{vtr::uring::tcp6_stream_source{&ring}};
   vtr::paged_buffer_pool<> buffers{2048};

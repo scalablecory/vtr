@@ -109,8 +109,8 @@ int main(int argc, char** argv) {
   resolver.set_servers(std::span(servers).first(count));
   dns::connector connector(resolver, streams, loop);
   // guide: end
-  vtr::exec::run(loop,
-                 show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port),
-                             seconds),
-                 ring);
+  vtr::exec::run(
+      loop,
+      show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port), seconds),
+      ring);
 }
