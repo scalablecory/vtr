@@ -51,15 +51,30 @@ inline void put_header(std::byte* p, std::uint64_t my, std::uint64_t alt, const 
   store_le32(p + 88, array_crc);
   store_le32(p + 16, crc32(std::span<const std::byte>(p, 92)));
 }
+// Whether each partition has a type and lies in the usable range, and no two share a block.
+inline bool parts_fit(std::span<const gpt_spec> parts, const gpt_layout& layout) noexcept {
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    const gpt_spec& part = parts[i];
+    if (part.type.is_zero() || part.first > part.last || part.first < layout.first_usable ||
+        part.last > layout.last_usable)
+      return false;
+    for (const gpt_spec& other : parts.first(i))
+      if (part.first <= other.last && other.first <= part.last)
+        return false;
+  }
+  return true;
+}
 } // namespace detail
 
-// Writes a whole GPT into `image` (image.size() / block_size blocks). False if the image
-// is too small or there are more partitions than entries.
+// Writes a whole GPT into `image` (image.size() / block_size blocks). False, with nothing
+// written, if the image is too small, there are more partitions than entries, or a partition
+// has a type of zeros (a reader takes it for an unused entry), ends before it starts, leaves
+// the usable range (layout_for) or overlaps another.
 inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, const guid& disk,
                       std::span<const gpt_spec> parts, std::uint32_t entry_count = 128) noexcept {
   const std::uint64_t blocks = image.size() / block_size;
   const gpt_layout l = layout_for(blocks, block_size, entry_count);
-  if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count)
+  if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count || !detail::parts_fit(parts, l))
     return false;
   const std::size_t array_bytes = std::size_t{entry_count} * 128;
   // The entry array, primary copy.

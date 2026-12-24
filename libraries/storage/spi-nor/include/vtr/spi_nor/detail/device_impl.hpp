@@ -180,6 +180,7 @@ task<io::outcome<void>> device<Spi, Buffers>::open(io::cancel_token token) {
   if (buffer.empty())
     co_return io::block_failed(io::error::no_buffer_space);
   open_ = false;
+  ++opens_; // ends the operations that are between two pieces
   part_ = {};
   id_ = {};
   table_ = sfdp_status::reading;
@@ -289,7 +290,7 @@ device<Spi, Buffers>::prepare_part(vtr::lease& buffer) {
   const bool flags_there =
       part_.failures == failure_flags::status_30h || part_.failures == failure_flags::status_82h;
   const int elsewhere = flags_there ? status_bit::erase_failed | status_bit::program_failed : 0;
-  read_only_ = (status & config_.protection_bits & ~elsewhere) != 0;
+  protection_ = static_cast<std::uint8_t>(status & config_.protection_bits & ~elsewhere);
   co_return std::nullopt;
 }
 
@@ -303,6 +304,7 @@ task<io::completion<std::size_t>> device<Spi, Buffers>::read(std::uint64_t offse
     co_return io::block_failed(io::error::closed, std::move(into));
   if (auto fits = flash::check_read(geometry(), offset, bytes, into); !fits)
     co_return io::block_failed(fits.error(), std::move(into));
+  const std::uint32_t opened = opens_;
   vtr::lease buffer;
   for (std::uint32_t done = 0; done < bytes;) {
     failure failed;
@@ -315,6 +317,10 @@ task<io::completion<std::size_t>> device<Spi, Buffers>::read(std::uint64_t offse
       co_return io::block_failed(*failed, std::move(into));
     }
     flash::turn held(turns_);
+    if (opens_ != opened) {
+      into.trim_back(done);
+      co_return io::block_failed(io::error::closed, std::move(into));
+    }
     if (buffer.empty())
       buffer = buffers_->try_acquire(0);
     if (buffer.empty())
@@ -347,8 +353,9 @@ device<Spi, Buffers>::program(std::uint64_t offset, vtr::lease data, io::cancel_
     co_return io::block_failed(io::error::closed, std::move(data));
   if (auto fits = flash::check_program(geometry(), offset, data); !fits)
     co_return io::block_failed(fits.error(), std::move(data));
-  if (read_only_)
+  if (read_only())
     co_return io::block_failed(io::error::read_only, std::move(data));
+  const std::uint32_t opened = opens_;
   const std::span<const std::byte> bytes = data.bytes();
   vtr::lease buffer;
   for (std::size_t done = 0; done < bytes.size();) {
@@ -357,6 +364,8 @@ device<Spi, Buffers>::program(std::uint64_t offset, vtr::lease data, io::cancel_
     if (auto got = co_await turns_.acquire(token); !got)
       co_return io::block_failed(got.error(), std::move(data));
     flash::turn held(turns_);
+    if (opens_ != opened)
+      co_return io::block_failed(io::error::closed, std::move(data));
     if (buffer.empty())
       buffer = buffers_->try_acquire(0);
     if (buffer.empty())
@@ -387,8 +396,9 @@ task<io::outcome<void>> device<Spi, Buffers>::erase(std::uint64_t offset, std::u
     co_return io::block_failed(io::error::closed);
   if (auto fits = flash::check_erase(geometry(), offset, bytes); !fits)
     co_return io::block_failed(fits.error());
-  if (read_only_)
+  if (read_only())
     co_return io::block_failed(io::error::read_only);
+  const std::uint32_t opened = opens_;
   vtr::lease buffer;
   for (std::uint64_t done = 0; done < bytes;) {
     if (token.requested())
@@ -396,6 +406,8 @@ task<io::outcome<void>> device<Spi, Buffers>::erase(std::uint64_t offset, std::u
     if (auto got = co_await turns_.acquire(token); !got)
       co_return io::block_failed(got.error());
     flash::turn held(turns_);
+    if (opens_ != opened)
+      co_return io::block_failed(io::error::closed);
     if (buffer.empty())
       buffer = buffers_->try_acquire(0);
     if (buffer.empty())

@@ -374,6 +374,8 @@ task<io::outcome<void>> bus<H>::enable(function_type f, function_config config,
     if (const auto got = co_await turns_.acquire(stop); !got)
       co_return std::unexpected(io::error::canceled);
     turn held(turns_);
+    if (stop.requested()) // a free turn is given without a look at the token; so below
+      co_return std::unexpected(io::error::canceled);
     check_start(f.start_);
     const std::uint32_t most = std::min<std::uint32_t>(f.info().max_block_size, max_bytes);
     if (block == 0)
@@ -411,6 +413,8 @@ task<io::outcome<void>> bus<H>::disable(function_type f, io::cancel_token stop) 
   if (const auto got = co_await turns_.acquire(stop); !got)
     co_return std::unexpected(io::error::canceled);
   turn held(turns_);
+  if (stop.requested())
+    co_return std::unexpected(io::error::canceled);
   check_start(f.start_);
   const std::uint8_t bit = static_cast<std::uint8_t>(1u << f.number_);
   ready_ &= static_cast<std::uint8_t>(~bit);
@@ -425,6 +429,8 @@ task<io::outcome<std::uint8_t>> bus<H>::read_byte(function_type f, std::uint32_t
   if (const auto got = co_await turns_.acquire(stop); !got)
     co_return std::unexpected(io::error::canceled);
   turn held(turns_);
+  if (stop.requested())
+    co_return std::unexpected(io::error::canceled);
   check_start(f.start_);
   if (address >= address_space)
     raise<invalid_argument>(io::error::invalid_argument);
@@ -442,6 +448,8 @@ task<io::outcome<void>> bus<H>::write_byte(function_type f, std::uint32_t addres
   if (const auto got = co_await turns_.acquire(stop); !got)
     co_return std::unexpected(io::error::canceled);
   turn held(turns_);
+  if (stop.requested())
+    co_return std::unexpected(io::error::canceled);
   check_start(f.start_);
   if (address >= address_space)
     raise<invalid_argument>(io::error::invalid_argument);
@@ -493,6 +501,8 @@ bus<H>::transfer(function_type f, sd::data_direction way, std::uint32_t address,
   if (const auto got = co_await turns_.acquire(stop); !got)
     co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(buffer)};
   turn held(turns_);
+  if (stop.requested())
+    co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(buffer)};
   check_start(f.start_);
   if (bytes == 0 || address >= address_space ||
       (mode == addressing::counting && bytes > address_space - address) ||
@@ -574,6 +584,8 @@ task<io::outcome<std::uint8_t>> bus<H>::wait_interrupt(std::uint8_t mask, io::ca
       co_return std::unexpected(io::error::canceled);
     {
       turn held(turns_);
+      if (stop.requested())
+        co_return std::unexpected(io::error::canceled);
       check_start(start);
       const bool write = !look && interrupt_enable_ != enabled;
       if (look || write) {

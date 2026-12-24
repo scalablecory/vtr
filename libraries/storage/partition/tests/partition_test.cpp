@@ -474,10 +474,10 @@ void take_backup_of(disk& d, const disk& from) {
 TEST_CASE("partition: two sound GPT copies with other partitions are said to differ") {
   disk same = two_partitions();
   CHECK(!read(same)->copies_differ);
-  const auto l = pt::layout_for(2048, 512);
+  const auto usable = pt::layout_for(2048, 512);
   const pt::gpt_spec moved[] = {
-      {pt::type_guid::efi_system, part_a, l.first_usable, 999, 0, "EFI system"},
-      {pt::type_guid::linux_data, part_b, 1001, l.last_usable, 1ull << 60, "data"},
+      {pt::type_guid::efi_system, part_a, usable.first_usable, 999, 0, "EFI system"},
+      {pt::type_guid::linux_data, part_b, 1001, usable.last_usable, 1ull << 60, "data"},
   };
   disk other(2048);
   for (const pt::guid& id : {disk_id, part_b}) { // the same disk, then another one
@@ -506,12 +506,13 @@ TEST_CASE("partition: a copy that is damaged is not said to differ") {
 }
 
 TEST_CASE("partition: build_gpt refuses what the reader refuses, and leaves the image alone") {
-  const auto l = pt::layout_for(2048, 512);
+  const std::uint64_t first = pt::layout_for(2048, 512).first_usable;
+  const std::uint64_t last = pt::layout_for(2048, 512).last_usable;
   const pt::guid type = pt::type_guid::linux_data;
-  const pt::gpt_spec good{type, part_a, l.first_usable, l.last_usable, 0, "all"};
+  const pt::gpt_spec good{type, part_a, first, last, 0, "all"};
   const std::vector<std::vector<pt::gpt_spec>> bad{
-      {{type, part_a, l.first_usable, l.last_usable + 1, 0, "past the end"}},
-      {{type, part_a, l.first_usable - 1, 999, 0, "over the table"}},
+      {{type, part_a, first, last + 1, 0, "past the end"}},
+      {{type, part_a, first - 1, 999, 0, "over the table"}},
       {{type, part_a, 1000, 999, 0, "backwards"}},
       {{{}, part_a, 1000, 1999, 0, "of no type"}},
       {{type, part_a, 1000, 1999, 0, "one"}, {type, part_b, 1999, 2000, 0, "over its end"}},
@@ -524,8 +525,8 @@ TEST_CASE("partition: build_gpt refuses what the reader refuses, and leaves the 
     CHECK(image == before);
   }
   CHECK(pt::build_gpt(image, 512, disk_id, std::span(&good, 1)));
-  const pt::gpt_spec touching[] = {{type, part_a, l.first_usable, 999, 0, "one"},
-                                   {type, part_b, 1000, l.last_usable, 0, "right behind"}};
+  const pt::gpt_spec touching[] = {{type, part_a, first, 999, 0, "one"},
+                                   {type, part_b, 1000, last, 0, "right behind"}};
   CHECK(pt::build_gpt(image, 512, disk_id, touching));
 }
 
