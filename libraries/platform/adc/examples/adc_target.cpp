@@ -17,10 +17,12 @@ namespace adc = vtr::adc;
 // Two equal resistors halve the battery's voltage, which is more than the converter takes.
 vtr::task<void> show_battery(adc::channel auto& input) {
   const auto volts = co_await adc::read_volts(input);
-  if (volts)
-    std::printf("the battery has %.2f V\n", 2 * *volts);
-  else
+  if (!volts)
     std::puts(describe(volts.error()));
+  else if (*volts >= adc::most_volts(input)) // the converter cannot count higher
+    std::printf("the battery has %.2f V or more\n", 2 * *volts);
+  else
+    std::printf("the battery has %.2f V\n", 2 * *volts);
 }
 // guide: end
 

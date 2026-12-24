@@ -31,6 +31,12 @@ struct timer_delay {
   }
 };
 
+// The memory of the tasks, for the whole program: each task, and `pressed()` inside one, takes
+// its frame from here and gives it back. When it is used up, the call that needs a frame throws
+// out_of_space. The start-up hands it to vtr::alloc::install_system_pages before anything else.
+// TO MEASURE at the build: what these two tasks need, and the smallest size that holds it.
+alignas(16 * 1024) std::byte frames[32 * 1024];
+
 vtr::task<void> house(vtr::exec::executor& time, auto& sensor, auto& button, auto& lamp) {
   co_await vtr::when_all(target::show_room("kitchen", sensor),
                          target::lamp_switch(time, button, lamp));
@@ -65,8 +71,8 @@ bool house_on_pico2() {
                             rp::gpio_i2c_lines(gpio, 2, 3), delay, clock_hz, 400'000);
   if (!controller.open())
     return false;
-  vtr::fixed_buffer_pool<16, 2> buffers;
-  vtr::i2c::immediate bus(controller); // done when it returns: 0.12 ms for this sensor
+  vtr::fixed_buffer_pool<16, 2> buffers; // of a fixed size, for a chip with little memory
+  vtr::i2c::immediate bus(controller);   // done when it returns: 0.12 ms for this sensor
   auto sensor = vtr::i2c::chip_at(bus, buffers, 0x48, 400'000);
   if (!button || !lamp || !sensor)
     return false;

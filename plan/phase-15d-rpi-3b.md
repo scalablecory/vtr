@@ -31,6 +31,9 @@ here.
       - the Pi 3B and Zero 2 W compositions' link flap and recovery after a USB loss
         (P13BU-11), which so far ran only in the twins;
       - the 3B's LAN9514 build booted;
+      - I²C with SDA held low, and with SCL held low: that GPLEV shows the level of a pin
+        that is routed to the BSC, and that the driver answers `bus_stuck` (decision 0243,
+        item 15, once it is built);
       - the coherent-memory test (`kernel_coherence_*_qemu`) under weak ordering, which
         TCG does not show.
 - [ ] The 13b review's findings only a board can show, on the 3B
@@ -55,8 +58,8 @@ here.
 - [ ] Wi-Fi and Bluetooth on the 3B: 13k items 19 and 20, on its chip revision.
 - [ ] Multimedia on the 3B (optional, last): 13k item 21's drivers.
 - From phase 15, Raspberry Pi:
-  - [ ] **3B:** `rpi-3b` with the LAN9514 hub and Ethernet, in place of QEMU's CDC-ECM; the
-        BCM peripherals checked against their models.
+  - [ ] **3B:** `rpi-3b` with the LAN9514 hub and Ethernet, in place of QEMU's CDC-ECM;
+        the BCM peripherals checked against their models.
 - [ ] AArch64 saves all 32 vector registers on each interrupt (WR-H7, S; from the
       whole-repository review, placed by the lead 2026-12-23): 816 bytes a frame
       (`hal/aarch64/src/vectors.cpp`). QEMU does not show the time; measure the entry on

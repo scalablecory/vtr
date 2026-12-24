@@ -22,6 +22,12 @@ moved word for word, and the every-board items became one item each per target.
   - [ ] RP2350: the constrained profile and `hal/rp2350` on the real chip, on both the
         Cortex-M33 cores (decision 0038) and the Hazard3 RISC-V cores (decision 0041).
         Verify the assumptions in `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).
+  - [ ] The faces of the RP2350's buses, pins and timer that decision 0243 adds (its items
+        13 and 14), once they are built: a register read over I²C, a command over SPI and
+        a button, on the part.
+  - [ ] A Si5340 that loses its power and gets it back: that its sticky SYSINCAL flag is
+        up afterwards, which decision 0243's item 11 takes from the reference manual. On
+        the GPSDO HAT (phase 13e), or any board with the chip.
 - [ ] ChaCha20 runs one block at a time (WR-S8, M; from the whole-repository review,
       placed by the lead 2026-12-23). Phase 12k left it out: it matters on boards without
       AES, and the RP2350 is the first of them. Several blocks in parallel, with the

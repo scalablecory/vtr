@@ -38,9 +38,11 @@ int main() {
   move(300, false), show(350, "let go:");
   move(400, true), show(9000, "held for nine seconds:"); // or its wire touches ground
   world.after(milliseconds(9500), [&] { stop.request_cancel(); });
-  vtr::exec::run(time, target::lamp_switch(time, *button, *lamp, stop.token()), world, pins);
-
   // `run` gives back what the task returned.
+  const auto why =
+      vtr::exec::run(time, target::lamp_switch(time, *button, *lamp, stop.token()), world, pins);
+  std::printf("the lamp's task ended: %s\n", describe(why));
+
   const auto early = vtr::exec::run(time, target::ready(time, *line), world, pins);
   std::printf("nothing on the line:   %s\n", early ? "?" : describe(early.error()));
   world.after(milliseconds(30), [&] { pins.drive(2, false); });
@@ -51,5 +53,6 @@ int main() {
 //   pressed:               lamp on
 //   let go:                lamp on
 //   held for nine seconds: lamp off
-//   nothing on the line:   canceled
+//   the lamp's task ended: canceled
+//   nothing on the line:   it did not answer in time
 //   held low after 30 ms:  ready

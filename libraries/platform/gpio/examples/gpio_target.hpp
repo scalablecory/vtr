@@ -14,19 +14,24 @@ namespace target {
 namespace gpio = vtr::gpio;
 
 // guide: lamp
-// The button connects its pin to ground. Its contacts bounce, and one press counts once. Ends
-// when `stop` is requested, or with the pins.
-vtr::task<void> lamp_switch(vtr::io::timer_service auto& time, gpio::edge_input auto& pin,
-                            gpio::digital_output auto& lamp, vtr::io::cancel_token stop = {}) {
+// The button connects its pin to ground. Its contacts bounce, and one press counts once. A
+// press that came and went while the program was elsewhere is lost. Returns why it ended:
+// `canceled` when `stop` was requested, `unsupported` for a pin that cannot be waited for.
+vtr::task<gpio::error> lamp_switch(vtr::io::timer_service auto& time, gpio::edge_input auto& pin,
+                                   gpio::digital_output auto& lamp,
+                                   vtr::io::cancel_token stop = {}) {
   gpio::button button(pin, time);
-  for (bool on = true; co_await button.pressed(stop); on = !on)
+  for (bool on = true;; on = !on) {
+    if (const auto press = co_await button.pressed(stop); !press)
+      co_return press.error();
     lamp.write(on);
+  }
 }
 // guide: end
 
 // guide: ready
 // Waits for a chip that says "I have something for you" by holding a line low, for 100 ms at
-// most. `canceled` when it did not.
+// most. `timed_out` when it did not.
 vtr::task<gpio::result<void>> ready(vtr::io::timer_service auto& time,
                                     gpio::level_input auto& line) {
   co_return co_await vtr::io::within(time, vtr::time::milliseconds(100),

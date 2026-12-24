@@ -15,17 +15,26 @@ namespace spi = vtr::spi;
 // guide: tasks
 vtr::task<void> show_flash(spi::chip auto& flash) {
   const auto id = co_await spi::command<3>(flash, 0x9f); // "who are you?"
-  if (!id)
+  if (!id) {
     std::puts(describe(id.error()));
-  else if ((*id)[0] == std::byte{0xff}) // SPI has no acknowledgement: nobody drives the line
+    co_return;
+  }
+  if (spi::silent(*id)) { // all ones or all zeros: SPI has no acknowledgement to tell by
     std::puts("no flash chip answers");
+    co_return;
+  }
+  const auto maker = std::to_integer<unsigned>((*id)[0]);
+  const auto size = std::to_integer<unsigned>((*id)[2]); // a power of two, as most makers count
+  if (size >= 10 && size < 32)
+    std::printf("maker %02x, %u KiB\n", maker, 1u << (size - 10));
   else
-    std::printf("maker %02x, %u KiB\n", std::to_integer<unsigned>((*id)[0]),
-                (1u << std::to_integer<unsigned>((*id)[2])) >> 10);
+    std::printf("maker %02x, a size that this program does not know\n", maker);
 }
 
 // An MCP3008 converts one of eight inputs. The command ends where the chip starts to sample, so
 // its answer is what follows: a bit of nothing, a zero, ten bits, and four that do not matter.
+// Without a chip the zero is missing when the line rests high. When it is held low, that looks
+// like a knob at 0 %, and nothing in the answer tells the two apart.
 vtr::task<void> show_knob(spi::chip auto& converter, std::uint8_t input) {
   const auto answer =
       co_await spi::command<2>(converter, static_cast<std::uint8_t>(0x18 | input % 8));
