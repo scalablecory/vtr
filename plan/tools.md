@@ -856,6 +856,13 @@ Done:
   failed at once. Its browser cases ran through E4's relay on the PC. (2026-12-23;
   `tools/tests/test_screenshots_dashboard.py`, `screenshots_mutations.json` there.) (The
   lead, merging `tools`, 2026-12-23.)
+- [ ] **E20.** Three tool tests fail under load and pass alone (9 in 13.9 s, load 6):
+  `test_mutate_contain.StoppedRun.test_a_timed_out_oracle_is_ended_before_the_next_entry`,
+  `test_mutate_proven.CommandLine.test_a_run_over_the_limit_stops_after_an_entry_and_says_how_to_go_on`
+  and `..._over_the_limit_with_a_verdict_that_is_no_proof_or_with_none`, in a `ci.sh deps`
+  of 1,487 s beside the outer-tier worker's runs (load 12). Each sets a wall-clock limit
+  for a stand-in oracle; drive the limit by a fake clock or a signal the test sends, not
+  real time. (The lead, 2026-12-23.)
 - [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
   cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
   deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).

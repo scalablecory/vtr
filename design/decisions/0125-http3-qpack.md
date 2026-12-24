@@ -1,6 +1,6 @@
 # 0125: HTTP/3 and QPACK: components, stream mapping, table policy
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 11
 - Governs: `design/decisions/0125-http3-qpack.md`, `libraries/net/field-coding/`,

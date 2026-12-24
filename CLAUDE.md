@@ -174,10 +174,11 @@ budget and `status` reports the last run's time against it.
   means"); less is `partial: <gap>`.
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental
   status included: `plan/rules.md`, "Standing quality bar".
-- **Scope belongs to the owner:** moving plan items, closing a phase with items open, or
-  accepting a deferral or deviation needs the owner's approval. Ask; don't decide, unless
-  a delegation in `plan/rules.md` ("The owner's standing directions") covers it. A
-  decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
+- **Go autonomously** (the owner, 2026-12-23): never bring the owner options and pause.
+  Decide scope, tier and design choices (moving plan items, closing a phase, a deferral),
+  record each where it lives, and report it after with its alternative (`plan/rules.md`,
+  "The owner's standing directions"). No deviation on output is accepted, whoever decides.
+  A decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
   once implemented before the owner could accept it (`plan/rules.md`, item 6).
 - **Standing directions** go to memory in the same turn, and into `plan/rules.md` when
   they bind every session, as the owner's words or a refined statement they confirmed;

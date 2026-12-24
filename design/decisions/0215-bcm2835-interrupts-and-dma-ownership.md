@@ -1,6 +1,6 @@
 # 0215: The BCM2835's DMA and buses by interrupt, and memory the engine may still write
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13f
 - Governs: `hal/arm/`, `hal/bcm2835/`, `platforms/aarch64-kernel/`

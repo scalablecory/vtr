@@ -102,3 +102,7 @@ written once, on the factory.
   direct connection, with numbers and the machine in the READMEs.
 - [ ] `adversarial-review` of the factory concept, the proxy clients and the servers;
   findings fixed or filed.
+- [ ] The example proxy connects upstream for each request (WR-A4, S; from the
+  whole-repository review, placed by the lead 2026-12-23): `stream` starts with
+  `connect_upstream` (`examples/reverse-proxy/proxy_app.hpp`). Once the client's
+  connection pool (11e) exists, the example takes its connections from it.

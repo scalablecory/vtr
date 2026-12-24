@@ -249,6 +249,12 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         would have to say which memory is known to be zero.
   - [ ] A child forked while another thread makes the process's first call to the heap may
         wait for ever: the handlers are registered in that call.
+- [ ] Giving pages back walks every free run (WR-C3, S; from the whole-repository review,
+      placed by the lead 2026-12-23): `give_back`
+      (`libraries/core/allocators/include/vtr/allocators/detail/chunk_heap_impl.hpp`)
+      takes and walks all the stacks, then asks `chunk != current`. Make the cheap test
+      first. Few callers and no number yet: measure a give-back with many free runs before
+      and after.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.
