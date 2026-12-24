@@ -6,25 +6,9 @@
 #include <cstdio>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/pool.hpp>
+#include <vtr/allocators/testing/free_blocks.hpp>
 
-namespace buckets = vtr::alloc::buckets;
-using vtr::alloc::default_pool;
-
-// Empties the free lists of the default pool, and returns the bytes that were in them. After
-// a task those are the blocks it used, at most so many at once.
-std::size_t take_free_blocks() {
-  std::size_t bytes = 0;
-  for (std::size_t bucket = 0; bucket < buckets::count; ++bucket)
-    for (;;) {
-      const auto made = default_pool::stats().carved;
-      if (default_pool::allocate(buckets::size(bucket)) == nullptr ||
-          default_pool::stats().carved != made) // a new block: the list was empty
-        break;
-      bytes += buckets::size(bucket);
-    }
-  return bytes;
-}
+using vtr::alloc::testing::take_free_blocks;
 
 vtr::task<void> nothing() { co_return; }
 vtr::task<void> open(bench::chip_type& chip) {
