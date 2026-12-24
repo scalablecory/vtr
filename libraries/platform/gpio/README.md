@@ -7,8 +7,9 @@ Names: target `vtr::gpio`, include `<vtr/gpio/...>`, namespace `vtr::gpio`.
 GPIO as drivers and applications see it: pins named by a compile-time or run-time index,
 digital input, output and toggle as separate concepts, edge interrupts as an awaitable,
 and pin mux and pads as concepts of their own. It is not a controller driver: the
-controller drivers in `hal/` (`hal/bcm2835`, `hal/rp2350`) implement these concepts, with
-this library's register arithmetic and contract suite.
+controller drivers in `hal/` (`hal/bcm2835`, `hal/rp1`) implement these concepts, with
+this library's register arithmetic and contract suite. [USAGE.md](USAGE.md) shows it in
+use.
 
 - `static_index<N>` and `dynamic_index`: a static pin is an empty type whose offsets are
   constants; a run-time one is a `uint32_t` and pays for its index.
@@ -23,8 +24,8 @@ this library's register arithmetic and contract suite.
 - `sim::bank<Count>`: a simulated bank with test-driven inputs and faults.
 - `testing::run_case`: the contract suite every implementation passes.
 
-Untrusted input: none (pin levels are booleans)
-Footprint gate: `gpio_footprint`
+Untrusted input: none (pin levels are booleans).
+Footprint gate: `gpio_footprint`.
 
 ## Files
 - `include/vtr/gpio/gpio.hpp`: errors, pin indexes, `bank_bit`, `claims`, the digital,
@@ -36,7 +37,7 @@ Footprint gate: `gpio_footprint`
 - `include/vtr/gpio/sim.hpp`: the simulated bank, its pins and faults.
 - `include/vtr/gpio/testing/contract.hpp`: the contract suite.
 
-## Pins and claims
+### Pins and claims
 A driver claims a pin from its bank's `claims<Count>` when it hands out a handle and
 releases it when the handle goes; a second claim is `in_use`, a pin past the bank
 `invalid_argument`. `claim_static<N...>()` is all or nothing, and its pins are checked at
@@ -51,7 +52,7 @@ does not compile against it (`gpio_refused_3`).
 one instruction, and `read()` a load, a shift and a mask; with a `dynamic_index` the word
 and the mask are computed (`gpio_asm_check` checks both on GCC and Clang).
 
-## Edges
+### Edges
 Arming, waiting, coalescing, the errors a wait completes with, and how a driver's
 interrupt handler and `poll()` deliver edges are in the comment at the top of
 `vtr/gpio/edge.hpp` and on `edge_input` there. Edges that come while no task waits are
@@ -109,6 +110,8 @@ frames of its own: `wait_edge` and `wait_level` are awaiters in the caller's fra
   layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
 - `gpio_asm_check`: the code generated for static and run-time pins.
 - The mutation specs, each killed by `gpio_test`, are in `tests/mutations.json`.
+- The examples of the usage guide run as tests; `kernel_guides_raspi3b_qemu`
+  (`platforms/aarch64-kernel`) boots `examples/gpio_pi.cpp` up to its wait for a button.
 
 ## Benchmarks
 See `gpio_bench`: a static and a run-time pin's write through `mmio_pin`, and an edge

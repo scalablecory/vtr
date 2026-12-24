@@ -8,6 +8,7 @@ Analogue-to-digital converters as drivers see them: a channel converts once on r
 or captures a buffer of samples paced at a rate, and reports samples it lost rather than
 hiding the gap. It is the concept the RP1 ADC driver (`hal/rp1`) implements; it is not a
 signal-processing library (filters and averages over samples are the caller's).
+[USAGE.md](USAGE.md) shows it in use.
 
 - `read(token)`: one conversion, the code.
 - `capture(lease, samples, rate_hz, token)`: the next `samples` codes, 2 bytes each, after
@@ -20,8 +21,8 @@ signal-processing library (filters and averages over samples are the caller's).
   time, a FIFO that overflows when polled late, and faults.
 - `testing::run_case`: the contract suite.
 
-Untrusted input: none
-Footprint gate: `adc_footprint`
+Untrusted input: none.
+Footprint gate: `adc_footprint`.
 
 ## Files
 - `include/vtr/adc/adc.hpp`: errors, the conversions, `completion`, the concepts; the
@@ -66,6 +67,7 @@ coroutine frames of its own; each operation costs its awaiter in the caller's fr
   late poll; a cancel stopping a running capture, and a queued one's making `poll()` due;
   a full queue; a timeout at its bound; a channel destroyed under its capture.
 - The mutation specs, each killed by `adc_test`, are in `tests/mutations.json`.
+- The examples of the usage guide run as tests.
 
 ## Benchmarks
 `adc_bench`: the code for a voltage (12 bits at 3.3 V) 1.2 ns, a read through the

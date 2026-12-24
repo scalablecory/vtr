@@ -7,11 +7,12 @@ Names: target `vtr::spi`, include `<vtr/spi/...>`, namespace `vtr::spi`.
 SPI as an asynchronous, transaction-level interface: a controller binds a device to a
 chip select with everything that varies between devices stated explicitly, and a
 transaction moves one lease through up to four segments with the chip select held
-between them. The in-flight operation owns the lease (`async-io` op slots). The no-OS
-controllers come with the phase 13f drivers and pass this library's contract suite: BCM
-SPI0 and the AUX SPIs (`hal/bcm2835`, `spi0.hpp` and `aux_spi.hpp`, decision 0094) do,
-over their register models; RP1's DesignWare SPI is to come. The synchronous `serial-bus` library stays the
-profile for drivers that block on a bus (decision 0036).
+between them. The in-flight operation owns the lease (`async-io` op slots). The controllers
+are in `hal/` and pass this library's contract suite on their register models: BCM SPI0 and
+the AUX SPIs (`hal/bcm2835`, decision 0094), the DesignWare block (`hal/designware`), RP1's
+among them (`hal/rp1`), and `hal/sifive`'s. The synchronous `serial-bus` library stays the
+profile for drivers that block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in
+use.
 
 - `device_config`: chip select, `mode` (CPOL/CPHA), `bit_order`, word size (4 to 32
   bits, stored in 1, 2 or 4 little-endian bytes), full or half `duplex`, chip-select
@@ -25,9 +26,8 @@ profile for drivers that block on a bus (decision 0036).
 - `sim::controller<ChipSelects, Depth>` with targets, virtual time and faults.
 - `testing::run_case`: the contract suite.
 
-Untrusted input: none (the bytes a device returns are data to the caller; nothing here
-parses them)
-Footprint gate: `spi_footprint`
+Untrusted input: none (the bytes a device returns are data to the caller).
+Footprint gate: `spi_footprint`.
 
 ## Files
 - `include/vtr/spi/spi.hpp`: errors, the configuration enums and `device_config`,
@@ -36,7 +36,7 @@ Footprint gate: `spi_footprint`
   implements, its options and faults.
 - `include/vtr/spi/testing/contract.hpp`: the contract suite and its `recorder` target.
 
-## Transactions
+### Transactions
 The buffer layout of a message's segments, the chip-select timing (`cs_setup_ns`,
 `cs_hold_ns`, `cs_idle_ns`), the clock rate and the cancellation rules are in the comment
 at the top of `vtr/spi/spi.hpp`. Two things it leaves implicit: another chip select does
@@ -75,10 +75,12 @@ its own: `transfer` returns an awaiter in the caller's frame.
 ## Not supported
 - Dual, quad and octal SPI, memory-mapped flash modes, DMA descriptors (driver concerns).
 - Transfers longer than one lease, or a chip select held across transactions.
-- Linux spidev and the no-OS controllers: those are the phase 13f drivers (decision
-  0088; BCM SPI0 and the AUX SPIs are `hal/bcm2835`, decision 0094).
+- Linux's own SPI devices (spidev): the controllers are for programs without an operating
+  system.
 
 ## Verification
+- The examples of the usage guide run as tests; `kernel_guides_raspi3b_qemu`
+  (`platforms/aarch64-kernel`) boots `examples/spi_pi.cpp` with QEMU's flash chip.
 - `spi_test`: the simulated controller passes the contract suite (attach checks; write,
   read, write-then-read and exchange; LSB first; 4- to 32-bit words; all four modes; half
   duplex; invalid messages; two devices; cancel before and in flight; injected failures)

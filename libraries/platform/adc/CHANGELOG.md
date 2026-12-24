@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
+  battery's voltage, and a mean that cancels the hum of the mains, with its faults.
 - Fixed: the simulated converter's `next_due()` is due at once after a queued capture's
   cancel.
 
