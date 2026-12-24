@@ -10,11 +10,12 @@ import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run_dir  # noqa: E402
 
 
 def reexec_in_netns(mount=False):
@@ -233,7 +234,7 @@ class Dnsmasq:
 
     def __init__(self, iface='tap0', range_='192.168.100.50,192.168.100.99', lease='2m',
                  extra=(), dns_port=0):
-        self.tmp = tempfile.mkdtemp(prefix='vtr-dnsmasq-')
+        self.tmp = run_dir.make('dnsmasq')
         self.log = os.path.join(self.tmp, 'dnsmasq.log')
         env = dict(os.environ, LD_PRELOAD=_shim(self.tmp))
         self.proc = subprocess.Popen(
@@ -265,7 +266,7 @@ class Udhcpd:
 
     def __init__(self, iface='tap0', start='192.168.100.50', end='192.168.100.99',
                  lease_seconds=120, router='192.168.100.1'):
-        self.tmp = tempfile.mkdtemp(prefix='vtr-udhcpd-')
+        self.tmp = run_dir.make('udhcpd')
         self.leases = os.path.join(self.tmp, 'leases')
         open(self.leases, 'wb').close()
         conf = os.path.join(self.tmp, 'udhcpd.conf')
@@ -314,7 +315,7 @@ class Avahi:
     D-Bus. Needs reexec_in_netns(mount=True): a tmpfs replaces /run in the namespace."""
 
     def __init__(self, iface='tap0'):
-        self.tmp = tempfile.mkdtemp(prefix='vtr-avahi-')
+        self.tmp = run_dir.make('avahi')
         sh('mount', '-t', 'tmpfs', 'none', '/run')
         os.makedirs('/run/dbus')
         os.makedirs('/run/avahi-daemon')

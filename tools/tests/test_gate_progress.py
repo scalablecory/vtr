@@ -17,6 +17,7 @@ import ctest_out  # noqa: E402
 import gate  # noqa: E402
 import gate_progress  # noqa: E402
 
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 DIRS = {'core': 'libraries/core/core', 'tcp': 'libraries/net/tcp'}
 PASSED = '1/1 Test #1: a_test ....   Passed    0.50 sec\n100% tests passed, 0 tests failed ' \
          'out of 1\n'

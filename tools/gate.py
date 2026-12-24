@@ -3,6 +3,7 @@ several, in one call. What a gate may leave out is tools/gate_reach.py's; the bu
 lint and the lookups are check.py's, called as `check.NAME` so that a test can replace them
 there."""
 import argparse
+import functools
 import glob
 import json
 import os
@@ -20,6 +21,7 @@ import gate_reach  # noqa: E402  what a gate leaves out, and why
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
 import registry  # noqa: E402  cmake/registry.json
+from ci import deps_passed  # noqa: E402  a pass of `ci.sh deps` at this very tree
 from tidy_profiles import absent_here  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -258,7 +260,8 @@ def changed_reach(args):
 
 def cmd_gate(args):
     """The gates of the new-library skill for one component, or several separated by
-    commas: formatting and lint, then `ci.sh deps` (both once, as they cover the tree); then
+    commas: formatting and lint, then `ci.sh deps` (both once, as they cover the tree; deps
+    not at all when it passed on these same files, tools/ci/deps_passed.py); then
     each component's tests, release and standalone checks, and the freestanding link probe
     once. It stops when lint or deps fails and at the first configure or build that fails, and
     names the steps that did not run; a failed test or release check stops nothing. With
@@ -324,7 +327,13 @@ def cmd_gate(args):
     # Then the tree-wide document, spec and dependency checks, which take seconds: a gate
     # that fails there fails whatever the builds say, so it stops before them (a stale
     # check once failed five gates at their end, after the builds and tests had run).
-    if 'deps' in steps and not progress.stopped:
+    passed = deps_passed.passed(ROOT) if 'deps' in steps and not getattr(
+        args, 'only', None) and not progress.stopped else None
+    if passed:
+        print('[skip] deps: `tools/ci.sh deps` passed at %s on these same files (--only deps '
+              'runs it again)' % passed)
+        progress.leave_out('deps')
+    elif 'deps' in steps and not progress.stopped:
         progress.start('deps')
         deps_ok = gate_script('deps', ['tools/ci.sh', 'deps'])
         if not deps_ok:
@@ -385,6 +394,31 @@ def cmd_gate(args):
     return 0 if ok else 1
 
 
+# The presets a gate falls back on, for a component with no test on its usual ones.
+OTHER_PRESETS = ('qemu-aarch64-kernel', 'kvm-x86_64', 'qemu-aarch64', 'qemu-cortex-m',
+                 'qemu-riscv32', 'windows-clang')
+
+
+@functools.lru_cache
+def testing_presets(cdir, usual):
+    """The presets, separated by commas, that a gate tests the component in `cdir` on:
+    `usual`, or, when none of those registers a test of it (platforms/rpi-3b on kvm-x86_64,
+    a Windows backend on Linux), those of OTHER_PRESETS that do, which a line says. `usual`
+    also when none does, or the CMake files cannot be read: the gate then fails there."""
+    def registers(preset):
+        return any(d == cdir or d.startswith(cdir + '/')
+                   for d in cmake_tests.test_dirs(preset, ROOT).values())
+    try:
+        if any(registers(p) for p in usual.split(',')):
+            return usual
+        others = ','.join(p for p in OTHER_PRESETS if registers(p))
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+        return usual
+    if others:
+        print('gate: %s has no test on %s: its presets are %s' % (cdir, usual, others))
+    return others or usual
+
+
 def component_steps(name, cdir, presets, steps):
     """The steps of the component's gate among `steps`, in their order: [(kind, preset or
     None)], with a `tests` one for each preset."""
@@ -405,6 +439,7 @@ def component_steps(name, cdir, presets, steps):
                        'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
+        presets = testing_presets(cdir, presets)
     out = [('tests', p) for p in presets.split(',') if p]
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
     # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.

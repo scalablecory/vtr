@@ -1165,11 +1165,14 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
         `tcp6_stream_source`), and a scope id for link-local peers.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] The executor reads the clock on every pass (WR-C10, S): `fire_timers`
+  - [x] Closed without the change (the lead, 2026-12-23, on the PC's numbers below): the
+    executor reads the clock on every pass (WR-C10, S), and skipping the read only helps
+    a program with no timer armed, which hello-web never is; the alternative, keeping it
+    for a timer-free program, waits for one to exist. `fire_timers`
     (`libraries/io/executor/include/vtr/exec/executor.hpp`) calls `now()` before it
     looks at the timer heap. Skip the read when the heap is empty. The read is dearer on
     Windows (13g's item on the Windows clock).
-    - [ ] Built, measured and taken out (2026-12-23): it buys nothing in hello-web. An
+    - [x] Built, measured and taken out (2026-12-23): it buys nothing in hello-web. An
       idle pass with no timer armed goes from 46.1 to 12.1 instructions, one with a timer
       from 50.1 to 52.1 (`insn.py`, linux-clang), and in hello-web's twin 3 of 387,351
       passes had none armed (the NTP client's next poll is always one). It also adds 16

@@ -22,6 +22,7 @@
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
+  tools/check.py list  --tests NAME|DIR|REGEX [-p PRESET]      test names for `test`
   tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
   tools/check.py affected-tests HEADER[,..] [-p ..] [--names]  without a build
   tools/check.py build --includers HEADER[,..] -k    compile only the units that include it
@@ -1577,12 +1578,14 @@ def exact_match(kind, name, text):
     """--exact: whether `text` (a component, test, header path or case name) is `name`'s
     own, not one that merely contains it (`sd` is not gpsdo's or mdns_sd's):
       comp    the component's name is `name`
-      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay)
+      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay), a `-` of
+              `name` being a `_` there (async_io_stream_test)
       header  a directory of its path is `name` (include/vtr/sd/...) or its stem is
       case    the case name starts with `name:` (the `sd: ...` convention)"""
     if kind == 'comp':
         return text == name
     if kind == 'test':
+        name, text = name.replace('-', '_'), text.replace('-', '_')
         return text == name or text.startswith(name + '_')
     if kind == 'header':
         parts = text.split('/')
@@ -1590,23 +1593,88 @@ def exact_match(kind, name, text):
     return text.startswith(name + ':')
 
 
+def dirs_of_tests(preset):
+    """cmake_tests.test_dirs, or {} when it cannot read the CMake files."""
+    try:
+        return cmake_tests.test_dirs(preset, ROOT)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+        return {}
+
+
+def below(path, cdir):
+    return path == cdir or path.startswith(cdir + '/')
+
+
+def presets_with(found):
+    """`; on PRESET: A, B` for each preset with a test name for which `found(name, the
+    directory that adds it)` holds, as the CMake files say. One hosted preset stands for
+    the others, which have the same tests or fewer (3 s in all)."""
+    out = []
+    for p in ('linux-gcc', *gate.OTHER_PRESETS):
+        names = [n for n, d in dirs_of_tests(p).items() if found(n, d)]
+        if names:
+            out.append('; on %s: %s' % (p, ', '.join(names[:3]) +
+                                        (', ...' if len(names) > 3 else '')))
+    return ''.join(out)
+
+
+def cmd_list_tests(what, preset):
+    """`list --tests`: on one line, separated by commas, the preset's tests of the component
+    `what`, or added in the directory `what` or below it, or whose name the regular
+    expression `what` finds. What else there is to say goes to stderr."""
+    path = os.path.relpath(os.path.abspath(what), ROOT)
+    cdir = component_dir(what) or (path if os.path.isdir(os.path.join(ROOT, path)) else None)
+    if cdir:
+        def found(name, directory):
+            return below(directory, cdir)
+    else:
+        try:
+            rx = re.compile(what)
+        except re.error as e:
+            print('list: --tests %r is no component, directory or regular expression: %s'
+                  % (what, e), file=sys.stderr)
+            return 2
+
+        def found(name, directory):
+            return rx.search(name)
+    names, note = list_test_names(preset)
+    if note:
+        print('(%s)' % note, file=sys.stderr)
+    dirs = dirs_of_tests(preset) if cdir else {}
+    names = [n for n in names if found(n, dirs.get(n, ''))]
+    if not names:
+        print('no test of %s matches %r%s' % (preset, what, presets_with(found)),
+              file=sys.stderr)
+        return 1
+    print(','.join(names))
+    return 0
+
+
 def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
     ctest tests, test cases and headers containing SUBSTR (with --exact, SUBSTR's own:
-    exact_match). Never configures."""
+    exact_match, and the tests the component SUBSTR adds). Never configures."""
+    if getattr(args, 'tests', None):
+        return cmd_list_tests(args.tests, args.preset)
     sub = (args.substr or '').lower()
     exact = getattr(args, 'exact', False) and sub
     shown = 0
+    hidden = {}
+    its_dir = component_dir(sub) if exact else None
+    dirs = dirs_of_tests(args.preset) if its_dir else {}
 
     def hit(kind, *texts):
         if exact:
-            return exact_match(kind, sub, texts[0].lower())
+            return exact_match(kind, sub, texts[0].lower()) or \
+                kind == 'test' and texts[0] in dirs and below(dirs[texts[0]], its_dir)
         return any(sub in t.lower() for t in texts)
 
     def out(kind, text):
         nonlocal shown
         if shown < args.limit:
             print('%-6s %s' % (kind, text))
+        else:
+            hidden[kind] = hidden.get(kind, 0) + 1
         shown += 1
 
     for name, cdir, incs, ns in components():
@@ -1631,11 +1699,13 @@ def cmd_list(args):
                 if hit('case', name):
                     out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
-        print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
+        print('(%d more: %s; narrow SUBSTR or raise --limit)' % (
+            shown - args.limit, ', '.join('%d %s' % (n, kind) for kind, n in hidden.items())))
     if note:
         print('(%s)' % note)
     if shown == 0:
-        print('nothing matches %r' % args.substr)
+        print('nothing matches %r%s' % (
+            args.substr, presets_with(lambda name, _: hit('test', name))))
     return 0 if shown else 1
 
 
@@ -1731,8 +1801,8 @@ def main():
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None,
-                   help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 or qemu-aarch64 '
-                        'for a platform')
+                   help='default linux-gcc,linux-clang,linux-asan, or a platform\'s own; when '
+                        'the component has no test there, the others that have one')
     g.add_argument('--base', help='lint files changed since this commit')
     g.add_argument('--no-fix', action='store_true',
                    help='check formatting without rewriting files (CI)')
@@ -1759,8 +1829,12 @@ def main():
     ls.add_argument('-p', '--preset', default='linux-gcc')
     ls.add_argument('--limit', type=int, default=40)
     ls.add_argument('--exact', action='store_true',
-                    help='only NAME\'s own: the component NAME, tests NAME and NAME_*, '
-                         'headers under a NAME/ directory or named NAME, cases "NAME: ..."')
+                    help='only NAME\'s own: the component NAME, its tests, tests NAME and '
+                         'NAME_*, headers under a NAME/ directory or named NAME, cases '
+                         '"NAME: ..."')
+    ls.add_argument('--tests', metavar='NAME|DIR|REGEX',
+                    help='only the names of tests, separated by commas for `check.py test`: '
+                         'of the component NAME, added below DIR, or that REGEX finds')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

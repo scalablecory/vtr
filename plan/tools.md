@@ -123,9 +123,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   dashboard self-review, 2026-12-22.)
 - [ ] **A17.** `--check-spec` takes the `A,B,C` list form `--spec` takes (today each
   `--check-spec` names one). (From the 12d throw-capture self-review, 2026-12-14.)
-- [ ] **A18.** `--only branch` (and the A1 selections) over several specs in one call,
-  or over every spec changed since main. (From tools batch 5, 2026-12-15, io-prototype
-  step 2b; also HTTP/3 follow-ups, 2026-12-22.)
 - [ ] **A19.** Move entries between specs: `--move-from SPEC` (a review's entries into
   the components' specs) or `--move-entries FROM TO --match RE`, refiltering their tests.
   (From the web-json review fixes self-review, 2026-12-15; also io-prototype step 4,
@@ -203,6 +200,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 Done:
 
+- [x] **A18.** `mutate.py --only new` and `--only branch` without `--spec` select from
+  every tracked spec what this tree, or the branch, added (over several named specs they
+  already did). (The Windows PC's tools batch 11, 2026-12-23; from tools batch 5,
+  2026-12-15, io-prototype step 2b; also HTTP/3 follow-ups, 2026-12-22.)
 - [x] **A9.** An oracle that SIGKILL or SIGTERM ended is `[INVALID]`, and its line names the
   signal: read from the status of a "cmd" and, for a "test", from a line that `check.py
   test` prints when ctest says `Subprocess killed` or `terminated` (someone sent it, or
@@ -418,21 +419,6 @@ Done:
   REGEX`), a recorded result told apart from a current one. (From the KVM DNS limits
   self-review, 2026-12-19; also 12d throw-capture, 2026-12-14; 12g sim-week time,
   2026-12-21.)
-- [ ] **B9.** `check.py list` prints test lists ready for `check.py test`: `--tests
-  NAME|DIR|REGEX -p PRESET`, only what the preset registers, the names a `foreach`
-  generates, the tests of examples and platforms (`--exact` names none for hello-web),
-  falling back to ctest names (`list m1_uefi` finds nothing); with no argument it says
-  how many components it shows (42 of 99). (From the 12d host-options self-review,
-  2026-12-14; also 12d web router fixes and 13j Block devices, 2026-12-14; workers'
-  self-reviews, 2026-12-13; 12g display, 2026-12-15; 12g Linux mDNS, 2026-12-16; 12g
-  cost recovery, (c) no-MMU region and 0114 steps 5–6, 2026-12-17; the host HTTPS
-  handshake's L4 self-review, 2026-12-22.)
-- [ ] **B10.** `check.py list [--exact] async-io` lists only `async-io_footprint`: tests
-  of a hyphenated component use underscores (`async_io_stream_test`) or the parser's name
-  (`address_text_fuzz_replay`), and `exact_match` compares the name as written. Match by
-  the component's directory (a ctest property) or at least `-` as `_`; then drop the
-  interim line in `.claude/agents/vtr-worker.md` (the lead's file). (From tools batch 5,
-  2026-12-15.)
 - [ ] **B11.** `check.py hosts TARGET [--build]`: list and build every host a target is
   defined for. (From the mDNS and IPv6 self-review, 2026-12-23: a missing Linux alias
   failed the gate after the edited hosts passed.)
@@ -468,6 +454,20 @@ Done:
 
 Done:
 
+- [x] **B9.** `check.py list --tests NAME|DIR|REGEX [-p PRESET]` prints on one line, for
+  `check.py test`, the preset's tests of a component (an example or a platform too), below
+  a directory, or that a regular expression finds. A list that finds nothing names the
+  presets that have such a test (`m1_uefi` on kvm-x86_64 and qemu-aarch64; 3 s), and what
+  `--limit` hides is counted by kind. (The Windows PC's tools batch 11, 2026-12-23; from
+  the 12d host-options self-review, 2026-12-14; also 12d web router fixes and 13j Block
+  devices, 2026-12-14; workers' self-reviews, 2026-12-13; 12g display, 2026-12-15; 12g
+  Linux mDNS, 2026-12-16; 12g cost recovery, (c) no-MMU region and 0114 steps 5–6,
+  2026-12-17; the host HTTPS handshake's L4 self-review, 2026-12-22.)
+- [x] **B10.** `check.py list --exact async-io` lists every test that the component's CMake
+  files add, whatever its name, and takes `-` and `_` for one another in a test's name. The
+  interim line in `.claude/agents/vtr-worker.md` ("a hyphenated component's tests use
+  underscores and are not found") can go; it is the lead's file. (The same batch; from
+  tools batch 5, 2026-12-15.)
 - [x] **B7.** `check.py test --show REGEX` prints a test's matching output lines after its
   status line, whether it passes or not (at most 40; not with `--repeat`), and every
   failed `CHECK_EQ`'s values are in the summary: under `ctest -V`, whose lines begin with
@@ -596,12 +596,6 @@ Done:
   slow steps, and it goes on past a deps failure that is only a stale `PLAN.md`. (From the
   12g request counts self-review, 2026-12-17: a stale decision index failed a
   three-minute gate; also uring exchange, 2026-12-18.)
-- [ ] **C8.** A gate reuses a `ci.sh deps` result for the same HEAD. (From the
-  accept-loop batch self-review, 2026-12-22.)
-- [ ] **C9.** `check.py gate` picks a platform's presets from the registry, not from its
-  directory name (`cmd_gate`), so `platforms/rpi-3b` and `rpi-zero-2w` stop defaulting to
-  `kvm-x86_64`, where they do not build; a test with a board platform proves it. (From
-  the workers' self-reviews, 2026-12-13, 13h's C7 worker.)
 - [ ] **C10.** A compact Tidy ownership explanation from the existing compile, Ninja and
   CTest metadata: profiles, command variants, missing header graphs, contract owners and
   current passed coverage, exceptional sources, selected-TU counts and actual lint-cache
@@ -651,6 +645,17 @@ Done:
 
 Done:
 
+- [x] **C8.** A gate does not run `ci.sh deps` again when it passed on these same files,
+  and a `[skip]` line says when (`tools/ci/deps_passed.py`: file contents and modes, what
+  git knows, where main is, the configured build trees, at most a day, never under CI). By
+  content, not by HEAD: a commit in between keeps the pass, an uncommitted edit ends it.
+  `--only deps` runs it. (The Windows PC's tools batch 11, 2026-12-23; from the
+  accept-loop batch self-review, 2026-12-22.)
+- [x] **C9.** `check.py gate` tests a component that has no test on its usual presets on
+  those that have one, as the CMake files say, and a line says so: `rpi-3b` and
+  `rpi-zero-2w` on qemu-aarch64-kernel, `storage-demo` on kvm-x86_64 and qemu-aarch64, the
+  eight components of `hal/windows/` on windows-clang. The registry names no platform.
+  (The same batch; from the workers' self-reviews, 2026-12-13, 13h's C7 worker.)
 - [x] **C6.** A gate stops when lint or `ci.sh deps` fails and at the first configure or
   build that fails, names the steps that did `NOT RUN`, and ends with `FAILED at ...` and
   status 1; `-k` (`--keep-going`) runs every step whatever fails, and a failed test or
@@ -781,9 +786,6 @@ Done:
   line), and `--fold-renames` pairs symbols that differ only in a config-namespace suffix.
   (From the web::h3 batch self-review, 2026-12-22; also 12g page-heap chunks,
   2026-12-16.)
-- [ ] **D13.** `footprint.py diff --symbols --match REGEX` (or `--grep`) over saved
-  binaries. (From the accept-loop batch self-review, 2026-12-22: `--top N` hid the
-  multishot symbols; also 12g (e) TCP leases, 2026-12-17.)
 - [ ] **D14.** `footprint.py diff` ignores the throwaway-credential arrays each configure
   regenerates (`web_app::credentials::intermediate`, `leaf`). (From the network-headers
   split self-review, 2026-12-14.)
@@ -826,13 +828,16 @@ Done:
 - [ ] **D27.** No gate passes `--max-text` yet: a budget on a program that opts out of
   the `raise` hook (hello-web's images, an example's), set from its measured `.text` plus
   a margin. (From the 12d error-handler self-review, 2026-12-14; needs the images built.)
-- [ ] **D28.** `footprint.py diff --match REGEX`, to compare only the symbols that match.
-  (From the 12k AES-GCM and Huffman self-review, 2026-12-23.)
 - [ ] **D29.** `footprint.py targets [-p PRESET]`: the image and program names `diff`
   accepts. (From the M5 HTTP-versions self-review, 2026-12-23.)
 
 Done:
 
+- [x] **D13, D28.** `footprint.py diff --symbols --match REGEX`, over two saved binaries
+  or a TARGET and its base, totals and lists only the names REGEX finds, template
+  arguments included. (The Windows PC's tools batch 11, 2026-12-23; from the accept-loop
+  batch self-review, 2026-12-22, where `--top N` hid the multishot symbols; also 12g (e)
+  TCP leases, 2026-12-17; 12k AES-GCM and Huffman, 2026-12-23.)
 - [x] **D3.** A grown function read without hand work: `footprint.py diff --symbols
   --disasm REGEX` prints, for each function of the two builds that differs, its calls,
   what is inlined in it with bytes and places, and the instructions' diff with what only
@@ -976,13 +981,15 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
-- [ ] **E60.** `tools/commit_checks.py` names the test files under `tools/tests/` that
-  import or start a changed tool, with the command that runs them: 8ed073262 changed the
-  arguments of `tools/mutate/contain.py`, and `test_mutate_held.py`, which starts it by
-  hand, failed until the next commit. (From the Windows PC's tools batch 10 self-review,
-  2026-12-23.)
 
 Done:
+
+- [x] **E60.** `tools/commit_checks.py` runs the test files under `tools/tests/` that
+  import or name a changed tool (`tools/ci/unit_tests.py --of FILE...`), beside its other
+  checks: 8ed073262 changed the arguments of `tools/mutate/contain.py`, and
+  `test_mutate_held.py`, which starts it by hand, failed until the next commit. A test
+  that reaches the tool through another one runs only in `ci.sh deps`. (The Windows PC's
+  tools batch 11, 2026-12-23; from its batch 10 self-review.)
 
 - [x] **E20.** Three tool tests that failed under load (12, a `ci.sh deps` of 1,487 s) no
   longer time a stand-in oracle by the wall clock: `test_mutate_proven`'s cases of the
@@ -1421,6 +1428,11 @@ Done:
 - [x] `tools/lint/rewrap.py FILE LINE`, `--check`, `--fix` (b0392471a);
   `--selftest-tree` (776cc6f4d) and `--selftest-tree --changed` in `ci.sh deps`
   (f521308d9).
+- [ ] **G22.** A document's backticked `tool --option` is not checked: `docs_check.py`
+  checks paths only, so the measure skill's claim that `collect.py` passes `--cpu K`
+  through stood though `collect.py` takes no `--cpu`. Check each cited option of an
+  in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
+  in deps). (From the PC tools lessons self-review, 2026-12-23.)
 
 ## H. Perf, bench and the lock
 
@@ -1631,22 +1643,29 @@ Done:
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
   uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
-- [ ] **J22.** `tools/tests/test_hello_linux_keep.py`'s SIGTERM case failed in `ci.sh
-  deps` on main at a1492216f under a load of about 5 ("kept: no exit 10 s after SIGTERM"),
-  and passed three times alone at a load under 3: the 10 s wait for the kept host's exit
-  is load-sensitive, a defect in a test the tiers run (`plan/rules.md`). Find what the
-  host does between the signal and its exit that takes seconds under load (the
-  namespace's teardown, a QEMU-free host should take well under 1 s) and bound the
-  test on the event, not on time. (The Linux lead, from the merge of tools batch 9,
-  2026-12-23.)
-- [ ] **J60.** A hello-web test that is killed leaves its temporary directory: 70
-  `/tmp/vtr-hello-*` on the PC (504 MB), 60 of them the QEMU lab's. The lab's name now holds
-  its worktree (`vtr-hello-WORKTREE-*`), so its owner can delete them; nothing does yet, and
-  `hello_linux_test.py`, `hello_mdns_linux_test.py` and `hello_routed6_test.py` still
-  name none. One helper for all: a directory below `build/`, or the leftovers of dead runs
-  of this worktree deleted at the start. (From the Windows PC's tools batch 9, 2026-12-23.)
+- [ ] **J61.** The other scripts that make a directory with `mkdtemp` use
+  `tools/netns/run_dir.py` too, so that a killed run's goes: `git grep mkdtemp` names nine
+  files under `examples/` (https, sntp-tool, storage-demo, web-app),
+  `libraries/net/quic/tests/interop_test.py`,
+  `libraries/security/tls/tests/interop_test.py` and `tools/test-runner/qemu_run.py`.
+  Which of them leave it after a run that ends was not looked at. (From the Windows PC's
+  tools batch 11, 2026-12-23.)
 
 Done:
+
+- [x] **J22.** `tools/tests/test_hello_linux_keep.py`'s stand-in for the host no longer
+  loses its SIGTERM. No host ran, and nothing took seconds: the stand-in waited in
+  Python's `signal.pause()`, and a signal between the interpreter's last look for one and
+  the system call set a flag that nobody read, so it never ended ("kept: no exit 10 s
+  after SIGTERM"). On a processor shared with a busy loop 13 of 9,842 were lost; with
+  the signal blocked and `sigwait`, 0 of 3,238. A library that holds `pause()` up for 50 ms
+  makes the old test fail each time with that message, and the new one pass. (The Windows
+  PC's tools batch 11, 2026-12-23; from the Linux lead's merge of batch 9.)
+- [x] **J60.** hello-web's network tests and `netns.py`'s servers delete their temporary
+  directory when they end, and those that a killed run of the same checkout left
+  (`tools/netns/run_dir.py`: a lock held while the process lives). Most were left by runs
+  that passed: 173 of the 282 `/tmp/vtr-*` on the PC were `netns.Dnsmasq`'s, which nothing
+  deleted. Those of before stay, for they name no owner. (The same batch; from batch 9.)
 
 - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD`
   (`tools/tests/test_kernel_vm.py`; 2026-12-21).
@@ -1728,6 +1747,10 @@ Done:
 - [x] Obsolete: "`wait.py --cap` defaults to the timeout" (the workers' self-reviews,
   2026-12-13): the 100 s cap is deliberate, under the Bash tool's 120 s limit, and
   `--cap 0` waits the whole `--timeout`.
+- [ ] **L5.** Filing a self-review's section 7 means grepping by hand whether each text
+  is already in its target: a `lessons.py pending [SELF-REVIEW...]` that prints, per
+  proposed text, the file and line where it is filed or "absent". (From the PC tools
+  lessons self-review, 2026-12-23.)
 
 ## M. CMake helpers, test labels and cmake_tests.py
 

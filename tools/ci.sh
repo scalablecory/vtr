@@ -94,7 +94,15 @@ refresh_linux_gcc() {
   fi
 }
 
+# A pass is noted with the state of the files it read, for `check.py gate`
+# (tools/ci/deps_passed.py). A failure ends the stage before that: `set -e` holds here.
 stage_deps() {
+  tree=$(python3 tools/ci/deps_passed.py tree) || tree=
+  deps_checks "$@"
+  [ -z "$tree" ] || python3 tools/ci/deps_passed.py record "$tree" || true
+}
+
+deps_checks() {
   # A change of documents alone leaves out what reads no document, each with its reason
   # (tools/ci/deps_reach.py, whose status 10 no crash gives); --full runs everything.
   whole=1

@@ -1,0 +1,8 @@
+[
+ {"file": "tools/netns/run_dir.py", "why": "a test's directory outlives its process", "from": "    atexit.register(remove, path, os.getpid())\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"},
+ {"file": "tools/netns/run_dir.py", "why": "a forked child's end deletes its parent's directory", "from": "    if os.getpid() == pid:", "to": "    if pid:", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"},
+ {"file": "tools/netns/run_dir.py", "why": "what a killed process left stays for good", "from": "    sweep(root, base)\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"},
+ {"file": "tools/netns/run_dir.py", "why": "another checkout's directories are deleted", "from": "                if f.read() != root:", "to": "                if not f.read():", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"},
+ {"file": "tools/netns/run_dir.py", "why": "a directory in use is deleted: its lock is not looked at", "from": "                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"},
+ {"file": "tools/netns/run_dir.py", "why": "a directory in use is deleted: its lock ends with make()", "from": "    held.append(f)\n", "to": "    f.close()\n", "cmd": "python3 -m unittest -q -f tools/tests/test_run_dir.py"}
+]

@@ -22,7 +22,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +31,7 @@ sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'netns'),
 import netns  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
+import run_dir  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
 HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
@@ -96,8 +96,7 @@ class Lab:
         if ipv6:
             # nodad: the address is usable at once (no other node on the link can hold it).
             netns.sh('ip', '-6', 'addr', 'add', HOST_ADDR6 + '/64', 'dev', 'tap0', 'nodad')
-        # A killed test leaves it: the name says which checkout may delete it.
-        self.tmp = tempfile.mkdtemp(prefix='vtr-hello-%s-' % os.path.basename(ROOT)[:40])
+        self.tmp = run_dir.make('hello')
         if ntp:
             ntp_peer.own_run_chrony()
             self.peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24',

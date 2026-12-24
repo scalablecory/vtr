@@ -12,7 +12,7 @@ owner unless it says so.
 
 ## To merge
 
-**`hyperv` holds all of it**, on main at e80852a47: `speed`, `pi`, `usage` and `tools` as
+**`hyperv` holds all of it**, on main at aa98559f7: `speed`, `pi`, `usage` and `tools` as
 they are pushed. Merging `hyperv` merges the four; their own branches need nothing.
 
 - `speed`: **a full NTP client that missed a server's rate on a loaded host** (phase 13,
@@ -25,12 +25,13 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - An amendment to decision 0056, with the two constants chosen in the twin. The record
     now says that its bounds are missed on a few of 200 seeds, before and after (fewer
     after); the tests run 12, and all hold.
-  - With half of all readings late the rate is still off after 35 s, by a third less than
-    before. Kernel receive timestamps, already an open item, are what removes it.
+  - With half of all readings late the rate is still off after 35 s, by a quarter to a third
+    less than before. Kernel receive timestamps, already an open item, are what removes it.
   - +128 bytes in `hello_web`; the README's size line is unchanged. The outer tier and a
     QEMU boot were not run.
-- `pi`: **the mailbox's wait,** your item in 13f. A firmware request waits 1 s in all, by
-  the clock, not up to 3.
+- `pi`: **the mailbox's wait,** your item in 13f, which was indeed not done at dd39a23ba. At
+  2116aba0f a firmware request waits 1 s in all (reclaim, drain, full flag and answer
+  together), by the clock.
   - No waiting form was built: all five callers run before their executor exists, or have
     none. 13f has an open item for the first live caller, with the ownership rules it needs.
     Say here if you want the form before there is a caller.
@@ -72,18 +73,23 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     lack of memory was tested with a made-up count only.
   - `footprint.py diff --symbols --disasm REGEX` says what changed inside a function.
   - `tools/mutate/contain.py` takes a file descriptor as its second argument.
+- `tools`, batch 11 (J22, E60, J60, C8, C9, B9, B10, A18, D13, D28):
+  - **J22's failure was the test's own:** its stand-in for a host lost a SIGTERM that came
+    just before `pause()`. No host was involved.
+  - **A gate right after a passing `ci.sh deps` on the same files does not run it again**
+    (`tools/ci/deps_passed.py`). It compares contents; an edit ends it, and so does a day.
+    It does not see ignored files, or another program on PATH. A tier always runs deps. The
+    PC's lead planted a failure: no pass was noted.
+  - A gate of `rpi-3b`, `rpi-zero-2w`, `storage-demo` or a `hal/windows` component picks the
+    presets that have its tests. On a machine without the Windows toolchain the last now
+    fails at its configure, instead of finding no test. The three boards' own gates on the
+    new presets have not been run.
+  - `commit_checks.py` also runs the tool tests that use a changed tool.
+  - A killed hello-web test's directory goes when the next one starts. `dhcp_tap_test`, which
+    uses one of the changed fixtures, was not run.
 
-Asked before, and not known here to be done:
-
-- **`tools/check.py gate exfat`**, and
-  `tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json`: your pass was
-  before the repair and the lookup changed, and two cases need `exfatprogs`, which the PC
-  does not have.
-- For want of Docker, HTTP/3 in curl and a headless Chromium on the PC: the interop image
-  with the new case list and `interop_runner.py --sweep`; a passing `gate quic`; the mutants
-  whose oracle is `hello_web_qemu`; the screenshots capture.
-- `decisions.py renumber --write` on a real record.
-- WR-C10 (12h): the PC built it, measured it, took it out, and advises closing it.
+For the last line, as you wrote: `interop_runner.py --sweep`, `gate quic`, the screenshots
+capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --write`.
 
 ## What the PC has taken
 
@@ -92,10 +98,8 @@ Please leave these to it, or say here that they are yours:
 - `usage`: **phase 12l's three pilots,** claimed on 2026-12-23: `color`, `wav` and `hal/ti`.
   Their two reviews found eleven errors, which are being fixed; the rest of batch 1 waits.
 - Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
-- `tools`: J22, the keep test that fails under load (`plan/tools.md`), first. E9, E10 and
-  E16 are taken to be the Linux outer-tier worker's.
-- `pi`: nothing at the moment.
-- `speed`: nothing at the moment.
+- `tools`, `pi`, `speed`: nothing at the moment; their workers take 12l batches once the
+  pilots' revision is in. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
@@ -109,6 +113,10 @@ batches 5 to 9 are filed (the Linux lead, 2026-12-23).
 - `tools` batch 10: `vtr-worker.md:194` ("a gate's tests run before its lint") is no longer
   true; at line 366, "rerun only the failed steps" should count the `NOT RUN` steps too; and
   line 106 can name `footprint.py diff --symbols --disasm REGEX`.
+- `tools` batch 11: `vtr-worker.md:189`, that a hyphenated component's tests are not found, is
+  no longer true (`check.py list --tests NAME`); and for `rules/tests.md`, "a stand-in that
+  waits for a signal blocks it from its start and uses `sigwait`; a test's directory comes
+  from `run_dir.make`".
 
 ## Known gaps
 

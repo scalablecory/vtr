@@ -169,14 +169,15 @@ largest symbols (code that run-time paths reach links into every server, cold or
 "no larger" promise names the change it excludes or the bytes it accepts (a catch every
 spawning server needs adds code to each). A batch holds one design item at most: a
 footprint win-back or a new mechanism (multishot accept) beside a large rewrite is its own
-batch. A brief names only tools that exist (`ls tools/`), and for a missing one the
-scratch recipe. It states what the result must do, not the method a scratch script used
-("modules the guest can load", not "decompressed"). A requested log or status line names
-the getter whose value fills it, and for a line with a width budget the worker reports its
-worst case in columns before the design. Plan items are anchored by their quoted first
-line (with its parent when it repeats), never a line number, and destinations by the
-receiving phase's section heading; a brief that cites plan line numbers tells the worker
-to merge main first. A brief that changes a function's signature names the mutation
+batch. A brief never asks for a commit's own id inside a file that commit changes: ask for
+the commit's subject. A brief names only tools that exist (`ls tools/`), and for a missing
+one the scratch recipe. It states what the result must do, not the method a scratch script
+used ("modules the guest can load", not "decompressed"). A requested log or status line
+names the getter whose value fills it, and for a line with a width budget the worker
+reports its worst case in columns before the design. Plan items are anchored by their
+quoted first line (with its parent when it repeats), never a line number, and destinations
+by the receiving phase's section heading; a brief that cites plan line numbers tells the
+worker to merge main first. A brief that changes a function's signature names the mutation
 entries quoting its call sites (`grep` the specs), and one with a footprint target says
 each layout fix needs another diff of the unselected image. A standing rule that changes
 mid-batch is sent to the running worker, not left for it to find in a merge. A brief that

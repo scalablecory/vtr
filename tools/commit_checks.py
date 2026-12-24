@@ -20,11 +20,14 @@ renamed file under its old name too). Each check has one line:
                                                  with --changed when no test can have
                                                  another name (include/, src/, a spec)
   usage        tools/usage/usage.py check
+  tool-tests   tools/ci/unit_tests.py --of       the tests that import or name a changed
+                                                 tool; one that reaches it through another
+                                                 tool runs only in `ci.sh deps`
 
 Everything runs when git cannot tell what changed, or when nothing did. The checks read the
-working tree: a [note] says when a commit of what is staged would hold less. No test runs
-here, nor does the C++ lint (`tools/check.py lint`); `tools/ci.sh deps` before a report runs
-these checks and the rest.
+working tree: a [note] says when a commit of what is staged would hold less. No ctest test
+runs here, nor does the C++ lint (`tools/check.py lint`); `tools/ci.sh deps` before a report
+runs these checks and the rest.
 
 Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV)."""
 import argparse
@@ -55,8 +58,16 @@ def shows_usage(f):
               'tools/generated_block.py')(f)
 
 
+def for_tool_tests(f):
+    """Whether a tool's test may read the file `f`; what a document of the checkout says is
+    for `ci.sh deps`, and a spec is no test's input."""
+    return f.startswith(('tools/', 'cmake/')) and not f.endswith(('.md', '_mutations.json')) \
+        or f.endswith('.py')
+
+
 # (name, the command, whether a changed file is one that the check reads). A command's {rev}
-# is what the change is counted from.
+# is what the change is counted from, and its last word {files} stands for `--of` and the
+# files it reads, or for nothing when everything runs.
 CHECKS = (
     ('plan', ['tools/plan.py', 'check'],
      under('PLAN.md', 'plan/', 'tools/plan', 'tools/generated_block.py')),
@@ -69,6 +80,7 @@ CHECKS = (
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
+    ('tool-tests', ['tools/ci/unit_tests.py', '{files}'], for_tool_tests),
 )
 
 
@@ -119,6 +131,9 @@ def main(argv=None, root=ROOT, checks=CHECKS):
             if whole or any(map(reads, files))}
     if 'check-spec' in todo and not whole and all(map(names_no_test, files)):
         todo['check-spec'] += ['--changed', base]
+    for name, _, reads in checks:
+        if name in todo and todo[name][-1] == '{files}':
+            todo[name][-1:] = [] if whole else ['--of', *sorted(filter(reads, files))]
     with ThreadPoolExecutor(len(checks)) as pool:
         jobs = {name: pool.submit(run, cmd, root) for name, cmd in todo.items()}
     failed = []
