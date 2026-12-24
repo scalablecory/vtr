@@ -25,8 +25,6 @@ Since a596484f9:
   frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
   and empties a few times is 19 to 23% slower, still quicker than glibc. A provider that
   never takes pages says `takes_pages = false`, and nothing of it is compiled: hello_web +0.
-  - `tools/tests/test_mutate_held.py` ("a killed run blocks builds") failed once in
-    `ci.sh deps` and passed before and after on the same tree.
 - **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
   ever at its first throw, and so could a signal handler that asks for a trace: the hosted
   table was under a spin lock. It has none now; an image's records are as before. hello_web
@@ -62,6 +60,9 @@ Since a596484f9:
     new, and so are counters that `/metrics` and the web app's report do not show yet (12h).
   - hello_web's `.text` grows by 1.9 KB on x86-64 and 2 KB on arm64. The size in the root
     README and the showcase was behind before this: 1,684,480 bytes there, 1,691,136 now.
+- **`tools/tests/test_mutate_held.py` failed now and then in `ci.sh deps`,** about 1 run in 70
+  under load: the test took the compile pass's mutant for the oracle's and killed the run
+  between the two. It waits for the oracle now (0 of 480). `mutate.py` was right.
 - **vtr works in a project outside the tree** (`consumer-build`), by `include` and
   `vtr_require`, by `add_subdirectory`, and installed; `tests/consumer/` builds and runs each.
   - The hosted page source is the archive `vtr::system-pages`, which `vtr::allocators` links

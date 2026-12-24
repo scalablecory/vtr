@@ -63,7 +63,7 @@ the one that a real caller has over the one that shows a feature.
   default; a callback that comes again with the same content; a run of days, a start that
   comes late, a stop at every wait. List what you ran.
 - What ends the demo (a time limit, a cancel) stays in `main`, never in a function that
-  people will copy.
+  people will copy. Run a handler, callback or loop on each way that its program can end.
 - A call that erases or overwrites stands behind a person's decision, never behind an error:
   `fat`'s log once formatted any card that it could not mount. Run it on a medium that
   another system wrote, on a full one, and with a read that fails once.
