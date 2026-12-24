@@ -48,23 +48,22 @@ public:
     return static_cast<std::uint32_t>(m >> 32);
   }
   // Uniform in [lo, hi] (inclusive), for every such range. `lo` when `hi` is below it: an
-  // empty range is a delay without jitter, and not worth a panic.
-  std::int64_t between(std::int64_t lo, std::int64_t hi) noexcept {
+  // empty range is a delay without jitter, and not worth a panic. Out of line: its callers
+  // set timers, and few of them can have a wide range, whose code each would hold.
+  [[gnu::noinline]] std::int64_t between(std::int64_t lo, std::int64_t hi) noexcept {
     if (hi <= lo)
       return lo;
     const std::uint64_t width = static_cast<std::uint64_t>(hi) - static_cast<std::uint64_t>(lo);
-    std::uint64_t offset;
-    if (width < 0xffffffffu) {
-      offset = below(static_cast<std::uint32_t>(width) + 1);
-    } else {
-      // As many bits as the width has, drawn again when they pass it: fewer than two draws
-      // on average, and no 64-bit division or 128-bit product, which a 32-bit target lacks.
-      const std::uint64_t mask = ~std::uint64_t{0} >> std::countl_zero(width);
-      do
-        offset = next() & mask;
-      while (offset > width);
-    }
-    return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + offset);
+    if (width < 0xffffffffu)
+      return lo + static_cast<std::int64_t>(below(static_cast<std::uint32_t>(width) + 1));
+    // As many bits as the width has, drawn again when they pass it: fewer than two draws on
+    // average, and no 64-bit division or 128-bit product, which a 32-bit target lacks.
+    const std::uint64_t mask = ~std::uint64_t{0} >> std::countl_zero(width);
+    std::uint64_t drawn;
+    do
+      drawn = next() & mask;
+    while (drawn > width);
+    return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + drawn);
   }
 
   void fill(std::span<std::byte> out) noexcept {

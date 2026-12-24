@@ -7,6 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fix: `generator::between` is even for every range. From 2^32 values on it took a
   remainder, which preferred the lower values, up to two to one, and past 2^63 values it
   overflowed. Those ranges draw other numbers from a key now; smaller ones draw the same.
+  It is one function out of line, no longer a copy at each call: `hello_web` for x86-64 is
+  1.8 kB smaller.
 - A usage guide (`USAGE.md`) and five examples whose output is tested, in place of
   `keys.cpp`.
 - Known hazards, now in the README; the code is as it was: "A key has one use."

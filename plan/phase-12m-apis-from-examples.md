@@ -304,8 +304,10 @@ Each batch of 12l appends its components' items under its own heading below.
         times in 300,000 draws). Ranges of 2^32 values and more draw as many bits as the
         width has, again when they pass it: fewer than two draws on average. The
         alternative, Lemire's method on 64 bits, needs a 128-bit product, which 32-bit
-        targets lack. `between(6, 1)` stays 6 and `below(0)` 0, documented: an empty
-        range of jitter is a harmless setting, and a panic would end an image for it.
+        targets lack. It is out of line: inlined, the wide case cost `hello_web` 453 bytes
+        (x86-64), and one copy of the whole saves 1,822. `between(6, 1)` stays 6 and
+        `below(0)` 0, documented: an empty range of jitter is a harmless setting, and a
+        panic would end an image for it.
   - [ ] Decide whether `generator` and `derive` separate themselves from a key's other
         uses (found by a reader, 2026-12-24). `generator(secret)` gives exactly
         `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000 compared, and
