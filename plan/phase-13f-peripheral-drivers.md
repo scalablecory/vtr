@@ -319,13 +319,40 @@ QEMU models the blocks of the first six items; the last has register models.
             - [x] The adversarial review. BSF-08: a framebuffer whose message has another tag
                   unanswered is given back. One not aligned as asked is refused, and the
                   mailbox is waited for as long as Linux waits (1 s).
-              - [ ] That wait spins the single core: `mailbox_max_polls` (about 1 s of
-                    register polls, `hal/bcm2835/include/vtr/bcm2835/mailbox.hpp`), bounded
-                    once each for the full flag, the answer and `reclaim`, so a firmware that
-                    never answers stalls the executor up to about 3 s where Linux sleeps.
-                    Poll a deadline from the executor instead, as the bus drivers do (the
-                    README's "Bounded waits"), keeping the 1 s bound. (The lead, from the
-                    merge's intent review, 2026-12-23.)
+              - [x] A request waits at most 1 s in all, by the caller's clock, for an earlier
+                    late answer, room to send and its own answer; each had a bound of its
+                    own. (The lead, from the merge's intent review, 2026-12-23.)
+              - [ ] A firmware call beside live work: `firmware`'s calls spin the core for up
+                    to that 1 s. All five callers run before their executor exists or have
+                    none (`rpi.cpp` and `usb_demo.cpp` power the USB block, `soc_demo.cpp`,
+                    `validate.cpp`, `runtime_bench.cpp`), so the form is not built. Its first
+                    caller is likely the temperature and throttling state on a dashboard.
+                    What it has to keep:
+                    - One protocol: the steps of `mailbox` (take the late answer, drop what
+                      is old, wait for room, send, look) behind a `poll()` with a deadline,
+                      an `io::event_source` as the bus drivers are; the blocking call is a
+                      loop over the same steps. A start-up program links none of the rest.
+                    - The buffer belongs to the `firmware` object and, from the send to the
+                      answer, to the VideoCore; never to the waiter. The value is copied out
+                      when the answer is taken, since the next request rewrites the buffer
+                      before the waiter runs.
+                    - Canceled or destroyed before the send: nothing is outstanding, the next
+                      request may go. After it: the waiter gets `canceled` at once, the
+                      message stays outstanding (`abandoned`, P13B-9), and `poll()` goes on
+                      looking for its answer, without a bound, before anything else is sent.
+                    - A second request while one waits, of either form, is refused at once
+                      and sends nothing; it does not queue and does not touch the buffer.
+                    - The object outlives its waiters and is not destroyed with a message
+                      outstanding (it panics), since nobody else knows that the buffer is
+                      still written.
+                    - The 1 s ends as `no_answer` and leaves the message outstanding. The
+                      timer is on the object's own executor's core.
+                    - The answer's interrupt is the better wake-up than a timer that polls
+                      (mailbox 0's configuration register, bit 0; line `<0 1>` of the Pi 3's
+                      tree; QEMU models both): it costs a bound line and a handler that only
+                      wakes the executor, and the deadline's timer is needed with it too.
+                    - Tests: the answer at once, late, never and for another buffer; a cancel
+                      at each step; how often another task runs while one waits.
             - [x] `parse_framebuffer` refuses a framebuffer that reaches the peripherals
                   (`overlaps_registers`): the caller passes where they begin (`fb_window`),
                   which `soc_demo.cpp` takes from `/soc`'s `ranges`.

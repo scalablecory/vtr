@@ -23,6 +23,7 @@
 #include <expected>
 #include <span>
 #include <vtr/regs/regs.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::bcm2835 {
 
@@ -35,22 +36,37 @@ inline constexpr std::uint32_t full = 1u << 31, empty = 1u << 30;
 } // namespace mailbox_regs
 
 inline constexpr unsigned property_channel = 8;
-// Polls of a mailbox status are bounded: about 1 s of register reads on a Cortex-A53 (100 ns
-// each), as long as Linux's drivers/firmware/raspberrypi.c waits for an answer.
-inline constexpr unsigned mailbox_max_polls = 10'000'000;
+// How long a call waits in all (for an earlier call's late answer, for room to send, for
+// its own answer): as long as Linux's drivers/firmware/raspberrypi.c waits for an answer.
+inline constexpr time::duration mailbox_wait = time::seconds(1);
+
+// The time of a program that has no clock yet: each reading is one look at a mailbox
+// status later, taken as 100 ns (a register read on a Cortex-A53).
+class poll_clock {
+public:
+  static constexpr time::duration step = time::nanoseconds(100);
+  time::instant now() noexcept { return now_ += step; }
+
+private:
+  time::instant now_{};
+};
 
 enum class mailbox_error : std::uint8_t {
   misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits, or
               // the buffer shares a cache line with other data (firmware.hpp)
-  busy,       // mailbox 1 stayed full, or mailbox 0 was never empty: nothing was sent
+  busy,       // no time was left to send: mailbox 1 stayed full, mailbox 0 was never empty,
+              // or an earlier call's late answer took it. Nothing was sent
   no_answer,  // mailbox 0 stayed empty, or held only messages that are not the answer
   abandoned,  // an earlier call is still unanswered: its buffer is still the VideoCore's
 };
 
-template <regs::bus B>
+// Its calls block: the core does nothing else until the answer or `mailbox_wait`. They are
+// for start-up, before an executor has work that must go on. `Clock` bounds the wait; it
+// must advance by itself, so give the platform's, or leave the default, which counts looks.
+template <regs::bus B, time::clock Clock = poll_clock>
 class mailbox {
 public:
-  explicit mailbox(B bus) noexcept : r_(bus) {}
+  explicit mailbox(B bus, Clock clock = {}) noexcept : r_(bus), clock_(clock) {}
 
   // Sends `bus_address` (the buffer as the VideoCore sees it) on `channel` and waits for
   // its answer, the same word. Every other message is dropped and counted: this object owns
@@ -61,50 +77,41 @@ public:
   // A call that ended without its answer (no_answer) leaves the message, and its buffer,
   // with the VideoCore: a late answer would be taken for the next call's if that names the
   // same buffer, and the late response would land on the new request. So the next call
-  // first waits for that answer (reclaim, bounded as the call is) and is refused with
-  // `abandoned`, sending nothing, while it has not come (P13B-9).
+  // first waits for that answer (reclaim) and is refused with `abandoned`, sending nothing,
+  // while it has not come (P13B-9).
   std::expected<void, mailbox_error> call(unsigned channel, std::uint64_t bus_address) noexcept {
     if ((bus_address & 0xf) || bus_address > 0xffffffffu || channel > 0xf)
       return std::unexpected(mailbox_error::misaligned);
     if (!reclaim())
       return std::unexpected(mailbox_error::abandoned);
+    const time::instant end = clock_.now() + (mailbox_wait - reclaimed_);
+    reclaimed_ = {};
     const auto message = static_cast<std::uint32_t>(bus_address) | channel;
-    unsigned i = 0; // one bound for both loops
-    while (!empty()) {
+    while (!empty() && clock_.now() < end)
       drop();
-      if (++i == mailbox_max_polls)
+    do {
+      if (clock_.now() >= end)
         return std::unexpected(mailbox_error::busy);
-    }
-    while (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full)
-      if (++i == mailbox_max_polls)
-        return std::unexpected(mailbox_error::busy);
+    } while (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full);
     r_.template write<mailbox_regs::write1>(message);
     outstanding_ = message;
     pending_ = true;
-    for (i = 0; i < mailbox_max_polls; ++i) {
-      if (empty())
-        continue;
-      if (r_.template read<mailbox_regs::read0>().raw() == message) {
-        pending_ = false;
-        return {};
-      }
-      ++foreign_;
-    }
-    return std::unexpected(mailbox_error::no_answer);
+    if (!await_answer(end))
+      return std::unexpected(mailbox_error::no_answer);
+    return {};
   }
   // True when no call is waiting for its answer: none ended without one, or its late
-  // answer has come now (waited for at most mailbox_max_polls status reads; other
-  // messages read meanwhile are dropped and counted).
+  // answer has come now (waited for at most mailbox_wait; other messages read meanwhile are
+  // dropped and counted). What it waited is taken off the next call's bound, so that the
+  // two together wait no longer than one.
   bool reclaim() noexcept {
-    for (unsigned i = 0; pending_ && i < mailbox_max_polls; ++i) {
-      if (empty())
-        continue;
-      if (r_.template read<mailbox_regs::read0>().raw() == outstanding_)
-        pending_ = false;
-      else
-        ++foreign_;
-    }
-    return !pending_;
+    if (!pending_)
+      return true;
+    const time::instant start = clock_.now();
+    if (!await_answer(start + mailbox_wait))
+      return false;
+    reclaimed_ = clock_.now() - start;
+    return true;
   }
   // A call's buffer is still the VideoCore's (reclaim has not seen its answer).
   [[nodiscard]] bool abandoned() const noexcept { return pending_; }
@@ -119,10 +126,28 @@ private:
     (void)r_.template read<mailbox_regs::read0>();
     ++foreign_;
   }
+  // Waits until `end` for the answer to outstanding_, dropping other messages. The time is
+  // read before each look, so an answer that is there when the time is up is still taken
+  // (an interrupt handler may have used up the time).
+  bool await_answer(time::instant end) noexcept {
+    for (bool last = false; !last;) {
+      last = clock_.now() >= end;
+      if (empty())
+        continue;
+      if (r_.template read<mailbox_regs::read0>().raw() == outstanding_) {
+        pending_ = false;
+        return true;
+      }
+      ++foreign_;
+    }
+    return false;
+  }
 
   regs::block<B> r_;
+  [[no_unique_address]] Clock clock_;
   std::uint64_t foreign_ = 0;
-  std::uint32_t outstanding_ = 0;
+  time::duration reclaimed_{};    // what reclaim() waited, until the next call counts it
+  std::uint32_t outstanding_ = 0; // the last message sent; its answer is due while pending_
   bool pending_ = false;
 };
 
