@@ -125,6 +125,8 @@ void host<B, Dma, A>::on_transfer(const event& ev) noexcept {
   }
   case cc::stopped:
     e.moved = bytes_before(e, pos) + (len - std::min(ev.residue, len));
+    // (Of a zero-length TD the residue says nothing.)
+    e.current->untouched = len != 0 && e.moved == 0;
     return; // the Stop Endpoint's own completion ends the TD
   case cc::stopped_length_invalid:
     e.moved = bytes_before(e, pos);
@@ -134,6 +136,7 @@ void host<B, Dma, A>::on_transfer(const event& ev) noexcept {
     return;
   case cc::stall:
     ++stats_.stalls;
+    e.current->untouched = len != 0 && pos == 0 && ev.residue == len;
     halted(e, io::error::unsupported, false);
     return;
   case cc::babble:

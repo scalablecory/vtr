@@ -114,7 +114,8 @@ inline void ssi_model::write(std::uint32_t off, std::uint32_t value) noexcept {
   switch (off) {
   case ssi_regs::ctrlr0: {
     const std::uint32_t size = o_.dfs32 ? value & dfs32_mask : value & dfs_mask;
-    config(ctrlr0, (value & ~(dfs_mask | dfs32_mask) & 0x00ff'fff0u) | size);
+    const std::uint32_t kept = 0x00ff'fff0u | (o_.sste ? ctrlr0_sste : 0u);
+    config(ctrlr0, (value & ~(dfs_mask | dfs32_mask) & kept) | size);
     break;
   }
   case ssi_regs::ctrlr1:
@@ -223,8 +224,8 @@ inline void ssi_model::finish_word() noexcept {
     stall_now_ = -1;
     stalled_ = true;
   }
-  if (tx_.count == 0)
-    deselect_native(); // SS_n follows the TX FIFO
+  if (tx_.count == 0 || (ctrlr0 & (ctrlr0_sste | ctrlr0_scph)) == ctrlr0_sste)
+    deselect_native(); // SS_n follows the TX FIFO, or with SSTE each word
   update_irq();
 }
 

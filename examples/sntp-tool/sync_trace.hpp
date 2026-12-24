@@ -7,14 +7,13 @@
 //     delay D chosen O D age A verdict V frequency F sigma F S
 //
 // (one line, broken here). t1, t4 and applied are the system clock (TAI seconds, before the
-// steering) when the client read it before the send, after the receive and to apply its
-// adjustment (0.000000000: it made none); t2 and t3 are the reply's NTP timestamps. With
-// them a replay through ntp::engine and ntp::steered_clock repeats the run
-// (libraries/net/ntp/tests/ntp_replay_test.cpp). offset and delay are the sample's on the
-// steered clock. `chosen` is the clock filter's choice after it (its offset, its delay and
-// its age, 0 for this sample); the rest is the engine's after it: the source's verdict (0
-// falseticker, 1 outlier, 2 survivor, 3 system peer), the discipline's frequency estimate
-// and its time error's and frequency's standard deviations (s, and s/s).
+// steering) when the client read it before the send, after the receive and to apply its adjustment
+// (0.000000000: it made none); t2 and t3 are the reply's NTP timestamps: what a replay through
+// ntp::engine and ntp::steered_clock needs. offset and delay are the sample's on the steered clock.
+// `chosen` is the clock filter's choice after it (its offset, its delay and its age, 0 for this
+// sample); the rest is the engine's after it: the source's verdict (0 falseticker, 1 outlier, 2
+// survivor, 3 system peer), the discipline's frequency estimate and its time error's and
+// frequency's standard deviations (s, and s/s).
 //   lost server K t1 S.NNNNNNNNN
 // is a request without a reply when the next one was sent. In interleaved mode the lines
 // say `xleave` first: a reply's timestamps there are of two exchanges.

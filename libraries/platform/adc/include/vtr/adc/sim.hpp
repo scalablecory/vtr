@@ -285,7 +285,7 @@ template <std::size_t Inputs, std::size_t Depth>
 time::instant converter<Inputs, Depth>::next_due() const noexcept {
   if (active_ == nullptr)
     return q_.empty() ? time::instant::max() : now_;
-  if (active_->payload.cancel)
+  if (active_->payload.cancel || q_.any_canceled())
     return now_;
   if (never_)
     return deadline_;

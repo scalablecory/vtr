@@ -109,12 +109,10 @@ public:
     time::instant due = time::instant::max();
     for (const state& s : ch_) {
       time::instant d = time::instant::max();
-      if (s.slot.dirty())
+      if (s.slot.dirty() || s.slot.due())
         d = now_;
       else if (s.slot.changing())
         d = stop_clock ? s.deadline : next_boundary(s);
-      else if (s.slot.waiting())
-        d = now_; // a cancel or supersede may be decided
       if (d < due)
         due = d;
     }

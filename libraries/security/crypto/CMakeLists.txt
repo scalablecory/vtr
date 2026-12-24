@@ -37,9 +37,9 @@ endforeach()
 # valgrind has no tool for another architecture, and none runs under qemu-user), so there
 # it is not registered: under linux-aarch64 the planted control's failure to start would
 # pass as the expected failure. Without valgrind it is registered as a skip (exit 77),
-# never as a pass.
+# never as a pass. There is no valgrind for Windows.
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "sanitize"
-   AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+   AND NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT WIN32)
   # The library's sources compiled again with the declassify hook active (the library
   # itself has it as a no-op), with the same flags as every target.
   get_target_property(crypto_sources vtr_crypto SOURCES)

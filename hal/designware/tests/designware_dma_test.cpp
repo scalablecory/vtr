@@ -53,6 +53,10 @@ struct mem_domain {
   void unmap_static(std::span<const std::byte>) {}
 };
 static_assert(machine::dma_domain<mem_domain>);
+// The same as a domain that is not coherent.
+struct line_domain : mem_domain {
+  static constexpr bool coherent = false;
+};
 
 // A peripheral with a TX FIFO the engine fills (an item leaves every `period`) and an RX
 // FIFO an item arrives in every `period` while `to_send` lasts. A request is a burst while
@@ -217,7 +221,8 @@ struct rig {
   }
 };
 
-task<void> copy_into(queue_t& q, lease src, lease dst, designware::dma_completion& out,
+template <class Queue>
+task<void> copy_into(Queue& q, lease src, lease dst, designware::dma_completion& out,
                      io::cancel_token t = {}) {
   out = co_await q.copy(std::move(src), std::move(dst), t);
 }
@@ -225,7 +230,8 @@ task<void> send_to(queue_t& q, lease src, designware::dma_peripheral p,
                    designware::dma_completion& out, io::cancel_token t = {}) {
   out = co_await q.to_peripheral(std::move(src), p, t);
 }
-task<void> take_from(queue_t& q, lease dst, designware::dma_peripheral p,
+template <class Queue>
+task<void> take_from(Queue& q, lease dst, designware::dma_peripheral p,
                      designware::dma_completion& out) {
   out = co_await q.from_peripheral(std::move(dst), p);
 }
@@ -524,6 +530,64 @@ TEST_CASE("dma: a queued transfer canceled never starts") {
   CHECK_EQ(err(second.status), dma_error::canceled);
   CHECK_EQ(r.model.enables[0], 1u);
   CHECK(second.buffer);
+}
+
+TEST_CASE("dma: a cancel makes poll() due, of a queued transfer and of the one in flight") {
+  designware::axi_dmac_config by_line;
+  by_line.interrupts = true; // so that next_due() is the bound, not the next look
+  rig r(by_line);
+  auto q = r.queue(0);
+  io::cancel_source cancel_first, cancel_second;
+  designware::dma_completion first, second;
+  r.per.asserts = false;
+  vtr::start_detached(send_to(q, r.buf(0, 64), tx_end, first, cancel_first.token()));
+  vtr::start_detached(send_to(q, r.buf(64, 64), tx_end, second, cancel_second.token()));
+  q.poll();
+  CHECK(q.next_due() > r.model.clock.at);
+  cancel_second.request_cancel();
+  CHECK(q.next_due() <= r.model.clock.at);
+  q.poll();
+  CHECK_EQ(err(second.status), dma_error::canceled);
+  CHECK(q.next_due() > r.model.clock.at); // the one in flight goes on
+  cancel_first.request_cancel();
+  CHECK(q.next_due() <= r.model.clock.at);
+  q.poll();
+  CHECK_EQ(err(first.status), dma_error::canceled);
+  CHECK(q.next_due() == time::instant::max());
+}
+
+TEST_CASE("dma: not coherent, a destination that shares a cache line is refused, a source not") {
+  using line_dmac = designware::axi_dmac<axi_dmac_model::bus, line_domain>;
+  rig r;
+  line_domain domain;
+  domain.base = r.mem.data();
+  line_dmac dmac(axi_dmac_model::bus(r.model), domain, {});
+  REQUIRE(dmac.start().has_value());
+  auto claimed = dmac.claim(0, r.items(0));
+  REQUIRE(claimed.has_value());
+  designware::axi_dma_queue<line_dmac, vclock> q(std::move(*claimed), r.model.clock, {});
+  const auto held = domain.maps; // the items'
+  r.fill(8, 40, 3);
+  // Refused at once, with both leases back: the last line shared, then the first.
+  for (const std::size_t at : {512u, 520u}) {
+    designware::dma_completion c;
+    vtr::start_detached(copy_into(q, r.buf(8, at == 512 ? 40 : 56), // 520 + 56: a line's end
+                                  r.buf(at, at == 512 ? 40 : 56), c));
+    CHECK_EQ(err(c.status), dma_error::unsupported);
+    CHECK(c.buffer && c.destination);
+    vtr::start_detached(take_from(q, r.buf(at, at == 512 ? 40 : 56), rx_end, c));
+    CHECK_EQ(err(c.status), dma_error::unsupported);
+    CHECK(c.buffer);
+  }
+  CHECK_EQ(domain.maps, held);
+  // A lease that holds the rest of its lines, from a source that does not.
+  lease whole = lease::borrow(std::span<std::byte>(r.at(512), 64));
+  whole.clear(8);
+  whole.append(40);
+  designware::dma_completion c;
+  CHECK(drive(q, r.sim, copy_into(q, r.buf(8, 40), std::move(whole), c), false, &r.last));
+  CHECK(c.status.has_value());
+  CHECK(same(r, 8, 520, 40));
 }
 
 TEST_CASE("dma: a disable the channel ignores falls back to the abort") {

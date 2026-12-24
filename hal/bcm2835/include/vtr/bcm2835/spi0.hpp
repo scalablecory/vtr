@@ -224,8 +224,11 @@ public:
     return any;
   }
   // When poll() must run again at the latest: the active transaction's bound, or the end
-  // of the idle time the next one waits for.
+  // of the idle time the next one waits for. At once while a queued transaction's cancel
+  // waits for poll().
   [[nodiscard]] time::instant next_due() const noexcept {
+    if (q_.any_canceled())
+      return time::instant::min();
     if (active_ != nullptr)
       return deadline_;
     if (q_.empty())
@@ -263,8 +266,10 @@ private:
   bool start_next() noexcept {
     io::op_id id{};
     slot* s = q_.front(id);
-    if (s == nullptr)
+    if (s == nullptr) {
+      idle_until_ = time::instant::min(); // a new transaction is looked at at once
       return false;
+    }
     const detail::spi0_params& p = s->payload.p;
     const std::uint32_t cs = p.config.chip_select;
     const time::instant now = clock_->now();
@@ -378,7 +383,9 @@ private:
   std::uint32_t cs_ = 0; // CS for the active transaction, without TA and the CLEAR bits
   slot* active_ = nullptr;
   io::op_id active_id_{};
-  time::instant deadline_{}, idle_until_{};
+  time::instant deadline_{};
+  // Until when the queue's head waits; min() while the queue is empty.
+  time::instant idle_until_{};
   std::uint32_t sent_ = 0, got_ = 0;
   std::uint64_t timeouts_ = 0;
 };

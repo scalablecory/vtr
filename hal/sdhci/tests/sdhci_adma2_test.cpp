@@ -9,6 +9,7 @@
 #include <vtr/sdio/testing/sim_io_card.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -137,6 +138,14 @@ TEST_CASE("sdhci: what ADMA2 cannot take goes through the data port") {
     lease data = f.buffer();
     data.append(2);
     by_port(f, std::move(data));
+  }
+  { // a last, then a first, cache line shared with bytes that are not the lease's
+    alignas(64) std::array<std::byte, 1024 + 64> memory{};
+    fixture last, first;
+    lease data = lease::borrow(std::span(memory).first(1024 + 32));
+    data.append(32);
+    by_port(last, std::move(data));
+    by_port(first, lease::borrow(std::span(memory).subspan(32)));
   }
   { // more descriptors than the table holds
     fixture f;
@@ -293,7 +302,7 @@ TEST_CASE("sdhci: a host destroyed with a DMA that did not stop never releases t
   alignas(8) std::array<std::byte, 16> table{};
   sim::world world;
   sim::virtual_clock clock{world};
-  std::array<std::byte, 1024> mem{};
+  alignas(64) std::array<std::byte, 1024> mem{};
   raw r;
   {
     dma_driver drv;

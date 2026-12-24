@@ -592,6 +592,155 @@ TEST_CASE("lan95xx: a send the device takes within tx_limit is not canceled") {
   CHECK_EQ(f.nic.tx_in_flight(), 0u);
 }
 
+TEST_CASE("lan95xx: a timed-out send keeps its slot and lease until the host lets go of them") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.nak_out = true;
+  f.hc.holds_on = true;
+  REQUIRE(f.send(100, 1).has_value());
+  REQUIRE(f.send(101, 2).has_value());
+  REQUIRE(f.send(102, 3).has_value());
+  f.settle(time::seconds(3));
+  CHECK_EQ(f.nic.stats().tx_timeouts, 2u); // the two waiting for the pipe
+  CHECK_EQ(f.nic.tx_in_flight(), 1u);      // the running one: the host still reads its lease
+  CHECK_EQ(f.pool.available(), f.pool.count() - 2); // it and the scratch one
+  f.fn.nak_out = false;                             // the device takes it at last
+  f.settle();
+  CHECK_EQ(f.nic.tx_in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1);
+  CHECK_EQ(f.nic.stats().tx_timeouts, 2u);
+  CHECK(f.nic.ready());
+  f.hc.holds_on = false;
+}
+
+// --- a send that ends inside its frame ------------------------------------------------------
+
+namespace {
+task<void> detach_into(nic_t& n, io::result<void>& out) { out = co_await n.detach({}); }
+task<void> start_again(fixture& f, io::result<void>& out) {
+  out = co_await f.nic.start(f.d, *lan95xx::find_function(f.fn.configurations[0]),
+                             f.pool.try_acquire(), {});
+}
+// The device was cut inside a frame and nothing more reached it: down for a supervisor to
+// see, every slot and lease back; and a detach and a start alone, with no bus reset, bring
+// it back to where the next frame is the next frame (the fixture checks the model's rules).
+void check_cut_and_restart(fixture& f, std::size_t received) {
+  CHECK(f.nic.gone());
+  CHECK(!f.nic.ready());
+  CHECK_EQ(f.nic.stats().tx_cut, 1u);
+  CHECK_EQ(f.nic.stats().disconnects, 0u);
+  CHECK(f.nic.idle());
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1);
+  CHECK_EQ(f.fn.from_host.size(), received);
+  CHECK(f.fn.violations.empty());
+  CHECK(f.send(60, 9).error() == io::error::not_connected);
+  f.fn.take_out_packets = -1;
+  f.fn.halted_out = false;
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(f.run(detach_into(f.nic, r)));
+  REQUIRE(r.has_value());
+  const unsigned resets = f.fn.lite_resets;
+  REQUIRE(f.run(start_again(f, r)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(f.fn.lite_resets, resets + 1);
+  CHECK(!f.nic.gone());
+  REQUIRE(f.send(56, 5).has_value()); // whole packets: ends with its zero-length packet
+  REQUIRE(f.send(200, 6).has_value());
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == received + 2);
+  CHECK(f.fn.from_host[received] == fixture::frame(56, 5));
+  CHECK(f.fn.from_host[received + 1] == fixture::frame(200, 6));
+  CHECK_EQ(f.nic.stats().tx_cut, 1u);
+}
+} // namespace
+
+TEST_CASE("lan95xx: a send timed out with part of its frame taken stops the device, and what "
+          "waited behind it never reaches it") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.take_out_packets = 1; // of three
+  REQUIRE(f.send(180, 1).has_value());
+  f.settle(time::milliseconds(500));
+  REQUIRE(f.send(60, 2).has_value()); // its own deadline is half a second later
+  f.settle(time::milliseconds(1450));
+  CHECK(f.nic.ready());
+  const std::uint64_t started = f.hc.started;
+  f.settle(time::milliseconds(100)); // the first gives up
+  CHECK_EQ(f.hc.started, started);
+  CHECK_EQ(f.nic.stats().tx_timeouts, 1u);
+  check_cut_and_restart(f, 0);
+}
+
+TEST_CASE("lan95xx: a send that stalls or fails inside its frame stops the device") {
+  for (const auto how : {usb::testing::reply::stall, usb::testing::reply::error}) {
+    fixture f;
+    REQUIRE(f.ok);
+    f.fn.take_out_packets = 1;
+    f.fn.then_out = how;
+    REQUIRE(f.send(180, 1).has_value());
+    f.settle();
+    CHECK_EQ(f.nic.stats().tx_errors, 1u);
+    CHECK_EQ(f.fn.halts_cleared, 0u);
+    check_cut_and_restart(f, 0);
+  }
+}
+
+TEST_CASE("lan95xx: a first packet that fails on the bus may have arrived: the device stops") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.take_out_packets = 0;
+  f.fn.then_out = usb::testing::reply::error;
+  REQUIRE(f.send(60, 1).has_value());
+  f.settle();
+  CHECK_EQ(f.nic.stats().tx_errors, 1u);
+  check_cut_and_restart(f, 0);
+}
+
+TEST_CASE("lan95xx: a whole-packet frame whose zero-length packet times out stops the device") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.take_out_packets = 1;
+  REQUIRE(f.send(56, 1).has_value()); // 64 bytes with its command words
+  f.settle(time::milliseconds(2100));
+  CHECK_EQ(f.nic.stats().tx_timeouts, 1u);
+  check_cut_and_restart(f, 0);
+}
+
+TEST_CASE("lan95xx: a whole-packet frame taken after its zero-length packet timed out stops the "
+          "device") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.nak_out = true;
+  f.hc.holds_on = true; // the frame goes on past its deadline; what waits behind it does not
+  REQUIRE(f.send(56, 1).has_value());
+  f.settle(time::milliseconds(2100));
+  CHECK_EQ(f.nic.stats().tx_timeouts, 1u);
+  CHECK(f.nic.ready());
+  f.fn.nak_out = false;
+  f.settle();
+  f.hc.holds_on = false;
+  check_cut_and_restart(f, 0);
+}
+
+TEST_CASE("lan95xx: a whole-packet frame refused at its start takes its zero-length packet with "
+          "it") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.halted_out = true;
+  REQUIRE(f.send(56, 1).has_value());
+  f.settle();
+  CHECK_EQ(f.fn.zero_length_ends, 0u);
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.nic.stats().tx_errors, 1u);
+  CHECK_EQ(f.nic.stats().tx_timeouts, 0u);
+  CHECK_EQ(f.nic.stats().tx_cut, 0u);
+  CHECK(f.nic.ready());
+  REQUIRE(f.send(56, 2).has_value());
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 1u);
+  CHECK(f.fn.from_host[0] == fixture::frame(56, 2));
+}
+
 TEST_CASE("lan95xx: a send canceled by stop is not a timeout") {
   fixture f;
   REQUIRE(f.ok);
@@ -807,7 +956,6 @@ TEST_CASE("lan95xx: a device gone from the bus stops the driver") {
 // --- recovery after a USB loss, a reader whose reads fail (P13B-C1) -------------------------
 
 namespace {
-task<void> detach_into(nic_t& n, io::result<void>& out) { out = co_await n.detach({}); }
 task<void> receive_loop(fixture& f, std::uint64_t& frames, std::uint64_t& not_connected,
                         std::uint64_t& ended) {
   const io::cancel_token stop = f.stop.token();

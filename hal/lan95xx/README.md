@@ -76,9 +76,10 @@ register requests keep their `io::result` codes. A receive throws from its await
 in its pool first; `try_transmit` throws before taking the frame, which goes back to its
 pool during unwinding.
 
-- `io_failure` (`not_connected`): every receive and send after a disconnect (`gone()`) or
-  `detach()`, a receive the loss canceled included, until the next `start()`. The code
-  is kept, so `net::receive_loop` backs off and retries rather than ending.
+- `io_failure` (`not_connected`): every receive and send after a disconnect, a cut send
+  (`gone()`) or `detach()`, a receive the loss canceled included, until the next
+  `start()`. The code is kept, so `net::receive_loop` backs off and retries rather than
+  ending.
 - `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
   cleared, or whose clear stalled; `io_failure` with the controller's code for a receive
   whose transfer failed otherwise.
@@ -103,6 +104,11 @@ is counted, not reported to the sender. The callers' conversion boundary is nets
 - A send waits at most `tx_limit` (`transmit_limit`, 2 s) from `try_transmit` for the
   device to take it, then is canceled (`tx_timeouts`); a device that NAKs its bulk OUT
   for good holds no slot past it.
+- A send that ended, for whatever reason, with part of its frame taken, or with the frame
+  taken and its zero-length packet not, stops the device: `gone()` is true, `tx_cut`
+  counts it, and `detach()` and `start()` (its Lite Reset) bring it back. The USB
+  library's supervisor does that. A send the device took nothing of
+  (`usb::transfer::untouched`) only frees its slot.
 - Endpoints: bulk IN and OUT of at least 8 bytes, an interrupt endpoint of 4 to 64
   bytes; other functions are not taken.
 - Resets: at most `reset_polls` (100) reads 10 ms apart; MII accesses: at most
@@ -125,12 +131,14 @@ is counted, not reported to the sender. The callers' conversion boundary is nets
   frame lost, never one misframed (`without the device's zero-length packet`).
 - TX framing (ZLP, no pad byte) follows the USB rule, not the chip's documentation,
   which could not be read for the revision; a board (phase 15) confirms it.
-- A send canceled at its deadline after some of its packets moved leaves the device
-  inside a frame whose length the TX command words gave. Whether the device drops it at
-  the short packet that ends the next transfer, or takes the next transfer's bytes as the
-  rest of that frame (and then misframes), is not documented and not modelled; if it
-  misframes, only a restart (`detach()`, `start()`: its Lite Reset) recovers. A send
-  the device took nothing of (it NAKed throughout) leaves nothing behind.
+- A send that ends inside its frame costs the link: the driver takes the device to be
+  misframed and stops it ("Limits and frames"). Without a supervisor it stays down until
+  the composition runs `detach()` and `start()`.
+- On xHCI, a packet the device took whose ACK was lost just before the stop looks like
+  one it never took. The driver then goes on, with the device inside that frame.
+
+To verify on hardware: whether the device drops a cut frame at the next short packet. The
+documentation does not say; if it does, the stop is not needed.
 
 ## Not supported
 
@@ -141,11 +149,12 @@ control (pause frames), EEPROM programming, Wake-on-LAN and USB suspend, the LAN
 ## Verification
 
 - `lan95xx_test` (linux-gcc, linux-clang, linux-asan) over the simulated host and the
-  function model: finding the function, bring-up and its failures (resets and MII
-  accesses that never finish, short and stalled register requests), the packet contract
-  at 64- and 512-byte packets, RX and TX framing (the zero-length packet included), the
-  transmit deadline, link changes through PHY interrupts, halted endpoints, `stop()` and
-  a second `start()`, a device gone from the bus, and detach and recovery.
+  function model: finding the function, bring-up and its failures (resets and MII accesses
+  that never finish, short and stalled register requests), the packet contract at 64- and
+  512-byte packets, RX and TX framing (the zero-length packet included), the transmit
+  deadline, sends cut inside their frame, link changes through PHY interrupts, halted
+  endpoints, `stop()` and a second `start()`, a device gone from the bus, and detach and
+  recovery.
 - `lan95xx_rx_fuzz`: hostile bulk IN transfers.
 - The supervisor over this device: the Pi 3B's LAN9514 twin
   (`m1_sim_rpi_3b_lan_usb_loss`).

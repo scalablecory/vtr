@@ -14,6 +14,7 @@
 #include <vtr/hyperv/synic.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/x86_64/deadline.hpp>
 
 namespace vtr::hyperv {
 
@@ -55,6 +56,14 @@ public:
   // Replaces what was armed. An interrupt or message already sent stays sent.
   void arm(std::uint64_t count) noexcept { access_.write(reg::timer0_count, count); }
 
+  // Has it expire at `deadline` or before, and after `now` (reference ticks): writes the
+  // count only if the one it holds, `armed`, would not do (vtr/x86_64/deadline.hpp).
+  void arm_by(volatile std::uint64_t& armed, time::instant deadline, std::uint64_t now) noexcept {
+    const std::uint64_t count = timer_count(deadline);
+    x86_64::arm_by(armed, count > now ? count : now + 1, now,
+                   [this](std::uint64_t target) { arm(target); });
+  }
+
 private:
   static constexpr std::uint64_t auto_enable = 1u << 3, direct = 1u << 12;
   void disarm() noexcept {
@@ -69,23 +78,29 @@ using one_shot_timer = basic_one_shot_timer<>;
 // by that clock. One per core, made on it, with x86_64::timer_vector as its interrupt and
 // that core's interrupt sink (x86_64::set_interrupt_sink) as its device interrupts.
 // Only in an image (halting is privileged).
+//
+// A write of the timer's count leaves the guest, so an earlier expiry stays armed while the
+// deadline only moves later. It wakes the core once too early, never late.
 class idle_source {
 public:
-  // `controller` is this core's and must outlive the object, which owns its timer_source.
+  // `clock` is the executor's. `controller` is this core's; the object owns its timer_source.
+  // Both must outlive the object.
   // Throws: `invalid_argument` (`unsupported`) without synthetic timers.
-  idle_source(const features& offered, synic& controller);
+  idle_source(const features& offered, const reference_clock& clock, synic& controller);
   ~idle_source();
   idle_source(const idle_source&) = delete;
   idle_source& operator=(const idle_source&) = delete;
 
   bool poll() noexcept { return false; }
-  // Arms the timer for `deadline` and halts until an interrupt. Returns at once if a device
-  // interrupt is already pending. May return early: the loop looks at its clock again.
+  // Halts until an interrupt, with the timer armed for `deadline` or before. Returns at once
+  // if a device interrupt is already pending. May return early: the loop looks at its clock
+  // again.
   void wait(time::instant deadline) noexcept;
   // Whether expiries come as messages, for lack of direct timers.
   [[nodiscard]] bool uses_messages() const noexcept { return messages_; }
 
 private:
+  const reference_clock* clock_;
   synic* controller_;
   bool messages_;
   one_shot_timer timer_;

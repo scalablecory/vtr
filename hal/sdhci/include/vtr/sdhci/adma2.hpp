@@ -10,7 +10,9 @@
 //
 // A request goes through the data port instead, and is counted in adma2_stats::by_port, when
 // the controller has no ADMA2 (its capabilities), the data's address or length is not a
-// multiple of 4, the table is too short, or the domain gives no address below 4 GiB.
+// multiple of 4, the table is too short, the domain gives no address below 4 GiB, or the domain
+// is not coherent and a read's first or last cache line is not all its lease's
+// (machine::owns_dma_lines).
 //
 // The controller writes to the lease of a read until it is stopped. An error, a cancellation or
 // shutdown() stops it by the reset of the DAT line, which ends its DMA (2.2.12), before the
@@ -31,6 +33,7 @@
 #include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/sd/sd.hpp>
 #include <vtr/sdhci/sdhci.hpp>
@@ -145,6 +148,10 @@ std::optional<std::uint32_t> adma2_engine<Domain>::start(const sd::request& aske
   const machine::dma_direction direction = direction_of(asked);
   ++stats.by_port; // until it is known better
   if (!capable_ || bytes % adma2_alignment != 0 || need > table_.size())
+    return std::nullopt;
+  if (direction != machine::dma_direction::to_device &&
+      !machine::owns_dma_lines<Domain>(asked.buffer, asked.buffer.size(),
+                                       static_cast<std::size_t>(bytes)))
     return std::nullopt;
   const auto data = domain_->map(asked.buffer, direction);
   if (!data)

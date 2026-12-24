@@ -83,7 +83,8 @@ set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
 set_property(GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS ${netstack_ipv6_symbols}
   "stack::find_conn6" "stack::send_cookie6" "stack::accept_cookie6"
   "stack::tcp6_" "stack::udp6_" "vtr::ip::v6::" "vtr::ip::icmp6::")
-if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
+if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING
+   AND NOT WIN32) # a Windows program has no symbol table
   set(forbid "")
   set(require "")
   set(require6 "")

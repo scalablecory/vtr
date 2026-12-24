@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <string>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -179,6 +180,31 @@ TEST_CASE("machine: a coherent domain does no cache maintenance") {
     d.unmap(l, dir);
   }
   CHECK_EQ(log_memory::calls, std::string());
+}
+
+TEST_CASE("machine: a device's write owns its cache lines when the lease completes the ends") {
+  using noncoherent = machine::linear_dma_domain<noncoherent_memory>;
+  using coherent = machine::linear_dma_domain<coherent_memory>;
+  alignas(64) std::array<std::byte, 256> buf{};
+  // Storage [from, to), its data `held` bytes after `headroom`, a write of `bytes` after them.
+  const auto owns = [&buf](std::size_t from, std::size_t to, std::uint32_t headroom,
+                           std::uint32_t held, std::size_t bytes) {
+    lease buffer = lease::borrow(std::span(buf).subspan(from, to - from));
+    buffer.clear(headroom);
+    buffer.commit(held);
+    CHECK(machine::owns_dma_lines<coherent>(buffer, held, bytes));
+    return machine::owns_dma_lines<noncoherent>(buffer, held, bytes);
+  };
+  CHECK(owns(64, 128, 0, 0, 64));  // whole lines
+  CHECK(owns(64, 128, 0, 0, 1));   // the tailroom completes the last one
+  CHECK(!owns(64, 127, 0, 0, 1));  // and is a byte short
+  CHECK(owns(64, 192, 32, 0, 32)); // the headroom completes the first
+  CHECK(!owns(65, 192, 31, 0, 32));
+  CHECK(owns(64, 192, 8, 24, 32)); // headroom and data together
+  CHECK(!owns(65, 192, 7, 24, 32));
+  CHECK(owns(65, 192, 7, 56, 64)); // the first line is not written: byte 65 may be shared
+  CHECK(!owns(64, 160, 0, 32, 64));
+  CHECK(owns(64, 160, 0, 32, 32)); // nor is the last
 }
 
 TEST_CASE("machine: a non-coherent domain cleans before a device reads and invalidates "

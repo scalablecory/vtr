@@ -5,6 +5,8 @@
     tools/decisions.py governs [--write]  # the Governs lines the citations imply
     tools/decisions.py items NNNN         # a record's numbered items, one line each
     tools/decisions.py number NNNN ...    # number a record's unnumbered items
+    tools/decisions.py renumber RECORD NEW [--base REV] [--write]   # move it to a number
+    tools/decisions.py reserve [COUNT]    # take the next free numbers
 
 Governs (review AW-41, item C14). A record's header carries `- Governs: <paths>`: the
 code and build files it rules. The paths come from the citations of the record in the
@@ -30,6 +32,19 @@ are never reused or changed; `number` gives each unnumbered top-level list item 
 each paragraph led by a bold label that no list follows) the next free number. The
 items of an ordered list (`1. `, as 0009 and 0032 write them) are numbered already and
 count as items; fenced code is left alone. `check` reports a number used twice.
+
+Renumbering, for a record whose number main took meanwhile. RECORD is its number, or its
+file name when two records have that number (a merge). It moves the file, its heading, every
+citation and mention of the file in the tracked files, and writes the index again. When
+main has another record of the old number, only citations on lines that the branch added
+(those that --base, by default the commit where the branch left main, lacks) are moved: the
+others are main's. Bare numbers (`0055's`, `(0055)`) are left and listed, for a person. A
+dry run without `--write`.
+
+`reserve` prints the numbers after the highest one that a record has in the checkout or on
+any branch of this repository or of its remotes as last fetched, and keeps each as a ref
+(refs/decisions/NNNN) that every worktree here sees, so that two sessions never get the same
+one. Another machine does not see it: a brief for one there names the number.
 """
 import argparse
 import os
@@ -37,9 +52,14 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import indexes  # noqa: E402
+import renumber_decision  # noqa: E402
+
 ROOT = os.environ.get('VTR_DECISIONS_ROOT') or os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))  # the variable: tests
 DECISIONS = os.path.join('design', 'decisions')
+INDEX = 'design/decisions/README.md'
 NUM = r'\d{4}'
 SEP = r'(?:\s*,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|\s*/\s*)'
 REF = r'\[?' + NUM + r'\]?(?:\([^)]*\))?'  # 0022, or [0022](0022-m1b-scope.md)
@@ -50,7 +70,8 @@ ITEM_CITE = re.compile(r'\b(?:[Dd]ecision\s+)?\[?(' + NUM + r')\]?(?:\([^)]*\))?
 SKIP_DIRS = ('plan/', 'design/', 'research/', '.claude/')
 # Their numbers are examples, or name a record's file as data (the path ratchet's entries
 # say which record holds a missing path; the record does not govern the list).
-SELF = ('tools/decisions.py', 'tools/tests/test_decisions.py', 'tools/tests/test_indexes.py',
+SELF = ('tools/decisions.py', 'tools/tests/test_decisions.py', 'tools/renumber_decision.py',
+        'tools/tests/test_renumber_decision.py', 'tools/tests/test_indexes.py',
         'tools/tests/test_source_lint.py', 'tools/check-deps/missing-paths.json')
 MAX_PATHS = 12
 WIDTH = 90
@@ -342,6 +363,44 @@ def cmd_number(a):
     return 0
 
 
+def cmd_renumber(a):
+    try:
+        # SELF's numbers are examples; the index is written again below.
+        files = [f for f in tracked(ROOT) if f not in SELF and f != INDEX]
+        path, new_path, texts, left, note = renumber_decision.plan(
+            ROOT, a.record, a.new, files, CITE, a.base)
+        if a.write:
+            renumber_decision.apply(ROOT, path, new_path, texts)
+    except ValueError as e:
+        print('decisions renumber: %s' % e)
+        return 1
+    if a.write:
+        with open(os.path.join(ROOT, INDEX), encoding='utf-8') as f:
+            index = f.read()
+        with open(os.path.join(ROOT, INDEX), 'w', encoding='utf-8') as f:
+            f.write(indexes.splice(index, indexes.decisions_index(ROOT), INDEX))
+    for f, (_, count) in sorted(texts.items()):
+        print('%s: %d' % (f, count))
+    for f, n, line in left[:a.limit]:
+        print('left: %s:%d: %s' % (f, n, line[:120]))
+    if len(left) > a.limit:
+        print('(%d more; --limit N)' % (len(left) - a.limit))
+    print('decisions renumber: %s -> %s, %d citation(s) in %d file(s) (%s), %d bare number(s) '
+          'left%s' % (os.path.basename(path), os.path.basename(new_path),
+                      sum(n for _, n in texts.values()), len(texts), note, len(left),
+                      '' if a.write else '; nothing written: --write'))
+    return 0
+
+
+def cmd_reserve(a):
+    try:
+        print(' '.join(renumber_decision.reserve(ROOT, a.count)))
+    except ValueError as e:
+        print('decisions reserve: %s' % e)
+        return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -356,9 +415,17 @@ def main():
     i.add_argument('record')
     n = sub.add_parser('number')
     n.add_argument('records', nargs='+')
+    r = sub.add_parser('renumber')
+    r.add_argument('record', help='its number, or its file name')
+    r.add_argument('new', help='the number it gets')
+    r.add_argument('--base', metavar='REV', help='the commit whose lines are not the record\'s')
+    r.add_argument('--write', action='store_true', help='move it (a dry run without)')
+    r.add_argument('--limit', type=int, default=20)
+    v = sub.add_parser('reserve')
+    v.add_argument('count', nargs='?', type=int, default=1)
     a = ap.parse_args()
     return {'check': cmd_check, 'governs': cmd_governs, 'items': cmd_items,
-            'number': cmd_number}[a.cmd](a)
+            'number': cmd_number, 'renumber': cmd_renumber, 'reserve': cmd_reserve}[a.cmd](a)
 
 
 if __name__ == '__main__':

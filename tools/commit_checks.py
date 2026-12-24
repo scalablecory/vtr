@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""The checks to run before a commit, at the same time, with one exit status:
+
+    tools/commit_checks.py && git commit ...
+    tools/commit_checks.py --since REV      the branch's change since it left REV
+    tools/commit_checks.py --all            every check, whatever changed
+
+The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
+renamed file under its old name too). Each check has one line:
+
+    [ok] or [FAIL]   it ran; a failed one's whole output follows the lines, as a block
+    [skip]           the change holds no file that the check reads
+
+  plan         tools/plan.py check
+  docs         tools/check-deps/docs_check.py    always: a removed file breaks any link
+  indexes      tools/indexes.py check
+  decisions    tools/decisions.py check          always: any file may cite a record
+  py_lint      tools/lint/py_lint.py --changed
+  check-spec   tools/mutate.py --check-spec      but for a change of documents alone;
+                                                 with --changed when no test can have
+                                                 another name (include/, src/, a spec)
+
+Everything runs when git cannot tell what changed, or when nothing did. The checks read the
+working tree: a [note] says when a commit of what is staged would hold less. No test runs
+here, nor does the C++ lint (`tools/check.py lint`); `tools/ci.sh deps` before a report runs
+these checks and the rest.
+
+Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV)."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def under(*prefixes):
+    return lambda f: f.startswith(prefixes)
+
+
+def names_no_test(f):
+    """Whether a change of `f` leaves every test's and TEST_CASE's name as it is, so that only
+    the specs that quote `f` can have gone stale."""
+    return f.endswith(('.md', 'mutations.json')) or '/include/' in f or '/src/' in f
+
+
+# (name, the command, whether a changed file is one that the check reads). A command's {rev}
+# is what the change is counted from.
+CHECKS = (
+    ('plan', ['tools/plan.py', 'check'],
+     under('PLAN.md', 'plan/', 'tools/plan', 'tools/generated_block.py')),
+    ('docs', ['tools/check-deps/docs_check.py'], lambda f: True),
+    ('indexes', ['tools/indexes.py', 'check'],
+     under('plan/', 'design/', 'research/', 'tools/indexes.py', 'tools/plan',
+           'tools/generated_block.py')),
+    ('decisions', ['tools/decisions.py', 'check'], lambda f: True),
+    ('py_lint', ['tools/lint/py_lint.py', '--changed', '{rev}'],
+     lambda f: f.endswith('.py')),
+    ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
+)
+
+
+def git(root, *args):
+    """What git prints, or None when it fails."""
+    p = subprocess.run(['git', *args], cwd=root, capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def names(out):
+    return {f for f in out.split('\0') if f}
+
+
+def changed(root, base):
+    """The files that differ from the commit `base`, or None when git cannot tell."""
+    diff = git(root, 'diff', '--name-only', '--no-renames', '-z', base, '--')
+    new = git(root, 'ls-files', '--others', '--exclude-standard', '-z')
+    return None if diff is None or new is None else names(diff) | names(new)
+
+
+def not_staged(root):
+    """The changed files whose content in the tree is not what `git commit` would take."""
+    return names((git(root, 'diff', '--name-only', '-z') or '') +
+                 (git(root, 'ls-files', '--others', '--exclude-standard', '-z') or ''))
+
+
+def run(cmd, root):
+    """(exit status, output, seconds)"""
+    start = time.monotonic()
+    p = subprocess.run([sys.executable, *cmd], cwd=root, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors='replace')
+    return p.returncode, p.stdout, time.monotonic() - start
+
+
+def main(argv=None, root=ROOT, checks=CHECKS):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--since', metavar='REV', default='HEAD')
+    ap.add_argument('--all', action='store_true')
+    a = ap.parse_args(argv)
+    base = git(root, 'merge-base', a.since, 'HEAD')
+    if base is None:
+        ap.error('--since: git finds no merge base of %s and HEAD' % a.since)
+    base = base.strip()
+    files = changed(root, base)
+    whole = a.all or not files
+    todo = {name: [w.replace('{rev}', base) for w in cmd] for name, cmd, reads in checks
+            if whole or any(map(reads, files))}
+    if 'check-spec' in todo and not whole and all(map(names_no_test, files)):
+        todo['check-spec'] += ['--changed', base]
+    with ThreadPoolExecutor(len(checks)) as pool:
+        jobs = {name: pool.submit(run, cmd, root) for name, cmd in todo.items()}
+    failed = []
+    for name, _, _ in checks:
+        if name not in jobs:
+            print('[skip] %s: no file that it reads changed' % name)
+            continue
+        status, out, seconds = jobs[name].result()
+        print('%s %s  %.1f s' % ('[FAIL]' if status else '[ok]', name, seconds))
+        if status:
+            failed.append((name, todo[name], out))
+    for name, cmd, out in failed:
+        print('==> %s: %s\n%s\n==> end of %s' % (name, ' '.join(cmd), out.rstrip(), name))
+    rest = not_staged(root)
+    if rest and a.since == 'HEAD':
+        print('[note] %d changed file(s) not staged, and checked all the same: %s%s' % (
+            len(rest), ', '.join(sorted(rest)[:3]), ', ...' if len(rest) > 3 else ''))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

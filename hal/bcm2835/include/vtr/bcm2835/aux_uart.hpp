@@ -69,8 +69,10 @@ public:
   // out of range (the UART is left disabled).
   bool init(std::uint64_t clock_hz, std::uint32_t baud) noexcept {
     const auto div = mini_uart_divisor(clock_hz, baud);
-    if (!div)
+    if (!div) {
+      aux_.template set<aux_regs::mini_uart_enable>(0); // the firmware may have had it on
       return false;
+    }
     aux_.template set<aux_regs::mini_uart_enable>(1);
     r_.template write<mu_regs::cntl>(0);
     r_.template write<mu_regs::ier>(0);

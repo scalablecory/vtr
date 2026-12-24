@@ -37,7 +37,7 @@
  {
   "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
   "from": "if (w.polarity == polarity::inverted && !can_invert)",
-  "to": "if (false)",
+  "to": "if (w.polarity == polarity::inverted && !can_invert && false)",
   "test": "pwm_test",
   "why": "inversion on a channel that cannot invert is unsupported"
  },
@@ -68,5 +68,53 @@
   "to": "if (false)\n      return std::unexpected(error::in_use);",
   "test": "pwm_test",
   "why": "a second binding of one channel is refused with in_use"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "    if (a->took_effect_ || a->forced_ != error{})\n      return true;",
+  "to": "    if (a->forced_ != error{})\n      return true;",
+  "test": "pwm_test",
+  "filter": "service() is due for what no boundary decides",
+  "why": "an apply that took effect is not due"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "    if (a->took_effect_ || a->forced_ != error{})\n      return true;",
+  "to": "    if (a->took_effect_)\n      return true;",
+  "test": "pwm_test",
+  "filter": "service() is due for what no boundary decides",
+  "why": "an apply that failed is not due"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "a->cancel_requested_ ? wanted || !held : !wanted && !held)",
+  "to": "a->cancel_requested_ ? wanted : !wanted && !held)",
+  "test": "pwm_test",
+  "filter": "a replaced apply canceled before the poll",
+  "why": "the cancel of an apply that is neither wanted nor held is not due"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "a->cancel_requested_ ? wanted || !held : !wanted && !held)",
+  "to": "a->cancel_requested_ ? !held : !wanted && !held)",
+  "test": "pwm_test",
+  "filter": "service() is due for what no boundary decides",
+  "why": "the cancel of a loaded apply is not due"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "a->cancel_requested_ ? wanted || !held : !wanted && !held)",
+  "to": "a->cancel_requested_ ? wanted || !held : false)",
+  "test": "pwm_test",
+  "filter": "service() is due for what no boundary decides",
+  "why": "a replaced apply is not due"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "s.slot.dirty() || s.slot.due())",
+  "to": "s.slot.dirty())",
+  "test": "pwm_test",
+  "filter": "a cancel of a loaded apply is due at once",
+  "why": "the simulated controller hides a cancel until the boundary"
  }
 ]

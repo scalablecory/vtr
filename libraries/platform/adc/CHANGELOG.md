@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Fixed: the simulated converter's `next_due()` is due at once after a queued capture's
+  cancel.
+
 ## 0.1.0
 
 - First version (phase 13f, decision 0099): one conversion or a paced capture with lost

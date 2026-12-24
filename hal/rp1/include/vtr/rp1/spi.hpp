@@ -10,12 +10,12 @@
 //                                (designware::ssi_chip_selects)
 //   native_selects(id)           3.6.1's SS_n count per instance
 //
-// The instances (3.6.1's table): SPI0 has four chip selects, SPI1 and SPI6 three, SPI2,
-// SPI3, SPI5 and SPI8 two; SPI4 and SPI7 are slaves only and are refused (unsupported).
-// Native selects 0 to n-1 are the SS_n lines the composition wired, at most the instance's
-// count (ssi_config::native_selects): without DMA they carry only a transaction that
-// fits the FIFO, in one burst (ssi.hpp, "Chip selects"); a select past them is a GPIO one,
-// which carries any length and the device's setup, hold and idle times.
+// The instances (3.6.1's table): SPI0 has four chip selects, SPI1 and SPI6 three, SPI2, SPI3, SPI5
+// and SPI8 two; SPI4 and SPI7 are slaves only and are refused (unsupported). Native selects 0 to
+// n-1 are the SS_n lines the composition wired (ssi_config::native_selects; more than the instance
+// has is refused at start): without DMA they carry only a transaction that fits the FIFO, in one
+// burst (ssi.hpp, "Chip selects"); a select past them is a GPIO one, which carries any length and
+// the device's setup, hold and idle times.
 //
 // DMA (`Dma`, ssi.hpp's "DMA"): two channels of RP1's DMA controller (dma.hpp) move the
 // words between RP1's SRAM and DR, paced by the block's handshakes, and a native select
@@ -101,8 +101,8 @@ public:
   using device_type = typename controller_type::device;
 
   // `config`'s clock_hz is replaced by the block's. Its native_selects says how many of the
-  // instance's SS_n lines the composition wired (their pins on the SPI function); it is
-  // capped at the instance's count (native_selects(id)). Chip selects past them are `Cs`'s.
+  // instance's SS_n lines the composition wired (their pins on the SPI function), at most
+  // native_selects(id), which start() checks. Chip selects past them are `Cs`'s.
   // `dma`: the DMA path (dma.hpp's ssi_dma_for and designware::ssi_axi_dma), or none.
   spi_block(peripheral<W>&& block, Clock& clock, const designware::ssi_config& config,
             Cs selects = Cs{}, Dma dma = Dma{}) noexcept
@@ -112,8 +112,10 @@ public:
   spi_block(const spi_block&) = delete;
   spi_block& operator=(const spi_block&) = delete;
 
-  // unsupported for a slave-only instance (SPI4, SPI7) or a block that is not SPI; then
-  // the controller's start (designware::ssi_controller::start).
+  // unsupported for a slave-only instance (SPI4, SPI7) or a block that is not SPI, and
+  // invalid_argument for more native selects than the instance has, both before any access;
+  // then the controller's start (designware::ssi_controller::start). A block that did not
+  // start refuses every attach (fault).
   spi::result<void> start() noexcept {
     if (native_selects(p_.id()) == 0)
       return std::unexpected(spi::error::unsupported);
@@ -138,8 +140,8 @@ public:
 private:
   static designware::ssi_config with_block(designware::ssi_config c, std::uint32_t hz,
                                            std::uint32_t selects) noexcept {
-    c.clock_hz = hz;
-    c.native_selects = c.native_selects < selects ? c.native_selects : selects;
+    // Too many selects: a config without a clock is not valid(), so start() refuses it.
+    c.clock_hz = c.native_selects > selects ? 0 : hz;
     return c;
   }
   peripheral<W> p_;   // the claim

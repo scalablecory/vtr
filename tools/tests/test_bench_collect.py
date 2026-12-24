@@ -134,6 +134,43 @@ class Collect(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'name no others'):
                 self.run_main('--ab-rev', 'v1', 'json_bench', 'json_bench')
 
+    def filtered(self, rel, *rows):
+        """A binary that takes --iterations and --filter as the harness does, and logs its
+        options."""
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('#!/bin/sh\necho "$0" "$@" >> %s\necho "# machine: test"\n'
+                     'while [ $# -gt 0 ]; do [ "$1" = --filter ] && text=$2; shift; done\n'
+                     'printf "%s" | grep -F -- "$text"\nexit 0\n' % (
+                         self.root / 'log', ''.join('%s  100 iters  %.1f ns/op\\n' % r
+                                                    for r in rows)))
+        p.chmod(0o755)
+        return p
+
+    def test_a_filter_goes_to_each_binary_that_has_such_a_benchmark(self):
+        tcp = self.filtered('build/linux-clang/vtr/tcp/tcp_bench', ('send', 3.0), ('ack', 4.0))
+        self.filtered('build/linux-clang/vtr/http/http_bench', ('parse', 5.0))
+        code, out = self.run_main('--runs', '2', '--filter', 'send')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line for line in out.splitlines() if '_bench' in line],
+                         ['| `tcp_bench` | send | 3.0 |'])
+        log = (self.root / 'log').read_text().splitlines()
+        self.assertEqual(log[2:], ['%s --filter send' % tcp] * 2)
+
+    def test_a_filter_that_selects_nothing_is_refused_before_the_lock(self):
+        self.filtered('build/linux-clang/vtr/tcp/tcp_bench', ('send', 3.0))
+        with mock.patch.object(collect.lock, 'measuring') as lock, \
+                self.assertRaisesRegex(SystemExit, "no benchmark of tcp_bench holds 'gone'"):
+            self.run_main('--filter', 'gone')
+        lock.assert_not_called()
+
+    def test_ab_with_a_filter_only_one_binary_has_keeps_both_columns(self):
+        self.filtered('build/linux-clang/vtr/a/a_bench', ('old', 3.0))
+        self.filtered('build/linux-clang/vtr/b/b_bench', ('new', 4.0))
+        _, out = self.run_main('--runs', '1', '--filter', 'new', '--ab', 'a_bench', 'b_bench')
+        self.assertIn('A: `a_bench`, B: `b_bench`\n', out)
+        self.assertIn('| new | - | 4.0 | - |\n', out)
+
     def test_a_missing_binary_is_named(self):
         self.built('json_bench', [('parse', 30.0)])
         with self.assertRaises(SystemExit) as e:

@@ -33,6 +33,7 @@
 #include <vtr/designware/axi_dmac.hpp>
 #include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::designware {
@@ -167,9 +168,11 @@ public:
   };
 
   // Refusals complete at once: invalid_argument (empty, or a copy's ends of different
-  // sizes), unsupported (a peripheral's width or burst the plan refuses, or a length or
-  // buffer not a whole number of its items), no_buffer_space (Depth in flight); at the head,
-  // unaddressable (the domain refused a buffer) and what begin() refuses.
+  // sizes), unsupported (a peripheral's width or burst the plan refuses, a length or buffer
+  // not a whole number of its items, or, under a domain that is not coherent, a destination
+  // that shares its first or last cache line: machine::owns_dma_lines), no_buffer_space
+  // (Depth in flight); at the head, unaddressable (the domain refused a buffer) and what
+  // begin() refuses.
   copy_awaiter copy(vtr::lease src, vtr::lease dst, io::cancel_token cancel = {}) noexcept {
     return {*this, std::move(src), std::move(dst), cancel};
   }
@@ -206,8 +209,11 @@ public:
     }
     return any;
   }
-  // When poll() must run again at the latest (instant::max() when nothing waits).
+  // When poll() must run again at the latest (instant::max() when nothing waits): at once
+  // after a cancel, which only sets a flag.
   [[nodiscard]] time::instant next_due() const noexcept {
+    if (q_.any_canceled() || (active_ != nullptr && active_->payload.cancel))
+      return time::instant::min();
     if (active_ != nullptr) {
       if (interrupts_)
         return deadline_;
@@ -239,6 +245,10 @@ private:
           !aligned(op.buffer.bytes().data(), w) || end.address.value % w != 0)
         return std::unexpected(io::error::unsupported);
     }
+    if (params.kind != detail::dma_kind::to_peripheral &&
+        !machine::owns_dma_lines<typename Dmac::domain_type>(copying ? *params.second : op.buffer,
+                                                             0, n))
+      return std::unexpected(io::error::unsupported);
     op.payload.params = params;
     op.payload.params.second = nullptr;
     if (copying)

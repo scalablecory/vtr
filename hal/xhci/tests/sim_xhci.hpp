@@ -1186,7 +1186,7 @@ private:
   }
   void halt(unsigned id, unsigned d, std::uint64_t at, std::uint8_t code) {
     endpoint& e = slots_[id - 1].ep[d];
-    transfer_event(id, d, at, code, 0);
+    transfer_event(id, d, at, code, d == 1 ? 0 : (load_trb(at).status & 0x1ffff) - e.off);
     e.halt_code = code;
     e.state = ep_ctx::halted;
     e.kicked = false;

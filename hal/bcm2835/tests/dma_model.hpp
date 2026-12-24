@@ -30,8 +30,14 @@
 //
 // Outstanding writes: with `writes_stuck` a word written to memory does not land. The
 // channel waits for its response (every block here has WAIT_RESP), CS shows
-// WAITING_FOR_OUTSTANDING_WRITES, and END and INT are deferred (the manual, CS bit 28),
-// also after the channel is paused, until land_writes() puts the word in memory.
+// WAITING_FOR_OUTSTANDING_WRITES, and END and INT are deferred (the manual, CS bit 28,
+// p. 48), also after the channel is paused, until land_writes() puts the word in memory.
+// The same text says that ACTIVE is cleared during the wait when the next control block is
+// 0. Whether WAIT_RESP ("wait for the write response to be received before proceeding",
+// p. 52) holds that back too the manual does not say: `idle_before_landed` chooses, and by
+// default it does.
+// RESET keeps DEBUG's error bits: each remains set until 1 is written to it (4.4, p. 63),
+// and nothing says that a reset clears it. CS.ERROR is their OR (the same place).
 // Violations: CONBLK_AD written while active, a control block not 32-byte aligned, a
 // channel started that ENABLE does not have, TDMODE or a TXFR_LEN past 16 bits on a lite
 // channel (7 to 14), a length or address not whole words, a RESET with a write
@@ -134,6 +140,8 @@ struct dma_model {
   std::int64_t word_ns = 10, dreq_word_ns = 1000;
   bool stall = false, read_error_next = false, writes_stuck = false, lose_interrupts = false,
        middle_inten = true;
+  // ACTIVE is cleared, and NEXTCONBK (0) loaded, while a chain's last write is still out.
+  bool idle_before_landed = false;
   unsigned violations = 0;
   std::uint64_t blocks_loaded = 0, words = 0, interrupts = 0;
 
@@ -182,7 +190,8 @@ struct dma_model {
   }
   [[nodiscard]] bool running(std::uint32_t c) const noexcept {
     return !stall && (ch[c].cs & dma_regs::cs_active) != 0 && (enable & (1u << c)) != 0 &&
-           (ch[c].cs & dma_regs::cs_error) == 0 && !ch[c].late;
+           (ch[c].cs & dma_regs::cs_error) == 0 && (ch[c].debug & dma_regs::debug_errors) == 0 &&
+           !ch[c].late;
   }
   // The level of GPU interrupt `gpu` (16 to 27).
   [[nodiscard]] bool line(unsigned gpu) const noexcept {
@@ -199,7 +208,7 @@ struct dma_model {
       if (!std::exchange(k.late, false))
         continue;
       land(k.late_at, k.late_value);
-      if ((k.cs & dma_regs::cs_active) != 0)
+      if ((k.cs & dma_regs::cs_active) != 0 || (idle_before_landed && k.conblk == 0))
         after_word(c);
     }
   }
@@ -330,8 +339,12 @@ private:
         k.dst += 4;
       k.len -= 4;
     }
-    if (!k.late)
+    if (!k.late) {
       after_word(c);
+    } else if (idle_before_landed && k.len < 4 && k.next == 0) {
+      k.conblk = 0;
+      k.cs &= ~dma_regs::cs_active;
+    }
   }
   // The word has landed: the block's next one, or the block's end.
   void after_word(std::uint32_t c) noexcept {
@@ -368,6 +381,8 @@ private:
       std::uint32_t v = k.cs;
       if (k.late && (k.cs & dma_regs::cs_wait_writes) != 0) // else it keeps no tally
         v |= dma_regs::cs_waiting_writes;
+      if ((k.debug & dma_regs::debug_errors) != 0)
+        v |= dma_regs::cs_error;
       if ((k.cs & dma_regs::cs_active) == 0)
         v |= dma_regs::cs_paused;
       return v;
@@ -404,11 +419,11 @@ private:
     switch (r) {
     case dma_regs::cs: {
       if ((v & dma_regs::cs_reset) != 0) {
-        const std::uint32_t lite = k.debug & dma_regs::debug_lite;
+        const std::uint32_t kept = k.debug;
         if (k.late)
           ++m.violations; // the flag that says when it lands is gone
         k = {};
-        k.debug = lite;
+        k.debug = kept;
         return;
       }
       const bool was = (k.cs & dma_regs::cs_active) != 0;
@@ -440,6 +455,8 @@ private:
       return;
     case dma_regs::debug:
       k.debug &= ~(v & dma_regs::debug_errors);
+      if ((k.debug & dma_regs::debug_errors) == 0)
+        k.cs &= ~dma_regs::cs_error;
       return;
     default:
       return; // TI .. NEXTCONBK are loaded from the control block

@@ -1211,15 +1211,12 @@ namespace {
 // (decision 0096): a stopped device's state_conflict (closed), a failed one's io_failure.
 using failing_device = io::testing::failing_packet_device;
 
-// Runs a receive loop over a failing device for 10 virtual seconds in a forked child
-// bounded by an alarm (a loop that never suspends fails the test, not hangs it). The
-// child exits 0 if `ok(device, stack, loop done)` holds.
+// Runs a receive loop over a failing device for 10 virtual seconds in a child with 20 real
+// ones (a loop that never suspends fails the test, not hangs it), and checks that
+// `ok(device, stack, loop done)` holds there.
 template <class Ok>
 void failing_device_case(io::error err, Ok ok) {
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  const auto holds = [&] {
     sim_network n(1);
     auto& h = n.add_host(2);
     failing_device d{err};
@@ -1236,12 +1233,9 @@ void failing_device_case(io::error err, Ok ok) {
     const bool good = ok(d, h.net, done);
     stop.request_cancel();
     (void)n.run_until([&] { return done; }, seconds(5));
-    vtr::testing::exit_child(good && done ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the receive loop spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return good && done;
+  };
+  CHECK(vtr::testing::holds_in_child(holds, 20));
 }
 } // namespace
 

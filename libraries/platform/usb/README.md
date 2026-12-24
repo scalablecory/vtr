@@ -117,10 +117,13 @@ A submitted transfer owns its lease until its completion; the completion hands i
 it; the completion still comes, with `canceled`, once the controller no longer touches the
 buffer (cancellation is not reclamation). Cancel callbacks only mark the transfer;
 completions are delivered from `poll()`, never from inside `submit` or a cancel callback.
-Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit slots
-(default 16) and borrows its notification buffer from itself. That buffer is a DMA target:
-it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its cache
-maintenance meets no field the CPU writes during the transfer (the object is then
+A transfer that failed keeps its pipe until its completion has run, so the driver can
+cancel what waits behind it before any of that starts; `transfer::untouched` then says
+whether the device took none of an OUT's packets, false wherever the controller cannot
+tell. Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit
+slots (default 16) and borrows its notification buffer from itself. That buffer is a DMA
+target: it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its
+cache maintenance meets no field the CPU writes during the transfer (the object is then
 64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
 `hub_device` keeps no buffer: each status read takes a lease from the pool it was made
 with for as long as it runs, so requests may overlap; with the pool empty the read fails

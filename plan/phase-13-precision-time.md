@@ -82,7 +82,7 @@ shows (M5) have landed.
         at each of four, IPv4 or IPv6 with duplicate address detection: 70 s to 8 s. A
         source first heard after its burst starts another: network up at 60 s, 262 s to
         84 s. In an hour a silent server draws 21 requests (17 before), one answering
-        RATE 7 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
+        RATE 6 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
         in eight 335 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15,
         decision 0056's amendment.
   - [x] A burst with one to three answers is completed by one at the next poll, for what
@@ -93,11 +93,10 @@ shows (M5) have landed.
         (912 larger with its first part). `engine::interval` had been inlined twice and
         its loop for a power of two unrolled at every use; `exp2_seconds` now sets the
         exponent. `full_client::handle`: 310 bytes before the repair, 807, now 579.
-  - [ ] After a RATE kiss the client still sends the one request already due, 2 s after
-        the kissed one in a burst; RFC 5905 7.4: "the client MUST immediately reduce its
-        polling interval". `plan/briefs/windows-pc-patches/ntp-rate-kiss.patch` repairs it
-        and changes hello-web's twin, which expects that request; it waits for the Linux
-        lead. `rfc5905.md` row 5 is partial until then.
+  - [x] After a RATE kiss the request already due waits for the longer poll (RFC 5905
+        7.4: "the client MUST immediately reduce its polling interval"); hello-web's twin
+        expects one request fewer. `ntp_burst_test`, its mutant; `rfc5905.md` row 5 met
+        (the PC's `ntp-rate-kiss.patch`, applied by the Linux lead, 2026-12-23).
   - [ ] A network up 8 to 14 s after polling starts still waits for the poll at 78 s
         (README, "Known hazards"): the burst has sent the 8 requests RFC 5905 allows in a
         poll interval by then. Only the host can win this, by adding the servers once it

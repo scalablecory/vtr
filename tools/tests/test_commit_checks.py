@@ -1,0 +1,185 @@
+"""tools/commit_checks.py: which checks a change needs, one status for all, and a failed
+check's output, in a repository of the test's own with small scripts for the checks."""
+import contextlib
+import importlib.util
+import io
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location('commit_checks', TOOLS / 'commit_checks.py')
+commit_checks = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(commit_checks)
+
+EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec']
+# Stands for each check: prints its arguments, and fails when the file `fail` names it.
+SCRIPT = '''import os, sys
+print('ran', *sys.argv)
+print('the reason', file=sys.stderr)
+sys.exit(sys.argv[0] in open('fail').read().split())
+'''
+
+
+class CommitChecks(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.git('init', '-q')
+        self.write('.gitignore', 'fail\n')
+        self.write('fail', '')
+        for _, cmd, _ in commit_checks.CHECKS:
+            self.write(cmd[0], SCRIPT)
+        for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
+                  'README.md', 'tools/a.py', 'libraries/a.hpp', 'libraries/a_mutations.json'):
+            self.write(f, 'one\n')
+        self.commit()
+
+    def git(self, *args):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                              cwd=self.root, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def write(self, path, text):
+        path = self.root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self):
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'c')
+        return self.git('rev-parse', 'HEAD')
+
+    def run_it(self, *args):
+        """(exit status, output)"""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = commit_checks.main(list(args), str(self.root))
+        return status, out.getvalue()
+
+    def ran(self, *args):
+        """The checks that ran, all of which passed."""
+        status, out = self.run_it(*args)
+        self.assertEqual(status, 0, out)
+        got = re.findall(r'^\[ok\] (\S+)', out, re.M)
+        self.assertEqual(sorted(got + re.findall(r'^\[skip\] (\S+):', out, re.M)),
+                         sorted(EVERY), out)
+        return got
+
+    def test_a_change_runs_the_checks_that_read_it(self):
+        for path, needed in (
+                ('README.md', ['docs', 'decisions']),
+                ('PLAN.md', ['plan', 'docs', 'decisions']),
+                ('plan/a.md', ['plan', 'docs', 'indexes', 'decisions']),
+                ('design/decisions/0001-a.md', ['docs', 'indexes', 'decisions']),
+                ('research/a.md', ['docs', 'indexes', 'decisions']),
+                ('tools/a.py', ['docs', 'decisions', 'py_lint', 'check-spec']),
+                ('tools/plan.py', EVERY),
+                ('libraries/a.hpp', ['docs', 'decisions', 'check-spec']),
+                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec'])):
+            with self.subTest(path):
+                text = (self.root / path).read_text()
+                self.write(path, text + '\n')
+                self.assertEqual(self.ran(), needed)
+                self.git('add', '-A')
+                self.assertEqual(self.ran(), needed)  # staged
+                self.git('reset', '-q', '--hard')
+
+    def test_a_new_and_a_removed_file_are_changes(self):
+        self.write('tools/new.py', '')
+        self.assertIn('py_lint', self.ran())
+        (self.root / 'tools/new.py').unlink()
+        self.git('mv', 'tools/a.py', 'tools/a.md')
+        self.assertIn('py_lint', self.ran())  # under its old name
+
+    def test_everything_runs_when_nothing_changed_or_all_is_asked(self):
+        self.assertEqual(self.ran(), EVERY)
+        self.write('README.md', 'two\n')
+        self.assertEqual(self.ran('--all'), EVERY)
+
+    def test_since_counts_what_the_branch_committed(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.write('tools/a.py', 'two\n')
+        self.commit()
+        self.write('README.md', 'two\n')
+        self.assertNotIn('py_lint', self.ran())
+        self.assertIn('py_lint', self.ran('--since', base))
+
+    def test_since_counts_from_where_the_branch_left(self):
+        self.git('branch', 'other')
+        self.write('README.md', 'two\n')
+        self.commit()
+        here = self.git('branch', '--show-current')
+        self.git('checkout', '-q', 'other')
+        self.write('tools/a.py', 'theirs\n')
+        self.commit()
+        self.git('checkout', '-q', here)
+        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions'])
+
+    def test_an_unknown_revision_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as e:
+            self.run_it('--since', 'no-such')
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn('no-such', err.getvalue())
+
+    def test_one_failure_fails_and_shows_its_output_whole(self):
+        for name, cmd, _ in commit_checks.CHECKS:
+            with self.subTest(name):
+                self.write('fail', cmd[0])
+                status, out = self.run_it()
+                self.assertEqual(status, 1)
+                self.assertEqual(re.findall(r'^\[FAIL\] (\S+)', out, re.M), [name])
+                self.assertEqual(len(re.findall(r'^\[ok\]', out, re.M)), len(EVERY) - 1)
+                self.assertTrue(re.search(r'^==> %s: .*\n(.*\n)*the reason\n(.*\n)*'
+                                          r'==> end of %s$' % (name, name), out, re.M), out)
+                self.assertEqual(out.count('ran '), 1)  # a check that passed prints a line
+
+    def test_py_lint_is_given_the_commit_the_change_counts_from(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.write('tools/a.py', 'two\n')
+        self.commit()
+        self.write('fail', 'tools/lint/py_lint.py')
+        self.assertIn('ran tools/lint/py_lint.py --changed %s\n' % base,
+                      self.run_it('--since', base)[1])
+
+    def test_every_spec_is_checked_when_a_test_may_have_another_name(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.write('fail', 'tools/mutate.py')
+        whole = 'ran tools/mutate.py --check-spec\n'
+        for path, expected in (
+                ('libraries/a/include/a.hpp', whole[:-1] + ' --changed %s\n' % base),
+                ('libraries/a/src/a.cpp', whole[:-1] + ' --changed %s\n' % base),
+                ('libraries/a_mutations.json', whole[:-1] + ' --changed %s\n' % base),
+                ('libraries/a/tests/a_test.cpp', whole),
+                ('libraries/a/CMakeLists.txt', whole),
+                ('tools/tests/test_a.py', whole)):
+            with self.subTest(path):
+                self.write(path, 'two\n')
+                self.write('README.md', 'two\n')  # a document changes nothing about it
+                self.assertIn(expected, self.run_it()[1])
+                self.assertIn(whole, self.run_it('--all')[1])
+                self.write('libraries/a/src/b.cpp', 'two\n')
+                self.assertIn(expected, self.run_it()[1])  # one test file is enough
+                self.git('add', '-A')
+                self.git('reset', '-q', '--hard')
+        self.assertIn(whole, self.run_it()[1])  # nothing changed
+
+    def test_what_is_not_staged_is_told(self):
+        self.write('README.md', 'two\n')
+        self.write('new.md', '')
+        self.assertIn('[note] 2 changed file(s) not staged, and checked all the same: '
+                      'README.md, new.md\n', self.run_it()[1])
+        self.git('add', '-A')
+        self.assertNotIn('[note]', self.run_it()[1])
+
+    def test_the_commands_exist(self):
+        for _, cmd, _ in commit_checks.CHECKS:
+            self.assertTrue((TOOLS.parent / cmd[0]).is_file(), cmd)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -545,6 +545,14 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      out.reschedule = true;\n      a.floor",
+  "to": "      a.floor",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends no request after a RATE kiss",
+  "why": "the request due 2 s after the kissed one still goes (RFC 5905 7.4: immediately reduce)"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
   "from": "      a.burst_lost = a.burst_extra = 0;",
   "to": "      a.burst_lost = 0;",
   "test": "ntp_full_test",

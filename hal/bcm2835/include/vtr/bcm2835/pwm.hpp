@@ -205,7 +205,8 @@ public:
 
   // --- io::event_source -------------------------------------------------------------------
   bool poll() noexcept;
-  // When poll() must run next: the next write, or the next boundary waited for.
+  // When poll() must run next: the next write, the next boundary waited for, or now for an
+  // apply that is decided already (canceled or replaced while another one waits).
   [[nodiscard]] time::instant next_due() const noexcept;
 
   [[nodiscard]] std::uint32_t clock_hz() const noexcept { return hz_; }

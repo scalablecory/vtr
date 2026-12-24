@@ -99,6 +99,54 @@ class Parsing(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.base_rev(binary, *rev)
 
+    # {benchmark: instructions per operation}: two names hold the first one.
+    NESTED = {'parse': 7, 'parse a head': 100, 'parse a head again': 1000, 'send': 5}
+
+    def nested(self, *args, base=None):
+        """What insn.py prints for a binary of NESTED's benchmarks, selected by substring as
+        the harness does (`base`: the benchmarks of the binary `old`)."""
+        def of(binary, text):
+            return [n for n in (base if binary == 'old' else self.NESTED) if text in n]
+
+        def callgrind(binary, text, iterations, _dir):
+            costs = {n: self.NESTED[n] * iterations for n in of(binary, text)}
+            return 9999 + sum(costs.values()), costs
+        with mock.patch.object(insn, 'names', of), \
+                mock.patch.object(insn, 'callgrind', callgrind), \
+                mock.patch.object(insn, 'by_function', lambda costs: costs), \
+                mock.patch.object(insn.shutil, 'which', return_value='x'), \
+                redirect_stdout(io.StringIO()) as out:
+            insn.main(['bin', '--iterations', '10', *args])
+        return out.getvalue().splitlines()
+
+    def test_a_name_that_others_hold_is_counted_alone(self):
+        self.assertEqual(self.nested('--filter', 'parse'), [
+            '%s: %d.0 instructions per operation' % (n, self.NESTED[n])
+            for n in ('parse', 'parse a head', 'parse a head again')])
+        self.assertEqual(self.nested('--exact', 'parse', '--by-function', '3'), [
+            'parse: 7.0 instructions per operation', '        7.0  parse',
+            '        0.0  (the rest)'])
+
+    def test_an_exact_name_that_is_none_is_refused_with_those_that_hold_it(self):
+        with self.assertRaisesRegex(SystemExit, "named 'a head'; names that hold it: parse a "
+                                                'head, parse a head again$'):
+            self.nested('--exact', 'a head')
+        for name in ('gone', ''):
+            with self.assertRaisesRegex(SystemExit, "is named '%s'$" % name):
+                self.nested('--exact', name)
+
+    def test_a_benchmark_the_base_lacks_has_no_base(self):
+        self.assertEqual(self.nested('--exact', 'parse', '--base', 'old', base=['parse a head']),
+                         ['parse: 7.0 instructions per operation (the base has none)'])
+        self.assertEqual(self.nested('--exact', 'parse', '--base', 'old',
+                                     base=['parse', 'parse a head']),
+                         ['parse: 7.0 instructions per operation (base 7.0, +0.0%)'])
+
+    def test_two_benchmarks_of_one_name_are_refused(self):
+        with mock.patch.object(insn, 'names', return_value=['op', 'op']), \
+                self.assertRaisesRegex(SystemExit, "bin has 2 benchmarks named 'op'"):
+            insn.cost('bin', 'op', 10, '', 0)
+
     def test_iterations_below_one_are_refused(self):
         with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
             insn.main(['bin', '--iterations', '0'])

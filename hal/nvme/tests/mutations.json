@@ -16,7 +16,7 @@
  {
   "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (c.sq_head >= entries_ || moved > submitted)",
-  "to": "if (c.sq_head >= entries_)",
+  "to": "if (c.sq_head >= entries_ || (moved > submitted && false))",
   "test": "nvme_test",
   "why": "the submission-queue head is bounded by the tail"
  },
@@ -65,7 +65,7 @@
  {
   "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
   "from": "if (ms != 0)\n    return std::unexpected(namespace_error::metadata);",
-  "to": "if (false)\n    return std::unexpected(namespace_error::metadata);",
+  "to": "if (ms != 0 && false)\n    return std::unexpected(namespace_error::metadata);",
   "test": "nvme_test",
   "why": "a format with metadata is refused"
  },

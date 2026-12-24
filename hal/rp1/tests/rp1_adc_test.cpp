@@ -356,6 +356,29 @@ TEST_CASE("rp1 adc: a cancel stops a running capture at a sample, with the sampl
   CHECK(r.clean());
 }
 
+TEST_CASE("rp1 adc: the cancel of a queued capture makes poll() due") {
+  rig r(true); // by MSI: next_due() is the running one's bound
+  REQUIRE(r.ready());
+  auto ch = r.blk.attach(3);
+  REQUIRE(ch.has_value());
+  io::cancel_source source;
+  adc::completion running, queued;
+  start_detached(capture_into(*ch, r.buffer(), 30, 1'000, running));
+  start_detached(capture_into(*ch, r.buffer(), 30, 1'000, queued, source.token()));
+  r.blk.poll();
+  CHECK(r.blk.next_due() > r.am.clock.at);
+  source.request_cancel();
+  CHECK(r.blk.next_due() <= r.am.clock.at);
+  r.blk.poll();
+  REQUIRE(!queued.status.has_value());
+  CHECK_EQ(queued.status.error(), adc::error::canceled);
+  CHECK(r.blk.next_due() > r.am.clock.at); // the running one goes on
+  adc::result<std::uint32_t> after{std::unexpected(no_adc_error)};
+  CHECK(r.run(read_into(*ch, after)));
+  CHECK(running.status.has_value());
+  CHECK_EQ(running.transferred, 60u);
+}
+
 TEST_CASE("rp1 adc: clk_adc stopped fails a read at its bound and a capture at its") {
   rig r;
   REQUIRE(r.ready());

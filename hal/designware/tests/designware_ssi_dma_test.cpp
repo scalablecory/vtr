@@ -56,6 +56,10 @@ struct host_domain {
   void unmap_static(std::span<const std::byte>) {}
 };
 static_assert(machine::dma_domain<host_domain>);
+// The same as a domain that is not coherent.
+struct line_domain : host_domain {
+  static constexpr bool coherent = false;
+};
 
 // The engine's port: host memory between lo and hi, the SSI's DR, and its handshakes.
 struct port final : designware::testing::axi_port {
@@ -325,6 +329,40 @@ TEST_CASE("designware ssi dma: a path config valid() refuses leaves the path not
   CHECK(!prio.valid());
   path_t none(dmac_t::channel{}, dmac_t::channel{}, good);
   CHECK(!none.ready()); // no channels
+}
+
+TEST_CASE("designware ssi dma: not coherent, a read into a shared cache line is refused") {
+  using line_dmac = designware::axi_dmac<axi_dmac_model::bus, line_domain>;
+  fixture<gpio_t> f; // for its models and its memory
+  line_domain domain;
+  domain.lo = f.domain.lo;
+  domain.hi = f.domain.hi;
+  line_dmac dmac(axi_dmac_model::bus(f.engine), domain, {.max_block_items = 64});
+  REQUIRE(dmac.start().has_value());
+  auto tx = dmac.claim(0, std::span(f.items).first(items_per_channel));
+  auto rx = dmac.claim(1, std::span(f.items).subspan(items_per_channel));
+  REQUIRE((tx.has_value() && rx.has_value()));
+  designware::ssi_axi_dma<line_dmac> path(
+      std::move(*tx), std::move(*rx),
+      {.dr = dma_addr{dr_bus}, .tx_handshake = tx_hs, .rx_handshake = rx_hs, .scratch = f.scratch});
+  REQUIRE(path.ready());
+  lease memory = f.pool.try_acquire();
+  std::byte* const line = memory.append(256).data(); // the pool's buffers start on a line
+  REQUIRE(reinterpret_cast<std::uintptr_t>(line) % 64 == 0);
+  const auto begin = [&path](std::span<std::byte> storage, const message& m) {
+    lease buffer = lease::borrow(storage);
+    buffer.append(40);
+    const auto how = path.begin(buffer, m, 8, 0, 4);
+    CHECK(path.finish());
+    return how;
+  };
+  using designware::ssi_dma_start;
+  const auto maps = domain.maps;
+  CHECK(begin({line, 40}, message::exchange(40)) == ssi_dma_start::refused); // the last line
+  CHECK(begin({line + 24, 40}, message::write_read(8, 32)) == ssi_dma_start::refused); // the first
+  CHECK_EQ(domain.maps, maps);
+  CHECK(begin({line, 40}, message::write(40)) == ssi_dma_start::started); // nothing comes back
+  CHECK(begin({line, 64}, message::exchange(40)) == ssi_dma_start::started);
 }
 
 TEST_CASE("designware ssi dma: the handshake levels follow the FIFO depth") {

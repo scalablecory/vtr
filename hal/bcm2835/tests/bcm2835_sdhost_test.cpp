@@ -442,6 +442,19 @@ TEST_CASE("sdhost: a card taken out answers nothing: timed_out") {
   CHECK(f.host.card_present()); // the block has no card detect
 }
 
+// As the Raspberry Pi kernel's driver says of the block: no error for an empty slot.
+TEST_CASE("sdhost: a card taken out whose block reports no error is no successful transfer") {
+  for (const std::uint32_t blocks : {1u, 4u}) {
+    fixture f;
+    REQUIRE(f.up);
+    f.fill(1, blocks);
+    f.slot.removed = f.slot.empty_reads_zero = true;
+    CHECK(f.read_error(1, blocks) == io::error::io_failure);
+    CHECK(f.read_error(1, blocks) == io::error::not_found); // looked for, and gone
+    CHECK(!f.write(1, blocks, 0x5a).status.has_value());
+  }
+}
+
 // --- late polls and lost words ---------------------------------------------------------------
 
 TEST_CASE("sdhost: a late poll costs only time when the block waits for room") {
@@ -649,6 +662,48 @@ TEST_CASE("sdhost: a read canceled in any phase leaves the block and the card us
   }
 }
 
+TEST_CASE("sdhost: a write canceled in any phase leaves the block and the card usable") {
+  struct hook_type : detached_hook {
+    bool done = false;
+  };
+  for (const std::uint32_t blocks : {1u, 8u})
+    for (int passes = 1; passes < 2000; ++passes) {
+      fixture f;
+      REQUIRE(f.up);
+      f.dev.command_steps = 3;
+      lease mem = f.buffer();
+      std::memset(mem.append(blocks * 512).data(), 0x5a, blocks * 512);
+      io::cancel_source stop;
+      io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+      hook_type hook;
+      hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_type*>(h)->done = true; };
+      start_detached(f.settle(f.card.write_blocks(0, std::move(mem), stop.token()), out), &hook);
+      const time::instant end = f.world.now() + time::seconds(5);
+      for (int i = 0; i < passes && !hook.done; ++i)
+        (void)f.pass(end);
+      const bool late = hook.done;
+      stop.request_cancel();
+      while (!hook.done)
+        REQUIRE(f.pass(end));
+      CHECK_EQ(out.buffer.size(), blocks * 512u); // the caller's data comes back
+      f.still_works();
+      CHECK_EQ(f.host.stats().resets, 0u);
+      if (late) { // canceled after its end: later passes only repeat this one
+        CHECK(out.status.has_value());
+        break;
+      }
+      CHECK(!out.status.has_value() || f.slot.block(blocks - 1)[511] == std::byte{0x5a});
+    }
+}
+
+TEST_CASE("sdhost: a failed request leaves no block count in the block") {
+  fixture f;
+  REQUIRE(f.up);
+  f.slot.data_crc_errors = 1;
+  CHECK(f.read_error(10, 4) == io::error::io_failure);
+  CHECK_EQ(f.dev.registers.peek(sregs::hblc), 0u);
+}
+
 TEST_CASE("sdhost: a request that does not fit its buffer or the block is refused unsent") {
   fixture f;
   REQUIRE(f.up);
@@ -700,6 +755,14 @@ TEST_CASE("sdhost: an interrupt with no request running is taken back") {
   CHECK(f.host.poll());
   CHECK(!f.dev.irq());
   CHECK_EQ(f.host.stats().stray_events, 1u);
+}
+
+TEST_CASE("sdhost: the FIFO's data flag, set with no request running, keeps no poll loop busy") {
+  fixture f;
+  REQUIRE(f.up);
+  f.dev.raise(sregs::sts_data);
+  CHECK(!f.host.poll());
+  CHECK_EQ(f.host.stats().stray_events, 0u);
 }
 
 TEST_CASE("sdhost: a status left by an earlier request does not end the next") {

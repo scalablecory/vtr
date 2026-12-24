@@ -43,5 +43,10 @@
   "from": "  const std::uint32_t code = code_for(input_uv_[p.input], opts_.bits, opts_.reference_uv);",
   "to": "  const std::uint32_t code = code_for(input_uv_[0], opts_.bits, opts_.reference_uv);",
   "test": "adc_test", "filter": "12-bit converter passes",
-  "why": "every channel converting input 0"}
+  "why": "every channel converting input 0"},
+ {"file": "libraries/platform/adc/include/vtr/adc/sim.hpp",
+  "from": "  if (active_->payload.cancel || q_.any_canceled())",
+  "to": "  if (active_->payload.cancel)",
+  "test": "adc_test", "filter": "the cancel of a queued capture",
+  "why": "a queued capture's cancel waits for the running one"}
 ]

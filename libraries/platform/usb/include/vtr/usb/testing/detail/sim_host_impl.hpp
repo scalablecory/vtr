@@ -437,7 +437,7 @@ inline bool sim_host::poll() noexcept {
   for (auto& c : run_) {
     if (c.t == nullptr)
       continue;
-    if (c.t->cancel_requested) {
+    if (c.t->cancel_requested && !holds_on) {
       finish(c, std::unexpected(io::error::canceled));
       progress = true;
       continue;
@@ -512,6 +512,7 @@ inline void sim_host::begin(chan& c) {
       finish(c, std::unexpected(io::error::invalid_argument));
   } else {
     t.requested = t.buffer.size();
+    t.untouched = true; // until step() has sent a packet
   }
 }
 
@@ -593,8 +594,13 @@ inline bool sim_host::step(chan& c) {
     ++naks;
     return false;
   }
+  if (r == reply::stall) {
+    finish(c, std::unexpected(io::error::unsupported));
+    return true;
+  }
+  t.untouched = false; // taken, or an error that may have been the acknowledgement's
   if (r != reply::ack) {
-    finish(c, std::unexpected(r == reply::stall ? io::error::unsupported : io::error::io_failure));
+    finish(c, std::unexpected(io::error::io_failure));
     return true;
   }
   if (repeat)

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check
+import gate
 
 
 class ScriptBuildTargets(unittest.TestCase):
@@ -150,13 +151,13 @@ class GateRunsDepsFirst(unittest.TestCase):
         out = io.StringIO()
         with patch.object(check, 'cmd_lint', return_value=0), \
                 patch.object(check, 'component_dir', return_value='libraries/core/core'), \
-                patch.object(check, 'gate_script', side_effect=script), \
+                patch.object(gate, 'gate_script', side_effect=script), \
                 patch.object(check, 'ensure_configured', return_value=False) as configure, \
                 patch.object(check, 'hosted_components', return_value=set()), \
                 patch.object(check, 'drop_foreign_cache'), \
                 patch.object(check, 'build', return_value=True) as build, \
                 contextlib.redirect_stdout(out):
-            result = check.cmd_gate(args)
+            result = gate.cmd_gate(args)
         return result, labels, configure, build, out.getvalue()
 
     def test_a_failing_deps_stops_the_gate_before_any_build(self):
@@ -220,7 +221,7 @@ class GateSeveral(unittest.TestCase):
             return True
         patches = [patch.object(check, 'cmd_lint', return_value=0),
                    patch.object(check, 'component_dir', side_effect=self.DIRS.get),
-                   patch.object(check, 'gate_script', side_effect=script),
+                   patch.object(gate, 'gate_script', side_effect=script),
                    patch.object(check, 'ensure_configured', return_value=True),
                    patch.object(check, 'hosted_components', return_value=set()),
                    patch.object(check, 'drop_foreign_cache'),
@@ -228,15 +229,15 @@ class GateSeveral(unittest.TestCase):
                    patch.object(check, 'component_tests', return_value=([], True)),
                    patch.object(check, 'build', return_value=True),
                    # The standalone step runs as if a CMake file changed.
-                   patch.object(check, 'standalone_skip', return_value=None)]
+                   patch.object(gate, 'standalone_skip', return_value=None)]
         if verdicts is not None:
-            patches.append(patch.object(check, 'gate_component',
+            patches.append(patch.object(gate, 'gate_component',
                                         side_effect=lambda n, *_: verdicts[n]))
         out = io.StringIO()
         with contextlib.ExitStack() as stack:
             mocks = [stack.enter_context(p) for p in patches]
             stack.enter_context(contextlib.redirect_stdout(out))
-            result = check.cmd_gate(args)
+            result = gate.cmd_gate(args)
         return result, labels, mocks[0], mocks[8], out.getvalue()
 
     def test_shared_steps_run_once_and_each_component_has_its_own(self):

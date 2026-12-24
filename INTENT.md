@@ -109,6 +109,12 @@ Things are made actually usable by people, and the hello-web showcase should shi
 - Logs are informative and pleasant to read. The mDNS line, for example, lists the
   addresses being advertised, because that is what someone reading it needs.
 - Examples and screenshots make plain what the feature does for the person looking.
+- Every library shows how it is used in the real world, and that usage has "beautiful
+  exciting UX with a confident flexibility and feature set" (2026-12-23). The owner
+  expects most libraries to be closer to "informed demo" than "shippable", and wants APIs
+  improved "from the perspetive of a shippable highly concise and understandable example"
+  (2026-12-23; phases 12l and 12m). Unconfirmed reading: the APIs improved are those of
+  the libraries short of shippable.
 
 ## Testing
 

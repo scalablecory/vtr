@@ -33,7 +33,9 @@ PRESETS = {'version': 3, 'configurePresets': [
     {'name': 'host', 'generator': 'Ninja', 'binaryDir': '${sourceDir}/build/${presetName}'}],
     'buildPresets': [{'name': 'host', 'configurePreset': 'host'}]}
 # build_at on the fixture, in a process of its own: ROOT BASE REV TARGET OUT.
-RUN = ('import sys; sys.path.insert(0, %r); import build_at, check\n'
+# A shell's background job (`ci.sh deps &`) inherits an ignored SIGINT, which Python keeps.
+RUN = ('import signal; signal.signal(signal.SIGINT, signal.default_int_handler)\n'
+       'import sys; sys.path.insert(0, %r); import build_at, check\n'
        'root, base, rev, target, out = sys.argv[1:]\n'
        'build_at.build(check, rev, "host", [target], out, root, base)\n' % str(TOOLS))
 

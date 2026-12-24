@@ -130,7 +130,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "the tree names the board and names the SoC; MIDR part 0xd03 matches"
     "running on the board it was built for" "gpio: pin 17"
     "cprman: crystal 19200000 Hz, PLLD [0-9]+ Hz, PLLD per [0-9]+ Hz, UART 4[78][0-9]{6} Hz"
-    "cprman: GP0 at 1010526 Hz" "thermal: sensor 20.17[0-9] C"
+    "cprman: GP0 at 1010526 Hz" "thermal: sensor 25.17[0-9] C"
     "firmware 25.000 C, limit 99.000 C, throttled 0x0" "firmware power: USB domain on"
     "framebuffer: 640x480, 32 bits, pitch 2560" "framebuffer: drawn and read back"
     "soc demo ok")

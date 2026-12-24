@@ -5,14 +5,21 @@
 #include <vtr/crypto/aes_gcm.hpp>
 #if defined(__aarch64__) && defined(__linux__)
 #include <sys/auxv.h>
+#elif defined(__x86_64__)
+#include <cpuid.h>
 #endif
 
 namespace vtr::crypto::testing {
 
 inline cpu_features host_features() {
 #if defined(__x86_64__)
-  return {.aes = __builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"),
-          .clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3")};
+  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
+  // Windows program does not link.
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  if (!__get_cpuid(1, &a, &b, &c, &d))
+    return {};
+  const bool pclmul = (c & bit_PCLMUL) != 0;
+  return {.aes = (c & bit_AES) != 0 && pclmul, .clmul = pclmul && (c & bit_SSSE3) != 0};
 #elif defined(__aarch64__) && defined(__linux__)
   const unsigned long hw = getauxval(AT_HWCAP);
   return {.aes = (hw & (1ul << 3)) != 0, .clmul = (hw & (1ul << 4)) != 0}; // HWCAP_AES, PMULL

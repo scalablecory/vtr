@@ -163,6 +163,12 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
+- **Usage stays the best showcase** (the owner, 2026-12-23): "the usage examples would be
+  kept up-to-date as code changes, too, always representing the best showcase of the
+  individual library." Claude's reading: a change to a component that has a guide (phase
+  12l) updates its `USAGE.md` and examples in the same commit, and a new feature or a
+  simpler way of doing a task goes into the guide when it makes the showcase better; the
+  examples are tests, so a change that breaks one fails its own tier.
 - **Go autonomously** (the owner, 2026-12-23): "i want to ensure you go autonomously,
   never bringing me options and pausing." Claude's reading: this replaces the approvals
   this file and `CLAUDE.md` asked for on scope (moving items, closing a phase with items

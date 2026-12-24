@@ -330,10 +330,28 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
         coroutine returns, when it compiles for Windows; a compiler plugin prevents both
         (decision 0210 item 9).
-    - [ ] `pools_test` on Windows: it forks. With `vtr::testing::panics` in place of its
-          `dies`, as in `time_test.cpp`, it passes there; the change (`pools.patch`) is on
-          main since 2026-12-23 and `pools_test` left `windows_unported_tests`, not yet
-          run there from main. `pools`' other tests run there (2026-12-23).
+    - [x] `pools_test` passes on Windows from main's sources, as `pools`' other tests do
+          (2026-12-23): `vtr::testing::panics` took the place of its `fork`.
+    - [ ] At 5af52958e `crypto_aead_fuzz` and `tls_bench` do not link for Windows
+          (`undefined symbol: __cpu_model`, from `__builtin_cpu_supports` in crypto's
+          `fuzz/host_features.hpp` and in `tls_bench.cpp`), so `tools/ci.sh build-test
+          windows-clang` fails at its build. `windows-crypto.patch`
+          (`plan/briefs/windows-pc-patches/`) mends it.
+    - [ ] `crypto`'s own tests do not run on Windows, though programs there encrypt with the
+          CPU's AES: it is not in the registry's Windows list. All 23 pass there with
+          `windows-crypto.patch`, which adds it.
+    - [x] `x509`, `x509-crypto`, the network stack (`ethernet`, `ip`, `udp`, `tcp`,
+          `netstack`) and `simulation` are in the Windows list, and their tests pass there
+          (2026-12-23). The stack's tests used `fork` and `mmap`; they use the harness's
+          child calls and `vtr/testing/reserved_addresses.hpp`.
+      - [ ] The footprint checks of the stack and x509 do not run there: a Windows program
+            has no symbol table.
+    - [x] AES-GCM on Windows has its first numbers (2026-12-23, quiet machine, AMD Ryzen 9
+          5950X; `tls_bench` with `windows-crypto.patch`, the median of three runs, lowest
+          and highest in brackets). Sealing a 16 KiB record with AES-128 takes 676 us
+          portable (664 to 750) and 3.43 us with the CPU's instructions (3.39 to 3.45), with
+          AES-256 889 us (880 to 919) and 4.00 us (3.93 to 4.03).
+    - [ ] QUIC's ring copy has no number on Windows: no benchmark goes through the rings.
     - [x] The last-line tier's `standalone` stage (`tools/ci/run.py`) builds each library's
           `vtr_<name>` and fails a library with sources and no target (`plan/tools.md`
           E19, 11bfe48a1, 2026-12-23); before, it looked for a target named `tcp` and
@@ -370,10 +388,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           sockets on loopback, also under a flood of port unreachables. iocp now reports
           those only when asked: Windows' default let one client delay an NTP or QUIC
           server's answers to the others by seconds.
-      - [ ] `http_test` and `http_request_parser_test` do not compile there, nor does
-            `libraries/net/quic/examples/hq.cpp`: `fork`, `dirent.h` and an iterator taken
-            for a pointer. The changes (`upper-layers.patch`) are on main since 2026-12-23
-            and both tests left `windows_unported_tests`; not yet run there from main.
+      - [x] `http_test` and `http_request_parser_test` pass there from main's sources, and
+            `libraries/net/quic/examples/hq.cpp` serves and fetches over iocp
+            (`iocp_quic_hq_runs`), 2026-12-23.
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
@@ -502,8 +519,7 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] Left out there for want of a means: `fmath_test` (its references need a long
           double wider than a double), `sync_model_test` and `sync_rings_test` (the model
           checker's fibers are ucontext's; Windows has fibers of its own).
-    - [ ] `web_arena_test`: its change (`web-arena.patch`) is on main since 2026-12-23 and
-          it left `windows_unported_tests`; not yet run there from main.
+    - [x] `web_arena_test` passes there from main's sources (2026-12-23).
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
         thread behind a ring, and a panic that never hangs on its console (decision 0214).
         `log_windows_test`, `log_windows_panic_test` and `log_windows_console_test`,
@@ -536,13 +552,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         reading (the proposal's): IOCP the default and Registered I/O a build choice.
   - [ ] hello-web's tests on Windows; each feature seen, or named as not seen.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] The Windows clock asks for the frequency and divides three times on each read, and
-        Registered I/O streams commit each send (WR-H6, S):
-        `hal/windows/iocp/src/port.cpp`, lines 57 to 64 at the review;
-        `hal/windows/rio/src/stream.cpp`, line 280, passes flags 0 where `datagram.cpp`,
-        line 343, defers. The clock is read by every pass and timer: keep one scale, from
-        the time library, instead of the three divisions. Defer the stream's commit as the
-        datagram's does.
+  - [x] The Windows clock keeps one scale of the time library instead of asking for the
+        frequency and dividing three times on each read, and Registered I/O streams queue
+        their sends and commit once a pass, as datagrams do (WR-H6, S; 2026-12-23).
+        `iocp_port_test` has the clock's bounds, `rio_batch_test` each way to leave a send
+        behind.
+    - [x] Numbers before and after from a quiet machine, in both READMEs (2026-12-23): a
+          clock reading 23.9 to 21.2 ns; 16 small writes 7% faster, 64 KiB writes one at a
+          time and bulk 17%; a lone small write and 16 large ones the same.
+    - [ ] The 17% may come from both ends sharing one loop, where a later send finds the
+          receive posted: measure with the peer on a thread or machine of its own.
+    - [ ] rio's README compares `rio` with `iocp` as it was before the batches: take that
+          table again.
+    - [ ] An idle pass took 725 ns in some runs and up to 1,195 in others with the older
+          clock: the cause is not known.
 
 ## On the owner's Windows machine (from phase 15)
 

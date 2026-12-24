@@ -5,6 +5,9 @@
 // A controller calls submit() from its own submit, next() when it has a channel free,
 // finish() when the hardware is done with a transfer (or will never start it), and
 // deliver() from its poll.
+//
+// `untouched` (host.hpp) is true while a transfer waits and false once next() returned it;
+// the controller sets it again before finish() when it knows that the device took nothing.
 #pragma once
 
 #include <cstddef>
@@ -25,6 +28,8 @@ public:
     t.status = std::size_t{0};
     t.stage = 0;
     t.requested = 0;
+    t.holds_pipe = false;
+    t.untouched = true;
     t.cancel_requested = t.token.requested();
     t.cancel_reg.self = &t;
     if (!t.cancel_requested)
@@ -61,7 +66,8 @@ public:
         if (!may_run(t))
           return;
       intrusive_list<transfer>::erase(t);
-      t.p->busy = true;
+      t.p->busy = t.holds_pipe = true;
+      t.untouched = false;
       found = &t;
     });
     return found;
@@ -80,10 +86,11 @@ public:
     return any;
   }
 
-  // A transfer next() returned is over: its pipe is free, and it completes at deliver().
+  // A transfer next() returned is over, and completes at deliver(). Its pipe is free now if
+  // it succeeded, and once its on_complete has run if it failed.
   void finish(transfer& t, io::result<std::size_t> r) noexcept {
-    if (t.p != nullptr)
-      t.p->busy = false;
+    if (r)
+      free_pipe(t);
     complete(t, std::move(r));
   }
   // Every waiting transfer finished with `e` (the controller shut down).
@@ -97,6 +104,8 @@ public:
     bool any = false;
     while (transfer* t = done_.pop_front()) {
       any = true;
+      free_pipe(*t); // before the callback, which may end the transfer's life: next() is not
+                     // called until it returns
       t->on_complete(*t);
     }
     return any;
@@ -106,6 +115,10 @@ public:
   [[nodiscard]] bool waiting() const noexcept { return !pending_.empty(); }
 
 private:
+  static void free_pipe(transfer& t) noexcept {
+    if (t.holds_pipe)
+      t.p->busy = t.holds_pipe = false;
+  }
   void complete(transfer& t, io::result<std::size_t> r) noexcept {
     t.cancel_reg.unregister();
     t.status = std::move(r);

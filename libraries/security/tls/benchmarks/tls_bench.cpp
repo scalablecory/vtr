@@ -15,6 +15,8 @@
 #include <vtr/tls/server.hpp>
 #if defined(__aarch64__) && defined(__linux__)
 #include <sys/auxv.h>
+#elif defined(__x86_64__)
+#include <cpuid.h>
 #endif
 
 using namespace vtr;
@@ -41,8 +43,11 @@ std::uint64_t smoke_iterations(std::uint64_t n) {
 
 crypto::cpu_features host_aes() {
 #if defined(__x86_64__)
-  const bool aes = __builtin_cpu_supports("aes"),
-             clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
+  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
+  // Windows program does not link.
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  const bool leaf = __get_cpuid(1, &a, &b, &c, &d) != 0, aes = leaf && (c & bit_AES) != 0,
+             clmul = leaf && (c & bit_PCLMUL) != 0 && (c & bit_SSSE3) != 0;
 #elif defined(__aarch64__) && defined(__linux__)
   const unsigned long hw = getauxval(AT_HWCAP);
   const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL

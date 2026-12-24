@@ -73,9 +73,12 @@ socket's own memory and copy. The second.
 - **7. A UDP socket keeps `receives` receives posted** in its own registered memory. A
   datagram is copied into the caller's lease and its receive is posted again at the port's
   next pass, so the leases that a consumer keeps take nothing from the depth.
-- **8. UDP requests are queued with `RIO_MSG_DEFER` and committed once per pass,** before
-  the port can sleep. Windows may leave a deferred request alone until the next commit, so
-  no other path may sleep with one queued.
+- **8. UDP requests and a stream's sends are queued with `RIO_MSG_DEFER` and committed once
+  per pass,** before the port can sleep. Windows may leave a deferred request alone until
+  the next commit, so no other path may sleep with one queued. A stream also commits before
+  it sends its end, which would overtake the pieces of a canceled write. When Windows
+  refuses the commit, only the socket's end brings those sends back: the stream is reset.
+  A stream has one receive under way at most, and that is not deferred.
 - **9. `send_segments` is the backend's own operation:** a lease, a destination, a segment
   size, one completion for all of it. async-io's datagram contract is unchanged; the shape
   is meant for phase 12h's segmentation item to take over.
@@ -99,7 +102,8 @@ What the backend promises, and what ends each promise (cases of
 | A canceled read loses no bytes | the next read, which gets them | "a canceled read's receive serves the next read, with one buffer in all"; `rio_slot_test`: "bytes in the slot wait for a canceled read's successor" |
 | An idle connection holds no buffer | bytes that fill its slot, until a small receive or an answer | `rio_slot_test`: "a read waiting on an idle connection holds no buffer", "after an answer to all that came, the stream waits in its slot again" |
 | A burst no deeper than the posted receives arrives | the first datagram past the depth | UDP: "a burst as deep as the posted receives arrives whole and in order", "a burst deeper than the posted receives loses its end; the socket goes on" |
-| No deferred request waits for a sleeping port | the pass that commits it | UDP: "sends and receives go to Windows in batches, all before the port sleeps" |
+| No deferred request waits for a sleeping port | the pass that commits it | UDP: "sends and receives go to Windows in batches, all before the port sleeps"; `rio_batch_test`: "writes issued together go to Windows as one batch, before the port sleeps", "a write issued by the coroutine that a read resumed goes before the port sleeps", "writes past the sends that Windows may hold follow as those end" |
+| The end of a stream comes after every byte queued before it | a refused commit, which resets it | `rio_batch_test`: "the end of the stream goes after the bytes queued before it", "an end of the stream before sends that Windows will not start is a reset too" |
 | A closed UDP socket's memory is not reused too early | its last request | UDP: "a socket closed with receives posted and waiting ends them; its share is free"; with requests not committed, "a socket closed right after a send, before the loop turned, ends it", "a socket closed right after it took a datagram ends the receive it posted again", "an engine destroyed with requests that no pass committed ends" |
 
 **Against ordinary sockets.** The shared stream suite, its close cases included, passes on
