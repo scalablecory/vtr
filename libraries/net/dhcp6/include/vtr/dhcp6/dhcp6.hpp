@@ -267,8 +267,10 @@ public:
   // without a running run() this does nothing.
   void start_over() noexcept;
 
-  // Runs the client until `stop` is canceled; then releases the lease (if configured) and
-  // removes the address.
+  // Runs the client until `stop` is canceled; then releases the lease (if configured) and removes
+  // the address. A stop between a Request and its Reply first waits for the Reply, up to 1 s
+  // (REQ_TIMEOUT) from when the Request was sent: else a server could have given an address that
+  // nobody releases. With release_on_stop false, run() ends at once.
   //
   // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
   // the socket throws. The address is removed first; nothing is released.
@@ -359,14 +361,19 @@ private:
   [[gnu::noinline]] void take_lease(const message& m, time::instant sent) noexcept;
   void take_other(const message& m) noexcept;
 
-  // The task of the state the client is in, not started.
-  vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
+  // The task of the state the client is in, not started. `stopping`: run() was stopped, and a
+  // Request is open.
+  vtr::task<void> next_state(state_frames& frames, bool stopping, io::cancel_token stop);
   // However run() ends, by an exception too: the interface has no address of this client's.
   void end_run() noexcept;
   struct run_end { // calls it, in run()'s scope
     client* self;
     ~run_end() { self->end_run(); }
   };
+
+  // After a stop: the Reply to the last Request. An address that it gave, and that the host
+  // does not have, is then in lease_ for release(), and given_ set; the host is not given it.
+  vtr::task<void> late_reply(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // Neither flag: until the flags change.
   vtr::task<void> do_idle(std::allocator_arg_t, state_frames&, io::cancel_token stop);
@@ -412,10 +419,15 @@ private:
   bool drop_lease_ = false; // for run(), once the phase has ended (start_over)
   bool bound_ = false;      // the host has lease_'s address
   bool checked_ = false;    // and DAD's verdict on it was good; read only while bound_
+  bool given_ = false;      // after a stop: lease_ is a server's to take back, not the host's
   bool bucket_started_ = false;
   std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
   time::instant bucket_at_{};
   state state_ = state::idle;
+  // The last Request: its transaction, and until when a stop waits for its Reply (past or 0:
+  // none is open).
+  std::uint32_t request_xid_ = 0;
+  time::instant reply_until_{};
   lease lease_{}; // while requesting unbound, only the offered address and its server
   other_config other_{};
   client_stats stats_{};

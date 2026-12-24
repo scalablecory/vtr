@@ -81,8 +81,10 @@ limited (RFC 8415 14.1): a token bucket of `config::rate_limit` (20) per
 - `start_over()`, for a machine that was carried to another network: the address goes, and
   the client solicits. Nothing is released, for the old server may be out of reach.
 - When `run` stops bound, it sends a Release (unless `release_on_stop` is false), waits
-  `release_linger` (100 ms), and removes the address. A `run` after that starts as the
-  first did.
+  `release_linger` (100 ms), and removes the address. A stop between a Request and its
+  Reply first waits for the Reply, 1 s at most from when the Request was sent, and
+  releases what it gives. With `release_on_stop` false `run` ends at once. A `run` after
+  that starts as the first did.
 
 ### Errors
 No failure of the network or of a server ends `run`: it goes on trying, and
@@ -118,8 +120,8 @@ A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the
 
 ## Known hazards
 - **Release is sent once.** The client is stopping; a lost Release leaves the binding on
-  the server until its valid lifetime ends. So does a stop between a Request and its
-  Reply: the client does not know yet that it was given the address.
+  the server until its valid lifetime ends. So does a Reply that is lost, or that comes
+  later than a stopped `run` waits for it.
 - **A bound address is not yet a usable one.** The host's `bind` comes before DAD has
   ended. The address may be used when `current()` has left `checking`.
 - **The router-flags hook outlives the client.** `net::report_router_flags` leaves the
@@ -146,9 +148,10 @@ Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA,
 no host may be given, the information mode, flags arriving late, Confirm on link return,
 `start_over`, Release, stops and reruns, an empty pool, short buffers, a full address
 table, a socket whose every operation fails, and the frames, whose sizes `dhcp6_frames`
-checks. `tests/dhcp6_sweep_test.cpp` (8 cases): a stop, a link's return, `start_over` or
-an empty pool at each step of the client's time, each frame refused, a server that insists
-on a used address, a year. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses.
+checks. `tests/dhcp6_sweep_test.cpp` (12 cases): a stop, a link's return, `start_over` or
+an empty pool at each step of the client's time, a stop at each 10 ms of a slow link, how
+long a stop waits for a Reply, each frame refused, a server that insists on a used
+address, a year. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses.
 `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples run on the
 simulated network, each against its expected output. `netstack_ipv6_test` covers the
 stack's side (`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.

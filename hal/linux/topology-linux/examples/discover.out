@@ -1,0 +1,3 @@
+... processors
+... workers
+each on a core of its own

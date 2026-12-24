@@ -43,6 +43,10 @@ task<void> look_up(R& resolver, const char* name, dns::result* out) {
   *out = co_await resolver.resolve(name, dns::type_a);
 }
 
+task<void> wait_until(host& h, time::instant at) {
+  co_await io::pause_until(h.ex, at, h.stop.token());
+}
+
 // One query over TCP, answered from `script` (RFC 7766: a length before each message).
 task<void> answer_over_tcp(tcp_listener& listener, buffer_pool& pool,
                            const dns::testing::server_script& script) {
@@ -137,11 +141,18 @@ TEST_CASE("layers: a DNS server whose port refuses costs a lookup its timeouts, 
   CHECK(none.code == dns::status::timed_out);
   CHECK_EQ(asked.receives, 2);
   CHECK_EQ(asked.refused, 2);
-  // The server comes back, and the next lookup finds it.
+  // The server comes back. The failure is remembered (RFC 9520 3.2): a lookup at once gets it
+  // again and asks nobody; one after `expires` finds the name.
   tally answering;
   socket server(h.events, answering, refusals::dropped, servers[0].port());
   auto script = one_name();
   h.ex.spawn(dns::testing::serve(server, h.pool, script, h.stop.token()));
+  dns::result again;
+  h.run(look_up(resolver, "host.test", &again));
+  CHECK(again.code == dns::status::timed_out);
+  CHECK(again.from_cache);
+  CHECK_EQ(asked.receives, 2);
+  h.run(wait_until(h, none.expires));
   h.run(look_up(resolver, "host.test", &found));
   h.finish();
   CHECK(found.code == dns::status::ok);

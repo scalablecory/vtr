@@ -241,7 +241,8 @@ TEST_CASE("dhcp: a stop while it asks for its remembered address keeps it, and r
   for (const auto at : {dhcp::state::rebooting, dhcp::state::selecting}) {
     refusal_world world({.away = true}, remembered);
     REQUIRE(world.reaches(at, seconds(120)));
-    CHECK(world.ends(milliseconds(10)));
+    // A REQUEST's answer is waited for; a DISCOVER's gives nothing to release.
+    CHECK(world.ends(at == dhcp::state::rebooting ? milliseconds(4000) : milliseconds(10)));
     CHECK(world.server.released.empty());
     CHECK(world.slot.has_value());
   }
@@ -345,6 +346,22 @@ TEST_CASE("dhcp: a stop while the address is checked ends the check, then releas
   CHECK_EQ(world.client.stats().releases, 1u);
   CHECK(world.server.declined.empty());
   CHECK(world.address().is_any());
+}
+
+TEST_CASE("dhcp: a stop just before the check of the address ends does not begin it anew") {
+  refusal_world whole; // the same check, to know when it ends
+  REQUIRE(whole.reaches(dhcp::state::probing, seconds(10)));
+  const instant began = whole.network.w.now();
+  REQUIRE(whole.binds(seconds(8)));
+  const duration check = whole.network.w.now() - began;
+  CHECK(check > seconds(3));
+
+  refusal_world world;
+  REQUIRE(world.reaches(dhcp::state::probing, seconds(10)));
+  world.run(check - milliseconds(100));
+  CHECK(world.client.current() == dhcp::state::probing);
+  CHECK(world.ends(milliseconds(250))); // the rest of it, and release_linger
+  CHECK(world.server.released == std::vector{addr(50)});
 }
 
 TEST_CASE("dhcp: a stop while an address that another host uses is checked declines it") {

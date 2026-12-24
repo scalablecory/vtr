@@ -1,5 +1,5 @@
 [
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    wait = wait * 2; // saturates", "to": "    wait = time::duration{static_cast<std::int64_t>(static_cast<std::uint64_t>(wait.ns) * 2)}; // saturates", "test": "dns_sweep_test", "filter": "a hundred rounds of servers that fail", "why": "a wait doubled past its type is no wait, and an answer on its way is not read"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    wait = wait * 2; // saturates", "to": "    wait = time::duration{static_cast<std::int64_t>(static_cast<std::uint64_t>(wait.ns) * 2)}; // saturates", "test": "dns_sweep_test", "filter": "with the longest wait", "why": "a wait doubled past its type is no wait, and an answer on its way is not read"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  while (!stop.requested() && timers_->now() < until) {\n    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), until);", "to": "  while (!stop.requested() && timers_->now() < until + wait) {\n    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "test": "dns_sweep_test", "filter": "a thousand forged answers a second", "why": "an ignored answer does not begin the wait anew"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), until);", "to": "    io::linked_cancel_source src{io::cancel_token{}};\n    typename Timers::deadline dl(*timers_, src.source(), until);", "test": "dns_sweep_test", "filter": "a lookup stopped at any moment", "why": "a stop ends the wait for an answer"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  io::linked_cancel_source src(stop);\n  typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "to": "  io::linked_cancel_source src{io::cancel_token{}};\n  typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "test": "dns_sweep_test", "filter": "a lookup stopped at any moment", "why": "a stop ends the TCP retry, whichever step it is at"},
@@ -89,8 +89,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    wait = wait * 2; // saturates: rounds",
-  "to": "    (void)0; // rounds",
+  "from": "    wait = wait * 2; // saturates",
+  "to": "    (void)0; // saturates",
   "test": "dns_test",
   "why": "the wait doubles every round"
  },
@@ -103,29 +103,29 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    if (!(now < r.expires))\n      return; // TTL 0",
-  "to": "    if (false)\n      return; // TTL 0",
+  "from": "!(timers_->now() < r.expires)) { // TTL 0",
+  "to": "false) { // TTL 0",
   "test": "dns_test",
   "why": "an answer with TTL 0 is used once and not cached"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "        if (e.answer.expires < slot->answer.expires)",
-  "to": "        if (e.answer.expires > slot->answer.expires)",
+  "from": "before = out && e.answer.expires < out->answer.expires;",
+  "to": "before = out && e.answer.expires > out->answer.expires;",
   "test": "dns_test",
   "why": "a full cache gives up the entry that ends first"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    if (now < e.answer.expires)\n      return &e;",
-  "to": "    if (now < e.answer.expires || true)\n      return &e;",
+  "from": "type); e && timers_->now() < e->answer.expires) {",
+  "to": "type); e) {",
   "test": "dns_test",
   "why": "a cached answer expires with its TTL"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "  if (!host || !q.assign(host) || detail::address_size(type) == 0) {",
-  "to": "  if (!host || !q.assign(host)) {",
+  "from": "  if (!host || !wanted.assign(host) || detail::address_size(type) == 0) {",
+  "to": "  if (!host || !wanted.assign(host)) {",
   "test": "dns_test",
   "why": "a record type other than A or AAAA is refused"
  },
@@ -654,5 +654,21 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "  if (!child.handle) [[unlikely]] {", "to": "  if (false) {", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refused child is noted, not started through a null handle"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    group.refused = true;", "to": "    (void)group;", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the connect hears of a refused child"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "r.failure || r.refused || ", "to": "r.failure || ", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refusal ends the race: nothing more is tried"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  if (r.refused)", "to": "  if (false)", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the refusal of a child's frame throws out_of_space from the connect"}
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  if (r.refused)", "to": "  if (false)", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the refusal of a child's frame throws out_of_space from the connect"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    remember(wanted, type, out);", "to": "    (void)flushes_before;", "test": "dns_failures_test", "filter": "remembered for a second", "why": "a failed lookup is remembered (RFC 9520 3.2)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    held = std::min(2u * known->held, cfg_.max_failure_ttl);", "to": "    held = known->held;", "test": "dns_failures_test", "filter": "twice as long each time", "why": "the hold doubles while the failure persists (RFC 9520 3.2)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    held = std::min(2u * known->held, cfg_.max_failure_ttl);", "to": "    held = 2u * known->held;", "test": "dns_failures_test", "filter": "twice as long each time", "why": "and no further than max_failure_ttl"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      now < known->answer.expires + time::seconds(cfg_.max_failure_ttl))", "to": "      true)", "test": "dns_failures_test", "filter": "begins anew", "why": "an old failure does not lengthen a new one's hold"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": " && flushes_before == flushes_)", "to": " && (flushes_before == flushes_ || true))", "test": "dns_failures_test", "filter": "flush and set_servers forget", "why": "a lookup across a flush does not bring its failure back"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "(any_failure || asked) && flushes_before", "to": "(any_failure || asked || true) && flushes_before", "test": "dns_failures_test", "filter": "no query could leave", "why": "a host without a link does not blame the servers"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "(out.code != status::canceled && ", "to": "((out.code != status::canceled || true) && ", "test": "dns_failures_test", "filter": "a lookup canceled", "why": "a canceled lookup is no failure"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      known->type = 0; //", "to": "      (void)known; //", "test": "dns_failures_test", "filter": "an answer ends the memory", "why": "an answer with TTL 0 ends the memory of a failure"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    if (known->held != 0)\n      r.expires = known->answer.expires;\n    return;", "to": "    (void)0;", "test": "dns_failures_test", "filter": "two lookups of a name that fail together", "why": "two lookups that fail together do not double the hold"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "(other_kind ? e.held != 0 : before)", "to": "((other_kind && false) ? e.held != 0 : before)", "test": "dns_failures_test", "filter": "a hundred names that fail", "why": "failures push each other out before answers"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": " && std::ranges::find(known, e) == known.end())", "to": " && (std::ranges::find(known, e) == known.end() || true))", "test": "dns_failures_test", "filter": "three times at most", "why": "a server given twice is one server (RFC 9520 3.1)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": " || c.attempts > config::max_attempts)", "to": ")", "test": "dns_failures_test", "filter": "outside its ranges", "why": "attempts is at most three (RFC 9520 3.1)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (c.failure_ttl == 0 || ", "to": "  if (", "test": "dns_failures_test", "filter": "outside its ranges", "why": "a failure is held for a second at least (RFC 9520 3.2)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": " ||\n      c.max_failure_ttl > config::longest_failure_ttl)", "to": ")", "test": "dns_failures_test", "filter": "outside its ranges", "why": "and for five minutes at most (RFC 9520 3.2)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (Slots == 0 || ", "to": "  if (", "test": "dns_failures_test", "filter": "without a cache", "why": "a resolver without a cache keeps no answer"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    ++(e->held != 0             ? stats_.failure_hits\n       : out.code", "to": "    ++(out.code", "test": "dns_failures_test", "filter": "remembered for a second", "why": "a remembered failure is counted as one"}
 ]
