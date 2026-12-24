@@ -384,8 +384,8 @@ TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages
 TEST_CASE("bcm2835 firmware: answers an earlier stage left in the mailbox are dropped") {
   fw_rig r;
   auto fw = r.fw();
-  // Eight of them, as many as the mailbox holds: to other buffers, and to the one this
-  // program uses too. That one must not pass for the answer to a request not yet sent.
+  // To other buffers, and to the one this program uses too: that one must not pass for the
+  // answer to a request not yet sent.
   r.hw.to_arm = {0xc0002008, 0xc0002008, 0xc0003008, 0x00000001,
                  0xc0004008, 0xc0001008, 0xc0002008, 0xc0001008};
   bool earlier_answers = false;
@@ -408,6 +408,19 @@ TEST_CASE("bcm2835 firmware: answers an earlier stage left in the mailbox are dr
   CHECK(fw.board_revision().error() == firmware_error::of(mailbox_error::no_answer));
   CHECK(fw.channel().abandoned());
   CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 mailbox: one that never says it is empty ends the call before it sends") {
+  fw_rig r;
+  mailbox<m::bus> mb(r.hw.s.bus());
+  r.hw.never_empty = true;
+  const auto reads = r.hw.s.reads();
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::busy);
+  CHECK(r.hw.s.reads() - reads <= 2ull * mailbox_max_polls + 2); // a status and a word each
+  CHECK_EQ(r.hw.calls, 0u);
+  CHECK(!mb.abandoned());
+  r.hw.never_empty = false;
+  CHECK(mb.call(property_channel, 0xc0001000).has_value());
 }
 
 // P13B-9: a call that timed out leaves its buffer to the VideoCore. The next query must

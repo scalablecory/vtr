@@ -309,6 +309,7 @@ struct mailbox_model {
   std::uint64_t ram_bus = 0, ram_size = 0;
   std::deque<std::uint32_t> to_arm;          // mailbox 0
   unsigned busy_reads = 0;                   // status1 reads that report full before the write
+  bool never_empty = false;                  // status0 never says that mailbox 0 is empty
   bool answer = true;                        // the firmware answers at all
   bool answer_tags = true;                   // it knows the tags
   std::vector<std::uint32_t> foreign_before; // messages on other channels queued first
@@ -333,7 +334,8 @@ struct mailbox_model {
     s.add<r::status0>(
         0,
         [](void* c, space::slot&) noexcept -> std::uint64_t {
-          return static_cast<mailbox_model*>(c)->to_arm.empty() ? mailbox_regs::empty : 0;
+          const auto& m = *static_cast<mailbox_model*>(c);
+          return m.to_arm.empty() && !m.never_empty ? mailbox_regs::empty : 0;
         },
         nullptr, this);
     s.add<r::status1>(

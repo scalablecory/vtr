@@ -42,7 +42,7 @@ inline constexpr unsigned mailbox_max_polls = 10'000'000;
 enum class mailbox_error : std::uint8_t {
   misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits, or
               // the buffer shares a cache line with other data (firmware.hpp)
-  busy,       // mailbox 1 stayed full
+  busy,       // mailbox 1 stayed full, or mailbox 0 was never empty: nothing was sent
   no_answer,  // mailbox 0 stayed empty, or held only messages that are not the answer
   abandoned,  // an earlier call is still unanswered: its buffer is still the VideoCore's
 };
@@ -69,10 +69,12 @@ public:
     if (!reclaim())
       return std::unexpected(mailbox_error::abandoned);
     const auto message = static_cast<std::uint32_t>(bus_address) | channel;
-    unsigned i = 0;
-    for (; i < mailbox_max_polls && !empty(); ++i)
+    unsigned i = 0; // one bound for both loops
+    while (!empty()) {
       drop();
-    i = 0;
+      if (++i == mailbox_max_polls)
+        return std::unexpected(mailbox_error::busy);
+    }
     while (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full)
       if (++i == mailbox_max_polls)
         return std::unexpected(mailbox_error::busy);
