@@ -1,0 +1,7 @@
+  (1 packets held)
+HELO tea.example
+MAIL FROM:<anna@tea.example>
+  (1 packets held)
+  (2 packets held)
+RCPT TO:<ben@tea.example>
+  (0 packets held)

@@ -1,57 +1,51 @@
-// allocators: memory comes from a provider (here a span; on bare metal the firmware's
-// memory map) and is carved by a free-list heap for the rare variable-sized allocation.
-// Then the allocator family (decision 0040): the per-CPU default pool, objects built with
-// their type's size and alignment, and a single-instance pool reusing one block. Arenas
-// are libraries/core/arena's `alloc::arena`.
-#include <cstdint>
+// A drum machine on a small board. Sounds in the board's 32 KiB of fast memory play without
+// a hitch, so each goes there while there is room, and to ordinary memory after that.
+#include <cstddef>
 #include <cstdio>
+#include <vector>
 #include <vtr/allocators/heap.hpp>
-#include <vtr/allocators/pool.hpp>
-#include <vtr/allocators/provider.hpp>
-#include <vtr/allocators/single_instance.hpp>
+#include <vtr/allocators/std_adapter.hpp>
 
-namespace {
-struct alignas(64) counters { // a cache line of its own
-  unsigned long hits = 0, misses = 0;
+// guide: memory
+alignas(16) std::byte fast_memory[32 * 1024]; // on the board, placed there by the linker
+vtr::alloc::free_list_heap fast_heap(fast_memory);
+
+bool is_fast(const void* p) { return p >= fast_memory && p < fast_memory + sizeof fast_memory; }
+
+struct fast_first {
+  static void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    if (align <= 16)
+      if (void* block = fast_heap.allocate(bytes, 16))
+        return block;
+    return vtr::alloc::default_pool::allocate(bytes, align);
+  }
+  static void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
+    if (is_fast(block))
+      fast_heap.deallocate(block);
+    else
+      vtr::alloc::default_pool::deallocate(block, bytes, align);
+  }
 };
-} // namespace
+
+using sound = std::vector<float, vtr::alloc::std_allocator<float, fast_first>>;
+// guide: end
+
+void show(const char* name, const sound& s) {
+  std::printf("%-6s %5zu samples, %s\n", name, s.size(), is_fast(s.data()) ? "fast" : "ordinary");
+}
 
 int main() {
-  alignas(64) static std::byte memory[64 * 1024];
-  vtr::alloc::span_provider provider(memory);
-  auto heap_mem = provider.allocate(32 * 1024, 64);
-  if (!heap_mem)
-    return 1;
+  // guide: sounds
+  sound kick(4'000), snare(3'000), cymbal(6'000);
+  show("kick", kick);
+  show("snare", snare);
+  show("cymbal", cymbal);
 
-  vtr::alloc::free_list_heap heap(*heap_mem);
-  void* a = heap.allocate(1000, 16);
-  void* b = heap.allocate(3000, 16);
-  heap.deallocate(a);
-  heap.deallocate(b);
-  const auto s = heap.stats();
-  std::printf("heap: %zu allocations, high water %zu bytes, %zu now\n", s.allocations, s.high_water,
-              s.used);
+  kick = sound(); // no longer played
+  const sound hat(2'000);
+  show("hat", hat);
 
-  // The default pool: any size, freed with the same size (and alignment, natural here).
-  using vtr::alloc::default_pool;
-  void* block = default_pool::allocate(200);
-  default_pool::deallocate(block, 200);
-  // The bucket chosen at compile time, and an object with its type's size and alignment.
-  void* again = default_pool::allocate<200>();
-  default_pool pool;
-  counters* c = vtr::alloc::create<counters>(pool);
-  std::printf("pool: block reused %s, counters 64-byte aligned %s\n", again == block ? "yes" : "no",
-              reinterpret_cast<std::uintptr_t>(c) % 64 == 0 ? "yes" : "no");
-  vtr::alloc::destroy(pool, c);
-  default_pool::deallocate<200>(again);
-
-  // A single-instance pool: one block for a call repeated in a loop. Its deallocate does
-  // nothing; one allocation may be live at a time.
-  vtr::alloc::single_instance_pool<> once;
-  for (int i = 0; i < 10; ++i) {
-    void* p = once.allocate(300);
-    once.deallocate(p, 300);
-  }
-  std::printf("single instance: 10 allocations served by %zu block(s)\n", once.acquisitions());
-  return a && b && once.acquisitions() == 1 ? 0 : 1;
+  const auto room = fast_heap.stats();
+  std::printf("%zu of %zu bytes of fast memory in use\n", room.used, room.capacity);
+  // guide: end
 }

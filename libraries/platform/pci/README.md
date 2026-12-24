@@ -2,16 +2,19 @@
 
 Status: preview (0.4.0).
 
+Names: target `vtr::pci`, include `<vtr/pci/...>`, namespace `vtr::pci`.
+
 PCI and PCI Express configuration over a platform-supplied `config_access` (port I/O,
 ECAM or a simulation): reading what firmware set up, or enumerating and assigning a whole
 hierarchy below a host bridge, then the per-function pieces drivers need. Header-only,
 portable, no allocation. It does not map memory, take interrupts or own a function:
 message addresses, mappings and interrupt maps come from the platform (decisions 0039,
-0090).
+0090). [USAGE.md](USAGE.md) shows it in use.
 
 - Enumeration with assignment: buses numbered depth first through bridges and root
   ports, BARs and bridge windows sized, placed from the host's apertures and programmed.
-- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after reset.
+- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after
+  reset.
 - Capability walks, standard and extended.
 - MSI (32/64-bit, multiple messages, per-vector masks) and MSI-X.
 - The PCI Express capability: port type, link capabilities and status.
@@ -19,18 +22,26 @@ message addresses, mappings and interrupt maps come from the platform (decisions
 - Secondary bus reset of a bridge with every wait bounded, as a stepper or blocking.
 - A simulated configuration space for host tests (`vtr/pci/testing/sim_config.hpp`).
 
-Entry points: `pci::assign(access, resources, topology)` (`topology.hpp`) and
-`resources_of(host_bridge, first_bus, last_bus)`; `topology_view::find`, `intx`,
-`program`, `restore`; `device::read_bar`, `find_capability`, `find_ext_capability`,
-`read_msi`/`enable_msi`, `read_msix`/`enable_msix`; `read_link`, `read_errors`,
-`clear_errors`, `enable_error_reporting`, `secondary_reset`, `reset_secondary_bus`
-(`pcie.hpp`); `pci::enumerate(access, f)` for a firmware-numbered hierarchy, read only.
-A BAR's base is a `bus_addr`; `host_bridge` (up to four windows, each I/O, 32- or 64-bit
-memory) gives the physical address the CPU maps it at. Example: `examples/pci_example.cpp`.
+API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
 
-Untrusted input: configuration space (what a device or device model answers), fuzzed by
-`pci_config_fuzz` (the read-only scan) and `pci_topology_fuzz` (assignment and every reader)
-Footprint gate: `pci_footprint`
+- `enumerate(access, f)`: a hierarchy that firmware has numbered, read only.
+- `assign(access, resources, topology)`, `resources_of(host_bridge, first_bus, last_bus)`;
+  `topology_view::find`, `intx`, `program`, `restore`.
+- `device`: `read_bar`, `find_capability`, `find_ext_capability`, `read_msi` and
+  `enable_msi`, `read_msix` and `enable_msix`, `set_command`; `write_msix_entry`.
+- `read_link`, `read_errors`, `clear_errors`, `enable_error_reporting`,
+  `secondary_reset`, `reset_secondary_bus`.
+- A BAR's base is a `bus_addr`; `host_bridge` (up to four windows, each I/O, 32- or 64-bit
+  memory) gives the physical address the CPU maps it at. `ecam_access` reads
+  configuration space through a mapped window.
+
+Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers
+of a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses
+for every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
+`examples/pci_image.cpp` (through a mapped window, compiled only).
+
+Untrusted input: configuration space, fuzzed by `pci_config_fuzz`, `pci_topology_fuzz`.
+Footprint gate: `pci_footprint`.
 
 An image that never enumerates links none of it: `kernel_pci_footprint`
 (platforms/aarch64-kernel).
@@ -83,6 +94,9 @@ or is cancellable.
   kind (memory or I/O). They are counted, and `node::complete()` is false for them.
   Without an IOMMU a hostile device there can do worse by DMA; support for one would be
   the reason to give each device a share.
+- **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch, a device
+  that is not ready yet loses what `restore` writes, with no sign. Program the switch,
+  wait for the devices behind it, then program those.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge); a cooperative caller at run time drives `secondary_reset` from its timer.

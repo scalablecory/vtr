@@ -16,5 +16,13 @@ if(TARGET text_grid_bench)
   set_tests_properties(text_grid_paint_passes_smoke PROPERTIES
     LABELS "bench-smoke;build-target:text_grid_bench" TIMEOUT 60)
 endif()
-vtr_example(NAME text_grid_example SOURCES examples/text_grid_example.cpp DEPS text-grid RUN
-  FOOTPRINT text-grid)
+vtr_example(NAME grid_first SOURCES examples/grid_first.cpp DEPS text-grid
+  OUTPUT examples/grid_first.out)
+vtr_example(NAME grid_picture SOURCES examples/grid_picture.cpp DEPS text-grid
+  OUTPUT examples/grid_picture.svg)
+vtr_example(NAME grid_lcd SOURCES examples/grid_lcd.cpp DEPS text-grid
+  OUTPUT examples/grid_lcd.out FOOTPRINT text-grid)
+vtr_example(NAME grid_log SOURCES examples/grid_log.cpp DEPS text-grid executor
+  OUTPUT examples/grid_log.out)
+vtr_example(NAME grid_refused SOURCES examples/grid_refused.cpp DEPS text-grid
+  OUTPUT examples/grid_refused.out)

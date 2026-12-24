@@ -8,4 +8,17 @@ vtr_test(NAME nmea_test SOURCES tests/framer_test.cpp tests/fields_test.cpp
 vtr_fuzz(NAME nmea_stream_fuzz SOURCES fuzz/stream_fuzz.cpp DEPS nmea
          CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME nmea_bench SOURCES benchmarks/nmea_bench.cpp DEPS nmea)
-vtr_example(NAME nmea_example SOURCES examples/nmea_example.cpp DEPS nmea RUN FOOTPRINT nmea)
+# The driver plays the recordings named in ARGS into the program.
+vtr_example(NAME nmea_where SOURCES examples/nmea_where.cpp DEPS nmea FOOTPRINT nmea
+  OUTPUT examples/nmea_where.out DRIVER examples/nmea_play.py ARGS walk.nmea)
+vtr_example(NAME nmea_clock SOURCES examples/nmea_clock.cpp DEPS nmea
+  OUTPUT examples/nmea_clock.out DRIVER examples/nmea_play.py
+  ARGS walk.nmea old_receiver.nmea)
+vtr_example(NAME nmea_sky SOURCES examples/nmea_sky.cpp DEPS nmea
+  OUTPUT examples/nmea_sky.svg DRIVER examples/nmea_play.py ARGS sky.nmea)
+vtr_example(NAME nmea_speed SOURCES examples/nmea_speed.cpp DEPS nmea
+  OUTPUT examples/nmea_speed.out DRIVER examples/nmea_play.py ARGS walk.nmea)
+vtr_example(NAME nmea_check SOURCES examples/nmea_check.cpp DEPS nmea
+  OUTPUT examples/nmea_check.out DRIVER examples/nmea_check.py)
+vtr_example(NAME nmea_write SOURCES examples/nmea_write.cpp DEPS nmea
+  OUTPUT examples/nmea_write.out)

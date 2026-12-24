@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: positions, a clock, a picture of the sky, a
+  decoder of one's own, and why nothing arrives. They replace `nmea_example`.
 - `parse_uint` and `parse_uint64` read with `charconv::to_integer` (their digit bounds and
   errors unchanged), and the writer's integers with `charconv::format_integer`: `nmea`
   depends on `charconv`.

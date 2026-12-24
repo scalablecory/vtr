@@ -1,0 +1,6 @@
+                            this heap                      malloc of glibc 2.39
+freed twice                 double free                    double free
+freed in the middle         not the start of a block       invalid pointer
+written to after its free   a freed block was written to   nothing noticed
+the same, 50 bytes in       nothing noticed                nothing noticed
+written past its end        nothing noticed                nothing noticed

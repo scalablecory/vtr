@@ -1,0 +1,2 @@
+before: for +0.5 ppm, code 49151 gives +0.8750 ppm
+after:  for +0.5 ppm, code 40180 gives +0.4992 ppm

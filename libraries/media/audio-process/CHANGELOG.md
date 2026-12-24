@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
+  example that only called the API. The README has the common sections; its hazards are
+  titled: a louder sound can exceed full scale, `bind` starts from silence, settings do
+  not move.
 - Breaking: the compatibility layer for earlier shapes of this unreleased library is
   gone. `bind` takes the storage as a `workspace_view` only (the positional
   states-and-scratch overload is removed); `progress` is `basic_progress<>` with no
@@ -21,5 +25,5 @@
   bind/progress detail for selected stages. Preserve the default/untyped API and
   empty-stage footprint. Access-aware conflicts are checked before stage reset.
 
-Experimental independently packaged audio-process component for the WAV/SmartVektor composition.
-Caller-owned storage; verification and limits in README.
+Experimental independently packaged audio-process component for the WAV/SmartVektor
+composition. Caller-owned storage; verification and limits in README.

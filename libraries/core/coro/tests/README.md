@@ -1,0 +1,110 @@
+# coro tests
+
+The evidence behind the Verification summary in `../README.md`, and the measurements that
+its Benchmarks section no longer shows. The mutations are in `mutations.json`
+(`tools/mutate.py --spec libraries/core/coro/tests/mutations.json`).
+
+## Tests
+
+- `coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
+  resumption, destroying an unstarted task, a frame from an allocator passed by argument
+  freed to it, member coroutines of a `frame_allocator_owner` (and, at compile time, which
+  owners are refused: a stateful allocator by value), `when_all`; frames from a stateful
+  allocator (freed through the two-word trailer, with the allocated size and the natural
+  alignment), a bump allocator and the default pool; an allocator passed by type through
+  nested calls and a single-instance pool serving ten calls with one block; frames 64-byte
+  aligned from every source; a kept stateless allocator costs no space; `task_awaiter`,
+  awaited and not.
+- `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
+  frame unwound, the exception released), a destroyed task releasing its stored exception,
+  `when_all` waiting for every child and rethrowing the first, a detached task's exception
+  given to its hook before `on_done`, the panic naming the task and the type, and a
+  refused frame throwing `out_of_space` before the body runs (through
+  `testing/counting_frames.hpp`'s refusals).
+- `coro_elide_test.cpp`: frames counted through a counting allocator: under an optimizing
+  Clang 20 a child awaited at once, a child that throws and `when_all`'s children take
+  none of their own (`when_all`'s wrappers come from the default pool and are not
+  counted), and destroying a caller suspended in an elided child destroys it once; under
+  GCC and unoptimized Clang, one per call. Its mutations run on linux-clang (their
+  `preset`).
+- `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
+  the exceptions on the in-tree runtime on all five no-OS presets, with the pool's slot
+  counts; two more images end in the detached-task panic and the pool's exhaustion. Each
+  links throw-trace's capture, and the chain case prints its exception's awaited frames
+  (decision 0107 item 3), checked in the image and named offline from the ELF.
+- `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
+  without throw-trace's capture pays for the async frame header: `coro_example`'s detached
+  starter's and `when_all` child's frames no larger than with no header (`frames.json`),
+  and no checking `await_suspend<P>` of `task` or `when_all` out of line in
+  `coro_exception_test`.
+
+## Measurements
+
+All on an Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned) with clang 20
+optimized (linux-clang).
+
+### 2026-12-07 and 2026-12-09
+
+Fastest of 5 runs of `tools/bench/collect.py coro_bench`, at a 1-minute load average of
+4.2 to 6.6 for the first row and 1.7 to 2.0 for the others: before and after the allocator
+family, allocators passed by type, and a single-instance pool whose free does nothing.
+
+| Benchmark | ns/op |
+|---|---|
+| create+await+destroy child task (heap frame, before decision 0040) | 23.9 |
+| create+await+destroy child task (default pool frame) | 9.3 |
+| create+await+destroy child task (single-instance pool) | 6.1 |
+
+A single-instance frame costs one compare and a load to allocate and, freed, one load of
+the trailer's tag (1: nothing to free) and no call; what remains of the 6.1 ns is the
+coroutine itself. Before the free became a no-op the single-instance case was 11.0 (a
+two-word trailer and an indirect call to a deallocate that cleared an in-use flag), and
+11.4 through the type-erased handle before that.
+
+### 2026-12-14, exceptions across `co_await`
+
+Median of five runs at a 1-minute load average of 1.6 to 2.0 (provisional: the machine was
+shared and the lock was taken at `--max-load 2.0`), before and after.
+
+| Benchmark | before, ns/op | after, ns/op |
+|---|---|---|
+| chain of 8 awaits, the leaf returns | 152 | 228 |
+| chain of 8 awaits, the leaf throws, caught at the top | (panics) | 23,135 |
+| create+await+destroy child task (default pool frame) | 5.8 | 10.6 |
+| create+await+destroy child task (fixed pool) | 5.8 | 9.9 |
+| create+await+destroy child task (single-instance pool) | 5.8 | 7.5 |
+
+Clang no longer elided an awaited task's frame into a caller whose `unhandled_exception`
+returns, which every `task` then did
+(`research/cxx-exceptions-rtti-noos/halo_probe.cpp`): the numbers before, 5.8 ns whatever
+the allocator, are an elided frame. The chain, recursive and so never elided, pays the
+rest: about 8 ns a frame for the handler's landing pad, the check before the result is
+taken, and the release of the promise's `exception_ptr` on destruction. A throw through
+eight frames costs 23 us with libgcc's unwinder, about 2.5 us a frame, one rethrow each.
+`chain`'s frame grew from 56 to 64 bytes (the `exception_ptr`). `http_pipeline_bench`
+slowed by 7 to 10% (sequential 479 to 513 ns, pipelined one coroutine 718 to 792, eight
+coroutines 649 to 712), and `http::connection::one_request`'s Clang frame shrank from its
+budgeted 5.9 KB to 4.2 KB as callees left it.
+
+### 2026-12-14, `[[clang::coro_await_elidable]]`
+
+`task` and `when_all` with the attribute against the commit before (`9ceffe29`): the saved
+binaries of both alternated three times under `tools/perf/lock.py run --max-load 1.3`,
+each run the median of five, the fastest run per benchmark kept. Provisional: the load
+average was 1.14 at the start and 1.59 at the end.
+
+| Benchmark | before, ns/op | after, ns/op |
+|---|---|---|
+| chain of 8 awaits, the leaf returns | 223 | 221 |
+| chain of 8 awaits, the leaf throws, caught at the top | 23,037 | 23,058 |
+| create+await+destroy child task (default pool frame) | 10.3 | 7.2 |
+| create+await+destroy child task (fixed pool) | 9.9 | 7.2 |
+| create+await+destroy child task (single-instance pool) | 7.5 | 7.2 |
+| `http_pipeline_bench`: sequential | 516 | 495 |
+| `http_pipeline_bench`: pipelined, one coroutine | 801 | 751 |
+| `http_pipeline_bench`: pipelined, eight coroutines | 718 | 684 |
+
+The child is elided again (`loop`'s frame grows from 80 to 120 bytes with `leaf` in it),
+so the allocator no longer matters. What remains over the 5.8 ns before exceptions crossed
+`co_await` is the propagation itself. The recursive chain cannot be elided and does not
+change. `http_pipeline_bench` gets back 4 to 6%, about half of what was lost.

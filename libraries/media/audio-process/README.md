@@ -2,95 +2,86 @@
 
 Status: experimental (0.1.0).
 
-Target `vtr::audio-process`, include `<vtr/audio_process/cascade.hpp>`.
+Names: target `vtr::audio-process`, include `<vtr/audio_process/...>`, namespace
+`vtr::audio_process`.
 
-Untrusted input: none
-Footprint gate: `audio-process_footprint`
+Runs a row of `signal-filter` sections over interleaved float32 sound, for any number of
+channels, with a dry/wet strength, an output gain and, if you choose one, an effect stage
+of your own behind the filters. It designs no filter and reads no file or device.
+[USAGE.md](USAGE.md) shows it in use.
 
-Portable interleaved float32 cascade execution on signal-filter sections.
-`requirements(C,S)` queries C*S caller-owned typed states and C double scratch
-values, with alignment constants and checked size arithmetic. `cascade::bind`
-validates borrowed immutable coefficients and caller storage before reset;
-`process` reports admitted/committed frame counts plus need_input, need_output,
-yielded or a sticky named fault. `reset` clears state, `unbind` releases borrows.
+- Blocks of any size: one frame in and one out are enough, there is no lookahead, and the
+  result does not depend on the cuts.
+- `process` tells the frames consumed and produced and why it stopped: input used up,
+  output full, the budget spent, or a failure.
+- In place, or from one span to another; a partial overlap is refused.
+- `basic_cascade<Stage>`: a stage chosen at compile time, called with a frame of doubles
+  after the sections. Without one there is no field and no work for it.
+- `serial_stage<Stage, N>`: several stages of one type in a row.
+- `basic_cascade<Stage, double>`: double output, for a caller that mixes before its own
+  conversion (`audio-transition`).
+- A stage with a type `fault_detail` carries its own errors out, by value.
 
-One input/output frame suffices; no lookahead or entire-stream requirement.
-Exact in-place or disjoint buffers are accepted; partial overlap and storage/
-coefficient aliasing are rejected. Invalid input rejects the whole local frame.
-Arithmetic failure can advance state and admit the input frame, but no partial
-output frame is committed; failure stays sticky until reset/rebind. Strength in
-[0,1] blends dry and wet outputs; nonnegative linear gain follows. Both banks are
-not stored: this component performs static prepared processing. Explicit zero
-input implements a caller-selected tail; EOF/graph scheduling/control events
-belong to the surrounding driver. Arbitrary section/channel counts are bounded
-by caller storage and checked size arithmetic.
+API: `vtr/audio_process/cascade.hpp` (`requirements`, `workspace_view`, `basic_cascade`,
+`cascade`, `no_stage`, `basic_progress`, `reason`, `phase`, `error`, `fault`,
+`binding_fault`; the stage protocol is in its comments), `vtr/audio_process/serial.hpp`
+(`serial_stage`).
 
-`basic_cascade<WetStage>` optionally composes a statically selected binary64
-frame stage after section evaluation and before dry/wet blending/output gain.
-`cascade` remains the empty-stage alias; `[[no_unique_address]]` and compile-time
-branches keep that path free of stage fields/work. A selected stage implements
-`valid(channels)`, `aliases(pointer,bytes)`, `reset()`, and
-`process(span<double>) -> expected<void,fault>`. Its immutable/exclusive borrows
-must outlive the outer binding, participate in alias checks and be independent
-of the outer coefficient/state/frame scratch. Stage errors are sticky and
-frame-atomic at the outer boundary. Detailed stages additionally supply typed
-`validate`, `alias_fault` and `last_fault` operations. Their bind result and
-process progress carry optional typed detail by value, including sticky retries.
-Detail is absent on success, zero progress and unrelated base failures. The
-default/untyped path has base-only errors and no detail fields. Zero global
-strength skips the entire wet stage. Reset also resets the selected stage.
+Examples: `examples/process_first.cpp` (a guitar through a telephone, as a WAV),
+`examples/process_live.cpp` (blocks of two sizes, in stereo), `examples/process_fuzz.cpp`
+(a stage of one's own), `examples/process_refused.cpp` (a failure in the middle of a
+sound), `examples/process_picture.cpp` (the guide's picture).
 
-`basic_cascade<Stage,double>` selects double output, admitting finite double
-headroom before a surrounding mixer performs the final float32 conversion; float
-output checks the float range. Double input/output overlap is rejected; float
-input and output may be exactly in place. `channels`, `ready`, `aliases`, `conflicts` and
-`same_configuration` are passive transition queries. Readiness/equivalence recurse
-through selected stages; unsupported custom introspection fails closed. Rights-aware
-`conflicts_region(pointer,bytes,exclusive)` includes root coefficients and nested
-stage regions, allowing shared immutable plans while rejecting writable overlaps.
+Untrusted input: none.
+Footprint gate: `audio-process_footprint`.
 
-`bind` takes the caller storage as `workspace_view{.states=..., .scratch=...}`.
-`serial.hpp` offers
-`serial_stage<Stage,N>` for fixed-length homogeneous wet stages. It checks each
-stage plus symmetric access-aware `conflicts(other)` before reset, allowing shared
-read-only plans/maps and rejecting exclusive-storage or processor conflicts.
-Its typed detail wraps the original cause with a zero-based stage index.
-Every serial child exposes `conflict_with(other)` with an optional typed cause;
-serial-of-serial validation keeps each child index recursively.
-`conflicts(other)` compares exclusive-vs-all borrows in both directions.
-Serial processing may advance scratch/earlier stages on failure; the outer
-cascade owns all-channel output publication. This is synchronous frame composition,
-not a complete graph scheduler. See the
-[two-stage caller](../contour/examples/chain.cpp).
+## Ownership, cancellation, allocation
 
-## Ownership
+The caller owns the coefficients, a `section_state` for each section and channel, a double
+for each channel, and what a stage borrows; `bind` borrows them until `unbind`, another
+`bind` or the end of the cascade. None may overlap another. Sound is not kept beyond the
+call. The calls are synchronous: nothing allocates or throws, and there is nothing to
+cancel.
 
-Synchronous, no retained input/output views beyond documented binding borrows.
-All library storage belongs to the caller. No heap allocation, exceptions,
-coroutines, OS API, global mutable state or background work. Cancellation is
-returning from the synchronous call; there is no in-flight operation to reclaim.
+### Errors
+
+Every failure is a value. A refused `bind` leaves the old binding as it was. A failed
+`process` is sticky: each later call returns the same fault, until `reset` (which clears
+the states, and the stage) or a new `bind`. No part of the failed frame is written, though
+the states can have moved on; a frame with a sample that is not finite is not consumed,
+one whose arithmetic fails is.
 
 ## Limits and frames
 
-No internal allocation or coroutine frames. Limits and rejected domains are stated above; sample blocks use caller spans.
+- Strength from 0 to 1, gain from 0. At strength 0 the sections and the stage do not run.
+- The number of sections and channels is bounded by the caller's memory. No coroutine
+  frames.
+- IEEE rounding to nearest and gradual underflow are assumed.
 
 ## Known hazards
 
-Frozen numeric validity does not promise audible transparency or arbitrary-waveform headroom.
-Callers must preserve valid spans, exclusive writable storage and any immutable
-coefficient borrows; floating-point arithmetic assumes IEEE nearest rounding and
-gradual underflow.
+- **A louder sound can exceed full scale.** The output is a float and nothing limits it to
+  1; leave headroom, or limit it later.
+- **`bind` starts from silence.** The states are cleared, so binding in the middle of a
+  sound can click; `audio-transition` fades instead.
+- **Settings do not move.** Strength, gain and coefficients are read as they were at
+  `bind`; changing the borrowed coefficients meanwhile is outside the contract.
 
 ## Not supported
 
-Resampling, device/file I/O, automatic loudness, noise shaping and universal moving-control guarantees.
+Knobs that move while it runs, equal delays between banks, scheduling a graph, resampling,
+device and file I/O, automatic loudness.
 
 ## Verification
 
-`audio_process_test` (seven cases) covers the static and optional-stage paths, an
+`audio_process_test` (eight cases) covers the static and optional-stage paths, an
 independent gain reference, partition invariance, frame-atomic failure, bypass, alias
 rejection, caller canaries and the pay-for-use layout assertions;
 `contour_dynamics_test` covers the serial-stage composition and its typed faults.
-Example `audio_process_example`; benchmark `audio_process_bench`, 61.5 ns an
-operation (2026-12-16, i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Per-test evidence, the reports
-and the composition specs that hold this library's mutations are in `tests/README.md`.
+Per-test evidence, the reports and the composition specs that hold this library's
+mutations are in `tests/README.md`.
+
+## Benchmarks
+
+`audio_process_bench`: 61.5 ns an operation (2026-12-16, i7-4810MQ, linux-clang, under the
+measurement lock at a load of 0.99 to 1.14).

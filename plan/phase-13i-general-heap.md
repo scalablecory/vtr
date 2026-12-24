@@ -180,6 +180,13 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         reaches the caller's heap and those without a thread, not other threads' heaps.
   - [ ] No executor calls `collect()` at its idle point yet: it comes with the wiring of
         the heap into the hosts and images.
+  - [ ] `collect()` can answer `false` with memory still to give back: it drops the result
+        of `store_->purge(segments)` (`detail/heap_impl.hpp`), which gives back at most
+        two runs a call. An idle loop that stops at `false` keeps the rest.
+  - [ ] With nine of ten blocks freed the heap keeps far more than glibc: 2,000 vectors of
+        1 to 300 kB, 200 left, are 326 MiB resident here and 83 with glibc's `malloc`,
+        neither asked; after `give_back()` 54, after `malloc_trim(0)` 34 (2026-12-23, Ryzen 9
+        5950X; the program is `gheap_cache`, the other with `std::allocator`).
   - [ ] Under sanitizers the system pages give whole runs only, and a request over ASan's
         limit aborts instead of failing.
 - [x] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;
@@ -255,6 +262,23 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       takes and walks all the stacks, then asks `chunk != current`. Make the cheap test
       first. Few callers and no number yet: measure a give-back with many free runs before
       and after.
+- [ ] Freeing many blocks to `default_pool` in scattered order takes quadratic time (found
+      with `allocators`' usage guide, 12l). In order it does not: 400,000 blocks of 48 bytes
+      take 2.4 ms, 2.7 reversed and 614 shuffled (`malloc` 21 shuffled). Each chunk that
+      empties while the spare is empty too has its blocks searched for in the CPU's free
+      lists (`bucket_pool::unlink_within`), which hold every free block. A
+      `std::map<int, int>` with random keys, destroyed
+      (2026-12-23, Ryzen 9 5950X, GCC 14 `-O2`, load 3 to 5):
+      | nodes | `default_pool` | glibc `malloc` | `gheap` |
+      |---|---|---|---|
+      | 100,000 | 13 ms | 1.6 ms | 1.4 ms |
+      | 400,000 | 652 ms | 18 ms | 10 ms |
+      | 1,600,000 | 20.1 s | 0.14 s | 0.10 s |
+
+      1,600,000 blocks of 32 bytes freed in random order take 14.6 s, and 0.09 s with
+      `malloc`. Coroutine frames come from the same pool. When it is fixed, the paragraph
+      "Do not free very many blocks to the pool in scattered order" of
+      `libraries/core/allocators/USAGE.md` and the rows of the README's last table go.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.

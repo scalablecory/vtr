@@ -75,10 +75,11 @@ import usage_guide  # noqa: E402
 
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
-# every test (linux-fuzz the replay tests' fuzz-built twins, windows-clang the Windows
-# backends', the rest the image tests).
-PRESETS = ('linux-gcc', 'linux-fuzz', 'windows-clang', 'kvm-x86_64', 'qemu-aarch64',
-           'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32')
+# every test (linux-clang an example's output that differs with the compiler, linux-fuzz the
+# replay tests' fuzz-built twins, windows-clang the Windows backends', the rest the image
+# tests).
+PRESETS = ('linux-gcc', 'linux-clang', 'linux-fuzz', 'windows-clang', 'kvm-x86_64',
+           'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32')
 RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
 EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'
 

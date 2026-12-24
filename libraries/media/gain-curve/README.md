@@ -2,47 +2,68 @@
 
 Status: experimental (0.1.0).
 
-Target `vtr::gain-curve`, include `<vtr/gain_curve/compression.hpp>`.
+Names: target `vtr::gain-curve`, include `<vtr/gain_curve/...>`, namespace
+`vtr::gain_curve`.
 
-Untrusted input: none
-Footprint gate: `gain-curve_footprint`
+The transfer curve of a downward compressor: the decibels to take off at a level.
+Portable, header-only pure functions. It is not a compressor by itself: it measures no
+level and smooths no gain (`audio-dynamics` does both around it). [USAGE.md](USAGE.md)
+shows it in use.
 
-Independent memoryless dB gain computation using fmath. `compression` contains
-threshold, ratio, knee width and maximum reduction. `valid` validates controls;
-`reduction(config, level_db)` returns nonnegative attenuation, bounded by range.
-The knee is quadratic and joins zero to linear compression. Ratio one and range
-zero return zero reduction for valid finite inputs. `linear(db)` converts a
-nonpositive dB gain to a linear factor in [0,1], allowing underflow to zero.
+- Threshold, ratio, knee width and the most reduction, checked once by `prepare`.
+- A quadratic knee that joins the two straight parts in value and slope; 0 is a hard knee.
+- Ratio 1 or range 0 reduces nothing.
+- `linear` turns a gain of 0 dB or less into a factor from 0 to 1.
 
-## Ownership
+API: `vtr/gain_curve/compression.hpp` (`compression`, `valid`, `prepared_compression`,
+`reduction`, `linear`, `error`).
 
-Synchronous pure functions; no retained views or state. The caller owns config
-objects. No allocation, exceptions, coroutines, OS APIs, mutable globals or
-background work. Cancellation is returning from the call.
+Examples: `examples/curve_first.cpp` (three settings in numbers),
+`examples/curve_voice.cpp` (a voice evened out, block by block),
+`examples/curve_refused.cpp` (what is refused), `examples/curve_picture.cpp` (the guide's
+picture).
+
+Untrusted input: none.
+Footprint gate: `gain-curve_footprint`.
+
+## Ownership, cancellation, allocation
+
+Synchronous pure functions without state; the caller owns the settings. Nothing allocates
+or throws, and there is nothing to cancel.
+
+### Errors
+
+Every failure is a value: `invalid_parameter` for a setting outside its domain,
+`invalid_input` for a level that is not finite or a positive gain, `unrepresentable` when
+level minus threshold overflows.
 
 ## Limits and frames
 
-Finite threshold, ratio at least one, nonnegative finite knee/range; a nonzero
-knee must retain its half in binary64. Finite levels whose threshold difference
-overflows return unrepresentable. No buffers, state or coroutine frames. Caller
-selects the dB reference; this component does not imply dBFS or LUFS.
-IEEE nearest rounding and gradual underflow are assumed.
+- A finite threshold, a ratio of at least 1, a finite knee and range of at least 0; a knee
+  whose half is 0 in binary64 is refused.
+- The caller chooses what 0 dB is; the curve implies neither dBFS nor LUFS.
+- No coroutine frames. IEEE rounding to nearest and gradual underflow are assumed.
 
 ## Known hazards
 
-A gain curve is not a compressor by itself: it contains no level estimator,
-attack/release smoothing, linking or protection. Time-varying gains can cause
-distortion. Underflow to zero in `linear` is valid and explicit.
+- **A gain that changes distorts.** The curve has no attack or release: smooth the gain
+  before applying it.
+- **A cut can be total.** `linear` gives 0 for a gain far enough down, and that is a valid
+  result.
 
 ## Not supported
 
-Positive expansion/makeup gain, detectors, parameter automation, I/O and limiting.
+Expansion and makeup gain, level detectors, changing settings while running, limiting to a
+peak, I/O.
 
 ## Verification
 
 `gain_curve_test` checks the hard and soft knee and the capped transfer, through both
 `prepared_compression` and the one-shot `reduction`, against independent long-double
-formulas, with attenuation conversion and the invalid domains. Example
-`gain_curve_example`; benchmark `gain_curve_bench`, 2.2 ns an operation (2026-12-16,
-i7-4810MQ, linux-clang, under the lock at load 0.99 to 1.14). Per-test evidence and the composition spec that
-holds this library's mutations are in `tests/README.md`.
+formulas, with attenuation conversion and the invalid domains. Per-test evidence and the
+composition spec that holds this library's mutations are in `tests/README.md`.
+
+## Benchmarks
+
+`gain_curve_bench`: 2.2 ns an operation (2026-12-16, i7-4810MQ, linux-clang, under the
+measurement lock at a load of 0.99 to 1.14).

@@ -1,76 +1,89 @@
 # core
 
-Status: preview (0.4.0).
+Status: preview (0.4.0). Decisions 0039, 0096.
 
-The few facilities every other library needs, and nothing else. Header-only,
-freestanding, no allocation, no global state.
+Names: target `vtr::core`, include `<vtr/core/...>`, namespace `vtr`.
 
-- `VTR_ASSERT` and `vtr::panic` for broken invariants (decision 0096 item 4);
-- what vtr throws for every other failure (decision 0096 items 9 to 11): the code enum
-  `vtr::errc` (`io::error` is its alias), `error_domain` for a library's own codes, the
-  root `vtr::failure` with its eight `final` kinds, and `vtr::raise`, the one helper
-  library code throws through;
-- intrusive list and queue hooks;
-- big- and little-endian loads and stores on unaligned bytes;
-- a printf subset for consoles without a C library;
-- typed physical, bus and DMA addresses (decision 0039).
+The few facilities every other library needs, and nothing else: how vtr reports a
+failure, bytes in a given order, intrusive lists, addresses that are not pointers.
+Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
+[USAGE.md](USAGE.md) shows it in use.
 
-Example: `examples/core_example.cpp`.
+- `VTR_ASSERT` and `vtr::panic` for broken invariants.
+- One root exception, `vtr::failure`, with eight kinds, a code for each failure and a
+  library's own codes beside it; `vtr::raise` throws them.
+- An intrusive list, and a first-in, first-out queue that can say whether an object is in
+  it.
+- Big- and little-endian loads and stores on unaligned bytes, usable at compile time.
+- Physical, bus and DMA addresses as types that do not convert into one another.
+- A printf subset for consoles without a C library, and a test for overlapping memory.
 
-`vtr/core/memory.hpp` exposes `memory_overlaps(pointer,bytes,pointer,bytes)` for
-byte ranges on supported flat-address machines. Empty ranges do not overlap;
-the comparison avoids forming overflowing end addresses and never dereferences
-pointers. Callers still supply valid views for subsequent memory access.
+API: `vtr/core/failure.hpp`, `vtr/core/panic.hpp`, `vtr/core/endian.hpp`,
+`vtr/core/intrusive.hpp`, `vtr/core/address.hpp`, `vtr/core/printf.hpp`,
+`vtr/core/memory.hpp`. Each header's comments are the reference.
 
-Untrusted input: none
-Footprint gate: `core_footprint`
+Examples: `examples/core_example.cpp` (the size of a PNG picture),
+`examples/core_codes.cpp` (errors with names of their own), `examples/core_sessions.cpp`
+(sessions in the order they were last heard), `examples/core_two_lists.cpp` (an object in
+two lists), `examples/core_dma.cpp` (a packet at the address a device uses) and
+`examples/core_png_test.cpp` (a test).
+
+Untrusted input: none.
+Footprint gate: `core_footprint`.
 
 ## Files
 
 - `include/vtr/core/panic.hpp`: `vtr::panic`, the `vtr_panic_handler` a platform
-  supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`.
-- `include/vtr/core/failure.hpp`: `errc`, `errc_name`, `to_string`, `error_domain`, the
-  `library_error` concept (a library's enum with `domain_of` and `to_errc`), `failure`
-  and its kinds (`io_failure`, `connection_failure`, `protocol_failure`,
-  `malformed_data`, `authentication_failure`, `state_conflict`, `invalid_argument`,
-  `out_of_space`), the `failure_kind` concept and `raise`.
+  supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`; on Windows `panic_hook`.
+- `include/vtr/core/failure.hpp`: `errc` (`io::error` is its alias), `errc_name`,
+  `to_string`, `error_domain`, the `library_error` concept (a library's enum with
+  `domain_of` and `to_errc`), `failure` and its kinds (`io_failure`, `connection_failure`,
+  `protocol_failure`, `malformed_data`, `authentication_failure`, `state_conflict`,
+  `invalid_argument`, `out_of_space`), the `failure_kind` concept and `raise`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `intrusive_list`, `queue_hook`,
   `intrusive_queue`.
-- `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap
-  (no dereference, no overflowing end address).
+- `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap on a
+  flat-address machine (no dereference, no overflowing end address; an empty range
+  overlaps nothing).
 - `include/vtr/core/endian.hpp`: `load_be16/32`, `store_be16/32`, `load_le16/32/64`
   and `store_le16/32/64`, constexpr (no 64-bit big-endian form).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
   any char sink, and `buffer_sink`; its tests are `x86_64_console_test`.
-- `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr` (one type per
-  address space with no conversion between them), `checked_end`, and
-  `address_window<From, To>`, the one way across.
+- `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr`, `checked_end`, and
+  `address_window<From, To>`, the one way from one address space to another.
+- `examples/png_size.hpp`: the picture reader that two of the examples share.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 
-Intrusive containers never own their elements; an element must be unlinked before
-destruction (`intrusive_list` asserts empty on destruction). Loads and stores take raw
-pointers and do no bounds checks: callers check lengths first. Nothing allocates, blocks
-or is cancellable; single owner, no synchronization. Hosted builds' panic prints and calls
-`abort()`; on Windows it first asks `panic_hook`, if one is set, whether printing would
-end (`log-windows` sets it; decision 0214); freestanding builds call `vtr_panic_handler`,
-which the platform defines. Header-only: nothing is instantiated unless used.
+Intrusive containers never own their elements: an element stays at one address while it is
+linked, and is unlinked before it is destroyed. Loads and stores take raw pointers, and
+their callers check lengths first. Nothing waits or can be cancelled, and nothing is
+synchronized: one owner at a time. Only a throw allocates: one `malloc` in the hosted
+runtime, a slot of the exception pool in an image.
+
+A hosted panic prints and calls `abort()`; on Windows it first asks `panic_hook`, if one
+is set, whether to print (`log-windows` sets it; decision 0214). A freestanding one calls
+`vtr_panic_handler`, which the platform defines.
 
 ### Errors
 
 Nothing here throws but `raise`, whose purpose it is: `raise<Kind>(code)` throws `Kind`
 with an `errc`, `raise<Kind>(e)` with a library's code (its `to_errc`, its domain and the
-value as the detail). A kind is at most 32 bytes (24 on 64-bit, 12 on 32-bit), owns
-nothing and copies without failing (`failure_kind`), so it fits one slot of the no-OS
-exception pool and outlives any arena the throwing code used. `what()` is a static string
-(the domain's description, else the code's name), never written to a peer. Which
-failures throw and which stay values is decision 0096 item 4; how to use these is
-`.claude/rules/errors.md`.
+value as the detail). A kind is at most 24 bytes beside its `std::exception` (24 in all on
+64-bit Linux, 12 on 32-bit), owns nothing and copies without failing (`failure_kind`), so
+it fits one slot of the no-OS exception pool and outlives any arena the throwing code
+used. `what()` is a static string (the domain's description, else the code's name), never
+written to a peer. Which failures throw and which stay values is decision 0096 item 4; how
+to use these is `.claude/rules/errors.md`.
 
 ## Limits and frames
-None: no containers with capacity, no coroutines, no allocation.
+
+Fixed limits: a library's own code fits 16 bits (`library_error`). No container has a
+capacity, and there are no coroutines. A `list_hook` is two pointers and a `queue_hook`
+one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 
 ## Known hazards
+
 - **Unchecked loads and stores.** The byte-order helpers take raw pointers and do no
   bounds checks; every caller checks lengths first (the parsers are fuzzed).
 - **A Windows program can hang in a panic.** A console that is stuck (its user selects
@@ -78,44 +91,41 @@ None: no containers with capacity, no coroutines, no allocation.
   program with `log-windows`'s console output does not.
 - **Intrusive elements must be unlinked before destruction.** A list asserts it is
   empty when destroyed, but an element destroyed while linked is not detected.
+- **A copied element copies its links.** The copy of an object that is in a list says that
+  it is linked, although no list has it: erasing it cuts the list at the original's
+  neighbors. Assigning to a linked object overwrites its links. Delete the copy
+  constructor and the copy assignment of a type that has a hook.
+- **A queue destroyed with objects in it says nothing**, unlike a list: each of them goes
+  on saying that it is queued.
 
 ## Not supported
 
 - Containers that own or allocate (by design; see `pools` and `allocators`).
-- Thread-safe or lock-free hooks (single core; phase 7 adds cross-core queues).
+- Hooks for several threads or cores (the queues of `sync` cross cores).
+- Iterators: `intrusive_list` has `for_each`, and the queue has neither.
 - Big-endian hosts (the loads and stores are written for any host, but only
   little-endian ones are built and tested).
 
 ## Verification
 
-- `tests/core_test.cpp`: list order and erase, queue FIFO order, byte order round trips;
-  the address types do not convert into one another (compile-time checks), a range end
-  that would reach 2^64 is refused, a window translates only ranges wholly inside it,
-  including at its edges and at the top of the address space.
-- `tests/core_failure_test.cpp` (`core_failure_test`): every kind's shape (compile-time), a
-  raise caught by its kind, by the root and as `std::exception`, the code, domain, detail
-  (all 16 bits) and `what()` with and without a domain, `is()` telling two libraries'
-  equal values apart, and every code's name. Mutations: `tests/mutations.json`, each
-  killed.
-- `core_raise_footprint` (`tests/core_raise_probe.cpp`, an object built with each preset's
-  flags): each form of `raise` is no larger than a copy of its throw, so a program pays
-  nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is
-  captured in the runtime's `__cxa_throw`, only where a program opts in).
-- Every other library's tests exercise the hooks and loads.
-- The freestanding link probe links it with no hosted runtime.
+- `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
+  windows, `memory_overlaps`, and that a misused list panics.
+- `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
+  text, and `is()` between two libraries.
+- `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's
+  flags.
+- The examples' output, compared line for line.
+- The freestanding link probe links it with no hosted runtime, and every other library's
+  tests exercise the hooks and loads.
+- Mutations: `tests/mutations.json`, each killed.
+
+What each covers is in `tests/README.md`.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py core_bench`.
-
-| Benchmark | ns/op |
-|---|---|
-| load_be32 over 4 KiB | 0.4 |
-
-Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
-about 2; `core_bench --cpu 2`):
+2026-12-08, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), clang 20 optimized
+(linux-clang), pinned to CPU 2, median of 5 runs at a 1-minute load average of about 2
+(`core_bench --cpu 2`):
 
 | Benchmark | ns/op |
 |---|---|
