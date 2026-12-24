@@ -147,7 +147,9 @@ failure of the objective and wasted time, not thoroughness; test for realistic g
 meaningless validation. **Inner**, under 5 minutes, while developing. **Outer**, under 20
 minutes, before a feature is called done. **Last line**, under 60 minutes, only before a
 milestone (next: M5, standing for M4). A test over a minute is a defect to fix (shrink or
-split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its budget.
+split it), not a reason to raise a limit. One run fits its budget, cold builds included:
+resuming a run the budget stopped is not a pass (the owner, 2026-12-23; `plan/rules.md`).
+Checked: `ci.sh` stops a tier at its budget.
 
 ## Working rules
 
