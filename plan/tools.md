@@ -2204,6 +2204,14 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
+  The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
+  outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF
+  of the 302 linux-clang binaries with `frames.py list` took 52 s in three jobs (120 s of
+  CPU, the Windows PC). It needs a built linux-clang tree, so it would run after that
+  build in the outer tier, over the binaries that were linked again; the tier is
+  `tools/ci/`, the Linux lead's. A component's own `frames.json` stays the tighter bound.
+  (From the dhcp-frames self-review, 2026-12-24.)
 - [ ] **N7.** `frames.py` fixes: `list` diagnoses detected but unclassified coroutine
   DWARF names (GCC's selected simulated observer frames were dropped by name handling,
   while raw DWARF kept four exact names and offsets of byte size 0xa8; an empty filtered

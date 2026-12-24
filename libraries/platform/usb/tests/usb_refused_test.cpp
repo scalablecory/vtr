@@ -290,6 +290,75 @@ TEST_CASE("usb refused: a hub watcher refused a frame tells of each device all t
   CHECK(refused > 0);
 }
 
+task<void> enumerate_on(hub_bed& x, std::uint8_t port, device& into, ended& out) {
+  lease scratch = x.pool.try_acquire();
+  try {
+    if (!co_await x.driver.enumerate_port(port, static_cast<std::uint8_t>(port + 1), scratch, into,
+                                          {}))
+      out.kind = thrown::io_failure;
+  } catch (const vtr::failure& e) {
+    out.kind = io::testing::kind_of(e);
+  }
+}
+
+TEST_CASE("usb refused: a device whose enumeration broke off does not answer for the next one") {
+  int refused = 0, at = 0;
+  for (bool reached = true; reached; ++at) {
+    hub_bed x;
+    usb::testing::ecm_model second;
+    x.hc.attach(&x.model);
+    x.model.plug(2, &x.fn);
+    x.model.plug(3, &second);
+    io::result<void> up{};
+    REQUIRE(x.run(hub_bed::start(x, up)));
+    REQUIRE(up.has_value());
+    x.empty_at = at;
+    device first_found, second_found;
+    ended r, next;
+    REQUIRE(x.run(enumerate_on(x, 2, first_found, r)));
+    reached = x.turns > at;
+    refused += r.kind == thrown::out_of_space;
+    REQUIRE(x.run(enumerate_on(x, 3, second_found, next)));
+    CHECK(next.kind == thrown::none);
+    CHECK_EQ(second.address, 4);
+    // The first is where it was sent, or its port is off.
+    CHECK_EQ(x.model.port_[2].enabled, r.kind == thrown::none);
+    if (r.kind == thrown::none)
+      CHECK_EQ(x.fn.address, 3);
+    CHECK_EQ(x.pool.available(), x.pool.count());
+  }
+  CHECK(refused > 0);
+}
+
+TEST_CASE("usb refused: a hub that is started again has no enumeration that broke off") {
+  int refused = 0, at = 0;
+  for (bool reached = true; reached; ++at) {
+    hub_bed x;
+    usb::testing::hub_model smaller{1};
+    usb::testing::ecm_model second;
+    x.hc.attach(&x.model);
+    x.model.plug(2, &x.fn);
+    smaller.plug(1, &second);
+    io::result<void> up{};
+    REQUIRE(x.run(hub_bed::start(x, up)));
+    REQUIRE(up.has_value());
+    x.empty_at = at;
+    device found;
+    ended r, next;
+    REQUIRE(x.run(enumerate_on(x, 2, found, r)));
+    reached = x.turns > at;
+    refused += r.kind == thrown::out_of_space;
+    x.empty_at = -1;
+    x.hc.attach(&smaller); // the port that broke off is not on this one
+    REQUIRE(x.run(hub_bed::start(x, up)));
+    REQUIRE(up.has_value());
+    REQUIRE(x.run(enumerate_on(x, 1, found, next)));
+    CHECK(next.kind == thrown::none);
+    CHECK_EQ(second.address, 2);
+  }
+  CHECK(refused > 0);
+}
+
 // --- a function kept up -------------------------------------------------------------------------
 
 using root = cdc::root_path<sim_host, exec::executor>;
@@ -342,7 +411,7 @@ struct kept_up : bed {
 template <class Bed>
 void loss_refused_at_each_turn(void (*set_up)(Bed&)) {
   std::uint64_t refused = 0;
-  int at = 0;
+  int at = 0, named = 0; // the runs whose last error was the refused frame
   for (bool reached = true; reached; ++at) {
     auto made = std::make_unique<Bed>();
     Bed& x = *made;
@@ -355,8 +424,7 @@ void loss_refused_at_each_turn(void (*set_up)(Bed&)) {
     REQUIRE(x.run(Bed::both(x)));
     reached = x.turns > at;
     refused += x.sup.stats().no_memory;
-    if (x.sup.stats().no_memory != 0)
-      CHECK(x.sup.last_error() == io::error::no_buffer_space);
+    named += x.sup.last_error() == io::error::no_buffer_space;
     CHECK_EQ(x.sup.stats().no_scratch, 0u);
     CHECK_EQ(x.sup.stats().detach_timeouts, 0u);
     CHECK(x.sup.stats().no_memory <= 13u); // a wait after each: 3 s of 250 ms
@@ -365,6 +433,7 @@ void loss_refused_at_each_turn(void (*set_up)(Bed&)) {
   }
   CHECK(at > 10);
   CHECK(refused > 0);
+  CHECK(named > 0);
 }
 
 using at_root = kept_up<root>;

@@ -207,7 +207,9 @@ not reported to the sender. The callers' conversion boundary is netstack's
 
 `hub_watcher::run` and `cdc::supervisor::run` are conversion boundaries for a coroutine
 frame that is refused (`out_of_space`), the sink's frames included: they count it
-(`no_memory`), wait, and make the step again.
+(`no_memory`), wait, and make the step again. A frame refused within `enumerate` may leave
+the device at address 0: reset or disable its port before another device is enumerated.
+`hub_device::enumerate_port` does it for a port whose enumeration broke off.
 
 ## Limits and frames
 

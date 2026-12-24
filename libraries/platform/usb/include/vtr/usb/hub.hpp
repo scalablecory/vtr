@@ -186,6 +186,7 @@ public:
     if (in_flight_ != 0)
       co_return std::unexpected(io::error::invalid_argument);
     ready_ = false;
+    broken_off_ = 0; // the hub was reset, and its ports with it
     if (d.descriptor.device_class != class_hub)
       co_return std::unexpected(io::error::unsupported);
     vtr::lease buf = acquire();
@@ -330,16 +331,27 @@ public:
   // device that fails enumeration is left behind a disabled port: one that failed before
   // SET_ADDRESS would otherwise go on answering at address 0 beside the next port's.
   // Errors: reset_port's and enumerate's (the disable's own failure is not reported over
-  // them).
+  // them). A coroutine frame that is refused throws vtr::out_of_space and may leave the device
+  // at address 0: the next call, for another port, disables this one first and fails if it
+  // cannot.
   [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
                                                           vtr::lease& scratch, device& d,
                                                           io::cancel_token stop) {
+    if (broken_off_ != 0 && broken_off_ != port) {
+      auto quiet = disable_port(broken_off_, stop);
+      if (auto r = co_await std::move(quiet); !r)
+        co_return r;
+    }
+    broken_off_ = port;
     auto s = co_await reset_port(port, stop);
-    if (!s)
+    if (!s) {
+      broken_off_ = 0;
       co_return std::unexpected(s.error());
+    }
     auto r = co_await enumerate(*h_, *timers_, *s, address, scratch, d, stop);
     if (!r)
       (void)co_await disable_port(port, stop);
+    broken_off_ = 0;
     co_return r;
   }
 
@@ -392,6 +404,7 @@ private:
   hub_descriptor desc_{};
   std::uint16_t in_flight_ = 0;
   bool ready_ = false;
+  std::uint8_t broken_off_ = 0; // the port whose enumeration a refused frame ended, or 0
 };
 
 } // namespace vtr::usb

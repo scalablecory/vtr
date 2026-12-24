@@ -80,6 +80,8 @@ the way is refused once.
   transfer takes one frame with Clang.
 - The hub watcher, 3 s without memory while a device is there and is pulled out: the sink
   is told of each once.
+- `enumerate_port` broken off by a refused frame, then called for the next port: the first
+  device does not answer in the second's place. A hub that is started again forgets it.
 - The supervisor, 3 s without memory around a loss, on the root port and behind a hub: the
   function comes back.
 

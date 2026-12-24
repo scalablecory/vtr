@@ -45,9 +45,9 @@ namespace refused_frames {
 // the pool's again.
 struct emptied_pool {
   emptied_pool() {
-    for (std::size_t n = chunk; n >= 4096; n /= 2)
+    for (std::size_t n = chunk; n > 16384; n /= 2)
       take(n);
-    for (std::size_t n = 2048; n != 0; n -= 16)
+    for (std::size_t n = 16384; n != 0; n -= 16) // every size a frame may have
       take(n);
   }
   emptied_pool(const emptied_pool&) = delete;

@@ -16,8 +16,8 @@
 // and cdc_ecm.hpp's bring-up steps, are `noinline`: a caller that makes one into a variable
 // before it awaits it keeps its frame out of its own under Clang, which may put the frame of a
 // call that it inlines there. A frame that is refused throws vtr::out_of_space: the device may
-// then be left at address 0 or at its new one, and its port has to be reset before another
-// device's.
+// then be left at address 0 or at its new one: its port has to be reset or disabled before
+// another device is enumerated (hub_device::enumerate_port does it for a hub's port).
 #pragma once
 
 #include <cstddef>
