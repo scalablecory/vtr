@@ -199,7 +199,9 @@ i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease b
     return std::unexpected(i2c::error::fault);
 
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
-  pi::bsc bus(registers(0x3f80'4000), clock, {.core_hz = core_hz});
+  // The last field: this memory allows it, not every chip does, and QEMU needs it.
+  pi::bsc bus(registers(0x3f80'4000), clock,
+              {.core_hz = core_hz, .restart_may_become_stop_start = true});
   auto memory = bus.attach({.address = i2c::address::seven(0x50), .max_hz = 100'000});
   if (!memory)
     return std::unexpected(memory.error());
@@ -231,9 +233,12 @@ not show:
   ([`firmware::clock_rate`](../../../hal/bcm2835/README.md)). With too low a number the
   bus runs too fast.
 - **A loop that comes late.** Between the register's address and the reading, this
-  controller needs a `poll()` within about one byte's time, 90 us at 100 kHz. Later, it
-  ends the transaction and starts a new one, and still reports success;
-  `missed_restarts()` counts it. An EEPROM does not mind, and some chips do.
+  controller needs a `poll()` within one byte's time: 90 us at 100 kHz, 22 us at 400 kHz.
+  Later, it ends the transaction (STOP) and would have to start a new one. An EEPROM does
+  not mind, so the program above allows it with `restart_may_become_stop_start`. Another
+  chip may have forgotten the register by then and send a wrong one, so without that field
+  the transfer is `fault`. `bus.missed_restarts()` went up if this was the reason. Then
+  send the transfer again, unless its write did more than name a register.
 - **A busy chip and a bad wire.** QEMU's memory is ready at once. And this controller does
   not notice a data line that is held low: it reads zeros from it.
 
@@ -256,7 +261,8 @@ says how many bytes had moved, at least:
 - `arbitration_lost`: another controller has won the bus.
 - `timeout`: the transaction did not end in time. With more than 16 bytes on the Pi, it
   can also be your loop that came too late.
-- `fault`: the controller failed in another way.
+- `fault`: the controller failed in another way. On the Pi, a loop that came too late
+  between the two halves of a `write_read` is one, and `missed_restarts()` counts those.
 - `no_buffer_space`: too many transactions are waiting; a controller takes 8 as it comes.
 - `invalid_argument`: the message does not fit the buffer.
 - `unsupported`: this controller cannot do it. On the Pi a read must be the last part.
@@ -350,7 +356,9 @@ gave up after 11 ms
 ```
 
 Time stands still in the simulator until the loop in `main` moves it on, so all of this
-takes no real time, and it is the same in every run.
+takes no real time, and it is the same in every run. The bus has a clock of its own. A
+program that also uses an executor must tie the two together, or it hangs: [the adc
+guide](../adc/USAGE.md) shows how, under "Testing your program".
 
 ## Where it stands
 

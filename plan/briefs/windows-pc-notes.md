@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`bus-defects`:** four driver defects, for the Pi phases.
+  - **`dwc2` on a Pi could complete a read before its last bytes were in memory:** GAHBCFG
+    bit 4 is the BCM2835's own "wait for outstanding AXI writes", and the driver wrote
+    Synopsys's burst type over it. `init` has a third parameter for other chips. QEMU
+    ignores the bits: the first Pi's phase has the item to see it on a board.
+  - **The Pi's I2C, breaking:** a repeated START that went out as STOP and START is `fault`
+    now, unless `bsc_config::restart_may_become_stop_start` allows it. On QEMU, which always
+    does so, a composition must set it. Decisions 0094 and 0215 say "counted", still true.
+  - `hid::keyboard` releases the keys that were down when it was pulled out; `rp2350`'s I2C
+    checks the lines after an abort. hello_web does not change.
 - **Tools batch 12:**
   - **`check.py test` chose its tests from an old list** when a merge had changed a CMake
     file and one preset was given: new tests were left out without a word. Fixed (B27).

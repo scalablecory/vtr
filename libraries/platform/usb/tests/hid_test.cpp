@@ -282,6 +282,32 @@ TEST_CASE("hid: POSTFail and ErrorUndefined reports, alone or among keys, keep t
   CHECK(!hid::parse_report(mixed));
 }
 
+TEST_CASE("hid: a key held while the keyboard is pulled out is released when it is back") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  io::cancel_source first;
+  start_detached(fixture::run_kbd(f.kbd, first.token()), nullptr);
+  f.fn.press(0x02, {0x04}); // shift and a, held
+  f.settle(time::milliseconds(50));
+  CHECK_EQ(f.kbd.pending(), 2u); // not taken yet
+  f.hc.detach();
+  f.settle(time::milliseconds(50));
+  first.request_cancel();
+  f.settle(time::milliseconds(50));
+  f.hc.attach(&f.fn);
+  f.bring_up();
+  REQUIRE(f.started.has_value());
+  f.start_run();
+  f.fn.press(0, {0x04}); // the same key first, without shift
+  f.settle(time::milliseconds(50));
+  std::string seen;
+  while (const auto e = f.kbd.next()) {
+    seen += e->pressed ? '+' : '-';
+    seen += e->usage == 0x04 ? (e->ascii != 0 ? e->ascii : '.') : 's';
+  }
+  CHECK_EQ(seen, "+s+A-s-.+a");
+}
+
 TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
   fixture f;
   REQUIRE(f.started.has_value());
