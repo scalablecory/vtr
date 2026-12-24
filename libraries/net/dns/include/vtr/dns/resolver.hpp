@@ -4,7 +4,9 @@
 // ephemeral port the source draws at random: the socket source contract checks it) and a
 // random ID, and an answer must come from the server's address and port and repeat the
 // question (RFC 5452 4, 9.1 and 10). Given a source of TCP connections too, it asks again
-// over TCP when an answer comes back truncated (RFC 7766 5).
+// over TCP when an answer comes back truncated (RFC 7766 5). A lookup that failed is
+// remembered for some seconds, and is not asked about again until they end (RFC 9520 3.2,
+// decision 0236).
 #pragma once
 
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/allocators/single_instance.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/io/address.hpp>
@@ -109,8 +112,10 @@ struct result {
   std::array<std::array<std::byte, 16>, max_addresses> addresses{};
   std::uint8_t count = 0;
   std::uint16_t type = 0;
-  time::instant expires{}; // when the answer's TTL ends
-  bool from_cache = false;
+  // When the answer's TTL ends. For server_failure and timed_out: until when the resolver
+  // gives this failure again without asking a server; the default when it does not keep it.
+  time::instant expires{};
+  bool from_cache = false; // no server was asked: a kept answer, or a remembered failure
   [[nodiscard]] io::ipv4_address v4(std::size_t i) const noexcept {
     return io::ipv4_address{load_be32(addresses[i].data())};
   }
@@ -148,15 +153,47 @@ struct config {
   // entropy source; no default, so a composition that forgets it does not compile.
   random::key seed;
   time::duration timeout = time::seconds(2); // the first round's wait per server; doubles
-  unsigned attempts = 2;                     // rounds over the servers (RFC 1536 1)
+  unsigned attempts = 2;                     // rounds over the servers, 1 to max_attempts
   std::uint32_t max_ttl = 86400;             // answers cached at most this long (seconds)
   std::uint32_t max_negative_ttl = 3600;     // and negative ones (RFC 2308 5: 1 to 3 hours)
+  // How long a failed lookup is remembered (seconds), and what that grows to, doubling,
+  // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2).
+  std::uint32_t failure_ttl = 1;
+  std::uint32_t max_failure_ttl = 30;
+
+  // A server is asked a question at most three times over UDP, and as often over TCP
+  // (RFC 9520 3.1).
+  static constexpr unsigned max_attempts = 3;
+  static constexpr std::uint32_t longest_failure_ttl = 300; // 5 minutes (RFC 9520 3.2)
 };
 
+// What a resolver refuses in its config, thrown as invalid_argument.
+enum class config_error : std::uint8_t {
+  timeout,     // not above zero
+  attempts,    // not 1 to config::max_attempts
+  failure_ttl, // not 1 <= failure_ttl <= max_failure_ttl <= config::longest_failure_ttl
+};
+inline constexpr vtr::error_domain config_error_domain{
+    "dns config", [](std::uint16_t detail) noexcept {
+      switch (static_cast<config_error>(detail)) {
+      case config_error::timeout:
+        return "dns::config::timeout is not above zero";
+      case config_error::attempts:
+        return "dns::config::attempts is not 1 to 3 (RFC 9520 3.1)";
+      case config_error::failure_ttl:
+        break;
+      }
+      return "dns::config's failure_ttl and max_failure_ttl are not 1 to 300 in order (RFC 9520 "
+             "3.2)";
+    }};
+constexpr const vtr::error_domain& domain_of(config_error) noexcept { return config_error_domain; }
+constexpr vtr::errc to_errc(config_error) noexcept { return vtr::errc::invalid_argument; }
+
+// `failure_hits`: lookups answered by a remembered failure, no server asked.
 struct resolver_stats {
   std::uint64_t queries = 0, answers = 0, cache_hits = 0, negative_hits = 0, timeouts = 0,
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
-                evictions = 0, referrals = 0;
+                evictions = 0, referrals = 0, failure_hits = 0;
 };
 // A resolver with TCP (`resolver::tcp_stats`): queries sent over TCP after a truncated
 // answer (RFC 7766), and those that failed (refused, reset, timed out, closed early, a
@@ -165,10 +202,16 @@ struct resolver_tcp_stats {
   std::uint64_t queries = 0, failures = 0, timeouts = 0, too_long = 0;
 };
 
-// `Slots`: cached answers (name and type); 0 keeps none. `Frames`: where the resolver's
-// coroutine frames come from (decision 0040). `Streams`: a stream_source for the TCP
-// retry of a truncated answer (RFC 7766 5), or no_streams. The member functions' bodies
-// are in detail/resolver_impl.hpp, included at the end.
+namespace detail {
+// `c`, if a resolver can work with it. Throws: invalid_argument (a config_error).
+inline const config& checked(const config& c);
+} // namespace detail
+
+// `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and
+// one failure. `Frames`: where the resolver's coroutine frames come from (decision 0040).
+// `Streams`: a stream_source for the TCP retry of a truncated answer (RFC 7766 5), or
+// no_streams. The member functions' bodies are in detail/resolver_impl.hpp, included at the
+// end.
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
           class Frames = vtr::alloc::default_pool, class Streams = no_streams>
 class resolver {
@@ -182,18 +225,20 @@ public:
   static constexpr std::size_t max_servers = 3;
 
   // The constraints name no member: GCC 14 deduces the class's arguments from a constructor
-  // only when its constraints can be read from outside the class.
+  // only when its constraints can be read from outside the class. Both throw:
+  // invalid_argument (config_error) for a config outside its fields' ranges.
   resolver(Sockets& s, Timers& t, buffer_pool& pool, const config& c,
-           Frames& frames = vtr::default_frames) noexcept
+           Frames& frames = vtr::default_frames)
     requires std::is_same_v<Streams, no_streams>
-      : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames) {}
+      : sockets_(&s), timers_(&t), pool_(&pool), cfg_(detail::checked(c)), rng_(c.seed),
+        frames_(frames) {}
   // With TCP: `streams` connects to the servers at the endpoints set_servers gives (its
   // endpoint_type is the sockets'). The pool's leases bound the answer taken over TCP.
   resolver(Sockets& s, Streams& streams, Timers& t, buffer_pool& pool, const config& c,
-           Frames& frames = vtr::default_frames) noexcept
+           Frames& frames = vtr::default_frames)
     requires(!std::is_same_v<Streams, no_streams>)
-      : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames),
-        streams_(&streams) {
+      : sockets_(&s), timers_(&t), pool_(&pool), cfg_(detail::checked(c)), rng_(c.seed),
+        frames_(frames), streams_(&streams) {
     static_assert(std::is_same_v<typename Streams::endpoint_type, endpoint>);
   }
 
@@ -205,19 +250,22 @@ public:
     return tcp_stats_;
   }
 
-  // The recursive servers, asked in order (more than max_servers are dropped). Port 0
-  // means 53. Clears the cache: answers from other servers may differ.
+  // The recursive servers, asked in order (one named again and more than max_servers are
+  // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.
   void set_servers(std::span<const endpoint> servers) noexcept;
-  // Empties the cache. A query under way still answers its own lookup, and its answer is not
-  // kept: it was asked for before.
+  // Empties the cache, remembered failures too: for a host whose link or address is back. A
+  // query under way still answers its own lookup, and its answer or failure is not kept: it
+  // was asked for before.
   void flush() noexcept {
     ++flushes_;
     for (auto& e : cache_)
-      e = {};
+      e.type = 0;
   }
 
   // Looks up `host`'s records of `type` (type_a or type_aaaa; bad_name for any other): from
-  // the cache while its TTL runs, else from the servers. An address as text ("192.0.2.1",
+  // the cache while its TTL runs, else from the servers. When every server has failed or
+  // stayed silent, the same lookup gives that failure again (`from_cache`) for a time that
+  // grows (config::failure_ttl), not when no query could leave. An address as text ("192.0.2.1",
   // "2001:db8::1") is its own answer for its type, `max_ttl` long, and no_data for the other;
   // no server is asked (RFC 1123 2.1).
   vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {});
@@ -226,6 +274,7 @@ private:
   enum class outcome : std::uint8_t { answer, failure, timeout, no_resources };
   struct attempt {
     outcome kind = outcome::timeout;
+    bool asked = false; // a query left for the server; set for a timeout alone
     result answer;
   };
 
@@ -266,14 +315,24 @@ private:
 
   struct entry {
     name q{};
-    std::uint16_t type = 0;
+    std::uint16_t type = 0; // 0: unused, and the rest means nothing
+    // Seconds that a failure is remembered; 0 for an answer. An ended one stays until its
+    // slot is needed: the next failure of the lookup is remembered for longer.
+    std::uint16_t held = 0;
     result answer{};
     [[nodiscard]] bool used() const noexcept { return type != 0; }
   };
 
-  entry* lookup(const name& q, std::uint16_t type) noexcept;
+  // The entry of the question, ended or not; nullptr without one.
+  entry* find(const name& q, std::uint16_t type) noexcept;
+  // A slot for an answer or a failure that is not there yet: one unused or ended, else the
+  // one that ends first. A failure takes a failure's before an answer's, so that lookups
+  // that fail, whoever chose the names, push out one answer at most.
+  entry& make_room(bool failure) noexcept;
 
   void store(const name& q, std::uint16_t type, const result& r) noexcept;
+  // Keeps the failure `r`, and sets how long in it (decision 0236 item 3).
+  void remember(const name& q, std::uint16_t type, result& r) noexcept;
 
   auto wait_out(time::instant until, io::cancel_token stop) noexcept {
     return io::pause_until(*timers_, until, stop);
@@ -288,7 +347,7 @@ private:
   std::array<endpoint, max_servers> servers_{};
   std::uint32_t server_count_ = 0;
   std::uint32_t flushes_ = 0; // counted by flush(): an answer asked for before one is not kept
-  std::array<entry, Slots> cache_{};
+  std::array<entry, Slots == 0 ? 1 : Slots> cache_{};
   resolver_stats stats_{};
   struct no_tcp {};
   struct no_tcp_stats {};

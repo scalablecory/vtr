@@ -34,6 +34,8 @@ io::ipv6_address host_number(std::uint16_t host) {
 struct one_lease_server {
   bool away = false;    // it hears and does not answer
   bool insists = false; // it gives a declined address again
+  bool forgets = false; // it answers the first Renew with NoBinding
+  bool moves = false;   // and then gives the next address
   std::uint32_t preferred = 60, valid = 120;
   std::uint16_t next_host = 0x50;
   std::optional<io::ipv6_address> holds = {}; // given and not given back
@@ -44,12 +46,15 @@ struct one_lease_server {
   std::vector<std::byte> answer(std::span<const std::byte> in, const dhcp6::duid& me, instant now) {
     std::span<const std::byte> client;
     std::uint32_t iaid = 0;
+    io::ipv6_address named{}; // the IA's address, if it has one
     if (in.size() < 4 || !dhcp6::detail::for_each_option(
                              in.subspan(4), [&](std::uint16_t code, std::span<const std::byte> v) {
                                if (code == dhcp6::option::client_id)
                                  client = v;
                                else if (code == dhcp6::option::ia_na && v.size() >= 12)
                                  iaid = load_be32(v.data());
+                               if (code == dhcp6::option::ia_na && v.size() >= 32)
+                                 std::memcpy(named.bytes.data(), v.data() + 16, 16);
                              }))
       return {};
     const mt asked{std::to_integer<std::uint8_t>(in[0])};
@@ -61,10 +66,16 @@ struct one_lease_server {
       if (!insists)
         ++next_host;
     }
-    if (asked == mt::release || asked == mt::decline)
+    if ((asked == mt::release || asked == mt::decline) && holds == named)
       holds.reset();
     if (away)
       return {};
+    const bool forgotten = forgets && asked == mt::renew;
+    if (forgotten) {
+      forgets = false;
+      holds.reset();
+      next_host = static_cast<std::uint16_t>(next_host + (moves ? 1 : 0));
+    }
     std::vector<std::byte> out(in.begin(), in.begin() + 4); // the transaction's ID
     out[0] = static_cast<std::byte>(asked == mt::solicit ? mt::advertise : mt::reply);
     const auto option = [&out](std::uint16_t code, std::span<const std::byte> v) {
@@ -76,7 +87,15 @@ struct one_lease_server {
     };
     option(dhcp6::option::client_id, client);
     option(dhcp6::option::server_id, me.view());
-    if (asked == mt::solicit || asked == mt::request || asked == mt::renew || asked == mt::rebind) {
+    if (forgotten) {
+      std::byte ia[12 + 6]{};
+      store_be32(ia, iaid);
+      store_be16(ia + 12, dhcp6::option::status_code);
+      store_be16(ia + 14, 2);
+      store_be16(ia + 16, static_cast<std::uint16_t>(dhcp6::status::no_binding));
+      option(dhcp6::option::ia_na, ia);
+    } else if (asked == mt::solicit || asked == mt::request || asked == mt::renew ||
+               asked == mt::rebind) {
       const io::ipv6_address given = host_number(next_host);
       std::byte ia[12 + 28]{}; // T1 and T2 of 0: the client's choice
       store_be32(ia, iaid);
@@ -125,8 +144,12 @@ struct managed_adapter : net::dhcp6_host_adapter {
   [[nodiscard]] bool other() noexcept { return false; }
 };
 
+using client6 = dhcp6::client<net::legacy::udp6_socket, exec::executor, managed_adapter,
+                              vtr::testing::counting_frames>;
+
 struct swept6_world {
   explicit swept6_world(one_lease_server script = {}) : server(script) {
+    net.seg.config().latency = milliseconds(40);
     net.ex.spawn(serve(server_host.net, server, server_stop.token()));
   }
   swept6_world(const swept6_world&) = delete;
@@ -153,7 +176,8 @@ struct swept6_world {
     return server.holds && net.w.now() < server.held_until ? "the server holds a lease" : "";
   }
   std::string works() const {
-    if (client.current() != dhcp6::state::bound || !server.holds)
+    const dhcp6::state now = client.current(); // renewing: the Reply may be on its way
+    if ((now != dhcp6::state::bound && now != dhcp6::state::renewing) || !server.holds)
       return "it has no lease";
     const auto* slot = client_host.net.find_ipv6_address(*server.holds);
     return slot != nullptr && slot->state == net::v6::address_state::preferred
@@ -170,17 +194,17 @@ struct swept6_world {
   vtr::testing::counting_frames frames;
   managed_adapter host{client_host.net};
   net::legacy::udp6_socket socket{*net::legacy::udp6_bind(client_host.net, dhcp6::client_port)};
-  dhcp6::client<net::legacy::udp6_socket, exec::executor, managed_adapter,
-                vtr::testing::counting_frames>
-      client{socket, net.ex, host, client_host.net.mac(), pool, {.seed = {0x6468, 0x6336}}, frames};
+  client6 client{socket, net.ex, host, client_host.net.mac(), pool, {.seed = {0x6468, 0x6336}},
+                 frames};
   unsigned runs = 0;
 };
 
 sweep_plan plan_of(duration length) {
   return {.length = length,
           .step = milliseconds(250),
-          .bound = milliseconds(110), // release_linger
-          .settle = seconds(40)};
+          .bound = milliseconds(200), // a Reply under way, and release_linger
+          .settle = seconds(40),
+          .arrival = milliseconds(100)};
 }
 
 } // namespace
@@ -189,6 +213,90 @@ TEST_CASE("dhcp6: a stop at any moment gives the lease back, and the client runs
   const auto r = net::testing::sweep_stops([] { return std::make_unique<swept6_world>(); },
                                            plan_of(seconds(12)));
   CHECK_EQ(r.failure, std::string());
+}
+
+namespace {
+// Steps shorter than the link's latency, so that every message is on its way at some of the
+// moments.
+sweep_result slow_stops(one_lease_server script, duration length) {
+  return net::testing::sweep_stops([&] { return std::make_unique<swept6_world>(script); },
+                                   sweep_plan{.length = length,
+                                              .step = milliseconds(10),
+                                              .bound = milliseconds(200), // and release_linger
+                                              .settle = seconds(40),
+                                              .arrival = milliseconds(100)});
+}
+bool asks(swept6_world& world) { // whether a Request goes out within 10 s
+  return world.net.run_until([&] { return world.client.stats().requests == 1; }, seconds(10));
+}
+} // namespace
+
+TEST_CASE("dhcp6: over a slow link a stop at any moment leaves nothing, between a Request and its "
+          "Reply too") {
+  CHECK_EQ(slow_stops({}, seconds(8)).failure, std::string());
+}
+
+TEST_CASE(
+    "dhcp6: over a slow link a stop at any moment leaves nothing after NoBinding, whether the "
+    "server then gives the same address or another") {
+  for (const bool moves : {false, true})
+    CHECK_EQ(slow_stops({.forgets = true, .moves = moves, .preferred = 10}, seconds(10)).failure,
+             std::string());
+}
+
+TEST_CASE("dhcp6: a stop waits for a Reply for 1 s from when the Request was sent, and not at all "
+          "with release_on_stop false") {
+  for (const bool releases : {true, false}) {
+    auto world = std::make_unique<swept6_world>();
+    client6 client{world->socket, world->net.ex,
+                   world->host,   world->client_host.net.mac(),
+                   world->pool,   {.seed = {0x6468, 0x6336}, .release_on_stop = releases},
+                   world->frames};
+    net::testing::detail::swept_run run;
+    struct {
+      client6* it;
+      task<void> run(io::cancel_token stop) { return it->run(stop); }
+    } runs{&client};
+    world->net.ex.spawn(net::testing::detail::watch_run(runs, run));
+    REQUIRE(world->net.run_until([&] { return client.stats().requests == 1; }, seconds(10)));
+    world->server.away = true;
+    world->wait(milliseconds(300));
+    run.stop.request_cancel();
+    world->wait(milliseconds(1));
+    CHECK_EQ(run.ended, !releases);
+    world->wait(milliseconds(680));
+    CHECK_EQ(run.ended, !releases);
+    world->wait(milliseconds(30));
+    CHECK(run.ended);
+    CHECK_EQ(world->server.requests, 1u);
+    CHECK_EQ(client.stats().releases, 0u);
+  }
+}
+
+TEST_CASE("dhcp6: a link that returns while a stopped client waits for a Reply, or just before, "
+          "costs no Release") {
+  for (const bool before : {false, true}) {
+    auto world = std::make_unique<swept6_world>();
+    io::cancel_source stop;
+    world->net.ex.spawn(world->run(stop.token()));
+    REQUIRE(asks(*world));
+    world->wait(milliseconds(20)); // the Request is on its way
+    if (before)
+      world->client.link_changed(true);
+    world->wait(milliseconds(5));
+    stop.request_cancel();
+    world->wait(milliseconds(5));
+    if (!before)
+      world->client.link_changed(true);
+    world->wait(seconds(1));
+    CHECK_EQ(world->client.stats().releases, 1u);
+    CHECK_EQ(world->left(), std::string());
+    io::cancel_source again; // a run that asked for nothing yet releases nothing
+    world->net.ex.spawn(world->run(again.token()));
+    again.request_cancel();
+    world->wait(seconds(1));
+    CHECK_EQ(world->client.stats().releases, 1u);
+  }
 }
 
 TEST_CASE("dhcp6: a stop while the lease is renewed, rebound or over leaves nothing") {
@@ -252,7 +360,9 @@ namespace {
 task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended, bool* threw) {
   *ended = *threw = false;
   try {
-    co_await world.run(stop);
+    // Through a pointer that Clang cannot see through, or it would elide the frame.
+    task<void> (client6::* volatile run)(io::cancel_token) = &client6::run;
+    co_await (world.client.*run)(stop);
   } catch (const out_of_space&) {
     *threw = true;
   }

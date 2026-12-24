@@ -11,7 +11,8 @@ recursive resolver or a server. [USAGE.md](USAGE.md) shows it in use.
 - The message codec (RFC 1035): names with bounded compression, questions, records, a
   bounds-checked writer.
 - A resolver asking up to three servers in turn, each query on a fresh socket on a random
-  ephemeral port with a random ID (RFC 5452), with positive and negative caching.
+  ephemeral port with a random ID (RFC 5452), with positive and negative caching, and a
+  failed lookup remembered for a while (RFC 9520).
 - Optional TCP retry of a truncated answer (RFC 7766) through a stream source; without
   one, none of its code or fields.
 - A connect by name: over IPv4 the name's addresses tried in turn, over a dual-stack
@@ -39,7 +40,7 @@ API:
 
 Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`
 Footprint gate: `dns_footprint`
-Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.md`.
+Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.md`, `rfc9520.md`.
 
 ## Files
 - `include/vtr/dns/message.hpp`: names, the header, the reader and the writer.
@@ -86,8 +87,9 @@ no locks for a second one.
 - Otherwise each server set by `set_servers` is asked in order, each with its own socket,
   so its own ephemeral port drawn at random by the socket source, and a random ID (RFC
   5452 9.2, 10; from a generator keyed by `config::seed`, which has no default), waiting
-  `timeout` (2 s), doubling every round, for `attempts` (2) rounds. Every receive has its
-  deadline (arming one cannot fail, decision 0093).
+  `timeout` (2 s), doubling every round, for `attempts` (2) rounds, three at most (RFC
+  9520 3.1; a server given twice counts as one). Every receive has its deadline (arming
+  one cannot fail, decision 0093).
 - An answer counts only from the address and port the query went to (the server's
   configured port, 53 when given as 0), with the ID and question repeated (RFC 5452 9.1).
 - SERVFAIL, REFUSED, FORMERR or NOTIMP moves to the next server, as does an empty NOERROR
@@ -105,6 +107,15 @@ no locks for a second one.
   (RFC 2308 5), at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full
   cache gives up the entry that ends first. `set_servers` and `flush` empty it, and the
   answer to a query sent before is given to its lookup and not kept.
+- A lookup that ends `server_failure` or `timed_out` is remembered in the cache too, by
+  name and type (RFC 9520 3.2, decision 0236): the same lookup gives that status again,
+  with `from_cache` true and no server asked, until `expires`. That is `failure_ttl` (1 s)
+  on, doubling to `max_failure_ttl` (30 s; both up to 300 s) while the lookup goes on
+  failing; an answer, or `max_failure_ttl` without a lookup that failed, starts it anew.
+  `set_servers` and `flush` end it: a host calls one when its link or address is back. Not
+  remembered is a lookup of which no query left the host. A failure takes the entry of
+  another failure before an answer's, so names that fail, whoever chose them, push out one
+  answer at most.
 
 A truncated answer (TC set) is asked again over TCP when the resolver has a stream source
 (RFC 7766 5, RFC 1123 6.1.3.2), and is a failure of that server without one. The retry is
@@ -160,6 +171,9 @@ in time: also where answers came and were ignored, or no query could leave (an i
 that is down). `bad_name` is also the answer for a record type other than `type_a` and
 `type_aaaa`.
 
+The resolver's constructor throws `invalid_argument` with a `dns::config_error`, which
+names the field, for a config outside its ranges.
+
 Both throw `out_of_space` (`no_space`) for a refused coroutine frame, and what the socket,
 timer or stream source throws beyond its `legacy` form. Over dual-stack streams the first
 such exception ends the race, is kept (one exception slot) while the other children are
@@ -171,8 +185,9 @@ child's own body records no chain at the child and gets the connect's chain at i
 (`dns_connect_trace_test`).
 
 ## Limits and frames
-- Fixed limits: 3 servers (more are dropped), `Slots` cached answers (8 by default; 0
-  keeps none), 4 addresses per answer, 8 CNAME links.
+- Fixed limits: 3 servers (more are dropped), `Slots` cached answers and failures (8 by
+  default; 0 keeps no answer and one failure), 3 rounds over the servers, 4 addresses per
+  answer, 8 CNAME links.
 - Buffers: one lease at a time for each lookup: the query's, then each datagram's, then
   the TCP retry's. A dual-stack connect's two lookups hold one each.
 - Frames: from the resolver's `Frames` allocator (a template parameter, the default pool
@@ -209,9 +224,10 @@ child's own body records no chain at the child and gets the connect's chain at i
   (2048 bytes in a typical pool; a longer one fails, `too_long`).
 - **`no_resources` comes at once**, so a caller that repeats the lookup pauses first: a
   loop that does not would spin until a buffer or a socket is free.
-- **A failure is not remembered.** Only answers are cached, so a lookup repeated while the
-  servers fail asks each of them `attempts` times again, at once if they answer SERVFAIL
-  (RFC 9520 3.2 wants a failure kept for a second at least). Pause between such lookups.
+- **A failure is remembered**, for up to `max_failure_ttl` (30 s) once it has lasted. A
+  host whose link was away calls `flush` when it returns, or names that failed meanwhile
+  go on failing that long. And a remembered failure comes at once: a loop that repeats the
+  lookup pauses first.
 - **A silent first server delays every lookup** that the cache does not answer: the
   servers are always asked in the order given.
 - **The cache is flushed by `set_servers`.**
@@ -222,29 +238,30 @@ TCP for anything but a truncated answer's retry (no TCP-first queries, no pipeli
 connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
 DNSSEC validation, record types other than A and AAAA, search lists, `/etc/hosts` (nor
 `localhost`, which goes to the name server as any name), merging concurrent identical
-lookups (each asks on its own), caching failures (RFC 9520), and more than `max_addresses`
-(4) addresses per answer (the rest are counted in `response::dropped`, which `result` does
-not carry). Of Happy Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC
-6724 6's rules that need each destination's source address (1 to 5, 7 and 9: no stream
-source gives it), answers processed after the connect for the cache (section 5's 1 s),
-servers ordered by family or more than three (section 3.1), NAT64 and DNS64 (section 7),
-and a First Address Family Count other than one.
+lookups (each asks on its own), and more than `max_addresses` (4) addresses per answer
+(the rest are counted in `response::dropped`, which `result` does not carry). Of Happy
+Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that
+need each destination's source address (1 to 5, 7 and 9: no stream source gives it),
+answers processed after the connect for the cache (section 5's 1 s), servers ordered by
+family or more than three (section 3.1), NAT64 and DNS64 (section 7), and a First Address
+Family Count other than one.
 
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_sweep_test` (8 cases) stops a lookup, or changes its servers, at every 5
-ms; refuses each frame; floods it with forgeries; asks for a year. `dns_connect_test`
-connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack streams,
-with the races over timed lookups and simulated connections; `dns_happy_eyeballs_test` (15
-cases) checks the decisions alone, `dns_connect_trace_test` (2 cases) what a child's
-exception records, `dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes
-the reader and `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser. The
-examples run against kernel sockets and on the simulated network, `examples/sntp-tool`
-against dnsmasq and in its twin `sntp_sim`. Evidence: `tests/README.md`; mutations:
-`tests/mutations.json`.
+their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
+how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
+its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
+`dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (25 cases) over
+dual-stack streams, with the races over timed lookups and simulated connections;
+`dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`
+(2 cases) what a child's exception records, `dns_resolv_conf_test` the resolv.conf texts.
+`dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
+resolv.conf parser. The examples run against kernel sockets and on the simulated network,
+`examples/sntp-tool` against dnsmasq and in its twin `sntp_sim`. Evidence:
+`tests/README.md`; mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

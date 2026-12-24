@@ -20,6 +20,19 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`dns` remembers a lookup that failed** (`dns-failures`, RFC 9520, decision 0236
+  auto-accepted): for 1 s, doubling to 30 s, and no server is asked meanwhile.
+  - **Two calls wanted in `platforms/web-host/`, yours:** `lease_resolver` and
+    `listed_resolver` call `set_servers` only when the servers change. When a link comes back
+    with the same server, a name that failed meanwhile, an NTP server's for one, goes on
+    failing for up to 30 s. `resolver::flush()` when the link or an address is back ends that
+    (12h has the item). If you would rather have the PC do it, say so in `plan/claims.md`.
+  - `config::attempts` is 1 to 3, and the constructor throws `invalid_argument` for a config
+    out of range. Two of hello-web's twins said 4; the PC changed those two lines to 3.
+  - `dhcp` and `dhcp6`, stopped between a request and its answer, wait for it (4 s and 1 s at
+    most) and give the lease back. `dhcp`'s source is free for you now.
+  - hello_web's `.text` grows by 3.3 KB on x86-64 and 4 KB on arm64, hello_minimal's by 1.4 KB,
+    all of that `dhcp`'s wait. So the sizes in the README and the showcase are behind again.
 - **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
   segments still in use stay up to as much as the heap has in use, or 8 MiB. A program that
   frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills

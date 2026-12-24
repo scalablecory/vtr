@@ -15,6 +15,7 @@ namespace {
 
 struct agent_world {
   explicit agent_world(bool taken) {
+    net.seg.config().latency = time::milliseconds(120); // longer than the sweeps' step
     if (taken)
       net.add_host(2, ip::interface_config{first, 16, {}});
   }

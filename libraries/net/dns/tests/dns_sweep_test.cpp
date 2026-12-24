@@ -282,17 +282,6 @@ TEST_CASE("dns sweep: a thousand forged answers a second do not lengthen a serve
   CHECK_EQ(free_buffers(world.pool), 4u);
 }
 
-TEST_CASE("dns sweep: servers that fail for ever are asked once a round each, and every lookup "
-          "asks again") {
-  asking_world world(server_script::reply::server_failure);
-  world.scripts[1].mode = server_script::reply::server_failure;
-  for (unsigned lookups = 1; lookups <= 20; ++lookups) {
-    CHECK(world.look(world.resolver).code == dns::status::server_failure);
-    CHECK_EQ(world.scripts[0].queries, 2 * lookups);
-    CHECK_EQ(world.scripts[1].queries, 2 * lookups);
-  }
-}
-
 TEST_CASE("dns sweep: a server at an address that none can have costs its wait at most, and the "
           "next is asked") {
   for (const io::ipv4_address unusable :
@@ -306,18 +295,18 @@ TEST_CASE("dns sweep: a server at an address that none can have costs its wait a
   }
 }
 
-TEST_CASE("dns sweep: a hundred rounds of servers that fail are a hundred answers each, though "
-          "the wait doubles each round") {
+TEST_CASE("dns sweep: with the longest wait and the most rounds, each answer is read, though the "
+          "wait doubles each round") {
   asking_world world(server_script::reply::server_failure);
   world.scripts[1].mode = server_script::reply::server_failure;
   dns::config cfg = world.cfg;
-  cfg.attempts = 100;
+  cfg.attempts = dns::config::max_attempts;
+  cfg.timeout = duration::max();
   dns::resolver asked(world.source, world.sim.ex, world.pool, cfg);
-  const std::array<io::ipv4_endpoint, 3> servers{
-      {{addr(2), 0}, {addr(3), 0}, {addr(2), dns::server_port}}};
+  const std::array<io::ipv4_endpoint, 2> servers{{{addr(2), 0}, {addr(3), 0}}};
   asked.set_servers(servers);
   CHECK(world.look(asked).code == dns::status::server_failure);
-  CHECK_EQ(asked.stats().server_failures, 300u);
+  CHECK_EQ(asked.stats().server_failures, 6u);
   CHECK_EQ(asked.stats().timeouts, 0u);
 }
 

@@ -4,8 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The hazard "Release is sent once" names a second way to leave a binding at the server: a
-  stop between a Request and its Reply.
+- Fixed: a stop between a Request and its Reply left the address given to the client for
+  its valid lifetime. `run` now waits for the Reply, 1 s at most, and releases the address;
+  with `release_on_stop` false it ends at once, as before. The hazard "Release is sent
+  once" says what is left.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, the name servers
   alone, why there is no address, what can go wrong with one, a program's test on a
