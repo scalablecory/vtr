@@ -10,7 +10,7 @@ that calls `std::fwrite` is enough, as in that guide.
 ## What you get
 
 Link `vtr::log-linux`. It has one type, `fd_out`, the output for `log::console_sink`. A
-line took NN µs to `/dev/null` on a Ryzen 9 5950X ([README](README.md#benchmarks)).
+line took 0.4 µs to `/dev/null` on a Ryzen 9 5950X ([README](README.md#benchmarks)).
 
 - **`fd_out::never_blocking(fd)` loses lines, and not time,** when the reader stands
   still. The next line that gets through comes after

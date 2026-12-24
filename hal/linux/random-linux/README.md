@@ -43,17 +43,14 @@ source and the bare-metal RDSEED/RDRAND source.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py getrandom_bench`.
+2026-12-24, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
+6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
+measurement lock, fastest of 5 runs at a 1-minute load average of 0.94 to 1.10. Reproduce
+with `tools/bench/collect.py --preset linux-clang --runs 5 getrandom_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| getrandom 16 B (one key) | 797 |
+| key a generator from getrandom (once per process) | 288.4 |
 
-Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
-about 2; `getrandom_bench --cpu 2`): a composition pays this once, at start.
-
-| Benchmark | ns/op |
-|---|---|
-| key a generator from getrandom (once per process) | 734 |
+For comparison, one call of glibc 2.39's arc4random_uniform took 300 ns (median of 5 runs
+of a loop of 1,000,000 calls, the same day and machine; the loop is not in the tree).

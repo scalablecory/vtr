@@ -5,14 +5,14 @@ if you give it one good secret at the start. On Linux, take that secret from her
 
 **You may not need either.** `arc4random_uniform(31)` of glibc 2.36 is one call that
 cannot fail, and `getrandom` fills a buffer. But each asks Linux again, which takes some
-AA ns. Take a generator when you need many numbers, or the same ones again in a test.
+300 ns. Take a generator when you need many numbers, or the same ones again in a test.
 
 ## What you get
 
 Link `vtr::random-linux`. It has one type, `random::getrandom_source`, which fills a
 buffer from the generator that Linux keeps for everybody. It needs no setup, holds
 nothing, and any thread may use it; a generator belongs to one thread. Seeding a generator
-takes NN ns ([README](README.md#benchmarks)).
+takes as long, once ([README](README.md#benchmarks)).
 
 **Take a key for encryption from here directly,** or one that is kept for long, and not
 from a generator that was seeded here: `linux_source.fill(key)` fills a `std::array` or a

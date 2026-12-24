@@ -79,7 +79,9 @@ file, the colour rule's table,
 and a console sink's line through `fd_out`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-`log_linux_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not
-pinned), linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load
-of 0.92 to 1.06, `tools/bench/collect.py --runs 5 log_linux_bench`, fastest median of
-five: a record's coloured console line written to /dev/null, 903.3 ns.
+
+A record's coloured console line written to `/dev/null` takes 405.4 ns. 2026-12-24, AMD
+Ryzen 9 5950X (32 hardware threads, not pinned), kernel
+6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
+measurement lock at a 1-minute load average of 0.94 to 1.10, fastest of 5 runs. Reproduce
+with `tools/bench/collect.py --preset linux-clang --runs 5 log_linux_bench`.

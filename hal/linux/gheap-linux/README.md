@@ -100,12 +100,22 @@ with `tools/bench/collect.py --preset linux-clang --runs 5 gheap_linux_bench`.
 The guide's game server closes a dungeon of 300,000 blocks of 100 to 2,000 bytes, 3,000 in
 each tick of 16 ms: `examples/gheap_linux_first.cpp` on this heap, with a `collect()` in
 each tick, and `examples/gheap_linux_malloc.cpp` on glibc 2.39's `malloc`, with a
-`malloc_trim(0)` at the end. MEASURE
+`malloc_trim(0)` at the end. 2026-12-24, the machine and build above, under the
+measurement lock at a 1-minute load average of 0.42 to 0.97; medians of 5 runs, with the
+range of the times. MiB are what Linux counts as resident; `gheap_linux_first` itself
+prints what the heap holds, 392 and 42.
+
+| | full | closed | after the trim | longest tick | the trim |
+|---|---:|---:|---:|---:|---:|
+| this heap | 389 | 39 | | 0.15 ms (0.11 to 0.21) | |
+| `malloc` | 338 | 338 | 34 | 0.27 ms (0.24 to 0.28) | 21 ms (18 to 42) |
+| `malloc`, `glibc.malloc.hugetlb=1` | 340 | 341 | 36 | 0.20 ms (0.20 to 0.22) | 1 ms |
 
 `glibc.malloc.hugetlb=1` in `GLIBC_TUNABLES` (glibc 2.35) makes `malloc` ask for
 transparent huge pages. It also changes glibc's column in the tables below, which are
-without it: in a try on a busy machine, 4 KiB took 24 ns and not 880, and `walk` 101 ns
-and not 118; 100 KiB stayed at 2.6 us.
+without it. `gheap_compare` on 2026-12-24, median of 3 rounds: with the setting 4 KiB took
+19.2 ns and not 820.7, and `walk` 68.0 ns and not 88.5 (this heap: 17.9 and 65.8). 100 KiB
+stayed at 2.0 us.
 
 ### Beside other allocators
 

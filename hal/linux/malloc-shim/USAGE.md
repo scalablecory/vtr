@@ -12,7 +12,7 @@ such a write or a second `free`. You change nothing in the program.
   slower.
 - glibc's own check, `MALLOC_CHECK_=3 LD_PRELOAD=libc_malloc_debug.so.0`, finds the bug
   below too, and also a write just past a block's end. But only one thread at a time gets
-  memory from it: with 8 threads, a `malloc` and its `free` took CC µs.
+  memory from it: a `malloc` and its `free` took 20 ns with one thread, and 1.2 µs with 8.
 
 This library is for a program with many threads that has to run at its usual speed.
 
@@ -24,8 +24,9 @@ glibc that are linked to it as a shared library, as most are.
 
 - **All of `malloc`'s functions,** and `new` and `delete` through them. Python, `git`,
   `sort`, `xz`, `perl` and `g++` run on it in our tests, and do what they did.
-- **It is about as fast as glibc's:** with 8 threads, a `malloc` of 64 bytes and its
-  `free` took SS ns, and glibc's GG ([README](README.md#benchmarks)).
+- **It is about as fast as glibc's:** a `malloc` of 64 bytes and its `free` took 9 ns with
+  one thread, and glibc's 12. With 8 threads it was 10 to 15 ns, and glibc's 12 to 13
+  ([README](README.md#benchmarks)).
   [`gheap-linux`](../gheap-linux/README.md#benchmarks) compares the heap with others.
 - **It takes more memory** in a program with many threads: at least 2 MiB for each that
   allocates.

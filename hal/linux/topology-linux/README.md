@@ -62,7 +62,9 @@ and this machine against `sysconf`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
-2026-12-08, Intel Core i7-4810MQ (8 hardware threads, one node, 24 cache entries in
-sysfs), clang 20 optimized, median of 5 runs, load average about 4 to 5
-(`topology_linux_bench`): discovering this machine takes 1.28 ms (about 190 small file
-reads). It runs once at start-up.
+2026-12-24, AMD Ryzen 9 5950X (32 hardware threads, not pinned; one node, 128 cache
+entries in sysfs), kernel 6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized
+(linux-clang), under the measurement lock at a 1-minute load average of 0.94 to 1.10,
+fastest of 5 runs: discovering this machine takes 5.24 ms, for about 740 small files. It
+runs once at start-up. Reproduce with
+`tools/bench/collect.py --preset linux-clang --runs 5 topology_linux_bench`.

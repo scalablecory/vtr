@@ -16,10 +16,11 @@ Link `vtr::topology-linux`, and include `<vtr/topology/linux.hpp>`. In
 
 - **`discover(pc)`** fills a `topology::machine`: processors, cores, caches and banks of
   memory (NUMA nodes), and which of them this program may use, by `taskset` or by a
-  container's list of processors. It reads some hundred small files, which took NN ms on a
-  Ryzen 9 5950X ([README](README.md#benchmarks)), so call it once, at the start. It cannot
-  fail: what Linux does not say is left out and counted in the answer, and if there is no
-  list at all, `pc.fallback` is set and each processor counts as a core.
+  container's list of processors. It reads a few small files for each processor and each
+  cache, which took 5.2 ms on a Ryzen 9 5950X with 32 of them
+  ([README](README.md#benchmarks)), so call it once, at the start. It cannot fail: what
+  Linux does not say is left out and counted in the answer, and if there is no list at
+  all, `pc.fallback` is set and each processor counts as a core.
 - **`pin_this_thread(cpu)`** keeps the thread that calls it on one processor. `false`
   means that Linux refused, and the thread runs on, wherever Linux puts it.
 - **`this_process_affinity()`** is the set of processors that the calling thread may use.

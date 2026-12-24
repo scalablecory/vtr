@@ -18,7 +18,7 @@ such chunk.
 **With `vtr::allocators-hosted`,** you get `alloc::mmap_provider`: zeroed memory whose
 address is a multiple of the power of two that you ask for. A refusal is a value and no
 exception. Take it for a pool or an arena, and not for single objects: each region is a
-call to Linux, and each page of 4 KiB costs NN µs when you first touch it
+call to Linux, and each page of 4 KiB costs 1.4 µs when you first touch it
 ([README](README.md#benchmarks)).
 
 - **`allocate_huge(bytes, align, page)`** asks for large pages of 2 MiB, which make random

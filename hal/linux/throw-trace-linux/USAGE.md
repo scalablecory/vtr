@@ -28,7 +28,7 @@ first.
   guide](../../../libraries/core/throw-trace/USAGE.md) has the function that prints them.
   Do not strip that program: the names go, too.
 
-A throw that is caught took NN µs with it on a Ryzen 9 5950X
+A throw that is caught took 2.3 µs with it on a Ryzen 9 5950X
 ([README](README.md#benchmarks)). Recording allocates nothing, and any thread may throw.
 The whole program has room for the traces of 16 exceptions that are alive at a time; one
 more has none.

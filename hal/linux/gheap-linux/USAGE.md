@@ -1,7 +1,7 @@
 # gheap-linux: a heap that gives memory back to Linux while your program runs
 
 Your server has let go of 350 MiB, and `top` still shows them. The C library keeps most of
-what you free, and its `malloc_trim` hands it over in one step of some 25 ms, in which
+what you free, and its `malloc_trim` hands it over in one step of some 20 ms, in which
 nobody is served. This heap hands it over in small ones, whenever you have a moment. It is
 [`gheap`](../../../libraries/core/gheap/USAGE.md), the heap that ends the program when it
 finds a misused block, ready-made for a process on Linux.
@@ -81,7 +81,7 @@ the longest tick took ... ms
 - **`collect()` does one small step,** and says when to call it again: `more::now`, as
   soon as there is time; `more::later`, in a second; `more::none`, when something was
   allocated or freed.
-- **The longest tick took 0.4 ms** on a Ryzen 9 5950X, of the 16 that there are.
+- **The longest tick took 0.1 to 0.2 ms** on a Ryzen 9 5950X, of the 16 that there are.
 - **The town needs about 20 MiB,** and 42 are held. A thread keeps free memory between its
   blocks: up to 8 MiB, or as much as its blocks take when that is more.
 - **Each thread looks after its own.** `collect()` works on the heap of the thread that
@@ -176,12 +176,13 @@ MiB are what Linux counts as resident:
 
 | | full | closed | after the trim | longest tick | the trim |
 |---|---:|---:|---:|---:|---:|
-| this heap | 395 | 44 | | 0.4 ms | |
-| `malloc` | 338 | 338 | 34 | 0.7 ms | 25 ms |
-| `malloc`, with the setting above | 340 | 340 | 36 | 0.4 ms | 1 ms |
+| this heap | 389 | 39 | | 0.15 ms | |
+| `malloc` | 338 | 338 | 34 | 0.27 ms | 21 ms |
+| `malloc`, with the setting above | 340 | 341 | 36 | 0.20 ms | 1 ms |
 
-The setting makes `malloc` ask for large pages of 2 MiB, as this heap does, and those are
-quick to give back. It is for the whole process, and has to be there when it starts.
+These are medians of five runs ([README](README.md#memory-back-to-linux)). The setting
+makes `malloc` ask for large pages of 2 MiB, as this heap does, and those are quick to
+give back. It is for the whole process, and has to be there when it starts.
 
 **When some of it stays, `malloc_trim` is better.** Here all of the dungeon goes. Had it
 been built bit by bit, among things that stay, then most pieces of 2 MiB would have
