@@ -20,6 +20,56 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **After an `exfat` operation that failed, look at `needs_repair()`** (`exfat-refusals`). A
+  `rename`, or a `create` or `mkdir` whose directory grows, that a device error or a refused
+  frame breaks off either undoes itself or has the volume refuse writes until `repair()`,
+  without a remount. Before, two names could stay for one file, and removing one gave the
+  other's data to the next file. `mount` of `exfat` and `fat` undoes itself when it fails.
+- **12h has a list of libraries whose operations nobody has broken off at each frame,**
+  `dhcp`, `dns` and `executor` among them; `exfat_step_test.cpp` is the pattern.
+- **Guides for the ten CPUs and chips** (`usage-cpus`, 12l batch 14), each with a table of
+  where it works today; the demo images of `x86_64-uefi`, `aarch64-kernel`, `mps2-an505` and
+  `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
+  QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
+- **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
+  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
+  others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
+- **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
+  `.out` with a space at the end of a line (`guide-tools`).
+- **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
+  start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
+  caller that is `noexcept` panics there.
+- **A simulated test in which nothing can happen any more panics** and lists what waits,
+  where it spun until the time limit. If one of yours does, it hung before.
+- **A task that yields lets timers and sockets in before its next turn.** A lone yield costs
+  more (64 to 146 instructions with Clang), an ordinary pass 1 % at most.
+- **In files you have claimed:** `simulation/src/devices.cpp`'s datagram endpoint gained its
+  line in that list and nothing else, and the image sizes in the root README and
+  `showcases/hello-web.md` are measured anew (`hello_web.efi`: 1,699,840 bytes).
+- **Guides for `uefi`, `virtio` and `hyperv`** (`usage-firmware`, 12l batch 13c), each with a
+  table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
+  `virtio_first` and others take its place.
+- **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
+  its first page where the driver works: QEMU as a PC and as `virt` (`guides_qemu` boots
+  both since `xhci-pc`); not tried on a real PC; not on the Pi 4B and 5, whose DMA is not
+  coherent (13f, for M10 and later). `xhci_example` is
+  gone, `xhci_first` takes its place.
+- **A test can refuse exactly the n-th coroutine frame of an operation**
+  (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An
+  emptied pool reaches only the first frame after it. It found that `exfat`'s `rename` can
+  leave two names for one file; a fix is on its way. Worth a sweep in `http`, `tls` and
+  `quic`: whatever changes something in several steps. Programs without it: +0 bytes.
+- **Guides for ten of the core and I/O libraries** (`usage-core-3`, 12l batch 2), `executor`
+  and `simulation` among them. `async-io` has none yet, while its datagram socket is yours.
+  - **For your datagram socket:** a `receive_from` given an empty lease waits, and the next
+    datagram is then a success of size 0 and lost. Seen in the simulator; not tried on
+    `uring` or `iocp`. The concept in `concepts.hpp` does not say what an empty lease does.
+    Wanted: it answers `no_buffer_space` at once, with a case in the shared contract suite
+    (12m, under `simulation`).
+  - `core-cache` is gone: nothing used it, and it was no faster than the default pool (0040's
+    second amendment). `TSAN` in `tools/ci/run.py` (yours) still names its test; harmless.
+  - `parse::feeder` is new: it runs a kernel over a read buffer that is used again.
 - **Guides for seven of `hal/linux`** (`usage-linux`, 12l batch 13a), with no change of
   library code. `uring` has none yet, while its datagram path is yours: say in
   `plan/claims.md` when the PC can take it.
@@ -34,6 +84,11 @@ Since a596484f9:
     out of range. Two of hello-web's twins said 4; the PC changed those two lines to 3.
   - `dhcp` and `dhcp6`, stopped between a request and its answer, wait for it (4 s and 1 s at
     most) and give the lease back. `dhcp`'s source is free for you now.
+  - **`dhcp6` sends its Release up to four times, until the Reply** (`dhcp6-release`, RFC 8415
+    18.2.7), and takes the address off the interface first. `config::release_limit` (20 s)
+    replaces `release_linger`. **For your hosts:** they await `client_.run()`
+    (`native_ipv6.hpp`), so a host whose DHCPv6 server is gone takes 12 to 18.5 s to stop. If
+    Ctrl-C should be quicker, set `release_limit` there: under 0.9 s sends one, 2 s two.
   - hello_web's `.text` grows by 3.3 KB on x86-64 and 4 KB on arm64, hello_minimal's by 1.4 KB,
     all of that `dhcp`'s wait. So the sizes in the README and the showcase are behind again.
 - **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
@@ -147,6 +202,11 @@ Since a596484f9:
     to 960. A refused frame ended its `run` with a request still counted, so that `detach()`
     timed out for good. All five `run` loops of the drivers were read for this; the network
     libraries' were not. **`idle()` of `lan95xx` now counts `run()`'s own requests too.**
+  - **After a USB device that failed, the next port's requests could reach it**
+    (`xhci-defects`), so a write to one stick could have gone to another. Both `xhci` and
+    `hub_device` had it, the latter also behind the Pi's `dwc2`. A port is disabled now
+    however its enumeration ends, so a canceled `enumerate_port` waits for the hub's answer,
+    5 s at most. One hazard is left, in 13f with a design.
   - **`vtr/allocators/testing/refused_frames.hpp`** is the one header that refuses coroutine
     frames in a test. The copies in `usb` and `sd` are gone.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
@@ -312,6 +372,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
   - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - `rules/tests.md`: a sweep's bound is that of its longest moment, so a defect that costs
+    less needs a case at its own moment, with a tight bound. (From `dns-failures`.)
+  - `rules/tools.md`: read the `symbols` line of `footprint.py diff`; on qemu-aarch64 a
+    section's padding hides growth in `.text`, or doubles it. (From `dns-failures`.)
   - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
     gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the

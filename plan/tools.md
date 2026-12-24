@@ -607,11 +607,19 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
+  tests that use a changed header, which `affected-tests` only names. Its size on the preset
+  first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
+  self-review, 2026-12-24.)
 - [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
   (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
   its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
   lead, 2026-12-24.)
+- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
+  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
+  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
+  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -1656,7 +1664,19 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
+  its 12m item too. The item keeps the link, the target example, what holds and the defects
+  as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions
+  [NAME]` prints them for whoever plans the API work. It changes `usage_plan.py`, the
+  `usage-guide` skill and every 12m item: when no guide batch is open. (Decided by the PC
+  lead, 2026-12-24; the alternative was to generate the second copy.)
+- [ ] **G65.** `usage.py sync` names every block without a marker, not only the first. (From
+  the usage-linux self-review, 2026-12-24.)
 - [ ] **G5.** `rewrap.py` fixes:
+  - [ ] `--fix` skips the released entries of a CHANGELOG (the executor-defects self-review,
+    2026-12-24);
+  - [ ] `--check` takes several files, and a mode refills every paragraph that it finds (the
+    usage-linux self-review, 2026-12-24);
   - [ ] it keeps the one-line fields `check_release.py` reads (`Untrusted input:`,
     `Footprint gate:`) on their own lines (the Windows PC's NetVSC, VMBus, heap and shim
     self-reviews, 2026-12-22);
@@ -1839,7 +1859,7 @@ Done:
 - [ ] **H7.** `lock.py run -- tools/bench/collect.py` waits on itself (collect.py takes
   the lock its parent holds) until the wait runs out: a tool that takes the lock inside
   `lock.py run` is told so at once, or is admitted as its holder's child. (From the QPACK
-  batch, 2026-12-22.)
+  batch, 2026-12-22; met again by usage-linux, 2026-12-24.)
 - [ ] **H8.** Lock and collect limits labelled as maximum admission load, with admission,
   sampled range and release load apart; median-of-process-medians apart from collect's
   fastest median; idle exit work out of counters; bounded parameter selections and
@@ -1876,7 +1896,9 @@ Done:
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
-  the usage-windows self-review, 2026-12-24.)
+  the usage-windows self-review, 2026-12-24.) An entry has an environment of its own
+  (`LD_PRELOAD`, `GLIBC_TUNABLES`), and any number in a line can be taken, not only
+  `ns/op`. (From the usage-linux self-review, 2026-12-24.)
 - [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
   splits the program's arguments, the benchmark prints its usage, and the tool says only
   "the benchmark did not finish under uProf". It should quote the argument, or refuse the

@@ -13,7 +13,6 @@ decision records behind it.
 | [`pools`](pools/README.md) | `buffer_pool` and `object_pool`: fixed-size pools over caller memory that hand out leases and handles |
 | [`allocators`](allocators/README.md) | The allocator family: pages, arenas, size-class pools, providers, the `std` adapter |
 | [`arena`](arena/README.md) | The one per-request arena: an inline bump, pages from a buffer pool, larger runs from the heap |
-| [`core-cache`](core-cache/README.md) | Per-core allocation caches; a block freed on another core goes back in batches through `sync`'s rings |
 | [`gheap`](gheap/README.md) | The general heap: blocks of any size and lifetime, freed from any thread, without their size too |
 | [`coro`](coro/README.md) | `vtr::task<T>` and where its frames come from; `when_all`; no scheduler |
 | [`sync`](sync/README.md) | One core's `event`, `semaphore`, `mutex` and `channel`; across cores, the rings and `wake_flag` |
@@ -35,12 +34,11 @@ decision records behind it.
 `a <- b` means b depends on a:
 
 ```text
-core       <- buffer, pools, allocators, core-cache, coro, time, random, telemetry, wide,
-              charconv, parse
+core       <- buffer, pools, allocators, coro, time, random, telemetry, wide, charconv,
+              parse
 buffer     <- pools
 allocators <- coro, gheap
 allocators, buffer, pools <- arena
-sync       <- core-cache
 wide       <- fmath <- linalg
 ```
 
@@ -55,7 +53,7 @@ not a layer.
 - **Bounded, and failure is a value.** A pool or allocator that is exhausted returns an
   empty lease, a null pointer or an error, counted in its statistics; it never blocks
   and never falls back to a general-purpose heap.
-- **Single core unless named.** Nothing here synchronizes except `core-cache`, `sync`'s
-  rings, and `gheap` and the `allocators` built for several cores (`VTR_ALLOC_MAX_CPUS`).
+- **Single core unless named.** Nothing here synchronizes except `sync`'s rings, and
+  `gheap` and the `allocators` built for several cores (`VTR_ALLOC_MAX_CPUS`).
 - **Floating point as written.** `fmath` and `linalg` results are tested against a
   higher-precision reference and must not change with FMA (the `linux-fma` preset).

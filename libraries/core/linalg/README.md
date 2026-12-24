@@ -2,8 +2,11 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
-Fixed-size dense linear algebra in double precision for clock estimators
-(`vtr/linalg/linalg.hpp`). Every dimension is a template parameter; nothing allocates.
+Names: target `vtr::linalg`, include `<vtr/linalg/...>`, namespace `vtr::linalg`.
+
+Fixed-size dense linear algebra in double precision for clock estimators and small fits.
+Every dimension is a template parameter; nothing allocates. [USAGE.md](USAGE.md) shows it
+in use.
 
 - `matrix<R, C>`, `vector<N>`: row-major value types with `+ - *`, scalar products,
   `transpose`, `dot`, `outer`, `identity`, `diagonal`, `symmetrize`.
@@ -18,19 +21,19 @@ Fixed-size dense linear algebra in double precision for clock estimators
 - `nnls<M, N>`: non-negative least squares (Lawson and Hanson's active-set method), for
   fitting noise coefficients that cannot be negative.
 
-Factorizations return `false` for a matrix that is not positive definite (or a column set
-that is rank deficient) rather than producing NaN, so a covariance that lost
-definiteness is visible to the estimator.
+API: `vtr/linalg/linalg.hpp`.
 
-Example: `examples/fit_line.cpp` (a phase, frequency and drift fit by QR and by LDL^T,
-and a non-negative fit by NNLS).
+Factorizations return `false` for a matrix that is not positive definite, and `lstsq` a
+`full_rank` of `false` for columns that depend on each other, so a covariance that lost
+definiteness is visible to the estimator. A NaN in a matrix is refused the same way, and
+`lstsq` and `nnls` say `finite` false for one in their data. A NaN in the right-hand side
+of a factorization's `solve` comes out in the answer.
 
-Untrusted input: none (numbers, not bytes)
-Footprint gate: `linalg_footprint`
+Examples: `examples/linalg_first.cpp` (a scale calibrated with five weights),
+`examples/linalg_granola.cpp` (amounts that cannot be negative).
 
-## Not supported
-Dynamic sizes, sparse matrices, pivoted LDL^T for indefinite matrices, SVD and
-eigendecomposition, single precision, SIMD paths.
+Untrusted input: none (numbers, not bytes).
+Footprint gate: `linalg_footprint`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. Matrices live in the caller's objects (a 6x6 is 288 bytes).
@@ -48,6 +51,13 @@ Values only; no allocation. Matrices live in the caller's objects (a 6x6 is 288 
 ## Known hazards
 - **No pivoting in LDL^T or Cholesky.** Correct for symmetric positive definite input,
   which is what covariances and normal matrices are; an indefinite matrix is refused.
+- **`converged` does not mean that there is one answer.** `nnls` has no `full_rank`: with
+  fewer equations than unknowns, or columns that depend on each other, it gives one of
+  endlessly many answers that fit equally well, and `converged` true.
+
+## Not supported
+Dynamic sizes, sparse matrices, pivoted LDL^T for indefinite matrices, SVD and
+eigendecomposition, single precision, SIMD paths.
 
 ## Verification
 `tests/linalg_test.cpp` (`linalg_test`): products and transposes; LDL^T and Cholesky
@@ -62,7 +72,7 @@ fractions on 20,000 whole-number problems, and with every column and the right s
 by 1e-12 to 1e12 in every order of the columns, dependent ones too; a trend over seconds
 since 1970; NaN, infinity and overflow in every place. Mutations: `tests/mutations.json`.
 
-## Performance
+## Benchmarks
 `benchmarks/linalg_bench.cpp` (`linalg_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2:

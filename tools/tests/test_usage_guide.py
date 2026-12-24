@@ -315,7 +315,8 @@ class Short(Tree):
         self.assertTrue(ug.example_problems(self.d, [], self.guide))
         for f in (self.d / 'examples').iterdir():
             f.unlink()
-        self.assertEqual(ug.example_problems(self.d, [], self.guide), [])
+        boot = {'test': 'boot', 'expected': None, 'files': []}
+        self.assertEqual(ug.example_problems(self.d, [boot], self.guide), [])
         self.assertTrue(ug.example_problems(self.d, [], GUIDE))
 
 
@@ -325,6 +326,11 @@ class Examples(Tree):
 
     def test_examples_whose_output_is_compared_pass(self):
         self.assertEqual(self.problems(self.compared('first', 'task')), [])
+
+    def test_a_line_of_an_output_that_ends_in_a_space_is_found(self):
+        self.write('examples/task.out', 'no space\n  one \n\nwith a tab\t\n')
+        self.assertEqual([p.split(': ')[0] for p in self.problems(self.compared('first', 'task'))],
+                         ['examples/task.out:2', 'examples/task.out:4'])
 
     def test_no_comparison_at_all_is_one_finding(self):
         elsewhere = [{'test': 't', 'expected': '/else/examples/a.out', 'files': []}]
@@ -387,6 +393,37 @@ class Examples(Tree):
         board = {'test': None, 'expected': None, 'files': [str(self.d / 'examples/board.cpp')]}
         self.assertEqual(self.problems(tested + [board]), [])
         self.assertEqual(len(self.problems([board])), 1)
+
+    def test_an_images_test_is_the_output_of_a_boards_code(self):
+        for f in list((self.d / 'examples').iterdir()):
+            f.unlink()
+        guide = '<!-- expected: ../plat/CMakeLists.txt#boot -->\n```text\nup\n```\n'
+        boot = {'test': 'boot', 'expected': None, 'files': []}
+        self.assertEqual(self.problems([boot], guide), [])
+        self.assertEqual(len(self.problems([boot], '')), 1)
+        self.write('examples/board.cpp', '')
+        got = self.problems([boot], guide)
+        self.assertEqual(len(got), 1)
+        self.assertIn('examples/board.cpp: no test', got[0])
+        board = {'test': None, 'expected': None, 'files': [str(self.d / 'examples/board.cpp')]}
+        self.assertEqual(self.problems([board, boot], guide), [])
+        got = self.problems([board, dict(boot, test='boot_other')], guide)
+        self.assertEqual(len(got), 1)
+        self.assertIn('no tier runs the test boot,', got[0])
+
+    def test_a_tier_runs_what_its_selection_takes(self):
+        it = types.SimpleNamespace(tests=['a', 'b', 'c', 'off'], disabled={'off'},
+                                   labels={'a': ['qemu', 'build-target:long_x'],
+                                           'b': ['qemu', 'long']})
+
+        def names(select):
+            return [t['test'] for t in ug.tier_tests(it, select)]
+        self.assertEqual(ug.tier_tests(it, ['-R', '^a$']),
+                         [{'test': 'a', 'expected': None, 'files': []}])
+        self.assertEqual(names(['-LE', '^(long|quiet)$']), ['a', 'c'])
+        self.assertEqual(names(['-L', '^long$']), ['b'])
+        self.assertEqual(names(['-LE', '^long$', '-E', '^c$']), ['a'])
+        self.assertEqual(names(None), [])
 
     def test_a_picture_is_compared_as_any_output_is(self):
         self.write('examples/task.svg', '<svg>a</svg>\n')

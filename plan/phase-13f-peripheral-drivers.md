@@ -485,7 +485,7 @@ QEMU models the blocks of the first six items; the last has register models.
       speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
       learns super speed and the 512-byte 09h control endpoint.
       `xhci_test` (on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
-      `xhci_bench`, `xhci_example`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
+      `xhci_bench`, `xhci_first`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
       and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
       `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
       `kernel_xhci_demo_footprint`.
@@ -497,7 +497,20 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
       tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
-      `partial: only the kernel-image platform composes it`.
+      `partial: only the kernel-image platform composes it with a class driver (x86-64:
+      the guide's image, below)`.
+  - [x] A PC: `examples/xhci_pc.cpp` finds the controller where the firmware has put it
+        (`pci::enumerate`, `read_bar`), and `guides_qemu` boots it on `q35` behind a root
+        port, where it names a stick, a keyboard and a hub.
+    - [ ] A real PC: several controllers (the example takes the first), an IOMMU that the
+          firmware left on, a legacy handoff. Closed in phase 15.
+  - [ ] A DMA domain that is not coherent, which the Pi 4B and 5 have (phases 15f and
+        15g): the driver refuses one at compile time (`static_assert(Dma::coherent)`).
+        The board's side is RP1's `platform::pci_dma` item below. Closed by the driver's
+        side: rings, contexts, the event ring and the scratchpads in memory that the
+        processor does not cache, or cleaned and invalidated line by line around each
+        access, transfers through the domain's `sync` calls, and `xhci_test` over a model
+        domain that loses what was not cleaned.
   - [x] What the controller and the devices supply, read against its bounds (not the
         adversarial review): `init` takes the register window's size and refuses or
         passes over what the capability registers place outside it (`xhci_caps_test.cpp`,
@@ -534,6 +547,24 @@ QEMU models the blocks of the first six items; the last has register models.
     - [x] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt
           loses no packet: it is stopped before the request and queued again after it
           (`xhci_configure_test.cpp`).
+    - [x] A request to address 0 reaches the device on the port reset last, or fails. A
+          device whose enumeration ended early had answered for the next port's, so that
+          a write to one stick would have gone to another. The controller disables its
+          root ports, `hub_device::enumerate_port` its hub's; the contract for both
+          (`vtr/usb/testing/next_port.hpp`) runs over `xhci`, `dwc2` and `usb`'s model.
+          The model only: no QEMU device fails its enumeration.
+      - [ ] Behind a hub a device can still be at address 0 while a root port, or
+            another hub's port, is enumerated: when a coroutine frame was refused, or the
+            hub did not disable its port (hazard in `usb`'s README). Only that hub's
+            object knows, and a root port's reset cannot wait for a request. Design: the
+            host has a record {the hub's `device`, port}, which `hub_device` sets before
+            its port reset and clears after SET_ADDRESS or the disable. `enumerate` first
+            sends the disable that is owed, and fails if the hub refuses it. The host
+            drops the record with the hub's address, and a host type without hubs has
+            neither record nor request.
+      - [ ] Mutations not proven again since the models of `xhci` and `usb` changed: 96
+            entries of `xhci`, 93 of `usb` and 28 of `dwc2`, 40 to 110 minutes. Run them
+            in parts of under 20 minutes, one component at a time.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

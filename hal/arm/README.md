@@ -1,14 +1,15 @@
 # arm
 
 Status: experimental (0.1.0). Decisions 0025, 0036, 0059.
+Names: target `vtr::arm`, include `<vtr/arm/...>`, namespace `vtr::arm`.
 
 Arm IP blocks that Arm boards share, whatever the CPU around them: the GICv2 (GIC-400)
-and its v2m MSI frame, the PL011 UART and the PL031 RTC's counter. Header-only templates over a `regs::block`
-bus: `regs::mmio_bus` on a board, `regs::sim_space` in the tests. Every address,
-interrupt and clock comes from the device tree; nothing here knows a board. The machine
-code that runs them (vectors, the cores, the doorbell) is `hal/aarch64`'s; the boards
-are `platforms/aarch64-uefi` (QEMU virt) and `platforms/aarch64-kernel` (raspi3b,
-raspi4b, virt, xlnx-zcu102).
+and its v2m MSI frame, the PL011 UART and the PL031 RTC's counter. Header-only templates
+over a `regs::block` bus: `regs::mmio_bus` on a board, `regs::sim_space` in the tests.
+Every address, interrupt and clock comes from the device tree; nothing here knows a board.
+The machine code that runs them (vectors, the cores, the doorbell) is `hal/aarch64`'s; the
+boards are `platforms/aarch64-uefi` (QEMU virt) and `platforms/aarch64-kernel` (raspi3b,
+raspi4b, virt, xlnx-zcu102). [USAGE.md](USAGE.md) shows it in use.
 
 - The GICv2 distributor and CPU interface (IHI 0048B): SPIs masked and routed, per-core
   interfaces, SGIs (also to this core alone on a uniprocessor GIC), the device tree's
@@ -25,10 +26,13 @@ API: `vtr/arm/gicv2.hpp` (`gicv2`, `take_pending`, `decode_spi`, `msi_frame`),
 `stream`), `vtr/arm/pl031.hpp` (`read_seconds`: the PL031 RTC's count, read only, or why
 not: another part, a stopped counter); each header's comments are the contract.
 
-Example: `examples/arm_example.cpp` (a PL011 line and an SGI over the models).
+Examples: `examples/arm_scanner.cpp` (a barcode scanner on a PL011, over its model),
+`examples/arm_scanner_virt.cpp` (the same on QEMU's `virt`, by interrupt; booted by
+`kernel_guides_virt_qemu`), `examples/arm_queue.cpp` (one `read` that brings two codes)
+and `examples/arm_silence.cpp` (a `read` with a time limit).
 
-Untrusted input: the bytes and line conditions arriving at the PL011 (`port::poll`), fuzzed by `arm_pl011_fuzz`
-Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`
+Untrusted input: bytes and line conditions at the PL011, fuzzed by `arm_pl011_fuzz`.
+Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`.
 
 ## Files
 - `include/vtr/arm/gicv2.hpp`: the GICv2 distributor and CPU interface, SGIs,
@@ -41,12 +45,13 @@ Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`
 - `include/vtr/arm/testing/pl011_model.hpp`: the PL011 register model, for this
   component's tests and those of the drivers built on it.
 
-## Ownership and lifetime
-The drivers own no memory beyond their counters. A `port` owns its two rings and holds
-at most one read and one write awaiter; the awaiter (in the caller's frame) owns the
-lease until the operation completes, and a canceled or closed operation hands the lease
-back unchanged. `stream` is a handle: moving it leaves the source closed; closing it
-does not stop the port (`stop` does, and what waits throws `state_conflict` (`closed`)).
+## Ownership, cancellation, allocation
+Nothing allocates. The drivers own no memory beyond their counters. A `port` owns its two
+rings (512 bytes each by default) and holds at most one read and one write awaiter; the
+awaiter (in the caller's frame) owns the lease until the operation completes, and a
+canceled or closed operation hands the lease back unchanged. `stream` is a handle: moving
+it leaves the source closed; closing it does not stop the port (`stop` does, and what
+waits throws `state_conflict` (`closed`)).
 
 ### Errors
 The PL011 stream is a converted stream (decision 0096): a read or write on a closed
@@ -58,7 +63,7 @@ port is left as it was. Values: the byte count, 0 at the BREAK, `canceled`, and
 `no_buffer_space` when another read or write already waits. The line's framing, parity
 and overrun errors are counted, never thrown (line-rate input, item 4.3).
 
-## Bounded waits
+## Limits and frames
 `put`'s wait for room (`max_polls`, for each character; `room` and `send` do not wait, and
 the console has a bound of its own over them, `machine::serial_line`), the busy wait in
 `open` before the line is reprogrammed (`max_polls`), `service`'s receive and transmit
@@ -72,9 +77,9 @@ due is counted once in `drain_waits` and looked at again at the next poll (kicke
   composition that runs a stream on the console UART prints nothing meanwhile (as
   `platforms/aarch64-kernel/demo/uart_demo.cpp` does); a panic's text is let through
   on purpose.
-
-## Allocation
-None. A `port` is its rings (512 bytes each by default) plus a few words.
+- `stream = port.connect()` over a stream that is still open gives a closed one: the
+  assignment closes the old handle after the new one is made, and both are the same
+  port's. Close the old one first.
 
 ## Not supported
 - The PL011's DMA: this component moves a byte per register access. `port` takes a device

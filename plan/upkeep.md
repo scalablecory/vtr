@@ -206,10 +206,11 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
         when 0113 step (c) retires `page_heap` on the constrained targets, or share
         them then.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] Remove `core-cache` (WR-C6, S): `libraries/core/core-cache/` is superseded and has
-        no user outside itself (its test, benchmark and example). The other allocators the
-        review counted each have users. Remove it from `cmake/registry.json`,
-        `libraries/README.md` and every reference in one pass.
+  - [x] `core-cache` is removed (WR-C6; 2026-12-24, with 12l's batch 2). It had no user
+        outside itself; decision 0040's second amendment says what is given up. The other
+        allocators the review counted each have users.
+    - [ ] Its name is left in the `TSAN` pattern of `tools/ci/run.py`, where it matches
+          nothing, and in that file's tests.
   - [ ] The ring's doorbell fences once for each message (WR-C9, S; documentation only):
         `should_ring` starts with `A::fence()`
         (`libraries/core/sync/include/vtr/sync/rings.hpp`), and the headers' examples
@@ -223,6 +224,12 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `simulation_stop_sweep_test` has not run on windows-clang since `dns-failures` changed
+      it (2026-12-24): Windows Defender took the fresh program for
+      `Trojan:Win64/Disdroth.EM!MTB`, a guess of its machine learning, and deleted it at its
+      start. ctest says "Invalid argument" and the file is gone. Nothing of ours is changed
+      to please it, and its settings are the owner's. It passes on Linux with both compilers
+      and ASan. Close this when it has run on Windows.
 - [ ] Local `dies()` panic checkers in `pools_test.cpp`, `time_test.cpp`,
       `timer_owner_test.cpp`, `executor_test.cpp`, `steering_test.cpp` and
       `http2_streaming_test.cpp` (grep `dies(`) move onto `vtr/testing/panics.hpp`.

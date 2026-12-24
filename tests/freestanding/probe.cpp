@@ -38,6 +38,7 @@
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/parse/feeder.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -51,6 +52,31 @@
 namespace {
 vtr::task<int> child() { co_return 1; }
 vtr::task<void> parent(int* out) { *out = co_await child(); }
+
+// A message is two bytes: the least for which a feeder keeps one.
+struct pair_kernel {
+  template <class It, class End, class Sink>
+  vtr::parse::status run(It& pos, End end, Sink& sink) {
+    if (!vtr::parse::available(pos, end, 2))
+      return vtr::parse::status::need_more;
+    const It first = pos;
+    ++pos;
+    ++pos;
+    sink(vtr::parse::span_of(first, pos));
+    return vtr::parse::status::done;
+  }
+};
+int bytes_fed() {
+  static vtr::parse::feeder<pair_kernel, 2> feeder;
+  int bytes = 0;
+  auto count = [&](std::span<const char> part) { bytes += static_cast<int>(part.size()); };
+  for (const std::string_view text : {std::string_view("abc"), std::string_view("d")}) {
+    std::span<const char> piece = text;
+    while (feeder.feed(piece, count) == vtr::parse::status::done) {
+    }
+  }
+  return bytes;
+}
 } // namespace
 
 extern "C" int vtr_freestanding_probe() {
@@ -70,5 +96,5 @@ extern "C" int vtr_freestanding_probe() {
   auto from_slab = paged.try_acquire();
   auto object = objects.acquire(2);
   return static_cast<int>(s.size()) + out + (object ? *object : 0) +
-         static_cast<int>(from_slab.capacity());
+         static_cast<int>(from_slab.capacity()) + bytes_fed();
 }

@@ -2,7 +2,7 @@
 
 # x86-64 PC (UEFI): support
 
-**Hardware: 14 emulated, 1 modeled, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 14 host-tested.
+**Hardware: 15 emulated, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 14 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web applications (the M1 application and hello-web) as UEFI images for an x86-64 PC or virtual machine. Emulator: QEMU's `q35` with OVMF, on KVM. Under KVM the instructions run on a real processor; the machine around it is emulated.
@@ -29,7 +29,7 @@ See [the board's README](../../platforms/x86_64-uefi/README.md), [its bring-up o
 | Ethernet (Intel e1000e and igb) | **emulated** | [`e1000`](../../hal/e1000/README.md) | `m1_uefi_e1000e`, `m1_uefi_e1000e_shipped`, `m1_uefi_igb` and 1 more | [15](../../plan/phase-15-hardware.md): x86-64 bare metal on a real Intel NIC |
 | Disk (virtio-blk) | **emulated** | [`virtio`](../../hal/virtio/README.md) | `storage_demo_uefi` | - |
 | Disk (NVMe) | **emulated** | [`nvme`](../../hal/nvme/README.md) | `storage_demo_uefi` | - |
-| USB (xHCI) | **modeled** | [`xhci`](../../hal/xhci/README.md) | `xhci_test`. No image of this board links the driver; it is booted on QEMU's AArch64 `virt` | - |
+| USB (xHCI) | **emulated** | [`xhci`](../../hal/xhci/README.md) | `guides_qemu`. A test image names what is plugged in (a stick, a keyboard, a hub); no application uses it | - |
 | SATA disks, IOMMU and TPM | **unstarted** | - | In no plan item | - |
 
 ## Libraries

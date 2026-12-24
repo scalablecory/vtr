@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
+  what is plugged in, what comes and goes, a stick, devices that fail, a controller that
+  stops, and the board's side, which QEMU boots as a PC and as an Arm machine. It says
+  first on which machines the driver works today. The README has a `Names:` line.
+- Fixed: a device whose enumeration failed before it had an address answered for the next
+  port's. Its slot stayed the one of address 0, so the enumeration of another root port,
+  or of a hub's port, read and addressed that device and reported it as the other's. A
+  port's reset now ends the older device's turn: its slot is disabled, and its root port,
+  if a USB 2 one, until that is reset again. A hub's port reset that fails, or is out of
+  reach, leaves nothing at address 0 (`not_connected`).
 - A failed OUT says whether the device may have taken a packet of it
   (`usb::transfer::untouched`), from the residue of its last event.
 - Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain with

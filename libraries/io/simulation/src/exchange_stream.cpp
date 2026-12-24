@@ -12,14 +12,15 @@ using vtr::time::instant;
 
 // One end's state, owned by the backend (io_backend::make), so the events scheduled for it
 // outlive the exchange_stream handle.
-struct exchange_end {
+struct exchange_end final : endpoint {
   world* sim = nullptr; // the backend's world: events, randomness, the trace
   exchange_end* peer = nullptr;
   vtr::buffer_pool* source = nullptr; // receive buffers come from it
   exchange_config cfg;
   std::deque<vtr::lease> rx;        // received buffers, oldest first
   io::lease_read* reader = nullptr; // the outstanding read while it waits for rx
-  io::write_list writes;            // pending writes, in the order issued
+  instant reader_since{};           // when it began to wait
+  mutable io::write_list writes;    // pending writes, in the order issued (front() is not const)
   instant last_arrival{};           // keeps this end's arrivals at the peer in order
   exchange_stats stats;
   std::uint64_t tag = 0;
@@ -33,6 +34,18 @@ struct exchange_end {
   instant arrival() noexcept {
     last_arrival = std::max(sim->now() + cfg.latency, last_arrival);
     return last_arrival;
+  }
+
+  void list_waits(std::string& out) const override {
+    const std::string stream = " on exchange stream " + std::to_string(tag);
+    if (reader != nullptr)
+      append_wait(out, "read" + stream, reader_since);
+    if (writes.empty())
+      return;
+    // The first write only: the others wait for it. What has arrived waits for the peer.
+    const instant arrives{static_cast<std::int64_t>(writes.front().stream_word)};
+    if (arrives <= sim->now())
+      append_wait(out, "write" + stream + ", which the peer does not read", arrives);
   }
 };
 
@@ -174,6 +187,7 @@ void exchange_read_ops::issue(exchange_end& e, io::lease_read& op) {
     (void)op.deliver({});
   } else {
     e.reader = &op;
+    e.reader_since = e.sim->now();
   }
 }
 

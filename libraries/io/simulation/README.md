@@ -3,7 +3,11 @@
 Status: preview (0.4.0). Hosted-only: portable code, but uses the standard library
 heap and containers.
 
-Names: target `vtr::simulation`, include `<vtr/sim/...>`, namespace `vtr::sim` (decision 0035).
+Names: target `vtr::simulation`, include `<vtr/sim/...>`, namespace `vtr::sim` (decision
+0035).
+
+**[How to use it](USAGE.md)**: search a thousand seeds for the run that goes wrong, repeat
+it, take the memory away, and cut a connection into pieces.
 
 Deterministic simulation for tests: a virtual clock, seeded randomness and simulated
 devices with latency and faults. The same seed and inputs produce the same event trace,
@@ -51,24 +55,18 @@ the family that refuses runs with a seeded probability, after a count or beyond 
 limit until `recover()`, counting the runs and pages it holds: decision 0113 item 11).
 Each header's comments are the reference.
 
-Determinism: the same seed and inputs produce the same trace hash
-(`tests/lifetime_test.cpp`). The cancellation and lifetime suite also lives in
-`tests/lifetime_test.cpp`.
-
-Example: `examples/simulation_example.cpp` (a day of jittered timers in virtual time, run
-twice with one seed and compared).
-
 Untrusted input: none
 Footprint gate: `simulation_footprint`
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 
-The world owns its event queue (`std::function` callbacks on the heap); devices own their
-queued frames and messages. Operations go through the same op table design as the real
-backends, so an operation owns its lease until terminal completion, an abandoned read
-keeps its buffer, and a late completion for a reused slot is ignored, exactly as with
-io_uring and virtio (the lifetime suite checks it). Everything is single-threaded and
-deterministic: no wall clock, no OS randomness, no threads.
+A test-only library, hosted, and it allocates freely. The world owns its event queue
+(`std::function` callbacks on the heap); devices own their queued frames and messages.
+Operations go through the same op table design as the real backends, so an operation owns
+its lease until terminal completion, an abandoned read keeps its buffer, and a late
+completion for a reused slot is ignored, exactly as with io_uring and virtio (the lifetime
+suite checks it). Everything is single-threaded and deterministic: no wall clock, no OS
+randomness, no threads.
 
 ### Errors
 
@@ -87,29 +85,38 @@ unreachable); without it such a datagram is dropped silently.
 | `stream::shutdown_write()` | `state_conflict` (`closed`) on a closed end |
 | `datagram_socket::bind` | `state_conflict` (`address_in_use`) |
 | `datagram_socket` receive, send | `state_conflict` (`closed`) pending at `close()` or after it |
+| `world::run`, `sim_network::run` | `out_of_space` (`no_space`) when the frame that starts the task is refused; the task is destroyed unstarted |
 | `packet_port` receive, `try_transmit` | `io_failure` after `fail()`; `try_transmit`: `invalid_argument` for an empty frame or one over the MTU and header |
 
 The guarantee is basic: a stream or socket stays closeable, and `close()`, `abort()` and
 destruction are `noexcept`. `legacy::stream`, `legacy::make_stream_pair` and
-`legacy::datagram_socket` are the same devices in the form from before the decision
-(every code a value, `bind` and `shutdown_write()` returning `io::result`); `legacy::stream`
-is `io::legacy_stream<stream>` and `legacy::datagram_socket` derives from
+`legacy::datagram_socket` are the same devices in the form from before the decision (every
+code a value, `bind` and `shutdown_write()` returning `io::result`); `legacy::stream` is
+`io::legacy_stream<stream>` and `legacy::datagram_socket` derives from
 `io::legacy_datagram_socket<datagram_socket>` (async-io's `legacy.hpp`: a failure's lease
 comes back empty, a write after the shutdown is `closed`): the callers' tests that use
-them (http, http2, ntp, quic) move to the converted form as phase 13j's E8 and
-E9 items convert those libraries, and the legacy form goes with the last.
+them (http, http2, ntp, quic) move to the converted form as phase 13j's E8 and E9 items
+convert those libraries, and the legacy form goes with the last.
 
-## Not supported
+## Limits and frames
 
-- Freestanding builds (it uses the hosted heap and containers; it is a test library).
-- Modelling CPU time: virtual time only advances while every task waits, so code runs in
-  zero virtual time.
-- Wall-clock pacing (a simulation runs as fast as the host does).
+None of its sizes is fixed: the event queue's callbacks, stream buffers and the objects
+`make` creates come from the heap. Its operations are awaiters over its op table and take
+no coroutine frames (`world::run` drives the task it is given; it is not a coroutine).
 
 ## Known hazards
 
-- An `ethernet_segment` is a hub: every frame visits every port (each filters by MAC), O(ports)
-  per frame.
+- **A loop of your own over `world::wait` can spin:** `wait` with no event and no deadline
+  returns at once. `exec::run` panics there and says what waits (`world::stalled`), and
+  `world::run` returns false; a hand-written loop checks `pending_events()`.
+- **`who_waits` knows the devices, not the tasks.** Tasks that wait for each other, for an
+  event, a queue or a `when_all`, are only counted, and only those of
+  `executor::spawn`. Beside a source that tells no `next_deadline()` nothing is
+  concluded, and a world in which nothing can happen still spins.
+- **A receive given an empty lease does not fail:** it waits, takes the next datagram,
+  truncated to nothing, and the datagram is lost. Check each lease from a pool first.
+- An `ethernet_segment` is a hub: every frame visits every port (each filters by MAC),
+  O(ports) per frame.
 - A `stream` has no backpressure: a write completes at once and its bytes wait in the
   peer's receive buffer, which grows without bound, and a read erases from its front
   (O(buffered bytes)). A test that writes much more than it reads grows memory and slows.
@@ -129,36 +136,23 @@ None of these limits the 1,000-client M1 composition (`m1_sim_week`, measured
 Its clients run on the native stack over one segment of 13 ports, so it makes no stream
 pairs and a fixed number of objects, and the hub costs 13 port visits per frame.
 
-Limits, allocation and frames: a test-only library, hosted, and it allocates freely
-(the event queue's callbacks, stream buffers, the objects `make` creates); none of its
-sizes is fixed. Its operations are awaiters over its op table and take no coroutine
-frames (`world::run` drives the task it is given; it is not a coroutine).
+## Not supported
+
+- Freestanding builds (it uses the hosted heap and containers; it is a test library).
+- Modelling CPU time: virtual time only advances while every task waits, so code runs in
+  zero virtual time.
+- Wall-clock pacing (a simulation runs as fast as the host does).
 
 ## Verification
 
-- `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
-  chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
-  packet, clock, memory-provider and entropy contracts, every fixture converted (the
-  thrown kinds and the leases back in the pool); `stream::abort()` read by the peer before
-  and after the reset arrived; a port unreachable (`refuse_unbound`) a value on the next
-  receive, once; `faulty_provider` against the paging contract, its huge pages granted and
-  refused, and its refused decommit; `faulty_allocator`'s refusals after a count, beyond
-  its page limit and by a seeded probability, its recovery, and a `paged_buffer_pool` over
-  it refused a slab and growing after. Mutations: `tests/mutations.json`, each killed.
-- `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
-  suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
-  gives the same trace and another seed differs, and a stream's trace does not depend on
-  what ran earlier in the process.
-- `tests/simulation_exchange_test.cpp` (`simulation_exchange_test`, 20 cases): async-io's
-  `stream` contract suite and its panic cases on `exchange_stream`, also with writes cut
-  at random under a queue of 3; the suite on `stream` through `byte_stream_as_stream`, and
-  the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue
-  bound stopping a writer, an empty source holding deliveries, replay from a seed, and
-  `io::reader` finding a head's end across buffers cut at random; `exchange_config::valid`.
-- `tests/simulation_stop_sweep_test.cpp` (`simulation_stop_sweep_test`, 8 cases): the
-  sweeps find each fault of a toy run, at its moment.
-- Every network test in the repository runs on it, including the simulated M1
-  composition (`m1_sim*`).
+Each device passes async-io's contract suite for its concept, ideal and with its faults,
+and `faulty_provider` and `faulty_allocator` theirs. The same seed gives the same trace.
+Abandoned operations, late completions and exhausted pools have cases of their own, and
+the stop sweeps find each fault of a toy run at its moment. A world in which nothing can
+happen names each operation that waits, for every kind of device. The examples' outputs
+are tests too, and every network test in the repository runs on this library, the
+simulated M1 composition (`m1_sim*`) included. What each file covers and where its
+mutations are is in `tests/README.md`.
 
 ## Benchmarks
 

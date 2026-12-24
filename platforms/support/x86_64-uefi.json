@@ -32,7 +32,7 @@
   {"function": "Disk (virtio-blk)", "component": ["virtio"]},
   {"function": "Disk (NVMe)", "component": ["nvme"]},
   {"function": "USB (xHCI)", "component": ["xhci"],
-   "note": "No image of this board links the driver; it is booted on QEMU's AArch64 `virt`"},
+   "note": "A test image names what is plugged in (a stick, a keyboard, a hub); no application uses it"},
   {"function": "SATA disks, IOMMU and TPM", "note": "In no plan item"}
  ],
  "exercises": {
@@ -57,6 +57,7 @@
   "reset_qemu": ["Reset"],
   "storage_demo_uefi": ["Disk (virtio-blk)", "Disk (NVMe)"],
   "xhci_test": ["USB (xHCI)"],
+  "guides_qemu": ["USB (xHCI)"],
   "unwind_frames_qemu": ["unwind", "cxxabi"],
   "charconv_values_qemu": ["charconv"],
   "coro_exceptions_qemu": ["coro", "executor"],

@@ -129,7 +129,10 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
-and `malloc-shim`, which a program is started with and does not call.
+and `malloc-shim`, which a program is started with and does not call. From batch 14
+`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
+buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
+chip is found, and no board here starts with it yet.
 
 ## Who does it
 
@@ -342,8 +345,7 @@ parts of the same area, each closed as a batch.
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
-      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
-      `core-cache`.
+      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`.
   - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
         programs, for a throw that is caught, one that nobody catches and one in a
         coroutine; Windows and images are only linked to. Cut: "only your application's
@@ -371,6 +373,66 @@ parts of the same area, each closed as a batch.
           a test that it does not have.
     - [ ] That test only configures. No test builds and runs a project for Windows; `iocp`'s
           first program did as one, by hand (RelWithDebInfo and Debug).
+  - [x] `unwind` and `cxxabi`: informed demos, in the short form. One image shows a throw,
+        its destructors and its `what()`, another a panic two calls deep with its
+        functions named; both boot in tests (`guides_qemu`, `guides_panic_qemu`). Cut: a
+        backtrace on microcontroller boards. A fresh agent wrote a greenhouse's sensor
+        errors (compiled, not booted). It had to guess how `symbolize.py` is called, that
+        an uncaught exception does not show its `what()`, and which boards print a trace;
+        the guides say so now.
+  - [x] `core-cache`: no guide, since the library is removed. Its guide had two programs
+        and a measurement (`research/core-cache/`), and what these showed was that a
+        reader should take `default_pool`: about as fast, and nothing to flush (decision
+        0040's second amendment).
+  - [x] `executor`: an informed demo. A rocket in seven programs: a countdown, a valve with
+        a time limit, a beacon that runs until it is stopped, engines of which one fails,
+        what a thousand tasks cost, one that lets nobody in, and a test. Cut: `yield` as the
+        whole cure for a task that computes, since timers still wait for 64 of them. A fresh
+        agent's coffee machine was right as soon as it compiled; it had to guess three
+        headers, now named. Its sceptical pass found the race's "go" when nobody had
+        answered, a `catch` that missed `std::bad_alloc`, and that `exec::when_all` was not
+        shown at all, though it is the easier tool.
+  - [x] `simulation`: an informed demo. A pizza ordered over a radio that loses messages: a
+        search over a thousand seeds finds the evening with two pizzas and shows the cure
+        in foul weather; memory that runs out; text in pieces. The same code orders over
+        `uring::udp_socket` (run by hand). Writing it found that a receive with an empty
+        lease loses a message (12m). A fresh agent's collector of readings was right after
+        three compiles; the guide had not named the settings of the network, now a table.
+        Its sceptical pass found the check that a storm breaks, a shop that remembered one
+        order, and that an allocator which refuses in the middle of a run changes nothing.
+        Cut: "Every network test runs on it".
+  - [ ] `async-io`, the last of the batch, waits for the branches that change it
+        (`plan/claims.md`).
+  - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
+        clock without floating point, and the shortest text of a `double`. Also run: odd
+        inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
+        agent's reader of `name=temperature` lines was right at once. Changed: what
+        `to_double` accepts, and a limit for text from strangers.
+  - [x] `parse`: an informed demo. The text of a mail over pieces, from a reused read
+        buffer and in a test of every cut; 400,000 random mails in random pieces gave what
+        a plain parser over the whole text gives. A sceptical reader ran the class that it
+        first told people to copy: a second message in one read waited for the next, and
+        after a refusal it kept all that came. That class is now `feeder`, in the library.
+        A fresh
+        agent's remover of C comments was right however it is cut, once it had
+        `check_splits`' header, which the guide did not name. It would write a loop over
+        the bytes instead, and the guide now says when that is better. Its doubts led to
+        a defect: a parser that looked further ahead than two bytes ended the program on
+        some cuts (fixed).
+  - [x] `wide`: an informed demo. Clock ticks, a standard deviation without rounding and a
+        factorial that stops in time; the results were checked in Python. A fresh agent's
+        largest Fibonacci number in 192 bits was right at once. Changed: what an
+        overflow leaves behind, and the types of `low64` and `isqrt`.
+  - [x] `fmath`: an informed demo. A dimmer's table made by the compiler, a die, a poll.
+        Measured against `<cmath>`: `pow` takes ten times as long, and the guide says to
+        use `<cmath>` where there is one. A fresh agent's sine table and load balancer
+        check compiled and ran. Cut: "works for anything that you can count", and errors
+        by weekday, which are not independent.
+  - [x] `linalg`: an informed demo. A scale's calibration and the ingredients of a granola.
+        Writing it showed that `nnls` called right answers not converged, and that both
+        functions let a NaN pass; a reader found more, now fixed (12m). A fresh agent's
+        thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
+        lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -564,9 +626,9 @@ parts of the same area, each closed as a batch.
     - [x] `topology-linux`: `today:` `sched_setaffinity`, `taskset` and `hwloc`. Its README
           said that the affinity is the program's to apply; `discover` applies it, and what
           it does not see is a limit on CPU time.
-  - [ ] Seen on the way, outside the batch: the table in `gheap`'s guide compares with
-        glibc's defaults (779 ns for 4 KiB). With `glibc.malloc.hugetlb=1` glibc takes some
-        21 ns there, about as long as the heap, and that guide does not say so.
+  - [x] `gheap`'s guide says below its table that glibc's column is without
+        `glibc.malloc.hugetlb=1`, with which 4 KiB takes 19 ns and not 779, and what small
+        blocks that stay cost. Why they do is a question in `gheap`'s 12m item.
 - [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
       each tried by a fresh reader.
   - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing
@@ -629,13 +691,151 @@ parts of the same area, each closed as a batch.
   - [x] The findings of a sceptical reader on the seven guides that had none: worked in,
         with a server in `rio`'s guide that forged addresses cannot fill, and blocking calls
         in its comparison.
-- [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
-      `hal/hyperv`.
-- [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
+- [x] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
+      `hal/hyperv`. An intent review said that they serve the request, and its second
+      reading agreed with the three grades. It missed what the Hyper-V guide's program
+      allocates, which the guide now says.
+  - [x] The pilot, `virtio`, in the full form, since a program calls the driver itself: an
+        informed demo. `today:` under Linux the kernel's drivers, `pread` and a socket;
+        without an operating system the firmware's disk service until it is sent away. A
+        fresh agent wrote a copier from one disk to another from the guide. It guessed three
+        names wrong (`max_blocks`, `capacity`), so it did not compile; the guide has them
+        now, and an example of bare frames, which it could not sketch. A sceptical reader
+        ran the examples on other input and found that the guard switched off a healthy
+        disk after 30 s, that a buffer read into twice shows the old block, and that the
+        image left its card running. All three are put right, and tried.
+    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
+          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
+          README; wanted: `probe` starts from nothing, with a test of two functions.
+  - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
+        not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
+        calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
+        the largest free piece of memory as a bar. It guessed the fields of a piece and of
+        the framebuffer (two wrong: `base` and `size` of a piece), did not know that
+        `reserve_framebuffer` returns nothing, and found no clock to wait by; the guide
+        has these now, and why sending the firmware away goes wrong by hand. A sceptical
+        reader found that nobody runs the constructors of global objects, that a PC goes
+        dark before one can read the text, and that `console_init` differs on Arm; the
+        guide says so.
+  - [x] `hyperv`, in the full form, since a program calls the drivers: an informed demo.
+        `today:` the kernel's drivers under Linux or Windows, and a file, a socket and
+        `time()`; without an operating system nothing that we know of but one's own driver.
+        A fresh agent wrote a recorder that survives its disk controller taken away and
+        given back. It guessed `block_count()` and `block_size()`, so it did not compile,
+        and each write was refused, since a borrowed lease is empty; the guide has both now.
+        A sceptical reader found that the adapter's loop lent the same memory again although
+        the host had kept it, that the diary did not leave the bus when `stop` threw, and
+        four sentences that were wrong or half true. All are put right. The loop was tried
+        with an adapter that hangs, one taken away while it is asked, a host that keeps the
+        memory, and a stop meanwhile.
+    - [ ] The guide's image has not written its diary on a real Hyper-V, nor has a VHDX file
+          that `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that
+          starts with `switched` at location 1. Without one it got past the host's time and
+          said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
+          `tools/hyperv/README.md`).
+    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
+          still holds from an earlier device. Wanted: a line in `host.violations`, with a
+          test.
+- [x] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
+  - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a
+        tier runs the test (`tools/tests/usage_mutations.json`).
+  - [x] The pilot, `aarch64`, in the short form: an informed demo. `today:` Linux on the
+        Pi, and Circle without Linux; the guide advises both, since no image has booted on
+        a real board. A fresh agent wrote a lamp that blinks. It had to invent every
+        `#include`, because the guide showed a region of its example; it shows the whole
+        file now. With those lines put right the program ran on QEMU by the four steps
+        that the guide gained: 6 lines, 6 timer interrupts. The guide also says now that
+        the board turns itself off, where the coroutines' memory comes from, and which
+        page has the files for a Pi's SD card. The example which printed a page table is
+        gone: `aarch64_drivers_test` has the same.
+  - [x] `x86_64`, `cortex_m` and `riscv`, in the short form: informed demos. `today:` Linux
+        with `SCHED_FIFO` and `isolcpus`; the maker's SDK or Embassy; the maker's SDK. The
+        guides advise these, since none of the three has run on a real machine. A fresh
+        agent wrote a metronome, a house with a door and a window, and the paint robot with
+        a list of its tiles. All three compiled as written and ran on QEMU. It could write
+        the coroutines of `riscv` only from the other two guides, so its example has one
+        now. The guides say now how long an interrupt is kept, where the whole path of the
+        image is, what a complete program looks like, and that nobody has measured the
+        strobe light on a PC.
+  - [x] `barrier` and `sifive`, in the short form: informed demos. `today:` a fence of C++
+        or the processor's own instruction; Linux's driver. A fresh agent wrote a driver
+        that receives packets, and a thermometer on chip select 1. Both compiled as written.
+        The driver ran. The thermometer did not: `attach` refused it, since the block has
+        one chip select unless the program says `chip_selects`, which the guide did not
+        name. With `.chip_selects = 2` it ran, and the guide says so now, as well as what a
+        full queue does, that `flash_interface` does not depend on the device, and why a
+        sleeping processor makes a transfer late. The guide of `barrier` had no line for
+        giving a buffer back after reading it, and did not say that its test misses either
+        one of two barriers; it has both now.
+  - [x] `arm`: an informed demo. `today:` Linux's `/dev/ttyAMA0`; without Linux, Circle on
+        a Raspberry Pi. A fresh agent wrote a GPS receiver at 4800 baud that gives up after
+        two seconds without a character. It did not compile as written: the guide said only
+        "give `read` a cancel token", so the header, the type and the call were guesses.
+        With these three names corrected it compiled and ran, and gave the right lines. The
+        guide has a section on time limits now, with an example that runs, and says early
+        that there is no parity, that the PC program opens no real port, and which numbers
+        of the board example come from the device tree.
+  - [x] `bcm2835`: an informed demo. `today:` `vcgencmd` and `/dev/watchdog` on Linux;
+        without Linux, Circle. A fresh agent wrote a brewing box: it asks for the board, its
+        memory and the processor's speed, and a watchdog guards each round. It compiled as
+        written, and its output was right. It asked for 20 seconds, and the guide had told
+        it that the chip counts to 16. The call for the speed and the type of an error it
+        had to guess. The guide has a table of the questions now, its first program tells
+        "no answer" from "not known", and the models' switches are named.
+  - [x] `rp1`: an informed demo, short form. `today:` Linux with `libgpiod`; nothing here
+        starts on a Pi 5. A fresh agent wrote the door of a chicken coop on the model, with
+        a link that is lost while the door moves. One name was invented, the model's call
+        that takes the link away; with `link_down()` in its place it compiled, and its
+        output was right. The guide has that case as an example now: a waiting task sleeps
+        on, and an output stays as it was.
+  - [x] `rp2350`: an informed demo. `today:` the Pico SDK, which has the first program among
+        its examples. A fresh agent wrote a servo for a garden gate with a PIO program of
+        its own. It compiled as written and measured the right pulses on the model. It did
+        without a loop, because the guide showed none, so its servo stops when the queue is
+        empty. The guide has a servo now that repeats its pulse, with labels, a jump and
+        what `load` refuses, and says that PWM and the SDK do this one better.
+  - [x] Each guide of a processor, a chip or a part of one begins with a table, "Where it
+        works today", after the lead's rule of 2026-12-24. No example of the batch loops
+        over several devices.
+  - [x] Intent review: "serves", no findings. It noted that `bcm2835`'s guide leaves the
+        picture on the screen out, which is in 12m now, and that all guides so far are
+        informed demos, so the grade alone does not say which API to improve first.
+  - [x] A second reader checked five of the guides against the code. Six errors would have
+        cost a user of a real board something: `bcm2835` and `aarch64` said that a watchdog
+        helps after a crash (the platform turns the board off), `rp1` gave the chip its
+        addresses before its firmware had run and called `gone()` enough for a program with
+        outputs alone, `x86_64` named two of the four things that a PC must have, and
+        `rp2350` kept quiet about an input that sticks (erratum E9). Corrected, with four
+        frictions more in 12m.
+  - [x] After a merge the image of `arm`'s guide failed once: its till sold every code that
+        one `read` brought, more than it was asked for, and the image wrote past its list.
+        No reader had seen it. The till stops now, and `arm_queue` has two codes in one
+        `read`. Under load the image also hung, 1 run in 5: it asked for codes before its
+        port was open. The till asks through the open port now, and 12m has the driver's
+        part of it.
+  - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
+        fail, that the firmware slows the processor above `max_temperature`, and that an
+        output of a lost RP1 stays for as long as the chip has power.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
+  - [x] The pilot, `xhci`: an informed demo, read and corrected. `today:` Linux, whose
+        `lsusb` lists what is plugged in; the firmware in a UEFI program; U-Boot's driver;
+        not measured: nobody takes this driver for speed. A fresh agent wrote a program
+        that waits for sticks, with one that hangs. It did not compile: the guide did not
+        name the header of `breaking`. With that line it ran, and said what it should.
+        The guide now also says what each error of `meet` means, that `disk` and the
+        memory can be used again after a failure, and how a program ends the watch.
+        Corrected: that a failed device is always turned off (only one without an
+        address), that one device at a time is the driver's rule for longer than until
+        it has its address, and that a board whose memory is not coherent is always
+        refused (only when its `dma` type says so). Run beside the examples: `usb`'s
+        `typing` over `root_port(5)`, which works, with its fixed address 1 now named.
+        The reader found three faults in `xhci_watch`: a contact that broke for 5 ms cost
+        the device, `stop` waited for devices that hang, and an exchange meanwhile went
+        unseen. The first two are fixed, the third is the driver's (12m) and the guide
+        says for how long. The first page now says where the driver works today.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

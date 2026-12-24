@@ -49,6 +49,13 @@ the one that a real caller has over the one that shows a feature.
   second: `rio` won against `iocp`, and a blocking `recvfrom` had not been tried). Lead
   with what the library wins, and put a line in the batch's notes for each component:
   `today: <what they use>, <the numbers, or "not measured: why">`.
+- For a driver, a processor or firmware, the first page answers "does it work on my
+  machine?" with a short table, "Where it works today": each machine that a reader is
+  likely to have, and tried, not tried, or no and why. Beside it, in one sentence, what
+  only a model has shown. `xhci`'s reader had a PC and a Raspberry Pi, and learnt on the
+  last page that neither works yet.
+- A watcher or a loop over several devices is tried with one that hangs, one whose contact
+  breaks while it is being asked, and a stop meanwhile.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
   corrected was a claim true of the example and false of a reader's program. Check each
   sentence that says what the library does against the header or a test, each loop against
@@ -176,6 +183,10 @@ intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's wor
 second reader for every shippable grade and a sample of the others,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
+
+The quiet window for the batch's numbers comes before the intent review. Until it, a
+sentence leaves its conclusion open too ("about as fast"), not only its number. An example
+that prints how much memory it holds is not built under TSan, whose own memory counts.
 
 A batch that holds the first guide of a new kind, or the first one graded shippable, stops
 after that guide until its two reviews are in (the phase file, "More pilots").

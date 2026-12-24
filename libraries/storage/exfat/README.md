@@ -101,6 +101,10 @@ be lost, torn or reordered):
    length (the entries being added in the new cluster unseen), the new one, or both (a
    cross-link, as for rename). Where the parent has no free entries without growing itself
    (and is not the root), the set is updated in place.
+   **An operation that fails between the two sets** (a device error, or a coroutine frame
+   that the pool refuses) takes the new one back while it is in the cache alone. From the
+   first request that may have written it until the last sync has succeeded, a failure sets
+   `needs_repair()` instead: point 7 then holds without a power cut and without a remount.
 4. **What a completed `sync()` or `unmount()` wrote stays**, unless that file or
    directory entry is changed again and power fails during the change (point 6).
 5. **Files and directories not changed since the last completed sync are never
@@ -202,9 +206,9 @@ while that directory grows, are not supported (the volume cannot see them). `ope
 `write = false`, or of a file marked read-only, gives a handle whose writes and truncates
 fail with `read_only`. Nothing else is allocated, but coroutine frames come from the
 default pool (the deepest chain is a create in a growing directory: `open`,
-`create_entry`, `grow`, `extend`, `attach`, `fat_put`, `load`, `sector`, `victim`, `sync`,
-`write_back`, the device's awaiter; `search` holds a 608-byte set, a 512-byte UTF-16 name
-and an entry of about 1 KiB).
+`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `attach`, `fat_put`, `load`,
+`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 608-byte
+set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 
 ## Limits and frames
 
@@ -248,6 +252,17 @@ and an entry of about 1 KiB).
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
+- **A failed operation can leave the volume read-only until a repair.** A device error, with
+  any compiler, or a refused coroutine frame (`out_of_space`; seen with GCC, which takes a
+  frame for every inner call, where Clang puts them into the caller's) can break a `rename`,
+  or a `create` or `mkdir` that makes its directory grow, between the two entry sets of point
+  3. After an operation that failed, look at `needs_repair()`, and run `exfat::repair()`: no
+  remount is needed, and the file has one name after it, either one. A pool that has nothing
+  left refuses the operation's first frame, and that leaves nothing to repair.
+- **A failed operation can leave clusters that no file has**: a `write`, `truncate` or
+  `remove` that a device error or a refused frame broke off, or a chain longer than its
+  file. They cost room and no data; `exfat::repair()` gives them back, also on a volume that
+  does not ask for one.
 - **A device whose sector 0 is not exFAT's does not mount from its backup boot region**
   (`not_exfat`). What formats a card with another file system, or writes a partition table
   or zeros to its start, can leave the old exFAT backup in sector 12, and a mount from it
@@ -309,6 +324,8 @@ replacing an existing name, TRIM.
   `exfat_mend_test`: sets whose checksum alone is wrong; the read-only mark and the times.
 - `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case.
   `fat_exfat_format_test`: a device that `fat` or `exfat` formats over the other's volume.
+- `exfat_step_test` (4 cases): each operation broken off at each step, by a refused frame
+  and by a failed request.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).

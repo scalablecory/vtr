@@ -116,8 +116,8 @@ sessions and cross-origin rules as filters; HTTP caching last.
         between `json`'s `tests/json_writer_test.cpp` and `charconv`'s
         `tests/charconv_format_test.cpp` (each marked "mirrored in"). Done 2026-12-15:
         `vtr/testing/panics.hpp` in `tools/testing`.
-    - [ ] Other tests fork and check SIGABRT by hand (`core_cache_test`,
-          `steering_test`, and others found with `git grep "SIGABRT"`): not converted.
+    - [ ] Other tests fork and check SIGABRT by hand (`steering_test`, and others found
+          with `git grep "SIGABRT"`): not converted.
   - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
         just inside it), and a unit test of `json_read_fuzz`'s skip checker.

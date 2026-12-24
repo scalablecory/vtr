@@ -1054,6 +1054,14 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
     `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir` 25,600,
     `remove` 19,560. Looked at only.
+  - [ ] Libraries whose operations change something in steps, and which nobody has tried
+    with each coroutine frame refused in turn: `usb`, `sd`, `dhcp`, `dns`, `executor`. A
+    frame refused half way is where `exfat` left two names for one file, and each device
+    error at the same place did it too. The tool is
+    `vtr/allocators/testing/refuse_nth.hpp` with `vtr_test(... REFUSES_NTH)`; the pattern
+    is `libraries/storage/exfat/tests/exfat_step_test.cpp`. GCC is the compiler to try,
+    which takes a frame for every inner call. `partition` writes nothing to a device, and
+    `flash` and `sdio` keep no structure over several writes (by reading).
   - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`
@@ -1107,9 +1115,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       `flush` when the link or an address is back.
   - [x] `dhcp` and `dhcp6`, stopped between a Request and its answer, wait for the answer
     (4 s and 1 s at most) and give the lease back.
-    - [ ] The RELEASE of either is sent once and lost with its packet, or in `dhcp` when
-      the server's hardware address takes longer than `release_linger` to learn; RFC 8415
-      18.2.7 wants up to four Releases (its matrix's row 28).
+    - [x] `dhcp6` sends its Release, and its Decline after a stop too, up to four times,
+      until the Reply, with the address off the interface (RFC 8415 18.2.7, 18.2.8; its
+      matrix's rows 28 and 38 to 40). With a server that is gone a stop takes up to 18.5 s;
+      `config::release_limit` shortens it.
+    - [ ] `dhcp`'s RELEASE is sent once and lost with its packet, or when the server's
+      hardware address takes longer than `release_linger` to learn.
 
 ## Code size
 

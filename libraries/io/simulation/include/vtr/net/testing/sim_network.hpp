@@ -287,13 +287,15 @@ public:
     }
     return true;
   }
-  // Runs `work` to its end, as run_until does.
+  // Runs `work` to its end, as run_until does. Throws: out_of_space (no_space) when there is
+  // no memory to start it.
   bool run(task<void> work, time::duration limit = time::seconds(600)) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(work), &hook);
+    if (!start_detached(std::move(work), &hook))
+      raise<out_of_space>(errc::no_space);
     return run_until([&] { return hook.done; }, limit);
   }
 

@@ -1,0 +1,6 @@
++0x00: CFA = rsp+8, return address at CFA-8
++0x01: CFA = rsp+16, rbp at CFA-16, return address at CFA-8
++0x04: CFA = rbp+16, rbp at CFA-16, return address at CFA-8
++0x20: CFA = rsp+8, rbp at CFA-16, return address at CFA-8
++0x21: CFA = rsp+8, rbp at CFA-16, return address at CFA-8
+caller: pc 0x402345, rsp 0x7010, rbp 0x7100

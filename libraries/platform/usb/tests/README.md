@@ -82,6 +82,12 @@ the way is refused once.
   is told of each once.
 - `enumerate_port` broken off by a refused frame, then called for the next port: the first
   device does not answer in the second's place. A hub that is started again forgets it.
+- The next-port contract (`vtr/usb/testing/next_port.hpp`) for two ports of a hub: an
+  enumeration that ends early, by the device or the hub at each of its requests, or by a
+  loss, a cancel or a refused frame at each turn, then the next port's and the same one's.
+  A reset whose answer is lost has its longest time before the port is disabled, and a
+  device that the caller enumerated with `reset_port` stays. `dwc2_next_port_test` and
+  `xhci_next_port_test` run the contract over the register models.
 - The supervisor, 3 s without memory around a loss, on the root port and behind a hub: the
   function comes back.
 - A sink whose `disconnected()`, and a function whose `detach()`, throws `out_of_space`

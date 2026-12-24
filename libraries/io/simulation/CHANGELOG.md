@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, a guide with four programs that ctest runs; `simulation_example` is gone,
+  and `simulation_pizza` takes its place in the footprint gate.
+- `exec::run` over a world in which nothing can happen any more panics, where it ran for
+  ever. The message has the seed, the time, the spawned tasks still alive, each device
+  operation that waits and since when, and the last trace record. `world::who_waits()`
+  gives the operations alone, `world::stalled()` is what the loop calls.
+- `world::run` and `sim_network::run` throw `out_of_space` when there is no memory to
+  start their task. `world::run` returned false, as for a deadlock.
+- Known hazards (README): A loop of your own over `world::wait` can spin.
+- Known hazards (README): `who_waits` knows the devices, not the tasks.
+- Known hazards (README): A receive given an empty lease does not fail.
 - Added: `vtr/net/testing/stop_sweep.hpp`, sweeps that stop a protocol's `run`, or let
   something happen to it, at every moment of a scenario on `sim_network`. A timer that a
   stopped run leaves armed fails the sweep.

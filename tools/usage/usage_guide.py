@@ -9,7 +9,9 @@ A code block of a guide is a copy of an example. The line above its fence names 
                                                   script), their common indentation removed
     <!-- output: examples/first.out -->           an expected output, always whole
     <!-- expected: ../../x/CMakeLists.txt#boot_qemu -->   lines that the test boot_qemu of
-                                                  that CMake file expects of its image
+                                                  that CMake file expects of its image; a
+                                                  tier has to run it. It stands for the
+                                                  output of a `vtr_example(... BOARD p)`
 
 The `guide:` lines themselves are never shown. A picture, `![what it shows](examples/x.svg)`,
 is an example's expected output too. A component that a program only links has the short
@@ -460,19 +462,32 @@ def tested_examples(it):
     return out
 
 
+def tier_tests(it, select):
+    """An entry like those of tested_examples, with neither output nor files, for each test
+    of a CMake interpreter that ran which a tier runs: `select` is the preset's ctest
+    selection in tools/ci/run.py (its PRESETS), None when no tier runs the preset."""
+    rules = list(zip(select[::2], select[1::2])) if select else []
+
+    def runs(name):
+        return name not in it.disabled and all(
+            any(re.search(rx, x) for x in (it.labels.get(name, ()) if 'L' in flag else (name,)))
+            != flag.endswith('E') for flag, rx in rules)
+    return [{'test': n, 'expected': None, 'files': []} for n in it.tests if runs(n)] \
+        if rules else []
+
+
 def example_problems(d, tested, text=''):
     """What of a component's examples no test holds to its output: every source under
-    examples/, and every file that the guide `text` shows. `tested` is tested_examples' list,
-    over every component and preset."""
+    examples/, every file that the guide `text` shows, and each `expected:` block. `tested`
+    is the lists of tested_examples and tier_tests, over every component and preset."""
     d = pathlib.Path(d).resolve()
     own = d / 'examples'
     files = [f for f in sorted(own.rglob('*')) if f.is_file()] if own.is_dir() else []
     shown = {d / b.path for b in blocks(text) if b.kind == 'example'}
-    covered, outputs, out = set(), set(), []
-    if not files and any(b.kind == 'expected' for b in blocks(text)):
-        return []  # a short guide whose evidence is an image's test
+    images = [b.region for b in blocks(text) if b.kind == 'expected']
+    covered, outputs = set(), set()
     for t in tested:
-        if t['test'] is None:
+        if t['expected'] is None:
             covered.update(pathlib.Path(f) for f in t['files'])
             continue
         expected = pathlib.Path(t['expected'])
@@ -480,9 +495,14 @@ def example_problems(d, tested, text=''):
             continue
         outputs.add(expected)
         covered.update(pathlib.Path(f) for f in t['files'])
-    if not outputs:
+    # An image's test can be the evidence: then there is no example, or a board's code alone,
+    # which a build must hold as below.
+    if not outputs and not images:
         return ['no example has its output checked: `OUTPUT examples/x.out` in its '
                 'vtr_example']
+    in_tiers = {t['test'] for t in tested if t['expected'] is None}
+    out = ['no tier runs the test %s, so nothing checks what the guide shows of it' % name
+           for name in images if name not in in_tiers]
     for f in files:
         rel = f.relative_to(d)
         if f.suffix in (OUTPUT_SUFFIX, PICTURE_SUFFIX):
@@ -495,4 +515,9 @@ def example_problems(d, tested, text=''):
     out += ['%s: it holds no word the output must have' % f.relative_to(d)
             for f in sorted(outputs) if f.is_file() and
             run_example.checks_nothing(f.read_text(encoding='utf-8'))]
+    # `git diff --check` refuses such a line, in the output and in the guide that shows it.
+    out += ['%s:%d: the line ends in a space: have the program print none' %
+            (f.relative_to(d), n) for f in sorted(outputs) if f.is_file()
+            for n, line in enumerate(f.read_text(encoding='utf-8').split('\n'), 1)
+            if line != line.rstrip()]
     return out

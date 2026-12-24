@@ -27,6 +27,11 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   refused throws, runs no child and frees the first wrapper and all three tasks (each block
   size in turn, as a wrapper's size is the compiler's); and a detached start whose starter's
   frame is refused says so, frees the task and calls no hook.
+- `coro_refuse_nth_test.cpp`: `vtr/allocators/testing/refuse_nth.hpp`, which the pool asks
+  in a test built with `REFUSES_NTH`: a task's own frame (its call throws), the detached
+  starter's (the spawn says no) and each child's (the hook is told) refused in turn; a
+  request by a run-time size, by a compile-time one and for a large block counted alike; one
+  refusal, or every later one; and none after the object ended.
 - `coro_frames_refused.cpp` (`coro_frames_refused_0` to `_11`, compile only): a type that
   lacks `deallocate`, as an arena does, after `std::allocator_arg` in a free and in a
   member coroutine and from `coroutine_frame_allocator()`; an `allocate` without the
