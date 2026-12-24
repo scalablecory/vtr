@@ -39,6 +39,8 @@ if(TARGET windows_error_page_test)
 endif()
 vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/loopback_only.cpp
   DEPS dns ntp dhcp executor pools iocp)
+vtr_benchmark(NAME windows_loop_bench SOURCES loop_bench.cpp ${iocp_tests}/loopback_only.cpp
+  DEPS executor pools iocp)
 vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/loopback_only.cpp
   DEPS quic tls executor pools iocp)
 if(TARGET iocp_quic_test)

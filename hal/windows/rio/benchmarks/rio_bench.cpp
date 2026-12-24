@@ -48,13 +48,14 @@ struct ordinary {
   }
   static socket bind(rio::engine& on) { return iocp::udp_socket::bind(on.owner(), loopback); }
 };
-template <std::uint32_t Slot = rio::stream_options{}.slot_bytes>
+template <std::uint32_t Slot = rio::stream_options{}.slot_bytes,
+          std::uint32_t Sends = rio::stream_options{}.sends>
 struct over_rio {
   static constexpr bool registered = true;
   using stream = rio::tcp_stream;
   using socket = rio::udp_socket;
   static stream make(rio::engine& on, iocp::tcp_stream&& from) {
-    auto made = rio::tcp_stream::adopt(on, std::move(from), {.slot_bytes = Slot});
+    auto made = rio::tcp_stream::adopt(on, std::move(from), {.sends = Sends, .slot_bytes = Slot});
     require(made.has_value());
     return std::move(*made);
   }
@@ -135,8 +136,16 @@ struct connections {
       co_await Backend::write(p.client, bulk_pool, bulk_bytes);
     --running;
   }
-  task<void> read_bulk(pair& p, std::uint64_t n) {
-    for (std::uint64_t left = n * bulk_bytes; left != 0;)
+  // Writes of `size` bytes, one after another, until `left`, shared with others, is 0.
+  task<void> send_shared(pair& p, std::uint32_t size, std::uint64_t* left) {
+    while (*left != 0) {
+      --*left;
+      co_await Backend::write(p.client, bulk_pool, size);
+    }
+    --running;
+  }
+  task<void> read_bulk(pair& p, std::uint64_t n, std::uint32_t size = bulk_bytes) {
+    for (std::uint64_t left = n * size; left != 0;)
       left -= co_await Backend::read(p.server, bulk_pool);
     --running;
   }
@@ -176,6 +185,19 @@ void bulk(std::uint64_t n) {
     one.run();
   }
   move(n);
+}
+
+// `n` writes of `size` bytes on one connection, `outstanding` at once, of which Windows holds
+// up to max_sends; read as they come.
+void sends(std::uint64_t n, std::uint32_t size, unsigned outstanding) {
+  using backend = over_rio<rio::stream_options{}.slot_bytes, rio::max_sends>;
+  connections<backend> one(1);
+  one.running = 1 + outstanding;
+  std::uint64_t left = n;
+  start_detached(one.read_bulk(*one.pairs[0], n, size));
+  for (unsigned i = 0; i < outstanding; ++i)
+    start_detached(one.send_shared(*one.pairs[0], size, &left));
+  one.run();
 }
 
 template <class Backend>
@@ -264,6 +286,10 @@ BENCHMARK("rio:  TCP bulk after 20 exchanges, per 64 KiB", n) {
 BENCHMARK("rio, no slot: TCP bulk after 20 exchanges, per 64 KiB", n) {
   bulk<over_rio<0>, before::kept_alive>(n);
 }
+BENCHMARK("rio:  TCP sends of 64 bytes, 1 outstanding", n) { sends(n, ask_bytes, 1); }
+BENCHMARK("rio:  TCP sends of 64 bytes, 16 outstanding", n) { sends(n, ask_bytes, 16); }
+BENCHMARK("rio:  TCP sends of 64 KiB, 1 outstanding", n) { sends(n, bulk_bytes, 1); }
+BENCHMARK("rio:  TCP sends of 64 KiB, 16 outstanding", n) { sends(n, bulk_bytes, 16); }
 BENCHMARK("iocp: UDP 1200-byte datagram in bursts of 32", n) { bursts<ordinary>(n); }
 BENCHMARK("rio:  UDP 1200-byte datagram in bursts of 32", n) { bursts<over_rio<>>(n); }
 BENCHMARK("rio:  the same, each burst one segmented send", n) { bursts<over_rio<>, true>(n); }

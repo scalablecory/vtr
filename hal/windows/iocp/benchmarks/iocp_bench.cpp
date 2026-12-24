@@ -159,6 +159,12 @@ task<void> answer(iocp::doorbell& mine, iocp::doorbell& other, std::uint64_t n, 
 }
 } // namespace
 
+BENCHMARK("iocp: one reading of the clock", n) {
+  const iocp::monotonic_clock clock;
+  for (std::uint64_t i = 0; i < n; ++i)
+    bench::do_not_optimize(clock.now());
+}
+
 BENCHMARK("iocp: a doorbell rung and waited for, on one thread", n) {
   iocp::port port;
   iocp::doorbell bell = iocp::doorbell::open(port);

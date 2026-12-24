@@ -640,5 +640,50 @@
   "filter": "iocp: a gather over 1 GiB goes in parts, and the stream's end follows the last",
   "preset": "windows-clang",
   "why": "the stream is shut after the first part, so the rest is lost"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "static_cast<std::uint64_t>(frequency.QuadPart)).ns_mult;",
+  "to": "static_cast<std::uint64_t>(frequency.QuadPart) + 1).ns_mult;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the clock is the counter over its frequency, and never goes back",
+  "preset": "windows-clang",
+  "why": "the clock runs slow by one part in the frequency"
+ },
+ {
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "static_cast<std::uint64_t>(count.QuadPart), counter_scale())",
+  "to": "static_cast<std::uint64_t>(count.QuadPart) & ~std::uint64_t{0xffff}, counter_scale())",
+  "test": "iocp_port_test",
+  "filter": "iocp: the clock is the counter over its frequency, and never goes back",
+  "preset": "windows-clang",
+  "why": "the clock steps by 6.5 ms"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/tick_scale.hpp",
+  "from": "    s.ns_mult = (1'000'000'000ull << 32) / hz;",
+  "to": "    s.ns_mult = (1'000'000'000ull << 32) / hz + 1;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the clock's scale keeps its bound for 292 years at every frequency",
+  "preset": "windows-clang",
+  "why": "the clock runs ahead of the counter"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/tick_scale.hpp",
+  "from": "    s.ns_mult = (1'000'000'000ull << 32) / hz;",
+  "to": "    s.ns_mult = (1'000'000'000ull << 32) / hz - 1;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the clock's scale keeps its bound for 292 years at every frequency",
+  "preset": "windows-clang",
+  "why": "the clock is behind by more than its header says"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/tick_scale.hpp",
+  "from": "    const u128 v = (static_cast<u128>(a) * b) >> 32;",
+  "to": "    const u128 v = (a * b) >> 32;",
+  "test": "iocp_port_test",
+  "filter": "iocp: the clock's scale keeps its bound for 292 years at every frequency",
+  "preset": "windows-clang",
+  "why": "the product overflows 64 bits, at 10 MHz within a second of the boot"
  }
 ]

@@ -20,9 +20,11 @@ using io::testing::thrown;
 namespace {
 // Reads until the end or a failure, `pause` milliseconds before each read; `out->ok` is
 // whether the end came.
+// Stops early, with `out->done` false, once there are `enough` bytes.
 void sleep(int milliseconds);
-task<void> read_slowly(rio::tcp_stream& s, std::vector<std::byte>* bytes, int pause, ended* out) {
-  for (;;) {
+task<void> read_slowly(rio::tcp_stream& s, std::vector<std::byte>* bytes, int pause, ended* out,
+                       std::size_t enough = ~std::size_t{0}) {
+  while (bytes->size() < enough) {
     ended one;
     sleep(pause);
     co_await read(s, &one);
@@ -120,7 +122,7 @@ task<void> respond(rio::tcp_stream& s, const std::vector<std::byte>& response,
 TEST_CASE("rio: a last response written and closed reaches a slow registered reader whole") {
   iocp::port p;
   rio::engine on(p, roomy());
-  // The first fits the connection unread; the second does not.
+  // The first fits the connection unread; the second does not, and is read but for as much.
   for (const std::size_t size : {std::size_t{50'000}, std::size_t{1'000'000}}) {
     auto [client, server] = registered_pair(on);
     const std::uint64_t clean = on.stats().closed_clean;
@@ -129,15 +131,12 @@ TEST_CASE("rio: a last response written and closed reaches a slow registered rea
     std::vector<std::byte> got;
     std::size_t read_by_then = 0;
     start_detached(respond(server, response, got, &read_by_then, &sent));
-    if (size > 100'000)
-      start_detached(read_slowly(client, &got, 1, &end));
+    start_detached(read_slowly(client, &got, 1, &end, size - 50'000));
     REQUIRE(turn_until(p, [&] { return sent.done; }, 1000));
     CHECK(sent.ok);
     CHECK(read_by_then < size);
-    if (size < 100'000) { // the reader comes long after the close
-      CHECK(!turn_until(p, [] { return false; }, 5));
-      start_detached(read_slowly(client, &got, 1, &end));
-    }
+    CHECK(!turn_until(p, [] { return false; }, 5)); // the rest is read long after the close
+    start_detached(read_slowly(client, &got, 1, &end));
     REQUIRE(turn_until(p, [&] { return end.done; }, 1000));
     CHECK(end.ok);
     CHECK(got == response);
