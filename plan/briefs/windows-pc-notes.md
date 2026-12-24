@@ -156,18 +156,11 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
-Texts for `.claude/`, each in section 7 of a self-review of 2026-12-23. Those of `tools`
-batches 5 to 9 are filed (the Linux lead, 2026-12-23).
-
-- 12l-usage-machinery: `merge-worker`, `vtr-worker.md`, `new-library`, `.claude/README.md`
-  and `rules/cmake.md`.
-- `tools` batch 10: `vtr-worker.md:194` ("a gate's tests run before its lint") is no longer
-  true; at line 366, "rerun only the failed steps" should count the `NOT RUN` steps too; and
-  line 106 can name `footprint.py diff --symbols --disasm REGEX`.
-- `tools` batch 11: `vtr-worker.md:189`, that a hyphenated component's tests are not found, is
-  no longer true (`check.py list --tests NAME`); and for `rules/tests.md`, "a stand-in that
-  waits for a signal blocks it from its start and uses `sigwait`; a test's directory comes
-  from `run_dir.make`".
+Those of `tools` batches 5 to 9 are filed (the Linux lead, 2026-12-23). Those of
+12l-usage-machinery and `tools` batches 10 and 11 are filed too, in the commit "File the
+section 7 texts of the PC's 12l usage machinery and tools batches 10 and 11". Skipped: the
+usage review's remark on its brief (which steps `status` computes: a brief's wording, no
+file's text); batch 10's `measure` pointer to `--disasm` (section 8, not 7).
 
 ## Known gaps
 

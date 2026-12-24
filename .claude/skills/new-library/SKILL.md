@@ -131,6 +131,9 @@ and once the library throws, its README records executions per second before and
   `0.1.0`, experimental (decision 0003).
 - `README.md` from `readme-template.md`; its sections are in `.claude/rules/readme.md`.
   It says what the component is now, not how it got there.
+- `tools/usage/usage.py index` when the component is new (`ci.sh deps` fails until the
+  index in `libraries/USAGE.md` names it); its `USAGE.md` and examples by the
+  `usage-guide` skill.
 - Standards and compliance matrices: `.claude/rules/protocols.md`. A performance change
   lands with `tools/perf/ab.py diff base change` in the commit message.
 - Before the item is ticked: the `adversarial-review` skill in a fresh session; without
