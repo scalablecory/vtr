@@ -2215,6 +2215,66 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: the block is a type, two numbers and a flag.
       - Holds 3: the registers and the clock are types that the caller gives.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `wait` opens its line, on `cortex_m`, `riscv` and `aarch64`: a design, not built. A
+      decision record comes first, since it changes `executor`'s public shape.
+      - **Today.** The handler shuts the line it takes, because the device holds it until a
+        coroutine serves it. Then the program must say `enable_line` (`cortex_m`, `riscv`'s
+        PLIC), `rearm_spi` (`aarch64`) or `rearm_irq` (`platforms/aarch64-kernel`, over the
+        GIC or the Pi's controller). A forgotten call leaves the line silent for good, with
+        no word. `x86_64` and MSIs shut nothing.
+      - **The rule.** `co_await irq.wait(line)` says: all that the last interrupt brought is
+        served. A wait that goes to sleep opens the line, after its waiter is in place. One
+        that completes at once (the line was raised meanwhile) or is canceled does not: that
+        interrupt is not served yet.
+      - **Who calls whom.** `exec::basic_interrupt_source<Gate>`, whose `await_suspend` ends
+        with `Gate::open(line)`, a static `noexcept` function. `Gate` is the only thing
+        `executor` knows. `exec::interrupt_source` is the one with a gate that does nothing,
+        so `x86_64`, the UEFI hosts and every hosted program keep their type. Each machine
+        names its own: `cortex_m::interrupt_source`, `riscv::interrupt_source` and
+        `platform::interrupt_source` on `aarch64-kernel`, whose gate is `rearm_irq`; it
+        belongs to the platform because only that knows which controller the board has.
+      - **It cannot be forgotten.** The gated source is a type of its own, and the setters of
+        those machines (`set_interrupt_sink`, `set_sink`) take only it. A program that makes
+        the plain one there does not compile. `aarch64`'s own setter serves UEFI programs
+        too, whose interrupts are MSIs: it takes a base with `raise`, `pending` and the
+        pending word, all that a handler needs, and `bind_spi`'s comment says who opens.
+      - **What stays.** `enable_line`, `rearm_spi` and `rearm_irq`, for a program that serves
+        the device from its run loop and never waits (`arm`'s scanner, the PL011's kick).
+        Two calls for one interrupt are harmless.
+      - **The cost.** A program without interrupts names no source: +0. One on `x86_64`: an
+        empty function, +0 wanted in code and fields; the base must keep the members where
+        they are, which the first `footprint.py diff` of `hello_web` shows. On the three
+        machines, per wait that sleeps: a compare and a store (`cortex_m`), a store and a
+        fence (`riscv`), a walk of the bound lines (`aarch64`, at most 32; the Pi's
+        controller, all of its lines) in place of the call the program made before. No
+        number here is measured.
+      - **A driver that serves its device late.** The line stays shut from the interrupt to
+        the next sleeping wait, however long that is, and other devices on the line are
+        silent as long. Nothing is lost: a device that still holds the line interrupts as
+        soon as it opens, and pulses in between come as one. On `cortex_m` a line that was
+        held at the handler's return brings one more interrupt with nothing to serve, also
+        when the device let go long before; the GIC follows the level and brings none. So a
+        driver asks its device and never counts interrupts, as today.
+      - **A driver that waits without serving.** Today its line is silent. Then every wait
+        ends at once: the other coroutines still run between two of them, but the core never
+        sleeps. It is a mistake that shows (the count of interrupts, the load), where the
+        old one was silence.
+      - **To check before it is built.** The PLIC gets a completion for a source that nobody
+        claimed, at the first wait. The driver's comment says that the PLIC ignores it: a
+        boot on QEMU shows it there before the rest is written. A real gateway may forward a
+        pending source twice, which is one more empty interrupt; that is phase 15's.
+      - **Tests.** Hosted, with a gate that records: opened once per sleeping wait, after the
+        waiter is registered; not for a latched or a canceled one; two lines apart. On QEMU:
+        `cm_held_line_qemu`, `rv_plic_qemu` and `kernel_bus_irq_raspi3b_qemu` without their
+        calls, and a device served 20 ms late. A mutant per rule.
+      - **Rejected.** A function pointer in `interrupt_source`, set with the sink: a word and
+        a branch in every x86-64 image. A derived class whose `wait` hides the base's: a
+        function that takes `exec::interrupt_source&` compiles and never opens, the same
+        silence. A weak function that a machine replaces: a call in every image, and which
+        one is linked depends on the archives' order.
+      - **Touched.** `executor`, three machines, 13 demos of `platforms/`, the examples of
+        `cortex_m`, and two programs of `examples/web-app` (`kernel.cpp`, `rpi.cpp`), which only name another type and lose
+        the call.
 
 ### Batch 15, device drivers
 
