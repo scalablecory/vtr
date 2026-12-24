@@ -119,8 +119,16 @@ public:
   }
   // The stream on this port (one at a time: a new one takes the port over, and starts
   // with the bytes received since the last BREAK; the last one's BREAK, if still held,
-  // is released).
+  // is released). The last one's handle is then a closed one, and what still waits on it
+  // completes with error::closed at the next poll; until then the new stream's read (or
+  // write) gives no_buffer_space where the old one's waits.
   stream connect() noexcept {
+    if (current_)
+      current_->p_ = nullptr;
+    if (reader_)
+      reader_->ended_ = true;
+    if (writer_)
+      writer_->ended_ = true;
     release_break();
     closed_ = !open_;
     shut_ = shut_sent_ = eof_ = drain_counted_ = false;
@@ -211,6 +219,7 @@ public:
     std::coroutine_handle<> h_;
     io::result<std::size_t> r_{0};
     bool canceled_ = false;
+    bool ended_ = false; // its stream is no longer the port's: connect() made another
   };
 
   class write_op {
@@ -260,6 +269,7 @@ public:
     std::coroutine_handle<> h_;
     io::result<std::size_t> r_{0};
     bool canceled_ = false;
+    bool ended_ = false; // its stream is no longer the port's: connect() made another
   };
 
   // The byte stream: a handle on the port (movable; on a moved-from or closed one every
@@ -267,11 +277,11 @@ public:
   class stream {
   public:
     stream() noexcept = default;
-    stream(stream&& o) noexcept : p_(std::exchange(o.p_, nullptr)) {}
+    stream(stream&& o) noexcept { take(o); }
     stream& operator=(stream&& o) noexcept {
       if (this != &o) {
         close();
-        p_ = std::exchange(o.p_, nullptr);
+        take(o);
       }
       return *this;
     }
@@ -300,13 +310,19 @@ public:
         p_->closed_ = true;
         p_->kick();
       }
+      p_->current_ = nullptr;
       p_ = nullptr;
     }
 
   private:
     friend class port;
-    explicit stream(port* p) noexcept : p_(p) {}
-    port* p_ = nullptr;
+    explicit stream(port* p) noexcept : p_(p) { p->current_ = this; }
+    void take(stream& other) noexcept {
+      p_ = std::exchange(other.p_, nullptr);
+      if (p_)
+        p_->current_ = this;
+    }
+    port* p_ = nullptr; // null when closed, moved from, or no longer the port's stream
   };
 
 private:
@@ -343,7 +359,7 @@ private:
   bool finish_read(read_op& op) noexcept {
     if (op.canceled_ || op.t_.requested())
       return op.fail(io::error::canceled);
-    if (closed_)
+    if (closed_ || op.ended_)
       return op.fail(io::error::closed);
     if (!rx_.empty()) {
       const bool was_full = rx_.room() == 0;
@@ -375,7 +391,7 @@ private:
   bool finish_write(write_op& op) noexcept {
     if (op.canceled_ || op.t_.requested())
       return op.fail(io::error::canceled);
-    if (closed_)
+    if (closed_ || op.ended_)
       return op.fail(io::error::closed);
     if (shut_) // decision 0096 R10: a write after the shutdown is a state conflict
       return op.fail(io::error::closed);
@@ -450,6 +466,7 @@ private:
   port_counters counts_{};
   read_op* reader_ = nullptr;
   write_op* writer_ = nullptr;
+  stream* current_ = nullptr; // the handle that may use the port; it points back here
   void (*kick_)(void*) noexcept = nullptr;
   void* kick_ctx_ = nullptr;
   std::int64_t char_ns_ = 86'806; // 115200 baud

@@ -440,6 +440,7 @@ TEST_CASE("arm pl011: service sorts received characters, breaks, errors and over
        {std::uint16_t{'a'}, std::uint16_t('x' | p::dr_fe), std::uint16_t('y' | p::dr_pe),
         std::uint16_t{p::dr_be}, std::uint16_t('c' | p::dr_oe), std::uint16_t{'d'}})
     m.receive(v);
+  m.latched |= p::int_oe; // the loss that c's flag tells of
   byte_sink in;
   byte_source out{"hello"};
   const auto e = u.service(in, out);
@@ -474,6 +475,25 @@ TEST_CASE("arm pl011: service sorts received characters, breaks, errors and over
   CHECK_EQ(u.service(in, out).overruns, 1u);
   CHECK_EQ(m.latched, 0u);
   CHECK_EQ(m.misuse, 0u);
+}
+
+TEST_CASE("arm pl011: one overrun counts once, though a later character's flag tells of it too") {
+  namespace p = arm::pl011;
+  arm::testing::pl011_model m;
+  p::uart u(m.bus());
+  REQUIRE(u.open(48'000'000, 115200));
+  for (unsigned i = 0; i <= m.depth; ++i) // the last one finds the FIFO full
+    m.receive('a');
+  byte_sink in;
+  byte_source out;
+  unsigned overruns = u.service(in, out).overruns;
+  CHECK_EQ(overruns, 1u);
+  m.receive('b');
+  REQUIRE(m.rx.front() == ('b' | p::dr_oe));
+  overruns += u.service(in, out).overruns;
+  CHECK_EQ(overruns, 1u);
+  CHECK(in.got.back() == 'b'); // the flag says nothing against this character
+  CHECK_EQ(in.got.size(), std::size_t{m.depth} + 1);
 }
 
 TEST_CASE("arm pl011: without room the receive interrupts are masked until room_again") {
@@ -934,6 +954,86 @@ TEST_CASE("arm pl011 stream: characters waiting at open are read without a new i
   REQUIRE(r.status.has_value());
   CHECK(std::string_view(reinterpret_cast<const char*>(r.buffer.bytes().data()), r.buffer.size()) ==
         "early");
+}
+
+// QEMU with its FIFOs off (as after a reset) holds one character and keeps the rest until
+// DR is read; switching the FIFOs on empties them without that. The one it held is lost.
+TEST_CASE("arm pl011 stream: characters typed before the FIFOs were on do not stop the port") {
+  arm::testing::pl011_model m;
+  m.edge_rx = true;
+  std::int64_t ns = 0;
+  port_t port{m.bus(), fake_clock{&ns}};
+  m.type("early");
+  REQUIRE(m.host_stopped);
+  REQUIRE(port.open(48'000'000, 115200));
+  auto s = port.connect();
+  port.poll(); // for connect's kick
+  m.type(" late");
+  port.poll();
+  fixed_buffer_pool<64, 1> pool;
+  auto read = s.read(pool.try_acquire());
+  REQUIRE(read.await_ready());
+  const auto got = read.await_resume();
+  CHECK(std::string_view(reinterpret_cast<const char*>(got.buffer.bytes().data()),
+                         got.buffer.size()) == "arly late");
+  CHECK_EQ(m.misuse, 0u);
+}
+
+TEST_CASE(
+    "arm pl011 stream: connect over an open stream gives an open one; the old one is closed") {
+  uart_pair f;
+  auto a = f.a.connect();
+  auto far = f.b.connect();
+  a = f.a.connect(); // the same handle again
+  io::completion<std::size_t> w{}, r{};
+  start_detached(write_text(a, f, "on", w));
+  REQUIRE(w.status.has_value());
+  for (int i = 0; i < 50; ++i)
+    f.step();
+  start_detached(read_one(far, f, {}, r));
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 2u);
+  CHECK_EQ(f.ma.breaks_sent, 0u); // the old handle ended nothing
+
+  auto newer = std::move(a); // the port follows a handle that moves
+  {
+    auto newest = f.a.connect();
+    io::completion<std::size_t> w2{}, w3{};
+    start_detached(write_text(newer, f, "x", w2));
+    CHECK(w2.status.error() == io::error::closed);
+    newer.close(); // closes nothing: the port is newest's
+    start_detached(write_text(newest, f, "y", w3));
+    CHECK(w3.status.has_value());
+  }
+  for (int i = 0; i < 400; ++i)
+    f.step();
+  CHECK_EQ(f.ma.breaks_sent, 1u); // newest's end
+}
+
+// What waits on a stream belongs to that stream: it must not take the next one's bytes.
+TEST_CASE("arm pl011 stream: a new stream ends what waits on the old one, open or closed") {
+  for (const bool close_first : {false, true}) {
+    uart_pair f;
+    auto old = f.a.connect();
+    io::completion<std::size_t> r{}, w{};
+    done_hook rh, wh;
+    start_detached(read_one(old, f, {}, r), &rh);
+    f.ma.step_on_fr = false; // the line stands still, and the rings are full: the write waits
+    start_detached(write_text(old, f, std::string(700, 'w'), w), &wh);
+    REQUIRE(!rh.done && !wh.done);
+    if (close_first)
+      old.close();
+    auto next = f.a.connect();
+    f.ma.receive('n');
+    f.a.poll();
+    REQUIRE(rh.done && wh.done);
+    CHECK(r.status.error() == io::error::closed);
+    CHECK(w.status.error() == io::error::closed);
+    io::completion<std::size_t> r2{};
+    start_detached(read_one(next, f, {}, r2));
+    REQUIRE(r2.status.has_value());
+    CHECK_EQ(*r2.status, 1u);
+  }
 }
 
 // P13B-14: the BREAK is taken in steps at polls; nothing spins on the clock.

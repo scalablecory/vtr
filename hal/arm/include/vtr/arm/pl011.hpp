@@ -79,7 +79,8 @@ struct events {
   unsigned received = 0, sent = 0; // bytes moved
   unsigned breaks = 0;             // BREAK conditions received
   unsigned errors = 0;             // characters with a framing or parity error (dropped)
-  unsigned overruns = 0;           // receive FIFO overruns (characters lost in the UART)
+  unsigned overruns = 0;           // 1 if characters were lost in a full receive FIFO since the
+                                   // last call (how many, the UART does not say)
   bool rx_left = false;            // characters left in the receive FIFO with room for them (the
                                    // bound reached): no interrupt may come for them, poll again
 };
@@ -123,8 +124,10 @@ public:
   // eight data bits, no parity, one stop bit, both FIFOs on with the receive interrupt at
   // half full and the transmit one at an eighth, every interrupt cleared, then the UART
   // on with receiver and transmitter (and with transmit looped back to receive when
-  // `loopback`), the receive interrupts unmasked. False, changing nothing, for a baud
-  // rate the clock cannot give.
+  // `loopback`), the receive interrupts unmasked. Characters that wait in a FIFO already on
+  // stay there, and raise no interrupt: call service() once after this. The one character
+  // held while the FIFOs were off is lost. False, changing nothing, for a baud rate the
+  // clock cannot give.
   bool open(std::uint64_t clock_hz, std::uint32_t baud, bool loopback = false) noexcept {
     std::optional<divisor> div;
     if (clock_hz) {
@@ -140,8 +143,14 @@ public:
       r_.template write<ibrd>(div->integer);
       r_.template write<fbrd>(div->fraction);
     }
+    const bool fifos_were_off = !r_.template get<fen>();
     // LCR_H after the divisors: the write that latches them (DDI 0183 3.3.7).
     r_.template write<lcr_h>(regs::value<lcr_h>{}.template set<fen>(1).template set<wlen>(3));
+    // QEMU stops taking characters when its receiver is full (one character with the FIFOs
+    // off) until DR is read; the change of FEN empties the receiver, and does not count as
+    // a read. Without this one, a character typed early would be the last that ever came.
+    if (fifos_were_off)
+      (void)r_.template read<dr>();
     r_.template write<ifls>(2u << 3); // RXIFLSEL half full, TXIFLSEL an eighth
     r_.template write<icr>(int_all);
     r_.template write<cr>(regs::value<cr>{}
@@ -198,8 +207,7 @@ public:
         ++e.errors;
         continue;
       }
-      if (v & dr_oe)
-        ++e.overruns;
+      // DR.OE marks the same loss that RIS.OE told of: counted there, and the character is good.
       in.put(static_cast<std::uint8_t>(v));
       ++e.received;
     }
