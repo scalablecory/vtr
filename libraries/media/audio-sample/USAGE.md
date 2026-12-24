@@ -71,6 +71,8 @@ return a `std::expected`: how many bytes or samples they wrote, or an `error`. L
 
 (`examples/sample_picture.cpp` draws the picture above, with the same two calls.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Change a sound on its way through a pipe
 
 This program makes 16-bit sound twice as loud, between a recorder and a player. On Linux:

@@ -51,6 +51,8 @@ link `vtr::color`.
 
 (`examples/color_picture.cpp` draws the picture above, with the same calls.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Make the tints of a brand color
 
 A button, its hover, its background: one color on its way to white. The hex comes in

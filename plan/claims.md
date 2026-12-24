@@ -54,10 +54,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `dhcp-frames`** (2026-12-24, after batch 5's guides of both): the headers, source
   and tests of `libraries/net/dhcp` and `dhcp6`: `run`'s coroutine frame under Clang, 30 KB
   in `dhcp6`. Their API does not change.
-- **PC lead, `consumer-build`** (2026-12-24): `cmake/vtr.cmake` and the install rules,
-  `tools/release/package_test.py`, `libraries/core/allocators`' and `hal/linux`'s CMake
-  lines for the hosted page source: using vtr from a project outside the tree, where a
-  second `add_subdirectory` fails and an installed `pools` does not link.
+- **PC lead, `gate-windows`** (2026-12-24): `tools/gate.py`'s release step and
+  `tools/usage/usage_refresh.py`, which read only the linux-gcc build.
 - **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
   a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s

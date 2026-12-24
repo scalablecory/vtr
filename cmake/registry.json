@@ -13,8 +13,14 @@
     "header_sets: headers on the include path of targets other components make, with no",
     "CMakeLists.txt or target of their own (platforms/web-host): the tools only. Each names its",
     "directory and the component whose tests cover it; check.py gate runs those tests, and",
-    "check_release.py its README's scans."
+    "check_release.py its README's scans.",
+    "system_pages: the one portable library that links code of the operating system in a",
+    "hosted build, which its DEPS do not show: the archive vtr::system-pages, from the",
+    "backend named for that system (decision 0113 item 5; checked by check_deps.py)."
   ],
+  "system_pages": {
+    "library": "allocators", "linux": "allocators-hosted", "windows": "allocators-windows"
+  },
   "header_sets": {
     "web-host": {"dir": "platforms/web-host", "tested_by": "hello-web"}
   },

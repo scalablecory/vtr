@@ -84,6 +84,8 @@ steps are over in 50 ms. To fade slowly, pause between two steps with an executo
 An `apply` allocates nothing. Each call of a task takes its frame from the heap. Link
 `vtr::pwm`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Set a fan, and see what it got
 
 A computer's fan with four wires takes 25 kHz. A counter can rarely make exactly what you

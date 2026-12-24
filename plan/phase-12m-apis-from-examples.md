@@ -94,8 +94,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
         2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
         it panics.
-      - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
-        what a hosted program needs, or the linker's message to name the target.
+  - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
+        in a hosted build (decision 0113 item 5; `tests/consumer/`).
 - [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
       and a heap over one's own memory in one line. Target example:
       examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
@@ -161,10 +161,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - `struct counting_memory {` breaks 4: wanted
         `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
         `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
-      - "links the page source besides `vtr::allocators`" breaks 1: wanted
-        `vtr::allocators` to bring it, as for `coro`.
+      - Holds 1: one name to link and one line for a container on this memory.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/family_test.cpp`.
+  - [x] `vtr::allocators` alone is enough to link: it brings the system's page source in a
+        hosted build (decision 0113 item 5; `tests/consumer/`).
   - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource
         or allocator under them throws, whatever it throws, as the concept promises. A
         full `monotonic_buffer_resource` ended the program before.

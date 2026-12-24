@@ -36,9 +36,13 @@ Since a596484f9:
   of 30 KB: `vtr::task` is `coro_await_elidable`, so it seems that states awaited at once
   land in `run`'s frame, past decision 0040's block (12h has the item; the PC fixes the two
   clients). `http` and `ntp`, which are yours, may have the same shape; the sizes follow.
-- **vtr in a program outside the tree does not work well:** a second `add_subdirectory`
-  fails, and an installed `pools` does not link. The PC fixes it under the claim
-  `consumer-build`, which touches `cmake/vtr.cmake`.
+- **vtr works in a project outside the tree** (`consumer-build`), by `include` and
+  `vtr_require`, by `add_subdirectory`, and installed; `tests/consumer/` builds and runs each.
+  - The hosted page source is the archive `vtr::system-pages`, which `vtr::allocators` links
+    (0113 item 5, auto-accepted). `vtr_allocators_hosted_pages` is gone. A program whose own
+    source is in a library sets the property `VTR_OWN_SYSTEM_PAGES`. No image changes.
+  - **A new `USAGE.md` needs the line that links "In your own program",** or `ci.sh deps`
+    fails: `tools/usage/usage.py sync NAME` writes it.
 - **`bus-defects`:** four driver defects, for the Pi phases.
   - **`dwc2` on a Pi could complete a read before its last bytes were in memory:** GAHBCFG
     bit 4 is the BCM2835's own "wait for outstanding AXI writes", and the driver wrote

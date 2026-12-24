@@ -28,6 +28,23 @@ even in unused sections; ordinary consumers retain the default GC policy.
 0005: no modules), which would add a scan step to every object and, on gcc, a
 `-fmodules-ts` flag that ccache refuses.
 
+## vtr in another project (`vtr.cmake`)
+
+[Using the libraries](../libraries/USAGE.md#in-your-own-program) shows how a project
+outside this repository includes `vtr.cmake`; `tests/consumer/` builds such projects.
+
+- `VTR_IS_GUEST` is then true: the top directory of the build is not in this repository.
+- `VTR_BUILD_TESTS`, `VTR_BUILD_EXAMPLES`, `VTR_BUILD_BENCHMARKS` and `VTR_INSTALL` are
+  options, off by default for a guest and on otherwise. Without `VTR_INSTALL`, installing
+  the project installs nothing of vtr's.
+- The C++ standard, the extensions and the other `CMAKE_CXX_*` settings are set in vtr's
+  own directories only.
+
+In a hosted build `vtr::allocators` links `vtr::system-pages`, an archive with the
+operating system's page source (decision 0113 item 5), so every program that takes memory
+from vtr has it. A program with a page source of its own in a library sets the property
+`VTR_OWN_SYSTEM_PAGES` on its target, which leaves the archive out.
+
 ## Component helpers (`vtr.cmake`)
 
 A component's `CMakeLists.txt` is a project of its own (see `libraries/net/http` for a
@@ -53,6 +70,7 @@ adds a missing dependency from its directory (`vtr_require`), so order does not 
 | `vtr_trace_names` | `TARGET`, `APP_SOURCES` | A hosted executable's function-name table (decision 0107 item 10a): after each link, `trace_names.py --append` writes it at the end of the file, classed by `APP_SOURCES`; read back by throw-trace-linux's `appended_names` (web-host's `hosted_symbols`). `vtr_app`'s TRACES runs it on the Linux process; `strip` drops it |
 | `vtr_fuzz` | `NAME`, `SOURCES`, `DEPS`, `CORPUS` | A libFuzzer target with `VTR_FUZZ=ON` (the `linux-fuzz` preset); otherwise a test `NAME_replay` that replays the corpus directory |
 | `vtr_require` | a component name | Adds the component's directory if its target does not exist yet |
+| `vtr_system_pages` | `SOURCES`, `LIBS` | A backend's page source, as `vtr::system-pages`: called only by the components that `registry.json`'s `system_pages` names |
 | `vtr_target_name` | a name, an output variable | `vtr_<name>` with `-` as `_` |
 | `vtr_registry_list` | an output variable, a key path | A JSON array of `registry.json` as a CMake list |
 
@@ -113,6 +131,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `components.windows` | the components a Windows build has (decision 0210), of any kind; a component joins when its tests pass there |
 | `windows_unported_tests` | the test programs of those components that do not compile for Windows, each with its reason: a Windows build has no such test |
 | `components.native` | machine and platform components (`KIND machine` and `platform`, and the board directories): in a hosted build only their host tests; in a freestanding one, those of the profile |
+| `system_pages` | the portable `library` that links the operating system's page source in a hosted build, and the component that makes it on `linux` and on `windows` (checked by `check_deps.py`) |
 | `freestanding.<profile>` | the profile's `platform` and the `components` it builds |
 | `footprint` | the exceptions of the footprint gates: `shared` implementations counted as their contract's component, `untracked` components |
 | `header_sets.<name>` | headers with no target of their own (`platforms/web-host`): their `dir` and the component `tested_by` (read by the tools only: `check.py gate NAME` runs that component's tests, `check_release.py` the README's scans) |

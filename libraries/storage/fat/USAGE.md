@@ -112,6 +112,8 @@ A PC opens `card.img` as it would the card: mount it, or look into it with
 Link `vtr::fat` and `vtr::block`, and on Linux `vtr_allocators_hosted_pages` for the
 memory of the coroutines.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Keep a log for years
 
 The program above erases its card at each start. A real station goes on with it, also

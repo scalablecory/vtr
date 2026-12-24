@@ -136,6 +136,8 @@ Link `vtr::dns`; for the rest of this program `vtr::uring`, `vtr::executor`, `vt
 and `vtr::random-linux`. It needs a Linux that allows io_uring. The output is that of a
 test, which runs the program in a network of its own with a small name server.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Ask for several things at once
 
 One resolver serves all coroutines of its loop at the same time. So a name's IPv4 and IPv6

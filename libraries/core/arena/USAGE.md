@@ -81,6 +81,8 @@ program.
 
 Link `vtr::arena`. The header is `<vtr/arena/arena.hpp>`, and the namespace `vtr::alloc`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Take a part back
 
 You do not know how long a list gets before you have read it, so link its parts:

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 _spec = importlib.util.spec_from_file_location('vtr_usage', TOOLS / 'usage' / 'usage.py')
 usage = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(usage)
+import usage_guide as guide  # noqa: E402
 import usage_plan as plan  # noqa: E402
 from test_usage_guide import FIRST, GUIDE, TASK  # noqa: E402
 
@@ -148,7 +149,9 @@ class Tree(unittest.TestCase):
         f.write_text(text)
 
     def complete(self, d=X, name='x'):
-        self.write(d + '/USAGE.md', GUIDE.replace('# x:', '# %s:' % name))
+        text = GUIDE.replace('# x:', '# %s:' % name)
+        self.write(d + '/USAGE.md', guide.with_how(text, '../../../' + usage.INDEX)
+                   if d.startswith('hal/') else text)
         for n, code in (('first', FIRST), ('task', TASK)):
             self.write('%s/examples/%s.cpp' % (d, n), code)
             self.write('%s/examples/%s.out' % (d, n), '3 things\n')
@@ -242,9 +245,10 @@ class Status(Tree):
 
     def test_the_short_form_is_for_the_components_the_phase_names(self):
         self.complete()
-        self.write(X + '/USAGE.md', '# x: y\n\nFor you.\n\n## What you get\n\n## What then '
-                   'works\n\n<!-- output: examples/first.out -->\n```text\n3 things\n```\n\n'
-                   '## Where it stands\n\nGrade: **shippable**.\n')
+        self.write(X + '/USAGE.md', guide.with_how(
+            '# x: y\n\nFor you.\n\n## What you get\n\n## What then works\n\n'
+            '<!-- output: examples/first.out -->\n```text\n3 things\n```\n\n'
+            '## Where it stands\n\nGrade: **shippable**.\n', '../../USAGE.md'))
         self.assertEqual(self.states()['guide'], 'FAIL')
         self.assertIn('short form, which plan/', '\n'.join(self.run_status('x')[1]))
         self.write('plan/' + plan.BATCHES,
@@ -346,6 +350,37 @@ class Commands(Tree):
         self.assertIn('x: USAGE.md: line 11: not the text of', lines[0])
         self.assertEqual(self.call(usage.cmd_sync, ('x',))[0], 0)
         self.assertEqual(self.call(usage.cmd_check)[0], 0)
+
+    def test_every_guide_links_how_cmake_gets_the_library(self):
+        self.complete()
+        self.complete(HAL, 'z')
+        self.index()
+        self.assertEqual(self.call(usage.cmd_check)[0], 0)
+        for d in (X, HAL):
+            f = self.root / d / 'USAGE.md'
+            right = f.read_text()
+            f.write_text(right.replace('[In your own program]', '[Elsewhere]'))
+            status, lines = self.call(usage.cmd_check)
+            self.assertEqual((status, len(lines)), (1, 2))
+            self.assertIn('"In your own program"', lines[0])
+            f.write_text(guide.with_how(right, 'x'))
+            self.assertEqual(self.call(usage.cmd_check)[0], 1)
+            self.assertEqual(self.call(usage.cmd_sync, ())[0], 0)
+            self.assertEqual(f.read_text(), right)
+
+    def test_the_index_shows_a_project_as_it_is_tested(self):
+        self.write('tests/a/CMakeLists.txt', 'project(a)\n')
+        f = self.root / usage.INDEX
+        f.write_text('<!-- example: ../tests/a/CMakeLists.txt -->\n```cmake\n```\n' +
+                     f.read_text())
+        self.assertIn('-->\n```cmake\nproject(a)\n```\nBefore.', self.index())
+        self.assertEqual(self.call(usage.cmd_check)[0], 0)
+        self.write('tests/a/CMakeLists.txt', 'project(b)\n')
+        self.assertIn('usage.py index', self.call(usage.cmd_check)[1][0])
+        (self.root / 'tests/a/CMakeLists.txt').unlink()
+        status, lines = self.call(usage.cmd_check)
+        self.assertEqual(status, 1)
+        self.assertIn('libraries/USAGE.md: line 3: a code block', lines[0])
 
     def test_sync_takes_the_names_given_and_says_what_it_cannot_do(self):
         self.complete()

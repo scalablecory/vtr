@@ -111,6 +111,8 @@ The last sentence says who should look elsewhere, when that is a real question.>
 
 <What to notice: at most three sentences. What to link: `vtr::<name>`.>
 
+[In your own program](<../..>/USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## <A task, in the reader's words>
 
 <What the program needs now, and the line that gives it.>
@@ -147,12 +149,13 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - Held by the release check: `<the item in ratchet.json>`.
 ````
 
-The rubric and its five points are in `plan/phase-12l-usage.md` ("The rubric"). A friction
-is a list item that starts with the code, as it stands in the example, and `breaks` with
-the point's number: the check looks the line up, so the item goes when the line does. A
-gap that no line of an example shows starts with the README's words for it, in quotes, and
-counts the same. A shippable component lists neither. The "Held" item is only for a
-component with a `config-valid` or `test-files` entry in
+The line "In your own program" ends the first section; `usage.py sync` writes it, link
+included. The rubric and its five points are in `plan/phase-12l-usage.md` ("The rubric").
+A friction is a list item that starts with the code, as it stands in the example, and
+`breaks` with the point's number: the check looks the line up, so the item goes when the
+line does. A gap that no line of an example shows starts with the README's words for it,
+in quotes, and counts the same. A shippable component lists neither. The "Held" item is
+only for a component with a `config-valid` or `test-files` entry in
 `tools/check-release/ratchet.json`, one for each.
 
 ## The short form
@@ -169,6 +172,8 @@ other:
 ## What you get
 
 <What linking `vtr::<name>` changes, what it costs in bytes, and what it leaves to you.>
+
+[In your own program](<../..>/USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## What then works
 
