@@ -70,13 +70,6 @@ class OptionsTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIn('neither none:WHY nor a date', refused(parsed, '--rtc', value))
 
-    def test_the_older_names_mean_the_same(self):
-        self.assertEqual(parsed('--no-rtc', 'no time service').rtc, ('none', 'no time service'))
-        self.assertEqual(parsed('--now-before-lease', '2000-01-01').rtc, ('date', '2000-01-01'))
-
-    def test_two_kinds_of_clock_at_once_are_refused(self):
-        self.assertIn('not allowed with', refused(parsed, '--rtc', '2000-01-01', '--no-rtc', 'x'))
-
     def test_expected_texts_add_up_and_the_absent_ones_are_named(self):
         expected = parsed('--expect', 'a line', '--expect', 'another').expect
         self.assertEqual(hello_lab.missing_texts(expected, 'x\na line\n'), ['another'])

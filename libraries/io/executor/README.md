@@ -171,3 +171,9 @@ machine is shared). Reproduce with `tools/bench/collect.py executor_bench`.
 (provisional: the lock taken at `--max-load 2.0`): before (E6) and after the loop became
 `noexcept` and exceptions cross `co_await`, the yield round trip is 11.7 and 11.1 ns,
 unchanged within the noise.
+
+Instructions (`tools/perf/insn.py`, linux-clang, 2026-12-23): a pass of the loop that
+finds nothing to do is 46.1 with no timer armed and 50.1 with one, about 27 of them the
+clock's reading through `std::chrono`. Skipping the reading when no timer is armed makes
+the first 12.1 and the second 52.1. It is not done: 3 of the 387,351 passes of
+hello-web's twin had no timer armed, so it would add to nearly every pass.

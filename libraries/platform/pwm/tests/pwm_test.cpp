@@ -102,6 +102,54 @@ TEST_CASE("pwm: the simulated controller passes the contract") {
   }
 }
 
+TEST_CASE("pwm: a controller that does not take a load back passes the contract") {
+  pwm::sim::options o;
+  o.commits = true;
+  for (const char* name : pwm::testing::case_names) {
+    fixture f(o);
+    contract(f, name);
+  }
+  fixture f(o);
+  auto ch = f.c.attach(0);
+  REQUIRE(ch.has_value());
+  pwm::result<waveform> got{std::unexpected(error::fault)}, newer = got;
+  done_hook h1, h2, h3;
+  start(f, *ch, khz1, got, h1);
+  io::cancel_source stop;
+  start(f, *ch, khz10, got, h2, stop.token());
+  stop.request_cancel();
+  f.c.poll();
+  CHECK(f.c.next_due() > f.c.now()); // the boundary is still what is waited for
+  start(f, *ch, khz1, newer, h3);
+  CHECK(!h2.done && !h3.done);
+  REQUIRE(drive(f.c, h2));
+  REQUIRE(got.has_value());
+  CHECK(*got == khz10);
+  REQUIRE(drive(f.c, h3)); // which waited behind it
+  REQUIRE(newer.has_value());
+  CHECK(ch->current() == khz1);
+}
+
+TEST_CASE("pwm: a controller that does not take a load back works on after an early cancel") {
+  pwm::sim::options o;
+  o.commits = true;
+  fixture f(o);
+  auto ch = f.c.attach(0);
+  REQUIRE(ch.has_value());
+  pwm::result<waveform> got{std::unexpected(error::fault)};
+  io::cancel_source stop;
+  done_hook h1, h2;
+  start_detached(apply_into(*ch, khz10, got, stop.token()), &h1);
+  stop.request_cancel(); // before the poll that would load it
+  while (f.c.poll()) {
+  }
+  REQUIRE(h1.done);
+  CHECK_EQ(got.error(), error::canceled);
+  start(f, *ch, khz1, got, h2);
+  REQUIRE(h2.done);
+  CHECK(got.has_value() && ch->current() == khz1);
+}
+
 TEST_CASE("pwm: a counter that cannot invert passes the contract and refuses inversion") {
   pwm::sim::options o;
   o.can_invert = false;
@@ -303,6 +351,45 @@ TEST_CASE("pwm: update slot: a boundary before the restore wins over the cancel"
   REQUIRE(got.has_value());
   CHECK(*got == khz10);
   CHECK(slot.current() == khz10);
+  CHECK(!slot.dirty()); // and the restore is dropped, or khz10 would end after all
+}
+
+TEST_CASE("pwm: update slot: from commit() to the boundary nothing withdraws an apply") {
+  pwm::update_slot slot{khz1};
+  waveform half = khz1;
+  half.duty_ns = 500'000;
+  pwm::result<waveform> first = khz1, second = khz1;
+  io::cancel_source stop_first, stop_second;
+  done_hook h1, h2;
+  start_detached(apply_slot(slot, khz10, stop_first.token(), first), &h1);
+  slot.commit();
+  CHECK(slot.committed() && !slot.dirty());
+  stop_first.request_cancel();
+  CHECK(!slot.service());
+  CHECK(!slot.due() && !slot.dirty()); // seen, with nothing to do for it
+  start_detached(apply_slot(slot, half, stop_second.token(), second), &h2);
+  CHECK(slot.target() == khz10); // the driver goes on with the one it began
+  CHECK(!slot.dirty() && !slot.due());
+  slot.boundary(); // one that passes before the registers hold all of it
+  CHECK(slot.current() == khz1);
+  CHECK(slot.committed() && !slot.service());
+  slot.written();
+  CHECK(slot.target() == khz10);
+  slot.boundary();
+  CHECK(slot.current() == khz10);
+  CHECK(slot.dirty() && slot.target() == half); // now the newer one
+  CHECK(slot.service());
+  REQUIRE(h1.done);
+  REQUIRE(first.has_value());
+  CHECK(*first == khz10);
+  slot.commit();
+  stop_second.request_cancel();
+  slot.fail(error::fault); // a failure still ends it, and what is in effect is put back
+  CHECK(!slot.committed() && slot.dirty());
+  CHECK(slot.target() == khz10);
+  CHECK(slot.service());
+  REQUIRE(h2.done);
+  CHECK_EQ(second.error(), error::fault);
 }
 
 TEST_CASE("pwm: update slot: service() is due for what no boundary decides, and only then") {

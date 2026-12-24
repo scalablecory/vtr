@@ -394,10 +394,15 @@ void host<B, Dma>::begin_data(unsigned c, bool in, std::uint32_t bytes, bool tog
     return;
   }
   const std::byte* at = in ? t.buffer.bytes().data() + t.buffer.size() : t.buffer.bytes().data();
-  const bool aligned = t.buffer.empty() || reinterpret_cast<std::uintptr_t>(at) % 4 == 0;
+  const bool direct = !t.buffer.empty() && reinterpret_cast<std::uintptr_t>(at) % 4 == 0 &&
+                      (!in || machine::owns_dma_lines<Dma>(t.buffer, t.buffer.size(), bytes));
+  if (!direct && in && ch.stage == stage_kind::transfer && bytes > bounce_bytes) {
+    packets = bounce_bytes / mps; // as if the lease had that much room
+    t.requested = bytes = packets * mps;
+  }
   const auto dir = in ? machine::dma_direction::from_device : machine::dma_direction::to_device;
   std::expected<dma_addr, machine::dma_error> a;
-  if (aligned && !t.buffer.empty()) {
+  if (direct) {
     a = dma_->map(t.buffer, in ? machine::dma_read_direction(t.buffer) : dir);
     if (a) {
       ch.mapped_lease = true;

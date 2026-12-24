@@ -67,16 +67,11 @@ def arguments(doc):
                     help='on the console once the image is ready (repeatable)')
     ap.add_argument('--keep-console', metavar='FILE',
                     help='stream the console to FILE, which stays when the test passes too')
-    rtc = ap.add_mutually_exclusive_group()
-    rtc.add_argument('--rtc', type=rtc_option, metavar='none:WHY|DATE',
-                     help='none:WHY: the machine takes its time from its host, not the RTC, '
-                          'and has none for that reason. DATE: QEMU\'s RTC there, which the '
-                          'clock refuses as implausible, and no DHCP server until /now has '
-                          'answered 503')
-    # --rtc's two older names, which the CMake files still use (plan/tools.md, J3).
-    rtc.add_argument('--no-rtc', dest='rtc', type=lambda why: ('none', why),
-                     help=argparse.SUPPRESS)
-    rtc.add_argument('--now-before-lease', dest='rtc', type=rtc_option, help=argparse.SUPPRESS)
+    ap.add_argument('--rtc', type=rtc_option, metavar='none:WHY|DATE',
+                    help='none:WHY: the machine takes its time from its host, not the RTC, '
+                         'and has none for that reason. DATE: QEMU\'s RTC there, which the '
+                         'clock refuses as implausible, and no DHCP server until /now has '
+                         'answered 503')
     return ap
 
 

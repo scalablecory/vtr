@@ -4,12 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The server converts its transmit time once an answer, not twice: with `timebase`'s
+  shifts, 2,714 instructions an answer, from 4,121.
 - A RATE kiss now also stops the request that was already due when it came (RFC 5905 7.4).
 - One lost request no longer leaves the full client's clock unset until the next poll (70 s
   after the start; now 8 s). `engine_config::burst_extra` (4): while there is no system
-  peer, that many more requests at `burst_interval` make up for lost ones of the burst. A
-  source first heard after its burst starts another then, unless it ever sent RATE. Known
-  hazard: "A network up 8 to 14 s after polling starts still costs a poll or two."
+  peer, that many more requests at `burst_interval` make up for lost ones of the burst. An
+  answered poll of a source with fewer than `burst` replies starts another for those it
+  lacks, unless it ever sent RATE; 8 requests a poll interval at most. Known hazard: "A
+  network up 8 to 14 s after polling starts still costs a poll."
+- `exp2_seconds` sets the exponent field instead of looping.
 - `reply_outcome::reschedule`: a driver of `engine` other than `full_client` sets the
   association's next request to `interval` from then when it is true, and `request` may
   return nullopt for a request no longer needed.

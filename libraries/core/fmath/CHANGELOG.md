@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `sqrt` is the target's instruction at run time where it has one for doubles, with the
+  bits of the integer root that constant evaluation, software doubles and GCC off x86
+  keep: 14.5 instructions where the integer root takes 1,486. `vtr/fmath/sqrt.hpp` is new
+  (the square root, `fabs` and the classification functions; `fmath.hpp` includes it).
 - Phase 13, the ntp-math review's carried items: the incomplete gamma takes Temme's
   uniform asymptotic expansion for a >= 100 near the transition, so it is right and O(1)
   for any a (P(1e9, 1e9) was 0.124 before phase 8's fix and NaN past 1e10 after it;

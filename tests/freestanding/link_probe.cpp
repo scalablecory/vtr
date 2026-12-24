@@ -11,7 +11,9 @@
 // Whole-archive includes throw-trace's optional capture, so this image selects its
 // wrap interface too. freestanding_link_probe_no_gc proves that an unused undefined
 // reference fails this selected link; tests/freestanding/mutations.json restores GC.
+#include <bit>
 #include <coroutine>
+#include <cstdint>
 #include <exception>
 #include <new>
 #include <typeinfo>
@@ -43,6 +45,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_any.hpp>
+#include <vtr/fmath/sqrt.hpp>
 #include <vtr/gpio/edge.hpp>
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/gpio/sim.hpp>
@@ -228,6 +231,11 @@ int vtr::platform::app_main() noexcept {
       pwm::quantize({1'000'000, 250'000, pwm::polarity::normal, true}, pwm_clock, 2, 0xffff'ffff);
   if (i2s::load_sample(sample_bytes, 0, 24) != -5 || !pwm_wave || pwm_wave->period_ns != 1'000'000)
     return 20;
+  // The square root at run time, by instruction or by integer root as the target has it,
+  // links without a libm and gives constant evaluation's result.
+  volatile double two = 2;
+  if (fmath::sqrt(two) != std::bit_cast<double>(std::uint64_t{0x3ff6a09e667f3bcd}))
+    return 23;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

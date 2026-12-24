@@ -14,13 +14,15 @@
 //   sync SECONDS MINPOLL MAXPOLL [xleave] ADDRESS:PORT...
 //                                      the full NTP client (ntp::full_client) disciplining a
 //                                      software clock over the system's for SECONDS; prints
-//                                      each adjustment and the final state
+//                                      each sample (sync_trace.hpp), each adjustment and the
+//                                      final state
 //
 // The local clock is the system's UTC clock (timespec_get), taken to TAI with the built-in
 // leap table. The server says stratum 2 and synchronized: it is a test tool, not a time
 // source (it does not know whether the system clock is synchronized). The query and the
 // server are sntp_app.hpp's, which the simulated twin (sim.cpp) runs on the native stack.
 #include "sntp_app.hpp"
+#include "sync_trace.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -68,11 +70,20 @@ struct system_clock {
   }
 };
 
+constexpr std::size_t sync_servers = 8; // at most
+using sync_recorder = sync_trace::recorder<io::ipv4_endpoint, sync_servers>;
+
 // The full client's clock: the system clock steered in software (the system clock is
 // never touched).
 struct steered_system_clock {
+  sync_recorder* trace;
   ntp::steered_clock steer{system_tai()};
-  ntp::instant tai_now() const { return steer.at(system_tai()); }
+  ntp::instant tai_now() const {
+    const ntp::instant raw = system_tai();
+    const ntp::instant steered = steer.at(raw);
+    trace->clock_read(raw, steered);
+    return steered;
+  }
 };
 struct sync_log {
   steered_system_clock* clock;
@@ -85,6 +96,7 @@ void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
   auto* log = static_cast<sync_log*>(ctx);
   const ntp::instant raw = system_tai();
   log->clock->steer.apply(a, raw);
+  log->clock->trace->applied(raw);
   std::printf("adjust t %.3f offset %.9f frequency %.9e correction %.9e%s\n",
               ntp::to_seconds(raw - log->start), ntp::to_seconds(log->clock->steer.at(raw) - raw),
               log->discipline->frequency_estimate(), a.frequency,
@@ -92,8 +104,8 @@ void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
   std::fflush(stdout);
 }
 
-// Runs the full client against `servers` for `seconds`, printing every adjustment and
-// the final state.
+// Runs the full client against `servers` for `seconds`, printing every sample
+// (sync_trace.hpp), every adjustment and the final state.
 template <bool Interleaved>
 task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_endpoint> servers,
                 int seconds, int min_poll, int max_poll, int* result) {
@@ -102,14 +114,27 @@ task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_
     *result = 2;
     co_return;
   }
-  steered_system_clock clock;
+  sync_recorder trace(servers, Interleaved);
+  using traced_socket = sync_trace::socket<uring::legacy::udp_socket, sync_recorder>;
+  traced_socket traced(*s, trace);
+  steered_system_clock clock{&trace};
   ntp::engine_config cfg{.seed = fresh_key()};
   cfg.min_poll = min_poll;
   cfg.max_poll = max_poll;
   ntp::full_client_stats stats;
-  ntp::full_client<uring::legacy::udp_socket, exec::executor, steered_system_clock, 8,
-                   alloc::default_pool, Interleaved>
-      c(*s, ex, clock, leaps, pool, cfg, stats);
+  using client = ntp::full_client<traced_socket, exec::executor, steered_system_clock, sync_servers,
+                                  alloc::default_pool, Interleaved>;
+  client c(traced, ex, clock, leaps, pool, cfg, stats);
+  struct reporter {
+    sync_recorder* trace;
+    const client* polled;
+  } report{&trace, &c};
+  traced.on_dealt_with(
+      [](const void* ctx) {
+        const auto& r = *static_cast<const reporter*>(ctx);
+        r.trace->report(r.polled->state(), leaps);
+      },
+      &report);
   for (const auto& ep : servers)
     if (!c.add_server(ep)) {
       *result = 2;

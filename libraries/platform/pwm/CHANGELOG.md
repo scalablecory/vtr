@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `update_slot::commit()`: from there to the boundary, or to `fail()`, an apply is past
+  withdrawing; neither a cancel nor a newer apply changes what the driver loads. The
+  contract allows it and has two new cases, `cancel_loaded` and `cancel_behind`;
+  `sim::options::commits` makes the simulated controller do it.
+- Fixed: a restore for a canceled apply that the boundary overtook was still loaded, so the
+  old waveform came back after the apply had completed with the new one.
 - `update_slot::due()`: whether `service()` has something to do that no boundary decides. A
   driver's `next_due()` is then now; without it a program that sleeps until `next_due()`
   sees the cancel of a waiting apply only at the boundary. The simulated controller had

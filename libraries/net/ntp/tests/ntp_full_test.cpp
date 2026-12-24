@@ -149,6 +149,14 @@ struct xleave_rig {
 };
 } // namespace
 
+TEST_CASE("ntp filter: a precision or poll exponent's seconds are the exact power of two") {
+  double up = 1, down = 1;
+  for (int p = 0; p <= 128; ++p, up *= 2, down /= 2) { // the wire's exponents are 8 bits
+    CHECK_EQ(ntp::exp2_seconds(p), up);
+    CHECK_EQ(ntp::exp2_seconds(-p), down);
+  }
+}
+
 TEST_CASE("ntp xleave: interleaved replies carry the real transmit time; the offset is exact") {
   xleave_rig<true, true> r;
   for (int k = 0; k < 6; ++k)

@@ -151,9 +151,18 @@ public:
       x.have_tx = false;
       x.pending = true;
       if (interleaved)
-        return finish(r, now, true, out);
+        return finish(r, now, out);
     }
-    return finish(r, now, false, out);
+    r.transmit = *t3;
+    // A basic reply's transmit must differ from its receive in interleaved mode: an RFC
+    // 5905 client in basic mode echoes T3 as its next origin, and a T3 equal to the
+    // saved T2 (the clock read twice in one tick) would read as an interleaved request,
+    // whose reply that client discards as bogus. One unit (2^-32 s) later is within
+    // any clock's precision.
+    if constexpr (Interleaved)
+      if (r.transmit == r.receive)
+        r.transmit = timestamp::from_raw(r.transmit.raw() + 1);
+    return finish(r, now, out);
   }
 
   // Interleaved: the reply just sent to `to` left at `when` (a driver or NIC timestamp,
@@ -178,7 +187,9 @@ public:
   [[nodiscard]] Clock& clock() const noexcept { return *clock_; }
 
 private:
-  std::size_t finish(packet& r, instant now, bool interleaved, std::span<std::byte> out) noexcept {
+  // Fills in what the clock says of itself at `now` and encodes the reply `r`, whose
+  // timestamps but the reference are set.
+  std::size_t finish(packet& r, instant now, std::span<std::byte> out) noexcept {
     const server_status st = clock_->status();
     if (st.synchronized) {
       const int pending = leaps_->pending_at(now);
@@ -194,18 +205,6 @@ private:
     r.reference_id = st.reference_id;
     if (st.reference != instant{})
       r.reference = to_timestamp(st.reference, *leaps_).value_or(timestamp{});
-    if (!interleaved) {
-      const auto t3 = to_timestamp(now, *leaps_);
-      r.transmit = t3.value_or(r.receive);
-      // A basic reply's transmit must differ from its receive in interleaved mode: an RFC
-      // 5905 client in basic mode echoes T3 as its next origin, and a T3 equal to the
-      // saved T2 (the clock read twice in one tick) would read as an interleaved request,
-      // whose reply that client discards as bogus. One unit (2^-32 s) later is within
-      // any clock's precision.
-      if constexpr (Interleaved)
-        if (r.transmit == r.receive)
-          r.transmit = timestamp::from_raw(r.transmit.raw() + 1);
-    }
     ++stats_->replies;
     return encode(r, out);
   }

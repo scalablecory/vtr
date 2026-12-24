@@ -99,32 +99,31 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   table shortens template arguments, so hosted output does not predict the image's.
 - **Cost.** New code for a few users goes in a header of its own, not into a core header
   most of the tree includes (every preset rebuilds its includers). A change to a library
-  an image links, to a shared header (core, `raise`, a
-  concept every component uses) or to a host header every image of an application
-  includes runs `tools/footprint/footprint.py diff --symbols` right after the first edit
-  of each such unit builds (one kvm-x86_64 hello_web diff, about 4 minutes; not once at
-  the end of a batch), and compares the largest changed symbols' callees, before
-  tests or mutation entries: on a program that does not opt in (strict pay-for-use means
-  zero there; a design that cannot reach zero is the wrong design) and on one that does.
-  The program that does not opt in links the changed code (for a host change, a program
-  on that host without the option, not the minimal image).
-  Run `tools/readme_image.py measure --build --check` with that first diff, so a changed
-  image size lands in the same commit.
-  It is due even when the change is a speed-up measured with `insn.py`. Measure an image
-  that links the changed code (`nm` it first): a +0 on one that does not proves nothing.
-  For shared state, also inspect an unaffected consumer that still constructs the
-  helper. Unchanged size or padding does not prove unchanged initialization or code;
-  compare that consumer's instructions and layouts on each supported pointer width.
-  Distinct plain source types need distinct constructing witnesses; a fixed-pool example
-  does not establish paged-pool isolation.
-  Run existing format-only checks before the first static capture.
-  Measure every preset the change compiles into (kvm-x86_64 and qemu-aarch64 for an
-  image), in one call (`-p kvm-x86_64,qemu-aarch64`; the base is kept, so a second diff
-  takes seconds), and rerun after every refactor of such code, not only at the end. A plan's
-  estimate states what it is based on (lines, instantiations, runtime pieces it pulls in)
-  and is checked against the first diff. Find the touched types with grep, not a
-  whole-tree build. The component's own footprint gates and its standalone build also
-  run at the first build; a table's element type counts as its protocol's code.
+  an image links, to a shared header (core, `raise`, a concept every component uses) or to
+  a host header every image of an application includes runs
+  `tools/footprint/footprint.py diff --symbols` right after the first edit of each such
+  unit builds (one kvm-x86_64 hello_web diff, about 4 minutes; not once at the end of a
+  batch), and compares the largest changed symbols' callees, before tests or mutation
+  entries: on a program that does not opt in (strict pay-for-use means zero there; a
+  design that cannot reach zero is the wrong design) and on one that does. The program
+  that does not opt in links the changed code (for a host change, a program on that host
+  without the option, not the minimal image). Run
+  `tools/readme_image.py measure --build --check` with that first diff, so a changed image
+  size lands in the same commit. It is due even when the change is a speed-up measured
+  with `insn.py`. Measure an image that links the changed code (`nm` it first): a +0 on
+  one that does not proves nothing. For shared state, also inspect an unaffected consumer
+  that still constructs the helper. Unchanged size or padding does not prove unchanged
+  initialization or code; compare that consumer's instructions and layouts on each
+  supported pointer width. Distinct plain source types need distinct constructing
+  witnesses; a fixed-pool example does not establish paged-pool isolation. Run existing
+  format-only checks before the first static capture. Measure every preset the change
+  compiles into (kvm-x86_64 and qemu-aarch64 for an image), in one call
+  (`-p kvm-x86_64,qemu-aarch64`; the base is kept, so a second diff takes seconds), and
+  rerun after every refactor of such code, not only at the end. A plan's estimate states
+  what it is based on (lines, instantiations, runtime pieces it pulls in) and is checked
+  against the first diff. Find the touched types with grep, not a whole-tree build. The
+  component's own footprint gates and its standalone build also run at the first build; a
+  table's element type counts as its protocol's code.
 - **QEMU items:** after a baseline run of the test you will change, boot a probe image
   on every architecture before writing the feature (the new platform call alone, printed
   from an existing image such as `boot_smoke`). Write a test's output patterns from one
@@ -212,16 +211,19 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Before writing a rule
   or claim, grep for the text it replaces or contradicts; run
-  `tools/check-deps/docs_check.py`. A file that does not exist yet (a proposal) is
-  written as plain text, not in backticks.
-  Stage intended tracked-file deletions before document scans that enumerate
-  `git ls-files`, so the scanner does not try to open a removed file.
+  `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
+  documents alone it skips the configure and the tool tests that read no document. A file
+  that does not exist yet (a proposal) is written as plain text, not in backticks. Stage
+  intended tracked-file deletions before document scans that enumerate `git ls-files`, so
+  the scanner does not try to open a removed file.
 - One writer per tree. `gate` and `lint --fix` rewrite files and `mutate.py` rewrites
-  sources: while one runs, edit no source and build no preset in this tree
-  (`readme_image.py --build` and `footprint.py` build too), or a build may link a mutant.
-  While only `mutate.py` runs, other files than those its spec mutates and its oracles
-  read are free; while a build or gate runs, edit only Markdown. A second `mutate.py`
-  refuses and names the running one's PID: wait for that run's completion notice.
+  sources: while one runs, edit no source and build no preset in this tree, or a build may
+  link a mutant. While `mutate.py` holds a mutant, a build is refused (`check.py build`,
+  `test`, `gate`, `precheck`, so `readme_image.py --build` and `footprint.py` too); an
+  edit and `lint --fix` are not. While only `mutate.py` runs, other files than those its
+  spec mutates and its oracles read are free; while a build or gate runs, edit only
+  Markdown. A second `mutate.py` refuses and names the running one's PID: wait for that
+  run's completion notice.
 - Background jobs: a long build, test, mutation spec or soak runs with
   `run_in_background`, one job per command, its output to a file, under no timeout
   shorter than its `--estimate`; act on its completion notice. A foreground command the
@@ -234,6 +236,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   No watch loops, polling,
   or waits on `pgrep -f` or on a marker in an output file (other workers run the same
   commands, and a job that never prints the marker leaves the loop running for good).
+  To wait for a process you started that is not a background job of yours, run `tail
+  --pid=PID -f /dev/null` as one, under a timeout.
   When a turn ends while a job runs, say which job and that the report is still to come.
 - Never filter a check's output to its last lines; read the log it names, or its
   summary, whole.
@@ -308,7 +312,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit. A record starts as `proposed`, subject to `plan/rules.md` item 6's
   `auto-accepted` and active-goal delegation provisions. Number it as the brief reserves,
-  else the next from `ls design/decisions` at commit; say the number in your report (the lead
+  else take one with `tools/decisions.py reserve`; say the number in your report (the lead
   renumbers at merge).
 
 ## Commits and gates
@@ -318,6 +322,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
+- Join `tools/commit_checks.py` to every commit: `tools/commit_checks.py && git commit
+  -F FILE`. It runs the plan, document, index, decision, Python and mutation-spec checks
+  that the change needs (2 s, 11 s with a test file). Never put a pipe between a check and
+  `&&`: the status is then the last command's.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
@@ -335,10 +343,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   A script that runs gates exits with their status. A new component's item list includes
   its linux-asan test. After an edit to a component's `CMakeLists.txt`, or a commit that
   removes a name, build the component's whole set once
-  (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included) before
-  the commit. A change to a host template or a name every host offers builds every host
-  the target lists (`HOSTS`), not only those edited. A closing mutation run is the whole spec, unless the last run's seconds per
-  entry show it does not fit the tier.
+  (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included)
+  before the commit. A change to a host template or a name every host offers builds every
+  host the target lists (`HOSTS`), not only those edited. A closing mutation run is the
+  whole spec, unless the last run's seconds per entry show it does not fit the tier.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only

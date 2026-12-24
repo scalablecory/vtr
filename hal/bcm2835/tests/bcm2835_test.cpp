@@ -258,6 +258,31 @@ TEST_CASE("bcm2835 aux uart: a FIFO that never drains drops and counts, bounded"
   CHECK_EQ(hw.sent.size(), 8u);
 }
 
+TEST_CASE("bcm2835 aux uart: a receive overrun is counted once, whoever reads the status") {
+  m::aux_model hw;
+  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
+  REQUIRE(u.init(250'000'000, 115200));
+  for (int i = 0; i < 8; ++i)
+    hw.arrives('a');
+  CHECK_EQ(u.get(), 'a');
+  CHECK_EQ(u.overruns(), 0u); // full, and nothing lost
+  hw.arrives('b');
+  hw.arrives('c');
+  hw.arrives('d');   // two lost before anybody looks: one overrun
+  CHECK(u.put('x')); // the writer's look at the status clears the bit
+  CHECK_EQ(u.overruns(), 1u);
+  for (int i = 0; i < 8; ++i)
+    CHECK(u.get() >= 0);
+  CHECK_EQ(u.get(), -1);
+  CHECK_EQ(u.overruns(), 1u);
+  for (int i = 0; i < 9; ++i)
+    hw.arrives('e');
+  CHECK_EQ(u.get(), 'e');
+  CHECK_EQ(u.overruns(), 2u);
+  CHECK_EQ(u.dropped(), 0u);
+  CHECK_EQ(hw.aux.faults() + hw.mu.faults(), 0u);
+}
+
 // --- mailbox and property channel -----------------------------------------------------------
 
 namespace {
@@ -351,11 +376,51 @@ TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages
   r.hw.foreign_before = {0x00000001, 0xc0002009};
   CHECK(mb.call(property_channel, 0xc0001000).has_value());
   CHECK_EQ(mb.foreign(), 2u); // channels 1 and 9 dropped, then the answer on 8
-  r.hw.foreign_before = {0xc0002008};
-  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::bad_answer);
   CHECK(mb.call(property_channel, 0xc0001004).error() == mailbox_error::misaligned);
   CHECK(mb.call(property_channel, 0x1'00000000ull).error() == mailbox_error::misaligned);
   CHECK(mb.call(16, 0xc0001000).error() == mailbox_error::misaligned);
+}
+
+TEST_CASE("bcm2835 firmware: answers an earlier stage left in the mailbox are dropped") {
+  fw_rig r;
+  auto fw = r.fw();
+  // To other buffers, and to the one this program uses too: that one must not pass for the
+  // answer to a request not yet sent.
+  r.hw.to_arm = {0xc0002008, 0xc0002008, 0xc0003008, 0x00000001,
+                 0xc0004008, 0xc0001008, 0xc0002008, 0xc0001008};
+  bool earlier_answers = false;
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    earlier_answers = !r.hw.to_arm.empty();
+    r.hw.process(w, n);
+  };
+  const auto revision = fw.board_revision();
+  REQUIRE(revision.has_value());
+  CHECK_EQ(*revision, 0xa02082u);
+  CHECK(!earlier_answers);
+  CHECK(r.hw.to_arm.empty());
+  CHECK_EQ(fw.channel().foreign(), 8u);
+  // One that comes while a call waits.
+  r.hw.foreign_before = {0xc0002008};
+  CHECK(fw.board_revision().has_value());
+  CHECK_EQ(fw.channel().foreign(), 9u);
+  // Nothing but other answers: bounded, and the call is still unanswered.
+  r.hw.answer = false;
+  CHECK(fw.board_revision().error() == firmware_error::of(mailbox_error::no_answer));
+  CHECK(fw.channel().abandoned());
+  CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 mailbox: one that never says it is empty ends the call before it sends") {
+  fw_rig r;
+  mailbox<m::bus> mb(r.hw.s.bus());
+  r.hw.never_empty = true;
+  const auto reads = r.hw.s.reads();
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::busy);
+  CHECK(r.hw.s.reads() - reads <= 2ull * mailbox_max_polls + 2); // a status and a word each
+  CHECK_EQ(r.hw.calls, 0u);
+  CHECK(!mb.abandoned());
+  r.hw.never_empty = false;
+  CHECK(mb.call(property_channel, 0xc0001000).has_value());
 }
 
 // P13B-9: a call that timed out leaves its buffer to the VideoCore. The next query must

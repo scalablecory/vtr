@@ -72,7 +72,8 @@ task<void> run(device& d, volume& v, bool& done) {
     if (auto r = co_await fat::check(v, bitmap); !r && r.error() == fat::error::invalid_argument)
       __builtin_trap(); // the bitmap is the size check_bitmap_words() gives
     // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
-    if (auto r = co_await fat::repair(v, bitmap); r) {
+    std::vector<std::uint64_t> repair_words(fat::repair_bitmap_words(v.geometry()));
+    if (auto r = co_await fat::repair(v, std::span(repair_words)); r) {
       auto again = co_await fat::check(v, bitmap);
       if (again && (again->bad_chains || again->cross_links || again->size_mismatches ||
                     again->lost_clusters || again->orphan_lfns || again->fat_copy_mismatches ||

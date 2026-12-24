@@ -19,7 +19,9 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **Reuse the full tool suite in deps.** Use focused tests during development;
   `ci.sh deps` already runs complete tool discovery. Stage new files before tracked
   source checks. A separate full discovery run before or beside deps needs a concrete
-  failure investigation, rather than duplicating the same evidence.
+  failure investigation, rather than duplicating the same evidence. A test that reads a
+  document of the tree is named in `DOCUMENT_TESTS` (`tools/ci/deps_reach.py`); the full
+  run fails until it is.
 - **Lint:** `tools/check.py lint` runs `tools/lint/py_lint.py` (100 characters a line).
   Run `py_lint.py FILE` before the first edit of a Python file: lines already over the
   limit are flagged once the file is touched; wrap them in a commit of their own first.
@@ -30,6 +32,10 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   writes, and a timeout's SIGKILL skips its restore. Pass every output path in a test. In
   a git fixture, give a deleted and an added file different content, or git reports a
   rename and hides the deletion.
+- **Tests run side by side:** several test files at a time, and beside another worker's
+  run. A test looks for a process by something no other run has (its PID), sets the
+  signals that it needs, and times nothing by a wall clock that a loaded machine can
+  stretch.
 - **Import fixtures own their packages.** Isolate the search path or create a regular
   fixture package, and verify the imported origin. An installed host package must
   not mask a missing fixture module or library.

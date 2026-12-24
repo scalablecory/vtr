@@ -163,11 +163,13 @@ void pwm_block<W, Clock>::wait_on(std::uint32_t n, time::instant now, time::inst
 template <window W, time::clock Clock>
 void pwm_block<W, Clock>::plan(std::uint32_t n, time::instant now) noexcept {
   chan_state& chan = ch_[n];
+  if (chan.slot.dirty())
+    chan.slot.commit(); // nothing written below is written back
   const pwm::waveform target = chan.slot.target();
-  const bool dirty = chan.slot.dirty();
+  const bool committed = chan.slot.committed();
   const bool inv = target.polarity == pwm::polarity::inverted;
   if (chan.at == stage::off) {
-    if (!dirty)
+    if (!committed)
       return;
     if (target.enabled) {
       begin_start(n, target, now);
@@ -181,7 +183,7 @@ void pwm_block<W, Clock>::plan(std::uint32_t n, time::instant now) noexcept {
     return;
   }
   if (target.enabled && inv == chan.invert) {
-    if (dirty)
+    if (committed)
       load(n, target, now);
     return;
   }
@@ -190,15 +192,15 @@ void pwm_block<W, Clock>::plan(std::uint32_t n, time::instant now) noexcept {
   if (chan.duty != 0) {
     wr(pwm_regs::chan_duty(n), 0);
     chan.duty = 0;
-    if (disable_here && dirty)
+    if (disable_here && committed)
       chan.slot.written(); // in effect at the overflow
     begin_wait(n, stage::quiet, now);
     return;
   }
-  if (disable_here && dirty) {
+  if (disable_here && committed) {
     chan.slot.written(); // DUTY 0 is in effect already
     chan.slot.boundary();
-  } else if (!target.enabled && dirty) {
+  } else if (!target.enabled && committed) {
     chan.slot.written(); // in effect once the stop latches the other INVERT
   }
   begin_stop(n, inv, now);

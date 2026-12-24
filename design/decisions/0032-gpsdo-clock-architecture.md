@@ -55,10 +55,10 @@ Kalman filter form:
    Rates between clock domains are exact fixed-point (Q0.64 fractional deviation) or
    rational.
 3. **Numerics**: double precision for estimation and control, exact integers elsewhere
-   (above). Freestanding code gets no libm, so `fmath` provides double `sqrt`
-   (correctly rounded, from an exact integer square root), `exp`, `log`, `lgamma`, the
-   regularized incomplete gamma function and chi-squared quantiles, each tested against
-   the host libm.
+   (above). Freestanding code gets no libm, so `fmath` provides double `sqrt` (correctly
+   rounded, from an exact integer square root, or at run time by the target's instruction,
+   which gives the same bits), `exp`, `log`, `lgamma`, the regularized incomplete gamma
+   function and chi-squared quantiles, each tested against the host libm.
 4. **Estimators**: a generic UD Kalman filter over a fixed-size state; clock models with
    phase, frequency and drift (2- and 3-state) and process noise from the power-law
    coefficients q1 (white FM), q2 (random-walk FM), q3 (random-run FM) per Zucca and

@@ -627,7 +627,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     add_test(NAME hello_web_qemu_no_rtc COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
-      --now-before-lease 2000-01-01)
+      --rtc 2000-01-01)
     set_tests_properties(hello_web_qemu_no_rtc PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     # The lease names no DNS server: the routes, then /now's time from chronyd over IPv6,

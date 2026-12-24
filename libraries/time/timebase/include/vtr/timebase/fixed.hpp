@@ -32,7 +32,7 @@ constexpr wide::Int<128> to_binary_fixed(const q64& v) noexcept {
   if constexpr (F == 64)
     return v;
   else
-    return detail::div_nearest(v, q64(1) << (64 - F));
+    return detail::shift_nearest<64 - F>(v);
 }
 
 template <unsigned F>
@@ -56,7 +56,7 @@ constexpr decimal_parts split_decimal(const q64& v, std::uint64_t units_per_seco
   const std::int64_t s = (v >> 64).low64(); // floor
   const W frac(wide::UInt<256>(v.u.low64()));
   const W per_sec = W(units_per_second) << sub_bits; // sub-units per second
-  W total = detail::div_nearest(frac * per_sec, W(1) << 64);
+  W total = detail::shift_nearest<64>(frac * per_sec);
   std::int64_t sec = s;
   if (total >= per_sec) { // rounded up to the next second
     total -= per_sec;
@@ -80,7 +80,7 @@ constexpr q64 join_decimal(std::int64_t seconds, std::int64_t units, std::int64_
 constexpr std::int64_t to_scaled(const duration& d, std::uint64_t units_per_second,
                                  unsigned sub_bits) noexcept {
   using W = wide::Int<256>;
-  const W v = detail::div_nearest(W(d.v) * (W(units_per_second) << sub_bits), W(1) << 64);
+  const W v = detail::shift_nearest<64>(W(d.v) * (W(units_per_second) << sub_bits));
   if (v > W(INT64_MAX))
     return INT64_MAX;
   if (v < W(INT64_MIN))
