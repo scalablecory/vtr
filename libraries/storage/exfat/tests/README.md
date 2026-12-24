@@ -176,8 +176,8 @@ coroutine frame refused, the n-th request failed, alone or with all later ones.
 
 `tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with
 each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,000 draws a shape,
-500 under a sanitizer. What the code did before each fix, 5,000 draws (`any`,
-`new_prefix`):
+500 under a sanitizer or without optimization. What the code did before each fix, 5,000
+draws (`any`, `new_prefix`):
 
 | Case | Cuts that failed |
 |---|---|

@@ -132,7 +132,8 @@ any of them, and without one there is nothing to decide.
 `tests/fat_torn_test.cpp`: a card that leaves the sector being written part old, part new,
 in two shapes: `any` (a torn range anywhere in it) and `new_prefix` (new bytes, then old
 ones). A sweep cuts at every write of its workload, or only at the directory sector's when
-the case is about the entry.
+the case is about the entry. A sanitizer's build and one without optimization take a fifth
+of the draws.
 
 | Case | draws | `any` | `new_prefix` |
 |---|---|---|---|
