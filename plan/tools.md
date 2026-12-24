@@ -575,14 +575,15 @@ Done:
 - [ ] **C16.** `check.py lint --format-only` skips deleted paths instead of crashing, and
   formats C++ under `research/` too (then format research/web-minimal-api/). (From the
   12d HTTPS-on-host self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
-- [ ] **C17.** The gate code moves out of `tools/check.py` into its own module the next
-  time it changes. (From the mutate-lock tools self-review, 2026-12-15.)
 - [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
   children alive: only the process it started is killed. `tools/mutate/contain.py` ends
   them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
 
 Done:
 
+- [x] **C17.** The gate code is `tools/gate.py`, a pure move out of `tools/check.py`, whose
+  options and output stay. (The Windows PC's tools batch 6, 2026-12-23; from the
+  mutate-lock tools self-review, 2026-12-15.)
 - [x] `check.py gate NAME[,NAME..]` runs lint, `ci.sh deps` and the link probe once
   (413030ef4, `GateSeveral` in `tools/tests/test_check_targets.py`); it answers the
   IGMPv3 self-review's `check.py gates A,B,C` (2026-12-16) and 12g (i4)'s "one tidy and

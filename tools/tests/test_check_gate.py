@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
+import gate  # noqa: E402
 
 TREE = {
     'libraries/core/a/CMakeLists.txt':
@@ -55,24 +56,24 @@ class Fixture(unittest.TestCase):
 
 class Steps(unittest.TestCase):
     def test_every_step_by_default_and_the_named_ones_with_only(self):
-        self.assertEqual(check.gate_steps(None), set(check.GATE_STEPS))
-        self.assertEqual(check.gate_steps('tests,standalone'), {'tests', 'standalone'})
+        self.assertEqual(gate.gate_steps(None), set(gate.GATE_STEPS))
+        self.assertEqual(gate.gate_steps('tests,standalone'), {'tests', 'standalone'})
 
     def test_an_unknown_step_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'unknown gate step build'):
-            check.gate_steps('tests,build')
+            gate.gate_steps('tests,build')
         with self.assertRaises(ValueError):
-            check.gate_steps(',')
+            gate.gate_steps(',')
 
 
 class StandaloneInputs(Fixture):
     def test_deps_lists_and_requires_are_read(self):
-        self.assertEqual(check.cmake_dep_names('libraries/core/a', self.root),
+        self.assertEqual(gate.cmake_dep_names('libraries/core/a', self.root),
                          {'b', 'core', 'a', 'e'})
-        self.assertEqual(check.cmake_dep_names('libraries/core/b', self.root), {'c'})
+        self.assertEqual(gate.cmake_dep_names('libraries/core/b', self.root), {'c'})
 
     def test_required_components_count_transitively(self):
-        self.assertEqual(check.standalone_inputs('libraries/core/a', self.root),
+        self.assertEqual(gate.standalone_inputs('libraries/core/a', self.root),
                          {'libraries/core/' + n for n in ('a', 'b', 'c', 'core', 'e')})
 
 
@@ -91,7 +92,7 @@ class Skip(Fixture):
     def skip(self, force=False):
         self.said = io.StringIO()
         with contextlib.redirect_stdout(self.said):
-            return check.standalone_skip('a', self.A, force, self.root)
+            return gate.standalone_skip('a', self.A, force, self.root)
 
     def test_skipped_when_nothing_of_it_changed(self):
         self.write('libraries/core/d/CMakeLists.txt', '# a component it does not require\n')
@@ -145,12 +146,12 @@ class Gate(unittest.TestCase):
         out = io.StringIO()
         with patch.object(check, 'component_dir', return_value='libraries/net/tcp'), \
                 patch.object(check, 'cmd_lint', return_value=0) as lint, \
-                patch.object(check, 'gate_script', return_value=True) as script, \
-                patch.object(check, 'gate_component', return_value=True) as comp, \
+                patch.object(gate, 'gate_script', return_value=True) as script, \
+                patch.object(gate, 'gate_component', return_value=True) as comp, \
                 patch.object(check, 'hosted_components', return_value=[]), \
                 patch.object(check, 'build', return_value=True) as build, \
                 contextlib.redirect_stdout(out):
-            result = check.cmd_gate(args)
+            result = gate.cmd_gate(args)
         return result, out.getvalue(), lint, script, comp, build
 
     def test_only_runs_the_named_steps(self):
@@ -198,22 +199,22 @@ class HeaderSet(unittest.TestCase):
         sets = {'hs': ('platforms/hs', 'app')}
         with patch.object(check, 'component_dir', return_value=None), \
                 patch.object(check.registry, 'header_set', side_effect=sets.get), \
-                patch.object(check, 'gate_component', return_value=True) as comp, \
+                patch.object(gate, 'gate_component', return_value=True) as comp, \
                 contextlib.redirect_stdout(out):
-            self.assertEqual(check.cmd_gate(args), 0, out.getvalue())
+            self.assertEqual(gate.cmd_gate(args), 0, out.getvalue())
             self.assertEqual(comp.call_args.args[:2], ('hs', 'platforms/hs'))
             args.component = 'nothing'
-            self.assertEqual(check.cmd_gate(args), 1)
+            self.assertEqual(gate.cmd_gate(args), 1)
         self.assertIn("no component 'nothing'", out.getvalue())
 
     def test_its_tests_are_the_covering_components_on_the_hosted_presets(self):
         out = io.StringIO()
         with patch.object(check.registry, 'header_set', return_value=('platforms/hs', 'app')), \
-                patch.object(check, 'gate_tests_on', return_value=True) as tests, \
-                patch.object(check, 'gate_script', return_value=True) as script, \
+                patch.object(gate, 'gate_tests_on', return_value=True) as tests, \
+                patch.object(gate, 'gate_script', return_value=True) as script, \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
-            self.assertTrue(check.gate_component('hs', 'platforms/hs', None,
+            self.assertTrue(gate.gate_component('hs', 'platforms/hs', None,
                                                  {'tests', 'release', 'standalone'}))
         self.assertEqual([c.args for c in tests.call_args_list],
                          [('linux-gcc', 'app', 0), ('linux-clang', 'app', 0)])
@@ -226,12 +227,12 @@ class HeaderSet(unittest.TestCase):
 class Standalone(unittest.TestCase):
     def run_component(self, skip, steps=('standalone',)):
         out = io.StringIO()
-        with patch.object(check, 'standalone_skip', return_value=skip), \
-                patch.object(check, 'gate_script', return_value=True) as script, \
-                patch.object(check, 'gate_tests_on', side_effect=AssertionError), \
+        with patch.object(gate, 'standalone_skip', return_value=skip), \
+                patch.object(gate, 'gate_script', return_value=True) as script, \
+                patch.object(gate, 'gate_tests_on', side_effect=AssertionError), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
-            ok = check.gate_component('tcp', 'libraries/net/tcp', None, set(steps))
+            ok = gate.gate_component('tcp', 'libraries/net/tcp', None, set(steps))
         return ok, out.getvalue(), script
 
     def test_a_skipped_standalone_step_builds_nothing(self):
@@ -243,14 +244,14 @@ class Standalone(unittest.TestCase):
     def run_build(self, own, passes=True, cdir='libraries/net/tcp'):
         """standalone_build's (result, output, {label: command})."""
         out = io.StringIO()
-        with patch.object(check, 'gate_script', return_value=passes) as script, \
+        with patch.object(gate, 'gate_script', return_value=passes) as script, \
                 patch.object(check, 'drop_foreign_cache'), \
-                patch.object(check.gate_reach, 'own_work', return_value=own), \
+                patch.object(gate.gate_reach, 'own_work', return_value=own), \
                 contextlib.redirect_stdout(out):
-            ok = check.standalone_build('tcp', cdir)
+            ok = gate.standalone_build('tcp', cdir)
         return ok, out.getvalue(), {c.args[0]: c.args[1] for c in script.call_args_list}
 
-    OWN = check.gate_reach.OwnWork(['libvtr_tcp.a', 'tcp_test'], ['tcp_test', 'tcp_x.y'],
+    OWN = gate.gate_reach.OwnWork(['libvtr_tcp.a', 'tcp_test'], ['tcp_test', 'tcp_x.y'],
                                    {'core': 4, 'ip': 8})
 
     def test_a_standalone_step_that_runs_configures_builds_and_tests_its_own(self):
@@ -272,7 +273,7 @@ class Standalone(unittest.TestCase):
         self.assertIn('building all', out)
 
     def test_a_component_with_nothing_to_build_is_only_configured(self):
-        ran = self.run_build(check.gate_reach.OwnWork([], [], {}))[2]
+        ran = self.run_build(gate.gate_reach.OwnWork([], [], {}))[2]
         self.assertEqual(list(ran), ['standalone configure tcp'])
 
     def test_a_failed_configure_fails_the_step_and_ends_it(self):
@@ -286,7 +287,7 @@ class Standalone(unittest.TestCase):
         self.assertEqual(out, '')
 
     def test_a_windows_component_builds_its_own_library_with_the_windows_toolchain(self):
-        steps = check.standalone_steps('a-b', 'hal/windows/a-b', 'b')
+        steps = gate.standalone_steps('a-b', 'hal/windows/a-b', 'b')
         self.assertEqual([label for label, _ in steps], ['configure', 'build'])
         configure, build = [cmd for _, cmd in steps]
         self.assertTrue(any(a.startswith('-DCMAKE_TOOLCHAIN_FILE=')
@@ -295,13 +296,13 @@ class Standalone(unittest.TestCase):
         self.assertEqual(build[-2:], ['--target', 'vtr_a_b'])
 
     def test_any_other_component_builds_everything_with_gcc(self):
-        steps = dict(check.standalone_steps('uring', 'hal/linux/uring', 'b'))
+        steps = dict(gate.standalone_steps('uring', 'hal/linux/uring', 'b'))
         self.assertIn('-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', steps['configure'])
         self.assertEqual(steps['build'], ['cmake', '--build', 'b'])
         self.assertIn('ctest', steps['tests'])
 
     def test_the_standalone_tests_leave_out_the_interop_runner_and_the_lab(self):
-        tests = dict(check.standalone_steps('quic', 'libraries/net/quic', 'b'))['tests']
+        tests = dict(gate.standalone_steps('quic', 'libraries/net/quic', 'b'))['tests']
         self.assertEqual(tests[tests.index('-LE') + 1], '^(netns|qemu|interop-runner)$')
 
     def test_steps_left_out_do_not_run(self):
@@ -324,18 +325,18 @@ class Changed(unittest.TestCase):
                                   no_fix=True, only=None, standalone=False, slowest=None)
         vars(args).update(kw)
         out = io.StringIO()
-        with patch.object(check, 'changed_since_main', return_value=files), \
-                patch.object(check, 'component_of', side_effect=self.owner), \
-                patch.object(check, 'dependents', return_value=set(needs)), \
-                patch.object(check, 'gated_dirs', side_effect=lambda names: {
+        with patch.object(gate, 'changed_since_main', return_value=files), \
+                patch.object(gate, 'component_of', side_effect=self.owner), \
+                patch.object(gate, 'dependents', return_value=set(needs)), \
+                patch.object(gate, 'gated_dirs', side_effect=lambda names: {
                     n: 'libraries/net/' + n for n in names}), \
                 patch.object(check, 'cmd_lint', return_value=0) as lint, \
-                patch.object(check, 'gate_script', return_value=True) as script, \
-                patch.object(check, 'gate_component', return_value=True) as comp, \
+                patch.object(gate, 'gate_script', return_value=True) as script, \
+                patch.object(gate, 'gate_component', return_value=True) as comp, \
                 patch.object(check, 'hosted_components', return_value=[]), \
                 patch.object(check, 'build', return_value=True) as build, \
                 contextlib.redirect_stdout(out):
-            result = check.cmd_gate(args)
+            result = gate.cmd_gate(args)
         self.lint, self.deps = lint.call_count, script.call_count
         return (result, out.getvalue(), {c.args[0]: c.args[3] for c in comp.call_args_list},
                 build.called)
@@ -343,7 +344,7 @@ class Changed(unittest.TestCase):
     def test_the_components_with_a_changed_file_are_gated(self):
         result, out, ran, probe = self.run_gate({'libraries/net/tcp/src/a.cpp', 'PLAN.md'})
         self.assertEqual(result, 0, out)
-        self.assertEqual(ran, {'tcp': set(check.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
         self.assertTrue(probe)
         self.assertEqual((self.lint, self.deps), (1, 1))
         self.assertIn('what the change reaches passed (for an open batch: a finished item '
@@ -353,8 +354,8 @@ class Changed(unittest.TestCase):
     def test_a_component_with_changed_documents_only_runs_no_test(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md',
                                             'libraries/net/ip/tests/a_test.cpp'})
-        self.assertEqual(ran, {'tcp': set(check.GATE_STEPS) - {'tests'},
-                               'ip': set(check.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS) - {'tests'},
+                               'ip': set(gate.GATE_STEPS)})
         self.assertFalse(probe)
         self.assertIn('[skip] tests tcp: only its documents or mutation specs changed', out)
         self.assertIn('[skip] freestanding link probe: only documents and tests/', out)
@@ -379,7 +380,7 @@ class Changed(unittest.TestCase):
     def test_a_gate_by_name_leaves_nothing_out(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md'}, component='tcp',
                                            changed=False)
-        self.assertEqual(ran, {'tcp': set(check.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
         self.assertTrue(probe)
         self.assertIn('all steps passed', out)
 
@@ -387,7 +388,7 @@ class Changed(unittest.TestCase):
 class Owners(Fixture):
     def test_a_file_belongs_to_the_component_whose_directory_holds_it(self):
         def of(path):
-            return check.component_of(path, self.root)
+            return gate.component_of(path, self.root)
         self.assertEqual(of('libraries/core/a/src/x/y.cpp'), ('a', 'libraries/core/a'))
         self.assertEqual(of('libraries/core/a/gone.cpp'), ('a', 'libraries/core/a'))
         for path in ('libraries/core/README.md', 'libraries/core/none/a.cpp', 'PLAN.md'):
@@ -400,9 +401,9 @@ class Owners(Fixture):
         needs = {'a': {'b'}, 'b': {'c'}, 'c': set(), 'd': set()}
         with patch.object(check, 'components', return_value=[
                 (n, n, [], '-') for n in needs]), \
-                patch.object(check, 'cmake_dep_names', side_effect=needs.get):
-            self.assertEqual(check.dependents(['c']), {'a', 'b'})
-            self.assertEqual(check.dependents(['a']), set())
+                patch.object(gate, 'cmake_dep_names', side_effect=needs.get):
+            self.assertEqual(gate.dependents(['c']), {'a', 'b'})
+            self.assertEqual(gate.dependents(['a']), set())
 
 
 class InteropAndSlowest(unittest.TestCase):
@@ -422,13 +423,13 @@ class InteropAndSlowest(unittest.TestCase):
                                         test('quic_runner_a', ['interop-runner', 'uring'])]})
         out = io.StringIO()
         with patch.object(check, 'ensure_configured', return_value=True), \
-                patch.object(check, 'changed_since_main', return_value=changed), \
+                patch.object(gate, 'changed_since_main', return_value=changed), \
                 patch.object(check.subprocess, 'run', return_value=subprocess.CompletedProcess(
                     [], 0, listing, '')), \
                 patch.object(check, 'run', return_value=(0, self.RUN, 0.0)) as run, \
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
-            self.assertTrue(check.gate_tests_on(preset, 'quic', slowest))
+            self.assertTrue(gate.gate_tests_on(preset, 'quic', slowest))
         command = run.call_args.args[0]
         return command[command.index('-R') + 1], out.getvalue()
 
@@ -475,17 +476,17 @@ class Precheck(unittest.TestCase):
             return 'coverage' not in failing
         out = io.StringIO()
         dirs = {'tcp': 'libraries/net/tcp', 'app': 'examples/app', 'uring': 'hal/linux/uring'}
-        with patch.object(check, 'gate_script', side_effect=script), \
+        with patch.object(gate, 'gate_script', side_effect=script), \
                 patch.object(check, 'component_dir', side_effect=dirs.get), \
                 patch.object(check, 'build', side_effect=build), \
                 patch.object(check, 'cmd_lint', side_effect=lint), \
                 patch.object(check, 'changed_files', side_effect=lambda base: list(
                     changed) if base == 'origin/main' else self.fail(base)), \
-                patch.object(check.merge_base, 'with_main', return_value=('x', 'origin/main')), \
-                patch.object(check, 'tidy_coverage', side_effect=coverage), \
+                patch.object(gate.merge_base, 'with_main', return_value=('x', 'origin/main')), \
+                patch.object(gate, 'tidy_coverage', side_effect=coverage), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
-            status = check.cmd_precheck(argparse.Namespace(component=component))
+            status = gate.cmd_precheck(argparse.Namespace(component=component))
         return status, out.getvalue(), ran
 
     ALL = ['precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions', 'lint',
@@ -528,11 +529,11 @@ class TidyCoverage(unittest.TestCase):
 
             def covered(*files):
                 self.out = io.StringIO()
-                with patch.object(check, 'ROOT', root), \
+                with patch.object(gate, 'ROOT', root), \
                         patch.object(check, 'ensure_configured', return_value=True), \
                         patch.object(check, 'build', return_value=True), \
                         contextlib.redirect_stdout(self.out):
-                    return check.tidy_coverage(files)
+                    return gate.tidy_coverage(files)
             self.assertTrue(covered('libraries/net/tcp/src/a.cpp', 'hal/cortex_m/src/b.cpp'))
             self.assertFalse(covered('libraries/net/tcp/src/a.cpp', 'libraries/net/tcp/src/c.cpp'))
             self.assertIn('    libraries/net/tcp/src/c.cpp: register it', self.out.getvalue())
