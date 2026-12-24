@@ -1910,6 +1910,33 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
+      - [ ] (j6a) A theming library, `libraries/media/theme` (`vtr::theme`, on `color`
+            alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
+            --- this sounds like a really powerful compile-time theming library could be
+            made under media. things like complementary colors/etc. could be part of
+            it, giving utilities to extrapolate themes while allowing overrides
+            somehow."). hello-web's theme is its first user. Claude's reading:
+            - `derive(seeds)`: one or two seed colors, dark or light, and a contrast
+              level give a theme of named roles: the neutral ramp, harmony accents
+              (complementary, analogous, triadic, split-complementary, by OKLCH hue), a
+              categorical set of N of equal weight with the largest least difference,
+              status colors, and state variants (hover, active, live, disabled, done) as
+              Oklab mixes and chroma shifts. Light from the same seeds, checked again.
+            - `.with(role, color)` overrides a role; what derives from it follows.
+            - The checks run when a theme is built in constant evaluation, so a
+              violation fails to compile and names both roles and the numbers.
+              Exempting one pair is explicit, by name. The checks:
+              - contrast by WCAG 2's ratio (APCA only if its license allows an
+                implementation from the published formula: check first);
+              - least difference within a set, also under CVD simulation;
+              - gamut;
+              - lightness order.
+            - The same functions at run time return violations as values.
+            - Outputs: encoded pixels; a CSS custom-property sheet as a compile-time
+              string (served by hello-web); the console's nearest terminal colors.
+            - Header-only and constexpr: an image holds only the constants it uses.
+            - The new-library gates; USAGE.md with a theme derived from a brand color
+              as its showcase.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
