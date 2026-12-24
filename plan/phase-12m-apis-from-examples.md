@@ -1123,6 +1123,9 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 7, storage
 
+Decision 0245 (proposed) has the design for the frictions about a place that a program owns,
+a card with its volume, and a file kept whole. Where it differs from a wish below, it says why.
+
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
       Target example: examples/block_target.cpp (new): the game's score, kept through every

@@ -1,0 +1,288 @@
+# 0245: A place on a medium that a program owns, and a card that comes and goes
+
+- Status: proposed
+- Date: 2026-12-24
+- Phase: 12m (batch 7)
+- Governs: `libraries/storage/`
+
+## Context
+
+A program that keeps a few bytes on a disk or in flash, or a line in a file on a card, writes
+most of it itself today. The guides of 12l show how that goes wrong:
+
+- **Somebody else's data.** Two examples of ours wrote over whatever they found. They refuse
+  now, by a dozen lines in each copy, and know their own data by a checksum alone.
+- **Two power cuts.** The settings in flash read each copy 16 times. With cells that keep a
+  half written value until the next start, 126 of 4,800 double cuts lost everything.
+- **A failed flush** (decision 0241). The loop that gets a file safe is 20 lines: sync,
+  `abandon()`, mount, repair, write again. Few people will write it.
+- **A card in a slot.** `sd_log.cpp` takes 46 lines to look for the card, read its table, pick
+  a partition, mount, look whether a repair is due, size a bitmap, and unmount whatever
+  happened. An early version of it repaired a stranger's card.
+
+The wishes are Claude's, from writing the guides, and the PC lead chose among them. The owner
+has not asked for them. What binds is the owner's: allocation succeeds until the machine runs
+out, a limit belongs on the work that is let in, and what is not used costs nothing
+(`INTENT.md`).
+
+The target programs are written out in full, before the library:
+`libraries/storage/flash/examples/flash_target.cpp`,
+`libraries/storage/block/examples/block_target.cpp`,
+`libraries/storage/sd/examples/sd_target.cpp` and
+`libraries/storage/fat/examples/fat_target.cpp`. The first two move to the new component when
+it is there.
+
+## What others do
+
+Read on 2026-12-24; nothing is copied.
+
+| | what it does | taken | not taken |
+|---|---|---|---|
+| SQLite's rollback journal (sqlite.org/atomiccommit.html) | makes the old pages safe, then writes; a cut leaves a journal that the next start plays back. The header's page count is written after the content is flushed | the mark that says "complete" is written after the content is safe, and apart from it | playing back: a person may have changed the file on a PC since, and it would be undone |
+| SQLite's write-ahead log (sqlite.org/walformat.html) | appends; the scan stops at the first wrong checksum | for a log, later | the checkpoint, and a second file that has to stay beside the first |
+| littlefs (its DESIGN.md and SPEC.md) | two blocks in turn, a revision count compared as a sequence, a CRC, a magic string; a checksum over the erased bytes behind a commit finds a write that was broken off | the pair, the count, a name in the record | its forward checksum: it finds a place not to append to, and we never append behind a cut |
+| Android's `AtomicFile` | writes `NAME.new`, syncs, renames over the old file | the new file beside the old one, readable by a person | its trust in the rename: FAT and exFAT have none that is atomic |
+| Zephyr's NVS | data first, then its entry; writes nothing when the value has not changed | both | many keys in one store: that is a larger thing |
+
+## Alternatives
+
+- **`block::kept` and `flash::settings`, one in each library.** The protocol is the hard part,
+  and it would be there twice. The libraries do not know each other, and should not.
+- **Three copies in turn on flash.** It cures the double cut and costs a third erase unit. Some
+  orders of three cuts still lose, by reasoning. Item 3 needs two units.
+- **`volume.keep(path, bytes)`**, the wish in 12m and mine. It is on the wrong object: after a
+  flush that lost bytes the volume has to be mounted anew and repaired, and it knows neither
+  its partition nor any memory for that.
+- **The bytes twice in two private files** (`fat_power.cpp` does it). It is safe, and no person
+  can read the settings on a PC.
+- **A journal file with a checksum, played back at the next start.** No rename is needed. But
+  when the owner has edited the file on a PC meanwhile, the program undoes that in silence.
+- **`mount(card)` as a second overload of `fat::volume`.** The volume would need a flag that
+  says whose memory it has, and a destructor. Every program with a volume would pay for it.
+- **A drive that repairs whatever it finds.** A repair deletes what it cannot place. On a
+  stranger's card that is the dangerous choice, taken by nobody.
+- **The first partition of the table.** On a disk from a PC that is often the system's own
+  start-up partition, and it is FAT.
+
+## Decision
+
+### Kept values: a new component `kept`
+
+- **1. `kept::value<T>(medium, {.at, .name, .version})`** in `<vtr/kept/value.hpp>` gives an
+  object with `load()`, `save(value)` and `claim()`. `medium` is any `io::block_device` or
+  `flash::device`. `at` counts blocks on the one and erase units on the other. `T` is
+  trivially copyable. Making the object reads nothing and allocates nothing. The wish
+  `flash::settings<thermostat> kept(flash)` cannot be: C++ deduces all of a template's
+  arguments or none, so a function names `T` and deduces the medium.
+- **2. The place says whose it is.** Each copy begins with a head: a mark of the format, the
+  program's name in full (at most 32 bytes, so that a person who looks at the bytes can read
+  it), the version, the number of the save, the size, and a CRC-32 of all. A place that has
+  neither copy with this name is `foreign`, and nothing is written. Two things free it:
+  - `claim()`, which takes it whatever is there, for a person to ask for;
+  - on flash alone, both units all ones, as on a new chip. A block of zeros is no such sign:
+    files have many.
+
+  What a power cut leaves of the very first save, or of a `claim()`, may be `foreign` too,
+  since nothing on the medium tells it from somebody else's data. It takes another `claim()`,
+  so a device that nobody can reach later gets its first save where it is made.
+- **3. The copy in force is confirmed before the other is touched**: at the first save after a
+  start, and after each save that failed. After a start a program cannot tell a copy that was
+  reported as saved from one that only looks whole today.
+  - On blocks, confirming writes the same bytes to the same place again, and flushes. A cut in
+    there leaves old or new bytes, which are the same. This is the guide's `make_sure`.
+  - On flash a copy counts only with a mark in a program unit of its own, programmed after the
+    copy's program has succeeded. So a mark that can be read proves that the copy is complete,
+    even if the mark itself is weak. Confirming programs one more mark behind it. When that
+    has succeeded, one mark is sound, and the other unit may be erased.
+  - So at any cut, however many came before, one complete copy stands that will be found. This
+    is by reasoning; the test is in "Evidence". When a unit has no room for another mark
+    (after 14 in 4096 bytes with units of 256), at least one of them was completed, unless the
+    power went during every single one: then `save` goes on without.
+- **4. What `load()` gives**: the newest complete copy; nothing for a place that was claimed,
+  or a chip that is blank, and never saved. A value whose save did not return may be seen, and
+  the one before it again after a second cut. A copy that cannot be read is a failure, not an
+  old value: it may be the newest.
+- **5. A changed `T` is a new version.** `load()` of another version fails with
+  `other_version`, and so does `save()`. `load_as<Old>(version)` reads it, and what has been
+  read may then be replaced. Without that rule a program that was put back to an older version
+  would wipe the newer settings and say nothing.
+- **6. A `save()` of the value in force writes nothing**, once it is confirmed. A chip wears
+  out by erases.
+
+### A drive: a card or a disk with its volume
+
+- **7. `fat::drive drive(card, options)`** in `<vtr/fat/drive.hpp>`, and `exfat::drive` alike.
+  It takes the whole disk, in the form that throws (decision 0096), and gives the volume
+  underneath the old form that it still wants, so no program names `legacy` again. The shared
+  part is a component `drive`, which names neither file system.
+- **8. A call on a drive that is not open opens it, does its work and closes it.** So between
+  two calls the card may be another one, and nothing is remembered. `open()` keeps it open
+  until `close()`, for a program that writes often. After a failure of the device the mount is
+  over, and the next call looks for the card again. `forget()` ends a mount without a write.
+- **9. Opening looks for the medium** (`find_medium()`, which `usb::msc::disk` has and
+  `sd::card` gets as another name for `init`), **reads the table, and takes the volume**: the
+  whole disk where there is no table, else the only partition that holds this file system. The
+  start-up partition of a PC is passed over. Two that fit are an error, `which_partition`, and
+  `.partition = u8"data"` answers it. A table whose first copy is damaged is refused, since the
+  second may be old.
+- **10. It repairs only what is the program's.** `.ours = "/weather.csv"` names a file. A
+  volume that needs a repair gets it when that file is on it (also a damaged entry of its
+  name, or the file beside it of item 14), and else the call fails with `needs_repair`, as it
+  does without the option. `last_repair()` gives the report once. It is
+  the library's, with the number of files that lost their end; `.keep_tails` is passed on.
+- **11. Nobody's disk is formatted by a retry.** `erase_and_format()` is the only call that
+  does it, and its name says so. An open that finds no volume says what is there:
+  `partition::identify(disk)` tells a blank disk, a table, FAT, exFAT, NTFS and "something
+  else" apart. That is also the answer to the partition guide's wish for four answers.
+- **12. `append(path, bytes)`** makes the file if there is none, and returns when the bytes are
+  safe. **`keep(path, bytes)`** replaces a file whole. **`load(path, memory)`** gives the bytes,
+  or nothing for no such file. The caller's memory is the limit on what a stranger's file may
+  cost; a longer file is an error, and is not cut. The caller holds the bytes until the call
+  returns, so the drive needs no memory for them.
+- **13. After a failed flush `append` and `keep` go on by themselves.** Each syncs first. When
+  that says `writes_lost`, the loss is of other writes: the call throws, and has changed
+  nothing. When its own sync says so, it mounts the volume again, repairs it, and writes once
+  more, at most five times. `append` first cuts the file to the length that it had when the
+  call began, so no line is there twice; a file that is shorter than that is an error. It does
+  not look for the card again: a card that was exchanged meanwhile ends the call. File handles
+  that the program had open end with that mount, and say so (decision 0241).
+
+### How `keep` replaces a file
+
+- **14. The new file stands beside the old one**, whole and synced, under its name with the
+  CRC-32 of its bytes and `.new` behind: `/settings.txt.1A2B3C4D.new`. Then the old one is
+  removed, which is durable (both READMEs, point 2), and the new one is renamed. The program,
+  and `load`, read by one rule: **the file at the path when it has bytes; else the one beside
+  it, if its bytes have the checksum of its name.**
+
+  | the cut comes | on the card | `load` gives |
+  |---|---|---|
+  | while the new file is written | the old one, or none; a part beside it | the old one, or nothing |
+  | before the old one is removed | both | the old one |
+  | after that | the new one beside | the new one |
+  | within the rename | the new one under one name or two | the new one |
+
+- **15. That answers `exfat`'s rename that was broken off.** Its repair keeps either of the two
+  names, and nobody can say which. Here either is right, because the old file has gone before.
+  The other cure, a rename that is atomic, neither file system can have.
+- **16. `fat` gets `rename`**, in `exfat`'s order. The new entry gets the cluster while its size
+  is still 0, then the size, then the old name goes. Between the last two steps two entries
+  name one chain, which `fat` has promised never to leave (README, point 5): that promise gets
+  this one exception. Its repair empties the entry that it finds second, and the rule of item
+  14 reads past an empty file. A program that calls `rename` itself has to look for both names,
+  and the README will say so.
+- **17. The next `keep` tidies up.** When the path has bytes, a file beside it goes; when it
+  has not, the rename is finished first. A person who changes the file on a PC wins, because
+  the path comes first. The exception: somebody who empties it there, after a cut and before
+  the next `keep`, gets the bytes back.
+
+### Memory
+
+- **18. The drive takes its memory while it is open**, from `alloc::pages`, and gives it back:
+  the volume's sectors (4 KB at blocks of 512 bytes), `exfat`'s table of letters (8 KB), and
+  during a repair its bitmap, which goes by the volume's clusters: 488 KB for a card of 32 GB
+  as `format` makes it. Pages start where every device wants its buffers. There is no size to
+  choose. A program that has to choose takes `fat::volume` with its own spans, as today: that
+  type does not change, and a machine too small for the bitmap learns it as `out_of_space`
+  with the volume still readable.
+- **19. `kept` takes one buffer for each call**, from a pool of pages that the object owns, and
+  the device gives it back at the end of its request, whatever became of the task. So the
+  object must outlive its requests, and its pool panics otherwise.
+
+### What a call that waits costs
+
+All of these throw their failures from the first day, also over a library that does not yet:
+they are new, so 13j's E9 finds nothing to convert here. `fat`, `exfat` and `partition` get
+`domain_of` and `to_errc` beside their `describe`, which E9 needs as well. `fat::rename`
+returns a `fat::result`, as its neighbours do until then, and so does `partition::identify` in
+`partition`'s form.
+
+| | allocates | a coroutine of its own | fails with |
+|---|---|---|---|
+| `kept`: `load`, `save`, `claim` | one buffer until the end | one | `foreign`, `other_version`, `no_room` (the place does not fit); the device's |
+| `drive.open`, `close` | item 18; close gives it back | one, over the volume's | `blank`, `other_system`, `which_partition`, `no_medium`; the table's; the volume's, `needs_repair` among them |
+| `append`, `keep` | nothing on an open drive | one, over the volume's | the volume's: `no_space`, `writes_lost`, `io` |
+| `load(path, memory)` | nothing on an open drive | one, over the volume's | `too_long`; the volume's |
+| `erase_and_format` | as `open` | one, over `format`'s | the volume's |
+| `identify` | nothing: the caller's lease, as `read_table` | one | the table's `io` |
+
+An operation of `fat` takes up to 18 KB of frames today and one of `exfat` 22 KB. The drive's
+frame comes on top. Its own must stay under 1 KB with both compilers, by keeping every step
+that is rare in a `noinline` coroutine. That is a limit to hold, not an estimate.
+
+No new call takes a token. A save that is broken off in the middle is a failure like any
+other, and `io::within` around the device's requests is the driver's matter.
+
+### Side by side
+
+| | `kept.save` | `drive.append` | `drive.keep` |
+|---|---|---|---|
+| a full card | cannot be: the place is taken | `no_space`; the file is as before | `no_space`: the new file needs room beside the old one, which stays |
+| a pulled card | the device's failure; the old value or the new | the same; the lines of earlier calls stay | the same; the old file or the new |
+| a power cut | the old value or the new, after any number of cuts | earlier lines stay, this one whole, in part or not; the next open repairs, and says what it cut | the old file or the new |
+| a failed flush | the call fails; the next one confirms first (item 3) | written again, five times at most; else it throws, and what is lost is this line | the same; else the old file or the new |
+| somebody else's disk | `foreign`, nothing written | a line is added to a sound card with this file system: a card is made for that. A damaged one is `needs_repair`, nothing written. Another system or a blank card is named | the same; a file of that name is replaced |
+
+One hazard stays from `fat` (README, point 3): a disk that tears a sector can mix the bytes of
+a file's size, and a repair then hides lines that were safe. `last_repair()` counts it.
+`append` cannot help that.
+
+### Not now
+
+| | why | who decides |
+|---|---|---|
+| `kept::log<entry>`: a ring on flash or on blocks | the guide's log is guarded now, and holds after a cut. A shared one has to answer more: how it is read, what is dropped first, how a restart does not cost a whole unit. It can use the head and the marks of items 2 and 3 once those have been swept | the lead, as the next step of this batch |
+| waiting until a card comes (`card.changed()`) | item 8 removes the need for programs that write now and then. For others it takes the detect interrupt of each controller, and a poll where there is none | the lead, with `sdhci`'s owner |
+| finding a stick behind a hub | the disk is enumerated outside of storage; the drive says `no_medium` until it is there | the lead, with `usb` |
+| `simulated_disk`, `at_every_cut` | test tools, a batch of their own. `exec::run(task, disk)` has removed the loop already | the lead |
+| `write_gpt`, a table's repair, `table.find` for users | nothing here needs them; `.partition` looks by name inside | the lead |
+| a record format for a recorder (`exfat::journal`) | the log, on a file | after `kept::log` |
+
+### Wishes that were wrong
+
+- `volume.keep(...)` and `volume.mount(card)`: see "Alternatives".
+- `mount(card, {.repair = true})`: true for whose card? Item 10.
+- `fat::first_of(card)`: the first is often not the right one. Item 9.
+- `block::kept` with `co_await kept.save(next)` on a blank block: no block is blank.
+
+## Consequences
+
+The weather station goes from 46 lines around its card to one call, and the settings from a
+page to three lines. `fat_keep.cpp`, `exfat_keep.cpp`, `settings.hpp` and `scores.hpp` go; the
+guides explain the hazards that are left.
+
+The order of the work, each step whole by itself: `kept` on blocks and flash; `identify` and
+the domains; `fat::rename`; `drive` with `append`, `load` and `keep`, for `fat` and then for
+`exfat`. The batch can end after any of them.
+
+Costs accepted: one flush, or one small program, more at the first save after a start; for a
+`keep` about 14 flushes of the device, added up from the READMEs' orders and not yet counted,
+against 4 for writing one file, and the file's room twice. `keep` is for settings and not for
+films.
+
+The `drive` component depends on `partition` and `block`, and `fat` and `exfat` on it, for a
+header that a program includes only when it wants it. The CRC-32 is `partition`'s today; `kept`
+cannot depend on that, so it moves to a place that both can use, and its old header stays as
+an include.
+
+We revisit item 3 when a flash with error correction gets a driver: there a half written unit
+may fail to be read, not only read as anything, and `flash::device` does not promise anything
+about that today. We revisit item 9's refusal of two partitions if people meet it often.
+
+## Evidence
+
+Nothing is built, and nothing measured. These come first, in this order:
+
+- `flash::memory_device` with cells that keep their half written value until the next start, a
+  kind of `cut_damage`. The settings of today lose 126 of 4,800 double cuts there. `kept` has to
+  lose none, at two and at three cuts, at each step, with program units of 1, 16 and 256 bytes.
+  One loss there means that item 3 is wrong and comes back to this record;
+- the same on blocks: a cut at each write, a failed flush followed by a cut, two starts without
+  a power cut between them;
+- `keep` and `append` on both file systems: a cut at each write, one in the repair after it, a
+  flush that fails and loses, a full volume, a card exchanged in the middle; `fsck.fat` on what
+  is left;
+- `drive` on each disk of `whose_disk_test`, and on a disk of a PC with its start-up partition;
+- footprint: `storage_demo_uefi` (kvm-x86_64) and `kernel_sd_pci_demo` (qemu-aarch64-kernel)
+  +0, and the bytes and frames of the target programs against the programs that they replace,
+  with both compilers.
