@@ -1937,6 +1937,8 @@ line), each part's absence still proven by a footprint gate.
             - Header-only and constexpr: an image holds only the constants it uses.
             - The new-library gates; USAGE.md with a theme derived from a brand color
               as its showcase.
+            - Its companion, the theme studio (a static page running this library as
+              WebAssembly, giving C++), is phase 12o (M5c).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
