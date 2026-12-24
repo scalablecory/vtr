@@ -5,7 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - The simulated MDIO bus is public: `<vtr/phy/testing/sim_mdio.hpp>`, for tests of programs
-  that use this library. It was `tests/sim_phy.hpp`.
+  that use this library. It was sim_phy.hpp, among this library's own tests.
 - `link_follower<Phy>` (`link_follower.hpp`, decision 0240): follows the link of a
   `c22_phy` or `c45_phy` for as long as a program runs, with `wait_for_link`.
 - `describe(error)`.
