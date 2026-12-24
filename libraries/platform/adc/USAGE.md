@@ -97,6 +97,45 @@ converter that writes to it.
 the loop does not take them in time, the next ones are lost, and the capture still ends
 well. For a mean, that hole matters.
 
+## Look once a second
+
+A pause needs a clock, and an [executor](../../io/executor/README.md) has one. Link
+`vtr::executor` too:
+
+<!-- example: examples/adc_watch.cpp#watch -->
+```cpp
+// Warns below 3.3 V, and once: a battery near the limit must climb 100 mV to count as well again.
+vtr::task<void> watch(vtr::exec::executor& time, adc::channel auto& input,
+                      vtr::io::cancel_token stop) {
+  for (bool low = false; !stop.requested();) {
+    if (const auto code = co_await input.read(stop)) {
+      const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());
+      const auto battery_mv = 2 * at_pin / 1000; // two equal resistors halve it
+      if (!low && battery_mv < 3300) {
+        std::printf("%3d s: the battery is low\n", static_cast<int>(time.now().ns / 1'000'000'000));
+        low = true;
+      }
+      low = low && battery_mv < 3400;
+    } else if (code.error() != adc::error::canceled) {
+      std::puts("no reading"); // and another try in a second
+    }
+    co_await time.sleep_for(vtr::time::seconds(1), stop);
+  }
+}
+```
+
+The battery loses 10 mV a second from 3.6 V on, and one reading fails on the way:
+
+<!-- output: examples/adc_watch.out -->
+```text
+no reading
+ 31 s: the battery is low
+100 s: stopped
+```
+
+Each of these tasks has a frame that comes from the heap when it is called. A reading, a
+capture and a pause allocate nothing.
+
 ## When it goes wrong
 
 Nothing here throws. `read()` returns an `adc::error` instead of a number, and a capture
@@ -165,7 +204,51 @@ the converter says that a conversion failed
 ```
 
 The mean is 1 mV below 1.2 V because the program drops the rest of the division: it is
-1199.9.
+1199.9. A single reading comes out low in the same way, by less than one step of the
+converter, which is 0.8 mV here.
+
+The simulated converter has a time of its own, and so do the simulated `i2c`, `spi`, `pwm`
+and `i2s` controllers. When a task also uses an executor, tie the two together with
+`in_step`, once for each device. Without it the program hangs. Link `vtr::simulation` for
+the world:
+
+<!-- example: examples/adc_watch.cpp#together -->
+```cpp
+// Moves a simulated device's time along with the executor's.
+template <class Device>
+struct in_step {
+  Device& device;
+  vtr::exec::executor& time;
+  bool poll() {
+    device.advance_to(time.now());
+    return device.poll();
+  }
+  vtr::time::instant next_deadline() const { return device.next_due(); }
+};
+
+int main() {
+  vtr::sim::world world;
+  vtr::sim::virtual_clock clock(world);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  adc::sim::converter<1> converter;
+  auto input = converter.attach(0);
+  if (!input)
+    return 1;
+
+  // The battery loses 10 mV a second from 3.6 V on, and is charged after a minute.
+  for (int s = 0; s <= 100; ++s)
+    world.at(vtr::time::instant{} + vtr::time::seconds(s), [&converter, s] {
+      converter.set_input(0, static_cast<std::uint64_t>(s < 60 ? 1'800'000 - 5000 * s : 2'000'000));
+    });
+  world.after(vtr::time::milliseconds(10'500), [&] { converter.fail_next(adc::error::timeout); });
+  vtr::io::cancel_source stop;
+  world.after(vtr::time::seconds(100), [&] { stop.request_cancel(); });
+
+  in_step converter_in_step{converter, time};
+  vtr::exec::run(time, watch(time, *input, stop.token()), world, converter_in_step);
+  std::printf("%3d s: stopped\n", static_cast<int>(time.now().ns / 1'000'000'000));
+}
+```
 
 ## Where it stands
 
@@ -194,5 +277,7 @@ guide](../spi/USAGE.md) reads an MCP3008, which gives you a number and not an
   `adc::error::samples_lost`, for callers who ask for it.
 - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: each program
   writes the loop that drives the converter. Wanted: `converter.run_until_idle()`.
+- `struct in_step {` breaks 4: a simulated device in the executor's loop needs an adapter,
+  and a loop without it hangs. Wanted: `exec::run(time, task, world, converter)` works.
 - `const char* say(adc::error why) {` breaks 2: the errors have names in the source and no
   text. Wanted: `describe(why)`.

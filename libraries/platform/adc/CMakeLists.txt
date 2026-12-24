@@ -12,3 +12,5 @@ vtr_example(NAME adc_battery SOURCES examples/adc_battery.cpp DEPS adc
   OUTPUT examples/adc_battery.out FOOTPRINT adc)
 vtr_example(NAME adc_average SOURCES examples/adc_average.cpp DEPS adc
   OUTPUT examples/adc_average.out)
+vtr_example(NAME adc_watch SOURCES examples/adc_watch.cpp DEPS adc executor simulation
+  OUTPUT examples/adc_watch.out)

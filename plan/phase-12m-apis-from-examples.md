@@ -563,8 +563,11 @@ Each batch of 12l appends its components' items under its own heading below.
       asynchronous buses writes the loop that drives the controller, and a task that only
       stores what another one returned. Wanted: one `run(task)` that takes the task, the
       event sources and, where there is one, the executor, and gives back the task's
-      result. `exec::run` has the loop and drops the result. The items of `i2c`, `spi`,
-      `i2s`, `gpio`, `pwm` and `adc` below cite it; settle it before their own APIs.
+      result. `exec::run` has the loop and drops the result. The simulated controllers of
+      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
+      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
+      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
+      settle it before their own APIs.
 - [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
       Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
       with no buffer in sight, and the memory's wait for its chip in one call.
@@ -662,6 +665,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `adc::error::samples_lost`, for callers who want all or nothing.
       - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
         item above.
+      - `struct in_step {` breaks 4: the shared item above; wanted
+        `exec::run(time, task, world, converter)`.
       - `const char* say(adc::error why) {` breaks 2: wanted `describe(why)`.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.

@@ -152,10 +152,15 @@ vtr::task<void> keep_typing(Host& host, vtr::exec::executor& time, keyboard_port
 }
 ```
 
-The characters are those of a US keyboard. `key->usage` is the number of the key, for
-another layout or for keys that are no character, those of the number pad among them. A
-key that is held down comes once, and Caps Lock is a key like any other: repeating and
-shifting are your program's.
+The characters are those of a US keyboard, and Enter is `'\n'`. `key->usage` is the number
+of the key, for another layout or for keys that are no character, those of the number pad
+among them. A key that is held down comes once, and Caps Lock is a key like any other:
+repeating and shifting are your program's. `put` may request the stop. Keys that wait
+already still come after it.
+
+While somebody types, nothing is allocated. Each task that you or the library awaits takes
+a frame from the heap: a few when a device is met, and one for `run`. Reading a stick
+takes them for each request.
 
 **The controller writes into the variables of `keyboard_port` by itself**, for as long as
 the keyboard is used. A variable that ends too early is memory that somebody else owns by
@@ -366,6 +371,9 @@ nothing is plugged in
 nothing is plugged in
 that is no keyboard
 ```
+
+The model presses keys by their number: a to z are 0x04 to 0x1d, 1 to 9 and 0 are 0x1e to
+0x27, and Enter is 0x28.
 
 Five seconds pass in no time. `sim_host` can also fail the next transfers, and the stick's
 model can stall, lie about its status and break off in the middle.

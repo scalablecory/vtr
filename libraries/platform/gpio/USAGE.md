@@ -102,8 +102,13 @@ vtr::task<vtr::gpio::error> lamp_switch(vtr::exec::executor& time,
 ```
 
 The task takes any pin that has edges, and anything with a `write(bool)`. It needs a clock
-for its 20 ms, and gets one from an [executor](../../io/executor/README.md). A press
-shorter than that may be missed. Nobody presses that fast.
+for its 20 ms, and gets one from an [executor](../../io/executor/README.md).
+`exec::run(executor, task, world, pins)` runs it until it ends. For two buttons, one task
+spawns both in an `exec::task_scope` and awaits its `join()`, as [the usb
+guide](../usb/USAGE.md) does.
+
+A wait allocates nothing. Each call of a task takes its frame from the heap, here once for
+the life of the program.
 
 `stop` ends the wait from outside. `wait_edge` then returns `canceled`.
 
@@ -247,7 +252,8 @@ likes, so give it a pull: `take_input(4, gpio::pull::up)`.
 ## Testing your program
 
 The bench is a bank whose wires the test moves, and time that passes only when the test
-says so:
+says so. Include `vtr/exec/executor.hpp`, `vtr/exec/event_loop.hpp` and
+`vtr/sim/world.hpp`, and link `vtr::simulation`:
 
 <!-- example: examples/gpio_lamp.cpp#bench -->
 ```cpp

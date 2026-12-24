@@ -114,7 +114,12 @@ hole after each. **Keep two on the way.** Here two tasks take turns, and share t
 frame is one sample for each side, and a buffer holds whole frames. The memory must
 outlive the controller that reads it.
 
-What is on the way is also the delay: these two buffers are 20 ms. Link `vtr::i2s`.
+What is on the way is also the delay: these two buffers are 20 ms. A sound that ends does
+so by itself: stop writing, and the last `write` returns when its last sample has been
+played. The last buffer may be shorter.
+
+Nothing is allocated for a buffer. Each `play` has one frame from the heap, for as long as
+it plays. Link `vtr::i2s`.
 
 ## Listen to a microphone
 

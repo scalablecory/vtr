@@ -107,11 +107,15 @@ high.
 The `vtr::lease` is the buffer's owner. It goes into the transfer and comes back in
 `done.buffer`, because the bus writes to it while your task sleeps. The memory behind it
 must outlive the bus, and the bus every task that uses it, so `storage` comes first in
-`main`. The buffer comes back full: to use it again, call `done.buffer.clear()` first.
+`main`. The buffer comes back full. To use it again, make `done` a plain `auto`, then
+`buffer = std::move(done.buffer);` and `buffer.clear();`.
 
-The loop in `main` ends when nothing is on the bus. A task that also waits for something
-else needs an [executor](../../io/executor/README.md), and a loop that ends when the task
-has.
+The loop in `main` ends when nothing is on the bus. A task that sends one transfer after
+another keeps it going. One that also waits for something else needs an
+[executor](../../io/executor/README.md), and a loop that ends when the task has: [the adc
+guide](../adc/USAGE.md) has one, under "Testing your program".
+
+A transfer allocates nothing. Each call of a task takes its frame from the heap.
 
 ## Send a command, then read the answer
 

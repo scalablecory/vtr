@@ -69,14 +69,20 @@ A `waveform` is a period and how much of it the pin is active, in nanoseconds. `
 gives you one output of the timer until the variable ends. The output goes on after that,
 until the timer's variable ends too, which must outlive its channels.
 
-To stop an output, apply a waveform that is not `enabled`. The pin then rests at its
-inactive level, which is high when the `polarity` is `inverted`.
+To stop an output, `co_await servo.apply({})`: a waveform that is not `enabled`. The pin
+then rests at its inactive level. For an output with inverted `polarity` that is high, so
+give the polarity again when you stop it.
 
 A real arm jumps to the first angle at full speed, because nobody knows where it stood.
 Give the servo a supply of its own, not the board's, and join the two grounds.
 
 The pace comes for free. Each `apply` waits for the end of a period, so 90 steps take 90
-periods of 20 ms, and no clock is needed. Link `vtr::pwm`.
+periods of 20 ms, and no clock is needed. For a lamp, 1 kHz is a good start, and there 50
+steps are over in 50 ms. To fade slowly, pause between two steps with an executor's
+`sleep_for`, as [the adc guide](../adc/USAGE.md) does.
+
+An `apply` allocates nothing. Each call of a task takes its frame from the heap. Link
+`vtr::pwm`.
 
 ## Set a fan, and see what it got
 
