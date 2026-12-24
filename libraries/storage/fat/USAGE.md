@@ -781,8 +781,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::task<bool> find_volume(storage& on) {` breaks 4: finding the file system of an
   ordinary card takes two functions, and three objects that have to outlive each other.
   Wanted: `co_await volume.mount(fat::first_of(card))`.
-- `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2: a
-  blank card, a damaged one and one of another system get the same answer. Wanted: an
+- `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
+  a blank card, a damaged one and one of another system get the same answer. Wanted: an
   error that says what stands there.
 - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an

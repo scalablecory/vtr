@@ -81,27 +81,26 @@ lost, torn or reordered):
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
    reused at once.
-3. **What a completed `sync()` or `unmount()` wrote stays on the volume.** When the file is
-   changed again and power fails during that change, a device that tears a sector can mix
-   the bytes of its size. A size that comes out too small hides synced bytes:
+3. **What a completed `sync()` or `unmount()` wrote stays on the volume.** When the file
+   is changed again and power fails during that change, a device that tears a sector can
+   mix the bytes of its size. A size that comes out too small hides synced bytes:
    `repair_report::tails` counts such files, `repair_options` names them and keeps the
    bytes when asked ("A torn directory sector" under "Known hazards").
 4. **Files and directories not changed since the last completed sync are never
    damaged**: a torn sector holds bytes of its old or new contents, and the entries of
    other files are the same in both.
 5. After a power loss the volume mounts, and the checker (and `fsck.fat`) may find only:
-   lost clusters (allocated in the FAT, named by no entry), FAT copies that differ,
-   orphan long-name entries, and, for a file being written, truncated, created or
-   removed when power failed, a size that disagrees with its chain or a chain that ends
-   in a free cluster; and on FAT32 a FSInfo free count that disagrees with the FAT
-   (`fsinfo_stale`). Never a broken `.` or `..`, and a cross-link only when a sector was
-   torn between the two bytes of a new file's first cluster ("Known hazards"): a deleted
-   entry's old cluster is cleared, in a write and flush of its own, before its slot is used
-   again. The volume's
-   dirty flag is set while mounted for writing and cleared by `unmount()`, so a volume
-   that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it): FAT[1]'s
-   clean-shutdown bit on FAT16 and FAT32, and on FAT12, which has none, bit 0 of the
-   boot sector's `BS_Reserved1` (byte 37), where Windows NT and Linux keep theirs.
+   lost clusters (allocated in the FAT, named by no entry), FAT copies that differ, orphan
+   long-name entries, and, for a file being written, truncated, created or removed when
+   power failed, a size that disagrees with its chain or a chain that ends in a free
+   cluster; and on FAT32 a FSInfo free count that disagrees with the FAT (`fsinfo_stale`).
+   Never a broken `.` or `..`, and a cross-link only when a sector was torn between the
+   two bytes of a new file's first cluster ("Known hazards"): a deleted entry's old
+   cluster is cleared, in a write and flush of its own, before its slot is used again. The
+   volume's dirty flag is set while mounted for writing and cleared by `unmount()`, so a
+   volume that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it): FAT[1]'s
+   clean-shutdown bit on FAT16 and FAT32, and on FAT12, which has none, bit 0 of the boot
+   sector's `BS_Reserved1` (byte 37), where Windows NT and Linux keep theirs.
 6. **A volume found dirty is not written until it is repaired.** A chain into a free
    cluster is one allocation away from a cross-link (the next file takes the cluster,
    and the file's next append writes into it), so a writable mount of a dirty volume
@@ -220,10 +219,10 @@ on a directory of a few thousand slots.
   `repair()` frees the clusters past it, those that an earlier `sync()` had made durable
   too, counting them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them,
   and the bytes of appends that were never synced with them: nothing on the volume tells
-  the two apart. A size that needs as many clusters as the chain has shows no trace at all.
-  The first cluster: a new file whose cluster number is past 255 may come back with one
-  old byte in it, and so name another file's cluster. When both claims are sound a plain
-  `repair()` empties the one found second or fails with `corrupt`: repair with
+  the two apart. A size that needs as many clusters as the chain has shows no trace at
+  all. The first cluster: a new file whose cluster number is past 255 may come back with
+  one old byte in it, and so name another file's cluster. When both claims are sound a
+  plain `repair()` empties the one found second or fails with `corrupt`: repair with
   `shared_clusters::copy` where files must not be lost.
   `research/fat-torn-sector/torn_sector.cpp` shows both, and how often.
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that

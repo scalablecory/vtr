@@ -4,13 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a first
-  log, one that goes on after every start and power cut, a reader for real cards, settings
-  that survive a power cut, the errors, and what each operation costs.
+- A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a
+  first log, one that goes on after every start and power cut, a reader for real cards,
+  settings that survive a power cut, the errors, and what each operation costs.
 - Fixed: a new file in a deleted one's slot could, when a power cut tore the directory
-  sector, name the old cluster, which another file had by then; `repair()` could refuse such
-  a volume. `open` and `mkdir` now clear the old claim first, in a write and flush made only
-  when the slot has one.
+  sector, name the old cluster, which another file had by then; `repair()` could refuse
+  such a volume. `open` and `mkdir` now clear the old claim first, in a write and flush
+  made only when the slot has one.
 - Fixed: a `format` cut short could leave a volume that mounts and is not clean. It now
   takes the old boot sector's signature away first, and writes the new one after
   everything else is durable.
@@ -22,8 +22,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   longer the smallest: on a card of 32 GB two tables of 8 MB, not of 250.
 - `set_time()` holds over a mount (`mount_options::date` is 0 by default), and takes a
   `calendar_time`, which it refuses when FAT cannot write it.
-- Fixed: a file marked read-only could be written; it now fails with `read_only`. A list of
-  a file gave its bytes as names; it now fails with `not_dir`.
+- Fixed: a file marked read-only could be written; it now fails with `read_only`. A list
+  of a file gave its bytes as names; it now fails with `not_dir`.
 - New hazard: "A torn directory sector" can hide synced bytes of the file being changed,
   or make a new file name another's cluster, until a repair with options brings them back.
   The README also states the frames of each operation.
@@ -35,9 +35,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   words of bitmap, twice what it took. A repair that fails leaves the volume refusing
   writes and marked dirty. Hazard: two sound entries that claim one cluster differently
   stop a repair. Found with `fat_repair_fuzz`, a new target.
-- A program that calls `check()` and not `repair()` no longer links the repair's code: which
-  of the two `checker` is for is a template argument. With exFAT's, 16,852 bytes less in
-  `kernel_xhci_storage_demo` (qemu-aarch64-kernel).
+- A program that calls `check()` and not `repair()` no longer links the repair's code:
+  which of the two `checker` is for is a template argument. With exFAT's, 16,852 bytes
+  less in `kernel_xhci_storage_demo` (qemu-aarch64-kernel).
 - Fixed, since the first version: with every cached sector but one dirty, an operation
   that needs two FAT sectors at once (an append whose last and next clusters have their
   entries in different ones, a FAT12 entry across two) read the two in turn without end,

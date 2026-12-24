@@ -191,9 +191,11 @@ directories, a file that holds a copy of a directory), up to 16 damages of five 
 of a directory), then `repair()`. Each file has the list of bytes it rests on: its slots,
 its links in the active FAT, and the same of the directories above it. A file none of
 whose bytes differs from the sound image's has to be there byte for byte, under its own
-entry or one that made the same claim, whether the repair succeeded or gave up. Seeds:
-`first_cluster_moved`, `first_cluster_moved_5` and `first_cluster_moved_7` (FAT12, FAT16
-and FAT32: `/FIRST`'s first cluster inside another file), and the first campaign's corpus.
-On the repair that let the first entry found keep a cluster, 29 of those 443 inputs lose a
-file. `fat_repair_check_test` checks the harness itself on each type: which files a damage
-touches, and that a file gone, cut or changed counts as lost.
+entry or one that made the same claim, whether the repair succeeded or gave up. The same
+damage is then repaired with options, by the first byte: copies, copies and kept tails, or
+kept tails alone. After a repair that succeeded the checker finds nothing but a wrong `.`
+or `..`. Seeds: `first_cluster_moved`, `first_cluster_moved_5` and `first_cluster_moved_7`
+(FAT12, FAT16 and FAT32: `/FIRST`'s first cluster inside another file), and the first
+campaign's corpus. On the repair that let the first entry found keep a cluster, 29 of
+those 443 inputs lose a file. `fat_repair_check_test` checks the harness itself on each
+type: which files a damage touches, and that a file gone, cut or changed counts as lost.
