@@ -171,18 +171,18 @@ Someone speaks from second 1 to second 3:
 
 <!-- output: examples/band_duck.out -->
 ```text
-0.25 s  music   0.0 dB 
-0.75 s  music   0.0 dB 
+0.25 s  music   0.0 dB
+0.75 s  music   0.0 dB
 1.25 s  music -11.9 dB  voice
 1.75 s  music -12.0 dB  voice
 2.25 s  music -12.0 dB  voice
 2.75 s  music -12.0 dB  voice
-3.25 s  music -12.0 dB 
-3.75 s  music  -6.2 dB 
-4.25 s  music  -1.8 dB 
-4.75 s  music  -0.5 dB 
-5.25 s  music  -0.1 dB 
-5.75 s  music  -0.0 dB 
+3.25 s  music -12.0 dB
+3.75 s  music  -6.2 dB
+4.25 s  music  -1.8 dB
+4.75 s  music  -0.5 dB
+5.25 s  music  -0.1 dB
+5.75 s  music  -0.0 dB
 ```
 
 It includes `<vtr/audio_dynamics/control.hpp>` alone, and `dynamics` is short for
@@ -254,6 +254,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 What it does to a bass is what an engineer would do by hand, and the punch is a fine
 control. It takes a third of the program to set it up.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `std::array<dynamics::group_geometry, 1> link;` breaks 1: five arrays of four types,
   none of which the program reads. Wanted: `dynamics::workspace<1> memory;`.

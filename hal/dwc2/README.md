@@ -95,6 +95,12 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
   packets the channel reports moved).
 - The register model encodes the same reading of the core as the driver; QEMU's
   `raspi3b` (`kernel_usb_raspi3b_qemu`) is the independent check, a Pi in phase 15.
+- **On another chip than the BCM2835 to BCM2837, give `init` its burst bits.** GAHBCFG bits
+  4:1 are the chip's. Those have there a "Wait for all outstanding AXI writes to complete
+  before signalling (internally) that DMA is done" (BCM2835 ARM Peripherals, 15.2), which
+  is the default; without it an IN could complete with its last bytes not yet in memory.
+  Elsewhere they are Synopsys's burst type, often `bits::gahbcfg_hbstlen_incr4`. QEMU
+  ignores them, so only the register model shows the difference.
 - **Splits have run on the register model only.** QEMU's DWC2 ignores HCSPLT and its hub is
   full speed, so there is no independent check before a Pi.
 - **A split that is waited for costs an interrupt each microframe** (8,000 a second), and an

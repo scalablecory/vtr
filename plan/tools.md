@@ -398,14 +398,14 @@ Done:
 - [x] Obsolete: `--check-spec` covering `plan/reviews/*-mutations.json` (the arena
   review fixes self-review, 2026-12-17): review specs are records of the reviewed code,
   left as they are, so their stale entries are expected.
-- [ ] **A41.** `tools/tests/test_mutate_held.py`'s
-  `test_a_killed_run_blocks_builds_until_its_file_is_restored` failed in `ci.sh deps` on
-  main at edcb4d3d5 under a load of about 10 (another worker building): the build was
-  refused because the killed run's PID was still live ("is changing this checkout's
-  sources") rather than for the left mutant ("put them back with tools/mutate.py
-  --restore"); then one error and four passes alone as the load fell. The test reads the
-  lock before the killed process is reaped: wait on the process's end, not on time. The
-  PC's (its tools batch 9). (The Linux lead, 2026-12-24.)
+- [x] **A41.** `tools/tests/test_mutate_held.py`'s
+  `test_a_killed_run_blocks_builds_until_its_file_is_restored` no longer fails under load
+  ("is changing this checkout's sources" where "put them back with tools/mutate.py
+  --restore" was expected; `ci.sh deps` on main at edcb4d3d5, load about 10). The killed
+  run had been reaped; a child that it had just forked held the lock with it until it
+  closed its files. The test now waits for the lock. With `setsid` held up for 300 ms in
+  each new child the old test failed 5 of 5 times with that message, and the new one
+  passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
 ## B. check.py test, build and list
 
@@ -538,6 +538,9 @@ Done:
   (From the 13j E7 self-review, 2026-12-14; also request bodies stream and tools batch 5,
   2026-12-15; io-prototype step 4, 2026-12-16; `default_pool` give-back, 2026-12-17;
   buffer ring growth, 2026-12-18; the host HTTPS handshake self-review, 2026-12-21.)
+- [x] **B28.** `check.py list` is `tools/listing.py`, a pure move out of `tools/check.py`
+  (1,861 lines, 1,681 after it), as `gate.py` and `reach.py` were; its options and output
+  stay. (The Windows PC's tools batch 12, 2026-12-24.)
 - [x] **B25.** A test that `tools/check.py` runs past its time limit ends with all it
   started, as does what a finished one left behind (Linux: `tools/mutate/contain.py`, for
   every run with a limit; builds have none). Before, only ctest ended and the test ran
@@ -558,16 +561,19 @@ Done:
 - [x] `check.py test --plan`: the build steps each named test adds (2026-12-15).
 - [x] `check.py test` keeps a failed run's log as `NAME.failed-YYYYMMDD-HHMMSS.log`
   (8ddaca90b).
-- [ ] **B27.** After a merge that added example targets (12l's, `vtr_example ... OUTPUT`),
-  `check.py test --component-set ...` on linux-gcc failed at once with "ninja: error:
-  unknown target 'acpi_example'": it asked ninja for the new targets before CMake had
-  regenerated, though "configures the preset if needed". A build of an existing target
-  regenerated it and the same command then passed. Regenerate (or run ninja's
-  `build.ninja` rule) whenever a CMake file is newer than the tree's `build.ninja`, before
-  naming targets. (The Linux lead, 2026-12-24.)
+- [x] **B27.** `check.py test` runs CMake, when a CMake file changed, before it chooses the
+  tests and their targets; `-p A,B` already did, one preset did not
+  (`tools/tests/test_check_old_manifest.py`, on a project that it configures). In a tree
+  configured before a merge, `--component-set` had left out every new test without a word
+  (24 of 42 ran), and tests whose `build-target:` labels were new failed on programs that
+  nobody had built. `list` and `list --tests` then read the CMake files instead of the old
+  list. `check.py gate` always regenerated first. (The Linux lead, 2026-12-24, after
+  "ninja: error: unknown target 'acpi_example'"; the PC lead the same day; tools batch 12.)
 
 ## C. check.py gate and lint
 
+- [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
+  `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
 - [x] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on
   linux-gcc) on linux-gcc only, and only when the QUIC path changed since the merge base
   (`libraries/net/quic`, `libraries/net/http3`, `tools/interop`, the qns program): a gate
@@ -1455,6 +1461,14 @@ Done:
 - [x] `ci.sh build-test --keep-going` (7116d9b08), and a QEMU test that timed out
   rerun alone and reported as a load timeout when it passes (2026-12-14).
 - [x] `ci.sh` with no arguments prints its usage and exits 2 (2026-12-15).
+- [ ] **E61.** `ci.sh`'s `linux-gcc-changed` reads the components and their tests from the
+  linux-gcc configure as it is (`Change` and `stage_changed`, `tools/ci/run.py`), and
+  configures only afterwards, in `stage_preset`, which then takes the old names alone. A
+  whole tier runs `regenerate` first, so it is right there. `outer --only
+  linux-gcc-changed` in a tree configured before a merge would leave the new tests out and
+  still record its base; `status outer`, which configures nothing, could call the stage
+  done. From reading, not reproduced. (B27's defect; the Windows PC's tools batch 12,
+  2026-12-24.)
 
 ## F. plan.py, indexes.py, decisions.py and adhoc.py
 
@@ -1934,18 +1948,25 @@ Done:
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
   uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
-- [ ] **J61.** The other scripts that make a directory with `mkdtemp` use
-  `tools/netns/run_dir.py` too, so that a killed run's goes: `git grep mkdtemp` names nine
-  files under `examples/` (https, sntp-tool, storage-demo, web-app),
-  `libraries/net/quic/tests/interop_test.py`,
-  `libraries/security/tls/tests/interop_test.py` and `tools/test-runner/qemu_run.py`.
-  Which of them leave it after a run that ends was not looked at. (From the Windows PC's
-  tools batch 11, 2026-12-23.)
-- [ ] **J62.** `usage.py check` lists each number with a unit in a `USAGE.md` that neither a
-  tested example's output nor the component's README holds. Sceptical readers found such
-  numbers in five guides (`telemetry`, `random`, `arena`, `gpsdo`, `dns`). A list to look
-  through first, and a failure only when it proves quiet. (From the 12l batch 1
-  self-review, 2026-12-24.)
+- [x] **J61.** The scripts of `examples/` (https, sntp-tool, storage-demo, web-app) and
+  `tools/test-runner/qemu_run.py` take their directory from `tools/netns/run_dir.py` too, so
+  that a killed run's goes. The two of sntp-tool and the web app's `m1_test.py` and
+  `interop_test.py` had left theirs after every run (21 `/tmp/vtr-m1-tls-*` on the PC, 13
+  `vtr-sntp-dns-*`), those of https after a run that raised. (From the Windows PC's tools
+  batch 11, 2026-12-23; batch 12.)
+  - [ ] `libraries/net/quic/tests/interop_test.py` and
+    `libraries/security/tls/tests/interop_test.py` still use `mkdtemp`: both components are
+    claimed by the Linux lead (`plan/claims.md`, 2026-12-24). They delete it at their end,
+    not after a run that raises or is killed. The change is three lines, as in
+    `examples/https/interop_test.py`.
+- [x] **J62.** `usage.py numbers [NAME...]` lists each number with a unit in a `USAGE.md`'s
+  text that neither a tested example's output nor the component's README holds, and
+  `usage.py check` says how many there are, which is no failure. Sceptical readers had
+  found such numbers in five guides (`telemetry`, `random`, `arena`, `gpsdo`, `dns`). (From
+  the 12l batch 1 self-review, 2026-12-24; the Windows PC's tools batch 12.)
+  - [ ] It is not quiet enough to fail on: 218 numbers in 51 guides on 2026-12-24, many of
+    them fair (an example's input, a voltage from a data sheet). Nobody has read the list
+    through yet. What would tell an input from a claim is open.
 
 Done:
 

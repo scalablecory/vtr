@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `default_pool` gives a burst's memory back in time that grows with the burst, not with
+  its square (decision 0235). It took a chunk's blocks off the free lists by walking them,
+  so blocks freed in a scattered order cost 21 s for a map of 1,600,000 nodes. Now the
+  frees of a burst sort free blocks by chunk as they go, a bounded number at a time, and a
+  chunk leaves with its blocks. `default_pool::chunks()` gains `steps`, the free blocks
+  looked at to give chunks back, and `default_pool::max_free_steps` bounds what one free
+  adds. A CPU whose blocks are all back may hold up to 7 chunks, not 2, after a burst of
+  small blocks. A chunk's header grows from 64 to 1040 bytes. The hazard "Giving a pool
+  chunk back walks the CPU's free lists" is now
+  "A burst's give-back is paid by the frees of the burst".
+- Fix: `from_pmr` and `from_std` return `nullptr` when the resource or allocator under
+  them throws. Their `allocate` is `noexcept`, so running out ended the program.
 - A usage guide (`USAGE.md`) and five examples whose output is tested:
   `allocators_example` (sounds in fast memory while there is room),
   `allocators_playlist`, `allocators_jobs`, `allocators_speed` and

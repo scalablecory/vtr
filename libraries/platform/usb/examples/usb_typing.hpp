@@ -30,7 +30,7 @@ vtr::task<vtr::io::error> typing(Host& host, vtr::exec::executor& time, keyboard
   const auto found = vtr::usb::hid::find_keyboard(scratch.bytes());
   if (!found)
     co_return vtr::io::error::unsupported;
-  auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down
+  auto& keys = on.keys.emplace(host, time);
   if (const auto ready = co_await keys.start(on.device, *found, std::move(scratch), stop); !ready)
     co_return reason(ready.error(), stop);
 

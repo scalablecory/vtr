@@ -7,6 +7,7 @@
 #include "bsc_model.hpp"
 #include "bus_drive.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <vtr/bcm2835/bsc.hpp>
 #include <vtr/i2c/testing/contract.hpp>
@@ -274,48 +275,140 @@ TEST_CASE("bsc: a write then a read is one transfer with a repeated START") {
   CHECK_EQ(static_cast<int>(c.buffer.bytes()[2]), 0xbb);
 }
 
-TEST_CASE("bsc: a repeated START queued too late becomes STOP and START, counted") {
-  fixture f;
-  auto d = f.ctl.attach({address::seven(0x50), 100'000});
-  REQUIRE(d.has_value());
-  f.t50.respond({0x42});
-  i2c::completion c;
+namespace {
+constexpr bcm2835::bsc_config lenient_board{
+    .core_hz = 250'000'000, .max_hz = 400'000, .restart_may_become_stop_start = true};
+
+// One transaction at 100 kHz to a target that answers 0x42, its polls placed by the test.
+template <class Ctl>
+struct late_run {
+  explicit late_run(const bcm2835::bsc_config& cfg, message m, std::uint32_t bytes)
+      : ctl(bed.m.s.bus(), bed.m.clock, cfg), device(ctl.attach({address::seven(0x50), 100'000})) {
+    REQUIRE(device.has_value());
+    bed.t50.respond({0x42});
+    start_detached(send(*device, filled(bed, bytes), m, got), &hook);
+    ctl.poll(); // started, the first segment in the FIFO
+  }
+  // START, address and the first segment's `bytes`: the model now sends the STOP, DONE not
+  // yet set, and a poll sees every byte gone and queues the next segment's START.
+  void poll_in_the_stop(int bytes) {
+    for (int i = 0; i < 2 + bytes; ++i)
+      bed.m.advance_to(bed.m.next_due());
+    CHECK_EQ(bed.m.stops, 0u);
+    ctl.poll();
+    bed.m.advance_to(bed.m.next_due());
+    CHECK_EQ(bed.m.stops, 1u);
+    CHECK_EQ(bed.m.transfers, 2u);
+  }
+  void nobody_polls() { bed.m.advance_to(bed.m.clock.t + time::milliseconds(1)); }
+  void finish() {
+    bcm2835::model::settle(ctl, bed.m);
+    REQUIRE(hook.done);
+    CHECK_EQ(bed.m.violations, 0u);
+    CHECK_EQ(bed.m.aborts, 0u);
+  }
+  void check_fault(std::uint32_t moved) {
+    REQUIRE(!got.status.has_value());
+    CHECK_EQ(got.status.error(), error::fault);
+    CHECK_EQ(got.transferred, moved);
+    CHECK_EQ(ctl.missed_restarts(), 1u);
+  }
+  fixture bed;
+  Ctl ctl;
+  i2c::result<typename Ctl::device_type> device;
+  i2c::completion got;
   bcm2835::model::done_hook hook;
-  start_detached(send(*d, filled(f, 2), message::write_read(1, 1), c), &hook);
-  f.ctl.poll(); // started, its byte in the FIFO; then nobody polls while the bus runs
-  f.m.advance_to(f.m.clock.t + time::milliseconds(1));
-  CHECK_EQ(f.m.stops, 1u); // the write ended with STOP
-  bcm2835::model::settle(f.ctl, f.m);
-  REQUIRE(hook.done);
-  CHECK(c.status.has_value());
-  CHECK_EQ(static_cast<int>(c.buffer.bytes()[1]), 0x42);
-  CHECK_EQ(f.ctl.missed_restarts(), 1u);
-  CHECK_EQ(f.m.transfers, 2u);
-  CHECK_EQ(f.m.stops, 2u);
+};
+} // namespace
+
+TEST_CASE("bsc: a repeated START that comes too late is fault, counted, and nothing is read") {
+  late_run<bsc_t> r(board, message::write_read(1, 1), 2);
+  r.nobody_polls();
+  CHECK_EQ(r.bed.m.stops, 1u); // the write ended with STOP
+  r.finish();
+  r.check_fault(1);
+  CHECK_EQ(r.bed.m.transfers, 1u); // the read was not sent
+  CHECK_EQ(r.bed.t50.read_starts, 0u);
+  // The next one, polled in time, is whole.
+  r.bed.t50.respond({0x43});
+  CHECK(drive(r.ctl, r.bed.m, send(*r.device, filled(r.bed, 2), message::write_read(1, 1), r.got)));
+  CHECK(r.got.status.has_value());
+  CHECK_EQ(static_cast<int>(r.got.buffer.bytes()[1]), 0x43);
+  CHECK_EQ(r.ctl.missed_restarts(), 1u);
 }
 
-TEST_CASE("bsc: a START queued while the STOP goes out is taken as the next transfer once") {
-  fixture f;
-  auto d = f.ctl.attach({address::seven(0x50), 100'000});
-  REQUIRE(d.has_value());
-  f.t50.respond({0x42});
-  i2c::completion c;
-  bcm2835::model::done_hook hook;
-  start_detached(send(*d, filled(f, 2), message::write_read(1, 1), c), &hook);
-  f.ctl.poll();
-  // START, address, the byte: the model is now sending the STOP, DONE not yet set, and the
-  // driver, polling now, sees every byte gone and queues the read's START.
-  for (int i = 0; i < 3; ++i)
-    f.m.advance_to(f.m.next_due());
-  CHECK_EQ(f.m.stops, 0u);
-  bcm2835::model::settle(f.ctl, f.m);
-  REQUIRE(hook.done);
-  CHECK(c.status.has_value());
-  CHECK_EQ(static_cast<int>(c.buffer.bytes()[1]), 0x42);
-  CHECK_EQ(f.ctl.missed_restarts(), 1u);
-  CHECK_EQ(f.m.transfers, 2u); // not started a third time
-  CHECK_EQ(f.m.stops, 2u);
-  CHECK_EQ(f.m.violations, 0u);
+TEST_CASE("bsc: where STOP and START will do, a late repeated START goes on, counted") {
+  late_run<bsc_t> r(lenient_board, message::write_read(1, 1), 2);
+  r.nobody_polls();
+  r.finish();
+  CHECK(r.got.status.has_value());
+  CHECK_EQ(static_cast<int>(r.got.buffer.bytes()[1]), 0x42);
+  CHECK_EQ(r.ctl.missed_restarts(), 1u);
+  CHECK_EQ(r.bed.m.transfers, 2u);
+  CHECK_EQ(r.bed.m.stops, 2u);
+}
+
+TEST_CASE("bsc: a START queued while the STOP goes out ends on the bus, and is fault") {
+  late_run<bsc_t> r(board, message::write_read(1, 1), 2);
+  r.poll_in_the_stop(1);
+  r.finish();
+  r.check_fault(1);
+  CHECK_EQ(r.bed.m.transfers, 2u); // not started a third time
+  CHECK_EQ(r.bed.m.stops, 2u);     // nor stopped in the middle
+}
+
+TEST_CASE("bsc: a segment sent after a STOP is the last of its transaction") {
+  const auto m =
+      message::write(1).then(i2c::segment_kind::write, 2).then(i2c::segment_kind::read, 1);
+  late_run<bsc_t> r(board, m, 4);
+  r.poll_in_the_stop(1);
+  r.finish();
+  r.check_fault(1);
+  CHECK_EQ(r.bed.m.transfers, 2u);
+  CHECK_EQ(r.bed.m.stops, 2u);
+  CHECK_EQ(r.bed.t50.read_starts, 0u);
+}
+
+TEST_CASE("bsc: where STOP and START will do, a START queued in the STOP is taken once") {
+  late_run<bsc_t> r(lenient_board, message::write_read(1, 1), 2);
+  r.poll_in_the_stop(1);
+  r.finish();
+  CHECK(r.got.status.has_value());
+  CHECK_EQ(static_cast<int>(r.got.buffer.bytes()[1]), 0x42);
+  CHECK_EQ(r.ctl.missed_restarts(), 1u);
+  CHECK_EQ(r.bed.m.transfers, 2u); // not started a third time
+  CHECK_EQ(r.bed.m.stops, 2u);
+}
+
+TEST_CASE("bsc: a read that ended before any poll saw how it began is fault") {
+  // The START went out behind a STOP, and by the next poll nothing shows it.
+  late_run<bsc_t> r(board, message::write_read(1, 1), 2);
+  r.poll_in_the_stop(1);
+  r.nobody_polls();
+  CHECK_EQ(r.bed.m.stops, 2u);
+  r.finish();
+  r.check_fault(1);
+  // The same with interrupts, the START queued after the look that was due.
+  late_run<irq_bsc_t> i(board, message::write_read(1, 1), 2);
+  i.poll_in_the_stop(1);
+  i.nobody_polls();
+  i.finish();
+  i.check_fault(1);
+}
+
+TEST_CASE("bsc: interrupt-driven, a START queued in time needs no poll before the end") {
+  late_run<irq_bsc_t> r(board, message::write_read(1, 1), 2);
+  r.bed.m.advance_to(r.ctl.next_due()); // the look for the write's last byte
+  while (r.bed.m.restarts == 0) {
+    r.ctl.poll();
+    r.bed.m.advance_to(std::min(r.bed.m.next_due(), r.ctl.next_due()));
+    REQUIRE(r.bed.m.stops == 0u);
+  }
+  r.nobody_polls();
+  r.finish();
+  CHECK(r.got.status.has_value());
+  CHECK_EQ(static_cast<int>(r.got.buffer.bytes()[1]), 0x42);
+  CHECK_EQ(r.ctl.missed_restarts(), 0u);
 }
 
 TEST_CASE("bsc: segments of one byte each chain one START at a time") {

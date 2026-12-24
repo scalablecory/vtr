@@ -254,6 +254,8 @@ The idea is a good one: a change is an `await`, and the simulated timer never cu
 pulse. On a board that is not shown yet. And every program computes nanoseconds by hand,
 and drives the timer in a loop of its own.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
   breaks 1: a servo is described in degrees and milliseconds. Wanted:
   `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.

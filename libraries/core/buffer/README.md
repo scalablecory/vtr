@@ -48,6 +48,9 @@ storage is released when the last slice goes. Spans from `bytes()` borrow, and a
 after the lease or slice is released. Nothing waits, so nothing can be cancelled, and
 nothing allocates.
 
+A chain owns its pieces until their bytes are consumed. One of no bytes is let go at once
+and takes no place. A chain that was moved from is empty.
+
 ### Errors
 
 Nothing throws. Asking for more room than there is, a `share()` without room for its count
@@ -77,16 +80,8 @@ an `io_vector<N>` hold N segments inline. There are no coroutines.
   is to be kept for long.
 - **A full chain destroys what it refuses.** `push_back` takes its piece by value: ask
   `full()` first.
-- **A moved-from chain keeps its size.** Its pieces are gone, but `size()`, `segments()`
-  and `full()` answer as before, and `consume()` on it reads past the array. Do not use a
-  chain that was moved from.
-- **An empty lease stays in a chain.** One of no bytes takes a place, and `consume` frees
-  it only when bytes behind it are consumed, so a loop over `segment(0)` that consumes
-  what it finds never ends. Do not push one.
 - **A chain limits pieces, not bytes.** The same bytes fit or not depending on how the
   sender cut them. Text from strangers belongs in a string with a limit of its own.
-- **ThreadSanitizer reports `shared_slice`.** The last owner synchronizes through a fence,
-  which it does not model, so a correct program shows a race.
 
 ## Not supported
 
@@ -97,9 +92,10 @@ an `io_vector<N>` hold N segments inline. There are no coroutines.
 ## Verification
 
 - `buffer_test`: a lease's regions, growth at both ends and release; borrowed leases never
-  release; slices keep the storage until the last one goes, with both counts; the exact
-  headroom `share()` needs; a chain's find, copy and consume over slices; the 4 GiB bound;
-  the sizes of the types.
+  release; slices keep the storage until the last one goes, with both counts, and from
+  four threads (under TSan on linux-tsan); the exact headroom `share()` needs; a chain's
+  find, copy and consume over slices, its moves and copies, and pieces of no bytes; the
+  4 GiB bound; the sizes of the types.
 - `buffer_photo_test`: a chain of leases, with a message cut at each two places and a
   ninth piece.
 - The examples' output, compared line for line.

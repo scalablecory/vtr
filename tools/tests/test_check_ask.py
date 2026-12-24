@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
+import listing  # noqa: E402
 
 LABELLED = (['/usr/bin/python3', 'a.py'], {'LABELS': ['build-target:app']})
 UNLABELLED = (['/usr/bin/python3', 'b.py'], {})
@@ -113,11 +114,10 @@ class WholeTree(Fixture):
         _, out, _, _ = self.check(['test', '-p', 'p', 'app'], steps=40, configured=False)
         self.assertEqual(out.splitlines()[0], '[note] p: 40 build steps first')
 
-    def test_cmake_runs_before_a_count_of_only_its_own_step(self):
-        status, out, _, _ = self.check(['test', '-p', 'p', 'old'], steps=[1, 601])
-        self.assertEqual(status, 2, out)
+    def test_cmake_runs_once_and_before_the_steps_are_counted(self):
+        self.check(['test', '-p', 'p', 'old'], steps=[601])
         self.refreshed.assert_called_once_with('p')
-        self.check(['test', '-p', 'p', 'old'], steps=[2])
+        self.check(['test', '-p', 'p', 'old'], steps=[2], configured=False)
         self.refreshed.assert_not_called()
 
     def test_a_dry_run_that_fails_is_left_to_the_build(self):
@@ -179,9 +179,9 @@ class Presets(Fixture):
 
 class Refresh(unittest.TestCase):
     def test_it_builds_only_the_ninja_files(self):
-        with patch.object(check, 'run') as run, \
+        with patch.object(check, 'run', return_value=(0, '', 0.0)) as run, \
                 patch.object(check, 'log_path', side_effect=lambda n: n):
-            check.refreshed('p')
+            self.assertTrue(check.refreshed('p'))
         run.assert_called_once_with(['cmake', '--build', '--preset', 'p', '--target',
                                      'build.ninja'], 'p-refresh')
 
@@ -193,18 +193,18 @@ class Marks(unittest.TestCase):
         def test(name, command, *labels):
             return {'name': name, 'command': command,
                     'properties': [{'name': 'LABELS', 'value': list(labels)}]}
-        listing = json.dumps({'tests': [
+        listed = json.dumps({'tests': [
             test('unit', [build + 'unit']), test('tree', ['python3', 'x.py']),
             test('boot', ['python3', 'q.py', '--image', build + 'a.img'], 'build-target:a'),
             test('source', ['python3', 'a.img'], 'build-nothing'), {'name': 'unbuilt'}]})
-        done = subprocess.CompletedProcess([], 0, listing, '')
-        with patch.object(check.subprocess, 'run', return_value=done), \
+        done = subprocess.CompletedProcess([], 0, listed, '')
+        with patch.object(listing.subprocess, 'run', return_value=done), \
                 patch.object(check, 'configured_here', return_value=True):
-            self.assertEqual(check.test_marks('p'), {
+            self.assertEqual(listing.test_marks('p'), {
                 'tree': '  (builds the whole tree: it names no target)',
                 'boot': '  (builds an image)'})
         with patch.object(check, 'configured_here', return_value=False):
-            self.assertEqual(check.test_marks('p'), {})
+            self.assertEqual(listing.test_marks('p'), {})
 
 
 if __name__ == '__main__':

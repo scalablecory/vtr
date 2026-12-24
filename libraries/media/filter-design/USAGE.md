@@ -209,6 +209,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 What it designs is right, and what it cannot design it says. But of the filters that an
 equalizer or a sensor asks for, two have a function.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);`
   breaks 4: a low-pass is the first filter that people want, and here it is a page of a
   textbook. Wanted: `low_pass(rate, 1000)`, and the high-pass, the notch and the shelves.

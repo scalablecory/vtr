@@ -36,7 +36,7 @@ int main() {
     const double voice = speaks ? 0.3 * std::sin(1100 * t) * std::sin(12 * t) : 0;
     largest = std::fmax(largest, std::fabs(duck(0.4 * std::sin(2000 * t), voice)));
     if (i % (rate / 2) == rate / 4)
-      std::printf("%.2f s  music %5.1f dB %s\n", t, state.gain_db, speaks ? " voice" : "");
+      std::printf("%.2f s  music %5.1f dB%s\n", t, state.gain_db, speaks ? "  voice" : "");
   }
   return largest < 1 ? 0 : 1;
 }

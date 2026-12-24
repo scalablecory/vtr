@@ -203,6 +203,7 @@ TEST_CASE("dwc2: init brings the core up as a host with DMA and its interrupts")
   const auto ahb = f.dev.s.peek(dwc2::reg::gahbcfg::offset);
   CHECK((ahb & dwc2::bits::gahbcfg_dma_en) != 0);
   CHECK((ahb & dwc2::bits::gahbcfg_glbl_intr_en) != 0);
+  CHECK_EQ(ahb & 0x1eu, 1u << 4); // the BCM2835: wait for memory, bursts of 4
   CHECK((f.dev.s.peek(dwc2::reg::gusbcfg::offset) & dwc2::bits::gusbcfg_force_host) != 0);
   CHECK_EQ(f.dev.s.peek(dwc2::reg::gintmsk::offset),
            dwc2::bits::gintsts_hchint | dwc2::bits::gintsts_prtint);
@@ -701,6 +702,27 @@ TEST_CASE("dwc2: review P13BU-3 a device that connects after power-on is enumera
   if (!r)
     std::fprintf(stderr, "  bring-up failed: %d\n", static_cast<int>(r.error()));
   CHECK(r.has_value());
+}
+
+TEST_CASE("dwc2: what a device sent is in memory when its transfer completes, on each chip's bus") {
+  // The BCM2835's bus waits for memory only when it is told to; another has a burst type in
+  // the same bits.
+  struct chip {
+    bool bcm2835;
+    std::uint32_t burst;
+    bool whole;
+  };
+  for (const chip on : {chip{true, dwc2::bits::gahbcfg_bcm2835_wait, true},
+                        chip{true, dwc2::bits::gahbcfg_hbstlen_incr4, false},
+                        chip{false, dwc2::bits::gahbcfg_hbstlen_incr4, true}}) {
+    fixture f({.bcm2835_bus = on.bcm2835}, {}, false);
+    REQUIRE(f.drv.init(f.dev.bus(), f.dma, on.burst).has_value());
+    CHECK_EQ(f.dev.s.peek(dwc2::reg::gahbcfg::offset) & 0x1eu, on.burst);
+    usb::device d;
+    io::result<void> r = std::unexpected(io::error::closed);
+    REQUIRE(f.run(rpi_bring_up(f, d, r)));
+    CHECK_EQ(r.has_value(), on.whole);
+  }
 }
 
 // Review P13BU-6: a control IN data stage is programmed as whole packets; a device that

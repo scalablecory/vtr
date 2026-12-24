@@ -309,6 +309,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The tasks read well, and they run on the pins of two chips and in a test without a
 change. A program still brings its own debouncing, and its own way to run a task.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
   breaks 4: every button needs this, and each program writes it again. Wanted:
   `gpio::button button(pin, time);` and `co_await button.pressed()`.

@@ -38,11 +38,12 @@ public:
   sp s;
   sp resets;
   std::vector<i2c_device> devices;
-  unsigned stretch_ticks = 0;     // per byte
-  unsigned commands_per_tick = 1; // more: the CPU stalled while the bus ran on
-  unsigned arb_lose_at = ~0u;     // the bus byte (counted from 0) another master wins
-  bool scl_stuck = false;         // SCL held low: nothing moves on the bus, ABORT never ends
-  unsigned sda_stuck_pulses = 0;  // a device holds SDA low until this many SCL pulses
+  unsigned stretch_ticks = 0;      // per byte
+  unsigned commands_per_tick = 1;  // more: the CPU stalled while the bus ran on
+  unsigned arb_lose_at = ~0u;      // the bus byte (counted from 0) another master wins
+  bool scl_stuck = false;          // SCL held low: nothing moves on the bus, ABORT never ends
+  unsigned sda_stuck_pulses = 0;   // a device holds SDA low until this many SCL pulses
+  unsigned sda_stuck_by_abort = 0; // what an ABORT that finishes leaves in sda_stuck_pulses
   unsigned config_live = 0, lost_cmds = 0, rx_under = 0, rx_over = 0;
   unsigned starts = 0, restarts = 0, stops = 0, block_resets = 0, bus_bytes = 0;
   bool last_read_nakd = false; // the last read byte before a STOP was not acknowledged
@@ -134,6 +135,7 @@ private:
         return;
       }
       abort(i2c_regs::abrt_user_abrt);
+      sda_stuck_pulses += sda_stuck_by_abort;
       abort_req_ = false;
       s.poke(i2c_regs::enable, s.peek(i2c_regs::enable) & ~std::uint64_t{i2c_regs::enable_abort});
       return;

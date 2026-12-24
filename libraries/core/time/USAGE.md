@@ -336,6 +336,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Every timeout in vtr is one of these durations, and every sleeping task lies in one of
 these lists. What is missing are the comforts that `std::chrono` has.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: there is nothing longer
   than a second. Wanted: `noon + 12_min`.
 - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: a duration cannot

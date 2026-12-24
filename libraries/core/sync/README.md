@@ -42,19 +42,26 @@ Footprint gate: `sync_footprint`.
 Waiters are intrusive nodes in the awaiting frames; destroying a waiting coroutine removes
 its node, from the wait list or, if it was already woken, from the executor's ready
 queue. A semaphore unit handed to such a waiter goes to the next waiter. A channel value
-handed to it goes to the next receiver or back to the front of the channel. A channel owns
-queued values; destroying it destroys them. Nothing allocates: a channel's slots are
-inline.
+handed to it goes to the next receiver or back to the front of the channel; if the channel
+has filled since, it is destroyed and `lost()` counts it. A channel owns queued values;
+destroying it destroys them. Nothing allocates: a channel's slots are inline.
+
+A primitive may be destroyed once it has let its waiters go, before they run: `set()` and
+then destroying an event is safe. A unit or value handed to a waiter stays the waiter's; if
+that waiter is then destroyed before it runs, what it was handed goes with it. A task that
+was handed a mutex which is gone when it runs gets an empty guard (`owns_lock()`). The
+executor must outlive them all.
 
 Every wait but `mutex::lock` takes an `io::cancel_token`. A canceled semaphore wait
-acquires nothing.
+acquires nothing. What comes first counts: a wait that was granted and then canceled
+succeeds, and one canceled first says `canceled`, also if an event is set before it runs.
 
 ### Errors
 
 Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
 a send to a closed channel returns `error::closed`, and its value is destroyed. A receive
 returns `nullopt` when canceled, and when the channel is closed and empty. Destroying a
-primitive that a task waits on panics.
+primitive that a task waits on panics, and so does destroying a locked mutex.
 
 ### Concurrency
 
@@ -93,10 +100,9 @@ bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit L
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.
 - **A lock without a name ends at once.** `co_await m.lock();` drops its guard in the same
-  statement, and no compiler warns.
-- **A primitive must outlive the tasks it has woken.** With a task still queued its
-  destructor panics; with one woken and not yet resumed it does not, and that task then
-  reads the destroyed primitive.
+  statement. Clang warns (`[[nodiscard]]`), GCC 14 does not.
+- **A semaphore must outlive the units taken from it.** A task that acquired one and calls
+  `release()` on a destroyed semaphore writes to freed memory; nothing notices.
 - **`try_send` is `false` for a full channel and for a closed one**, and destroys the
   value in both cases. Ask `closed()` before trying again.
 
@@ -112,7 +118,8 @@ bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit L
 
 - `sync_test`: the single-core primitives under simulation, deterministic for a seed:
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
-  each wait, handoff against barging senders and receivers, close.
+  each wait before and after its grant, handoff against barging senders and receivers,
+  close, and each primitive destroyed after it woke its waiters, under ASan.
 - `sync_rings_test` (three shards): the real ring and wake-flag code under the model
   checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
   real threads, and under TSan on linux-tsan.

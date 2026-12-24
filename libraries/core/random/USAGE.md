@@ -53,11 +53,9 @@ gave the same key to a generator and to the ticket codes further down, each tick
 tell its owner one of the generator's next numbers.
 
 `between(1, 6)` includes both ends, and `below(6)` gives 0 to 5. Each value is exactly as
-likely as the others, which `next() % 6` does not give you, as long as there are fewer
-than 2³² to choose from (4 billion). **Do not ask `between` for a wider range.** There it
-prefers some values, at worst three to two, and when `high - low` is larger than an
-`int64_t` can hold it is undefined. For such a number take the bits of `next()`. An empty
-range is not noticed: `between(6, 1)` gives 6, and `below(0)` gives 0.
+likely as the others, which `next() % 6` does not give you. `between` takes any two
+`int64_t`, and `below` a number of 32 bits. An empty range is not noticed: `between(6, 1)`
+gives 6, and `below(0)` gives 0.
 
 Link `vtr::random`, and for the source one of these:
 
@@ -270,6 +268,8 @@ vtr's network code takes its secrets and delays from here. For a simulation that
 numbers by the billion and no secrecy, `std::mt19937_64` is faster: `between(1, 6)` took
 8.7 ns and the standard's die 2.7 ([README](README.md#benchmarks)). There are only whole
 numbers here, no fractions and no bell curve.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `random::key secret{0, 0};` breaks 3: a secret that is none must be written down first,
   and stays if nobody looks at the answer. Wanted: `const auto secret =

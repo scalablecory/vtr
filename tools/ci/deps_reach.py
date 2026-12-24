@@ -33,6 +33,7 @@ DOCUMENT_TESTS = (
     'test_indexes.py',  # design/, plan/ and research/ whole
     'test_plan.py',  # PLAN.md and the phase files
     'test_plan_move.py',
+    'test_usage_guide.py',  # the usage template under .claude/skills/
 )
 
 

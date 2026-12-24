@@ -228,6 +228,65 @@ class Runs(Fixture):
         self.assertEqual(self.row('Timer').level, 'tested at %s, changed since' % self.rev[:9])
         self.assertEqual(self.board().counts(self.board().hardware), [1, 0, 1, 0, 0, 1, 1])
 
+    def test_only_a_change_that_an_image_can_hold_is_said(self):
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        d = 'hal/timer-x/'
+        held = ('CMakeLists.txt', 'include/vtr/timer/tests.hpp', 'include/vtr/timer/tests/a.hpp',
+                'src/timer.cpp', 'link.ld', 'font/a.bin', 'demo/main.cpp')
+        others = ('USAGE.md', 'README.md', 'docs/more.md', 'tests/timer_test.cpp',
+                  'examples/first.cpp', 'benchmarks/timer_bench.cpp', 'fuzz/timer_fuzz.cpp')
+        for name in held + others:
+            self.put(d + name, 'old\n')
+        self.rev = self.commit()
+        self.runs((self.rev, '2026-12-24', 'passed'))
+        for name in others:
+            self.put(d + name, 'new\n')
+        self.put('hal/timer-x/examples/second.cpp', 'added\n')
+        self.commit()
+        self.assertEqual(self.row('Timer').level, 'tested')
+        for name in held:
+            with self.subTest(name):
+                self.put(d + name, 'new\n')
+                self.assertEqual(self.row('Timer').level,
+                                 'tested at %s, changed since' % self.rev[:9])
+                self.put(d + name, 'old\n')
+
+    def test_a_cmake_file_that_declares_another_example_still_says_tested(self):
+        name = 'hal/timer-x/CMakeLists.txt'
+        text = ('vtr_library(NAME timer-x)\n'
+                'vtr_test(NAME a SOURCES a.cpp)\n')
+        self.put(name, text)
+        self.rev = self.commit()
+        self.runs((self.rev, '2026-12-24', 'passed'))
+        old = 'tested at %s, changed since' % self.rev[:9]
+        for new, level in (
+                (text + 'vtr_example(NAME b\n  SOURCES b.cpp)\n', 'tested'),
+                (text.replace('a.cpp', 'c.cpp'), 'tested'),
+                (text + 'vtr_benchmark(NAME b)\nvtr_fuzz(NAME f)\n', 'tested'),
+                (text + 'vtr_example(NAME b)\nadd_compile_options(-O3)\n', old),
+                (text.replace('timer-x', 'timer-x DEPS core'), old),
+                (text + 'vtr_example(NAME $<IF:(x)>)\n', old)):
+            with self.subTest(new):
+                self.put(name, new)
+                self.assertEqual(self.row('Timer').level, level)
+        (self.root / name).unlink()
+        self.assertEqual(self.row('Timer').level, old)
+
+    def test_a_cmake_file_that_the_run_did_not_have_counts(self):
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.put('hal/timer-x/CMakeLists.txt', 'vtr_test(NAME a)\n')
+        self.git('add', '-A')
+        self.assertEqual(self.row('Timer').level, 'tested at %s, changed since' % self.rev[:9])
+
+    def test_a_changed_file_that_is_no_text_counts(self):
+        path = self.root / 'hal/timer-x/font.bin'
+        path.write_bytes(b'\xff\xfe')
+        self.rev = self.commit()
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.assertEqual(self.row('Timer').level, 'tested')
+        path.write_bytes(b'\xff\xfd')
+        self.assertEqual(self.row('Timer').level, 'tested at %s, changed since' % self.rev[:9])
+
     def test_the_last_run_counts_and_a_failure_shows(self):
         self.runs((self.rev, '2026-12-22', 'passed'), (self.rev, '2026-12-23', 'failed'))
         r = self.row('Timer')

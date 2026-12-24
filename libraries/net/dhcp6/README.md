@@ -18,8 +18,10 @@ Two modes, chosen by the last router advertisement (RFC 4861 4.2; decision 0043)
   Decline and `failure_wait` (10 s) before soliciting again. Bound: Renew to the server
   at T1, Rebind at T2, the address removed at the end of its valid lifetime. T1 and T2 of
   0 are 0.5 and 0.8 of the preferred lifetime, at least 1 s (RFC 8415 14.2: never at
-  once). NoBinding to a Renew sends a Request; an address given a valid lifetime of 0 is
-  removed. One IA_NA, one address.
+  once). NoBinding to a Renew sends a Request; a Reply without our IA is waited out as if
+  none had come (18.2.10.1); an address given a valid lifetime of 0 is removed. One IA_NA,
+  one address: its first that a host may be given, so not the unspecified, loopback, an
+  IPv4-mapped, multicast or link-local one. An Advertise with none is ignored.
 - **Other only (O):** Information-request for DNS servers, repeated after the refresh
   time (86400 s by default, at least 600 s).
 - **Neither:** nothing is sent. `net::report_router_flags(stack, client)` wakes the client
@@ -75,14 +77,14 @@ The client borrows the socket, timer service, host and buffer pool. No allocatio
 ## Verification
 `tests/dhcp6_test.cpp`: scripted servers on the native stack over a simulated segment and
 a raw router port sending advertisements. Bind and renew, the Solicit's timing and
-backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted Request,
-Renew to Rebind, expiry, NoBinding, withdrawal, the information mode and its refresh,
-flags arriving late, Confirm on link return, Release, an empty buffer pool, a socket
-whose every operation fails (retried on the backoff, not in a spin), the codec's rules,
-and the frames. `fuzz/message_fuzz.cpp` (`dhcp6_message_fuzz`) fuzzes the parser and a
-build check, seeded from `fuzz/corpus/`. `netstack_ipv6_test` covers the stack's side
-(`set_ipv6_address`, the flags). The mutation specs, each killed, are in
-`tests/mutations.json`.
+backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted
+Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA, addresses
+no host may be given, the information mode and its refresh, flags arriving late, Confirm
+on link return, Release, an empty buffer pool, a socket whose every operation fails
+(retried on the backoff, not in a spin), the codec's rules, and the frames.
+`fuzz/message_fuzz.cpp` (`dhcp6_message_fuzz`) fuzzes the parser and a build check, seeded
+from `fuzz/corpus/`. `netstack_ipv6_test` covers the stack's side (`set_ipv6_address`, the
+flags). The mutation specs, each killed, are in `tests/mutations.json`.
 
 ## Benchmarks
 

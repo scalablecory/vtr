@@ -321,6 +321,8 @@ It is ready to write drivers with: more than a dozen of this repository's hardwa
 components do, from a timer to a PCI Express network card. What it still asks of you is
 typing, and care inside `modify`.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `using fifo_full = field<flags, 5, 1, access::ro, bool>;` breaks 1: the register and its
   access are said again for every field. Wanted: `using fifo_full = bit<5>;`, inside
   `flags`.

@@ -289,6 +289,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The interface has controllers for the Pi and other chips, and one set of tests that they
 pass. What a program writes around it is still too much: the buffer's layout and the loop.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer` breaks
   1: the lengths are said twice, in the buffer and in the message. Wanted:
   `co_await chip.command<3>(0x9f)`.
