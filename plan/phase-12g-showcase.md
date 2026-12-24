@@ -1070,6 +1070,17 @@ line), each part's absence still proven by a footprint gate.
                 a chronyd on the host), not `--live-ntp`: time.local did not resolve on
                 this machine (getaddrinfo: no such name; avahi had no record). Retake with
                 `--live-ntp` once time.local resolves.
+            - [x] The fixture set retaken without warnings: the lab answers time.local at
+                  a second tap address (192.168.100.3, the same chronyd;
+                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
+                  "W dns time.local: server failure" lines; the GIF's leading
+                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
+                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
+                  frame first; then taken under the measurement lock in the lead's quiet
+                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
+                  capture's own load). 7 entries killed in
+                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
+                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1485,10 +1496,10 @@ line), each part's absence still proven by a footprint gate.
         16 bytes, not 24, on kvm-x86_64 `hello_web` (`footprint.py diff --symbols --base
         4ebcdbc7`); an image with neither option binds no view (hello-minimal's gate
         forbids `host_view`).
-    - [ ] Server metrics panels: every counter the host collects (requests by version
-      and status, TLS handshakes and failures, connections open and refused, the TCP
-      and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
-      each pool's pages and leases, the request arenas), as one JSON route, the
+    - [x] Server metrics panels, landed: every counter the host collects (requests by
+      version and status, TLS handshakes and failures, connections open and refused, the
+      TCP and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page
+      heap, each pool's pages and leases, the request arenas), as one JSON route, the
       memory gauges opt-in with their cost on the footprint gate.
       - [x] `web::metrics{}` and `/metrics` (decision 0116 amendment A1) on the Linux,
         UEFI and simulated hosts through `web::host_view`: uptime, the HTTP server's
@@ -1555,9 +1566,15 @@ line), each part's absence still proven by a footprint gate.
         buffers leased and none after, the registry past its first page, strides),
         `hello_web_linux` (the run's pools; the page heap's presence by build) and
         `hello_web_qemu` check it.
-        - [ ] A refused registry join (`pools_unlisted`) is not shown by a test: the
-          registry takes its entries from `alloc::pages`, whose refusal cannot be
-          injected into a host; its mutant stays `"expect": "survives"`.
+        - [x] A refused registry join (`pools_unlisted`) is shown by a test: the registry
+          is `basic_pool_registry<Pages>` (`pool_registry` its `alloc::pages` form, the
+          hosts'), and `hello_web_twin`'s "a join the page source refuses" case gives it a
+          source that refuses its first page, then its doubling, then grants: each refused
+          join counted in `unlisted()` and `/metrics`' `pools_unlisted`, the pools listed
+          before kept in order, the next granted join listed, every run given back. The
+          `++unlisted_` mutant (once `"expect": "survives"`) and three more are killed
+          (hello-web spec). kvm-x86_64 and qemu-aarch64 `hello_web`: the registry's
+          functions unchanged in size (renamed); `hello_minimal` +0.
     - [x] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
@@ -1679,6 +1696,26 @@ line), each part's absence still proven by a footprint gate.
               connection (a field the connection fills at accept, passed by reference),
               so no address temporary lives in `stream_request`; not tried, as it adds a
               field to every HTTP/1.1 connection of a program with a peer handler.
+              - [ ] partial: the calls kept out of the coroutine, tried and reverted;
+                nothing tried shrinks the program without a field.
+                `footprint.py diff --symbols hello_web -p kvm-x86_64` against 9642f9188
+                (this batch's registry and quic changes, +71, in every row): (a) a
+                `[[gnu::noinline]]` member `start_stream(head, body, out, peer)` in http,
+                the peer a named local of `stream_request`'s frame: `stream_request`
+                (.resume) 7999 -> 7037 (-962), but the handler's coroutine is no longer
+                elided into `stream_request`'s frame (Clang's HALO):
+                `logged_handler::stream`'s `.destroy` functions appear (+506 each, two
+                connection types), `announced_handler::stream` goes out of line (+219
+                each), `start_stream` +18 each, the inlined parts -484: symbols +117,
+                `.text` +176, so +46 over the inline form, and a frame allocation per
+                streamed request. (b) The same local with the call inline: no symbol
+                changes (+71, the batch's). (c) `[[gnu::noinline]]` on
+                `announced_handler::stream` (the forwarding layer): `stream_request` -954,
+                but the same out-of-line pieces and HTTP/2's too (`logged_handler::stream`
+                +506 for http2, `announced_handler::stream` +219, `run_streaming` -70):
+                symbols +508, `.text` +528, so +437 over the inline form. For the lead:
+                close it as the cost of the peer in a feature hello_web uses (the live
+                log's address), or take the field.
         - [x] Closed without the change (the lead, 2026-12-24): the line's time is the
           console's (uptime, then UTC once NTP sets the clock), which is what the page
           should show; `log_feed_sink.hpp` prints records as `console_sink` does and

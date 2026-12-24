@@ -222,6 +222,39 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(shots.parse_size('64x4096'), (64, 4096))
 
 
+class AioquicTest(unittest.TestCase):
+    """aioquic's Python is needed only for traffic with HTTP/3 steps."""
+
+    def test_traffic_without_http3_needs_no_aioquic(self):
+        asked = []
+        found = shots.http3_interpreter([TRAFFIC[0], TRAFFIC[1]],
+                                        find=lambda: asked.append(1))
+        self.assertIsNone(found)
+        self.assertEqual(asked, [])  # not even looked for
+
+    def test_traffic_with_http3_is_refused_without_aioquic(self):
+        with self.assertRaises(RuntimeError) as caught:
+            shots.http3_interpreter(TRAFFIC, find=lambda: None)
+        self.assertIn('no aioquic Python', str(caught.exception))
+
+    def test_traffic_with_http3_runs_with_the_one_found(self):
+        self.assertEqual(shots.http3_interpreter(TRAFFIC, find=lambda: '/x/python'),
+                         '/x/python')
+
+
+class FixtureLabTest(unittest.TestCase):
+    def test_both_ntp_names_resolve_to_distinct_lab_addresses(self):
+        records = shots.fixture_dns_records()
+        self.assertEqual(records, ['--host-record=pool.ntp.org,' + shots.lab.HOST_ADDR,
+                                   '--host-record=time.local,' + shots.LOCAL_NTP_ADDR])
+        self.assertNotEqual(shots.LOCAL_NTP_ADDR, shots.lab.HOST_ADDR)
+
+    def test_the_local_address_is_on_the_lab_net_outside_the_lease_range(self):
+        last = int(shots.LOCAL_NTP_ADDR.rsplit('.', 1)[1])
+        self.assertTrue(shots.LOCAL_NTP_ADDR.startswith('192.168.100.'))
+        self.assertFalse(50 <= last <= 99)  # netns.Dnsmasq's range
+
+
 class CaptionsTest(unittest.TestCase):
     def test_each_picture_is_named_with_its_size_and_caption(self):
         text = shots.captions(shots.SHOTS, 'commit abc', (640, 480), 760, '2026-12-15',
@@ -375,6 +408,25 @@ class AnimationTest(unittest.TestCase):
         # Two frames, the second the last picture, held LAST_FRAME_CS.
         self.assertEqual(data.count(b'\x21\xf9\x04'), 2)
         self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
+
+    def test_leading_firmware_pictures_are_left_out(self):
+        def picture(colors):  # a row of `colors` pixels, each a color of its own
+            return (colors, 1, b''.join(bytes([i, 0, 0]) for i in range(colors)))
+        logo = picture(shots.GRID_MAX_COLORS + 1)
+        text = picture(shots.GRID_MAX_COLORS)
+        self.assertEqual(shots.firmware_frames([logo, logo, text, logo]), 2)
+        self.assertEqual(shots.firmware_frames([text, logo]), 0)
+        self.assertEqual(shots.firmware_frames([logo]), 0)  # never the last picture
+        text_b = (text[0], 1, text[2][3:] + text[2][:3])  # the same colors, moved
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_of(tmp, [logo, text, text_b])
+            target = os.path.join(tmp, 'a.gif')
+            shots.write_animation(run, target, log=lambda s: None)
+            data = Path(target).read_bytes()
+        # The logo's picture is gone: its 17th color is not in the color table (2^(N+1)
+        # entries, N the low bits of the screen descriptor's packed byte), and two frames.
+        self.assertLessEqual(2 ** ((data[10] & 7) + 1), shots.GRID_MAX_COLORS)
+        self.assertEqual(data.count(b'\x21\xf9\x04'), 2)
 
     def test_an_animation_over_the_limit_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, \

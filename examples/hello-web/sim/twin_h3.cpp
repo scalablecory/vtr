@@ -108,8 +108,9 @@ struct quic_client {
 
 // What one connection's fetch saw.
 struct fetched {
-  bool connected = false; // the handshake completed
-  bool ended = false;     // the driver's run returned
+  bool connected = false;       // the handshake completed
+  bool ended = false;           // the driver's run returned
+  std::uint64_t advertised = 0; // the server's max_udp_payload_size, once connected
 };
 
 // Runs `app` over a fresh QUIC connection from the client host to `to` (the application's
@@ -138,6 +139,7 @@ task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
   if (conn.connect(side.config(), tls, quic::to_path(to), ex.now()))
     co_await driver.run(conn, app, stop);
   out->connected = conn.handshake_confirmed() || app.closed();
+  out->advertised = conn.peer_parameters().max_udp_payload_size;
   out->ended = true;
 }
 
@@ -191,6 +193,7 @@ struct h3_twin : hello_twin::twin {
     fetched seen;
     sim.ex.spawn(fetch(sim.hosts[2]->net, sim.ex, client, app, to, stop.token(), &seen));
     REQUIRE(sim.run_until([&] { return seen.ended; }, limit));
+    advertised = seen.advertised;
     return std::move(app.requests);
   }
   // A router advertising the twin's prefix (ipv6_link.hpp), the client host given an
@@ -204,6 +207,7 @@ struct h3_twin : hello_twin::twin {
   }
   quic_client client;
   std::optional<hello_twin::ipv6_router> router; // advertise's
+  std::uint64_t advertised = 0;                  // the last fetch's server max_udp_payload_size
 };
 
 } // namespace
@@ -229,6 +233,9 @@ TEST_CASE("hello-web h3 twin: one table answers over HTTP/3, pages, JSON and /me
   CHECK_EQ(host.env.h3->requests, 4u);
   CHECK_EQ(host.env.h3->responses, 4u);
   CHECK_EQ(host.client.auth.accepted, 1u);
+  // The host's receive limit is its datagram pool's buffers (web_host::h3_side's 2048),
+  // not the 1200 octets it sends.
+  CHECK_EQ(host.advertised, 2048u);
 }
 
 TEST_CASE("hello-web h3 twin: /metrics counts HTTP/3's answers in their own row, its refusals "
