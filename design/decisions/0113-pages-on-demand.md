@@ -7,8 +7,9 @@
 - Governs: `libraries/core/allocators/`, `libraries/core/arena/`, `libraries/core/pools/`,
   `libraries/core/coro/`, `libraries/core/random/`, `libraries/io/async-io/`,
   `libraries/net/netstack/`, `libraries/io/simulation/`, `libraries/net/http/`,
-  `hal/linux/allocators-hosted/`, `hal/windows/allocators-windows/`, `platforms/`, `examples/`, `showcases/`, `cmake/`,
-  `tools/lint/`, `.claude/rules/`
+  `hal/linux/allocators-hosted/`, `hal/windows/allocators-windows/`, `platforms/`,
+  `examples/`, `showcases/`, `cmake/`, `design/dependency-rules.md`, `tests/consumer/`,
+  `tools/check-deps/`, `tools/lint/`, `.claude/rules/`
 
 ## Context
 
@@ -220,18 +221,18 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   over its provider (as it defines `vtr_cpu_index()`), `allocators-hosted` defines them
   over `mmap` (2 MiB-aligned by over-mapping and trimming), and the amendment "a hosted
   program's page source comes with `allocators`" says how a hosted program links that.
-  `install_system_pages(region)` and `heap_bytes` are removed.
-  Built (step (b)): `take_system_chunks(bytes, align)` and `give_system_chunks(p, bytes)`;
-  `platforms/uefi-common/src/runtime.cpp` defines them over `platform::memory()` for
-  the three UEFI and kernel platforms, whose provider's chunk is now
+  `install_system_pages(region)` and `heap_bytes` are removed. Built (step (b)):
+  `take_system_chunks(bytes, align)` and `give_system_chunks(p, bytes)`;
+  `platforms/uefi-common/src/runtime.cpp` defines them over `platform::memory()` for the
+  three UEFI and kernel platforms, whose provider's chunk is now
   `VTR_ALLOC_PAGE_CHUNK_BYTES`. `install_system_pages` stays only where the chunk is 0,
-  for step (c). The small allocations item 2 named (the NICs' DMA rings, the display's cells, the
-  storage demo's rings and buffers) take `alloc::pages_provider` (the tracked pages as a
-  memory provider) instead of a whole chunk of `platform::memory()`; the cores' stacks
-  (one allocation under a chunk) stay on `platform::memory()`.
-  `platforms/uefi-common/demo/memory_demo.cpp` (moved from x86_64-uefi, now built on
-  both UEFI platforms) checks growth and give-back, and the SMP demo's short-of-memory
-  case takes every chunk itself instead of a small `heap_bytes`.
+  for step (c). The small allocations item 2 named (the NICs' DMA rings, the display's
+  cells, the storage demo's rings and buffers) take `alloc::pages_provider` (the tracked
+  pages as a memory provider) instead of a whole chunk of `platform::memory()`; the cores'
+  stacks (one allocation under a chunk) stay on `platform::memory()`.
+  `platforms/uefi-common/demo/memory_demo.cpp` (moved from x86_64-uefi, now built on both
+  UEFI platforms) checks growth and give-back, and the SMP demo's short-of-memory case
+  takes every chunk itself instead of a small `heap_bytes`.
 - **6. Hosts without an MMU keep one region, which is all free RAM**: Cortex-M and RV32
   builds set `VTR_ALLOC_PAGE_CHUNK_BYTES` to 0, which selects today's single-region
   layout and none of items 3 and 4's code. The region is every byte from the end of
