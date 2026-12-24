@@ -153,7 +153,12 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   charconv callers self-review, 2026-12-15.)
 - [ ] **A31.** Every entry gets a timeout scaled from its oracle, so a hanging mutant is
   killed fast; today only a script mutant's is scaled (36d1ca924). (From the uring
-  exchange self-review, 2026-12-18.)
+  exchange self-review, 2026-12-18.) What exists (tools batch 9, 2026-12-23): 300 s for a
+  "cmd"; for a script's mutant 5 times the baseline, at least 20 s; for a "test" only twice
+  its ctest TIMEOUT, 1,200 s by default. Of the 628 mutant runs of "test" oracles in the
+  PC's `times.json`, 3 took more than 5 times the baseline and 20 s (96 s for a 14 s
+  baseline the longest), so 10 times the baseline's run, at least 60 s, would have cut
+  none: pass it as `check.py test --timeout`, which bounds the run and not the build.
 - [ ] **A32.** Measure the scaled mutant limit's constants (5 times the baseline, 20 s
   floor) under two build-heavy agents' load. (From the mutate tool items self-review,
   2026-12-15.)
