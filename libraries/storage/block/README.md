@@ -49,6 +49,9 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`
 - `include/vtr/block/testing/kept_files.hpp`: for a file system's repair tests, whether
   each file that a damage did not touch survived (`lost_file`), decided from the sound and
   the damaged image and the bytes each file rests on (`kept_file`).
+- `include/vtr/block/testing/torn_writes.hpp`: for a file system's tests, power cuts that
+  leave a sector part old and part new: during each write of a workload in turn
+  (`cut_each_write`), or during its last ones, many times (`tear_writes`).
 
 ## Fault injection
 

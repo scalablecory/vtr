@@ -51,6 +51,16 @@ task<result<void>> checker<V, Job>::settle(found_file at, bool sound)
   if constexpr (settles)
     keep = extra.how.keep_tails;
   const std::uint64_t need = clusters_for(what.size);
+  if constexpr (settles)
+    if (keep && need == 0 && what.first != 0 && !extra.last) {
+      // A size torn to 0, or a torn cluster number that names a cluster of any other file: that
+      // file's chain, which may be longer than its size too, is to be marked first.
+      if (extra.empty_count < extra.empty.size())
+        extra.empty[extra.empty_count++] = at;
+      else
+        extra.empty_left = true;
+      co_return result<void>{};
+    }
   if (what.first == 0 || (need == 0 && !keep)) {
     if ((what.first == 0) != (what.size == 0))
       ++r.size_mismatches;
