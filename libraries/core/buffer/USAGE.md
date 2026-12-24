@@ -202,8 +202,6 @@ another. Only you still can, through a span that you kept from `append`: let go 
 - **One thread only.** If slices go to other threads, share with `vtr::atomic_count`, and
   the type is `vtr::shared_slice`. The memory then goes back on whichever thread drops the
   last one, so the function that takes it back must bear that. The camera's does not.
-  ThreadSanitizer reports a race in such a program even when it is right, since it does
-  not follow the fence that the count uses; GCC says so when it compiles.
 
 Without memory that has to go back somewhere, a `std::shared_ptr<const std::string>` does
 the same and is simpler.
@@ -220,13 +218,7 @@ several packets and lets you read them as one:
 class incoming_photo {
 public:
   // Takes the packet out of your lease. When eight wait already, it leaves it with you.
-  bool add(vtr::lease& packet) {
-    if (packet.size() == 0) { // the chain would keep it for ever
-      packet.reset();
-      return true;
-    }
-    return !packets_.full() && packets_.push_back(std::move(packet));
-  }
+  bool add(vtr::lease& packet) { return !packets_.full() && packets_.push_back(std::move(packet)); }
   // The photo's size, once its four bytes are here.
   [[nodiscard]] std::optional<std::size_t> size() const {
     std::array<std::byte, 4> four{};
@@ -305,11 +297,8 @@ packet to a `std::string`, give its memory back at once, and limit the string's 
   and not an error: do something else, and ask again when a buffer may have come back.
 - **The chain is full.** `push_back` returns false, but the packet that you moved into it
   is gone, with its bytes. Ask `full()` first, as `incoming_photo` does.
-- **A packet has no bytes in it.** The chain keeps it in front for ever, and a loop that
-  waits for `segment(0)` to change never ends. Do not push one: `add` above lets it go.
-- **You moved a chain.** The old one still says that it holds everything, and `consume` on
-  it then reads memory that is not its own. Do not touch it again. This is a mistake in
-  the library, and it will be mended.
+- **A packet has no bytes in it.** The chain gives its memory back at once and says true,
+  so `segment(0)` always has something to read while `size()` is not 0.
 - **You kept a span.** What `bytes()` returned is no longer yours when the lease has gone.
   AddressSanitizer finds this if the memory was freed. If it went back to a camera or a
   pool, you read the next picture.
@@ -389,9 +378,6 @@ own way of putting a string in.
 - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5: without
   the question first, a refused packet is lost. Wanted:
   `return packets_.push_back(std::move(packet));`, which leaves it with the caller.
-- `if (packet.size() == 0) { // the chain would keep it for ever` breaks 5: this works
-  around a mistake in the library. Wanted: a chain that takes empty packets and forgets
-  them.
 - "A chain of more than its N pieces" breaks 4: lines from a stranger cannot be read with
   a chain. Wanted: a `vtr::line_reader` with a limit in bytes, the same however the text
   is cut.

@@ -3,9 +3,14 @@
 // the executor, never resumed inline, so signaling from any context (including timer and
 // cancellation callbacks) is safe. No atomics: these primitives never cross cores (the
 // cross-core queues are separate types, in `vtr/sync/rings.hpp`).
+//
+// A primitive may be destroyed as soon as it has let every waiter go: a woken task that has
+// not run yet does not read it any more. Destroying one that a task still waits for panics.
+// The executor outlives them all.
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <new>
 #include <optional>
 #include <utility>
@@ -15,17 +20,17 @@
 
 namespace vtr::sync {
 
-class wait_list;
-
 struct waiter_hook : list_hook {};
 
 // One suspended waiter, embedded in an awaiter.
 struct waiter : waiter_hook, io::cancel_registration {
+  // In its wait list; or, once granted, among the grants of a grant_list.
   [[nodiscard]] bool queued() const noexcept {
     return static_cast<const waiter_hook&>(*this).linked();
   }
   exec::schedule_node node{};
-  wait_list* owner = nullptr;
+  exec::executor* ex = nullptr; // resumes it; set when it is queued
+  // At most one of these, set when it is woken.
   bool granted = false;
   bool canceled = false;
 };
@@ -49,7 +54,7 @@ public:
       return false;
     }
     w.node.handle = h;
-    w.owner = this;
+    w.ex = ex_;
     list_.push_back(w);
     t.register_callback(w, &on_cancel);
     return true;
@@ -70,13 +75,14 @@ public:
     }
   }
   // For awaiters destroyed before they ran (abandoned coroutine): still queued here, or
-  // already woken and posted to the executor, whose node is taken back.
+  // already woken and posted to the executor, whose node is taken back. The list of a woken
+  // waiter may be gone.
   static void abandon(waiter& w) noexcept {
     w.unregister();
     if (w.queued())
       intrusive_list<waiter, waiter_hook>::erase(w);
-    if (w.owner)
-      w.owner->ex_->unpost(w.node);
+    if (w.ex)
+      w.ex->unpost(w.node);
   }
   // Woken (granted or canceled) and not yet resumed.
   [[nodiscard]] static bool woken_not_run(const waiter& w) noexcept { return w.node.queued(); }
@@ -87,11 +93,39 @@ private:
     if (w->queued()) {
       intrusive_list<waiter, waiter_hook>::erase(*w);
       w->canceled = true;
-      w->owner->ex_->post(w->node);
+      w->ex->post(w->node);
     }
   }
   exec::executor* ex_;
   intrusive_list<waiter, waiter_hook> list_;
+};
+
+// A wait list whose grants carry something (a unit, a value) that goes back when the waiter
+// is destroyed before it takes it. It keeps the granted waiters linked until their awaiters
+// end; destroyed first, it unlinks them, and what they were given has nowhere to go back to.
+class grant_list : public wait_list {
+public:
+  using wait_list::wait_list;
+  ~grant_list() {
+    while (granted_.pop_front()) {
+    }
+  }
+  waiter* wake_one() noexcept {
+    waiter* w = wait_list::wake_one();
+    if (w)
+      granted_.push_back(*w);
+    return w;
+  }
+  // Whether a granted waiter's awaiter has not ended.
+  [[nodiscard]] bool granting() const noexcept { return !granted_.empty(); }
+  // For the destructor of a waiter's awaiter, before abandon(): what the waiter was granted
+  // goes back to the owner, which is still there.
+  [[nodiscard]] static bool returns_grant(const waiter& ended) noexcept {
+    return ended.granted && ended.queued() && woken_not_run(ended);
+  }
+
+private:
+  intrusive_list<waiter, waiter_hook> granted_;
 };
 
 // Base for awaiters that queue a waiter.
@@ -121,11 +155,13 @@ public:
     bool await_ready() const noexcept { return e->set_; }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return e->waiters_.enqueue(w, h, t); }
     io::result<void> await_resume() noexcept {
-      if (w.canceled && !e->set_)
+      if (w.canceled) // whatever has become of the event since, which may be gone
         return std::unexpected(io::error::canceled);
       return {};
     }
   };
+  // Result: success (the event was set) or error::canceled (the wait was called off first;
+  // the event may have been set since: is_set()).
   awaiter wait(io::cancel_token t = {}) noexcept { return {this, t}; }
 
 private:
@@ -158,9 +194,10 @@ public:
     awaiter(semaphore* sem, io::cancel_token tok) noexcept : s(sem), t(tok) {}
     awaiter(awaiter&&) = delete;
     // A unit handed to this waiter that its coroutine will never take passes on (to the
-    // next waiter, or back to the count), so a destroyed waiter cannot leak it.
+    // next waiter, or back to the count), so a destroyed waiter cannot leak it. With the
+    // semaphore gone it goes too.
     ~awaiter() {
-      if (w.granted && wait_list::woken_not_run(w))
+      if (grant_list::returns_grant(w))
         s->release();
     }
     bool await_ready() noexcept { return s->try_acquire(); }
@@ -175,17 +212,26 @@ public:
   awaiter acquire(io::cancel_token t = {}) noexcept { return {this, t}; }
 
 private:
-  wait_list waiters_;
+  friend class mutex; // asks whether a unit is being handed on
+  grant_list waiters_;
   std::size_t count_;
 };
 
 // ---------------------------------------------------------------------------------------
-// Asynchronous mutex (may be held across co_await, unlike an ordinary mutex).
+// Asynchronous mutex (may be held across co_await, unlike an ordinary mutex). It outlives its
+// guards: destroying it while one holds it panics.
 class mutex {
 public:
   explicit mutex(exec::executor& ex) noexcept : sem_(ex, 1) {}
+  mutex(const mutex&) = delete;
+  ~mutex() {
+    if (locked() && !sem_.waiters_.granting()) // a task it was handed to gets an empty guard
+      vtr::panic("a sync::mutex was destroyed while it was locked");
+  }
 
-  class guard {
+  // Holds the mutex until it is unlocked or destroyed. `co_await m.lock();` without a name
+  // unlocks in the same statement.
+  class [[nodiscard]] guard {
   public:
     guard() noexcept = default;
     explicit guard(mutex* m) noexcept : m_(m) {}
@@ -214,10 +260,12 @@ public:
     bool await_ready() noexcept { return inner.await_ready(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return inner.await_suspend(h); }
     guard await_resume() noexcept {
-      (void)inner.await_resume();
-      return guard(m);
+      const bool gone = inner.w.granted && !inner.w.queued();
+      return guard(gone ? nullptr : m);
     }
   };
+  // A guard that holds the mutex; an empty one if the mutex was destroyed after it was
+  // handed to this task and before the task ran.
   awaiter lock() noexcept { return {sem_.acquire(), this}; }
   [[nodiscard]] bool locked() const noexcept { return sem_.available() == 0; }
 
@@ -254,6 +302,9 @@ public:
 
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
   [[nodiscard]] bool closed() const noexcept { return closed_; }
+  // Values that a `try_send` or `send` put in and nobody will receive: each was handed to a
+  // receiver whose coroutine was then destroyed before it ran, and found the channel full.
+  [[nodiscard]] std::uint32_t lost() const noexcept { return lost_; }
 
   // Closing wakes everyone; pending sends fail, receives drain what is left.
   void close() noexcept {
@@ -322,10 +373,11 @@ public:
     receive_awaiter(channel* ch, io::cancel_token tok) noexcept : c(ch), t(tok) {}
     receive_awaiter(const receive_awaiter&) = delete;
     // A value handed to this receiver that its coroutine will never take goes to the next
-    // receiver, or back to the front of the channel (it was the oldest); it is dropped
-    // only if the channel has filled since and has no room.
+    // receiver, or back to the front of the channel (it was the oldest). If the channel has
+    // filled since, it is destroyed and counted (`lost()`); if the channel is gone, it goes
+    // with this awaiter.
     ~receive_awaiter() {
-      const bool given = w.granted && wait_list::woken_not_run(w) && out.has_value();
+      const bool given = grant_list::returns_grant(w) && out.has_value();
       wait_list::abandon(w);
       if (given)
         c->give_back(std::move(*out));
@@ -365,8 +417,10 @@ private:
       *static_cast<receive_waiter*>(w)->out = std::move(v);
       return;
     }
-    if (count_ == N)
-      return; // full since: dropped (destroyed here)
+    if (count_ == N) { // full since: destroyed here
+      ++lost_;
+      return;
+    }
     head_ = (head_ + N - 1) % N;
     ::new (static_cast<void*>(slot(head_))) T(std::move(v));
     ++count_;
@@ -382,9 +436,10 @@ private:
   T* slot(std::size_t i) noexcept { return reinterpret_cast<T*>(storage_ + i * sizeof(T)); }
 
   wait_list senders_;
-  wait_list receivers_;
+  grant_list receivers_;
   alignas(T) std::byte storage_[sizeof(T) * N];
   std::size_t head_ = 0, tail_ = 0, count_ = 0;
+  std::uint32_t lost_ = 0; // counted by give_back
   bool closed_ = false;
 };
 

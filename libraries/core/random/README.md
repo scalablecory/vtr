@@ -40,8 +40,8 @@ Footprint gate: `random_footprint`.
   default constructor, so config fields of that type cannot be forgotten) and `derive()`
   for domain-separated subkeys.
 - `include/vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode
-  with fast key erasure every 2^16 outputs; `below()` is unbiased (Lemire), and so is
-  `between()` for ranges under 2^32 values; `fill()`, `fork()`; `seed_from(entropy,
+  with fast key erasure every 2^16 outputs; `below()` and `between()` are unbiased,
+  the latter for every range of `int64_t`; `fill()`, `fork()`; `seed_from(entropy,
   generator)`.
 - `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
   policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
@@ -74,10 +74,6 @@ coroutines, no frames, no allocation.
 - **Generators are values.** Copying one gives a second generator with the same future
   output: two users of copies draw the same transaction IDs or delays. Pass generators
   by reference; copy one only to replay it (tests).
-- **`between` is wrong for very wide ranges.** From 2^32 values on it takes a remainder,
-  so some values are likelier than others, at worst 3 to 2 below 2^63. When `hi - lo`
-  exceeds the largest `int64_t`, it overflows, which is undefined. Take the bits of
-  `next()` there.
 
 ## Not supported
 A vetted DRBG for long-term keys (phase 10 crypto); entropy estimation; reseeding a
@@ -85,11 +81,12 @@ generator from the source during operation (compositions key once at start-up).
 
 ## Verification
 `tests/random_test.cpp`: SipHash-2-4 and SipHash-1-3 reference vectors, generator
-uniformity and rekeying, hardware-source fallback, retries and health failures (scripted
-fake), the contract on the seeded source and rejection of a stuck source. The contract
-also runs against getrandom (`random_linux_test`), Windows (`random_windows_test`), the
-simulator (`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`).
-The examples' output is compared line for line. Mutations: `tests/mutations.json`.
+uniformity and rekeying, `between` over ranges up to all of `int64_t`, hardware-source
+fallback, retries and health failures (scripted fake), the contract on the seeded source
+and rejection of a stuck source. The contract also runs against getrandom
+(`random_linux_test`), Windows (`random_windows_test`), the simulator
+(`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`). The
+examples' output is compared line for line. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

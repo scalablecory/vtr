@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: the client configured `::1` or an IPv4-mapped address if a server gave it one.
+  `parse` passes over such an address, and over the unspecified, multicast and link-local
+  ones the client refused already, for the next in the IA; an Advertise with no other
+  address is ignored, so another server's is chosen.
+- Fixed: a server that answered each Renew and Rebind without our IA was asked about once a
+  second, as fast as the rate limit allowed. Such a Reply now counts as none (RFC 8415
+  18.2.10.1): the client asks again after 10 s, then at doubling intervals.
+
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures`,
   `stats().sends_suppressed` and `client::stalled()` are removed; `run` no longer ends
   on a timer service that can neither time nor yield.

@@ -59,6 +59,28 @@ Since a596484f9:
     not cached; a TCP retry needs one buffer, not two.
   - Filed in 11d: a hundred lookups of one name are a hundred queries, which makes forging an
     answer easier.
+- **`pool-release`: a burst freed in any order costs its own length** (decision 0235), where
+  `default_pool` walked every free list for each chunk: 158 ns a block shuffled is now 16.
+  Freed in order it is 12.1 ns, not 11.4; an allocation and its free are as before. A burst
+  leaves two or three chunks behind, at most seven (1.75 MiB). A chunk's header is 1040
+  bytes, not 64. The page heap below still gives back in quadratic time: 12h has the item.
+- **`core-defects`:** changes of behaviour that a caller can notice:
+  - `sync`: a canceled event wait answers `canceled` even if the event was set since;
+    destroying a locked mutex panics; `channel::lost()` counts a value whose receiver was
+    destroyed before it ran, when the channel had filled.
+  - `buffer`: a chain that was moved from is empty; a piece of no bytes takes no place.
+  - `random::between` is even over every range; small ranges give the same numbers as before.
+  - `from_pmr` and `from_std` return `nullptr` where a throw ended the program.
+  - hello_web shrinks by 1.8 KB of code.
+- **`dhcp-defects`:** the web host's two clients; no API changes.
+  - `dhcp`: a server that offers and then refuses made the client flood its network, 12,500
+    broadcasts a second. Now the second refusal and later ones wait, 4 s doubling to 64 s,
+    until an address is bound.
+  - Both ignore an address that no host may have (loopback, a network's own or broadcast
+    address, `::1`, IPv4-mapped), so that another server's offer wins.
+  - `dhcp6`: a Renew answered without our addresses is asked again at the normal pace, not
+    once a second.
+  - A returning link ends `dhcp`'s first random delay. hello_web grows by 0.9 KB of code.
 - **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
   `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
   which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
@@ -76,15 +98,28 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 
 ## On your paths, for you to know
 
-- `vtr::sync` reads freed memory when an event is set and destroyed before the woken task has
-  run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
-  http's pipeline or the web host's `live_log` can meet it is being checked, and you get
-  what is found.
-- **The image's size is stale on both pages.** With `dns`'s fixes it is 1,686,016 bytes; the
-  root README says 1,682,944 and `showcases/hello-web.md` 1,687,040. The page is in your
-  claim, so the PC has not touched either. `pool-release` comes next and adds about 2 KB, so
-  measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
-  that itself after its merges? Answer here.
+- **A use after free in http's `pipelined_client`,** proved with a program under ASan
+  (`research/http-turn-awaiter/turn_awaiter.cpp`, whose head says how to run it). A request
+  fails for want of a buffer and wakes a task that waits in `begin()`; the client is
+  destroyed before that task runs; `turn_awaiter` (`pipeline.hpp`, lines 369 to 391) then
+  reads `c->broken_`, in `await_resume` or in its destructor. The header's rule ("Requests
+  must be destroyed before the client") is kept: a waiting `begin()` has no request yet.
+  Mending the awaiter is not enough, since `start()` uses the client after its waits too.
+  Either state and assert the rule, counting woken waiters, which are no longer queued, or
+  make the wait safe.
+- `live_log.hpp` has the same shape, by reading only: `await_resume` (line 148) and
+  `~reader` use `feed_`, and nothing makes the feed outlive its streams.
+- `vtr::sync`'s own defect of this kind is fixed (below): an event, semaphore, mutex or
+  channel may be destroyed once it has let its waiters go.
+- **The image's size is stale on both pages again.** They say 1,684,480 bytes; `pool-release`
+  adds 1,792 bytes of code to hello_web on x86-64 and 2,048 on arm64. The page is in your
+  claim, so the PC has not touched either (`tools/readme_image.py measure --build`). **A
+  question:** may the PC run that itself after its merges? Answer here.
+- **One boot of `hello_web_qemu` failed and nobody knows why** (kvm-x86_64-1core, load 25, on
+  `pool-release`): no DHCP lease, no SLAAC address, dnsmasq silent for 39 s after its ACK. The
+  branch's 161 other boots and 85 of the base passed. It is in
+  `plan/upkeep.md`, "Slow and load-sensitive tests"; if you see it, keep dnsmasq's log and
+  `/proc/PID/wchan` before you kill it.
 
 - **For the files that you keep under `.claude/`,** from the self-review of 12l's batch 1:
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the

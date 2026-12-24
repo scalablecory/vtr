@@ -220,10 +220,16 @@ correctness objective are not in dispute. No held check is a pass or waiver.
               chunks (512 KiB of frames on one core) would show it: a burst case in
               `hello_web_qemu` that reads `/metrics`' `memory.default_pool` (decision 0116
               amendment A3, which replaced the report) before and after.
-        - [ ] Giving a chunk back walks all of the CPU's free lists; a per-chunk mask of
-              the buckets it served would bound the walk to those. Not tried (2026-12-17):
-              the mask costs a store on every carve, and no benchmark measures a give-back
-              yet, so one is needed first to show the walk's cost.
+        - [x] Giving a chunk back no longer walks all of the CPU's free lists (decision
+              0235, 2026-12-24): done by sorting, not by the per-chunk mask of buckets
+              first proposed here. The frees of a burst move free blocks to lists in their
+              own chunks' headers, a bounded number each, and a chunk leaves with its
+              blocks. At most 1.07 blocks looked at a free for small blocks and 2 for
+              large ones, 1024 in one free (`allocators_burst_test`); `allocators_bench`
+              has two rows for a burst, their numbers in the README.
+          - [ ] What still costs more than before it (quiet machine, ns a block): a burst
+                freed in order 12.1 (11.4), a block merged from another thread and reused
+                3.1 to 3.2 (2.8 to 3.0) in batches of up to 4096.
         - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
               would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
               test checks the count it leaves.
@@ -233,6 +239,33 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       - [ ] `storage_demo_uefi` on qemu-aarch64 hung once in the firmware (no line from
             the image in 340 s, exit status None) and passed in 13 s on the rerun; the
             cause is not known (AAVMF's boot order over the test's disks is a guess).
+      - [ ] The page heap gives many runs back in quadratic time when they are freed in a
+            scattered order: `chunk_page_heap::give_back` walks every free run of the
+            heap, under its lock, each time a 2 MiB chunk is all free. 4 KiB pages from
+            `alloc::pages`, shuffled (2026-12-24, Ryzen 9 5950X under WSL2, g++ 14 -O2,
+            shared machine): 100 MB take 5 ms, 800 MB 1.3 s; 27, 101 and 202 runs looked
+            at a free at 100, 400 and 800 MB. While it walks, another core that frees or
+            grows may wait on the lock, and one that allocates finds the lists empty and
+            takes new pages.
+        - A user meets it through `paged_buffer_pool`, whose slab goes back when its last
+          buffer does: the native stack's TCP buffers (`tcp_buffer_pools`) when very many
+          connections close in another order than they opened. Leased and released, ms and
+          runs looked at a slab, at load 8 to 15:
+
+          | Buffers | 100 MB in order | 100 MB shuffled | 400 MB in order | 400 MB shuffled |
+          |---|---|---|---|---|
+          | 512 bytes, 4 KiB slabs | 16, 5.7 | 40, 27 | 67, 6.2 | 516, 103 |
+          | 4096 bytes, 16 KiB slabs | 12, 13 | 14, 36 | 58, 14 | 143, 110 |
+
+          At 25 MB it is 3 to 7 ms in all. `default_pool`'s chunks do not meet it (at most
+          0.12 runs a free up to 800 MB: runs of 256 KiB, few to a chunk).
+        - The program (`tools/probe.py`; the runs were counted in a copy of
+          `chunk_heap_impl.hpp` with a counter in `give_back`'s first loop):
+          `vtr::paged_buffer_pool<> pool(512); std::vector<vtr::lease> v(819200);`, fill
+          it with `pool.try_acquire()`, `std::shuffle` it with `std::mt19937(3)`, then
+          time `for (auto& b : v) b = {};`. For pages: `alloc::pages::allocate(4096)`.
+        - A fix is tested by a count of runs looked at, as decision 0235 item 6 has it for
+          `default_pool`: linear in the runs freed, with a bound for one free.
     - [x] (c) No-MMU builds keep one region, all free RAM between `.bss` and the stack, from
           the linker scripts' symbols (0113 item 6, "Built"): both `link.ld` put the main
           stack (and RV32's guard) at the top of RAM and define `__pages_start`,
