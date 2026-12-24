@@ -3,11 +3,13 @@
 #include "fixtures.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <vector>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/testing/panics.hpp>
+#include <vtr/time/tick_scale.hpp>
 
 #define NOMINMAX
 #include <winsock2.h>
@@ -45,6 +47,16 @@ struct limited_pages {
   }
   io::op_page_source source() noexcept { return {this, &take, &give}; }
 };
+
+// `ticks` of a counter of `hz`, in nanoseconds rounded down. Whole seconds and the rest
+// apart: ticks * 1e9 does not fit.
+std::uint64_t exact_ns(std::uint64_t ticks, std::uint64_t hz) {
+  return ticks / hz * 1'000'000'000 + ticks % hz * 1'000'000'000 / hz;
+}
+// How far the clock may be behind the exact quotient: its header comment.
+std::uint64_t allowed_ns(std::uint64_t ticks, std::uint64_t hz) {
+  return (std::uint64_t{1'000'000'000} << 32) % hz == 0 ? 0 : (ticks >> 32) + 1;
+}
 
 template <class E>
 struct arrival {
@@ -122,6 +134,52 @@ TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test pro
 }
 
 // --- waiting ------------------------------------------------------------------------------
+
+TEST_CASE("iocp: the clock is the counter over its frequency, and never goes back") {
+  LARGE_INTEGER frequency;
+  REQUIRE(::QueryPerformanceFrequency(&frequency) != 0);
+  const auto hz = static_cast<std::uint64_t>(frequency.QuadPart);
+  const auto count = [] {
+    LARGE_INTEGER at;
+    ::QueryPerformanceCounter(&at);
+    return static_cast<std::uint64_t>(at.QuadPart);
+  };
+  std::int64_t last = 0;
+  for (int i = 0; i < 10'000; ++i) {
+    const std::uint64_t before = count();
+    const std::int64_t read = now().ns;
+    const std::uint64_t after = count();
+    REQUIRE(read >= last);
+    REQUIRE(static_cast<std::uint64_t>(read) + allowed_ns(before, hz) >= exact_ns(before, hz));
+    REQUIRE(static_cast<std::uint64_t>(read) <= exact_ns(after, hz));
+    last = read;
+  }
+}
+
+TEST_CASE("iocp: the clock's scale keeps its bound for 292 years at every frequency") {
+  // Windows' own 10 MHz, the ACPI timer, the Arm and HPET counters, and time stamp counters.
+  for (const std::uint64_t hz : {10'000'000ull, 3'579'545ull, 14'318'180ull, 19'200'000ull,
+                                 24'000'000ull, 2'994'373'000ull, 4'200'000'001ull}) {
+    const std::uint64_t scale = time::tick_scale::from_hz(hz).ns_mult;
+    // The counter and the time are both signed 64-bit numbers: the first of them to run out.
+    constexpr auto most = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    const std::uint64_t seconds = std::min(most / 1'000'000'000, most / hz);
+    std::uint64_t last = 0;
+    const auto check = [&](std::uint64_t ticks) {
+      const std::uint64_t read = time::tick_scale::mul_shift32(ticks, scale);
+      const std::uint64_t exact = exact_ns(ticks, hz);
+      REQUIRE(read >= last);
+      REQUIRE(read <= exact);
+      REQUIRE(exact - read <= allowed_ns(ticks, hz));
+      last = read;
+    };
+    // Runs of neighbouring counts, spread over the whole range.
+    constexpr std::uint64_t runs = 1000;
+    for (std::uint64_t run = 0; run <= runs; ++run)
+      for (std::uint64_t i = 0; i < 100; ++i)
+        check(seconds * hz / runs * run + i);
+  }
+}
 
 TEST_CASE("iocp: wait ends at its deadline, never before, and within a system tick") {
   port p;

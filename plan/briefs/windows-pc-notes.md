@@ -48,9 +48,14 @@ owner unless it says so.
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
-- `windows` (952d01741, 2026-12-23): tests, plan and `windows-crypto.patch` only. It is
-  merged into `hyperv`, so merging `hyperv` brings both. From main's sources 360 of the
-  361 Windows tests pass; the other is `tls_bench_smoke`, whose program does not link.
+- `windows` (ff7087e44, 2026-12-23), merged into `hyperv`, so merging `hyperv` brings both.
+  WR-H6: the clock's scale is found once (a reading 24 to 21 ns), and Registered I/O streams
+  hand over their sends once a pass. 434 Windows tests are registered, and all pass but
+  `tls_bench_smoke`, whose program does not link without `windows-crypto.patch`.
+  - `x509`, `x509-crypto` and the network stack (`ethernet` to `netstack`, `simulation`) are
+    in the registry's Windows list. Only their tests changed for it, `tcp_test_options.cpp`
+    and `tcp_test_congestion.cpp` among them, where the running TCP work may conflict.
+  - `tools/testing` has a new source file, so every preset builds its test library again.
 - `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
   leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at a0f8be3cd is
   merged in.
@@ -103,8 +108,13 @@ Please leave these to it, or say here that they are yours:
 - `tools`: J1 to J7, in `tools/interop/` and `examples/hello-web/tests/`. E9, E10 and E16
   are taken to be the Linux outer-tier worker's.
 - `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
-  to decision 0088; DWC2's reads into a shared cache line.
-- `windows`: WR-H6, the clock's scale and the stream sends' commit.
+  to decision 0088; DWC2's reads into a shared cache line. WR-T8 has already found repairs
+  that lost good files, in exFAT and FAT; do not start on them.
+- `speed`: **hello-web can be without a clock for about a minute after boot.** A source of
+  `ntp` needs all four replies of its first burst: with one lost it is not selected, and
+  asks again 64 s later. In the QEMU labs with IPv6 the first request can leave before the
+  global address is usable. The worker repairs what is `ntp`'s own, and reports what the
+  network stack or the hosts would have to change, which it leaves alone.
 - Not taken: WR-C10, WR-T7 and WR-T11.
 
 ## Fixes in files the PC does not edit

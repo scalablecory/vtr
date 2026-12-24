@@ -339,8 +339,13 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           (`plan/briefs/windows-pc-patches/`) mends it.
     - [ ] `crypto`'s own tests do not run on Windows, though programs there encrypt with the
           CPU's AES: it is not in the registry's Windows list. All 23 pass there with
-          `windows-crypto.patch`, which adds it. `x509` and `netstack` are not in the list
-          either, and were not tried.
+          `windows-crypto.patch`, which adds it.
+    - [x] `x509`, `x509-crypto`, the network stack (`ethernet`, `ip`, `udp`, `tcp`,
+          `netstack`) and `simulation` are in the Windows list, and their tests pass there
+          (2026-12-23). The stack's tests used `fork` and `mmap`; they use the harness's
+          child calls and `vtr/testing/reserved_addresses.hpp`.
+      - [ ] The footprint checks of the stack and x509 do not run there: a Windows program
+            has no symbol table.
     - [x] AES-GCM on Windows has its first numbers (2026-12-23, quiet machine, AMD Ryzen 9
           5950X; `tls_bench` with `windows-crypto.patch`, the median of three runs, lowest
           and highest in brackets). Sealing a 16 KiB record with AES-128 takes 676 us
@@ -547,13 +552,20 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         reading (the proposal's): IOCP the default and Registered I/O a build choice.
   - [ ] hello-web's tests on Windows; each feature seen, or named as not seen.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] The Windows clock asks for the frequency and divides three times on each read, and
-        Registered I/O streams commit each send (WR-H6, S):
-        `hal/windows/iocp/src/port.cpp`, lines 57 to 64 at the review;
-        `hal/windows/rio/src/stream.cpp`, line 280, passes flags 0 where `datagram.cpp`,
-        line 343, defers. The clock is read by every pass and timer: keep one scale, from
-        the time library, instead of the three divisions. Defer the stream's commit as the
-        datagram's does.
+  - [x] The Windows clock keeps one scale of the time library instead of asking for the
+        frequency and dividing three times on each read, and Registered I/O streams queue
+        their sends and commit once a pass, as datagrams do (WR-H6, S; 2026-12-23).
+        `iocp_port_test` has the clock's bounds, `rio_batch_test` each way to leave a send
+        behind.
+    - [x] Numbers before and after from a quiet machine, in both READMEs (2026-12-23): a
+          clock reading 23.9 to 21.2 ns; 16 small writes 7% faster, 64 KiB writes one at a
+          time and bulk 17%; a lone small write and 16 large ones the same.
+    - [ ] The 17% may come from both ends sharing one loop, where a later send finds the
+          receive posted: measure with the peer on a thread or machine of its own.
+    - [ ] rio's README compares `rio` with `iocp` as it was before the batches: take that
+          table again.
+    - [ ] An idle pass took 725 ns in some runs and up to 1,195 in others with the older
+          clock: the cause is not known.
 
 ## On the owner's Windows machine (from phase 15)
 
