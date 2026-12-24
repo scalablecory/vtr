@@ -44,7 +44,8 @@ endif()
 # Every public header of the libraries that run here, in one file, so that no two of them
 # contradict each other. It is compiled (run.py builds no more of this project) with the
 # compiler's extensions on, CMake's default (__int128 is an integral type then), and off,
-# as vtr's own build has them. `native` ones are for other processors and firmware.
+# as vtr's own build has them. Not checked here: `native` components, which are for other
+# processors and firmware, and those of hal/windows, which need Windows' own headers.
 set(not_here vtr/throw_trace/microsoft_abi.hpp) # Microsoft's C++ library
 set(includes "")
 set(text "")

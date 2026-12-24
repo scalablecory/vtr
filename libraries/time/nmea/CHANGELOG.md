@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `writer::field` of an integer of more than 64 bits does not compile. With the compiler's
   extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an integer and
-  its low 64 bits were written. Usage guide unchanged: it writes no such integer.
+  its low 64 bits were written.
+  Usage guide unchanged: it writes no such integer.
 - A usage guide, `USAGE.md`, and its examples: positions, a clock, a picture of the sky, a
   decoder of one's own, and why nothing arrives. They replace `nmea_example`.
 - `parse_uint` and `parse_uint64` read with `charconv::to_integer` (their digit bounds and

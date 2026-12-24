@@ -1591,6 +1591,18 @@ Done:
   is reported as missing, and without that build no target name is checked, which a note
   says. `check_release.read_presets` has every preset's names with no build. (C62,
   2026-12-24.)
+- [ ] **G62.** `source_lint.py --prune` drops the ratchet entries of a file that git does
+  not track yet (`prune` takes `tracked_files` as all there is), so the order that
+  `.claude/rules/headers.md` gives for a split loses the debt it just moved. To see it:
+  `split_header.py` on a header with a `short-name` entry, then `source_lint.py --prune`
+  before `git add` of the new `detail/` file: its entries are gone from
+  `tools/lint/ratchet.json`, and the next lint reports the names as new. It should count
+  untracked files that are not ignored, or refuse while an entry's file exists untracked.
+  (12l math-defects, 2026-12-24.)
+- [ ] **G63.** `consumer_every_library` compiles the public headers of hal/windows and
+  `vtr/throw_trace/microsoft_abi.hpp` too, on windows-clang, with the compiler's
+  extensions on and off as on Linux; the `native` components on their own presets.
+  (12l math-defects, 2026-12-24.)
 - [ ] **G2.** Headroom before an edit: `size_check.py` and `source_lint.py` report each
   file's and function's size against its limit or entry (`--headroom COMPONENT`,
   `--report`), not only `[ok]`, which they also say at exactly the limit. (From the
