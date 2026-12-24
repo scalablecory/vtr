@@ -1,6 +1,5 @@
-// Target program of decision 0244: a machine that takes the address of a DHCP server when there
-// is one, and one of its own when there is none. The router comes after a minute and is pulled
-// out after an hour. In no CMakeLists.txt: it does not compile until the calls exist.
+// A machine that takes the address of a DHCP server when there is one, and one of its own when
+// there is none. The router comes after a minute and is pulled out after an hour.
 #include <cstdio>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net_config/any_address.hpp>
@@ -48,12 +47,3 @@ int main() {
   stop.request_cancel();
   return office.run_to_the_end() ? 0 : 1;
 }
-// Prints (the seconds are not measured yet):
-//       4 s: none (no server answers)
-//      16 s: 169.254.60.7 (no server answers)
-//      (the router is plugged in)
-//      72 s: 10.0.0.50 (a server's)
-//      (it is pulled out)
-//    4204 s: none (the lease is over, and no server renewed it)
-//    4208 s: none (no server answers)
-//    4219 s: 169.254.60.7 (no server answers)

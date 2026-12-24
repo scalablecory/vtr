@@ -649,6 +649,19 @@ TEST_CASE("async-io: an IPv4 endpoint formats within its bound, at both port lim
   CHECK_EQ(std::string_view(buf, n), "0.0.0.0:0");
 }
 
+TEST_CASE("async-io: an address's text is an object, ended by a zero at its longest too") {
+  using vtr::io::text;
+  const ipv4_address printer = ipv4_address::from_octets(10, 0, 0, 7);
+  CHECK_EQ(std::string_view(text(printer).c_str()), "10.0.0.7");
+  CHECK_EQ(std::string_view(text(ipv4_endpoint{printer, 80})), "10.0.0.7:80");
+  CHECK_EQ(std::string_view(text(mac_address{{2, 0, 0, 0, 0, 9}})), "02:00:00:00:00:09");
+  const auto longest =
+      vtr::io::ipv6_address::from_groups(0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 1, 0xffff);
+  const text both(vtr::io::ipv6_endpoint{longest, 65535});
+  CHECK_EQ(std::string_view(both), "[ffff:ffff:ffff:ffff:ffff:ffff:1:ffff]:65535");
+  CHECK_EQ(std::string_view(both.c_str()), std::string_view(both));
+}
+
 TEST_CASE("async-io: endpoints compare by address, then port") {
   const ipv4_endpoint a{ipv4_address::from_octets(10, 0, 0, 1), 80};
   const ipv4_endpoint b{ipv4_address::from_octets(10, 0, 0, 1), 81};

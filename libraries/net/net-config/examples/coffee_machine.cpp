@@ -1,5 +1,4 @@
-// Target program of decision 0244: a coffee machine whose display tells how to reach it, and
-// its test in three networks. In no CMakeLists.txt: it does not compile until the calls exist.
+// A coffee machine whose display tells how to reach it, and its test in three networks.
 #include <cstdio>
 #include <string>
 #include <vtr/exec/when_all.hpp>
@@ -26,14 +25,14 @@ private:
   // The address, or why there is none, whenever one of the two is another.
   vtr::task<void> show(net::leased_address& address, io::cancel_token stop) {
     auto now = address.now();
-    do {
+    while (true) {
       display = now.address.is_any() ? std::string("coffee only: ") + describe(now.trouble)
                                      : std::string("http://") + io::text(now.address).c_str();
       const auto next = co_await address.wait_for_change(now, stop);
       if (!next)
         co_return;
       now = *next;
-    } while (true);
+    }
   }
 };
 // guide: end
@@ -58,7 +57,3 @@ int main() {
   return ran ? 0 : 1;
 }
 // guide: end
-// Prints:
-//   a good server: http://10.0.0.50
-//   no server: coffee only: no server answers
-//   one that takes its offer back: coffee only: a server refuses the address that it offered

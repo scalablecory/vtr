@@ -74,6 +74,9 @@
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/stack.hpp>
+#include <vtr/net_config/any_address.hpp>
+#include <vtr/net_config/any_address6.hpp>
+#include <vtr/net_config/leased_address.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/phy/link_follower.hpp>
 #include <vtr/platform/platform.hpp>
@@ -101,6 +104,11 @@
 #if __STDC_HOSTED__
 #error "link probe must be compiled freestanding"
 #endif
+
+// Header-only classes with coroutines: every member is compiled, and links what it calls.
+template class vtr::net::basic_leased_address<>;
+template class vtr::net::basic_any_address<>;
+template class vtr::net::basic_any_address6<>;
 
 namespace {
 // Exceptions and RTTI through the in-tree runtime (libraries/core/unwind and cxxabi, which
