@@ -65,7 +65,8 @@ other case in the binary uses, so its free lists start empty of it.
   the pool serves again after.
 - Remote frees in flight: a thread's blocks freed on another thread wait in its inbox,
   counted out: no chunk goes back and the held count is unchanged until `collect()`, which
-  merges them all and gives chunks back.
+  merges them all and gives chunks back. A block an allocation takes from the blocks it
+  has just merged is counted out again.
 - A current chunk emptied while current is kept; when the bump moves on, with an empty
   spare held, it goes back and its blocks leave the free list.
 - Two threads, one allocating and stamping blocks, the other freeing them, while the first
@@ -75,6 +76,31 @@ other case in the binary uses, so its free lists start empty of it.
   free list counts an allocation and no carve.
 
 Mutations: `mutations.json` (the `giveback` entries).
+
+## allocators_burst_test
+
+`tests/allocators_burst_test.cpp` (decision 0235: what giving a burst back costs), counted
+in blocks looked at (`default_pool::chunks().steps`), never in time; also under linux-asan
+and linux-tsan. Each `default_pool` case runs on threads of its own.
+
+- The counted carver's count in two parts: a recount asked for once in `count_step` frees
+  and at the last, the blocks out right throughout, and a parked block taken again not
+  putting the next recount off. Chunks given back from the middle, the end and the front
+  of the carver's list, the destructor finding the rest.
+- Parked blocks taken by bucket, and gone with their chunk from the middle and the end of
+  a bucket's list.
+- 100,000 blocks of 64 bytes, 20,000 of six sizes and 1,000 of the two largest, each freed
+  in the order taken, reversed, shuffled and strided: at most 1.125 blocks looked at a
+  free, at most `max_free_steps` in one, at most two chunks left, and the pool's count of
+  its listed blocks equal to a walk's. The code before 0235 looked at 12.6 a free for the
+  first, shuffled, and 99,000 in one.
+- The same for 50,000 blocks freed on another thread and merged in one `collect()`.
+- A level load, 400 blocks up and down over 6,000 held, at 300 levels: none looked at.
+- One block left in each chunk holds them all; the same load again takes no chunk and
+  carves no block, and no block is handed out twice.
+- A current chunk with all its blocks parked goes back when the carver moves on.
+
+Mutations: `mutations.json` (the entries whose test is `allocators_burst_test`).
 
 ## allocator_family_test
 

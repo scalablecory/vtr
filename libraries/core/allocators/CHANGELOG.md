@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `default_pool` gives a burst's memory back in time that grows with the burst, not with
+  its square (decision 0235). It took a chunk's blocks off the free lists by walking them,
+  so blocks freed in a scattered order cost 21 s for a map of 1,600,000 nodes. Now the
+  frees of a burst sort free blocks by chunk as they go, a bounded number at a time, and a
+  chunk leaves with its blocks. `default_pool::chunks()` gains `steps`, the free blocks
+  looked at to give chunks back, and `default_pool::max_free_steps` bounds what one free
+  adds. A chunk's header grows from 64 to 1040 bytes. The hazard "Giving a pool chunk back
+  walks the CPU's free lists" is now
+  "A burst's give-back is paid by the frees of the burst".
 - `paging.hpp` (decision 0205 item 11): the `paging_provider` concept (`page_sizes`,
   `allocate_huge`, `decommit`), `page_size_set`, and `mapped_provider`, which makes a no-OS
   provider one; `paging_contract` in the provider contract suite. Additions only:

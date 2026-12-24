@@ -63,6 +63,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
   (`pool_detail::chunk_carver<Source, Sync>`: chunks from a source, handed out by a bump
   pointer), no public type; the family's tests and benchmark reach it directly.
+- `include/vtr/allocators/detail/parked_blocks.hpp`: the free blocks the default pool has
+  sorted by chunk (decision 0235), no public type.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
@@ -123,8 +125,10 @@ undefined (the page heap asserts its range).
   (`VTR_ALLOC_CPU_CHUNK_BYTES`, 256 KiB by default, 16 KiB on Cortex-M); larger requests
   go to tracked pages. A CPU's state takes one page (never given back) and its arena
   chunks, runs of tracked pages: each chunk's header counts its blocks out, and an empty
-  chunk is kept as the CPU's one spare or goes back to the pages (decision 0113). A CPU
-  whose blocks are all back holds its current chunk and at most one spare.
+  chunk is kept as the CPU's one spare or goes back to the pages (decisions 0113 and
+  0235). A CPU whose blocks are all back holds its current chunk and at most one spare. A
+  chunk's header is 1040 bytes of its 256 KiB (about 440 of 16 KiB on Cortex-M), most of
+  it the lists of its parked blocks.
 - No coroutines, no frames (the frames are `coro`'s).
 
 ## Known hazards
@@ -145,10 +149,17 @@ undefined (the page heap asserts its range).
   adopted by the next): blocks freed to an exited thread's state wait in its inbox until
   another thread adopts it, and in a process whose thread count shrinks and never grows
   again, they and their chunks are held to the end.
-- **Giving a pool chunk back walks the CPU's free lists** to take the chunk's blocks off
-  them (it stops once all are found): its cost grows with the free blocks the CPU holds.
-  It runs only when a second chunk empties while the spare is empty too, and once per
-  chunk given back.
+  So a burst that leaves a few blocks behind can keep all its memory: 25 blocks left of
+  100,000 of 64 bytes, one to a chunk, hold all 25 chunks, 6 MiB. The free blocks are used
+  again, by requests of their own size class only.
+- **A burst's give-back is paid by the frees of the burst** (decision 0235): freeing n
+  blocks looks at about n more, in any order, and one free looks at 1024 at most
+  (`default_pool::max_free_steps`). Blocks freed in a scattered order cost a cache miss
+  each. That bound does not cover merging an inbox (one allocation or `collect()` takes in
+  all that waits there) nor a chunk's return to the page heap: about once in seven chunks
+  a 2 MiB page chunk is given back too, a system call when hosted and a walk of the page
+  heap's free runs. That walk grows with the free runs, so freeing a great many single
+  pages in a scattered order is quadratic in the pages: 5 ms for 100 MB, 1.3 s for 800 MB.
 - **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
   `span_provider`'s free list serves only requests of one chunk, so a later run takes a
   fresh bump, and many runs freed and asked for again can exhaust a span whose free
@@ -206,11 +217,15 @@ undefined (the page heap asserts its range).
   and taken again, runs above half a chunk from the source, a refusing source, chunks
   below the first and outside the index window, a pop racing a give-back (deterministic,
   and under four threads), and the gauge (its own heap's and the system pages').
-- `allocators_giveback_test` (8 cases; also under linux-asan and linux-tsan): the default
+- `allocators_giveback_test` (9 cases; also under linux-asan and linux-tsan): the default
   pool's chunks given back: the counted carver's spare and give-back, the current chunk
   never empty until the bump moves on, a pool grown, emptied and given back (with the
   system pages' gauge), a chunk freed on another thread held until its owner merges, two
   threads trading blocks while chunks go back, and the carved and largest-carved counts.
+- `allocators_burst_test` (9 cases; also under linux-asan and linux-tsan): what giving a
+  burst back costs, in blocks looked at: in all and in one free, in four orders, for
+  small, mixed and large blocks and for blocks freed on another thread; none for a level
+  load.
 
 Per-test evidence is in `tests/README.md`.
 

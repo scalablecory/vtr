@@ -28,14 +28,18 @@
 //   inbox into its free lists when a list it allocates from is empty, or on collect().
 //   The owner of a block is recorded in the header of the arena chunk holding it, found
 //   by masking the block's address.
-//   Memory follows load (decision 0113): each chunk's header counts its blocks out, raised
-//   when a block leaves a free list and lowered when one joins (a block sent to another
-//   CPU's inbox stays out until that CPU merges it); the chunk being carved counts one more
-//   and never empties. An empty chunk is kept as the CPU's one spare, its blocks still on
-//   the free lists, unless the spare is held and empty too: then its blocks are taken off
-//   the free lists (a walk of the lists, the cost of the give-back) and it goes back to the
-//   pages. A CPU whose blocks are all back holds its current chunk and at most one spare;
-//   a chunk `cpu_bump` carved from never empties.
+//   Memory follows load (decisions 0113 and 0235): each chunk's header counts its blocks
+//   out, raised when a block leaves a free list and lowered when one joins (a block sent to
+//   another CPU's inbox stays out until that CPU merges it); the chunk being carved counts
+//   one more and never empties. An empty chunk is kept as the CPU's one spare, its blocks
+//   still on the free lists, unless the spare is held and empty too: then it goes back to
+//   the pages, once its blocks are off the free lists. They come off a few at a time as a
+//   burst is freed: about once in 128 frees of a chunk, a free moves blocks from the lists
+//   to lists in their own chunks' headers (they are "parked"; an allocation takes one before
+//   a new block is carved), so a chunk leaves with its blocks and nothing is searched. One
+//   free looks at max_free_steps blocks at most, a burst of n at about n in all. A CPU whose
+//   blocks are all back holds its current chunk and at most one spare; a chunk `cpu_bump`
+//   carved from never empties.
 //   Freestanding: a state per CPU index (vtr_cpu_index(), which the platform defines when
 //   VTR_ALLOC_MAX_CPUS > 1; with 1, the default, no index is asked for and no atomic
 //   instruction is compiled). Hosted: a state per thread; when a thread exits its state
@@ -51,6 +55,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
+#include <vtr/allocators/detail/parked_blocks.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -258,22 +263,8 @@ public:
     large_.deallocate(p, n, align);
   }
   pool_stats& mutable_stats() noexcept { return stats_; }
-  // Takes off the free lists the blocks within [base, base + bytes), stopping once `blocks`
-  // are found (a walk of the lists up to there); returns how many were found.
-  std::size_t unlink_within(const void* base, std::size_t bytes, std::size_t blocks) noexcept {
-    const auto low = reinterpret_cast<std::uintptr_t>(base);
-    std::size_t found = 0;
-    for (std::size_t b = 0; b < buckets::count && found < blocks; ++b)
-      for (void** link = &free_[b]; *link && found < blocks;) {
-        if (reinterpret_cast<std::uintptr_t>(*link) - low < bytes) {
-          *link = *static_cast<void**>(*link);
-          ++found;
-        } else {
-          link = static_cast<void**>(*link);
-        }
-      }
-    return found;
-  }
+  // The link to the bucket's most recently freed block, or to nullptr.
+  void** head(std::size_t bucket) noexcept { return &free_[bucket]; }
 
 private:
   [[no_unique_address]] Source source_;
@@ -297,8 +288,19 @@ struct inbox_node {
   std::size_t bucket;
 };
 
-// Counted chunks (chunk_carver.hpp) of tracked pages, so an empty one can go back.
-using cpu_carver = pool_detail::chunk_carver<pages, local>;
+// The buckets of the default pool: its largest block is under half a chunk.
+constexpr std::size_t buckets_within(std::size_t limit) noexcept {
+  std::size_t n = 0;
+  while (n < buckets::count && buckets::size(n) < limit)
+    ++n;
+  return n;
+}
+inline constexpr std::size_t bucket_count = buckets_within(cpu_chunk_bytes / 2);
+using parking = pool_detail::parking<bucket_count>;
+
+// Counted chunks (chunk_carver.hpp) of tracked pages, so an empty one can go back, each with
+// its parked blocks (parked_blocks.hpp) in its header.
+using cpu_carver = pool_detail::chunk_carver<pages, local, parking::chunk_blocks>;
 
 // The inbox of a build with one CPU: no block is ever freed on another, so it is empty,
 // takes no space and has no atomic instruction (review CA-4). The paths that would use it
@@ -318,6 +320,9 @@ struct cpu_state {
         pool(carver) {}
   cpu_carver carver;
   bucket_pool<allocator_ref<cpu_carver>> pool;
+  parking parked;              // free blocks moved off pool's lists (park_blocks)
+  std::size_t park_bucket = 0; // where park_blocks goes on
+  std::size_t park_steps = 0;  // blocks it has looked at since the state was made
   [[no_unique_address]] std::conditional_t<cross_cpu, concurrent::atomic<inbox_node*>, no_inbox>
       inbox{};
 #if __STDC_HOSTED__
@@ -350,39 +355,111 @@ inline cpu_state* new_cpu_state() noexcept {
   return m ? ::new (m) cpu_state() : nullptr;
 }
 
-// A chunk of s that is empty (its count reached 0, so it is not current; `block` is any
-// address in it): kept as the spare, or its blocks come off the free lists and it goes
-// back to the pages. Its blocks are all on the free lists: a block freed on another CPU
-// counts as out until drain takes it from the inbox, so no inbox holds a pointer into a
-// chunk given back.
-[[gnu::cold, gnu::noinline]] inline void chunk_emptied(cpu_state& s, const void* block) noexcept {
-  if (s.carver.keep<cpu_chunk_bytes>(block))
+// How far one free goes to give memory back (park_blocks), in blocks looked at. When a chunk
+// has got back count_step blocks: none while the free lists hold up to park_from, so a load
+// that comes and goes by no more than that never pays; else up to park_step_limit (twice
+// count_step, so the sorting keeps ahead of the frees), leaving park_keep blocks at the
+// front of each list, which are the likeliest to be in the cache and the next to be taken.
+// When a chunk is empty: up to park_empty_limit, more than the lists hold by then.
+inline constexpr std::size_t park_from = 512;
+inline constexpr std::size_t park_step_limit = 256;
+inline constexpr std::size_t park_keep = 16;
+inline constexpr std::size_t park_empty_limit = 1024;
+
+// The blocks on s's free lists.
+inline std::size_t listed_blocks(cpu_state& s) noexcept {
+  const pool_stats& n = s.pool.stats();
+  return static_cast<std::size_t>(n.frees - n.remote_frees + n.collected + n.carved -
+                                  n.allocations) -
+         s.parked.moved();
+}
+
+inline bool same_chunk(const void* a, const void* b) noexcept {
+  return ((reinterpret_cast<std::uintptr_t>(a) ^ reinterpret_cast<std::uintptr_t>(b)) &
+          ~(std::uintptr_t{cpu_chunk_bytes} - 1)) == 0;
+}
+
+// The chunk holding `block`, if it is empty and all its blocks are parked: kept as the spare,
+// or given back to the pages.
+inline void give_back_parked(cpu_state& s, const void* block) noexcept {
+  auto& c = cpu_carver::extra<cpu_chunk_bytes>(block);
+  if (c.count != cpu_carver::carved_blocks<cpu_chunk_bytes>(block) ||
+      cpu_carver::live_blocks<cpu_chunk_bytes>(block) != 0 || s.carver.keep<cpu_chunk_bytes>(block))
     return;
-  const std::size_t carved = cpu_carver::carved_blocks<cpu_chunk_bytes>(block);
-  const auto base =
-      reinterpret_cast<std::uintptr_t>(block) & ~(std::uintptr_t{cpu_chunk_bytes} - 1);
-  const std::size_t found =
-      s.pool.unlink_within(reinterpret_cast<const void*>(base), cpu_chunk_bytes, carved);
-  VTR_ASSERT(found == carved);
+  s.parked.drop(c);
   s.carver.give_back<cpu_chunk_bytes>(block);
+}
+
+// Moves blocks off s's free lists to the lists of their own chunks, leaving `keep` at the
+// front of each and stopping at `limit` blocks looked at; the next call goes on with the bucket
+// this one stopped at. Neighbours on a list that are of one chunk, as blocks freed in the
+// order they were taken are, move together. A chunk that is empty goes back once its last
+// block has moved.
+inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit) noexcept {
+  std::size_t steps = 0;
+  std::size_t b = s.park_bucket;
+  for (std::size_t n = 0; n < bucket_count; ++n) {
+    void** link = s.pool.head(b);
+    for (std::size_t i = 0; i < keep && *link; ++i, ++steps)
+      link = static_cast<void**>(*link);
+    while (*link && steps < limit) {
+      void* const first = *link;
+      void* last = first;
+      void* next = nullptr;
+      std::size_t run = 0;
+      for (;;) {
+        ++run;
+        ++steps;
+        next = *static_cast<void**>(last);
+        if (!next || steps >= limit || !same_chunk(first, next))
+          break;
+        last = next;
+      }
+      *link = next;
+      s.parked.park(cpu_carver::extra<cpu_chunk_bytes>(first), b, first, last, run);
+      give_back_parked(s, first);
+    }
+    if (steps >= limit)
+      break;
+    b = b + 1 < bucket_count ? b + 1 : 0;
+  }
+  s.park_bucket = b;
+  s.park_steps += steps;
+}
+
+// The count of the chunk holding `block` reached 0 (chunk_carver.hpp, "Counted chunks").
+// While the chunk has blocks out, this is the time to sort some of the free blocks by chunk;
+// when it is empty it is kept as the spare, or goes back to the pages as soon as its blocks
+// are all parked: at once, unless more blocks than the limit wait on the lists, and then in
+// one of the calls to come. A block freed on another CPU counts as out until drain takes it
+// from the inbox, so no inbox holds a pointer into a chunk given back.
+[[gnu::cold, gnu::noinline]] inline void count_ran_out(cpu_state& s, const void* block) noexcept {
+  const bool empty = cpu_carver::recount<cpu_chunk_bytes>(block);
+  if (empty) {
+    if (s.carver.keep<cpu_chunk_bytes>(block))
+      return;
+    if (cpu_carver::extra<cpu_chunk_bytes>(block).count ==
+        cpu_carver::carved_blocks<cpu_chunk_bytes>(block))
+      return give_back_parked(s, block);
+  } else if (listed_blocks(s) <= park_from) {
+    return;
+  }
+  park_blocks(s, empty ? 0 : park_keep, empty ? park_empty_limit : park_step_limit);
 }
 
 // Block p of bucket b back on its owner s's free list.
 inline void free_own(cpu_state& s, void* p, std::size_t b) noexcept {
   s.pool.push(b, p);
   if (cpu_carver::count_freed<cpu_chunk_bytes>(p)) [[unlikely]]
-    chunk_emptied(s, p);
+    count_ran_out(s, p);
 }
 
-// take() from s's carver; a current chunk it leaves with no block out is now empty.
-template <class Take>
-inline void* from_carver(cpu_state& s, Take take) noexcept {
-  const void* was = s.carver.current_chunk();
-  void* p = take();
+// After s's carver gave out a block: `was` is the chunk that was current before. One that it
+// has left with no block out is empty now.
+inline void carved_from(cpu_state& s, const void* was) noexcept {
   if (was != s.carver.current_chunk() && was && cpu_carver::live_blocks<cpu_chunk_bytes>(was) == 0)
       [[unlikely]]
-    chunk_emptied(s, was);
-  return p;
+    count_ran_out(s, was);
 }
 
 inline std::size_t drain(cpu_state& s) noexcept {
@@ -390,15 +467,16 @@ inline std::size_t drain(cpu_state& s) noexcept {
   std::size_t k = 0;
   while (n) {
     inbox_node* next = n->next;
+    ++s.pool.mutable_stats().collected;
     free_own(s, n, n->bucket);
     n = next;
     ++k;
   }
-  s.pool.mutable_stats().collected += k;
   return k;
 }
 
-// allocate_on's slow path: the blocks other CPUs sent back, then s's carver.
+// allocate_on's slow path: the blocks other CPUs sent back, the parked ones, then s's
+// carver.
 [[gnu::noinline]] inline void* allocate_slow(cpu_state& s, std::size_t b) noexcept {
   if constexpr (cross_cpu)
     if (s.inbox.load(std::memory_order_relaxed) && drain(s))
@@ -407,12 +485,17 @@ inline std::size_t drain(cpu_state& s) noexcept {
         ++s.pool.mutable_stats().allocations;
         return p;
       }
+  if (void* p = s.parked.take(b)) {
+    cpu_carver::count_taken_again<cpu_chunk_bytes>(p);
+    ++s.pool.mutable_stats().allocations;
+    return p;
+  }
   // The bucket's size and alignment are rounded already: the carver's bump directly, not
   // through its allocate's checks.
   const std::size_t size = buckets::size(b);
-  void* p = from_carver(s, [&s, b, size]() noexcept {
-    return s.carver.allocate_rounded(size, buckets::block_align(b));
-  });
+  const void* was = s.carver.current_chunk();
+  void* p = s.carver.allocate_rounded(size, buckets::block_align(b));
+  carved_from(s, was);
   if (p) {
     ++s.pool.mutable_stats().carved;
     s.pool.note_size(size);
@@ -669,11 +752,15 @@ struct default_pool {
   struct chunk_counts {
     std::size_t held = 0;
     std::size_t given_back = 0;
+    std::size_t steps = 0; // free blocks looked at so far, to give chunks back
   };
   static chunk_counts chunks() noexcept {
     detail::cpu_state* s = detail::current_state();
-    return s ? chunk_counts{s->carver.chunks(), s->carver.given_back()} : chunk_counts{};
+    return s ? chunk_counts{s->carver.chunks(), s->carver.given_back(), s->park_steps}
+             : chunk_counts{};
   }
+  // The most `steps` that one free adds.
+  static constexpr std::size_t max_free_steps = detail::park_empty_limit;
 
 private:
   static void* allocate_large(std::size_t n, std::size_t align) noexcept {
@@ -703,17 +790,23 @@ struct cpu_bump {
   static constexpr bool deallocate_is_noop = true;
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
-      return s ? detail::from_carver(
-                     *s, [s, n, align]() noexcept { return s->carver.allocate(n, align); })
-               : nullptr;
+      if (!s)
+        return nullptr;
+      const void* was = s->carver.current_chunk();
+      void* p = s->carver.allocate(n, align);
+      detail::carved_from(*s, was);
+      return p;
     });
   }
   template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
     return detail::with_state([](detail::cpu_state* s) noexcept -> void* {
-      return s ? detail::from_carver(*s,
-                                     [s]() noexcept { return s->carver.template allocate<N, A>(); })
-               : nullptr;
+      if (!s)
+        return nullptr;
+      const void* was = s->carver.current_chunk();
+      void* p = s->carver.template allocate<N, A>();
+      detail::carved_from(*s, was);
+      return p;
     });
   }
   static void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}

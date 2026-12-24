@@ -1,0 +1,92 @@
+# 0235: The frees of a burst pay for giving its memory back, a bounded part each
+
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
+- Date: 2026-12-24
+- Phase: 12l (a defect its guide for `allocators` found)
+- Governs: `libraries/core/allocators/`
+
+## Context
+
+Decision 0113 item 10 gives a chunk of `default_pool` back when all its blocks are free,
+and first took them off the CPU's free lists by walking the lists until they were found.
+Blocks freed near each other in the order they were taken are found at once. Blocks freed
+in a scattered order are not: every list holds the blocks of every chunk, so each chunk
+given back walked most of what the burst had freed. The cost grew with the square of the
+burst: destroying a `std::map` of 1,600,000 nodes with random keys took 21 s, glibc's
+malloc 0.14 s. One free could walk every block the CPU held.
+
+What must hold: freeing n blocks costs O(n); one free has a bound; the fast paths of
+allocate and free keep their instructions; the single-core profile gets no atomics;
+memory still goes back after a burst (0113 item 3).
+
+## Alternatives
+
+- **A free list per chunk** (as `gheap` keeps its runs, and mimalloc its pages). No walk
+  at all, but the fast path must find a chunk with a free block of the bucket, and keep
+  the lists of such chunks on each free: more instructions on every operation, for a cost
+  only a burst has.
+- **Leave empty chunks in place, count them, and walk once when they hold a fixed share of
+  the free blocks.** The simplest, and linear: with a share of one half, 1.0 block looked
+  at a free. But the walk is one pause: 1,599,872 blocks in one free of a burst of
+  1,600,000. Cut into bounded pieces it does not finish: in a scattered order all chunks
+  empty within the last few thousand frees, and no frees come after to do the rest.
+  And 105 (scattered) to 391 (in order) of 391 chunks stayed until the next burst.
+- **Never give back while the load is there, only on a call or a timer.** The pool has no
+  timer, and nobody would make the call.
+
+## Decision
+
+- **1. Free blocks are sorted by chunk while the burst is freed.** The chunk's count of
+  blocks out is in two parts, so that the test a free makes already (did the count reach
+  0?) also holds once in `count_step` (128) frees of the chunk. That free moves blocks
+  from the CPU's lists to lists in their own chunks' headers: they are parked. A chunk
+  that is empty and has all its blocks parked goes back with them, with no search.
+- **2. One free has a bound.** It looks at 256 blocks when a chunk's count comes round,
+  and at 1024 when a chunk is empty (`default_pool::max_free_steps`). Sorting goes twice
+  as fast as freeing, so by the time a chunk is empty 1024 is more than the lists hold.
+  The bound is on the pool's own work: a chunk's return to the page heap is not in it
+  (Consequences).
+- **3. A level load pays nothing.** Nothing is sorted while the lists hold 512 blocks or
+  fewer. The spare chunk of 0113 item 3 stays.
+- **4. The most recently freed blocks stay on the lists**: the first 16 of each are passed
+  over, since they are the next to be taken and the likeliest to be in the cache. Only an
+  empty chunk takes those too.
+- **5. Parked blocks are used before new ones are carved**, after the CPU's inbox.
+- **6. The cost is tested as a count**, never as a time: `default_pool::chunks().steps`.
+
+## Consequences
+
+- A chunk's header is 1040 bytes, not 64: 0.4% of 256 KiB, about 2.5% of the 16 KiB of
+  Cortex-M.
+- A load that goes up and down by far more than 512 blocks over a level one pays for the
+  sorting each time: 2.5 to 3 ns an allocate and free at 1000 blocks (9.3 before).
+- A chunk is still held by one block in it (0113).
+- Merging an inbox still takes all that waits there in one call.
+- The page heap's give-back of a 2 MiB chunk walks its free runs. For the pool's chunks
+  that stays under 0.12 runs looked at a free up to 800 MB, so it is left as it is. For
+  single pages freed in a scattered order it is quadratic, 27, 101 and 202 runs a free at
+  100, 400 and 800 MB. It is open.
+
+## Evidence
+
+2026-12-23, Intel PC under WSL2, the machine shared (load 3 to 5), g++ 14 -O2 unless said.
+Counts do not depend on the load; the times are to be compared with each other only.
+
+Blocks looked at a free, 64-byte blocks (before: links followed), and the most in one:
+
+| Burst | Shuffled, before | In order, now | Shuffled, now |
+|---|---|---|---|
+| 25,000 | 3.4 | 1.06, 988 | 1.07, 504 |
+| 100,000 | 12.6 | 1.06, 1024 | 1.07, 549 |
+| 400,000 | 49.3 (399,583 in one) | 1.07, 1024 | 1.07, 489 |
+| 1,600,000 | not run | 1.07, 1024 | 1.07, 489 |
+
+Two chunks are left in every case, of up to 3353, also with mixed and large blocks.
+
+The orders that were fast stay so. Freed in order, ns a free, before and now, for bursts
+of 16 to 24 MB: 64-byte blocks 20.2 to 21.7 and 20.1 to 22.7 (clang 19.6 to 22.0 and 19.6
+to 21.6); 640-byte blocks 180 to 199 and 167 to 188. Most of that is the system calls: a
+burst whose larger headers take it over one more 2 MiB page chunk costs one more, 0.6 ms.
+
+A level load, ns an allocate and free with 3000 other blocks held: 100 up and down 9.4
+before and 9.0 now, 200 9.3 and 9.0, 1000 9.3 and 11.9.
