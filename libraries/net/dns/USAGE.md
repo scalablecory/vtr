@@ -313,7 +313,7 @@ the first one:  found, frames: 3 of 2176 bytes together, other allocations: 1
 asked again:    found, frames: 3 of 2176 bytes together, other allocations: 0
 from the cache: found, frames: 2 of 952 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
-the resolver: 3104 bytes, without a cache 232
+the resolver: 3120 bytes, without a cache 600
 a connect:      made, frames: 8, at most 5632 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
@@ -323,12 +323,12 @@ Clang 20 in its optimized one:
 <!-- output: examples/dns_cost.clang.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 1 of 1328 bytes together, other allocations: 1
-asked again:    found, frames: 1 of 1328 bytes together, other allocations: 0
-from the cache: found, frames: 1 of 1328 bytes together, other allocations: 0
+the first one:  found, frames: 1 of 1360 bytes together, other allocations: 1
+asked again:    found, frames: 1 of 1360 bytes together, other allocations: 0
+from the cache: found, frames: 1 of 1360 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
-the resolver: 3104 bytes, without a cache 232
-a connect:      made, frames: 3, at most 5104 bytes at once, from elsewhere: 2
+the resolver: 3120 bytes, without a cache 600
+a connect:      made, frames: 3, at most 5168 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -346,7 +346,7 @@ buffers at once: 2 of 2048 bytes
   while the ones before are still silent adds a frame.
 - **How large is the resolver?** Three kilobytes, nearly all of it for the eight answers
   it can keep. When it is full, the answer that would end first goes. The number is the
-  third template argument, and 0 keeps none.
+  third template argument. With 0 it keeps none, only the last failure.
 
 ## When it goes wrong
 
@@ -376,9 +376,9 @@ you cancel after 1.5 s:            canceled       after 1.5 s
 ```
 
 - **Silence takes six seconds.** A server gets 2 seconds, and in a second round 4; each
-  further silent server adds as much. `config::timeout` and `config::attempts` change
-  that, or bound the whole with a deadline, as `show_banner` does: the lookup ends with
-  `canceled`.
+  further silent server adds as much. `config::timeout` and `config::attempts` (three
+  rounds at most) change that, or bound the whole with a deadline, as `show_banner` does:
+  the lookup ends with `canceled`.
 - **`timed_out` is not always silence.** It means that no usable answer came in time. The
   servers may have sent garbage, or more than eight aliases one after the other, or your
   network interface is down and no question got out.
@@ -396,6 +396,11 @@ you cancel after 1.5 s:            canceled       after 1.5 s
   so pause before you try again.
 - **`server_failure`** means that a server answered with an error or with too much, and
   that no other did better.
+- **A failure is remembered.** Ask again within a second and you get the same failure at
+  once, with `found.from_cache` true, and no server is troubled. While the name goes on
+  failing the time doubles, to half a minute: `found.expires` says until when, and
+  `config::max_failure_ttl` changes it. When you know that something changed, a cable that
+  is plugged in again say, call `flush()`, and the next lookup asks.
 
 `config::seed` is what makes those two numbers hard to guess, so take it from the system
 as the first program does, and never a constant outside a test.

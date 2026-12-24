@@ -87,7 +87,7 @@ struct twin {
   dns::result resolve(std::size_t client, io::ipv4_address responder) {
     net::legacy::udp_socket_source sockets(net::udp_socket_source{&sim.hosts[client - 1]->net});
     resolver_type resolver(sockets, sim.ex, resolver_pool,
-                           dns::config{.seed = random::key{client, 9}, .attempts = 4});
+                           dns::config{.seed = random::key{client, 9}, .attempts = 3});
     const io::ipv4_endpoint server{responder, vtr::mdns::port};
     resolver.set_servers(std::span(&server, 1));
     dns::result out;

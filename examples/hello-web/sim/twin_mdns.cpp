@@ -137,10 +137,10 @@ struct twin {
     started = vtr::platform::app_main();
     web::sim_host::current = nullptr;
     sockets.emplace(net::udp_socket_source{&sim.hosts[3]->net});
-    // Four rounds: on the lossy link (5% each way, ARP included) two rounds fail about one
+    // Three rounds, the most: on the lossy link (5% each way, ARP included) two fail about one
     // seed in a hundred, so the check would depend on how the other traffic falls.
     resolver.emplace(*sockets, sim.ex, resolver_pool,
-                     dns::config{.seed = random::key{seed, 9}, .attempts = 4});
+                     dns::config{.seed = random::key{seed, 9}, .attempts = 3});
     const io::ipv4_endpoint responder{addr(2), vtr::mdns::port};
     resolver->set_servers(std::span(&responder, 1));
   }
