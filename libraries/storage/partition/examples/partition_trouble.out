@@ -1,16 +1,16 @@
 -- a bit changed in the first copy
 type          first      blocks  name
 Linux            64         960  data
-the first copy of the table is damaged
+the first copy of the table is not good
 -- and one in the second
-the table is damaged, and there is no good copy in the last block
+the table is damaged, and no good second copy was found
 -- copied to a larger disk
 type          first      blocks  name
 Linux            64         960  data
 -- and then the first copy damaged
-the table is damaged, and there is no good copy in the last block
+the table is damaged, and no good second copy was found
 -- copied to a smaller disk
-the table contradicts itself, or was made for a larger disk
+the table is damaged, or was made for a larger disk
 -- block 0 erased
 no table is found: do not take that for an empty disk
 -- a blank disk

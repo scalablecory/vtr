@@ -56,12 +56,13 @@ vtr::task<settings> load(Flash& flash) {
   co_return one.number > other.number ? one : other;
 }
 
-// When it returns, the settings are safe. One save at a time.
+// When it returns, the chip has said that the settings are written. It uses the first two erase
+// units of the flash. One save at a time, and no load() meanwhile.
 template <vtr::flash::device Flash>
 vtr::task<void> save(Flash& flash, std::int32_t celsius) {
   const vtr::flash::geometry size = flash.geometry();
-  if (size.bytes / size.erase_unit < 2 || size.erase_unit < sizeof(settings))
-    throw std::length_error("no room for the settings");
+  if (size.erase_unit < sizeof(settings) || size.bytes / size.erase_unit < 2)
+    throw std::length_error("no room for the settings, or the chip is not open");
   const settings one = co_await look(flash, 0);
   const settings other = co_await look(flash, size.erase_unit);
   settings next{.number = std::max(one.number, other.number) + 1, .celsius = celsius};

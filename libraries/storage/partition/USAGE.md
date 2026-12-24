@@ -1,16 +1,19 @@
 # partition: what is on this disk, and where
 
 A card from the shop does not begin with its file system. It begins with a table that says
-where the file system is. A PC's disk has a longer one with names, and a second copy at its
-end. This library reads both kinds, from anything that can read a block: a card, a drive, a
-file or a disk of the simulator. You get the partitions as block ranges, and can hand one to
-a file system as if it were a disk.
+where the file system is. A PC's disk has a longer one with names, and a second copy at
+its end. This library reads both kinds, from anything that can read a block: a card, a
+drive, a file or a disk of the simulator. You get the partitions as block ranges, and can
+hand one to a file system as if it were a disk.
 
 On Linux, for a look at a disk, `sfdisk -l /dev/sdb` does that already and knows many more
-types. The kernel also gives you each partition as a device. This library is for a program
-that has no such kernel under it, or that reads disk images.
+types. The kernel also gives you each partition as a device, and libfdisk reads tables
+from C. This library is for a program that has no such system under it, or that reads disk
+images. Reading a table by hand looks like ten lines, and then come the checksums, the
+second copy, and the disk that was made to break your program. That is what you get here.
 
-It reads only. To put a table on a disk see [below](#make-a-disk-image).
+It only reads disks. It can also make a table in memory, for an
+[image](#make-a-disk-image).
 
 ## A first program
 
@@ -51,7 +54,11 @@ int main(int argc, char** argv) try {
 }
 ```
 
-The heart of it is in `partition_list.hpp`, beside it, and works for any disk:
+The disk is wrapped in `legacy_block_device`, and yours must be too: this library expects
+a failed read as a result, and most disks throw it. Without the wrapper a program
+compiles, and a bad first copy of the table is not made good by the second.
+
+The heart of it is in `partition_list.hpp`, beside it, and works for any disk so wrapped:
 
 <!-- example: examples/partition_list.hpp -->
 ```cpp
@@ -75,13 +82,13 @@ inline const char* in_words(partition::error code) {
   case partition::error::no_signature:
   case partition::error::bad_revision:
   case partition::error::bad_size:
-    return "there is no table where one should be";
+  case partition::error::loop: // more than 64 partitions inside another
+    return "the table is damaged, or of a kind that this program does not know";
   case partition::error::bad_crc:
-    return "the table is damaged, and there is no good copy in the last block";
+    return "the table is damaged, and no good second copy was found";
   case partition::error::bad_lba:
   case partition::error::bad_entry:
-  case partition::error::loop:
-    return "the table contradicts itself, or was made for a larger disk";
+    return "the table is damaged, or was made for a larger disk";
   case partition::error::io:
     return "the disk cannot be read";
   }
@@ -135,7 +142,7 @@ vtr::task<void> show(Disk& disk) {
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
   if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
-    std::printf("the %s copy of the table is damaged\n", table->primary_ok ? "second" : "first");
+    std::printf("the %s copy of the table is not good\n", table->primary_ok ? "second" : "first");
 }
 
 } // namespace listing
@@ -159,14 +166,20 @@ nowhere.img: I/O failure
 ```
 
 The third partition of the card is one inside another, which the old kind of table (MBR)
-needs for a fifth and more. The library finds those too. Only the new kind (GPT) has names.
+needs for a fifth and more. The library finds those too. Only the new kind (GPT) has
+names.
 
 **"No table" does not mean "empty".** The letter has none either, nor has a card that is
 one whole file system, nor a full disk of which only block 0 was erased. So never format a
 disk because no table was found. Ask a person.
 
-`read_table` needs memory for one block, which you lend it. The table that it returns holds
-16 partitions and says in `dropped` how many more there were. For more, call
+An image of a disk with blocks of 4096 bytes needs `.block_size = 4096` beside
+`.read_only`, since a file does not say so itself. With the wrong size, the numbers may be
+wrong too.
+
+`read_table` needs memory for one block, which you lend it. A `std::vector` will do,
+unless the disk's `geometry().buffer_alignment` is more than 16. The table that it returns
+holds 16 partitions and says in `dropped` how many more there were. For more, call
 `read_table<128>`. Link `vtr::partition`, and for this program `vtr::uring` and
 `vtr::executor`.
 
@@ -183,12 +196,19 @@ bool is_called(const partition::partition_info& part, std::u16string_view name) 
   return std::u16string_view(part.name.begin(), end) == name;
 }
 
-// Nothing when no partition has that name, or more than one. Throws std::bad_expected_access
-// when the table cannot be read: that says nothing about what is on the disk.
+// Nothing when no partition of the table has that name, or more than one. Throws
+// std::bad_expected_access when the table cannot be read, and std::runtime_error when there is
+// none or a part of it is not seen: the partition may be there all the same.
 vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view name) {
   std::vector<std::byte> memory(disk.geometry().block_size);
   vtr::lease buffer = vtr::lease::borrow(memory);
   const auto table = (co_await partition::read_table<32>(disk, buffer)).value();
+  if (table.k == partition::kind::none)
+    throw std::runtime_error("no table is found");
+  if (table.k == partition::kind::gpt && !table.primary_ok)
+    throw std::runtime_error("the second copy of the table may be an old one");
+  if (table.dropped != 0)
+    throw std::runtime_error("more than 32 partitions");
   std::optional<part_type> found;
   for (const partition::partition_info& part : table.partitions())
     if (is_called(part, name)) {
@@ -196,14 +216,16 @@ vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view na
         co_return std::nullopt;
       found.emplace(disk, part.first, part.count);
     }
-  if (table.dropped != 0) // there are more than 32, and one of those may have the name too
-    co_return std::nullopt;
   co_return found;
 }
 ```
 
-`part_type` is a `vtr::block::slice` ([block](../block/USAGE.md)): a disk that starts at 0
-and ends where the partition does. Give it to a file system, or write to it yourself:
+It is strict, because somebody will write there. A file system's `first` and `count` from
+an old table are somebody else's data.
+
+`disk_type` is the disk in memory of [block](../block/USAGE.md), and `part_type` a
+`vtr::block::slice` of it: a disk that starts at 0 and ends where the partition does. The
+whole disk must outlive it. Give it to a file system, or write to it yourself:
 
 <!-- example: examples/partition_open.cpp#use -->
 ```cpp
@@ -223,28 +245,36 @@ vtr::task<void> use(disk_type& disk, std::u16string_view name) {
     std::printf("block %llu: %s\n", static_cast<unsigned long long>(block),
                 written.status ? "written" : vtr::errc_name(written.status.error()));
   }
+  const auto safe = co_await part->flush(); // of the whole disk
+  std::printf("safe from a power cut: %s\n", safe ? "yes" : "no");
 }
 ```
 
-It ran on a partition of 256 blocks, then with a name that is not there, and then on a disk
-that failed once:
+It ran on a partition of 256 blocks, then with a name that is not there, on a disk that
+failed once, and at last with block 0 erased:
 
 <!-- output: examples/partition_open.out -->
 ```text
 256 blocks
 block 0: written
 block 256: invalid argument
+safe from a power cut: yes
 no such partition, or two
 changed: block 4096 yes, block 4352 no
 cannot read the table: error 8
+cannot tell: no table is found
 ```
 
-Block 256 is the first one behind the partition, and the slice refused it. The third line is
-not an error of the disk: there is no such partition, and `find` says so without a guess. It
-does the same when two have the name, since nothing in the table forbids that.
+Block 256 is the first one behind the partition. It was refused, and nothing changed
+there. "No such partition, or two" is the answer for "photos": the table was read, and has
+none. Two of one name are possible, since nothing in a table forbids that.
 
-A partition in an MBR has no name. There, look at `mbr_type` (0x0c is FAT32, 0x83 is Linux)
-or take the first one.
+**The last two lines are another case.** The partition is still there, and only the way to
+it is not. A program that takes them for "no such partition", and makes one, destroys it.
+Error 8 is `partition::error::io`, a failed read.
+
+A partition in an MBR has no name. There, look at `mbr_type`: 0x0c is FAT32, 0x83 is
+Linux, and 0x07 is NTFS or exFAT.
 
 ## Make a disk image
 
@@ -288,11 +318,17 @@ type          first      blocks  name
 EFI            2048        2048  start
 Linux          4096       10240  system
 Windows       14336        2015  photos
-the first copy of the table is damaged
+the first copy of the table is not good
 ```
 
+**`build_gpt` does not check the partitions.** One that ends behind the disk or lies over
+another goes into the table, and then nothing can read it. `layout_for(blocks, 512)` says
+which blocks may be used. A mistyped number becomes zeros, and a partition with zeros for
+its type is not there. So read the image back once, as here.
+
 The numbers with the dashes tell one disk from another. Make new ones for each disk, with
-`uuidgen` for example. `build_mbr` makes the old kind, in the first block.
+`uuidgen` for example. `build_mbr` makes the old kind, in the first block, for up to four
+partitions.
 
 It writes to memory only. Writing the image to a disk replaces what is there, so let
 somebody confirm the disk's name first.
@@ -300,23 +336,25 @@ somebody confirm the disk's name first.
 ## When it goes wrong
 
 `read_table` returns an error in place of a table. `in_words` above has them all in four
-groups. This is what the list shows for a disk that was damaged or copied:
+groups. No finer reason can be had: the error is that of the first copy, and one changed
+bit can look like a table of another kind. This is what the list shows for a disk that was
+damaged or copied:
 
 <!-- output: examples/partition_trouble.out -->
 ```text
 -- a bit changed in the first copy
 type          first      blocks  name
 Linux            64         960  data
-the first copy of the table is damaged
+the first copy of the table is not good
 -- and one in the second
-the table is damaged, and there is no good copy in the last block
+the table is damaged, and no good second copy was found
 -- copied to a larger disk
 type          first      blocks  name
 Linux            64         960  data
 -- and then the first copy damaged
-the table is damaged, and there is no good copy in the last block
+the table is damaged, and no good second copy was found
 -- copied to a smaller disk
-the table contradicts itself, or was made for a larger disk
+the table is damaged, or was made for a larger disk
 -- block 0 erased
 no table is found: do not take that for an empty disk
 -- a blank disk
@@ -325,24 +363,31 @@ no table is found: do not take that for an empty disk
 the disk cannot be read
 ```
 
-- **One copy is damaged**: you still get the partitions, and `primary_ok` or `backup_ok` is
-  false. Nothing repairs it here. `sgdisk -e` or `sfdisk` on Linux does.
+- **One copy is not good**: you still get the partitions, and `primary_ok` or `backup_ok`
+  is false. The copy is damaged, does not belong to the other, or only could not be read
+  this time, so read once more. Nothing repairs it here. On Linux, `sgdisk -e` does, or
+  `sfdisk` with the command `write`.
+- **The second copy may be old.** A program that died while it changed the table leaves
+  two different ones. Nothing here compares the partitions of the two. So with
+  `primary_ok` false, show them, and do not write by them. `find` above refuses.
 - **Copied to a larger disk**: the second copy is then in the middle. The list does not
   show that, because the first copy says where the second one is. Once the first one is
-  damaged, nothing says it any more.
+  damaged, you get an error, or the table that the larger disk had before.
 - **Block 0 erased**: the table is still there, whole, and is not found. A disk with a GPT
   is known by a mark in block 0.
-- **The disk cannot be read**: that says nothing about what is on it. Try again. Never take
-  this, or any error, for an empty disk.
+- **The disk cannot be read**: that says nothing about what is on it. Try again a few
+  times, not for ever: memory that is too small for a block gives the same error. Never
+  take this, or any error, for an empty disk.
 
-A table that passes has been checked: each partition lies inside the disk, and no two
-overlap. That is not a promise about what is in them.
+A table that passes has been checked: of the partitions that you get, each lies inside the
+disk, and no two overlap. That is not a promise about what is in them.
 
 ## What it costs
 
-A GPT takes 67 reads of one block here, one after the other, and more on a disk with a
-larger table. The memory is that of the task, and it is free again when the task ends. With
-GCC, without optimization, and with Clang, optimized:
+A GPT takes 67 reads of one block, one after the other: block 0, two copies of the table's
+first block, and twice 32 blocks for its 128 places. With blocks of 4096 bytes it is less.
+The memory is on the heap while `read_table` runs. With GCC, without optimization, and
+with Clang, optimized:
 
 <!-- output: examples/partition_cost.gcc.out -->
 ```text
@@ -363,13 +408,16 @@ a table: 2224 bytes
 ```
 
 Most of that are copies of the table: 2,224 bytes for 16 partitions, and about eight times
-as much for 128. On a small controller choose the number that you need: `read_table<4>`.
+as much for 128. On a small controller, where you know the disk, take a smaller number:
+`read_table<4>`. It keeps the first four and drops the others, wanted or not.
 
 ## Testing your program
 
-Every disk on this page but the files is `block`'s disk in memory. Make an image with
-`build_gpt`, damage it by hand (`image[512 + 56] ^= std::byte{1};`), and let your program
-look at it. `disk.fail_next(1)` makes the next read fail.
+Every disk on this page but the files is `block`'s disk in memory,
+`vtr::block::legacy::memory_device<>` from `<vtr/block/legacy.hpp>`, which needs no
+wrapper. Make an image with `build_gpt`, damage it by hand
+(`image[512 + 56] ^= std::byte{1};`), and let your program look at it. `disk.fail_next(1)`
+makes the next request fail, a read or not.
 
 For tables that you did not make, take a file and the tools of Linux: `truncate -s 64M
 card.img`, then `sfdisk card.img` or `sgdisk`. Both write into a file without root.
@@ -378,27 +426,28 @@ card.img`, then `sfdisk card.img` or `sgdisk`. Both write into a file without ro
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Reading is ready for disks from strangers: random and damaged tables have been tried on it,
-and it stays inside the disk. What a program writes around it is too much.
+Reading is ready for disks from strangers: random and damaged tables have been tried on
+it, and it stays inside the disk. What a program writes around it is too much.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `inline const char* in_words(partition::error code) {` breaks 2: the errors have no text,
-  so each program writes one. Wanted: a thrown `vtr::failure` that says it.
+- `inline const char* in_words(partition::error code) {` breaks 2: the errors have no
+  text, so each program writes one. Wanted: a thrown `vtr::failure` that says it.
 - `std::puts("no table is found: do not take that for an empty disk");` breaks 2: a blank
-  disk, a file system without a table and a GPT without its mark give the same answer.
-  Wanted: three.
-- `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: the caller makes room for one
-  block. Wanted: `co_await partition::read_table(disk)`.
-- `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: the disks of today
-  throw, and this library takes those of yesterday, which do not. Wanted:
+  disk, a file system without a table, a GPT without its mark and an MBR without
+  partitions give the same answer. Wanted: four.
+- `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: the caller makes room for
+  one block. Wanted: `co_await partition::read_table(disk)`.
+- `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: the disks of
+  today throw, and this library takes those of yesterday, which do not. Wanted:
   `partition::read_table(file)`.
 - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
   breaks 4: names are UTF-16 with zeros behind. Wanted: `table.find(u8"settings")`.
-- `found.emplace(disk, part.first, part.count);` breaks 4: a range has to be made a disk by
-  hand. Wanted: `part.on(disk)`.
+- `found.emplace(disk, part.first, part.count);` breaks 4: a range has to be made a disk
+  by hand. Wanted: `part.on(disk)`.
 - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: the
-  library knows three of the GPT's types and none of the MBR's. Wanted: `part.type_name()`.
+  library knows three of the GPT's types and none of the MBR's. Wanted:
+  `part.type_name()`.
 - "Writing tables to a device" breaks 4: a card cannot be partitioned from a program
   without its own loop. Wanted: `co_await partition::write_gpt(disk, parts)`.
 - "repairing a damaged header" breaks 4: a damaged copy is reported and stays. Wanted:

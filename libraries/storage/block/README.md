@@ -2,19 +2,18 @@
 
 Status: experimental (0.1.0). Decision 0051.
 
+Names: target `vtr::block`, include `<vtr/block/...>`, namespace `vtr::block`.
+
 Block devices for the storage area: the simulated device that the block contract, the
 file systems and the crash tests run on, with power-loss and corruption injection, and a
 window onto part of a device (a partition). The `io::block_device` concept itself, its
 geometry and its argument checks are in `async-io` (`vtr/io/block.hpp`,
 `vtr/io/concepts.hpp`), and the shared contract suite is
 `vtr/io/testing/block_contract.hpp`, so a driver (virtio-blk, the Linux file backend)
-does not depend on this library.
+does not depend on this library. [USAGE.md](USAGE.md) shows it in use.
 
-Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
-unflushed one is whatever the fault chose).
-
-Untrusted input: none (the device model holds the test's own data)
-Footprint gate: `block_footprint`, `m1_footprint_uefi`
+Untrusted input: none (the device model holds the test's own data).
+Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 
 ## Files
 
@@ -53,7 +52,7 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`
   leave a sector part old and part new: during each write of a workload in turn
   (`cut_each_write`), or during its last ones, many times (`tear_writes`).
 
-## Fault injection
+### Fault injection
 
 At a power cut (`power_cut(faults)`, or `cut_power_after_writes(n, faults)`: the n-th
 write from now is accepted and then power fails while it is in flight) each unflushed
@@ -76,7 +75,7 @@ changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`
 (no completions until cleared). `stats()` counts writes kept, lost and torn, destages,
 injected failures and cancellations.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 
 The device works on caller memory it does not own (media, cache, log), which must
 outlive it. A lease given to an operation is owned by it until terminal completion and

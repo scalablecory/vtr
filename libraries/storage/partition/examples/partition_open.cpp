@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <expected>
 #include <optional>
+#include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 #include <vtr/block/legacy.hpp>
@@ -24,12 +26,19 @@ bool is_called(const partition::partition_info& part, std::u16string_view name) 
   return std::u16string_view(part.name.begin(), end) == name;
 }
 
-// Nothing when no partition has that name, or more than one. Throws std::bad_expected_access
-// when the table cannot be read: that says nothing about what is on the disk.
+// Nothing when no partition of the table has that name, or more than one. Throws
+// std::bad_expected_access when the table cannot be read, and std::runtime_error when there is
+// none or a part of it is not seen: the partition may be there all the same.
 vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view name) {
   std::vector<std::byte> memory(disk.geometry().block_size);
   vtr::lease buffer = vtr::lease::borrow(memory);
   const auto table = (co_await partition::read_table<32>(disk, buffer)).value();
+  if (table.k == partition::kind::none)
+    throw std::runtime_error("no table is found");
+  if (table.k == partition::kind::gpt && !table.primary_ok)
+    throw std::runtime_error("the second copy of the table may be an old one");
+  if (table.dropped != 0)
+    throw std::runtime_error("more than 32 partitions");
   std::optional<part_type> found;
   for (const partition::partition_info& part : table.partitions())
     if (is_called(part, name)) {
@@ -37,8 +46,6 @@ vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view na
         co_return std::nullopt;
       found.emplace(disk, part.first, part.count);
     }
-  if (table.dropped != 0) // there are more than 32, and one of those may have the name too
-    co_return std::nullopt;
   co_return found;
 }
 // guide: end
@@ -60,6 +67,8 @@ vtr::task<void> use(disk_type& disk, std::u16string_view name) {
     std::printf("block %llu: %s\n", static_cast<unsigned long long>(block),
                 written.status ? "written" : vtr::errc_name(written.status.error()));
   }
+  const auto safe = co_await part->flush(); // of the whole disk
+  std::printf("safe from a power cut: %s\n", safe ? "yes" : "no");
 }
 // guide: end
 
@@ -68,6 +77,8 @@ vtr::task<void> report(vtr::task<void> work) {
     co_await std::move(work);
   } catch (const std::bad_expected_access<partition::error>& e) {
     std::printf("cannot read the table: error %d\n", static_cast<int>(e.error()));
+  } catch (const std::runtime_error& e) {
+    std::printf("cannot tell: %s\n", e.what());
   }
 }
 
@@ -95,5 +106,7 @@ int main() {
               image[std::size_t{4096} * 512] == std::byte{0x2a} ? "yes" : "no",
               image[std::size_t{4352} * 512] == std::byte{0x2a} ? "yes" : "no");
   disk.fail_next(1);
+  run(disk, use(disk, u"settings"));
+  std::ranges::fill(std::span(image).first(512), std::byte{0});
   run(disk, use(disk, u"settings"));
 }

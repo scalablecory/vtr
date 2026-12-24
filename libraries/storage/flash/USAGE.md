@@ -1,19 +1,21 @@
 # flash: settings that are still there after the power went
 
-A thermostat keeps its temperature in a flash chip. Flash cannot be written over: 4096 bytes
-are erased together, and only then written. If the power goes in between, the old settings
-are gone and the new ones are not there yet. This library is what such code is written
-against: one interface for every flash chip, and a chip in memory whose power fails at the
-step that you name.
+A thermostat keeps its temperature in a flash chip. Flash cannot be written over: 4096
+bytes are erased together, and only then written. If the power goes in between, the old
+settings are gone and the new ones are not there yet. This library is what such code is
+written against: one interface for flash chips, and a chip in memory whose power fails at
+the step that you name.
 
-If your chip's maker or your system gives you a store for settings, and you trust it, use
-that. For files there is nothing here: this library has no file system for flash. An SD card
-or a drive is no raw flash either, since it can be written over: see [block](../block/USAGE.md).
+If your chip's maker or your system gives you a store for settings, such as NVS in ESP-IDF
+and Zephyr, use that. littlefs has files besides. Both have met more power cuts than the
+page of code below. Take this library when you have neither, or when you write such a
+store and want to test it. For files there is nothing here. An SD card or a drive is no
+raw flash either, since it can be written over: see [block](../block/USAGE.md).
 
 ## A first program
 
-This program cuts the power at each of the four steps of a save, from 19 to 21 degrees, and
-then looks at what is left:
+This program cuts the power at each of the four steps of a save, from 19 to 21 degrees,
+and then looks at what is left:
 
 <!-- example: examples/flash_first.cpp -->
 ```cpp
@@ -61,8 +63,8 @@ int main() {
 }
 ```
 
-The settings are saved by `settings.hpp`, beside it. Two erase units take turns, so the old
-ones stay until the new ones are complete:
+The settings are saved by `settings.hpp`, beside it. Two erase units take turns, so the
+old ones stay until the new ones are complete:
 
 <!-- example: examples/settings.hpp -->
 ```cpp
@@ -124,12 +126,13 @@ vtr::task<settings> load(Flash& flash) {
   co_return one.number > other.number ? one : other;
 }
 
-// When it returns, the settings are safe. One save at a time.
+// When it returns, the chip has said that the settings are written. It uses the first two erase
+// units of the flash. One save at a time, and no load() meanwhile.
 template <vtr::flash::device Flash>
 vtr::task<void> save(Flash& flash, std::int32_t celsius) {
   const vtr::flash::geometry size = flash.geometry();
-  if (size.bytes / size.erase_unit < 2 || size.erase_unit < sizeof(settings))
-    throw std::length_error("no room for the settings");
+  if (size.erase_unit < sizeof(settings) || size.bytes / size.erase_unit < 2)
+    throw std::length_error("no room for the settings, or the chip is not open");
   const settings one = co_await look(flash, 0);
   const settings other = co_await look(flash, size.erase_unit);
   settings next{.number = std::max(one.number, other.number) + 1, .celsius = celsius};
@@ -166,36 +169,46 @@ no cut:                        21 degrees
 At no step are the settings lost. In the fourth line the new ones are complete, though the
 program never heard of it: it must live with both.
 
-The chip in memory has two erase units of 4096 bytes. `cells` is what it holds, `states` is
-its own notebook, and both must outlive it. `world` is a clock whose time passes at once.
-Link `vtr::flash`, and `vtr::simulation` for that clock.
+**`save` erases the first two units of the chip.** If your board starts from this chip,
+its program is probably there. Settings and the log below on one chip also erase each
+other. Give each of them a place of its own, and add that to every offset.
+
+The chip in memory has two erase units of 4096 bytes. `cells` is what it holds. `states`
+is its notebook, with one entry for each program unit. Both must outlive it. `world` is a
+clock whose time passes at once. Link `vtr::flash`, and `vtr::simulation` for that clock.
+
+`borrow` lends your memory to the flash until the request is done, and `commit` says how
+many of its bytes are filled.
 
 ### What a power cut leaves
 
 Why does `look` read the same bytes 16 times? Because a cell that was half written or half
 erased may read as a 1 now and as a 0 later. This is how flash surprises people:
 
-- **It reads as erased, and is not.** All bytes 0xff do not mean that you may write. Only an
-  `erase` that returned says that. So after a restart, erase before you write.
-- **It reads right once.** Settings that the power broke off can have the right checksum the
-  first time, and not the next. A program that trusted them then erases the older ones, and
-  has nothing.
+- **It reads as erased, and is not.** All bytes 0xff do not mean that you may write. Only
+  an `erase` that succeeded says that. So after a restart, erase before you write.
+- **It reads right once.** Settings that the power broke off can have the right checksum
+  the first time, and not the next. A program that trusted them then erases the older
+  ones, and has nothing.
 
-Sixteen equal readings are no proof. They make it unlikely on this chip in memory, which is
-made to be worse than most. Where you can, write a new copy of what you found after such a
-start.
+**Sixteen equal readings are no proof.** The chip in memory decides anew at each reading,
+and there they are enough. A real cell may read the same all day and differ tomorrow. We
+tried that too, with cells that change only at a restart, and then 126 of 4800 double cuts
+lost everything. The opposite can happen as well: one wrong reading makes good settings
+look broken. If you cannot live with that, take three units in turn, so that a save never
+erases one of the two newest copies.
 
-A save erases one of the two units. Winbond gives its W25Q128JV 100,000 erases a unit. With
-a save every hour, two units last for more than 20 years. With one every minute, they last
-139 days.
+A save erases one of the two units. Winbond gives its W25Q128JV 100,000 erases a unit.
+With a save every hour, two units last for more than 20 years. With one every minute, they
+last 139 days.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Keep a log
 
-When something is written often, use more units and erase less. A lift's black box writes an
-entry of 12 bytes for each ride, one behind the other, and erases a unit only when it comes
-to its beginning:
+When something is written often, use more units and erase less. A lift's black box writes
+an entry of 12 bytes for each ride, one behind the other, and erases a unit only when it
+comes to its beginning:
 
 <!-- example: examples/flash_log.cpp#log -->
 ```cpp
@@ -210,13 +223,15 @@ template <vtr::flash::device Flash>
 class black_box {
 public:
   explicit black_box(Flash& flash) : flash_(&flash), size_(flash.geometry()) {
-    if (size_.bytes / size_.erase_unit < 2 || size_.erase_unit < step())
-      throw std::length_error("no room for the log");
+    if (size_.erase_unit == 0 || size_.erase_unit < step() || size_.bytes / size_.erase_unit < 2)
+      throw std::length_error("no room for the log, or the chip is not open");
   }
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
   vtr::task<void> start() {
+    number_ = 0;
+    next_ = 0;
     std::uint64_t newest_at = 0;
     for (std::uint64_t at = 0; at < size_.bytes; at = after(at)) {
       const entry found = co_await read(at);
@@ -233,7 +248,7 @@ public:
     ++number_;
   }
 
-  // When it returns, the entry is safe. After a throw, call start() again.
+  // When it returns, the entry is written. After a throw, call start() again.
   vtr::task<void> add(std::uint32_t floor) {
     if (next_ % size_.erase_unit == 0) { // its oldest entries go
       const auto erased = co_await flash_->erase(next_, size_.erase_unit);
@@ -282,7 +297,8 @@ private:
 };
 ```
 
-Four days, on a chip that writes 16 bytes at once. The first two end in a power cut:
+Four days, on a chip that writes 16 bytes at once. The first two and the last end in a
+power cut. After that one write fails, and the box starts again and goes on:
 
 <!-- output: examples/flash_log.out -->
 ```text
@@ -290,42 +306,60 @@ Four days, on a chip that writes 16 bytes at once. The first two end in a power 
  44 rides; the box has  89 entries, 1 to 90
 300 rides; the box has 390 entries, 1 to 391
 348 rides; the box has 649 entries, 92 to 741
+  3 rides; the box has 351 entries, 393 to 745
 places programmed without an erase: 0
 ```
 
 After each restart the log goes on in the next unit and leaves the rest of the old one
 empty. That is the price for not knowing what the cut left. It also skips a number, so the
-gap in the numbers shows the restart. When the chip is full, the oldest unit goes: the last
-line has entries from 92 on.
+gap in the numbers shows the restart.
 
-A device that restarts all the time wears its flash out this way: each start with an entry
-after it erases a unit.
+**A device that restarts all the time loses its history.** When the chip is full, each
+start with a ride after it erases the oldest unit, full of entries. The last line shows
+it: three rides, two starts, and the entries went from 649 to 351. It also wears the flash
+out.
 
 `program` writes whole program units, and each of them once between two erases. How large
 they are is in `geometry().program_unit`: 1 byte for many chips, 16 or 256 for others. The
-log pads its entries to it.
+log pads its entries to it. With [spi-nor](../spi-nor/USAGE.md#when-it-goes-wrong) this
+number is what you told the driver, and 1 if you told it nothing: look for "ECC" in the
+chip's data sheet.
+
+**Entries that share a page can go together.** The power cut of some chips damages the
+whole page that was being written, 256 bytes for most, and with it the entries before. If
+yours may do that, give each entry a page.
 
 ## When it goes wrong
 
 A failure is thrown, as a `vtr::failure` with a text:
 
 - **`not connected`**: the power is off, or no chip answers.
-- **`I/O failure`**: the chip says that an erase or a write failed. What it covered may now
-  read as anything, and differently each time, until you erase it.
-- **`timed out`**: the chip stays busy for longer than it may. The next request tries again.
+- **`I/O failure`**: the chip says that an erase or a write failed.
+- **`timed out`**: the chip stays busy for longer than it may. The next request waits for
+  it again.
 - **`read-only`**: the chip is protected.
-- **`invalid argument`**: not on whole units, past the end, or no bytes. Nothing was changed.
+- **`invalid argument`**: not on whole units, past the end, or no bytes. Nothing was
+  changed.
 
-Two results are returned in place of that: `canceled`, and `no_buffer_space` from a driver
-without memory. `.value()` on them, as in the examples, throws
-`std::bad_expected_access`, which a `catch` for `vtr::failure` does not see. A program that
-cancels nothing and gives its driver a pool that grows meets neither.
+After an erase or a write that ended with one of the first three, or was canceled, the
+place may read as anything, and differently each time. Erase it before you write there
+again.
 
-What no error tells you: a chip can say "done" and be wrong. Read back what matters. `put`
-in the [spi-nor guide](../spi-nor/USAGE.md#write-and-check-a-new-program) does.
+Two results are returned in place of a throw: `canceled`, and `no_buffer_space` from a
+driver without memory. `.value()` on them, as in the examples, throws
+`std::bad_expected_access`, which a `catch` for `vtr::failure` does not see. A program
+that cancels nothing and gives its driver a pool that grows meets neither.
 
-Requests may be under way at the same time, but have no order. Do not erase while something
-reads or writes the same unit: wait for the one, then ask for the other.
+What no error tells you:
+
+- **A chip can say "done" and be wrong.** `save` does not look. Read back what matters, as
+  `put` in the [spi-nor guide](../spi-nor/USAGE.md#write-and-check-a-new-program) does.
+- **A chip that is not there reads as erased.** `load` then finds no settings, with the
+  number 0, and the 20 degrees are what the code begins with. Look at `number`.
+
+Requests may be under way at the same time, but have no order. Do not erase or write while
+something reads or writes the same place, so no `load` during a `save` either: wait for
+the one, then ask for the other.
 
 ## Testing your program
 
@@ -352,7 +386,7 @@ vtr::task<void> two_cuts(memory_device& flash, unsigned first, unsigned second, 
   flash.power_on();
   const thermostat::settings kept = co_await thermostat::load(flash);
   const thermostat::settings later = co_await thermostat::load(flash);
-  if (kept.celsius < 19 || later.celsius != kept.celsius)
+  if (kept.number == 0 || kept.celsius < 19 || later.celsius != kept.celsius)
     ++lost;
 }
 
@@ -379,31 +413,35 @@ programmed by  16 bytes: 4800 times two cuts, settings lost 0 times
 programmed by 256 bytes: 4800 times two cuts, settings lost 0 times
 ```
 
-`cut_at` counts steps: each unit erased and each page written is two of them, one during
-the work and one after it. Try every step, a few hundred values of `seed`, and each
-program unit that your chips have.
+`cut_at(n)` counts steps from the call, beginning with 0. Erasing a unit is two steps:
+`cut_at` can hit it while it works, or right after. Writing a page of 256 bytes is two,
+too. Reading is none. `power_on()` gives the power back. Try every step, a few hundred
+values of `seed`, and each program unit that your chips have.
 
 Two counters in `stats()` find what a real chip would let pass without a word:
 `unerased_programs`, for writes to a place that was not erased, and `forbidden_overlaps`,
 for requests that got in each other's way. Both should be 0 at the end of a test.
-`fail_next()` makes the next step fail, and `stick()` makes the chip stay busy.
+`fail_next()` makes the next request fail, a read too, and `stick()` makes the chip stay
+busy.
 
-Some chips damage more than what they were writing. Test with
-`{.damage = vtr::flash::cut_damage::whole_page}` too, if you write a page in several pieces.
+`{.damage = vtr::flash::cut_damage::whole_page}` is the chip that damages what stood in
+the page before. The settings above pass it, and the log does not.
 
-A driver of your own is tested by `vtr/flash/testing/contract.hpp`, which cuts the power at
-each step as well.
+A driver of your own is tested by `vtr/flash/testing/contract.hpp`. It cuts the power at
+each step as well, if you tell it how. It erases the chip that you give it.
 
 ## Where it works today
 
 | Your flash | |
 |---|---|
 | A chip in memory, for tests | yes |
-| A chip on SPI, such as Winbond's W25Q | through [spi-nor](../spi-nor/USAGE.md): tried in QEMU, not yet on a real chip |
+| A chip on SPI, such as Winbond's W25Q | through [spi-nor](../spi-nor/USAGE.md): tried on a chip of ISSI in QEMU, not yet on a real one |
 | The flash inside a microcontroller | no: nobody has written that driver yet |
 | NAND flash | no: it has bad blocks, which this interface does not know |
 
-The code on this page takes any `flash::device`, so it is the same for all of them.
+The code on this page takes any `flash::device`, so it is the same for all of them. Open
+the chip first, if its driver has an `open`: before that it has no size, and `save` throws
+`std::length_error`.
 
 A request costs one coroutine frame from the heap, and what the driver needs besides:
 [spi-nor's numbers](../spi-nor/USAGE.md#what-it-costs).
@@ -425,10 +463,10 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   whole program units. Wanted: `co_await flash.program(place, next)`, which does.
 - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: one write takes a vector, a
   lease and a count. Wanted: the same line as above.
-- `programmed.status.value();` breaks 2: a request without memory comes back as a value, and
-  a program that drops the result goes on as if it had been written. Wanted: a throw.
-- `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: the chip in memory
-  asks its user for its notebook, in the right size. Wanted: `flash::simulated_chip
-  chip({.units = 2});`.
-- "A filesystem, wear levelling" breaks 4: a unit that is written most wears out first. Wanted: a store
-  that spreads the erases.
+- `programmed.status.value();` breaks 2: a request without memory comes back as a value,
+  and a program that drops the result goes on as if it had been written. Wanted: a throw.
+- `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: the chip in
+  memory asks its user for its notebook, in the right size. Wanted:
+  `flash::simulated_chip chip({.units = 2});`.
+- "A filesystem, wear levelling" breaks 4: a unit that is written most wears out first.
+  Wanted: a store that spreads the erases.

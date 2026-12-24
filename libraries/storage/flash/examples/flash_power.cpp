@@ -30,7 +30,7 @@ vtr::task<void> two_cuts(memory_device& flash, unsigned first, unsigned second, 
   flash.power_on();
   const thermostat::settings kept = co_await thermostat::load(flash);
   const thermostat::settings later = co_await thermostat::load(flash);
-  if (kept.celsius < 19 || later.celsius != kept.celsius)
+  if (kept.number == 0 || kept.celsius < 19 || later.celsius != kept.celsius)
     ++lost;
 }
 

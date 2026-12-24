@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`: a list of a disk's partitions, one found by its name, and a
+  disk image. Its examples replace `partition_example`. Hazards named: no table found does
+  not mean an empty disk; the second copy of a GPT may be lost without a word; the second
+  copy may be an old one; a disk whose failed reads throw.
 - The bodies of the parsers and of `read_table` move to `detail/partition_impl.hpp`
   (a pure move: `partition.hpp` keeps the declarations and their contracts).
 - The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8

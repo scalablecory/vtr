@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`: a game's score that survives a power cut, on a disk in memory
+  and on a file. Its examples replace `block_example`.
 - New: `testing/torn_writes.hpp`, sweeps of power cuts that tear the write they interrupt
   (was the `fat` tests' own; used by `fat` and `exfat`).
 - New: `testing/kept_files.hpp`, whether a file system's repair kept the files that the

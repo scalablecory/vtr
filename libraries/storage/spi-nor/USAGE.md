@@ -2,18 +2,20 @@
 
 It sits on nearly every board, holds a few megabytes and costs less than a coffee. To use
 one you look up its size, its erase units, its times and its commands, and next year the
-shop sells another. This library asks the chip instead. It then erases, writes and reads it,
-waits for each step without stopping your other tasks, and notices when the chip did not do
-what it was told.
+shop sells another. This library asks the chip instead. It then erases, writes and reads
+it, waits for each step without stopping your other tasks, and notices most of what goes
+wrong.
 
 On Linux the kernel does this, and gives you `/dev/mtd0`. This library is for a board with
 no operating system, or whose bus is yours. If your program may stand still while a chip
-erases, the maker's own example code is shorter.
+erases, the maker's own example code is shorter. Other drivers without a system exist,
+such as SFUD, and have met real chips, which this one has not. Take this one if you have
+tasks that must go on meanwhile, or want to test on a chip that fails when you say so.
 
 ## A first program
 
-What chip is this, and what is on it? The question goes to a simulated chip, and then to an
-empty socket:
+What chip is this, and what is on it? The question goes to a simulated chip, and then to
+an empty socket:
 
 <!-- example: examples/spi_nor_first.cpp -->
 ```cpp
@@ -109,7 +111,12 @@ The size comes from a table in the chip, called SFDP, and not from a list of our
 maker's code is the only thing that `maker` had to look up. A chip without a table is
 refused: the driver does not guess.
 
-`bench.hpp` makes the simulated bus and chip, and is the only file that a board replaces:
+**Is it the chip that your board starts from, and larger than 16 MiB?** Then `open` alone
+may change something. Some of these chips are switched to addresses of four bytes, and
+stay so. The board's own start asks with three, and reads the wrong place until the chip
+was without power. [The README](README.md#known-hazards) says which.
+
+`bench.hpp` makes the simulated bus and chip:
 
 <!-- example: examples/bench.hpp -->
 ```cpp
@@ -173,8 +180,8 @@ struct bench {
 
 The driver takes three things. `loop` runs its tasks. `line` is the bus with this chip's
 wire and speed. From `buffers` it takes the memory for one transfer at a time, of
-`whole_page_buffer` bytes. All three must outlive it. Link `vtr::spi-nor`, and for the bench
-`vtr::pools` and `vtr::simulation`.
+`whole_page_buffer` bytes. This pool grows as needed. All three must outlive the driver.
+Link `vtr::spi-nor`, `vtr::pools` for the buffers, and `vtr::simulation` for the bench.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -192,8 +199,8 @@ enum class outcome { good, differs };
 template <vtr::flash::device Flash>
 vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::byte> image) {
   const vtr::flash::geometry size = flash.geometry();
-  if (image.empty())
-    throw std::length_error("an empty image");
+  if (image.empty() || size.erase_unit == 0)
+    throw std::length_error("an empty image, or a chip that is not open");
   const std::uint64_t units = (image.size() + size.erase_unit - 1) / size.erase_unit;
   const auto erased = co_await flash.erase(offset, units * size.erase_unit);
   erased.value();
@@ -221,21 +228,26 @@ vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::
 }
 ```
 
-**It erases what is there, in whole erase units.** With an image of 5,000 bytes and units of
-4,096, 8,192 bytes are gone. Do not put anything else that you need into the last unit. If
-the power goes in the middle, the place holds neither the old program nor the new one. So
-write to a second place, and only then change which of the two is started.
+**It erases what is there, in whole erase units.** With an image of 5,000 bytes and units
+of 4,096, 8,192 bytes are gone. Do not put anything else that you need into the last unit.
+If the power goes in the middle, the place holds neither the old program nor the new one.
+So write to a second place, and only then change which of the two is started.
 
-Reading back finds what the chip does not report. It says that the bytes are there now, not
-that the image was the right one: a checksum from whoever sent it says that.
+Reading back finds what the chip does not report. It says that the bytes are there now,
+not that the image was the right one: a checksum from whoever sent it says that.
+
+Your memory goes to the chip as a lease: `borrow` names it, and `commit` says how many of
+its bytes are filled. `read` takes any place and length. `erase` wants whole erase units
+and refuses anything else, and `program` whole program units.
 
 `put` works on any `flash::device`. For settings, and for logs, see
 [flash](../flash/USAGE.md).
 
 ## Put it on a board
 
-This is a Raspberry Pi 3 without an operating system. The chip is on the pins 19, 21, 23 and
-24 of its header:
+This is a Raspberry Pi 3 without an operating system. The chip is on the pins 19, 21, 23
+and 24 of its header, and needs ground and 3.3 volts besides (look at its data sheet: some
+take 1.8, and none takes 5). Its legs WP# and HOLD# belong to 3.3 volts too:
 
 <!-- example: examples/spi_nor_pi.cpp#board -->
 ```cpp
@@ -268,10 +280,11 @@ bool show_chip_on_pi(std::uint32_t core_hz, int (*print)(const char*, ...)) {
 }
 ```
 
-This function has been compiled and not run. `core_hz` is the Pi's core clock. With too low a
-number the bus runs too fast. [The spi guide](../../platform/spi/USAGE.md#put-it-on-a-board)
-says where it comes from, and how to hold it still. `never_idle` keeps the processor busy: a
-program that also waits for other things has an interrupt for that.
+This function has been compiled and not run. `core_hz` is the Pi's core clock. With too
+low a number the bus runs too fast. [The spi
+guide](../../platform/spi/USAGE.md#put-it-on-a-board) says where it comes from, and how to
+hold it still. `never_idle` keeps the processor busy: a program that also waits for other
+things has an interrupt for that.
 
 Start slowly, with 1 MHz, if the wires are long.
 
@@ -279,7 +292,7 @@ Start slowly, with 1 MHz, if the wires are long.
 
 | Board | |
 |---|---|
-| QEMU's `sifive_u` (RISC-V), with its chip of 32 MiB | yes: a test writes, reads back and compares the whole chip |
+| QEMU's `sifive_u` (RISC-V), with its chip of 32 MiB | yes: a test writes in two places, reads back, and compares the whole chip's file |
 | QEMU's Raspberry Pi 3, with its Winbond chip of 1 MiB | not tried with this driver |
 | A real Raspberry Pi 3 | not tried |
 | Pi 5, or a chip with a DesignWare SPI block | there are bus drivers ([rp1](../../../hal/rp1/README.md), [designware](../../../hal/designware/README.md)); not tried together |
@@ -301,7 +314,7 @@ real chip: it switches a check off.
 ## When it goes wrong
 
 A failure is thrown, as a `vtr::failure` with a text. `put` met these, on a chip that was
-told to misbehave:
+told to misbehave (`update` calls `open` and `put`, and prints how it ended):
 
 <!-- example: examples/spi_nor_update.cpp#faults -->
 ```cpp
@@ -329,28 +342,40 @@ failed: timed out
 failed: read-only
 ```
 
-The second line of trouble is the one to remember. The chip failed, said that all was well,
-and only the reading back found it.
+"It does not hold what I wrote" is the line to remember. The chip failed, said that all
+was well, and only the reading back found it.
 
 From `open`:
 
 - **`not connected`**: all ones or all zeros came. No chip, no power, or a wrong wire.
-- **`unsupported`**: a chip answers, but its table is missing or cannot be used.
-  `chip.table()` says which. If you know the chip, `device_config::correct` can fill in what
-  the table does not say.
+- **`unsupported`**: a chip answers, but its table is missing or cannot be used, or came
+  damaged over a bad wire. `chip.table()` often says more. If you know the chip,
+  `device_config::correct` can fill in what the table does not say.
 - **`timed out`**: it was busy for more than five seconds.
 
 Later:
 
-- **`read-only`**: a protection bit is set. The driver never changes it, and refuses the
-  whole chip although the bit may protect only a part.
-- **`closed`**: `open` has not succeeded yet.
-- **`I/O failure`** and **`timed out`**: that place is now undefined. Erase it before you
-  use it again.
+- **`read-only`**: a protection bit is set. The driver never changes it, and refuses to
+  write anywhere, although the bit may protect only a part. Reading works.
+- **`closed`**: the last `open` did not succeed.
+- **`I/O failure`** and **`timed out`** from an erase or a write: that range is now
+  undefined. Erase it again before you use it. A busy chip may need a while until it takes
+  that.
+- **The same from a read**: nothing in the chip has changed. Read again, and erase
+  nothing.
 
-**A chip that is pulled out reads as erased.** Reads do not notice it: all ones come from an
-empty socket, and from an erased chip. A write or an erase does notice. If the chip lost its
-power alone, call `open` again.
+A result can also be a value: `no_buffer_space` from a pool that does not grow, and
+`canceled`. `.value()` on them throws `std::bad_expected_access`, which a `catch` for
+`vtr::failure` does not see. Without `.value()`, nobody sees them at all.
+
+**A chip that is pulled out reads as erased.** Reads do not notice it: all ones come from
+an empty socket, and from an erased chip. A write or an erase to it fails. But when the
+power only blinks in the middle of an erase, the chip looks ready, and the erase may be
+reported as good. The reading back finds that too.
+
+**If the chip lost its power alone, call `open` again, and only when nothing else is under
+way.** An `open` in the middle of a write sends the rest of that write to a wrong place,
+and no error says so. This is a fault of the driver, and is on our list.
 
 Some chips correct errors over 16 bytes, and must be written in such pieces. Their table
 does not say so. Look in the data sheet for "ECC", and set `{.program_unit = 16}`.
@@ -385,12 +410,14 @@ the driver: 312 bytes, and a buffer of 270 for each operation under way
 ```
 
 The first line is what any task costs in this loop. The memory is free again after each
-operation. An operation also holds a buffer while it waits for its turn. With a pool of two
-buffers, a third operation is refused with `no_buffer_space`.
+operation. An operation of several pieces holds its buffer to the end. With a pool of two
+buffers, a third long one at the same time ends with `no_buffer_space`.
 
-The erase takes nearly all of the time, and the processor is free meanwhile. A read does not
-wait for the whole of a long erase, but for the unit under way: 45 ms typically for this
-chip, and up to 400.
+The erase takes nearly all of the time, and other tasks run meanwhile. A read does not
+wait for the whole of a long erase, but for the unit under way: 48 ms here. Real chips can
+erase 64 KiB as one unit, and the driver uses that where it fits. A read can then wait for
+the time that the data sheet gives for it, which may be a second or two. In a range that
+is being erased, a read finds some units erased and others not.
 
 ## Testing your program
 
@@ -399,8 +426,9 @@ something there or look. `on.part` is the chip:
 
 - `fail_next(...)`, `stick()` and `protect(...)` are shown above;
 - `on.bus.connect(0, nullptr)` pulls it out;
-- `cut_at(n)` takes its power away in the middle of the erase or the write that comes after
-  `n` others, and `power_on()` gives it back. Call `chip.open()` then.
+- `cut_at(n)` takes its power away in the middle of an erase or a write, after `n` others
+  were done, and `power_on()` gives it back. Each erase unit and each page counts. Call
+  `chip.open()` then.
 
 What your code does after a power cut is found sooner on
 [flash](../flash/USAGE.md#testing-your-program)'s `memory_device`. It takes the same code,
@@ -410,15 +438,15 @@ because both are a `flash::device`, and it tries many kinds of damage quickly.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The driver mistrusts the chip as it should, but no real chip has tested that yet, and it uses
-one data line where most chips have four.
+The driver mistrusts the chip as it should, but no real chip has tested that yet, and it
+uses one data line where most chips have four.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::paged_buffer_pool<> buffers{vtr::spi_nor::whole_page_buffer};` breaks 1: the caller
-  brings the driver's own buffer. Wanted: `spi_nor::device chip(loop, line);`.
-- `const auto opened = co_await chip.open();` breaks 2: whether there is a chip comes in two
-  ways, a throw and a value to look at. Wanted: `co_await chip.open();`, which throws.
+- `vtr::paged_buffer_pool<> buffers{vtr::spi_nor::whole_page_buffer};` breaks 1: the
+  caller brings the driver's own buffer. Wanted: `spi_nor::device chip(loop, line);`.
+- `const auto opened = co_await chip.open();` breaks 2: whether there is a chip comes in
+  two ways, a throw and a value to look at. Wanted: `co_await chip.open();`, which throws.
 - `inline const char* maker(std::uint8_t code) {` breaks 4: the maker is a number. Wanted:
   `chip.id().maker()`.
 - `vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::byte> image) {`

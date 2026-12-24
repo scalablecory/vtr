@@ -2,12 +2,15 @@
 
 Status: experimental (0.1.0). Decision 0080.
 
+Names: target `vtr::sd`, include `<vtr/sd/...>`, namespace `vtr::sd`.
+
 SD memory cards as block devices: the card's initialization, identification and data
 transfer commands (SD Physical Layer Simplified Specification 9.10), and
 `sd::card<Host, Timers>`, an `io::block_device` over any SD host controller. The
 controllers are drivers in `hal/` (`hal/sdhci`, `hal/bcm2835`'s `sdhost.hpp`); this
 library names no register. It is not an SDIO, MMC or eMMC driver. `sd::card` runs a card
 at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Command set, response types, R1 card status bits and states, OCR bits.
 - CSD versions 1 and 2 (capacity, maximum transfer rate) and CID parsing.
@@ -22,12 +25,13 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
   it, for the library's tests and the controllers'.
 
 Entry points: `sd::card(host, timers)`, `init(cancel)`, `geometry()`, `read_blocks`,
-`write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the same with
-`high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller` and
-`sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
+`write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the
+same with `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller`
+and `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
 
-Untrusted input: card responses (R1, R2, R3, R6, R7 words) and the bytes a controller reports moved, fuzzed by `sd_response_fuzz`
-Footprint gate: `sd_footprint`
+Untrusted input: a card's responses and byte counts, fuzzed by `sd_response_fuzz`.
+
+Footprint gate: `sd_footprint`.
 
 ## Files
 
@@ -121,7 +125,7 @@ request runs. `init()` keeps its `io::result<void>` until 13j's E9. `legacy::car
 - The command time limit relies on the host completing a request once polled (hal/sdhci
   completes with `closed` after shutdown); a host that is never polled hangs a request.
 
-## Status errors and lost cards
+### Status errors and lost cards
 
 - A data command, CMD6 and a flush's CMD13 succeed only if the response gives the card's
   state as `tran`, the one state they are taken in (4.8). Some controllers (the BCM2835's

@@ -29,13 +29,15 @@ template <vtr::flash::device Flash>
 class black_box {
 public:
   explicit black_box(Flash& flash) : flash_(&flash), size_(flash.geometry()) {
-    if (size_.bytes / size_.erase_unit < 2 || size_.erase_unit < step())
-      throw std::length_error("no room for the log");
+    if (size_.erase_unit == 0 || size_.erase_unit < step() || size_.bytes / size_.erase_unit < 2)
+      throw std::length_error("no room for the log, or the chip is not open");
   }
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
   vtr::task<void> start() {
+    number_ = 0;
+    next_ = 0;
     std::uint64_t newest_at = 0;
     for (std::uint64_t at = 0; at < size_.bytes; at = after(at)) {
       const entry found = co_await read(at);
@@ -52,7 +54,7 @@ public:
     ++number_;
   }
 
-  // When it returns, the entry is safe. After a throw, call start() again.
+  // When it returns, the entry is written. After a throw, call start() again.
   vtr::task<void> add(std::uint32_t floor) {
     if (next_ % size_.erase_unit == 0) { // its oldest entries go
       const auto erased = co_await flash_->erase(next_, size_.erase_unit);
@@ -113,6 +115,26 @@ vtr::task<void> a_day(memory_device& flash, std::uint32_t rides) {
   std::printf("%3u rides", added);
 }
 
+// The power stays, and one write fails after two rides. A third follows.
+vtr::task<void> a_bad_write(memory_device& flash) {
+  black_box box(flash);
+  co_await box.start();
+  co_await box.add(1);
+  co_await box.add(2);
+  flash.fail_next();
+  bool failed = false;
+  try {
+    co_await box.add(3);
+  } catch (const vtr::io_failure&) {
+    failed = true;
+  }
+  if (failed) {
+    co_await box.start();
+    co_await box.add(3);
+  }
+  std::printf("  3 rides");
+}
+
 vtr::task<void> count(memory_device& flash) {
   black_box box(flash);
   std::vector<std::uint32_t> numbers;
@@ -140,6 +162,8 @@ int main() {
     flash.power_on();
     vtr::exec::run(loop, count(flash), world);
   }
+  vtr::exec::run(loop, a_bad_write(flash), world);
+  vtr::exec::run(loop, count(flash), world);
   std::printf("places programmed without an erase: %llu\n",
               static_cast<unsigned long long>(flash.stats().unerased_programs));
 }

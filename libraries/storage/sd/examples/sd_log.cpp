@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <expected>
 #include <span>
 #include <string>
@@ -40,6 +41,19 @@ vtr::task<part_type> find_card(card_type& card) {
   co_return part_type(card, table.parts[0].first, table.parts[0].count);
 }
 
+vtr::task<std::expected<void, fat::error>> append(fat::volume<part_type>& volume,
+                                                  std::string& line) {
+  auto file = co_await volume.open("/weather.csv", {.create = true});
+  if (!file)
+    co_return std::unexpected(file.error());
+  vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
+  bytes.commit(static_cast<std::uint32_t>(line.size()));
+  const auto written = co_await volume.write(*file, file->size, std::move(bytes));
+  if (!written.first)
+    co_return std::unexpected(written.first.error());
+  co_return std::expected<void, fat::error>{};
+}
+
 // Adds a line to /weather.csv on that card. All is written before the end, and nothing is
 // remembered, so between two calls the card may be taken out. Throws
 // std::bad_expected_access when it did not work.
@@ -48,15 +62,16 @@ vtr::task<void> add_line(card_type& card, std::string line) {
   std::vector<std::byte> sectors(8 * 512);
   fat::volume<part_type> volume;
   (co_await volume.mount(part, sectors)).value();
-  if (volume.needs_repair()) { // it was pulled out in the middle of a write
+  if (volume.needs_repair()) { // a write was broken off, ours or another's
     std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    (co_await fat::repair(volume, bitmap)).value();
+    fat::repair_report done;
+    (co_await fat::repair(volume, bitmap, &done)).value();
+    std::printf("repaired the card, %u files lost their end\n", done.tails);
   }
-  fat::file file = (co_await volume.open("/weather.csv", {.create = true})).value();
-  vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
-  bytes.commit(static_cast<std::uint32_t>(line.size()));
-  (co_await volume.write(file, file.size, std::move(bytes))).first.value();
-  (co_await volume.unmount()).value();
+  const auto written = co_await append(volume, line);
+  const auto closed = co_await volume.unmount(); // always, or a good card stays marked
+  written.value();
+  closed.value();
 }
 // guide: end
 
@@ -66,13 +81,15 @@ vtr::task<void> hour(card_type& card, std::string line) {
     co_await add_line(card, line + "\n");
     std::printf("%s written\n", line.c_str());
   } catch (const std::bad_expected_access<vtr::errc>& e) {
-    std::printf("%s lost, no card: %s\n", line.c_str(), vtr::errc_name(e.error()));
+    std::printf("%s lost, no use of a card: %s\n", line.c_str(), vtr::errc_name(e.error()));
   } catch (const std::bad_expected_access<fat::error>& e) {
     std::printf("%s lost, %s\n", line.c_str(),
                 e.error() == fat::error::not_fat ? "the card has no FAT file system"
                                                  : "the card fails, or is full");
   } catch (const std::bad_expected_access<vtr::partition::error>&) {
-    std::printf("%s lost, the card's partition table is damaged\n", line.c_str());
+    std::printf("%s lost, the card's partition table cannot be read\n", line.c_str());
+  } catch (const std::exception& e) { // no memory
+    std::printf("%s lost: %s\n", line.c_str(), e.what());
   }
 }
 // guide: end

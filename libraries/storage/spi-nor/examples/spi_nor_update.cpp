@@ -21,8 +21,8 @@ enum class outcome { good, differs };
 template <vtr::flash::device Flash>
 vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::byte> image) {
   const vtr::flash::geometry size = flash.geometry();
-  if (image.empty())
-    throw std::length_error("an empty image");
+  if (image.empty() || size.erase_unit == 0)
+    throw std::length_error("an empty image, or a chip that is not open");
   const std::uint64_t units = (image.size() + size.erase_unit - 1) / size.erase_unit;
   const auto erased = co_await flash.erase(offset, units * size.erase_unit);
   erased.value();

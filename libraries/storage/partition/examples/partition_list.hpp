@@ -18,13 +18,13 @@ inline const char* in_words(partition::error code) {
   case partition::error::no_signature:
   case partition::error::bad_revision:
   case partition::error::bad_size:
-    return "there is no table where one should be";
+  case partition::error::loop: // more than 64 partitions inside another
+    return "the table is damaged, or of a kind that this program does not know";
   case partition::error::bad_crc:
-    return "the table is damaged, and there is no good copy in the last block";
+    return "the table is damaged, and no good second copy was found";
   case partition::error::bad_lba:
   case partition::error::bad_entry:
-  case partition::error::loop:
-    return "the table contradicts itself, or was made for a larger disk";
+    return "the table is damaged, or was made for a larger disk";
   case partition::error::io:
     return "the disk cannot be read";
   }
@@ -78,7 +78,7 @@ vtr::task<void> show(Disk& disk) {
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
   if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
-    std::printf("the %s copy of the table is damaged\n", table->primary_ok ? "second" : "first");
+    std::printf("the %s copy of the table is not good\n", table->primary_ok ? "second" : "first");
 }
 
 } // namespace listing

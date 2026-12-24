@@ -7,6 +7,7 @@
 #include <exception>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
@@ -26,11 +27,11 @@ constexpr std::uint32_t frames_at = simulated::fifo_address;
 constexpr std::uint32_t interrupt_at = simulated::cause_address;
 
 // guide: read
-// Reads the frames that the chip has now.
+// Reads the frames that the chip has now. `stop` ends it between two frames, never within one.
 template <class Take>
-vtr::task<void> read_frames(bus_type::function_type& radio, std::span<std::byte> memory,
-                            Take& take) {
-  for (;;) {
+vtr::task<void> read_frames(bus_type::function_type& radio, std::span<std::byte> memory, Take& take,
+                            vtr::io::cancel_token stop) {
+  while (!stop.requested()) {
     std::array<std::byte, 2> head;
     (void)co_await radio.read(frames_at, sdio::addressing::fixed, 2, vtr::lease::borrow(head));
     const auto length =
@@ -66,23 +67,38 @@ vtr::task<void> receive_once(vtr::exec::executor& loop, bus_type& bus, Take& tak
     const auto pending = co_await bus.wait_interrupt(1u << radio_number, wait.token());
     if (pending) // end it first: a frame that comes from here on raises it again
       (void)co_await radio.write_byte(interrupt_at, 1);
-    co_await read_frames(radio, memory, take);
+    co_await read_frames(radio, memory, take, stop);
   }
 }
 
-// The same until `stop`, whatever fails: it starts the card anew. A chip that keeps half a
-// frame through that needs a command of its own in receive_once() to drop it.
+// The same until `stop`: after a failure it starts the card anew. A chip that keeps half a frame
+// through that needs a command of its own in receive_once() to drop it.
 template <class Take>
 vtr::task<void> receive(vtr::exec::executor& loop, bus_type& bus, Take take,
                         vtr::io::cancel_token stop) {
   while (!stop.requested()) {
     try {
       co_await receive_once(loop, bus, take, stop);
+    } catch (const vtr::invalid_argument& e) { // another kind of card: a new start changes nothing
+      std::printf("not our radio: %s\n", e.what());
+      co_return;
     } catch (const std::exception& e) {
       std::printf("the radio is off: %s\n", e.what());
     }
     (void)co_await loop.sleep_until(loop.now() + vtr::time::seconds(1), stop);
   }
+}
+// guide: end
+
+// guide: send
+// Sends a frame, with its length before it as the chip does.
+vtr::task<void> send_frame(bus_type::function_type& radio, std::span<const std::byte> frame) {
+  std::vector<std::byte> memory{static_cast<std::byte>(frame.size() & 0xff),
+                                static_cast<std::byte>(frame.size() >> 8)};
+  memory.insert(memory.end(), frame.begin(), frame.end());
+  vtr::lease bytes = vtr::lease::borrow(memory);
+  bytes.commit(static_cast<std::uint32_t>(memory.size())); // so many are filled
+  (void)co_await radio.write(frames_at, sdio::addressing::fixed, std::move(bytes));
 }
 // guide: end
 
@@ -116,6 +132,11 @@ vtr::task<void> events(bench& on) {
   on.send(60);
   on.send(1514);
   (void)co_await on.seconds(3);
+
+  auto radio = on.bus.function(radio_number); // that of this start
+  const std::vector<std::byte> frame(80);
+  co_await send_frame(radio, frame);
+  std::printf("sent; the chip got %zu bytes\n", on.card.functions[radio_number].fifo_in.size());
 
   std::puts("-- an answer is lost on the way");
   on.card.on_wire(simulated::wire::answer_dropped, sdio::cmd::io_rw_extended);

@@ -3,19 +3,21 @@
 Your program writes something that must survive a power cut. You test it: start it, kill
 it, look at the file. It is always there. We did that 200 times with a program that never
 flushes, and lost nothing, because the system still has the bytes when a program dies. A
-power cut takes them away. This library is a disk in memory that has a write cache, as real
-disks do, and loses it at the write that you name. The code under test also runs on a file,
-a card or a drive, since all of them are the same `io::block_device`.
+power cut takes them away. This library is a disk in memory that has a write cache, as
+real disks do, and loses it at the write that you name. The code under test also runs on a
+file, a card or a drive, since all of them are the same `io::block_device`.
 
 This is for code that writes to a disk itself, in blocks, with no file system. If your
-program writes files, `fsync` and `rename` are what you need, and this library cannot test
-them.
+program writes files, `fsync` and `rename` are what you need (and an `fsync` of the
+directory), or a database such as SQLite. This library cannot test them. You could write
+such a disk yourself, as an array and a list of writes. This one also tears blocks, and
+passes the same tests as our real drives.
 
 ## A first program
 
-A game saves its best score. This program plays ten rounds of it on a disk of 16 blocks. The
-power fails at the first write, then at the second, and so on, each with a hundred kinds of
-damage. It tries `save`, and then `store`, which does not flush:
+A game saves its best score. This program plays ten rounds of it on a disk of 16 blocks.
+The power fails at the first write, then at the second, and so on, each with a hundred
+kinds of damage. It tries `save`, and then `store`, which does not flush:
 
 <!-- example: examples/block_first.cpp -->
 ```cpp
@@ -166,15 +168,15 @@ without flush   the score is there  577 times, an older one 372, none at all  51
 Without the flush, one game in two finds less than it had saved, and some find nothing.
 The disk had said "written" each time, and that is all it had promised.
 
-**Written is not safe; flushed is.** Until a `flush` returns, a disk may keep a write, lose
-it, or write half of it, and in another order than yours. That is also why `save` flushes
-before it writes. After a crash the score in force may be in the cache only, and the new
-one goes over the other block.
+**Written is not safe; flushed is.** Until a `flush` returns, a disk may keep a write,
+lose it, or write half of it, and in another order than yours. That is also why `save`
+flushes before it writes. After a crash the score in force may be in the cache only, and
+the new one goes over the other block.
 
 The three pieces of memory belong to you and must outlive the disk: what is on it, its
-cache, and a log of what was not flushed. Each has room for 16 blocks here. A disk without
-a write cache needs only the first: `disk_type disk({.volatile_cache = false}, media, {},
-{});`.
+cache, and a log of what was not flushed. The first two have the size of the disk. **Make
+the log larger than all that a run writes between two flushes.** When it is full, or holds
+64 writes, the disk makes all of it safe by itself, and a missing flush stays hidden.
 
 Nothing comes by itself: a request is answered when `poll()` is called. Link `vtr::block`.
 
@@ -216,8 +218,8 @@ and a request that leaves the slice is refused with `invalid_argument`. So a mis
 cannot reach the rest of the disk.
 
 **A slice does not know what was in its blocks.** The program refuses a real disk, because
-on yours the blocks 100 and 101 are probably in use. Where the slice comes from a partition
-table, [partition](../partition/USAGE.md) finds it.
+on yours the blocks 100 and 101 are probably in use. Where the slice comes from a
+partition table, [partition](../partition/USAGE.md) finds it.
 
 The slice has to fit: `first` plus `count` past the end of the disk is a panic, not an
 error, so compare with `geometry()` first, as above. The disk must outlive the slice.
@@ -237,14 +239,18 @@ wants 512, as a file opened with `O_DIRECT` does.
 
 A write takes its buffer as a `vtr::lease`: `borrow` names the memory, and `commit` says
 how many of its bytes are filled. The memory stays yours, and the disk uses it until the
-request is done. Do not destroy a task while it waits for the disk, unless the memory
-outlives the disk.
+request is done. Do not destroy a task while it waits for the disk: the disk may still use
+its memory. For a file, the memory would have to live as long as the ring.
 
 Several tasks may ask at the same time. This disk takes 8 requests at once, and answers a
-ninth with `no_buffer_space`. For more, say `vtr::block::memory_device<32>`. What was asked
-at the same time has no order: a write that must come after another is asked after a flush.
+ninth with `no_buffer_space`. For more, say `vtr::block::memory_device<32>`.
 
-A request allocates nothing. Your task's own frame comes from the heap.
+**What was asked at the same time has no order.** Where one write must be safe before
+another, wait for the first, then flush, wait for that, and only then ask for the second.
+A flush covers only the writes that were done when you asked for it. This disk is kinder,
+and saves those on the way too, so it does not find this mistake.
+
+A request to this disk allocates nothing. Your task's own frame comes from the heap.
 
 ## When it goes wrong
 
@@ -288,38 +294,61 @@ not saved: read-only
 ```
 
 - **`I/O failure`**: a block that cannot be read or written, or no power. `load` passes it
-  on, on purpose. Had it skipped the block, it would have said 700, and the next save would
-  have gone over the good 900.
+  on, on purpose. Had it skipped the block, it would have said 700, and the next save
+  would have gone over the good 900.
 - **A changed bit** is no failure: the disk does not know. The program finds it only
   because the score has a checksum. It then shows the older one and cannot say that there
   was a newer one.
 - **No answer** at all: `stall` stops the disk, and the task waits. No request has a time
-  limit here. Real drivers have one.
-- **`read-only`** for a disk that is locked.
+  limit, neither here nor on a file, a virtio disk or an NVMe drive. If you need one, your
+  program must have it. The SD card's driver has one.
+- **`read-only`** for a disk that is locked (the last line, from another disk).
 - **`invalid argument`** for a block that is not there or a buffer that does not fit.
 
-One result is returned, not thrown: `no_buffer_space`, for too many requests at once. It is
-in `status`, and `.status.value()` turns it into an exception of the standard library, which
-a `catch` for `vtr::failure` does not see. A canceled request ends the same way.
+One result is returned, not thrown: `no_buffer_space`, for too many requests at once. Real
+disks also say it when memory is short, so do not try again without end. It is in
+`status`, and `.status.value()` turns it into an exception of the standard library, which
+a `catch` for `vtr::failure` does not see. **An exception that leaves a task of
+`start_detached` ends the program.** Where several tasks use the disk, look at `status`
+first, or catch `std::exception`.
 
-After a failed write, the block may be old, new or half of each. After a failed flush, all
-that was not flushed before may be. Do not go on as if only the last write had failed.
+After a failed write, the block may be old, new or half of each. After a failed flush, the
+same is true of every write since the last good one.
+
+**After a failed flush, do not call `save` again.** Linux reports a failure once. The next
+flush may succeed though the lost blocks never reached the disk, and reading still shows
+them. `save` would then take such a score for a safe one, and write over the only one that
+is. Stop, and tell somebody. The simulated disk does not show this: a retry works there.
 
 ## Testing your program
 
-The loop of the first program is the test: every write of a run, times enough seeds. Count
-the writes of a run with `disk.stats().writes`. A few things it does not do by itself:
+The loop of the first program is the test: every write of a run, times enough seeds.
+`cut_power_after_writes(n)` counts from the call. The disk takes the write number `n`, and
+the power fails before it is done. `disk.stats().writes` says how many a run has: count
+them in a run without a cut, since refused ones count too.
+
+After each round, look whether it was one:
+
+- `stats().power_cuts` is 1. With a number larger than the run has writes there is no cut,
+  and `power_on()` still drops what was not flushed.
+- `stats().destages`, how often the disk emptied its log, is no more than your flushes.
+- Your task came to its end. `poll()` also says `false` when a task waits for something
+  else.
+
+A few things the loop does not do by itself:
 
 - **Let the program run on after a crash.** The first flush in `save` is there for a disk
-  that kept its power while the program died. Stop your task between two writes, start
-  again, and then cut the power.
+  that kept its power while the program died. Call `store` in place of `save` once, as if
+  the program had died before its flush. Then call `save`, and cut the power.
 - **Cut twice.** What a program does after a power cut is code too, and the power can fail
-  there.
+  there. Ask for the second cut after `power_on()`, which forgets the first.
 - **Lose all of it.** A cut picks from what a disk may do. With `{.keep = false, .tear =
-  false}` everything that was not flushed is gone, which finds a missing flush sooner.
-- **Blocks may be torn** at any byte: old at the beginning and new at the end, or the other
-  way. Most disks do not do that. With `{.torn_blocks = false}` each block is old or new,
-  and a write of several blocks can still be half done.
+  false}` everything that is still in the log is gone, which finds a missing flush sooner.
+- **Keep the write cache.** A disk can be made without one (`{.volatile_cache = false}`),
+  but a power cut damages nothing on it, not even the write on its way.
+- **Blocks may be torn** at any byte: old at the beginning and new at the end, or the
+  other way. Most disks do not do that. With `{.torn_blocks = false}` each block is old or
+  new, and a write of several blocks can still be half done.
 
 A driver of your own is tested by the suite that all of ours pass,
 `vtr/io/testing/block_contract.hpp` in [async-io](../../io/async-io/README.md).
@@ -350,5 +379,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: a slice that
   does not fit is a panic, so each caller compares. Wanted: `block::slice::of(file, 100,
   2)`, which throws.
-- "multiple queues, latency models" breaks 4: every request takes one `poll()`, so a program that is too
-  slow on a disk is not found here. Wanted: a time for each request.
+- "multiple queues, latency models" breaks 4: every request takes one `poll()`, so a
+  program that is too slow on a disk is not found here. Wanted: a time for each request.

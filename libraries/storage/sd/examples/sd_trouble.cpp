@@ -27,7 +27,7 @@ vtr::task<void> read(card_type& card, const char* when) {
     said = e.what();
   }
   std::printf("%-26s %s\n", when, said);
-  if (card.exchanged()) { // what the program remembers is of a card that is gone
+  if (!card.ready()) { // what the program remembers is of a card that is gone
     const auto found = co_await card.init({});
     std::printf("%-26s %s\n", "  so init():", found ? "a card" : vtr::errc_name(found.error()));
   }
@@ -44,9 +44,6 @@ int main() {
   const auto run = [&](const char* when) { vtr::exec::run(loop, read(card, when), world, slot); };
 
   run("before init():");
-  vtr::exec::run(
-      loop, [](card_type& c) -> vtr::task<void> { (co_await c.init({})).value(); }(card), world,
-      slot);
   run("a good card:");
   in_slot.data_crc_errors = 1; // a bad contact
   run("a bit lost on the way:");
@@ -65,4 +62,8 @@ int main() {
   in_slot.removed = true;
   run("no card:");
   run("again:");
+  in_slot.removed = false;
+  in_slot.power_cycle();
+  run("a card again:");
+  run("and then:");
 }

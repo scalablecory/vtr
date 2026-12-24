@@ -1,4 +1,5 @@
 before init():             closed
+  so init():               a card
 a good card:               read
 a bit lost on the way:     I/O failure
 again:                     read
@@ -11,3 +12,6 @@ and then:                  read
 no card:                   timed out
 again:                     not found
   so init():               unsupported
+a card again:              closed
+  so init():               a card
+and then:                  read
