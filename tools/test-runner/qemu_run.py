@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -33,16 +34,68 @@ AAVMF_VARS = '/usr/share/AAVMF/AAVMF_VARS.fd'
 SUCCESS = 33
 
 
-def output_file():
+def output_file(path=None):
     """A file for a child's stdout that the test reads (seek(0), read()) while the child
-    still writes it. The child shares this file description and its offset: without
-    O_APPEND, a write that lands between the test's seek and its read goes to wherever
-    the test left the offset (offset 0), and the test never sees that byte at the end
-    ("link p" for "link up" under load). With O_APPEND every write goes to the end."""
-    out = tempfile.TemporaryFile(mode='w+')
+    still writes it: PATH, emptied, or one without a name. The child shares this file
+    description and its offset: without O_APPEND, a write that lands between the test's
+    seek and its read goes to wherever the test left the offset (offset 0), and the test
+    never sees that byte at the end ("link p" for "link up" under load). With O_APPEND
+    every write goes to the end."""
+    out = open(path, 'w+') if path else tempfile.TemporaryFile(mode='w+')
     flags = fcntl.fcntl(out.fileno(), fcntl.F_GETFL)
     fcntl.fcntl(out.fileno(), fcntl.F_SETFL, flags | os.O_APPEND)
     return out
+
+
+def monitor_command(path, command, timeout=20):
+    """Runs COMMAND on the QEMU monitor whose socket is PATH, waiting for the next prompt."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(path)
+        for text in (None, command):
+            if text is not None:
+                s.sendall(text.encode() + b'\n')
+            seen = b''
+            while b'(qemu) ' not in seen:
+                data = s.recv(4096)
+                if not data:
+                    raise ConnectionError('QEMU closed its monitor before the prompt')
+                seen += data
+
+
+def wait_quiet(read, quiet, within, clock=time.monotonic, sleep=time.sleep):
+    """What `read()` (a console so far) gives once it has not changed for QUIET seconds, or
+    None when that did not happen WITHIN so many."""
+    deadline = clock() + within
+    seen, since = read(), clock()
+    while clock() < deadline:
+        sleep(0.1)
+        now = read()
+        if now != seen:
+            seen, since = now, clock()
+        elif clock() - since >= quiet:
+            return seen
+    return None
+
+
+def screendump_when_quiet(read, dump, quiet=1.2, within=12.0, clock=time.monotonic,
+                          sleep=time.sleep):
+    """Calls `dump()`, which takes the picture, with the console `read()` gives quiet for
+    QUIET seconds before it and unchanged after it, again until so: that console, or None
+    when it was never so WITHIN so many seconds.
+
+    The default QUIET is past an event log's last line and a status refresh: the paint task
+    reads the status line once per text_grid::status_period (1 s, log_sink.hpp), so a clock
+    step just before the quiet shows only at the next refresh, and the display draws a line
+    after the console has printed it and paints it up to text_grid::paint_interval later."""
+    deadline = clock() + within
+    while True:
+        before = wait_quiet(read, quiet, deadline - clock(), clock, sleep)
+        if before is None:
+            return None
+        dump()
+        if read() == before:
+            return before
 
 
 def vars_template(arch):

@@ -62,8 +62,12 @@ for ::1) are made over IPv6 as well, to the same listener that serves 127.0.0.1.
 --sanitized: the build's pages come from the sanitizers' ::operator new, so /metrics' memory
 object has no page heap gauge (otherwise it must have one).
 
+--keep: no checks; the host stays up in its namespace, with its NTP peer and resolver and its
+log on this terminal, until Ctrl-C. It prints the command that runs something in there and,
+for a check to run again and again, the ones for curl and h3_client.py with the host's pin.
+
 usage: hello_linux_test.py BINARY [--https [--h3]] [--error-page] [--event-log] [--ipv6]
-                           [--sanitized]
+                           [--sanitized] [--keep]
 """
 import datetime
 import email.utils
@@ -73,6 +77,7 @@ import json
 import os
 import re
 import resource
+import shutil
 import signal
 import socket
 import subprocess
@@ -636,6 +641,75 @@ def print_failure_output(proc, event_log):
         sys.stdout.write(proc.stderr.read()[-4000:])
 
 
+def wait_serving(proc, secure, h3, ipv6):
+    """Reads the host's stdout until it holds each serving line wanted and, with SECURE, the
+    certificate's: what it printed, or a RuntimeError."""
+    wanted = ['serving on http://127.0.0.1:8080/']
+    if ipv6:
+        wanted.append('serving on http://[::1]:8080/')
+    if secure:
+        wanted.append('serving on https://127.0.0.1:8443/')
+        if ipv6:
+            wanted.append('serving on https://[::1]:8443/')
+        if h3:
+            wanted.append('serving on h3://127.0.0.1:8443/')
+            if ipv6:
+                wanted.append('serving on h3://[::1]:8443/')
+    seen = []
+
+    def missing():
+        return (any(w not in seen for w in wanted) or
+                (secure and self_signed_check.identity('\n'.join(seen)) is None))
+    while missing() and len(seen) < 12:
+        line = proc.stdout.readline()
+        if not line:
+            break
+        seen.append(line.strip())
+    if missing():
+        raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
+                           'certificate\'s' % (seen, wanted))
+    return '\n'.join(seen)
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+def keep(args, secure, h3, ipv6):
+    """--keep: the host ARGS until Ctrl-C or SIGTERM: why it did not serve or stop well, or
+    None."""
+    signal.signal(signal.SIGTERM, interrupted)
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, text=True)
+    try:
+        shown = wait_serving(proc, secure, h3, ipv6)
+        print(shown)
+        # -U first: its root may enter the namespaces it owns.
+        enter = 'nsenter -t %d -U -n -m --preserve-credentials ' % os.getpid()
+        print('hello_linux: kept until Ctrl-C; run a command beside it with\n  ' + enter +
+              'COMMAND\nas in\n  ' + enter + 'curl -si http://127.0.0.1:8080/now')
+        if secure:
+            pin = self_signed_check.identity(shown)[1]
+            print('  %scurl -si --insecure --pinnedpubkey "%s" https://127.0.0.1:8443/' %
+                  (enter, pin))
+            if h3:
+                print('  %s%s %s 127.0.0.1 8443 --pin %s /' % (
+                    enter, h3_fetch.python() or 'AIOQUIC_PYTHON',
+                    os.path.join(HERE, 'h3_client.py'), pin.removeprefix('sha256//')))
+        sys.stdout.flush()
+        for line in proc.stdout:  # until the host ends
+            print(line, end='', flush=True)
+        return 'the host ended with status %d' % proc.wait()
+    except RuntimeError as e:
+        return str(e)
+    except KeyboardInterrupt:
+        # The terminal's Ctrl-C went to the host too, which ends as with SIGTERM.
+        return stop_problem(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def main():
     binary = sys.argv[1]
     secure = '--https' in sys.argv
@@ -651,13 +725,20 @@ def main():
     tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
     dns = own_resolver(tmp)
     peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
-    page_problem = check_page_option(binary) or check_descriptor_limit(binary)
-    if page_problem:
-        sys.exit('hello_linux FAILED: ' + page_problem)
     # Pages twice the default size (the twin measures what a page size changes).
     args = [binary, '--port', '8080', '--arena-page', '8192']
     if secure:
         args += ['--https-port', '8443']
+    if '--keep' in sys.argv:
+        problem = keep(args, secure, h3, ipv6)
+        peer.stop()
+        dns.terminate()
+        dns.wait(timeout=10)
+        shutil.rmtree(tmp, ignore_errors=True)
+        sys.exit('hello_linux FAILED: ' + problem if problem else 0)
+    page_problem = check_page_option(binary) or check_descriptor_limit(binary)
+    if page_problem:
+        sys.exit('hello_linux FAILED: ' + page_problem)
     event_log = '--event-log' in sys.argv
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE if event_log else subprocess.STDOUT, text=True)
@@ -665,30 +746,7 @@ def main():
     problem = None
     hosts = ['127.0.0.1'] + (['::1'] if ipv6 else [])
     try:
-        wanted = ['serving on http://127.0.0.1:8080/']
-        if ipv6:
-            wanted.append('serving on http://[::1]:8080/')
-        if secure:
-            wanted.append('serving on https://127.0.0.1:8443/')
-            if ipv6:
-                wanted.append('serving on https://[::1]:8443/')
-            if h3:
-                wanted.append('serving on h3://127.0.0.1:8443/')
-                if ipv6:
-                    wanted.append('serving on h3://[::1]:8443/')
-        seen = []
-
-        def missing():
-            return (any(w not in seen for w in wanted) or
-                    (secure and self_signed_check.identity('\n'.join(seen)) is None))
-        while missing() and len(seen) < 12:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            seen.append(line.strip())
-        if missing():
-            raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
-                               'certificate\'s' % (seen, wanted))
+        shown = wait_serving(proc, secure, h3, ipv6)
         # Nagle's algorithm would hold an answer's end until the client's delayed ACK.
         at_once = listener_options.nodelay(proc.pid)
         if at_once != {port: True for port in ((8080, 8443) if secure else (8080,))}:
@@ -697,7 +755,7 @@ def main():
         if time_problem:
             raise RuntimeError(time_problem)
         if secure:
-            fingerprint, pin = self_signed_check.identity('\n'.join(seen))
+            fingerprint, pin = self_signed_check.identity(shown)
             trusted = self_signed_check.trust('127.0.0.1', 8443, fingerprint,
                                               tempfile.mkdtemp(prefix='vtr-hello-'))
             if isinstance(trusted, str):
