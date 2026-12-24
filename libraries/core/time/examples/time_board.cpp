@@ -20,7 +20,7 @@ int main() {
   counter += 135'000;
   std::printf("%lld us\n", static_cast<long long>((clock.now() - start).count_us()));
 
-  // The other way: at which count has a whole millisecond passed?
+  // The other way: at which count has a millisecond, 1,000,000 ns, certainly passed?
   std::printf("after %llu counts\n",
               static_cast<unsigned long long>(clock.scale.deadline_tick(1'000'000)));
 }

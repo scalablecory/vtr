@@ -23,6 +23,10 @@ int main() {
 
   stove.erase(rice); // somebody took it off early
 
+  stove.erase(soup); // the soup needs longer: out, change it, and in again
+  soup.when += time::seconds(5 * 60);
+  stove.insert(soup);
+
   while (!stove.empty()) {
     const time::instant now = stove.next(); // here a real kitchen sleeps until then
     while (time::timer_node* done = stove.pop_expired(now))

@@ -83,7 +83,6 @@
     "skyworks": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
     "spi": ["Transactions"],
     "tcp": ["Defaults and options (`tcp::config`, per connection)", "Ownership and allocation", "Timestamps and PAWS", "Selective acknowledgment", "Explicit congestion notification", "RACK-TLP", "Congestion control", "Pacing", "Bursts for segmentation offload", "SYN cookies", "Known hazards after Not supported"],
-    "time": ["Ownership and lifetime"],
     "tls": ["API"],
     "tls-stream": ["API", "Limits"],
     "uefi": ["Ownership, allocation", "Limits"],

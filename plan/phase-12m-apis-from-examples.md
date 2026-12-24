@@ -303,6 +303,26 @@ Each batch of 12l appends its components' items under its own heading below.
         The program: `volatile std::int64_t a = -wide, b = wide - 1;` with `wide =
         0x6000000000000000`, 300,000 times `g.between(a, b) < a + 0x4000000000000000` for
         `random::generator g(random::key{1, 2})`, built with `-fsanitize=undefined`.
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
+      printed, a list that knows what it holds, and the system's clock ready made. Target
+      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
+      `time::timer_heap<pot>`, and no `.ns`.
+      - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: wanted
+        `noon + 12_min`.
+      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
+        `time::text(took)`, which says `2.500 ms`.
+      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
+        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
+        wanted `time::system_clock`.
+      - Holds 2: any clock, and nodes that live wherever the program keeps them.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
+        2026-12-24): after `stove.insert(a); pot b = a;`, `b.armed()` is true,
+        `stove.erase(b)` empties the list while `a` still says that it is in it, and a
+        `std::vector<pot>` that grows leaves the list pointing at freed memory
+        (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
+        that cannot be copied or moved.
 
 ### Batch 2, I/O and the runtime's corners
 

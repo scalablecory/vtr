@@ -10,25 +10,7 @@ that means nothing, and is never put right. For days and time zones look elsewhe
 
 ## A first program
 
-An egg timer takes any clock:
-
-<!-- example: examples/egg_timer.hpp#timer -->
-```cpp
-class egg_timer {
-public:
-  egg_timer(vtr::time::clock_ref clock, vtr::time::duration how_long)
-      : clock_(clock), ready_(clock.now() + how_long) {}
-
-  [[nodiscard]] bool ready() const { return clock_.now() >= ready_; }
-  [[nodiscard]] vtr::time::duration left() const { return ready_ - clock_.now(); }
-
-private:
-  vtr::time::clock_ref clock_;
-  vtr::time::instant ready_;
-};
-```
-
-And here it waits with the clock of the system:
+An egg timer, with the clock of the system:
 
 <!-- example: examples/time_example.cpp -->
 ```cpp
@@ -68,21 +50,42 @@ int main() {
 the egg is ready, and not too early: yes
 ```
 
+The timer itself takes any clock, so a test can bring its own:
+
+<!-- example: examples/egg_timer.hpp#timer -->
+```cpp
+class egg_timer {
+public:
+  egg_timer(vtr::time::clock_ref clock, vtr::time::duration how_long)
+      : clock_(clock), ready_(clock.now() + how_long) {}
+
+  [[nodiscard]] bool ready() const { return clock_.now() >= ready_; }
+  [[nodiscard]] vtr::time::duration left() const { return ready_ - clock_.now(); }
+
+private:
+  vtr::time::clock_ref clock_;
+  vtr::time::instant ready_;
+};
+```
+
 There are two types, and mixing them up does not compile. A `duration` is a length, made
 with `seconds`, `milliseconds`, `microseconds` or `nanoseconds`. An `instant` is a moment
 on one clock. An instant plus a duration is an instant, and the difference of two instants
-is a duration. Both are a whole number of nanoseconds, which you find in `.ns`.
+is a duration. Both are a whole number of nanoseconds, which you find in `.ns`; a duration
+also has `count_ms()` and `count_us()`. To print seconds with their milliseconds, print
+`count_ms() / 1000` and `count_ms() % 1000`.
 
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
 them all. If your code uses vtr's Linux I/O, there is one ready, `uring::monotonic_clock`,
 and an executor has its own `now()`. In a program that has nothing else from vtr,
 `std::chrono` does the same.
 
-Link `vtr::time`.
+All of this is in `<vtr/time/time.hpp>`. Link `vtr::time`.
 
 ## Keep many timers in one list
 
-A stove full of pots, and you want to know which is done next:
+A stove full of pots, and you want to know when the next is done. The list is in
+`<vtr/time/timer_heap.hpp>`:
 
 <!-- example: examples/time_kitchen.cpp#pots -->
 ```cpp
@@ -104,6 +107,10 @@ int main() {
 
   stove.erase(rice); // somebody took it off early
 
+  stove.erase(soup); // the soup needs longer: out, change it, and in again
+  soup.when += time::seconds(5 * 60);
+  stove.insert(soup);
+
   while (!stove.empty()) {
     const time::instant now = stove.next(); // here a real kitchen sleeps until then
     while (time::timer_node* done = stove.pop_expired(now))
@@ -116,26 +123,38 @@ int main() {
 <!-- output: examples/time_kitchen.out -->
 ```text
  4 min: eggs
-25 min: soup
+30 min: soup
 ```
 
 `next()` says until when you can sleep; for an empty list it says `instant::max()`, never.
-`pop_expired(now)` takes out one pot that is due, or gives `nullptr`.
+`pop_expired(now)` takes out one pot whose time is `now` or earlier, or gives `nullptr`.
+A pot knows whether it is in the list, `soup.armed()`, and one that is out can go in
+again. Which pot is next, the list does not tell without taking it out.
 
 The list takes no memory, since the links lie in the pots. So adding one cannot fail, and
-there is no most. Adding one and asking for the next take the same short time for ten or a
-million; taking one out grows slowly with their number. With 65,536 timers of which most
-are called off early, as timeouts are, a step took 103 ns on the
-[README's](README.md#benchmarks) old laptop. A timing wheel, the other well-known way,
-took 63 there, and 54 against 44 with 16 timers.
+there may be any number. It also means that a pot must stay where it is while it is in the
+list: **do not keep them in a `std::vector` that grows**, but in a `std::deque`, or
+reserve first.
+
+Adding one and asking for the next take the same short time for ten or a million. Taking
+one out is quick on average, but now and then one pays for many: after a million inserts,
+some took a few milliseconds here. A timing wheel is the other well-known way. Where most
+timers are called off early, as timeouts are, calling one off and setting it anew took
+this on the [README's](README.md#benchmarks) old laptop:
+
+| Timers in the list | this list | a timing wheel |
+|---|---|---|
+| 16 | 44 ns | 54 ns |
+| 1,024 | 67 ns | 51 ns |
+| 65,536 | 103 ns | 63 ns |
 
 If you write tasks, you do not need this list: `co_await ex.sleep_for(...)` of
 [`vtr::executor`](../../io/executor/README.md) uses it for you.
 
 ## Read a chip's counter
 
-A chip has no nanoseconds, only a counter that runs at some speed. `tick_scale` converts,
-without a division each time:
+A chip has no nanoseconds, only a counter that runs at some speed. `tick_scale`, from
+`<vtr/time/tick_scale.hpp>`, converts without a division each time:
 
 <!-- example: examples/time_board.cpp#board -->
 ```cpp
@@ -152,7 +171,7 @@ int main() {
   counter += 135'000;
   std::printf("%lld us\n", static_cast<long long>((clock.now() - start).count_us()));
 
-  // The other way: at which count has a whole millisecond passed?
+  // The other way: at which count has a millisecond, 1,000,000 ns, certainly passed?
   std::printf("after %llu counts\n",
               static_cast<unsigned long long>(clock.scale.deadline_tick(1'000'000)));
 }
@@ -164,13 +183,16 @@ int main() {
 after 54001 counts
 ```
 
-`to_ns` rounds down, so 2.5 ms read as 2499 µs. `deadline_tick` makes up for it: an alarm
-set to its count never rings before the clock says that the time has come.
+The scale is a little too small and never too large, so exactly 2.5 ms read as 2,499,999
+ns, and `count_us()` cuts that to 2499. At 54 MHz the clock loses less than half a
+millisecond in a year by it. `deadline_tick`, which takes nanoseconds, allows for this: an
+alarm set to its count never rings before the clock says that the time has come. It may be
+one count later than it had to be.
 
 ## When it goes wrong
 
-Nothing here fails, and at the ends of time nothing overflows. That gives you a useful
-word, never:
+No call here fails, and adding and subtracting do not overflow: they stop at the ends of
+time. That gives you a useful word, never:
 
 <!-- example: examples/time_never.cpp#never -->
 ```cpp
@@ -191,17 +213,31 @@ an hour later it still is: yes
 1.9 ms in whole ms: 1
 ```
 
-The ends are 292 years away.
+The ends are 292 years away. What you do with `.ns` yourself is an ordinary integer, and
+does overflow.
 
-- **A pot is destroyed while it is in the list.** The list then points to nothing. Nothing
-  reports it, and what happens next is anybody's guess. Take it out first:
-  `if (rice.armed()) stove.erase(rice);`.
+- **A pot is destroyed or moved while it is in the list.** The list then points to
+  nothing. Nothing reports it but AddressSanitizer, and what happens next is anybody's
+  guess. Take it out first: `if (rice.armed()) stove.erase(rice);`. A copy of a pot in the
+  list believes that it is in the list too: do not copy one.
 - **A pot is put in twice, or taken out when it is not in.** The program ends with
-  `vtr panic: assertion failed`.
+  `vtr panic: assertion failed`. If you take it out of a list that it is not in while it
+  is in another, often nothing reports it, and both lists are then wrong.
+- **The list is destroyed before its pots.** They still say `armed()`, and cannot be put
+  into another. Empty the list first.
+- **Two pots are done at the same moment.** They come out in any order, not as you put
+  them in.
+- **Two threads use one list.** Nothing in it is locked. The same goes for an interrupt
+  handler.
 - **`when` is changed while the pot is in the list.** The order is then wrong, and nothing
   reports it. Take it out, change it, and put it back.
 - **Whole milliseconds are cut, not rounded.** `count_ms()` of 1.9 ms is 1.
 - **Two instants from different clocks** can be subtracted, and the answer means nothing.
+- **The clock is gone.** A `clock_ref` only points to it, so the clock must live longer.
+- **The computer slept.** Linux's steady clock stands still meanwhile, and so do your
+  timers.
+- **The counter starts again.** Many chips count only 32 bits, which at 54 MHz are over
+  in 80 seconds. `to_ns` wants a count that goes on: add the rounds yourself.
 
 ## Testing your program
 
@@ -245,6 +281,6 @@ these lists. What is missing are the comforts that `std::chrono` has.
 - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: a duration cannot
   be printed. Wanted: `time::text(took)`, which says `2.500 ms`, as `vtr::log` does.
 - `static_cast<pot*>(done)->what);` breaks 3: the list forgets what it holds, and a wrong
-  cast is not noticed. Wanted: `time::timer_heap<pot>`.
+  cast is not noticed. Wanted: `time::timer_heap<pot>`, which also shows its first pot.
 - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4: each
   program on a system writes this clock itself. Wanted: `time::system_clock`.
