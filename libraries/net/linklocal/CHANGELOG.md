@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: a usage guide, `USAGE.md`, and its examples: an address on a cable without a
   server, a class to copy that joins the agent with a DHCP client, neighbors that take
   the address, the costs.
+- Fixed: the conflicts that lead to the rate limit are counted anew after an address that
+  was held for RATE_LIMIT_INTERVAL. They were counted over the engine's life, so that ten
+  in years made each later loss cost a minute.
 - Hazards that were there before, and that the README now names:
   "The address-lost hook outlives the agent",
   "Without the ARP rewrite, a duplicate can stay unseen",

@@ -59,8 +59,8 @@ stack's adapter.
 One task per agent, one frame, no buffers. `run`'s frame is 256 bytes with GCC 14 (debug)
 and 208 with Clang 20 (optimized) in `examples/linklocal_cost.cpp` on x86-64, by
 `tools/frames/frames.py list`; it comes from the default pool. After `max_conflicts` (10)
-conflicts since the agent was made, a new candidate is probed at most once per
-`rate_limit_interval` (60 s).
+conflicts a new candidate is probed at most once per `rate_limit_interval` (60 s). The
+count begins anew after an address that was held for that long.
 
 ## Known hazards
 - **The address-lost hook outlives the agent.** The composition wires
