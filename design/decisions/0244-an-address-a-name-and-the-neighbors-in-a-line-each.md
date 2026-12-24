@@ -4,7 +4,7 @@
 - Date: 2026-12-24
 - Phase: 12m (batch 5)
 - Governs: `libraries/net/dhcp/`, `libraries/net/dhcp6/`, `libraries/net/dns/`,
-  `libraries/net/linklocal/`, `libraries/net/mdns/`
+  `libraries/net/linklocal/`, `libraries/net/mdns/`, `libraries/net/netstack/`
 
 ## Context
 
@@ -22,7 +22,7 @@ and `dns_target.cpp`, in the components' `examples/`.
 
 Bounds: `dhcp`'s source is the Linux lead's, and so are `netstack`, `platforms/web-host`
 and the log's lines in `dns` and `mdns`. `hello_web` uses the clients and the responder as
-they are, and grows by nothing.
+they are, and grows by nothing but the hook of its stack ("One addition to `netstack`").
 
 ## Alternatives
 
@@ -180,7 +180,9 @@ only the pointer. `any_address6` then waits without a timer; a poll of this kind
 removed from the web host on the owner's word (12g, 2026-12-15). The calls are where the
 state of an address changes and where an advertisement is read, not in the path of a
 packet. The hook is refused to a second taker. `hello_web` has IPv6, so its stack has two
-pointers more and a few branches: measured, and reported before it is merged.
+pointers more and a few branches. Measured against main: `hello_web` has 40 bytes more in
+its symbols on x86-64 (64 in `.text`) and 84 on AArch64 (within the section's padding), in
+the five functions that call the hook; `hello_minimal`, without IPv6, has +0 on both.
 
 ### One form for a limit
 

@@ -11,6 +11,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/ip/reassembly.hpp>
+#include <vtr/net/stack_reports.hpp>
 #include <vtr/random/siphash.hpp>
 #include <vtr/time/time.hpp>
 
@@ -182,6 +183,8 @@ struct state {
   bool ra_seen = false, ra_managed = false, ra_other = false;
   void (*flags_hook)(void* ctx) noexcept = nullptr; // called when they change
   void* flags_ctx = nullptr;
+  const ipv6_events* events = nullptr; // stack::set_ipv6_events; null: nobody is told
+  void* events_ctx = nullptr;
   std::uint8_t rs_left = 0;
   std::uint8_t router_next = 0;  // where the round robin over routers starts (6.3.6)
   std::uint32_t pending_seq = 0; // the next queued frame's order

@@ -650,6 +650,9 @@ public:
   // Called (from the stack's input) when the first router advertisement comes and whenever
   // its Managed or Other flag changes; for the DHCPv6 client (net::report_router_flags).
   void set_router_flags_hook(void (*fn)(void* ctx) noexcept, void* ctx) noexcept;
+  // Tells `events` (which outlives it) from now on; nullptr ends it. One taker: false, and
+  // nothing changes, while there is another, or without IPv6.
+  bool set_ipv6_events(const ipv6_events* events, void* ctx) noexcept;
 
   // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
@@ -1260,6 +1263,7 @@ private:
   // DAD found `a` in use (RFC 4862 5.4.5): a duplicate, or the next identifier (RFC 7217 6).
   void v6_dad_failed(v6::address_slot& a) noexcept;
   void v6_remove_address(v6::address_slot& a) noexcept;
+  void v6_addresses_changed() noexcept; // tells the ipv6_events, if there are any
   io::ipv6_address v6_interface_id(const io::ipv6_address& prefix, std::uint8_t& counter) noexcept;
   // A lease positioned at the IPv6 payload (Ethernet and IPv6 headers before it).
   vtr::lease begin_ipv6(std::size_t payload) noexcept;
