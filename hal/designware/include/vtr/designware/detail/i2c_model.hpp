@@ -84,7 +84,7 @@ inline std::uint32_t i2c_model::read(std::uint32_t off) noexcept {
   case fs_spklen:
     return spklen;
   case comp_param_1:
-    return (o_.depth - 1) << 16 | (o_.depth - 1) << 8 | 0x2u << 2 | 0x2u;
+    return o_.tells_depth ? (o_.depth - 1) << 16 | (o_.depth - 1) << 8 | 0x2u << 2 | 0x2u : 0;
   case comp_version:
     return 0x3230'322au; // "202*"
   case comp_type:

@@ -25,5 +25,13 @@ vtr_fuzz(NAME designware_fuzz SOURCES fuzz/designware_fuzz.cpp DEPS designware c
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME designware_bench SOURCES benchmarks/designware_bench.cpp
               DEPS designware coro pools)
-vtr_example(NAME designware_example SOURCES examples/designware_example.cpp
-            DEPS designware coro pools RUN FOOTPRINT designware)
+vtr_example(NAME designware_freezer SOURCES examples/designware_freezer.cpp
+            examples/designware_freezer.hpp
+            DEPS designware coro OUTPUT examples/designware_freezer.out FOOTPRINT designware)
+vtr_example(NAME designware_freezer_pico2 SOURCES examples/designware_freezer_pico2.cpp
+            DEPS designware coro regs rp2350 BOARD arm)
+vtr_example(NAME designware_two_sensors SOURCES examples/designware_two_sensors.cpp
+            examples/designware_freezer.hpp
+            DEPS designware coro OUTPUT examples/designware_two_sensors.out)
+vtr_example(NAME designware_flash SOURCES examples/designware_flash.cpp
+            DEPS designware coro OUTPUT examples/designware_flash.out)

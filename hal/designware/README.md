@@ -13,9 +13,11 @@ registers, the block's clock rate, its interrupt and the DMA domain; nothing her
 chip. The register map and SCL counts are also what the RP2350's synchronous `i2c_master`
 uses.
 
+How to use it, from a first program on: [`USAGE.md`](USAGE.md).
+
 - I²C master, 7-bit addresses, standard and fast mode (fast plus where the board allows),
-  repeated START, probes; transfers of any length through the 32-entry FIFOs, polled or by
-  interrupt.
+  repeated START, probes; transfers of any length through the FIFOs, whose depth the block
+  tells or `i2c_config::fifo_depth` gives (RP2040, RP2350); polled or by interrupt.
 - I²C failures as values: NAK on the address and on data (with the bytes that moved, from
   TX_FLUSH_CNT), arbitration loss, a stretch past a bounded time, a stalled block, and a
   bus clear (nine SCL pulses and a STOP through recovery lines) when SDA is held low.
@@ -65,7 +67,10 @@ auto c = co_await sensor->transfer(std::move(lease), i2c::message::write_read(1,
 // the event loop calls i2c.poll() on the block's interrupt or at i2c.next_due()
 ```
 
-Example: `examples/designware_example.cpp` (a write-then-read over the I²C model).
+Examples: `examples/designware_freezer.cpp` (a thermometer over the I²C model, and a bus
+that gets stuck), `examples/designware_two_sensors.cpp` (two on one bus, asked at once),
+`examples/designware_freezer_pico2.cpp` (the first for an RP2350, compiled and not run),
+`examples/designware_flash.cpp` (the SPI block's own select and a pin's).
 
 Standards: RP2350 datasheet 12.2 (DW_apb_i2c, its registers in 12.2.17), RP2040 datasheet
 4.10 (DW_apb_ssi v4.01a, its registers in 4.10.13, DMACR, DMATDLR and DMARDLR included),
@@ -157,17 +162,18 @@ before the written-back items are read.
 ### Errors
 Every operation returns `i2c::result` or `spi::result` (decision 0096 item 4 until 13j's
 E8). `start`: `in_use` while a transfer is queued or running, which goes on undisturbed;
-`invalid_argument` for a config `valid()` refuses, `fault` for another block or a dropped
-link. After the last two the controller is not started, and its bound devices' transfers
-fail at once with `fault` until a `start` succeeds. `attach`: `invalid_argument`,
-`unsupported` (10-bit addresses, a rate the counts cannot reach; LSB first, half duplex,
-words below 4 or past the block, an active-high or slow native select), `in_use`,
-`no_buffer_space`, `fault` before `start`. A transfer's completion: I²C `nack_address`,
-`nack_data`, `arbitration_lost`, `clock_stretch_timeout`, `timeout`, `bus_stuck` (outcomes
-the peer or the bus chooses, class 2), `fault` (a dropped link), `canceled`; SPI
-`unsupported` (a native select past the FIFO, refused before the bus moves), `timeout`,
-`fault` (RXOI or a dropped link), `canceled`. Each carries the bytes known to have moved;
-the block is left disabled and its select released.
+`invalid_argument` for a config `valid()` refuses, `fault` for another block, an I²C block
+that does not tell its FIFO depth when the config does not either, or a dropped link.
+After `invalid_argument` and `fault` the controller is not started, and its bound devices'
+transfers fail at once with `fault` until a `start` succeeds. `attach`:
+`invalid_argument`, `unsupported` (10-bit addresses, a rate the counts cannot reach; LSB
+first, half duplex, words below 4 or past the block, an active-high or slow native
+select), `in_use`, `no_buffer_space`, `fault` before `start`. A transfer's completion: I²C
+`nack_address`, `nack_data`, `arbitration_lost`, `clock_stretch_timeout`, `timeout`,
+`bus_stuck` (outcomes the peer or the bus chooses, class 2), `fault` (a dropped link),
+`canceled`; SPI `unsupported` (a native select past the FIFO, refused before the bus
+moves), `timeout`, `fault` (RXOI or a dropped link), `canceled`. Each carries the bytes
+known to have moved; the block is left disabled and its select released.
 
 I²S (`i2s::result`): `start` is `invalid_argument` (a negative slack), `in_use` (the port is
 open), `fault` (a COMP_PARAM of all ones, a block with neither direction, words under 16
@@ -287,8 +293,9 @@ headers; phase 15 on a Pi 5):
 
 ## Verification
 Per-test detail is in `tests/README.md`.
-- `designware_i2c_test` (22 cases): the I²C contract polled, by interrupt and without lines;
-  SCL counts; refusals, a second start; past the FIFOs; NAKs, stretches, the bus clear.
+- `designware_i2c_test` (23 cases): the I²C contract polled, by interrupt and without
+  lines; SCL counts; refusals, a second start, a block that hides its FIFO depth; past the
+  FIFOs; NAKs, stretches, the bus clear.
 - `designware_ssi_test` (21 cases): the SPI contract on native and GPIO selects, polled and
   by interrupt; probes, divider, a second start; past the FIFO; select timing; word sizes.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and

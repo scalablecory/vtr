@@ -74,6 +74,12 @@ Claude's reading, the protocol both leads follow:
   `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
   sdhost: a function that ends all requests at once and resumes a waiting program before
   its own state is clear lets that program start the device again and then wipes it.
+- **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
+  enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
+  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), `hal/ti`
+  and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
+  and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
+  `virtio` follow when the work on them has landed.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,

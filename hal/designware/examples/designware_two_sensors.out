@@ -1,0 +1,10 @@
+minute 0
+  freezer: -18.25 C
+  cellar: it has not measured yet
+minute 1
+  freezer: something holds a wire down
+  cellar: something holds a wire down
+minute 2
+  freezer: -18.25 C
+  cellar: 12.12 C
+transfers that met a held wire: 2
