@@ -58,5 +58,7 @@ vtr_test(NAME cxxabi_rtti_test SOURCES tests/cxxabi_rtti_test.cpp DEPS cxxabi)
 vtr_fuzz(NAME cxxabi_lsda_fuzz SOURCES fuzz/lsda_fuzz.cpp DEPS cxxabi
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME cxxabi_bench SOURCES benchmarks/cxxabi_bench.cpp DEPS cxxabi)
-vtr_example(NAME cxxabi_example SOURCES examples/cxxabi_example.cpp DEPS cxxabi RUN
-  FOOTPRINT cxxabi)
+vtr_example(NAME cxxabi_example SOURCES examples/cxxabi_example.cpp DEPS cxxabi
+  OUTPUT examples/cxxabi_example.out FOOTPRINT cxxabi)
+# What an image may write: guides_qemu (platforms/x86_64-uefi) boots it.
+vtr_example(NAME cxxabi_image SOURCES examples/cxxabi_image.cpp DEPS cxxabi BOARD x86_64)

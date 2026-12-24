@@ -12,19 +12,23 @@ vtr_test(NAME charconv_fuzz_check_test SOURCES tests/charconv_fuzz_check_test.cp
 vtr_fuzz(NAME charconv_fuzz SOURCES fuzz/charconv_fuzz.cpp DEPS charconv
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME charconv_bench SOURCES benchmarks/charconv_bench.cpp DEPS charconv)
-vtr_example(NAME charconv_example SOURCES examples/integer_only.cpp DEPS charconv RUN
-  FOOTPRINT charconv)
+vtr_example(NAME charconv_first SOURCES examples/charconv_first.cpp DEPS charconv
+  OUTPUT examples/charconv_first.out)
+vtr_example(NAME charconv_same_number SOURCES examples/charconv_same_number.cpp DEPS charconv
+  OUTPUT examples/charconv_same_number.out)
+vtr_example(NAME charconv_settings SOURCES examples/charconv_settings.cpp DEPS charconv
+  OUTPUT examples/charconv_settings.out FOOTPRINT charconv)
 # The integer conversions link no floating-point code: an integer-only program holds none
 # of the double conversions' symbols. Its integers are written by the one shared writer,
 # not inlined at each call.
-if(TARGET charconv_example AND VTR_BUILD_TESTS)
+if(TARGET charconv_settings AND VTR_BUILD_TESTS)
   add_test(NAME charconv_integer_only_footprint COMMAND ${Python3_EXECUTABLE}
-    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:charconv_example>
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:charconv_settings>
     --forbid "charconv::to_double" --forbid "charconv::format_double"
     --forbid "charconv::format_fixed" --forbid "charconv::detail::decimal"
     --require "charconv::detail::format_decimal")
   set_tests_properties(charconv_integer_only_footprint PROPERTIES
-    LABELS "footprint;build-target:charconv_example" TIMEOUT 60)
+    LABELS "footprint;build-target:charconv_settings" TIMEOUT 60)
 endif()
 # The doubles against exact rational arithmetic (tools/reference/exact_double.py), not
 # glibc or libstdc++: tests/exact_oracle.py feeds the probe its cases and checks each.

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and three examples in place of `integer_only.cpp`.
 - Doubles are checked against exact rational arithmetic (`charconv_exact_oracle`), on
   the no-OS presets' own arithmetic (`charconv_values_qemu`), and at the interval ends
   of doubles whose midpoints are short decimals; the fuzz target's grammar oracle moved

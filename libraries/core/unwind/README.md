@@ -13,6 +13,7 @@ interpreters and both engines are templates over an architecture descriptor and 
 memory policy, so every architecture is tested on any host; the register save and
 restore, which are assembly, live in the architecture's `hal/` component. It is not the
 C++ runtime: the C++ personality routine, the LSDA and `__cxa_*` are `cxxabi`'s.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `.eh_frame` CIEs and FDEs: versions 1, 3 and 4, augmentations z, L, P, R, S, B and G,
   every DW_EH_PE pointer form but text- and function-relative.
@@ -175,33 +176,14 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
 - Floating-point and vector registers beyond AArch64's d8 to d15: not tracked.
 
 ## Verification
-Host tests on every architecture over hand-written tables (`tests/unwind_*_test.cpp`):
-LEB128 and pointer forms, CIE and FDE parsing with every malformed, truncated and
-unsupported case, every call frame instruction, every expression operation and bound,
-the search table and the scan, walks on x86-64, AArch64 and RV32 stacks (trap frames,
-expression rules, loops and broken loads), and the two-phase engine with a scripted
-personality (raise, resume, forced unwind, backtrace, every fatal path); the same for
-the EHABI (`unwind_ehabi_table_test`: every entry form and unwinding instruction, every
-malformed, truncated and unsupported encoding; `unwind_ehabi_raise_test`: its engine,
-and the exception frame a backtrace crosses, in each of its forms and refusals).
-`hal/x86_64`'s `x86_64_unwind_frames_test` walks the host test binary's own
-compiler-emitted tables and resumes a caller with its callee-saved values intact and the
-word below its stack pointer unwritten; `tools/tests/test_unwind_restore.py` checks that
-every architecture's restore switches the stack pointer last and then only jumps.
-`unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) boots on kvm-x86_64,
-qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m: a backtrace, a
-two-phase raise through compiler-emitted landing pads to a catch(...), a forced unwind,
-an unhandled raise and a backtrace ending at a frame with no table, on real frames, through `cxxabi`'s personality routine (which
-the image's C++ throw cases also exercise). `interrupt_hook_qemu`
-(`tests/freestanding/interrupt_hook.cpp`, all five presets) backtraces from inside an
-interrupt handler: the walk ends at the entry on DWARF targets and crosses the EXC_RETURN
-into the interrupted function on Cortex-M; `interrupt_hook_throw_qemu` throws there into
-`std::terminate`. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz`
-replay their seeds in ctest. Mutations in `tests/mutations.json` (the `hal/` save and
-restore and the ABI layers with the QEMU test as oracle): all killed but two, the search
-table's count bound, which a 64-bit host cannot reach (the reader's bounds refuse the
-same read; it guards 32-bit `size_t`), and the Cortex-M restore's setting of the Thumb
-bit, which every installed pc already has.
+Host tests for every architecture over hand-written tables and stacks: the parsers, the row
+interpreter, the walks and both engines, with every malformed and unsupported form.
+`x86_64_unwind_frames_test` (`hal/x86_64`) walks a compiler's own tables.
+`unwind_frames_qemu` raises, unwinds and backtraces on real frames on kvm-x86_64,
+qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, `interrupt_hook_qemu`
+backtraces from an interrupt handler there, and `guides_panic_qemu` boots the usage guide's
+panic. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz` replay their seeds in ctest. What each
+test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 Not measured: `unwind_bench` (FDE search through `.eh_frame_hdr` and by scan, row

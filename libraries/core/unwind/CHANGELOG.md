@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`), with a panic that an image prints by function
+  (`guides_panic_qemu`).
 - The EHABI backtrace crosses an EXC_RETURN into the interrupted code
   (`ehabi_exception.hpp`; `engine::locate` answers a `position`, `backtrace` takes an
   `exception_frames` policy, `context::interrupted` and `_Unwind_GetIPInfo` mark the

@@ -1,0 +1,112 @@
+# core-cache: memory for each core, sent home when another core frees it
+
+One core takes in packets, another works on them and frees them. Each packet is memory of
+the first core that the second one gives back, and the two must not wait for each other.
+Here each core has a part of a region that you provide, and takes from it without locks or
+atomic operations. What another core frees is sent home in batches.
+
+Few programs need this. vtr's [`default_pool`](../allocators/USAGE.md) does the same for any
+number of threads with nothing to call, and is about as fast. Come here when each core's
+memory must have a fixed size, or must lie in a certain place, such as the memory next to
+its processor. No program in this repository uses it yet.
+
+## A first program
+
+A million packets, on 256 KiB:
+
+<!-- example: examples/core_cache_example.cpp -->
+```cpp
+```
+
+<!-- output: examples/core_cache_example.out -->
+```text
+```
+
+`allocate` gives raw memory, so the packet is made in it with `new (place)`. `on(i)` is the
+cache of core `i`, and only one thread may use it: thread 0 has `on(0)`, and so on. That the
+threads run on different cores is yours to arrange. A core has two duties when it has
+nothing else to do: `flush()` sends what it freed for others, and `collect()` takes back
+what others freed for it. Link `vtr::core-cache`.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+A block takes the next power of two from 16 to 4096 bytes, and 16 bytes more: a packet of
+104 bytes takes 144. Here is what one cost from `allocate` on one core to `deallocate` on
+the other, on a Ryzen 9 5950X that had other work to do
+([the program](../../../research/core-cache/handover.cpp)):
+
+| Memory from | Nanoseconds a packet |
+|---|---|
+| `core_heaps` | 33 to 37 |
+| `default_pool` | 39 to 44 |
+| `malloc` (glibc) | 58 to 73 |
+
+## Is everything back?
+
+`stats().live_bytes` says what a core has lent and not got back, so at the end it finds a
+leak. Blocks may still be on their way then; bring them home first:
+
+<!-- example: examples/core_cache_left.cpp#home -->
+```cpp
+```
+
+First every core sends, then every core collects. In the other order, or core by core, the
+loop can end while blocks are on their way.
+
+<!-- example: examples/core_cache_left.cpp#count -->
+```cpp
+```
+
+<!-- output: examples/core_cache_left.out -->
+```text
+```
+
+Three packets were lent, 128 bytes each without their 16. One was still missing when the
+others were home. `region` and `heaps` must live until the last block is back.
+
+## When it goes wrong
+
+**`allocate` returns `nullptr`.** The core's part is used up, or you asked for more than
+4096 bytes, or for an alignment above 16. `stats().refused` counts these. For the first,
+collect and try again, as `take_in` does, but only where the other core is sure to free
+something: with a full mailbox and nobody reading, that loop never ends.
+
+**A core runs out although there is free memory.** There are three ways to get there:
+
+- The other core frees and never calls `flush()`. It then keeps up to 31 blocks of each
+  core, or more while this one does not collect.
+- One core lends more than the other: the parts are equal, and none is moved.
+- The sizes changed. A block freed at one size serves only that size again, so a core that
+  once had only small blocks may have no room for a large one.
+
+**A block freed twice, or a pointer from elsewhere,** ends the program with `vtr panic:
+assertion failed`. It is found when the block has not been lent again in between.
+
+Two threads that use one `on(i)` are not noticed at all: the free lists break. Run your
+tests with ThreadSanitizer, which reports it.
+
+## Testing your program
+
+One thread may play all the cores, one call after another, as the program above does. Then
+the order is the same in each run, and you can test what happens when a core runs out: give
+the heaps a region of a few hundred bytes for each core.
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+It does what it says under four threads and ThreadSanitizer. It does not fit into the rest
+of a program yet, and nobody has used it in one.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `packet* next = new (place) packet{number++, {}};` breaks 1: an object has to be made by
+  hand in raw memory. Wanted: `auto next = heaps.on(0).make<packet>(number++);`, a pointer
+  that gives itself back.
+- `std::jthread network([] { take_in(heaps.on(0), box); });` breaks 2: nothing checks that a
+  cache stays with one thread. Wanted: `heaps.here()`, by the processor or the thread that
+  is running.
+- `for (bool moving = true; moving;) {` breaks 1: each program writes this loop, and the
+  obvious one is wrong. Wanted: `heaps.bring_home();`.
+- "Spans do not rebalance" breaks 4: one core can run out while another has room. Wanted: a
+  part of the region that goes to whoever needs it.

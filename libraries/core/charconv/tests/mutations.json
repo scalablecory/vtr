@@ -311,9 +311,9 @@
   "filter": "outside 0 to max_fraction_digits"
  },
  {
-  "file": "libraries/core/charconv/examples/integer_only.cpp",
-  "from": "#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\n\nint main() {",
-  "to": "#include <vtr/charconv/floating.hpp>\n#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\n\nint main() {\n  if (!cc::to_double(std::string_view(\"1\")).has_value())\n    return 1;",
+  "file": "libraries/core/charconv/examples/charconv_settings.cpp",
+  "from": "#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\n",
+  "to": "#include <vtr/charconv/floating.hpp>\n#include <vtr/charconv/integer.hpp>\n\nnamespace cc = vtr::charconv;\nextern const bool linked = cc::to_double(\"1\").has_value();\n",
   "test": "charconv_integer_only_footprint",
   "why": "the integer-only gate sees a double conversion when one is linked"
  },

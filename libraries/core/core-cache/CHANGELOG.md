@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased, phase 7)
 
+- A usage guide (`USAGE.md`) and its two examples; the README's teardown order says that
+  every core flushes before any collects.
 - Each core's cache has a cache line of its own (two threads on their own caches went
   from 43.6 to 12.1 ns a pair; README).
 - Experimental: per-core size-class caches over one region, remote frees batched back to

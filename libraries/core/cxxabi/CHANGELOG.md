@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) with an example that an image boots (`cxxabi_image.cpp`,
+  `guides_qemu`). "Not supported" names `<stdexcept>`.
 - Own the capacity link-refusal compiler contract in cxxabi so CI fingerprints its
   declared transitive headers without treating the repository root as a component.
 

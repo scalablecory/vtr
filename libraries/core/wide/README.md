@@ -2,9 +2,11 @@
 
 Status: experimental (0.1.0). Decision 0031.
 
-Fixed-width multi-precision integers in `vtr/wide/wide.hpp`: `UInt<Bits>` and `Int<Bits>`
-(two's complement), Bits a multiple of 64, for exact arithmetic wider than a machine word
-(time-stability sums, fixed-point time, exact rational results).
+Names: target `vtr::wide`, include `<vtr/wide/...>`, namespace `vtr::wide`.
+
+Fixed-width multi-precision integers: `UInt<Bits>` and `Int<Bits>` (two's complement), Bits
+a multiple of 64, for exact arithmetic wider than a machine word (time-stability sums,
+fixed-point time, exact rational results). [USAGE.md](USAGE.md) shows it in use.
 
 - Value types; everything is `constexpr`, freestanding and allocation-free.
 - `+ - * / % << >> & | ^ ~`, comparisons, wrapping modulo 2^Bits like the built-in
@@ -17,6 +19,8 @@ Fixed-width multi-precision integers in `vtr/wide/wide.hpp`: `UInt<Bits>` and `I
   `to_chars` and `from_decimal` (decimal text).
 - Aliases `uint128`, `uint256`, `int128`, `int256`.
 
+API: `vtr/wide/wide.hpp`.
+
 Platform arithmetic: limbs are 64-bit where the compiler has `unsigned __int128` (x86-64,
 AArch64, RISC-V 64), used only for 64x64->128 products and carries, and 32-bit elsewhere
 (Cortex-M, Xtensa), with 32x32->64 products. `VTR_WIDE_LIMB_BITS=32` forces 32-bit limbs.
@@ -24,17 +28,12 @@ Division is Knuth's algorithm D with each quotient limb from a Moller-Granlund 2
 division by a precomputed reciprocal, and the reciprocal from half-limb digits, so no
 compiler-rt helper (`__udivti3`) is needed on native targets.
 
-Example: `examples/exact_sums.cpp` (a day of squared phase differences summed exactly
-past 128 bits). `stability` is the first user.
+Examples: `examples/wide_first.cpp` (a counter's ticks in nanoseconds, past 64 bits),
+`examples/wide_spread.cpp` (an average and a spread from exact sums),
+`examples/wide_limit.cpp` (a factorial, until it does not fit).
 
-Untrusted input: none (`from_decimal` is for constants and configuration, not for network
-or file input)
-Footprint gate: `wide_footprint`
-
-## Not supported
-Variable or run-time widths (no allocation), widths that are not a multiple of 64 bits,
-floating-point conversion other than `to_double`, parsing other than unsigned decimal
-digits (with a leading `-` for `Int`), assembly or SIMD paths.
+Untrusted input: none (`from_decimal` is for constants, not for network or file input).
+Footprint gate: `wide_footprint`.
 
 ## Ownership, cancellation, allocation
 Values only. No allocation, no I/O.
@@ -45,6 +44,7 @@ Values only. No allocation, no I/O.
   error there).
 - Multiplication and division are schoolbook: O(limbs^2). Fine to a few thousand bits;
   there is no Karatsuba.
+- No coroutines, no frames.
 
 ## Known hazards
 - **Wrapping by default.** Like `unsigned`, `+ - *` wrap silently; code that must not
@@ -52,6 +52,11 @@ Values only. No allocation, no I/O.
 - **`from_decimal` wraps** a value too long for the width and skips non-digit characters.
   It is for constants and test data, not untrusted input (it is not a parser of
   network or file data, so it has no fuzz target).
+
+## Not supported
+Variable or run-time widths (no allocation), widths that are not a multiple of 64 bits,
+floating-point conversion other than `to_double`, parsing other than unsigned decimal
+digits (with a leading `-` for `Int`), assembly or SIMD paths.
 
 ## Verification
 `tests/wide_tests.hpp`, built twice (`wide_test` with the native limb, `wide32_test` with
@@ -63,13 +68,11 @@ double-correction patterns; multiplication identities; `isqrt` bounds; correctly
 `to_double` including ties above 128 bits; decimal round trips; and `static_assert`s that
 the operations work in constant expressions.
 
-Benchmarks: `benchmarks/wide_bench.cpp` (`wide_bench`). First numbers, linux-clang -O2:
-see "Performance" below.
-
-## Performance
-Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
-`wide_bench`, median of 5 per run, fastest of 3 runs, not pinned, under the machine lock
-at a load average of 1.0 to 1.2 (the 2026-12-08 run at load 11 was within 10%).
+## Benchmarks
+`benchmarks/wide_bench.cpp` (`wide_bench`). Measured 2026-12-09, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at load
+11 was within 10%).
 
 | Operation | ns/op |
 |---|---|

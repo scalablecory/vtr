@@ -1,0 +1,134 @@
+# charconv: a text that is a number, and nothing but a number
+
+`std::stoi("80x")` is 80. So is `atoi`'s answer, and `std::from_chars` reports success and
+leaves it to you to see that something was left over. `std::stod("3,20")` is 3 in one
+locale and 3.2 in another. These functions take a text as a number only when all of it is
+one, say what was wrong otherwise, and know no locale.
+
+They need no operating system and no heap, which is what they were written for: an image
+has no `std::from_chars` for `double`. On Linux the standard library's are faster, several
+times for a number with many digits, so take those where speed matters.
+
+## A first program
+
+<!-- example: examples/charconv_first.cpp -->
+```cpp
+```
+
+<!-- output: examples/charconv_first.out -->
+```text
+```
+
+`to_double` returns a `std::expected`: the number, or why there is none. `describe` has a
+text for each of the two reasons. `format_fixed` writes as many digits after the point as
+you say, into an array of yours, and returns how many characters it wrote; it adds no zero
+byte at the end. `max_fixed_chars(2)` is enough for the largest `double` there is, 313
+characters. Link `vtr::charconv`.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Take a port from a settings file
+
+The type that you ask for is the range that you accept: a port is a `std::uint16_t`, so
+70000 and -1 are refused without a comparison of your own.
+
+<!-- example: examples/charconv_settings.cpp#port -->
+```cpp
+```
+
+This function got `8080`, `08080`, `80x`, `80` with a space before it, `-1`, `70000` and
+`0`. The last line is of the clock below:
+
+<!-- output: examples/charconv_settings.out -->
+```text
+```
+
+`to_integer` is in `<vtr/charconv/integer.hpp>`, for every whole number type of up to 64
+bits. It takes digits, and a `-` for a type that has negative numbers. Zeros in front are
+allowed, a `+` or a space is not. A constant can be read while the program is compiled, so
+a `static_assert` can hold a test. A program that uses only this header has no
+floating-point code in it.
+
+## Write a clock
+
+The last argument of `format_integer` is the least number of digits; it fills up with
+zeros:
+
+<!-- example: examples/charconv_settings.cpp#clock -->
+```cpp
+```
+
+It returns 0 and writes nothing when the number does not fit. Here `% 24` and `% 60` see to
+it that each does; otherwise check the length.
+
+## Get the same number back
+
+A file or a message must often give back exactly the number that went in. Fifteen digits
+are sometimes too few, and seventeen look bad:
+
+<!-- output: examples/charconv_same_number.out -->
+```text
+```
+
+`format_double` writes the fewest digits that are still the same `double`:
+
+<!-- example: examples/charconv_same_number.cpp#shortest -->
+```cpp
+```
+
+It writes the way `std::to_chars` does, with an exponent wherever that is shorter: 100000
+comes out as `1e+05`. That is right for JSON; for people use `format_fixed`. A `float` is
+made a `double` first, and then 0.1 comes out as `0.10000000149011612`.
+
+## When it goes wrong
+
+`to_integer` and `to_double` give one of two errors and never throw:
+
+| `amount.error()` | What the text was |
+|---|---|
+| `cc::error::invalid` | no number, or more than a number: empty, a space, `3,20`, `+1`, `0x10`, `nan` |
+| `cc::error::out_of_range` | a number, but too large for the type |
+
+A number too close to zero for a `double`, such as `1e-400`, is no error: it becomes 0.
+
+**Text from strangers:** limit its length before you convert. A `double` with hundreds of
+digits can take 30 µs, a thousand times as long as a usual one
+([the numbers](README.md#benchmarks)). All of `to_double` uses up to 1.4 KB of stack, and
+`format_double` 3 KB, which counts on a microcontroller.
+
+`format_double` of a NaN or an infinity ends the program, because its text could not be read
+back. `format_fixed` writes them as `nan` and `inf`.
+
+`format_fixed` rounds the number that the `double` really is. 1.005 is a little less than
+that, so with two digits it is `1.00`, as `printf` has it too. Count money in cents.
+
+## Testing your program
+
+Nothing has to be replaced: these are plain functions of their arguments. The answers are
+the same without an operating system. A test compares some 470 of them, on each kind of
+board that vtr boots on, with exact arithmetic:
+
+<!-- expected: ../../../CMakeLists.txt#charconv_values_qemu -->
+```text
+charconv values ok
+```
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+The conversions are complete and tested against exact arithmetic, and vtr's own web server
+uses them. Writing a number takes more lines than it should.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `char text[cc::max_fixed_chars(2)];` breaks 1: an array, a length and a cast stand
+  between a number and its text. Wanted: `std::puts(cc::fixed(sum, 2).c_str());`, an object
+  that holds its characters.
+- `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: a number that does not
+  fit gives 0, and nothing says so when nobody looks. Wanted: a result that the compiler
+  does not let you drop.
+- "a `float` converts through `double`" breaks 4: the text of a `float` is longer than it
+  has to be. Wanted: `cc::format_float(0.1f, text)`, which gives `0.1`.
+- "a hundred times slower than the usual ones" breaks 4: with long numbers from strangers,
+  your program needs a limit of its own. Wanted: a time that hardly depends on the number.

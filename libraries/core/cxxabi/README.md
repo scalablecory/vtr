@@ -11,6 +11,7 @@ exception table with, the `__cxa_*` layer, and the per-core exception pool and c
 stack. It sits on `unwind`: the Itanium level I unwinder on x86-64, AArch64 and RV32, the
 Arm EHABI's on Cortex-M. A hosted build keeps the toolchain's runtime (libsupc++), whose
 names these are: there the portable parts alone are built and tested.
+[USAGE.md](USAGE.md) shows it in use.
 
 - The LSDA: header, call-site table (any encoding), action chains, type table (absolute,
   pc-relative, indirect), exception specifications; bounded throughout.
@@ -53,7 +54,8 @@ if (d && d->what == vtr::cxxabi::found::handler) {
 ```
 
 Example: `examples/cxxabi_example.cpp` (what the personality decides at each call of a
-function with a try block, a cleanup and a catch-all).
+function with a try block, a cleanup and a catch-all), `examples/cxxabi_image.cpp` (what
+an image may write; booted by `guides_qemu`).
 
 Standards: Itanium C++ ABI, exception handling (1.6.3 and 1.6.4, the personality
 routine; 2.2 to 2.5, the C++ ABI; 2.4.3, dependent exceptions), RTTI layout (2.9.5) and
@@ -187,33 +189,16 @@ exception_ptr to cross cores.
 - Replacing the terminate or unexpected handler:
   `std::terminate` is the platform's panic.
 - Throwing an object larger than `object_capacity`: it panics; there is no heap fallback.
+- `<stdexcept>` (`std::runtime_error`, `std::logic_error` and what derives from them) in an
+  image: libstdc++'s header refuses to compile without a hosted library.
 
 ## Verification
-`throw_lifetime_capacity_refused` registers the ABI-only fixture in
-`tests/freestanding/exception_capacity_refused.cpp` with cxxabi ownership; on all five
-no-OS presets it rejects a six-slot accessor linked against the five-slot stress archive.
-Host tests (`tests/cxxabi_*_test.cpp`) over hand-written LSDAs: every header field and
-encoding, the call-site search at each boundary, action chains (stop, loop bound,
-displacements outside the table), type entries (pc-relative, indirect, catch-all zero),
-specifications at their bound, every truncation; the decision for each clause kind,
-order, foreign exceptions, forced unwinds and table failures; the pool, caught stack,
-reference counts, dependent exceptions, rethrow, foreign exceptions and the core check.
-`unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) throws and catches real C++
-exceptions on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and
-qemu-cortex-m (by type
-and base, catch-all, nested try blocks, a throw inside a handler and inside a destructor
-the unwinding runs, rethrow, cleanups, `exception_ptr`, forced unwinds, a thrown
-type-info whose name is an unmerged copy), checks three LSDA offsets that wrap a 32-bit
-`size_t` are refused, and runs the RTTI case table (`testing/rtti_cases.hpp`, 91 casts,
-`typeid`s and catches over 11 hierarchies) against the hosted ABI's answers, which
-`cxxabi_rtti_test` takes from libsupc++ and checks in as `rtti_expected.hpp`. Eight more
-images end in their panics: `std::terminate`, pool exhaustion, each bound of the
-type-info walk, a cast of an object with no vtable, a throw through a frame with no
-table. `freestanding_link_probe` throws and catches through it in every no-OS preset.
-`throw_causes_qemu` (throw-trace's) nests two `std::throw_with_nested` wraps on all five.
-`cxxabi_lsda_fuzz` replays its seeds. Mutations in `tests/mutations.json` (no-OS
-sources, QEMU oracles): all killed but three, defensive checks no well-formed image
-reaches, each with its reason.
+Host tests over hand-written LSDAs check the parser, the personality's decision and the
+per-core state. `unwind_frames_qemu` throws and catches real C++ exceptions on kvm-x86_64,
+qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, and compares 91 casts,
+`typeid`s and catches with libsupc++'s answers; eight more images end in their panics.
+`guides_qemu` boots the usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What
+each test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 Not measured: `cxxabi_bench` (the decision at the last of 32 call sites; one exception's

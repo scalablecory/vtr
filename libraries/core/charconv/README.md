@@ -8,7 +8,7 @@ Numbers to and from decimal text, exactly, for every component that reads or wri
 integers of every width and doubles. Portable and freestanding (it needs only `core`),
 with no tables and no heap. The hosted `std::from_chars` and `std::to_chars` for doubles
 are not in an image, which is why this exists. It is not a locale-aware or `printf`-style
-formatter, and it reads no other base.
+formatter, and it reads no other base. [USAGE.md](USAGE.md) shows it in use.
 
 - Integers of every standard width to and from decimal text, exact, a value outside the
   type an `out_of_range` value; written zero-padded to a minimum width on request.
@@ -36,8 +36,10 @@ char fixed[cc::max_fixed_chars(3)];
 cc::format_fixed(2.0 / 3, 3, fixed);                       // "0.667"
 ```
 
-Example: `examples/integer_only.cpp` (a field read with its range checked and written
-back padded, linking no double code).
+Examples: `examples/charconv_first.cpp` (a sum of what people typed),
+`examples/charconv_settings.cpp` (a port read with its range checked, a time written with
+its zeros; no double code is linked), `examples/charconv_same_number.cpp` (the shortest
+text that reads back).
 
 Untrusted input: number text from any peer (a header field, a JSON body, a sentence);
 fuzzed by `charconv_fuzz`.
