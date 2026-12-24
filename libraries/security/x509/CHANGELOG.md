@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and three examples whose output is tested, in place of
+  `validate.cpp`, whose verifier accepted every signature.
+- Known hazards, now in the README; the code is as it was: "A valid chain is no proof of
+  possession."
+- `verify_chain`, `match_host` and `check_name_constraints` are `[[nodiscard]]`: a dropped
+  answer is a certificate nobody checked.
 - New: a DER writer (`der_writer.hpp`, `der::writer`) and `issue` (`issue.hpp`), which
   writes one profile, the self-signed TLS server leaf of decision 0108 item 18, with the
   caller's signer, SubjectPublicKeyInfo (`p256_spki`) and key identifier; `leaf_bound`

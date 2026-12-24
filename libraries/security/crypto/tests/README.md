@@ -1,9 +1,10 @@
 # crypto tests
 
 The evidence behind the Verification summary in `../README.md`. The mutations of the
-accelerated AES-GCM paths are in `mutations.json`. The older ones are listed in prose
-under "Mutations not in mutations.json" below: they have not yet been written as
-`tools/mutate.py` specs.
+accelerated AES-GCM paths, of the public keys Ed25519 refuses and of dropped answers
+(`crypto_dropped_*`: `crypto_dropped.cpp`) are in `mutations.json`. The older ones are
+listed in prose under "Mutations not in mutations.json" below: they have not yet been
+written as `tools/mutate.py` specs.
 
 Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published and Wycheproof JSON
 converted with `tools/crypto-vectors/wycheproof.py`. The CAVP files are NIST's, in the
@@ -55,7 +56,7 @@ ECDH, ECDSA and Ed25519 signing and key generation run under valgrind memcheck w
 and messages marked undefined; a secret-dependent branch or memory index is an error.
 The only exemption is `detail::declassify` at a public decision (an AEAD's accept or
 reject). It compiles the library's sources again with that hook active, with the same
-flags. Registered on the non-sanitizer presets; a skip without valgrind.
+flags, and again at -O2, -O3 and -Os, and at -O3 with 32-bit limbs. Registered on the non-sanitizer presets; a skip without valgrind.
 
 `crypto_ct_planted` is the control: a secret-indexed load and a secret branch with a side
 effect must fail it (an early-exit comparison does not: clang -O2 makes it a branchless
@@ -94,7 +95,8 @@ points, off-curve); Wycheproof ECDH ecpoint sets (P-256 355, P-384 790); Wychepr
 SHA-512 digests 554; valid counts checked too; 32-bit limbs run the DER sets and ECDH
 P-256, the rest at 64 bits only, to keep the ASan run short); RFC 6979 A.2.5 and A.2.6;
 key generation's rejection sampling with scripted candidates; hedged signatures differ
-and verify; strict DER; r and s of 0 and n refused. It runs as six ctest shards,
+and verify; strict DER; r and s of 0 and n refused; keys of zeros, of (0, 0) and of
+infinity, and no key, refused over 400 messages. It runs as six ctest shards,
 `crypto_ecdsa_test_1` to `_6` (vtr_test's SHARDS: every case in one of them), and
 `crypto_rsa_test` as four: each fits well under a minute under ASan.
 
@@ -115,9 +117,14 @@ signature neither key, prefix, nonce (nor its hash and that hash's reduced halve
 
 ## crypto_ed25519_test
 
-Both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519 (210 cases); non-canonical
-encodings, x = 0 with the sign bit, S + L; every flipped bit; the wide reduction mod L
-at 2^512 - 1.
+Both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519 (210 cases, 29 of them
+"acceptable": the 8 under a key of small order are refused, the 21 under one of mixed
+order accepted); the eight points of small order, generated and shown to be eight
+different ones, and the other encodings of them (y + p, x = 0 with the sign bit): as a
+public key each refuses 400 messages under every R of small order with S = 0, which
+without the check verified 83 of 400 for a key of zeros. A small-order R under a sound key
+is accepted. Non-canonical encodings, x = 0 with the sign bit, S + L; every flipped bit;
+the wide reduction mod L at 2^512 - 1.
 
 ## crypto_rsa_test
 
@@ -137,7 +144,7 @@ PSS modulus with a nonzero top byte.
 - `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
   decoding, every verifier on random input (a forgery traps), sign-verify round trips.
 - `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
-  (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
+  (`crypto_tls_minimal_test.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 
 ## Mutations not in mutations.json
 

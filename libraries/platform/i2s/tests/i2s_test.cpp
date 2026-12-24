@@ -8,6 +8,7 @@
 #include <vtr/i2s/sim.hpp>
 #include <vtr/i2s/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
@@ -294,4 +295,8 @@ TEST_CASE("i2s: sample helpers sign-extend and mask") {
   i2s::store_sample(b, 0, 12, 2047);
   CHECK_EQ(i2s::load_sample(b, 0, 12), 2047);
   static_assert(i2s::frame_bytes({.channels = 4, .sample_bits = 24}) == 16);
+}
+
+TEST_CASE("i2s: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
 }

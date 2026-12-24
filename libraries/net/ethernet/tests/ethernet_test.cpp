@@ -119,6 +119,139 @@ TEST_CASE("ethernet: neighbor cache resolves, expires, retries and evicts") {
   CHECK(c.lookup(ip3, t + seconds(3)).has_value());
 }
 
+namespace {
+constexpr io::ipv4_address host(std::uint8_t n) {
+  return io::ipv4_address::from_octets(10, 0, 0, n);
+}
+constexpr io::mac_address mac_of(std::uint8_t n) { return {{2, 0, 0, 0, 0, n}}; }
+
+// What service() asked for and gave up at one call.
+struct serviced {
+  int asked = 0, failed = 0;
+  io::ipv4_address last_failed{};
+};
+template <std::size_t N>
+serviced service(ethernet::neighbor_cache<N>& c, instant now) {
+  serviced s;
+  c.service(
+      now, [&](io::ipv4_address) { ++s.asked; },
+      [&](io::ipv4_address ip) {
+        ++s.failed;
+        s.last_failed = ip;
+      });
+  return s;
+}
+} // namespace
+
+TEST_CASE("ethernet: a constant sender keeps an expired neighbor while it is asked again") {
+  // A frame each 100 ms, on past the expiry; the neighbor answers a request 300 ms later,
+  // or the fourth one only, the last.
+  for (const int needed : {1, 4}) {
+    ethernet::neighbor_cache<4> c;
+    instant t{}, answer = instant::max();
+    REQUIRE(c.learn(host(1), mac_of(1), t, true));
+    int asked = 0, waits = 0;
+    for (int i = 0; i < 1300; ++i, t = t + milliseconds(100)) {
+      if (t >= answer) {
+        CHECK(c.learn(host(1), mac_of(1), t, false));
+        answer = instant::max();
+      }
+      waits += c.lookup(host(1), t).has_value() ? 0 : 1;
+      CHECK(c.resolved(host(1)));
+      if (c.next_deadline() <= t && service(c, t).asked > 0 && ++asked % needed == 0)
+        answer = t + milliseconds(300);
+    }
+    CHECK_EQ(waits, 0);
+    CHECK_EQ(asked, 2 * needed); // it expired twice in the 130 s
+  }
+}
+
+TEST_CASE("ethernet: an expired neighbor that does not answer is dropped after its requests") {
+  ethernet::neighbor_cache<4> c;
+  instant t{};
+  REQUIRE(c.learn(host(1), mac_of(1), t, true));
+  t = t + seconds(100);
+  CHECK(c.lookup(host(1), t).has_value());
+  for (int i = 0; i < 4; ++i) { // the request and three retries, a second apart
+    CHECK_EQ(service(c, t + seconds(i)).asked, 1);
+    c.suspect(host(1), t + seconds(i)); // changes nothing now
+    CHECK(c.lookup(host(1), t + seconds(i) + milliseconds(999)).has_value());
+  }
+  const auto s = service(c, t + seconds(4));
+  CHECK_EQ(s.failed, 1);
+  CHECK(s.last_failed == host(1));
+  CHECK(!c.known(host(1)));
+  CHECK(!c.lookup(host(1), t + seconds(4)).has_value());
+  CHECK(c.next_deadline() == instant::max());
+}
+
+TEST_CASE("ethernet: the use of an expired neighbor ends though service() is not called") {
+  ethernet::neighbor_cache<4> c;
+  instant t{};
+  REQUIRE(c.learn(host(1), mac_of(1), t, true));
+  t = t + seconds(60);
+  CHECK(c.lookup(host(1), t).has_value());
+  CHECK(c.lookup(host(1), t + milliseconds(3999)).has_value());
+  CHECK(!c.lookup(host(1), t + seconds(4)).has_value());
+  CHECK(!c.resolved(host(1)));
+  CHECK(c.want_request(host(1), t + seconds(4))); // resolved from the start again
+}
+
+TEST_CASE("ethernet: a resolution is never evicted, and each one is answered or reported") {
+  ethernet::neighbor_cache<4> c;
+  instant t{};
+  CHECK(c.want_request(host(1), t)); // the oldest, being resolved
+  for (std::uint8_t i = 2; i < 5; ++i)
+    REQUIRE(c.learn(host(i), mac_of(i), t + seconds(1), true));
+  REQUIRE(c.lookup(host(2), t + seconds(2)).has_value());
+  CHECK(c.want_request(host(5), t + seconds(3))); // takes the oldest with a MAC
+  CHECK(c.known(host(1)));
+  CHECK(c.known(host(2)));
+  CHECK(!c.known(host(3)));
+  CHECK(c.learn(host(6), mac_of(6), t + seconds(3), true));
+  CHECK(!c.known(host(4)));
+  CHECK(c.learn(host(5), mac_of(5), t + seconds(3), false)); // one is answered
+  int failed = 0;
+  for (int i = 3; i < 10; ++i)
+    failed += service(c, t + seconds(i)).failed;
+  CHECK_EQ(failed, 1); // and one reported
+}
+
+TEST_CASE("ethernet: addresses that nobody has do not push out a neighbor in use") {
+  ethernet::neighbor_cache<4> c;
+  instant t{};
+  REQUIRE(c.learn(host(1), mac_of(1), t, true));
+  int asked = 0, failed = 0;
+  for (int i = 0; i < 200; ++i, t = t + milliseconds(100)) {
+    const auto nobody = host(static_cast<std::uint8_t>(2 + i));
+    const bool started = c.want_request(nobody, t);
+    CHECK_EQ(c.known(nobody), started); // refused: the caller sees it at once
+    asked += started;
+    CHECK(c.lookup(host(1), t).has_value());
+    CHECK(c.learn(host(250), mac_of(250), t, true)); // who speaks to us has a place too
+    failed += service(c, t).failed;
+  }
+  CHECK(asked > 4);
+  CHECK_EQ(failed, asked - 2); // two at a time, half of the entries
+}
+
+TEST_CASE("ethernet: after an outage the silent neighbors make room once reported") {
+  ethernet::neighbor_cache<2> c;
+  instant t{};
+  REQUIRE(c.learn(host(1), mac_of(1), t, true));
+  REQUIRE(c.learn(host(2), mac_of(2), t, true));
+  for (const int s : {60, 64}) // expired, then without an answer
+    for (std::uint8_t i = 1; i < 3; ++i)
+      CHECK_EQ(c.lookup(host(i), t + seconds(s)).has_value(), s == 60);
+  CHECK(!c.learn(host(3), mac_of(3), t + seconds(64), true));
+  CHECK(!c.known(host(3)));
+  int failed = 0;
+  for (int i = 64; i < 70; ++i)
+    failed += service(c, t + seconds(i)).failed;
+  CHECK_EQ(failed, 2);
+  CHECK(c.learn(host(3), mac_of(3), t + seconds(70), true));
+}
+
 TEST_CASE("ethernet: negative advice makes a neighbor stale (RFC 1122 3.3.1.4)") {
   ethernet::neighbor_cache<4> c;
   const auto ip = io::ipv4_address::from_octets(10, 0, 0, 9);

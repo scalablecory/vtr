@@ -9,6 +9,7 @@ one: the bus starts the card, reads what it says of itself, and gives a class dr
 functions with their registers, FIFOs and interrupt. It is not a driver of any function,
 and it leaves the SD memory of a combo card alone (that is `sd`'s, on a controller of its
 own). It stands beside `sd` because it uses its requests and its controller concept.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `start` finds the card, reads its registers and CIS chains, and sets the clock and the
   bus width. A card it cannot use ends in a throw.
@@ -32,25 +33,23 @@ sdio::bus bus(ex, host);         // host: the board's controller, polled by the 
 auto radio = bus.function(2);
 (void)co_await radio.enable({.block_size = 512}, stop);
 while (const auto pending = co_await bus.wait_interrupt(1u << 2, stop)) {
-  auto frame = co_await radio.read(fifo, sdio::addressing::fixed, bytes, pool.try_acquire());
   (void)co_await radio.write_byte(interrupt_status, 1); // clear the cause in the function
+  auto frame = co_await radio.read(fifo, sdio::addressing::fixed, bytes, pool.try_acquire());
 }
 ```
 
 What is left to the caller:
 
-- to clear an interrupt's cause in the function, then to wait again;
+- to clear an interrupt's cause in the function, before reading what it announced, so that
+  what comes meanwhile raises it again;
 - to notice, by a protocol of its own, that a FIFO lost or repeated something after an
   operation threw `io_failure` (see Known hazards);
 - to keep operations together that belong together, such as setting a window and using it;
 - any address boundary of the function's own;
 - to call `start` again for a lost card, and to report `stats()`.
 
-Example: `examples/sdio_example.cpp` (a card started, a frame read on its interrupt, over
-the simulated card).
-
-Untrusted input: the card's answers, registers and CIS chains, fuzzed by `sdio_card_fuzz`
-Footprint gate: `sdio_footprint`
+Untrusted input: the card's answers, registers and CIS chains, fuzzed by `sdio_card_fuzz`.
+Footprint gate: `sdio_footprint`.
 
 ## Files
 - `include/vtr/sdio/protocol.hpp`: the commands' arguments, the responses' fields, and the
@@ -156,7 +155,7 @@ To verify on hardware:
 ## Verification
 - `sdio_protocol_test`: 12 cases. The arguments and fields against words written out by
   hand; CIS chains whole, short, damaged, endless and at the area's edges.
-- `sdio_bus_test`: 31 cases. Starting a card and refusing one, enabling, registers, how
+- `sdio_bus_test`: 32 cases. Starting a card and refusing one, enabling, registers, how
   transfers are split, turns, cancellation, and the interrupt before, during and after a
   wait.
 - `sdio_enable_test`: 7 cases. A function enabled again, twice at once, through a start or
@@ -164,8 +163,8 @@ To verify on hardware:
 - `sdio_fault_test`: 23 cases. Each of five things that can happen to a command, on a
   register that counts its writes, a FIFO and the card's own registers; R5's flags; data
   that fails or stops; lost cards; every command of a start disturbed once.
-- `sdio_logged_card_test`: 2 cases. The bus starts a real card from its logged answers, and
-  the simulated card answers the logged commands with the logged words.
+- `sdio_logged_card_test`: 2 cases. The bus starts a real card from its logged answers,
+  and the simulated card answers the logged commands with the logged words.
 - `sdio_card_fuzz` starts and uses a card whose registers and answers are the input: each
   operation ends, moves the bytes asked for and gives its lease back.
 - `hal/sdhci`'s `sdhci_sdio_test` runs the bus over that driver and its register model.
@@ -173,8 +172,8 @@ To verify on hardware:
 
 ## Benchmarks
 `sdio_bench`: the bus's own cost, over a controller that answers at once and copies no
-data: 56.2 ns for a register read, 71.8 ns for a 1,536-byte frame read by one CMD53. On the
-wire they take about 4 us and 123 us at 25 MHz and 4 bits. 2026-12-23, AMD Ryzen 9 5950X
-(32 hardware threads, not pinned, under WSL2), linux-clang (clang 20, optimized), under the
-measurement lock (1-minute load 1.37 to 1.44), `tools/bench/collect.py --runs 5 --max-load
-4 sdio_bench`, fastest median of five.
+data: 56.2 ns for a register read, 71.8 ns for a 1,536-byte frame read by one CMD53. On
+the wire they take about 4 us and 123 us at 25 MHz and 4 bits. 2026-12-23, AMD Ryzen 9
+5950X (32 hardware threads, not pinned, under WSL2), linux-clang (clang 20, optimized),
+under the measurement lock (1-minute load 1.37 to 1.44),
+`tools/bench/collect.py --runs 5 --max-load 4 sdio_bench`, fastest median of five.

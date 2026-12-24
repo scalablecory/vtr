@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(error)`: what happened and what to look at, for the person who runs the
+  program.
 - `edge_latch::end(error)`: a driver whose hardware failed ends a wait with its own error,
   and the latch stays armed.
   Usage guide unchanged: it is for programs that use pins, and only a driver calls this.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(error)`: what happened and what to look at, for the person who runs the
+  program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
   tone without a gap, a loudness meter with its faults, and the tone on a Raspberry Pi 3
   (compiled, not run). The README has the common sections.

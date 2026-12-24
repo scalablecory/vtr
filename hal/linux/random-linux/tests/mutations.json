@@ -1,0 +1,3 @@
+[
+ {"file": "hal/linux/random-linux/include/vtr/random/getrandom.hpp", "from": "[[nodiscard]] bool fill(", "to": "bool fill(", "test": "random_linux_dropped_1", "why": "a fill whose failure nobody looks at compiles without a word"}
+]

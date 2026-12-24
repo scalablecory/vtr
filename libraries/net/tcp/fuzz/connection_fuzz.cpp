@@ -61,6 +61,13 @@ struct side {
   std::byte lent[lent_slots][lent_size]{};
 };
 
+// The queries work in every state, and a connection that ended has no timer left.
+void check_queries(const tcp::connection& c) {
+  (void)c.urgent_offset();
+  if (c.next_deadline() != time::instant::max() && c.finished())
+    __builtin_trap();
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -107,7 +114,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   s[0].c.reset({mem.data(), rx0}, {mem.data() + rx0, tx0}, cfg[0], &limiter);
   s[1].c.reset({mem.data() + rx0 + tx0, rx1}, {mem.data() + rx0 + tx0 + rx1, tx1}, cfg[1],
                &limiter);
-  s[0].c.open_active(tcp::seq{in.u16() * 65537u}, now);
+  s[0].c.open_active(tcp::seq{in.u16() * 65537u}, now, 0);
   s[0].opened = true;
   const tcp::seq iss1{in.u16() * 40503u};
   bool corrupted = false;
@@ -192,11 +199,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         cookie_index = tcp::cookie_mss_index(*seg);
         cookie_isn = seg->sequence;
         tcp::outgoing o;
-        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], rx1, now);
+        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], rx1, now, 0);
         put(1, o);
         cookie_sent = true;
       } else if (syn) {
-        s[to].c.open_passive(*seg, iss1, now);
+        s[to].c.open_passive(*seg, iss1, now, 0);
         s[to].opened = true;
       } else if (cookie && cookie_sent && seg->has(tcp::flag::ack) && !seg->has(tcp::flag::syn) &&
                  !seg->has(tcp::flag::rst) && seg->acknowledgment == iss1 + 1 &&
@@ -204,7 +211,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         // The cookie covers the client's ISN, which the host takes as the ACK's sequence
         // minus one (netstack's check_cookie): a later segment of the client's (data
         // after a lost ACK) fails the check, as it must, or its stream would start there.
-        s[to].c.open_from_cookie(tcp::cookie_syn(*seg, cookie_index), *seg, now);
+        s[to].c.open_from_cookie(tcp::cookie_syn(*seg, cookie_index), *seg, now, 0);
         s[to].opened = true;
       }
       return;
@@ -322,11 +329,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     flush(0);
     if (s[1].opened)
       flush(1);
-    for (auto& x : s) // lent memory comes back once acknowledged (or the connection ends)
+    for (auto& x : s) { // lent memory comes back once acknowledged (or the connection ends)
       while (auto t = x.c.take_released())
         x.lent_busy[*t % lent_slots] = false;
-    (void)s[0].c.next_deadline();
-    (void)s[0].c.urgent_offset();
+      check_queries(x.c);
+    }
   }
   return 0;
 }

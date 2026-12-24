@@ -132,6 +132,15 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
     break;
   }
 
+  if (keepalive_now_) {
+    keepalive_now_ = false;
+    // Data written since the timer expired goes in its place, and draws an ACK as well.
+    if (idle() && state_ != state::time_wait) {
+      ++keepalive_sent_;
+      ++stats_.keepalive_probes;
+      return make(flag::ack, snd_una_ - 1); // RFC 1122 4.2.3.6: SEG.SEQ = SND.NXT-1
+    }
+  }
   const bool sending_state = state_ == state::established || state_ == state::close_wait ||
                              state_ == state::fin_wait_1 || state_ == state::closing ||
                              state_ == state::last_ack;
@@ -141,13 +150,6 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
       retransmit_one_ = false;
       if (auto o = output_retransmission(end, now))
         return o;
-    }
-    if (keepalive_now_) {
-      keepalive_now_ = false;
-      if (state_ == state::established || state_ == state::close_wait) {
-        ++stats_.keepalive_probes;
-        return make(flag::ack, snd_una_ - 1); // RFC 1122 4.2.3.6: SEG.SEQ = SND.NXT-1
-      }
     }
     // A push is spent once SND.NXT has passed what was written before it, whatever moved
     // it there (checked on every send, so sequence wrap never revives a stale one).
@@ -547,9 +549,12 @@ void connection::not_sent(const outgoing& o) noexcept {
   }
 #endif
   if (len == 0) {
-    if (o.seg.sequence == snd_una_ - 1 && o.seg.sequence != snd_nxt_)
-      keepalive_now_ = true; // RFC 1122 4.2.3.6 probe
-    return;                  // a pure ACK: ack_now_ resends it
+    if (o.seg.sequence == snd_una_ - 1 && o.seg.sequence != snd_nxt_) {
+      keepalive_now_ = true; // RFC 1122 4.2.3.6 probe: it goes again, and counts then
+      --keepalive_sent_;
+      --stats_.keepalive_probes;
+    }
+    return; // a pure ACK: ack_now_ resends it
   }
   if (o.seg.sequence + len == snd_nxt_) {
     // The latest segment: SND.NXT goes back to its start. SND.MAX stays, so the resend

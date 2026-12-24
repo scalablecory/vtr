@@ -39,7 +39,9 @@ No coroutines, no frames, no allocation.
 
 `tests/getrandom_test.cpp` runs the shared entropy contract
 (`vtr/random/testing/entropy_contract.hpp`), the same suite as the simulator's seeded
-source and the bare-metal RDSEED/RDRAND source.
+source and the bare-metal RDSEED/RDRAND source. `random_linux_dropped_*`
+(`tests/random_linux_dropped.cpp`): a `fill` whose answer is dropped draws a warning; its
+mutation is in `tests/mutations.json`.
 
 ## Benchmarks
 

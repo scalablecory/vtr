@@ -40,6 +40,21 @@ the one that a real caller has over the one that shows a feature.
 - Rewrite or delete the examples that are there. One that only exercises the API is a
   test: check that a test covers it, then remove it. A `FOOTPRINT` moves to the smallest
   one left.
+- For a library that keeps data, before the page is written: a table of each example's calls
+  against their failures (what does this line do when the call before it failed, when the
+  card is somebody else's, when the table is not there?), and a second reader of the
+  examples alone. Three storage examples lost data, and the prose around them was written
+  twice.
+- Two questions of each example before a reader sees it: "what if this is called again after
+  it failed?" for each call, and "what does this read when the wire is loose, high or low?"
+  for each pin.
+- For a library that answers "is this genuine?", the example with the forgery is the first
+  to write: the refusal stands beside the success. It takes its keys from the real source
+  of entropy, and prints only what does not depend on them.
+- A recorded output shows that a program did not change, not that it is right: ask the
+  reader with the code what it should print, before showing it.
+- Before a wish goes into 12m, look for a decision on the matter
+  (`design/decisions/README.md`): two asked for what decision 0124 refuses.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
 - Show the comparison that goes against the library too, with its numbers, and say what to
@@ -161,6 +176,11 @@ does not exist yet.
 - Add a line to the CHANGELOG for the guide and the examples.
 
 ## 5. The two readers
+
+Before they start: each of the README's "Known hazards" is in the guide or left out on
+purpose, and the drivers of any part that an example talks to are read for the values they
+refuse. A reader's advice on the guide's form (the first program first, the grade last) is
+not taken: `usage.py status` holds that form.
 
 Two fresh `general-purpose` agents for each guide, started together when its draft is
 ready, and for a batch's pilot before the other guides are written: a wrong sentence there

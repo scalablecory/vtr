@@ -45,7 +45,7 @@ elseif(NOT VTR_FREESTANDING)
   # The twin: the Cadence GEM driver over its register model, the PHY driver over the
   # model's PHY, and the image's link path (gem_link.hpp). No vouched row: the GEM vouches
   # for no checksum.
-  vtr_test(NAME m1_sim_gem SOURCES ${m1_sim_common} sim/env.cpp sim/board_gem.cpp
+  vtr_test(NAME m1_sim_gem SOURCES ${m1_sim_common} sim/env.cpp sim/board_gem.cpp sim/gem.cpp
     ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
     DEPS ${web_app_deps} dhcp netstack cadence phy simulation random TIMEOUT 120)
   if(TARGET m1_sim_gem)
@@ -54,5 +54,7 @@ elseif(NOT VTR_FREESTANDING)
     target_compile_definitions(m1_sim_gem PRIVATE VTR_WEB_APP_SIM_GEM)
     m1_sim_fault_rows(m1_sim_gem m1-sim 120 loss duplication corruption jitter "every fault")
     m1_sim_board(m1_sim_gem ${m1_board_shortages})
+    add_test(NAME m1_sim_gem_phy_loss COMMAND m1_sim_gem "a PHY without power")
+    m1_sim_props(m1_sim_gem_phy_loss "m1;sim" 60)
   endif()
 endif()

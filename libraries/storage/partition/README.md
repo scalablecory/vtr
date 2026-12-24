@@ -2,24 +2,26 @@
 
 Status: experimental (0.1.0). Decision 0051.
 
+Names: target `vtr::partition`, include `<vtr/partition/...>`, namespace `vtr::partition`.
+
 Partition tables read from any `io::block_device`: GPT (UEFI 2.10 section 5, both
 headers and their entry arrays, CRC-32 checked) and MBR (primary partitions and the
 logical ones of an extended partition's EBR chain). A partition found is a block range;
-`block::slice` turns it into a device a file system mounts.
+`block::slice` turns it into a device a file system mounts. [USAGE.md](USAGE.md) shows it
+in use.
 
 - `vtr/partition/partition.hpp`: the sans-I/O parsers `parse_mbr`, `parse_gpt_header`,
   `parse_gpt_entry` over byte spans, and `read_table<MaxPartitions = 16>(device,
   scratch)`, a coroutine returning a `table` (kind none, mbr or gpt; the partitions;
-  `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature).
+  `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature);
+  `describe(error)`, a text for each error.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
 
-Example: `examples/partition_example.cpp` (a GPT whose primary header is damaged, read
-from the backup).
+Untrusted input: disk contents (MBR, EBR, GPT), fuzzed by `partition_fuzz`.
 
-Untrusted input: disk contents (MBR, EBR chain, GPT headers and entry arrays), fuzzed by `partition_fuzz`
-Footprint gate: `partition_footprint`, `m1_footprint_uefi`
+Footprint gate: `partition_footprint`, `m1_footprint_uefi`.
 
 ## Files
 
@@ -33,7 +35,7 @@ Header-only.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
 
-## What is accepted
+### What is accepted
 
 - LBA 0 without the 0x55AA signature, or an MBR with no entries: `kind::none` (an
   unpartitioned disk; a file system may start at LBA 0). So is a sector that fails the
@@ -66,6 +68,26 @@ is in flight abandons the read, and the device releases the lease's buffer, deci
 0011). No allocation; coroutine frames: `read_table`'s and one child per GPT header read,
 from the default pool.
 
+## Known hazards
+
+- **No table found does not mean an empty disk.** `kind::none` is also the answer for a
+  file system without a table, and for a disk with a whole GPT of which only block 0 was
+  erased. Never format a disk because of it.
+- **The second copy of a GPT may be lost without a word.** On a disk that was copied to a
+  larger one it is no longer in the last block. `backup_ok` is true as long as the first
+  copy, which says where it is, can be read. After that there is an error, or the table
+  that the larger disk had before.
+- **The second copy may be an old one.** `copies_differ` says so while both can be read.
+  With `primary_ok` false, which one failed read is enough for, there is nothing to compare
+  with, and the partitions may be those of an earlier table: do not write by them.
+- **A new table over an old disk can leave two owners.** A power cut within the writes can
+  leave a part of the old disk beside the new table, and both are found. Write zeros over
+  block 0 and flush before anything of the table goes on the disk (`build.hpp` gives the
+  whole order).
+- **A disk whose failed reads throw** (`io::block_device` as it is today) compiles, and
+  the exception then leaves `read_table` before the second copy is tried. Wrap it in
+  `io::legacy_block_device`.
+
 ## Not supported
 
 Writing tables to a device (build.hpp writes into memory), repairing a damaged header
@@ -77,11 +99,14 @@ addressing (LBA fields only), GPT revisions 2 and later.
 - `partition_test`: GPT at 512- and 4096-byte blocks, the backup taken for a damaged
   primary, every header field and entry rule refused when wrong, MBR primary and logical
   partitions, EBR chains outside their partition or looping refused, FAT and exFAT boot
-  sectors read as unpartitioned, a failing device, and interop with sgdisk and sfdisk
-  (a skip without the tools).
+  sectors read as unpartitioned, a failing device, copies that differ, what the builders
+  refuse and clear, and interop with sgdisk and sfdisk (a skip without the tools).
+- `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
+  exFAT volume, each written over each other, whole and cut at every write; at most one
+  owner is found.
 - `partition_fuzz`: random disks; every partition returned lies inside the disk.
-- Per-test evidence: `tests/README.md`; mutation specs, each killed by
-  `partition_test`: `tests/mutations.json`.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
+  `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -18,6 +18,11 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   next EBR and a GPT usable range over the backup header refused.
 - FAT32 and exFAT boot sectors with boot code read as `kind::none`, a damaged one still
   refused; a failing device.
+- Two sound GPT copies with other partitions are said to differ, and a damaged copy is not.
+- `build_gpt` refuses a type of zeros, a partition that is reversed, outside the usable
+  range by one block or overlapping by one, and then leaves the image alone; `build_mbr`
+  keeps a disk's boot code and clears a volume's boot sector.
+- Each error has a text of its own, and a value that is no error has "unknown error".
 - sgdisk's GPT and sfdisk's MBR read, and sgdisk accepting ours (`sgdisk -v`; a skip
   without the tools).
 

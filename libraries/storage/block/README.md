@@ -2,19 +2,18 @@
 
 Status: experimental (0.1.0). Decision 0051.
 
+Names: target `vtr::block`, include `<vtr/block/...>`, namespace `vtr::block`.
+
 Block devices for the storage area: the simulated device that the block contract, the
 file systems and the crash tests run on, with power-loss and corruption injection, and a
 window onto part of a device (a partition). The `io::block_device` concept itself, its
 geometry and its argument checks are in `async-io` (`vtr/io/block.hpp`,
 `vtr/io/concepts.hpp`), and the shared contract suite is
 `vtr/io/testing/block_contract.hpp`, so a driver (virtio-blk, the Linux file backend)
-does not depend on this library.
+does not depend on this library. [USAGE.md](USAGE.md) shows it in use.
 
-Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
-unflushed one is whatever the fault chose).
-
-Untrusted input: none (the device model holds the test's own data)
-Footprint gate: `block_footprint`, `m1_footprint_uefi`
+Untrusted input: none (the device model holds the test's own data).
+Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 
 ## Files
 
@@ -53,7 +52,7 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`
   leave a sector part old and part new: during each write of a workload in turn
   (`cut_each_write`), or during its last ones, many times (`tear_writes`).
 
-## Fault injection
+### Fault injection
 
 At a power cut (`power_cut(faults)`, or `cut_power_after_writes(n, faults)`: the n-th
 write from now is accepted and then power fails while it is in flight) each unflushed
@@ -66,9 +65,18 @@ old, after them or between them, at any byte, in any number of its blocks
 model, at most one block cut a write and new bytes before old
 (`tear_shape::new_prefix`), is available. Every choice comes from
 the fault's seed. `lose_every_unflushed_write` loses them all, for checking that flushed
-data is durable. Flushed writes and FUA writes are never touched; every unflushed write
-can be lost or torn, one larger than the log included. Every operation not yet
-completed then fails with `io_failure`, and every request fails so until `power_on()`.
+data is durable. Writes that a flush covered and FUA writes that completed are never
+touched; every other write can be lost or torn, one larger than the log included. Every
+operation not yet completed then fails with `io_failure`, and every request fails so until
+`power_on()`.
+
+The device promises no more than `io::block_device` does. A flush makes safe the writes
+that had completed when it was asked for, not those in flight. A FUA write, or a write
+without a volatile cache, is safe once it completes, so a cut can tear the one on its way.
+And a flush that fails (`fail_next`) loses some of the writes that it covered, chosen by
+`options::seed`: a cut may take them although a later flush succeeds, and until then reads
+show them, as with Linux's `fsync`. `options::failed_flush_loses = false` makes a failed
+flush one that can be repeated.
 
 Other faults: `flip_bit(lba, bit)` (silent corruption, in the media and what reads see),
 `fail_reads`/`fail_writes(first, count)` (requests touching a range fail; a failed write
@@ -76,7 +84,7 @@ changes nothing; a range whose end is past 2^64 reaches the end), `fail_next(n)`
 (no completions until cleared). `stats()` counts writes kept, lost and torn, destages,
 injected failures and cancellations.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 
 The device works on caller memory it does not own (media, cache, log), which must
 outlive it. A lease given to an operation is owned by it until terminal completion and
@@ -115,6 +123,9 @@ the test injects).
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
+- `block_power_test`: 4 cases. What the contract does not promise is not kept: a write in
+  flight at a flush, one that a failed flush covered, and one on its way to a disk without
+  a cache.
 - `block_cache_test`: which slot a full cache gives up, and that a step gets four sectors.
 - `block_run_test`: the length of a run at every limit and with cached sectors in its way,
   what a write leaves cached, and the request itself.

@@ -4,14 +4,33 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `packet.hpp` (decision 0240): segments in whole packets, over IPv4 and IPv6: `parse`,
+  `write_packet` for a segment or a connection's output, with the ECN bits of the IP header,
+  and `refusal`. Fuzz target `tcp_packet_fuzz`.
+- `limited_connection`: a `connection` with `give_up_at` and `close(now, limit)`, 16 bytes
+  larger. `connection` has not grown.
+- `make_first_numbers`, and `open_active` and `open_passive` with a key and the two
+  endpoints in place of the two numbers; `connection::reusable`; `segment::opens`.
+- `testing/line.hpp`: the simulated line of this library's tests, for others too.
+- `tcp` depends on `random`, of which it uses headers only.
 - A usage guide, `USAGE.md`, with three tested examples (`tcp_loss`, `tcp_trouble`,
-  `tcp_page`) in place of `tcp_example`. The README has the common shape.
+  `tcp_page`) in place of `tcp_example`, written to these calls. The README has the common
+  shape.
 - Known hazards (README), all older than their entry:
   - The caller makes the secrets.
   - Segments leave `next_output` without ports.
   - `orphan` can lose the end of an answer.
-  - Keep-alive aborts a half-closed connection unasked.
-  - An ended connection can keep timers.
+- Fixed: after `shutdown_write` and its acknowledgment (FIN-WAIT-2), keep-alive counted
+  probes that never went out and gave up a live peer. It now asks in every state with a
+  peer, and counts only a probe that the caller did not hand back with `not_sent`.
+- Fixed: a connection that ended kept its RACK, tail loss and pacing timers, so minutes
+  after an `abort` a second reset went out. `next_deadline()` of a connection that ended
+  is now `max()` once its reset is taken.
+- Fixed: a second `abort`, or one after a timeout, took back a reset not yet taken.
+- Fixed: with the peer's window closed and everything acknowledged, window probes were
+  counted that never went out, and the connection timed out.
+- Changed: `ts_offset`, which must be a secret, has no default in `open_active`,
+  `open_passive`, `open_from_cookie` and `cookie_syn_ack`.
 - README: a silent peer with a closed window is reset after 7 to 13 minutes, not "about
   six".
 - Added: `connection::owned_room`, `copies_owned` and `lend_room`, the admission for a

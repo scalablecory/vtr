@@ -103,17 +103,18 @@ in the file of its "Defined in" column) unless the row says otherwise.
   kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
   the first GEM the tree enables, its GIC SPI bound, its MDIO clock from its pclk, the PHY
   its `phy-handle` names (else the first on the MDIO port), negotiated and polled once a
-  second (QEMU raises no interrupt for a link change; a PHY that stops answering is
-  polled less often, up to every 64 s), entropy from `/chosen/rng-seed` (QEMU fills the
-  tree's placeholder at reset). The PHY's bring-up, the poll and the `gem` and `phy`
-  counter groups are `gem_link.hpp`, which the twin compiles too; the poll is an event
-  source of the run loop with a deadline, not a task on the executor's timers.
-  `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel`
-  with the link flap; `m1_kernel_zcu102_idle` checks the idle image's wakeups between two
-  counter dumps: one timer (the dump) and 30 PHY polls (2026-12-13: 1 timer, 31 idle
-  waits, 30 polls in 30 s); `m1_footprint_kernel` checks it holds the GEM and the clause
-  22 PHY and none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. Its twin is
-  `m1_sim_gem`.
+  second (QEMU raises no interrupt for a link change; an MDIO port that hangs is polled
+  less often, up to every 64 s, and a PHY that is gone is a link down until it is back),
+  entropy from `/chosen/rng-seed` (QEMU fills the tree's placeholder at reset). The PHY's
+  bring-up, the poll and the `gem` and `phy` counter groups are `gem_link.hpp`, which the
+  twin compiles too; the poll is an event source of the run loop with a deadline, not a
+  task on the executor's timers. `m1_kernel_zcu102` (and `_shipped`) run
+  `m1_test.py kernel` with the link flap; `m1_kernel_zcu102_idle` checks the idle image's
+  wakeups between two counter dumps: one timer (the dump) and 30 PHY polls (2026-12-13: 1
+  timer, 31 idle waits, 30 polls in 30 s); `m1_footprint_kernel` checks it holds the GEM
+  and the clause 22 PHY and none of virtio, the Intel NICs, io_uring, storage, IPv6 or
+  TLS. Its twin is `m1_sim_gem`; `m1_sim_gem_phy_loss` (`sim/gem.cpp`) takes its PHY's power
+  away and gives it back.
 - `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
   `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
   `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub

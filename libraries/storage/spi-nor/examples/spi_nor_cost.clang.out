@@ -1,0 +1,8 @@
+                 bytes of  microseconds
+                 frames
+nothing             128         0
+open               1872       117
+erase 4 KiB        1872     48001
+program 4 KiB      2128      7124
+read 4 KiB         1360       668
+the driver: 320 bytes, and a buffer of 270 for each operation under way

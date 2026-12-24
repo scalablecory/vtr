@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tables::init` returns a `std::expected<void, error>` in place of a `bool`: `error`
+  tells no root pointer, a damaged one and a missing or damaged list of tables apart, and
+  `describe(error)` says it in words. A caller that returned the `bool` adds
+  `.has_value()`; an `if` stays as it is.
 - `USAGE.md`, the usage guide, with three examples; they replace the one on made-up tables
   and read those of a QEMU q35. The README has the common sections and names the hazard
   "`identity` reads any address that a table holds".

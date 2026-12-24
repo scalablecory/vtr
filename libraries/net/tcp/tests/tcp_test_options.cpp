@@ -8,18 +8,18 @@
 
 TEST_CASE("tcp: SYN windows are not scaled; later windows are, both ways (RFC 7323 2.2, 2.3)") {
   harness h(test_config(), test_config(), 262144, 262144, 262144);
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   h.flush(0);
-  REQUIRE(h.w.q.size() == 1u);
-  auto syn = tcp::parse(h.w.q.front().bytes, A, B, true);
+  REQUIRE(h.w.on_way.size() == 1u);
+  auto syn = tcp::parse(h.w.on_way.front().bytes, A, B, true);
   REQUIRE(syn.has_value());
   CHECK_EQ(syn->window, 65535u); // 256 KiB of room, unscaled, so capped
   CHECK_EQ(syn->wscale, 3);
-  h.w.q.clear();
-  h.c[1].open_passive(*syn, {5000}, h.now);
+  h.w.on_way.clear();
+  h.c[1].open_passive(*syn, {5000}, h.now, 0);
   h.flush(1);
-  REQUIRE(h.w.q.size() == 1u);
-  auto synack = tcp::parse(h.w.q.front().bytes, B, A, true);
+  REQUIRE(h.w.on_way.size() == 1u);
+  auto synack = tcp::parse(h.w.on_way.front().bytes, B, A, true);
   REQUIRE(synack.has_value());
   CHECK_EQ(synack->window, 65535u);
   CHECK_EQ(synack->wscale, 3);
@@ -44,7 +44,7 @@ TEST_CASE("tcp: the shift we offer stops at 14 however large the buffer (RFC 732
   REQUIRE(p != nullptr);
   tcp::connection c;
   c.reset({p, big}, {p + big, 8192}, test_config());
-  c.open_active({1000}, instant{});
+  c.open_active({1000}, instant{}, 0);
   auto syn = c.next_output(instant{});
   CHECK(syn.has_value() && syn->seg.wscale == 14); // used once the SYN-ACK agrees
 }

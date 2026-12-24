@@ -73,12 +73,12 @@ Each wave's workers branch from main after the previous wave's merges.
       - [x] C4: the `new-library` skill (exemplars, reference files, README template). (done: plan/done/phase-13h-workability.md)
             - [x] The exemplars pass every release... (done: plan/done/phase-13h-workability.md)
             - [x] `SKILL.md` is 114 lines (from 177)... (done: plan/done/phase-13h-workability.md)
-            - [ ] `platforms/rp2350-gpsdo-hat/tests/twin.hpp` includes `hal/ti`'s
-                  `tests/` models, which `rules/tests.md` forbids ("a test never includes
-                  another component's `tests/`"): the models belong in
-                  `include/vtr/ti/testing/` (held in
-                  `tools/check-deps/foreign-includes.json`). Left as it was before the
-                  rename.
+            - [x] `platforms/rp2350-gpsdo-hat/tests/twin.hpp` includes `hal/ti`'s `tests/`
+                  models, which `rules/tests.md` forbids ("a test never includes another
+                  component's `tests/`"): the models belong in `include/vtr/ti/testing/`
+                  (held in `tools/check-deps/foreign-includes.json`). Done with phase
+                  12m's shared item: `hal/ti`'s and `hal/sciosense`'s models are in
+                  `testing/`, and both entries are gone from the list.
             - [ ] Found here, not caused here: linux-clang `http_test` "a connection's
                   coroutine frames come from the allocator it is given" fails on main's
                   `server.hpp` too (largest frame 16552 B, over the 16384 B class; it

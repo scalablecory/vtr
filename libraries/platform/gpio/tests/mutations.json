@@ -185,5 +185,6 @@
   "test": "gpio_test",
   "filter": "the next owner of a pin",
   "why": "the end of a pin's old wait turns the new one's interrupt off"
- }
+ },
+ {"file": "libraries/platform/gpio/include/vtr/gpio/gpio.hpp", "from": "\"this pin cannot do that\"", "to": "\"canceled\"", "test": "gpio_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

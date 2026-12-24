@@ -1,15 +1,17 @@
 // IPv4 (RFC 791) and ICMP (RFC 792) codecs and the Internet checksum (RFC 1071); IGMP's are
-// in igmp.hpp. Codecs only: fragment reassembly is the netstack's (stack::enable_reassembly;
-// without a reassembly pool it drops fragments and counts them).
+// in igmp.hpp. Codecs only: fragments are put together in reassembler.hpp, and whole packets
+// written in packet.hpp and echo.hpp.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/ip/detail/checksum.hpp>
+#include <vtr/ip/error.hpp> // IWYU pragma: export
 
 namespace vtr::ip {
 
@@ -106,6 +108,27 @@ inline std::optional<parsed> parse(std::span<const std::byte> p, bool verify_che
     return fail(parse_error::bad_checksum);
   return parsed{h, p.subspan(h.header_length, h.total_length - h.header_length),
                 p.subspan(header_size, h.header_length - header_size)};
+}
+// The packet at the start of `bytes`, or why there is none; `header_sum` says whether to check the
+// header's own checksum. Its spans are views into `bytes`.
+inline std::expected<parsed, error> parse(std::span<const std::byte> bytes,
+                                          verify header_sum) noexcept {
+  parse_error why{};
+  if (const auto got = parse(bytes, header_sum == verify::yes, &why))
+    return *got;
+  switch (why) {
+  case parse_error::truncated:
+    return std::unexpected(error::truncated);
+  case parse_error::bad_version:
+    return std::unexpected(error::bad_version);
+  case parse_error::bad_header_length:
+    return std::unexpected(error::bad_header_length);
+  case parse_error::bad_length:
+    return std::unexpected(error::bad_length);
+  case parse_error::bad_checksum:
+    break;
+  }
+  return std::unexpected(error::bad_checksum);
 }
 
 // --- options (RFC 791 3.1) ----------------------------------------------------------------
@@ -217,8 +240,19 @@ struct interface_config {
   [[nodiscard]] bool on_link(io::ipv4_address a) const noexcept {
     return (a.value & mask()) == (address.value & mask());
   }
+  // The address that reaches every host of the subnet. A /31 has none (RFC 3021 2.2: both of
+  // its addresses are hosts), nor has a /32: there it is 255.255.255.255, a broadcast on
+  // every link, so a comparison with it never takes a host for one.
   [[nodiscard]] io::ipv4_address subnet_broadcast() const noexcept {
-    return {address.value | ~mask()};
+    return {prefix_length >= 31 ? ~std::uint32_t{0} : address.value | ~mask()};
+  }
+  // Whether another machine can have the address `from`, so that an answer to it reaches that
+  // machine alone: not a broadcast, a group, "this network", a loopback address or our own
+  // (RFC 1122 3.2.1.3). Ask before answering a packet: its sender may write any source.
+  [[nodiscard]] bool can_answer(io::ipv4_address from) const noexcept {
+    const auto first = from.octet(0);
+    return first != 0 && first != 127 && first < 224 && from != address &&
+           from != subnet_broadcast();
   }
   // The neighbor to send to for `dst`, or any() if unreachable (no route).
   [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept {
@@ -247,6 +281,13 @@ inline constexpr std::size_t max_error_size = 576 - header_size - 20;
          type == time_exceeded || type == parameter_problem;
 }
 
+// Fills in the checksum of `message`, a whole ICMP message whose other bytes are in place, at
+// least header_size of them. (icmp6::seal is IPv6's.)
+inline void seal(std::span<std::byte> message) noexcept {
+  store_be16(message.data() + 2, 0);
+  store_be16(message.data() + 2, checksum(message));
+}
+
 // A received ICMP error, with the quoted datagram's addressing parsed out.
 struct error_info {
   std::uint8_t type = 0, code = 0;
@@ -254,7 +295,9 @@ struct error_info {
   io::ipv4_address original_source{}; // the quoted datagram's source (us)
   io::ipv4_address original_destination{};
   std::uint8_t protocol = 0;
-  std::span<const std::byte> transport{}; // at least 8 bytes of the quoted transport header
+  // At least 8 bytes of what followed the quoted IP header: the start of the transport header,
+  // unless the quoted packet was a later fragment, whose data begins in the middle.
+  std::span<const std::byte> transport{};
   // Fragmentation needed (type 3 code 4): the next-hop MTU (RFC 1191 4; zero from routers
   // older than RFC 1191), and the quoted datagram's total length, for the plateau table.
   std::uint16_t next_hop_mtu = 0;

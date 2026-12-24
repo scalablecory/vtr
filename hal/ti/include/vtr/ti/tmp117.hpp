@@ -39,7 +39,7 @@ inline constexpr std::uint8_t device_id = 0x0F;
 } // namespace reg
 
 // EEPROM_Busy, bit 14 of reg::eeprom_unlock (SNOSD82D): set while the EEPROM is programmed
-// or loaded after power-on. tests/tmp117_model.hpp sets the same bit.
+// or loaded after power-on. testing/tmp117_model.hpp sets the same bit.
 inline constexpr std::uint16_t unlock_eeprom_busy = 1u << 14;
 
 namespace cfg {

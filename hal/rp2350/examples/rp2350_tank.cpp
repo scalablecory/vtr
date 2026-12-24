@@ -2,15 +2,15 @@
 // step, and `seen` reads the wire as the lights would.
 #include "rp2350_tank.hpp"
 
-#include "../tests/pio_model.hpp" // the model: only this file needs it
 #include <cstddef>
 #include <cstdio>
 #include <vector>
+#include <vtr/rp2350/testing/pio_model.hpp> // the model: only this file needs it
 
 constexpr std::uint8_t pin = 2;
 
 // Every light the wire told a color, as one letter: Blue, Red or - for dark.
-void seen(const vtr::rp2350::model::pio_model& chip) {
+void seen(const vtr::rp2350::testing::pio_model& chip) {
   const std::vector<std::uint64_t> up = chip.rises(pin), down = chip.falls(pin);
   std::uint32_t bits = 0;
   for (std::size_t i = 0; i < down.size(); ++i) {
@@ -26,7 +26,7 @@ void seen(const vtr::rp2350::model::pio_model& chip) {
 
 int main() {
   for (const int percent : {80, 45, 6}) {
-    vtr::rp2350::model::pio_model chip;
+    vtr::rp2350::testing::pio_model chip;
     tank::pio::block block(chip.s.bus());
     tank::strip lights(block);
     if (!lights.start(pin))

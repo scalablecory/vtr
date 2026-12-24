@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `table::copies_differ`, for two sound GPT copies with other partitions.
+- `build_gpt` returns false, with nothing written, for partitions that the reader refuses
+  or does not see: outside the usable range, reversed, overlapping, or with a type of zeros.
+- Fixed: `build_mbr` over the first block of a FAT or exFAT volume kept that volume's boot
+  sector as boot code, so both the table and the volume were found afterwards. Hazard
+  named: "A new table over an old disk can leave two owners".
+- New: `describe(error)`, a text for each error, for the person who runs the program.
+- A usage guide, `USAGE.md`: a list of a disk's partitions, one found by its name, and a
+  disk image. Its examples replace `partition_example`. Hazards named: no table found does
+  not mean an empty disk; the second copy of a GPT may be lost without a word; the second
+  copy may be an old one; a disk whose failed reads throw.
 - The bodies of the parsers and of `read_table` move to `detail/partition_impl.hpp`
   (a pure move: `partition.hpp` keeps the declarations and their contracts).
 - The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8

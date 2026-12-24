@@ -63,13 +63,16 @@ void ed25519_sign(std::byte sig[64], const std::byte scalar[32], const std::byte
   wipe_object(R);
 }
 
-// RFC 8032 5.1.7 with the cofactorless check (see ed25519.hpp). Public input: branches.
+// RFC 8032 5.1.7 with the cofactorless check and no small-order A (see ed25519.hpp). Public
+// input: branches.
 template <class L = mp::limb>
-bool ed25519_verify(const std::byte pub[32], std::span<const std::byte> message,
-                    const std::byte sig[64]) noexcept {
+[[nodiscard]] bool ed25519_verify(const std::byte pub[32], std::span<const std::byte> message,
+                                  const std::byte sig[64]) noexcept {
   using C = curve25519<L>;
   typename C::point A, R;
   if (!C::decode(A, pub) || !C::decode(R, sig))
+    return false;
+  if (C::small_order(A))
     return false;
   typename C::fe S;
   mp::from_le(S.data(), C::N, sig + 32, 32);

@@ -36,6 +36,26 @@ enum class error {
   nonfinite,
   out_of_range
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_format:
+    return "the program asked for a sample format that does not exist";
+  case error::invalid_policy:
+    return "the program did not say what to do with a sample that is too loud";
+  case error::malformed_size:
+    return "the sound ends inside a sample";
+  case error::short_output:
+    return "there is no room for every sample";
+  case error::alias:
+    return "the program would write over the samples that it reads";
+  case error::nonfinite:
+    return "a sample is infinite, or not a number";
+  case error::out_of_range:
+    return "a sample is too loud for this format";
+  }
+  return "unknown error";
+}
 // What encoding to PCM does with a sample outside [-1, 1]: refuse the block, or clamp.
 enum class clipping { reject, hard };
 // The bytes one sample of `f` takes; 0 for a value outside the enum.

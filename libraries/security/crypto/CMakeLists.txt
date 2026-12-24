@@ -32,6 +32,21 @@ foreach(t hash aead aes_gcm drbg mp x25519 ecdsa crypto_signing ed25519 rsa)
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()
+# A dropped answer to "is it genuine?" draws a warning: tests/crypto_dropped.cpp.
+if(TARGET crypto_ed25519_test)
+  set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
+  file(GENERATE OUTPUT ${dropped_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:crypto_ed25519_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2 3)
+    add_test(NAME crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp)
+    set_tests_properties(crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(crypto_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION "nodiscard")
+    endif()
+  endforeach()
+endif()
 # The constant-time check (tests/ct_test.cpp): memcheck with the secrets marked undefined.
 # Valgrind cannot run sanitizer builds, nor a cross build under its emulator (the host's
 # valgrind has no tool for another architecture, and none runs under qemu-user), so there
@@ -53,11 +68,12 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   _vtr_link_common(crypto_ct_test)
   # Review P10C-7: the code the shipping profiles compile, not only the preset's level.
   # The optimizer may turn a mask into a branch at one level and not another, so the
-  # check also runs at -O2 and -Os (the release and constrained profiles' levels) and with
-  # 32-bit limbs (the Cortex-M and RV32 arithmetic) at -O3. Each is one more compile of
-  # the library. The machine code of other ISAs stays unchecked (README).
+  # check also runs at -O2 and -Os (the release and constrained profiles' levels), at -O3
+  # (CMake's Release) and with 32-bit limbs (the Cortex-M and RV32 arithmetic) at -O3. Each
+  # is one more compile of the library. The machine code of other ISAs stays unchecked
+  # (README).
   set(ct_variants crypto_ct_test)
-  foreach(v O2 Os limb32)
+  foreach(v O2 O3 Os limb32)
     add_executable(crypto_ct_test_${v} tests/ct_test.cpp ${crypto_sources})
     target_include_directories(crypto_ct_test_${v} PRIVATE
       $<TARGET_PROPERTY:vtr_crypto,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -69,6 +85,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   endforeach()
   # Last on the command line, so they override the build type's level.
   target_compile_options(crypto_ct_test_O2 PRIVATE -O2)
+  target_compile_options(crypto_ct_test_O3 PRIVATE -O3)
   target_compile_options(crypto_ct_test_Os PRIVATE -Os)
   target_compile_options(crypto_ct_test_limb32 PRIVATE -O3)
   target_compile_definitions(crypto_ct_test_limb32 PRIVATE VTR_CRYPTO_LIMB32=1)
@@ -118,16 +135,28 @@ vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${C
 vtr_fuzz(NAME crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS crypto random
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_verify)
 vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random)
-vtr_example(NAME crypto_example SOURCES examples/digest.cpp DEPS crypto RUN FOOTPRINT crypto)
+vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
+  OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
+vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto
+  OUTPUT examples/crypto_webhook.out DRIVER examples/crypto_webhook.py)
+# The examples that make a key take it from the system (examples/system_entropy.hpp).
+set(crypto_system_random random-linux)
+if(WIN32)
+  set(crypto_system_random random-windows)
+endif()
+vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp examples/system_entropy.hpp
+  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_backup.out)
+vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp examples/system_entropy.hpp
+  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no
 # P-384, Ed25519, RSA or AEAD code.
-vtr_example(NAME crypto_tls_keys_example SOURCES examples/tls_keys.cpp DEPS crypto random RUN)
-if(TARGET crypto_tls_keys_example AND VTR_BUILD_TESTS)
+vtr_test(NAME crypto_tls_minimal_test SOURCES tests/crypto_tls_minimal_test.cpp DEPS crypto random)
+if(TARGET crypto_tls_minimal_test)
   add_test(NAME crypto_footprint_tls_minimal COMMAND ${Python3_EXECUTABLE}
-    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_keys_example>
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_minimal_test>
     --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
     --forbid "chacha20" --forbid "aes" --require "x25519" --require "p256_params"
     --require "hmac_drbg")
   set_tests_properties(crypto_footprint_tls_minimal PROPERTIES
-    LABELS "footprint;build-target:crypto_tls_keys_example" TIMEOUT 60)
+    LABELS "footprint;build-target:crypto_tls_minimal_test" TIMEOUT 60)
 endif()

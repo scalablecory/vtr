@@ -6,7 +6,7 @@ Names: target `vtr::spi-nor`, include `<vtr/spi_nor/...>`, namespace `vtr::spi_n
 
 Serial NOR flash parts as a `flash::device`: over any `spi::device`, with one data line
 each way. The part says itself how large it is and how it erases, in its SFDP table; there
-is no list of parts.
+is no list of parts. [USAGE.md](USAGE.md) shows it in use.
 
 - `open` finds the part, wakes it, waits while it is busy, reads its table and brings it
   to four address bytes when it is larger than 16 MiB. A part that does not answer, or
@@ -46,11 +46,8 @@ What is left to the caller:
   bytes: the table does not say so (see Known hazards);
 - to call `open` again after the part alone lost its power.
 
-Example: `examples/spi_nor_example.cpp` (a part opened, erased, programmed and read back
-over the simulated bus).
-
-Untrusted input: the part's SFDP table, fuzzed by `sfdp_fuzz`
-Footprint gate: `spi-nor_footprint`
+Untrusted input: the part's SFDP table, fuzzed by `sfdp_fuzz`.
+Footprint gate: `spi-nor_footprint`.
 
 ## Files
 - `include/vtr/spi_nor/part.hpp`: what the driver knows of a part, and its identity.
@@ -70,9 +67,10 @@ The executor, the SPI device and the buffer source must outlive the driver, and 
 its operations. A lease is the driver's from the call until the operation completes, and
 every completion brings it back.
 
-An operation takes one buffer from `Buffers` for all of its time, also while it waits for
-its turn, so the pool's size bounds how many can be in flight. With none left the
-operation answers `no_buffer_space` at once.
+An operation takes one buffer from `Buffers` when its first turn comes, and keeps it to
+its end, also while it waits for its next turn. So the pool's size bounds how many
+operations of more than one piece can be in flight. With none left the operation answers
+`no_buffer_space`.
 
 A canceled operation that still waits for its turn has changed nothing. One that runs
 stops after the page or erase unit under way; its range is then unspecified until it is
@@ -87,6 +85,10 @@ program or an erase.
   `invalid_argument` (`unsupported`) when the table is missing or not usable, which
   `table()` tells apart. After a throw there is no geometry and `open` may be called
   again.
+- `open` during another operation waits for the piece on its way (a page, an erase unit),
+  up to `open_limit`, and resets nothing. The operation then ends with `state_conflict`
+  (`closed`), also when `open` has succeeded by then: a first part of its range is done,
+  and which part is not known.
 - `read`, `program`, `erase` throw `invalid_argument` for a range that is empty, past the
   end or off the units, or a lease without room (nothing has changed); `state_conflict`
   with `closed` before `open` succeeded and with `read_only` for a program or an erase of
@@ -124,8 +126,10 @@ itself.
   work. Protection by individual blocks or by a complement bit is not looked for. Read
   back what must be known.
 - **One protection bit makes the whole part read-only.** `read_only()` is true, and
-  programs and erases throw, although only a part of the array may be protected. The
-  driver never changes protection.
+  programs and erases throw, although only a part of the array may be protected, or none:
+  bit 5 alone only says which end, on parts that use it so, and that is known here of the
+  W25Q128JV alone. `protection()` gives the bits, and `device_config::protection_bits` says
+  which ones count, for a program that knows its part. The driver never changes protection.
 - **Four-byte mode stays on.** A part that has no opcodes of its own for four address
   bytes is left in that mode, and a boot ROM that reads it with three then reads the wrong
   place after a reset of the board. When the part alone loses its power it is back at
@@ -171,8 +175,10 @@ To verify on hardware:
   part may do to a driver: a write enable not taken, failures with and without a flag,
   protection with and without a bit, work past its time, a bus that fails at each
   transaction, a destroyed task. Two cases state what the driver cannot see.
-- `spi_nor_open_test`: 24 cases. A deaf bus, a busy part, a sleeping part, a part with no
-  table, the modes; and the model's own behaviour.
+- `spi_nor_open_test`: 25 cases. A deaf bus, a busy part, a sleeping part, a part with no
+  table, the modes, which bits protect; and the model's own behaviour.
+- `spi_nor_reopen_test`: 5 cases. An `open` between any two pieces of a program, an erase
+  or a read, one that fails included.
 - `rv_spi_nor_sifive_u_qemu` (`platforms/riscv32-virt`) runs it over `hal/sifive` on the
   32 MiB part of QEMU's `sifive_u`, and compares the whole array afterwards.
 - `sfdp_fuzz` checks that the reader ends, stays inside the area and gives only a `part`

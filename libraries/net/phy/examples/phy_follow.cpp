@@ -1,94 +1,59 @@
 // Follows a link for as long as a device runs: cables pulled, a bus that hangs, a PHY gone.
-#include "sim_phy.hpp"
-#include <cstdint>
+#include <algorithm>
 #include <cstdio>
-#include <optional>
-#include <vtr/phy/phy.hpp>
+#include <vtr/phy/link_follower.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
+using vtr::time::instant;
 
-// guide: follower
-// Starts a PHY, asks it how its link is, and tells `on_change` when that is not what it was.
-template <phy::mdio_bus Bus>
-class follower {
-public:
-  follower(Bus& bus, std::uint8_t address, const phy::advertisement& offer = {})
-      : bus_(bus), port_(bus, address), offer_(offer) {}
+// The bench: a clock that jumps to where the program sleeps to, and what happens meanwhile.
+struct story {
+  phy::testing::sim_mdio& bus;
+  instant time{};
+  int chapter = 0;
 
-  // Call this once, then again after the seconds that it returns.
-  std::uint32_t poll(auto&& on_change) {
-    if (const auto id = port_.identify(); !id)
-      return id.error() == phy::error::absent ? gone(on_change) : later();
-    if (!started_ && !port_.start_autoneg(offer_))
-      return later();
-    started_ = true;
-    const auto change = port_.link_changed();
-    if (!change)
-      return later();
-    if (const auto id = port_.identify(); !id && id.error() == phy::error::absent)
-      return gone(on_change); // while we asked: what it said means nothing
-    pause_.answered();
-    if (change->has_value())
-      tell(**change, on_change);
-    return pause_.interval;
+  instant now() const noexcept { return time; }
+  long long seconds() const { return time.since_epoch().count_ms() / 1000; }
+  bool sleep_until(instant wake) {
+    time = std::max(time, wake);
+    if (begins(1, 3, "the cable is pulled"))
+      bus.set_cable(3, false);
+    if (begins(2, 6, "and put in again"))
+      bus.set_cable(3, true);
+    if (begins(3, 9, "it is out for a moment, between two looks")) {
+      bus.set_cable(3, false);
+      bus.set_cable(3, true);
+    }
+    if (begins(4, 12, "the bus hangs"))
+      bus.fail_from = 0;
+    if (begins(5, 120, "it works again"))
+      bus.fail_from = -1;
+    if (begins(6, 200, "the PHY loses its power"))
+      bus.c22p[3].present = false;
+    if (begins(7, 210, "and has it again"))
+      bus.add_c22(3); // as new: all its registers at their defaults
+    return seconds() < 400;
   }
-
-private:
-  std::uint32_t later() { // the bus failed: ask less and less often, once a minute at last
-    pause_.failed();
-    return pause_.interval;
+  bool begins(int next, long long at, const char* what) {
+    if (chapter != next - 1 || seconds() < at)
+      return false;
+    std::printf("%s\n", what);
+    chapter = next;
+    return true;
   }
-  std::uint32_t gone(auto&& on_change) {
-    // When the PHY comes back it has forgotten its link and what we set, so we do too.
-    port_ = phy::c22_phy(bus_, port_.address());
-    started_ = false;
-    if (told_.up)
-      tell({}, on_change);
-    return later();
-  }
-  void tell(const phy::link_status& now, auto&& on_change) {
-    told_ = now;
-    on_change(now);
-  }
-
-  Bus& bus_;
-  phy::c22_phy<Bus> port_;
-  phy::advertisement offer_;
-  bool started_ = false;
-  phy::poll_backoff pause_;
-  phy::link_status told_;
 };
-// guide: end
 
 int main() {
   phy::testing::sim_mdio bus;
   bus.add_c22(3);
-  follower port(bus, 3);
-  std::uint32_t now = 0, next = 0;
-  const auto run_until = [&](std::uint32_t end, const char* what) {
-    std::printf("%s\n", what);
-    for (; next < end; next += port.poll([&](const phy::link_status& link) {
-           // Here a program tells its network device, and its stack.
-           std::printf("%4u s  %s, %u Mb/s\n", now, link.up ? "up" : "down", link.mbps);
-         }))
-      now = next;
-  };
+  story clock{bus};
 
-  run_until(3, "the cable is in");
-  bus.set_cable(3, false); // and in again before anyone looks
-  bus.set_cable(3, true);
-  (void)phy::c22_phy(bus, 3).start_autoneg(); // a real PHY does this by itself
-  run_until(6, "the cable was out for a moment");
-
-  bus.accesses = 0;
-  bus.fail_from = 0;
-  run_until(120, "the bus hangs");
-  std::printf("%4ld reads in two minutes\n", bus.accesses);
-  bus.fail_from = -1;
-  run_until(200, "it works again");
-
-  bus.c22p[3].present = false;
-  run_until(210, "the PHY loses its power");
-  bus.add_c22(3); // as new: all its registers at their defaults
-  run_until(400, "and has it again");
+  // guide: follow
+  phy::link_follower port(phy::c22_phy(bus, 3));
+  do {
+    if (const auto link = port.poll(clock.now())) // it changed: tell the network device
+      std::printf("%4lld s  %s, %u Mb/s\n", clock.seconds(), link->up ? "up" : "down", link->mbps);
+  } while (clock.sleep_until(port.next_deadline()));
+  // guide: end
 }

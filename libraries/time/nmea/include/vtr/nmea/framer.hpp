@@ -65,6 +65,25 @@ enum class reject : std::uint8_t {
   interrupted,       // a start delimiter before the line ended: the new one is kept
 };
 
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(reject why) noexcept {
+  switch (why) {
+  case reject::checksum_mismatch:
+    return "the checksum is wrong: characters were lost or changed on the line";
+  case reject::bad_checksum:
+    return "the checksum is not two hexadecimal digits";
+  case reject::missing_checksum:
+    return "there is no checksum: some devices send none";
+  case reject::too_long:
+    return "the sentence is too long: check the line's speed";
+  case reject::bad_character:
+    return "a character that no sentence has: check the line's speed";
+  case reject::interrupted:
+    return "the next sentence began before this one ended";
+  }
+  return "unknown error";
+}
+
 struct framer_config {
   // Reject sentences without '*hh'. NMEA 0183 makes the checksum mandatory in every
   // sentence since version 2.0; turn this off only for devices known to omit it.

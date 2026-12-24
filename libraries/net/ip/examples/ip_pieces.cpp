@@ -2,113 +2,123 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <memory>
+#include <new>
+#include <optional>
 #include <span>
 #include <vector>
-#include <vtr/ip/ipv4.hpp>
-#include <vtr/ip/reassembly.hpp>
-#include <vtr/time/time.hpp>
+#include <vtr/ip/packet.hpp>
+#include <vtr/ip/reassembler.hpp>
 
 namespace ip = vtr::ip;
 using vtr::io::ipv4_address;
+using vtr::io::ipv6_address;
 using vtr::time::instant;
 
-// guide: collector
-// Collects the pieces of up to four packets at a time, of 4096 bytes of data at most.
-class collector {
-public:
-  // Takes a piece. Returns the packet's data when that was the last one missing, valid
-  // until the next call; empty otherwise.
-  std::span<const std::byte> add(const ip::parsed& piece, instant now) {
-    slot& s = slot_for(piece.h, now);
-    if (s.spoiled)
-      return {};
-    const auto result =
-        s.pieces.add(s.data, piece.h.fragment_offset * 8u, piece.payload, piece.h.more_fragments);
-    using enum ip::fragment_tracker::result;
-    if (result == complete) {
-      s.free = true;
-      return std::span(s.data).first(s.pieces.payload_length());
-    }
-    s.spoiled = result != incomplete; // too big, or two pieces that contradict each other
-    return {};
-  }
+// The bench: `size` bytes of `whole`, from `from` on, in a packet of their own.
+std::vector<std::byte> piece(std::uint16_t id, std::span<const std::byte> whole, std::size_t from,
+                             std::size_t size) {
+  std::vector<std::byte> packet(ip::header_size);
+  const auto part = whole.subspan(from, size);
+  packet.insert(packet.end(), part.begin(), part.end());
+  ip::write(packet, {.total_length = static_cast<std::uint16_t>(packet.size()),
+                     .id = id,
+                     .more_fragments = from + size < whole.size(),
+                     .fragment_offset = static_cast<std::uint16_t>(from / 8),
+                     .protocol = ip::proto::udp,
+                     .source = ipv4_address::from_octets(192, 168, 1, 7),
+                     .destination = ipv4_address::from_octets(192, 168, 1, 20)});
+  return packet;
+}
+std::vector<std::byte> numbers(std::size_t size) {
+  std::vector<std::byte> out(size);
+  for (std::size_t i = 0; i < size; ++i)
+    out[i] = static_cast<std::byte>(i % 251);
+  return out;
+}
 
-private:
-  struct slot {
-    bool free = true;
-    bool spoiled = false; // takes the packet's other pieces, and forgets them
-    ip::header head;      // of its first piece to come
-    instant until;
-    ip::fragment_tracker pieces;
-    std::array<std::byte, 4096> data;
-  };
-
-  slot& slot_for(const ip::header& h, instant now) {
-    for (slot& s : slots_)
-      if (!s.free && now < s.until && s.head.id == h.id && s.head.source == h.source &&
-          s.head.destination == h.destination && s.head.protocol == h.protocol)
-        return s;
-    // A free slot, or one whose time is over, or the oldest.
-    slot& s = *std::ranges::min_element(
-        slots_, {}, [](const slot& x) { return x.free ? instant::min() : x.until; });
-    s.free = s.spoiled = false;
-    s.head = h;
-    s.until = now + vtr::time::seconds(30);
-    s.pieces.reset();
-    return s;
-  }
-  std::array<slot, 4> slots_;
-};
-// guide: end
-
-// The bench: one piece of a packet, as it comes in.
-struct piece {
-  std::vector<std::byte> packet;
-
-  piece(std::uint16_t id, std::span<const std::byte> whole, std::size_t from, std::size_t size)
-      : packet(ip::header_size) {
-    const auto part = whole.subspan(from, size);
-    packet.insert(packet.end(), part.begin(), part.end());
-    ip::write(packet, {.total_length = static_cast<std::uint16_t>(packet.size()),
-                       .id = id,
-                       .more_fragments = from + size < whole.size(),
-                       .fragment_offset = static_cast<std::uint16_t>(from / 8),
-                       .protocol = ip::proto::udp,
-                       .source = ipv4_address::from_octets(192, 168, 1, 7),
-                       .destination = ipv4_address::from_octets(192, 168, 1, 20)});
-  }
-};
-
-int main() {
-  std::vector<std::byte> whole(3000);
-  for (std::size_t i = 0; i < whole.size(); ++i)
-    whole[i] = static_cast<std::byte>(i % 251);
-
-  collector pieces;
+void collect() {
+  const auto whole = numbers(3000), other = std::vector<std::byte>(3000);
   instant now{};
-  const auto hear = [&](const char* what, const piece& p) {
-    const auto got = ip::parse(p.packet, true);
-    if (!got || !got->h.is_fragment()) // a whole packet needs none of this
+  // guide: reassembler
+  ip::reassembler<4, 4096> pieces; // up to four packets at a time, of 4096 bytes of data each
+
+  const auto hear = [&](const char* what, std::span<const std::byte> packet) {
+    const auto outer = ip::parse(packet, ip::verify::yes);
+    if (!outer)
       return;
-    const auto data = pieces.add(*got, now);
-    std::printf("%s: %s\n", what,
-                data.empty()                      ? "not whole"
-                : std::ranges::equal(data, whole) ? "3000 bytes, as sent"
-                                                  : "wrong bytes");
+    if (const auto got = pieces.add(*outer, now)) // a whole packet comes back as it is
+      std::printf("%s: %zu bytes from %u.%u.%u.%u\n", what, got->payload.size(),
+                  got->h.source.octet(0), got->h.source.octet(1), got->h.source.octet(2),
+                  got->h.source.octet(3));
+    else
+      std::printf("%s: not whole\n", what);
   };
+  // guide: end
 
   hear("the last piece", piece(1, whole, 2960, 40));
   hear("the first", piece(1, whole, 0, 1480));
   hear("the first again", piece(1, whole, 0, 1480));
   hear("the middle", piece(1, whole, 1480, 1480));
 
-  std::vector<std::byte> other(3000); // zeros
   hear("another packet", piece(2, whole, 0, 1480));
   hear("a piece that writes over it", piece(2, other, 8, 1480));
   hear("the right one again", piece(2, whole, 0, 1480));
   hear("and the rest", piece(2, whole, 1480, 1520));
 
   hear("a third packet", piece(3, whole, 0, 2960));
-  now += vtr::time::seconds(31);
+  now += vtr::time::seconds(61);
   hear("its end, too late", piece(3, whole, 2960, 40));
+
+  hear("one that was never cut", piece(4, whole, 0, 3000));
+  const auto& s = pieces.stats();
+  std::printf("%llu whole, %llu spoiled, %llu given up\n", static_cast<unsigned long long>(s.whole),
+              static_cast<unsigned long long>(s.spoiled),
+              static_cast<unsigned long long>(s.timed_out));
+}
+
+// guide: store
+// Takes 64 KiB from the heap for a packet that has begun, and gives them back when it is over.
+struct from_heap {
+  using buffer = std::unique_ptr<std::byte[]>;
+  static constexpr std::size_t size = 65536;
+
+  // For the packet in this place, 0 to 7; nothing if there is no memory now.
+  std::optional<buffer> acquire(std::size_t /*place*/) noexcept {
+    buffer b(new (std::nothrow) std::byte[size]);
+    return b ? std::optional(std::move(b)) : std::nullopt;
+  }
+  std::span<std::byte> bytes(buffer& b) noexcept { return {b.get(), size}; }
+  void release(buffer& b) noexcept { b.reset(); }
+};
+using large_pieces = ip::v6::reassembler_in<from_heap, 8>;
+// guide: end
+
+void collect_large() {
+  constexpr auto from = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 7);
+  constexpr auto to = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x20);
+  // The bench: 60,000 bytes for UDP, whose header is in the first piece.
+  const auto whole = numbers(60'000);
+  large_pieces pieces;
+  for (std::size_t at = 0; at < whole.size(); at += 1232) {
+    const std::size_t size = std::min<std::size_t>(1232, whole.size() - at);
+    std::vector<std::byte> data(ip::v6::fragment_header_size + size);
+    ip::v6::write_fragment_header(data, ip::proto::udp, static_cast<std::uint16_t>(at / 8),
+                                  at + size < whole.size(), 7);
+    std::ranges::copy(std::span(whole).subspan(at, size),
+                      data.begin() + ip::v6::fragment_header_size);
+    std::array<std::byte, 1280> room;
+    const auto packet = ip::write_packet(room, ip::v6::next::fragment, data, from, to);
+    const auto outer = packet ? ip::v6::parse(*packet) : std::unexpected(packet.error());
+    if (!outer)
+      return;
+    if (const auto got = pieces.add(*outer, instant{}))
+      std::printf("over IPv6: %zu bytes, %s\n", got->payload.size(),
+                  std::ranges::equal(got->payload, whole) ? "as sent" : "damaged");
+  }
+}
+
+int main() {
+  collect();
+  collect_large();
 }

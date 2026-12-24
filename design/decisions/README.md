@@ -180,6 +180,7 @@ record needs only its file; the record holds the full status.
 | [0236](0236-dns-failures-are-remembered.md) | The DNS resolver remembers a failed lookup in its cache, longer each time | auto-accepted |
 | [0237](0237-a-wait-opens-its-interrupt-line.md) | A wait that goes to sleep opens its interrupt line | auto-accepted |
 | [0238](0238-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
+| [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 
 Proposed, waiting on the owner (2): [0082](0082-connectable-streaming-filters.md), [0238](0238-the-asynchronous-log.md).
 <!-- end generated -->

@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
+  that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
+  run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
   to], ...]`). A mutant that restores an old order has to move a line; one that only copies
   it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
@@ -436,9 +439,14 @@ Done:
   (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
   changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell
   a lost kill from one never made. (12g hwnet, 2026-12-24.)
+- [ ] **A46.** `mutate.py --since main` selects by the `TEST_CASE`s whose source changed,
+  not by any changed file of the test: one changed helper in dhcp's tests selected all 69
+  entries (15 to 37 min), when 4 reached the change. (12g udpsrc, 2026-12-24.)
 
 ## B. check.py test, build and list
 
+- [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
+  workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
   self-review, 2026-12-16; also 12g (i1) stack tables and (i3) lists and bitmaps,
   2026-12-16; 13j E8 sweep, 2026-12-14: the census built the whole linux-gcc tree.)
@@ -602,13 +610,19 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
+  failure, so the summary alone lists every failure: a worker read the last lines of a
+  dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
+  2026-12-24.)
+
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a
   survivor and one that hung, and no selection showed that they had not run since they
   were moved. (From the bus-defects self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
-  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line. (From
-  the 12m coro-gheap and core-defects self-review, 2026-12-24.)
+  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
+  its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
+  and core-defects self-review and the 12m storage series', 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
 - [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
@@ -620,6 +634,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
+  (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
+  2026-12-24.)
 - [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
@@ -1125,6 +1142,29 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
+  with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
+  time ("Unable to find build dependency", then "Failed test dependencies"), and the same
+  test passes in a gate, which builds the whole component. `fat_card_runs` has the same
+  shape. ctest adds the fixture's test by itself; `test_build_targets` has to add its
+  targets, from the properties FIXTURES_REQUIRED and FIXTURES_SETUP. (From the
+  self-review of `errors-and-models`, 2026-12-24.)
+- [ ] **E65.** One command settles every generated file of a merge and stages it: `PLAN.md`,
+  `libraries/USAGE.md`, `platforms/support/`, the indexes. Today it is four tools in two or
+  three calls, at nearly every merge of both leads and their workers. (From the same
+  self-review and the PC lead, 2026-12-24.)
+- [ ] **E66.** `rewrap.py --all FILE` refills every long paragraph, and leaves a README's
+  field lines (`Untrusted input:`, `Footprint gate:`) on one line, as the release check reads
+  them. With G5 and G23. (From the same self-review.)
+- [ ] **E67.** `footprint.py diff --patch FILE` measures what a patch costs in an image, in
+  a scratch copy, for a change that is only being tried (a shared table in `netstack`).
+  Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
+  self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
+  `tools/bench/collect.py --ab`.)
+- [ ] **E68.** A ctest helper puts an example's packet function on a TUN device in
+  `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
+  `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
+  the same self-review.)
 
 Done:
 
@@ -1570,6 +1610,10 @@ Done:
   the last line's linux-gcc builds them", which it does not: their tests are
   windows-clang's. It says that, or runs them where the toolchain is. From reading, not
   run. (The Windows PC's C62, 2026-12-24.)
+- [ ] **E63.** `ci.sh deps` configures each preset whose toolchain is there, into a scratch
+  directory, when a CMake file changed (linux-aarch64 takes 9 s). An example for an x86-64
+  board (49b8c35ee, 2026-12-24) stopped linux-aarch64 from configuring at all, and no
+  gate, outer tier or merge check saw it until a round asked for that preset by name. (The PC lead, 2026-12-24.)
 
 ## F. plan.py, indexes.py, decisions.py and adhoc.py
 
@@ -1578,7 +1622,8 @@ Done:
   told apart from a real change. Keep `decisions.py check` as the coverage check. (From
   the 13j E1 self-review, 2026-12-13; also M5 contract verdict, 2026-12-20: adding 0119
   normalized 23 records, and the unrelated sorting had to be reverted; the Windows PC's
-  13g and 13i self-reviews, 2026-12-22.)
+  13g and 13i self-reviews, 2026-12-22; 12m setup-again, 2026-12-24: 40 records reverted
+  by hand. Until it is done, `--write` without a number refuses.)
 - [ ] **F3.** A decision record that retires a concept lists the retired phrases on a
   `Retires:` line, and `tools/decisions.py check` fails on a new hit outside history
   (`plan/history.md`, `plan/done/`, `plan/reviews/`, `plan/self-reviews/`, CHANGELOGs);
@@ -1696,6 +1741,28 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G69.** `report_numbers.py REPORT LOG...`: the numbers of a report that none of the
+  named logs holds, as `usage.py numbers` has it for guides. A gate was reported "at 88%
+  shared load", which nothing had measured. (From the 12m storage series self-review,
+  2026-12-24.)
+- [ ] **G70.** `usage.py status --draft` checks a guide's shape (a whole `.cpp` first, a code
+  block in each task) before its prose is written. (The same self-review.)
+- [ ] **G71.** The release step says how the CHANGELOG line that keeps a guide must look: a
+  line that begins with "Usage guide unchanged: ", as `UNCHANGED` in
+  `tools/usage/usage_current.py` matches it. When the words stand in the middle of a line
+  it names that line. The step failed for `random`, `random-linux` and `random-windows`
+  with the right words in the wrong place. (From the 12l usage-formats self-review,
+  2026-12-24.)
+- [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
+  your own program", "The list below") when one stands beside it already. It inserted a
+  second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
+- [ ] **G68.** `usage.py examples NAME`: formats a component's examples, builds them on both
+  compilers and the board preset, writes their outputs, and prints a line for each and what
+  changed. (From the 12m setup-again and the 12l usage-formats self-reviews, 2026-12-24:
+  the next to build of the usage tools, each worker has a script of its own for it.)
+- [ ] **G67.** `usage.py status` names the passages of a guide about functions that the
+  branch changed since main, so that prose about a mended function is read again. (From the
+  12l net-low self-review, 2026-12-24.)
 - [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
   its 12m item too. The item keeps the link, the target example, what holds and the defects
   as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions
@@ -1929,6 +1996,11 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
+  prints each benchmark as it is counted. At the limit it stops valgrind and names the case
+  it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
+  `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000 times.
+  (From the 12l usage-formats self-review, 2026-12-24.)
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
@@ -2349,6 +2421,8 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
+  it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
   The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
   outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF

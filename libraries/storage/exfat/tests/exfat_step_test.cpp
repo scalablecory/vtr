@@ -159,7 +159,11 @@ enum class after_cut { no_such_step, powered, looked }; // powered: fewer writes
 // A rename broken off, then the file grows and the power fails at one of the writes that makes.
 after_cut grows_after(const move& m, const std::vector<std::byte>& start, fault kind, std::size_t n,
                       std::uint64_t cut, std::uint64_t seed) {
-  disk d(start);
+  // A flush that fails here loses nothing: the volume cannot tell that one did, and a repair
+  // that reads the lost sectors as written does not write them again (README, "Known hazards").
+  disk d(small_blocks, {.failed_flush_loses = false});
+  std::ranges::copy(start, d.media.begin());
+  std::ranges::copy(start, d.cache.begin());
   {
     fs<vol_t> f(d); // its cache holds both directories' changes until the last sync
     REQUIRE(f.mount());

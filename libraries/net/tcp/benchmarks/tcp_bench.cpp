@@ -37,7 +37,7 @@ struct pair {
     }
     c[0].reset({mem.data(), 65536}, {mem.data() + 65536, 65536}, cfg);
     c[1].reset({mem.data() + 131072, 65536}, {mem.data() + 196608, 65536}, cfg);
-    c[0].open_active(tcp::seq{1000}, now);
+    c[0].open_active(tcp::seq{1000}, now, 0);
     for (int i = 0; i < 4; ++i)
       exchange();
   }
@@ -51,7 +51,7 @@ struct pair {
     for (int from = 0; from < 2; ++from) {
       while (auto o = c[from].next_output(now, from == 0 ? burst : 0)) {
         if (from == 0 && !opened1) {
-          c[1].open_passive(o->seg, tcp::seq{5000}, now);
+          c[1].open_passive(o->seg, tcp::seq{5000}, now, 0);
           opened1 = true;
           continue;
         }

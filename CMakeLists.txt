@@ -396,6 +396,8 @@ if(TARGET contour_model_test)
 endif()
 vtr_test(NAME fat_exfat_format_test SOURCES tests/interoperability/fat_exfat_format.cpp
   DEPS fat exfat block)
+vtr_test(NAME whose_disk_test SOURCES tests/interoperability/whose_disk.cpp
+  DEPS partition fat exfat block)
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)

@@ -86,7 +86,7 @@ stayed there too, under its stub.
                   `phy`, `rpi-3b` (or `rpi-zero-2w`); a real `valid()` on each config
                   the scan named, refused where it is used, with a test and mutations in
                   each `tests/mutations.json`; `hal/ti`'s models are
-                  `tests/dac8830_model.hpp` and `tests/tmp117_model.hpp`; test files
+                  tests/dac8830_model.hpp and tests/tmp117_model.hpp; test files
                   renamed with their ctest names kept; `names-line` accepts a board
                   platform's `Names: images ...`. check_release's `exemplars` check
                   fails when a component `exemplars.md` names holds an entry (unit tests

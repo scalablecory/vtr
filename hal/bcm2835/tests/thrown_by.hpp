@@ -5,7 +5,7 @@
 #include <optional>
 #include <vtr/bcm2835/error.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
 // Calls `op` and gives the library's code it threw as `Kind`; nothing when it returned.
 template <class Kind, class Op>
@@ -19,4 +19,4 @@ std::optional<error> thrown_by(Op op) {
   return std::nullopt;
 }
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

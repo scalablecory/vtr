@@ -4,9 +4,6 @@
 // directions with poll() as late as service_slack() allows, a gap when it is later still,
 // that channels keep their places after a gap at any phase and with slow register accesses,
 // cancel, stop, no bit clock, a generator that does not stop, the FIFO's measured depth.
-#include "bus_drive.hpp"
-#include "pcm_model.hpp"
-#include "routed_bus.hpp"
 #include "thrown_by.hpp"
 
 #include <algorithm>
@@ -14,6 +11,9 @@
 #include <cstdio>
 #include <vector>
 #include <vtr/bcm2835/pcm.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
+#include <vtr/bcm2835/testing/pcm_model.hpp>
+#include <vtr/bcm2835/testing/routed_bus.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/i2s/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -21,20 +21,20 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using bcm2835::model::cprman_model;
-using bcm2835::model::done_hook;
-using bcm2835::model::drive;
-using bcm2835::model::pcm_model;
-using bcm2835::model::settle_once;
-using bcm2835::model::thrown_by;
+using bcm2835::testing::cprman_model;
+using bcm2835::testing::done_hook;
+using bcm2835::testing::drive;
+using bcm2835::testing::pcm_model;
+using bcm2835::testing::settle_once;
+using bcm2835::testing::thrown_by;
 using i2s::error;
 namespace regs_of = bcm2835::pcm_regs;
 
 namespace {
 
 constexpr auto no_error = static_cast<error>(0xff);
-using routed_bus = bcm2835::model::routed_bus<pcm_model::space>;
-using pcm_t = bcm2835::pcm_controller<routed_bus, bcm2835::model::vclock>;
+using routed_bus = bcm2835::testing::routed_bus<pcm_model::space>;
+using pcm_t = bcm2835::pcm_controller<routed_bus, bcm2835::testing::vclock>;
 using port_t = pcm_t::port;
 static_assert(i2s::controller<pcm_t>);
 
