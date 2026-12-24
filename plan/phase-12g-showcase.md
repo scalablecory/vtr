@@ -1049,7 +1049,7 @@ line), each part's absence still proven by a footprint gate.
               "vtr  no address  up H:MM:SS  requests N  ntp not synchronized"), and
               requires a log row with the 503 line. kvm-x86_64: `hello_web_qemu_no_rtc`
               24.8 s, `hello_web_qemu` 17.6 s.
-        - [ ] The guest may ignore a DHCP OFFER that comes around its link-local bind:
+        - [x] The guest may ignore a DHCP OFFER that comes around its link-local bind:
               in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
               dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
               16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
@@ -1058,6 +1058,37 @@ line), each part's absence still proven by a footprint gate.
               until it fails; in `libraries/net/dhcp`'s selecting state, check whether
               the link-local bind resets the transaction id or the socket, or drops an
               OFFER; reproduce it in the twin with a server delayed past the claim.
+              Found: the OFFER was taken; the REQUEST (ciaddr 0) left from the bound
+              169.254/16 address (netstack's `send_to` uses the interface's address),
+              against RFC 2131 4.1, and the lab's namespace (reverse-path filter, no route
+              to 169.254/16) dropped it as a martian. With the ping and a 15 s wait, 8 of
+              20 boots failed, each with REQUESTs from 169.254.120.8 in tcpdump, none of
+              the 12 passes. Fixed where the source is chosen (the lead's choice, B, over
+              rewriting the frame's source, A): netstack's `udp_socket::send_from`
+              (`src/stack_udp_from.cpp`, the interface's address or 0.0.0.0 to the
+              limited broadcast), and dhcp's `unspecified_source` sends each ciaddr-0
+              message from 0.0.0.0 on a `broadcast_host`; renewals keep the lease's
+              source. Tests: netstack_ipv4_test's send_from case, dhcp_test's
+              `tests/dhcp_link_local_test.cpp` (OFFER 2 s late, address bound after the
+              first DISCOVER, a server's host dropping other sources), 8 new mutations
+              killed. `hello_web_qemu_no_rtc` now starts dnsmasq with its ping
+              (`Lab.start_dnsmasq(ping=True)`) and waits 15 s for the lease
+              (`LEASE_AFTER_DHCP_S`): 12 of 12 boots passed in a row (26.9 to 28.2 s).
+              Footprint: hello_minimal .text -16 on kvm-x86_64, +0 on qemu-aarch64;
+              hello_web +2016 and +2048.
+          - [ ] hello_web grows .text +2016 (kvm-x86_64) and +2048 (qemu-aarch64) for one
+                source address. `send_from` (1403 / 1132) is a second copy of `send_to`'s
+                body (`send_as<true>`, always_inline), made so that `send_to` is the same
+                in a program without it. Claude's reading: try one out-of-line body that
+                takes the source, with `send_to` passing the interface's address, and diff
+                hello_minimal against the cost that adds there.
+          - [ ] partial: the other IPv4 labs keep `--no-ping` (Claude's reading: there the
+                OFFER precedes any link-local bind, and the ping would add 3 s to each
+                boot; the alternative, the ping everywhere, tests the race nowhere more).
+          - [ ] partial: a host that is not a `broadcast_host` (console_dhcp_host) still
+                sends INIT-REBOOT's REQUEST from the address it holds after a link
+                returns; making every host send ciaddr-0 messages from 0.0.0.0 links
+                `send_from` into hello_minimal.
         - [x] The event-log GIF at the head of the showcase is retaken with the full
               address set: vtr.local's "advertises" lines name each address (the lease's
               IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
@@ -1174,9 +1205,18 @@ line), each part's absence still proven by a footprint gate.
             IPv4, the lease's server alone at its mapped address, DHCPv6's server on an
             IPv6-only segment); `hello_web_fetcher6_refused` for the two refusals.
             Footprint: hello_web_events (no `web::ipv6`) +0 on kvm-x86_64 and linux-gcc.
-        - [ ] The UEFI host's `fetcher6_for` is built (hello_web_events6 for kvm-x86_64)
-              but runs in no test: `hello_web_events_qemu` has no IPv6 lab, so no QEMU run
-              fetches over IPv6 or from DHCPv6's server on UEFI.
+        - [x] The UEFI host's `fetcher6_for` runs on QEMU: `hello_web_events6_qemu`
+              (`tests/events_qemu_test.py --ipv6`, kvm-x86_64, 7.3 to 8.2 s over six runs),
+              an IPv6 lab whose lease names no DNS server (no option 6 sent), RAs and
+              stateless DHCPv6 naming the host's address: `upstream.test` asked (AAAA)
+              from the SLAAC address at DHCPv6's server and fetched over IPv6 from it
+              with IPv4 refused, then over IPv4 from the lease with IPv6 refused. Each
+              phase refuses the other family: RFC 6724's default policy ranks IPv4 above
+              a unique local address, so with both open Happy Eyeballs' winner followed
+              the answers' order (one run in three went IPv4). Its mutation (the UEFI
+              host's `fetch6_servers` dropping DHCPv6's servers) killed there.
+          - [ ] partial: x86-64 alone (the test is registered for x86_64; qemu-aarch64's
+                build of `hello_web_events6` is not booted in an IPv6 lab).
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
@@ -2025,11 +2065,17 @@ line), each part's absence still proven by a footprint gate.
       under setpriv, the notices, a unicast query, a link flap probing again, multicast
       leaving by the chosen interface), `hello_web_interface` (rtnetlink link messages),
       mutation entries in `examples/hello-web/tests/mutations.json`.
-    - [ ] Untested on Linux: given credentials whose leaf does not cover
-      `<label>.local` panic at start (the other hosts' check, `require_leaf_covers`);
-      IPv6 multicast leaving by the chosen interface (`IPV6_MULTICAST_IF`) and unicast
-      responses' TTL 255 (both `"expect": "survives"` entries: one interface besides lo,
-      no TTL read from dig).
+    - [x] Tested on Linux: given credentials whose leaf does not cover `<label>.local`
+      panic at start (`hello_web_uncovered_linux` on `hello_web_events_uncovered`,
+      events_app.cpp with `HELLO_EVENTS_UNCOVERED`: SIGABRT, the panic's line, no HTTPS
+      served, 0.4 s); IPv6 multicast leaving by the chosen interface
+      (`IPV6_MULTICAST_IF`: `hello_web_mdns_linux`'s second dummy holds the route for
+      ff02::fb, and every IPv6 response for vtr.local arrives by eth0, with hop limit
+      255) and unicast responses' TTL and hop limit 255 (a legacy query's answer over
+      each family read with IP_RECVTTL and IPV6_RECVHOPLIMIT). The two `"expect":
+      "survives"` entries are killed; three new ones (IPV6_MULTICAST_HOPS,
+      IPV6_UNICAST_HOPS, the Linux host's `require_leaf_covers` call) killed too.
+      `hello_web_mdns_linux` 9.8 s, `_conflict` 9.6 s on linux-gcc.
     - [x] One `path_txt` in `mdns_reports.hpp` serves the common `native_mdns.hpp` and the
       Linux `host_mdns.hpp` (the two mirrored copies removed). `hello_web_twin` and
       `hello_web_mdns_linux` on linux-gcc and linux-clang, `hello_web_qemu` on kvm-x86_64.
