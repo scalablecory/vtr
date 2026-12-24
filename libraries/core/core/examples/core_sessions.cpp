@@ -10,6 +10,7 @@ struct session : vtr::list_hook {
 
   explicit session(const char* n) : name(n) {}
   session(const session&) = delete; // a copy would have the links of the original
+  session& operator=(const session&) = delete;
   ~session() {
     if (linked())
       vtr::intrusive_list<session>::erase(*this);

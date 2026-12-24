@@ -12,6 +12,8 @@ vtr_example(NAME core_codes SOURCES examples/core_codes.cpp examples/png_size.hp
   OUTPUT examples/core_codes.out)
 vtr_example(NAME core_sessions SOURCES examples/core_sessions.cpp DEPS core
   OUTPUT examples/core_sessions.out)
+vtr_example(NAME core_two_lists SOURCES examples/core_two_lists.cpp DEPS core
+  OUTPUT examples/core_two_lists.out)
 vtr_example(NAME core_dma SOURCES examples/core_dma.cpp DEPS core
   OUTPUT examples/core_dma.out)
 vtr_example(NAME core_png_test SOURCES examples/core_png_test.cpp DEPS core

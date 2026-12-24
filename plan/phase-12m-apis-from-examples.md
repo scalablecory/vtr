@@ -91,15 +91,16 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
       - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
-        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all` it
-        panics.
+        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
+        it panics.
       - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
         what a hosted program needs, or the linker's message to name the target.
-- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number, and
-      a heap over one's own memory in one line. Target example: examples/gheap_target.cpp
-      (new): the photo cache on a heap declared in one line over the program's own pages,
-      its memory in use read from one number, and most of it back without `give_back()`
-      once most pictures are gone (the defects in phase 13i, "Memory return").
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
+      and a heap over one's own memory in one line. Target example:
+      examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
+      the program's own pages, its memory in use read from one number, and most of it back
+      without `give_back()` once most pictures are gone (the defects in phase 13i, "Memory
+      return").
       - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
         breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
         `allocators`' choice for every heap, so its item decides it.
@@ -137,12 +138,17 @@ Each batch of 12l appends its components' items under its own heading below.
         and a library's own codes need no change where the kind is caught.
   - [ ] Defect: copying an element that is in an `intrusive_list` or `intrusive_queue`
         copies its links, and the copy says `linked()`. Erasing the copy then cuts the
-        list at the original's neighbors, and destroying it goes unnoticed. A test that
-        copies a linked element would show it.
-- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory that
-      combine in a line, and containers that hear of the end of memory. Target example:
-      examples/allocators_target.cpp (new): the drum machine whose sounds are vectors on
-      `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by hand.
+        list at the original's neighbors, and destroying it goes unnoticed. Assigning one
+        linked element to another overwrites its links: `a = d` in a list of three left
+        `size()` at 1 and the list's destructor panicked. A test that copies and one that
+        assigns a linked element would show it.
+  - [ ] An `intrusive_queue` destroyed with elements in it says nothing, where
+        `intrusive_list` asserts that it is empty: assert it too, or say why not.
+- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
+      that combine in a line, and containers that hear of the end of memory. Target
+      example: examples/allocators_target.cpp (new): the drum machine whose sounds are
+      vectors on `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by
+      hand.
       - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: wanted
         `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
       - `bool is_fast(const void* p) {` breaks 4: wanted
@@ -160,10 +166,32 @@ Each batch of 12l appends its components' items under its own heading below.
         `vtr::allocators` to bring it, as for `coro`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/family_test.cpp`.
-  - [ ] Defect: `from_pmr::allocate` and `from_std::allocate` are `noexcept` and call what
-        may throw, so a `monotonic_buffer_resource` over `null_memory_resource()` that is
-        full ends the program with `terminate`, where the concept promises `nullptr`. Shown
-        by a program with 64 bytes of room that asks for 4096.
+  - [ ] Defect: `from_pmr::allocate` is `noexcept` and calls what may throw, so a
+        `monotonic_buffer_resource` over `null_memory_resource()` that is full ends the
+        program with `terminate`, where the concept promises `nullptr`. Shown by a program
+        with 64 bytes of room that asks for 4096. `from_std::allocate` does the same over
+        a `std::pmr::polymorphic_allocator`; over `std::allocator` it returns `nullptr`.
+- [ ] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
+      lease in one call, and a lease is shared without planning for it. Target example:
+      examples/buffer_target.cpp (new): the page with its header and the chat message,
+      with no `memcpy`, cast or length written by hand.
+      - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1:
+        wanted `message.append("anna: lunch at 12");`.
+      - `put(page.append(size(line)), line);` breaks 1: wanted `page.append(line);`.
+      - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
+        breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
+      - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
+        `auto line = vtr::share(std::move(message));`, with room that the lease kept.
+      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
+        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
+        packet with the caller.
+      - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
+        is the one answer for "none left".
+      - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+      - Holds 4: what a program of packets needs is there.
+  - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
+        (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
+        where a body is sent to many or a head arrives in pieces, or remove them.
 
 ### Batch 2, I/O and the runtime's corners
 

@@ -247,39 +247,39 @@ parts of the same area, each closed as a batch.
         boosts in `contour`'s, a screen in `text-grid`'s, a waveform in `wav`'s.
   - [x] Two of the four other kinds' pilots, `coro` and `gheap`: guides, examples, READMEs
         in the common shape, evidence moved to each `tests/README.md`; both are informed
-        demos, each with a 12m item. `coro_cost` prints frame bytes and allocations, and its
-        test compares them with GCC's numbers and with Clang's. A fresh agent wrote a
+        demos, each with a 12m item. `coro_cost` prints frame bytes and allocations, and
+        its test compares them with GCC's numbers and with Clang's. A fresh agent wrote a
         program from each guide (three sensors, one failing, with frames in a fixed block;
         500 documents loaded on another thread): both compiled and ran right the first
         time, `coro`'s on both compilers, and what each had to guess is now in the guides.
-        Claims cut or corrected: a frame lasts as long as its task, not until the coroutine
-        ends; an arena is no frame allocator, and what is none is ignored; `when_all`'s own
-        frames remain under Clang; the README's "fixed frame pools and size-class sets" did
-        not exist; `vtr::coro` alone does not link; `destroy()` inside a `when_all` panics;
-        a heap's memory in use is `held` less `returned`; a block can be more than a quarter
-        larger than asked for; a pool is not always faster than the heap; `collect()`
-        returns no gaps between blocks.
+        Claims cut or corrected: a frame lasts as long as its task, not until the
+        coroutine ends; an arena is no frame allocator, and what is none is ignored;
+        `when_all`'s own frames remain under Clang; the README's "fixed frame pools and
+        size-class sets" did not exist; `vtr::coro` alone does not link; `destroy()`
+        inside a `when_all` panics; a heap's memory in use is `held` less `returned`; a
+        block can be more than a quarter larger than asked for; a pool is not always
+        faster than the heap; `collect()` returns no gaps between blocks.
   - [x] Their two reviews (the grades right) and the corrections. `gheap`'s opening sold
-        what plain `malloc` does better, giving memory back; it now leads with a write to a
-        freed note, which this heap names and glibc does not notice, and shows glibc's
-        numbers and answers beside its own. Corrected: `collect()`'s `false`, how far into a
-        freed block a write is found, that Linux overcommits, which time limits
+        what plain `malloc` does better, giving memory back; it now leads with a write to
+        a freed note, which this heap names and glibc does not notice, and shows glibc's
+        numbers and answers beside its own. Corrected: `collect()`'s `false`, how far into
+        a freed block a write is found, that Linux overcommits, which time limits
         `vtr::executor` has, an `on_failure` that lets an exception out, a buffer in a
         scope. Both test ordinary behaviour first. The wish for a limit on the heap is
         gone: a limit belongs to the work let in (`INTENT.md`, "Limits"). A fresh agent
-        wrote an address book from `gheap`'s new guide, with a bug on request: it compiled,
-        ran right and was caught the first time.
+        wrote an address book from `gheap`'s new guide, with a bug on request: it
+        compiled, ran right and was caught the first time.
   - [ ] The other two, `throw-trace` and `dns`, are not written.
-  - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of the
-        last three sounds from the guide: it compiled and ran right the first time, and the
-        header names, the codes that go with each kind and an object in two lists are now
-        in the guide. Claims cut or corrected: that a file cut short is tested by a view of
-        the whole one (AddressSanitizer sees nothing past a view); that every vtr library is
-        written with it; that a failure is 24 bytes everywhere; that the example's memory
-        map is a Raspberry Pi's; the README's cross-core queues "in phase 7", which `sync`
-        has. Found: a copied list element copies its links (12m).
-  - [x] `allocators`: an informed demo. The guide was first written around `default_pool` as
-        the faster `malloc`; measuring showed that this holds for a queue and not for a
+  - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of
+        the last three sounds from the guide: it compiled and ran right the first time,
+        and the header names, the codes that go with each kind and an object in two lists
+        are now in the guide. Claims cut or corrected: that a file cut short is tested by
+        a view of the whole one (AddressSanitizer sees nothing past a view); that every
+        vtr library is written with it; that a failure is 24 bytes everywhere; that the
+        example's memory map is a Raspberry Pi's; the README's cross-core queues "in phase
+        7", which `sync` has. Found: a copied list element copies its links (12m).
+  - [x] `allocators`: an informed demo. The guide was first written around `default_pool`
+        as the faster `malloc`; measuring showed that this holds for a queue and not for a
         large container, so it leads with memory chosen by place instead. A fresh agent
         wrote an image viewer's thumbnails in a block of its own, and an undo history with
         a test: both compiled and ran right the first time. Claims cut or corrected: that
@@ -288,6 +288,16 @@ parts of the same area, each closed as a batch.
         suits large containers. Found: freeing many blocks to `default_pool` takes
         quadratic time (13i), and `from_pmr` and `from_std` end the program when what is
         under them throws (12m).
+  - [x] The second reader of `core` and `allocators` left both grades and corrected the
+        guides: `session` could still be assigned; `core` allocates when it throws; the
+        pool's slow case is scattered order, not many blocks; AddressSanitizer does find a
+        double free of a large block, and `free_list_heap` misses one after the block's
+        reuse. `allocators` gained a section on which memory to choose, `malloc` first.
+  - [x] `buffer`: an informed demo. A fresh agent wrote a sound recorder's pool and a
+        reader of packets, for which it guessed two header names and the shape of a slice:
+        the guide now gives them, and `spare()` with `commit()`. Claim cut: that what a
+        slice's last copy calls stays on its thread. Found: nothing in the tree uses
+        `share`, `chain` or `io_vector` (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

@@ -2,6 +2,9 @@
 // no more.
 #include "playlist.hpp"
 
+#include <vector>
+#include <vtr/allocators/std_adapter.hpp>
+
 // guide: counting
 // The pool, with a count of the blocks that are out, and an end to them if a test wants one.
 struct counting_memory {
@@ -37,5 +40,12 @@ int main() {
   for (const char* title : {"Blue in Green", "So What", "Naima"})
     std::printf("%s: %s\n", title, small.add(title) ? "added" : "no memory");
   small.show();
+  // guide: end
+
+  // guide: container
+  counting_memory another;
+  using counted = vtr::alloc::std_allocator<int, vtr::alloc::allocator_ref<counting_memory>>;
+  const std::vector<int, counted> stars({5, 4, 5}, counted(another));
+  std::printf("a vector of %zu: %d out\n", stars.size(), another.out);
   // guide: end
 }

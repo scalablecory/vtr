@@ -221,34 +221,53 @@ morning     50 jobs taken in,  50 blocks of new memory
 evening    850 jobs taken in,  50 blocks of new memory
 ```
 
-`stats()` counts for the thread that asks, and for blocks of up to 32 KiB; the pool takes
-larger ones from the pages. `carved` counts the blocks that had to be cut from new memory:
-a test that compares it before and after shows that a program at work needs no more. One
-that compares `allocations` finds the line that began to allocate.
+`stats()` counts for the thread that asks. Blocks of more than 32 KiB come from the pages
+and are counted apart, in `large`. `carved` counts the blocks that had to be cut from new
+memory: a test that compares it before and after shows that a program at work needs no
+more. One that compares `allocations` finds the line that began to allocate.
 
-A block may be freed on another thread. The pool is for small things with short lives, and
-not for everything. [`allocators_speed`](examples/allocators_speed.cpp) runs a queue, a
-million times one out and one in, and a map, 100,000 random numbers put in and all freed
-at the end (Ryzen 9 5950X, Clang 20 with optimization, load 3):
+A block may be freed on another thread.
+
+### Which memory for what
+
+What dies together goes in an arena, what is one size and used again and again in a pool,
+and the rest in a heap. If you have not measured, the heap that you have is a good answer:
+`malloc`.
+
+| Take | For |
+|---|---|
+| `malloc`, through `std::allocator` | everything that you have no reason to move |
+| `vtr::gheap` | the same, where a misused block must be noticed, or where there is no `malloc` |
+| `default_pool` | small blocks that come and go; also what coroutines use |
+| `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
+| `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
+| `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
+| `free_list_heap` | a block of memory of your own, for one thread |
+
+The pool wins on what comes and goes, and `malloc` on what is large and freed at once.
+[`allocators_speed`](examples/allocators_speed.cpp) runs a queue, a million times one out
+and one in, and a map, 100,000 random numbers put in and all freed at the end (Ryzen 9
+5950X, Clang 20 with optimization, load 3):
 
 | | pool | glibc's malloc |
 |---|---|---|
 | the queue | 5.5 ms | 13.2 ms |
 | the map | 26 ms | 17 ms |
 
-**Do not free very many blocks at once to the pool.** Each time 256 KiB of it have come
-back whole, it searches all its free blocks to give them back to the system. The queue
-never gets there. A map of 400,000 numbers takes 0.7 seconds to destroy, and one
-of 1,600,000 takes 20, where `malloc` takes 0.14.
+For a coroutine's frame the three heaps are close: 10.4 ns with the pool, 10.1 with
+`malloc` and 9.3 with `gheap` on the same machine
+([gheap-linux](../../../hal/linux/gheap-linux/README.md#beside-other-allocators)). An
+allocation from the arena is about 12 instructions, and freeing is none
+([arena](../arena/README.md#benchmarks), Clang 20).
 
-| Take | For |
-|---|---|
-| `default_pool` | small blocks that come and go; also what coroutines use |
-| `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
-| `single_instance_pool` | a coroutine called in a loop: one block, used again each time |
-| `free_list_heap` | a block of memory of your own, for one thread |
-| `vtr::arena` | all that one request needs, freed together |
-| `vtr::gheap` | sizes and lifetimes that you cannot foresee, and large containers |
+**Do not free very many blocks to the pool in scattered order**, as a large map does. Each
+time 256 KiB of it have come back whole, it searches all its free blocks to give them back
+to the system. A map of 400,000 random numbers takes 0.7 seconds to destroy, and one of
+1,600,000 takes 20, where `malloc` takes 0.02 and 0.14 (GCC 14 with optimization, the same
+machine). In the order in which they were made, 400,000 blocks go back in 3 milliseconds.
+
+**The pool keeps memory after a burst.** Those 256 KiB go back only when every block in
+them has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
 
 ## When it goes wrong
 
@@ -258,18 +277,20 @@ of 1,600,000 takes 20, where `malloc` takes 0.14.
   have somewhere else to go, as `fast_first` has. `from_pmr` does not return `nullptr`
   either: when its resource throws `std::bad_alloc`, the program ends.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
-  `noexcept`, or do not take the size and the alignment as `std::size_t`. The concept is
+  `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<fast_first>);` checks
   it where you wrote it.
-- **A block goes back twice, or with another size.** The pool does not notice, nor does
-  AddressSanitizer, and two owners later get the same memory. `std_allocator` and `create`
-  pass the right size for you, so use them where you can, and `vtr::gheap` where a mistake
-  must be noticed. `free_list_heap` does find a second free, and ends the program with
-  `free_list_heap: invalid or double free`.
+- **A block goes back twice, or with another size.** The pool does not notice, and two
+  owners later get the same memory. AddressSanitizer finds it only for blocks of more than
+  32 KiB. `std_allocator` and `create` pass the right size for you, so use them where you
+  can, and `vtr::gheap` where a mistake must be noticed. `free_list_heap` ends the program
+  at a second free, with `free_list_heap: invalid or double free`, unless the block has
+  been handed out again in between.
 - **An interrupt handler allocates.** None of these can be used there.
 
 An `align` of 0 means that the caller has no wish. The pool then aligns by the size, up to
-64 bytes, so that a small block does not lie across two cache lines.
+64 bytes, so that a small block does not lie across two cache lines. `free_list_heap` does
+not know this wish and returns `nullptr`; ask it for 16, as `fast_first` does.
 
 ## Testing your program
 
@@ -322,17 +343,29 @@ So What: added
 Naima: no memory
   Blue in Green
   So What
+a vector of 3: 1 out
 ```
 
 The end of memory is then a number that the test sets. Count your blocks even if you test
 with AddressSanitizer: it reports no block that the pool handed out and never got back.
 
+This allocator is an object, so a container gets a reference to it, which makes the
+container one pointer larger:
+
+<!-- example: examples/allocators_playlist_test.cpp#container -->
+```cpp
+counting_memory another;
+using counted = vtr::alloc::std_allocator<int, vtr::alloc::allocator_ref<counting_memory>>;
+const std::vector<int, counted> stars({5, 4, 5}, counted(another));
+std::printf("a vector of %zu: %d out\n", stars.size(), another.out);
+```
+
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Everything in vtr that needs memory gets it through here, on Linux and on boards without
-an operating system. A place of your own is easy to write. It should often not be needed:
+Most of vtr that needs memory gets it through here, on Linux and on boards without an
+operating system. A place of your own is easy to write. It should often not be needed:
 the heap in a block, the second choice and the counter are things that a library should
 have ready.
 

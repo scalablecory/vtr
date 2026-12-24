@@ -3,7 +3,8 @@
 A function that reads a file format gets bytes that somebody else wrote. It has to take
 numbers out of them whose bytes lie in the file's order, and to say what is wrong when
 they make no sense. `vtr::core` has both, and lists whose links lie in your own objects,
-all as headers that allocate nothing and need no operating system. A program that runs
+all as headers that need no operating system. The lists and the byte functions allocate
+nothing; an error is thrown, and the runtime allocates for that. A program that runs
 only where the standard library does can do most of this with `std::system_error` and
 `std::list`; each section says when that is the better choice.
 
@@ -96,6 +97,9 @@ inline size read_size(std::span<const std::byte> file) {
 } // namespace png
 ```
 
+In a header, `domain` must be `inline`, as here. Without it each source file has a domain
+of its own, and `is()` says no to a code thrown in another file.
+
 The caller catches the kind of failure, as before, and asks which one it is where that
 matters:
 
@@ -157,6 +161,7 @@ struct session : vtr::list_hook {
 
   explicit session(const char* n) : name(n) {}
   session(const session&) = delete; // a copy would have the links of the original
+  session& operator=(const session&) = delete;
   ~session() {
     if (linked())
       vtr::intrusive_list<session>::erase(*this);
@@ -222,13 +227,52 @@ knowing the lobby. `pop_front` on an empty list gives `nullptr`.
 
 The list owns nothing. The sessions live where you put them, must stay at one address, and
 must be gone from the list before the list is, which is why `room` is declared first.
-`size()` counts, so it takes longer the more there are. Where the list may as well own its
-elements, `std::list` or `std::deque` leaves you less to get right.
+`size()` counts, so it takes longer the more there are. There are no locks: a list and its
+elements belong to one thread at a time. Where the list may as well own its elements,
+`std::list` or `std::deque` leaves you less to get right.
+
+An object can be in two lists at once, with a hook type of its own for each. A clinic
+calls its patients in the order they came, but the urgent ones first:
+
+<!-- example: examples/core_two_lists.cpp#hooks -->
+```cpp
+struct waiting : vtr::list_hook {};
+struct urgent : vtr::list_hook {};
+
+struct patient : waiting, urgent {
+  const char* name;
+  explicit patient(const char* n) : name(n) {}
+};
+```
+
+<!-- example: examples/core_two_lists.cpp#use -->
+```cpp
+patient ada("Ada"), grace("Grace"), linus("Linus");
+vtr::intrusive_list<patient, waiting> everyone;
+vtr::intrusive_list<patient, urgent> first;
+everyone.push_back(ada);
+everyone.push_back(grace);
+everyone.push_back(linus);
+first.push_back(linus);
+
+while (!everyone.empty()) {
+  patient& next = first.empty() ? everyone.front() : first.front();
+  std::printf("%s, please%s\n", next.name, next.urgent::linked() ? " (urgent)" : "");
+  everyone.erase(next);
+  if (next.urgent::linked())
+    first.erase(next);
+}
+```
+
+<!-- output: examples/core_two_lists.out -->
+```text
+Linus, please (urgent)
+Ada, please
+Grace, please
+```
 
 For a plain first-in, first-out queue, `intrusive_queue` with `queue_hook` takes 8 bytes
-in each object. To be in two lists at once, derive from one hook type of your own for
-each, `struct by_age : vtr::list_hook {};`, name it in the list,
-`vtr::intrusive_list<session, by_age>`, and in the question, `s.by_age::linked()`.
+in each object.
 
 ## Hand a device the right address
 
@@ -294,7 +338,8 @@ The lists check themselves this way. `assertion failed: !h->linked()` means that
 was put into a list while it was in one, and `assertion failed: empty()` that a list was
 destroyed with objects in it. The line they print is one of `intrusive.hpp`; a debugger's
 stack shows yours. An object destroyed inside a list that lives on is not noticed: that is
-what the destructor of `session` is for.
+what the destructor of `session` is for. Nor is an `intrusive_queue` that is destroyed
+with objects in it: they go on saying that they are `queued()`.
 
 ## Testing your program
 
@@ -335,8 +380,8 @@ behind the end of a view lies the rest of the picture, and nobody would notice.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The rest of vtr reports its errors through it, and it is ready for code that has to work
-where nothing can be allocated. What it asks of you is some writing out by hand, and care
+The rest of vtr reports its errors through it, on Linux and on boards without an operating
+system. What it asks of you is some writing out by hand, and care
 with lengths and with what is still in a list.
 
 - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: it says the same
@@ -348,8 +393,9 @@ with lengths and with what is still in a list.
   the length was known and is thrown away, so a forgotten check reads past the end.
   Wanted: `vtr::load_be32(file, 16)`, which stops the program there.
 - `session(const session&) = delete; // a copy would have the links of the original`
-  breaks 5: a copied object believes that it is in the list. Wanted: no line, and hooks
-  that are not copied.
+  breaks 5: a copied object believes that it is in the list, and an assigned one gets the
+  other's links, so it takes two lines to refuse both. Wanted: no line, and hooks that are
+  not copied.
 - `vtr::intrusive_list<session>::erase(*this);` breaks 1: every object that may be
   destroyed while in a list needs this destructor. Wanted: a hook that leaves its list by
   itself.

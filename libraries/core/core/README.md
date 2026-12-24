@@ -6,7 +6,7 @@ Names: target `vtr::core`, include `<vtr/core/...>`, namespace `vtr`.
 
 The few facilities every other library needs, and nothing else: how vtr reports a
 failure, bytes in a given order, intrusive lists, addresses that are not pointers.
-Header-only and freestanding; it allocates nothing.
+Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
 [USAGE.md](USAGE.md) shows it in use.
 
 - `VTR_ASSERT` and `vtr::panic` for broken invariants.
@@ -24,8 +24,9 @@ API: `vtr/core/failure.hpp`, `vtr/core/panic.hpp`, `vtr/core/endian.hpp`,
 
 Examples: `examples/core_example.cpp` (the size of a PNG picture),
 `examples/core_codes.cpp` (errors with names of their own), `examples/core_sessions.cpp`
-(sessions in the order they were last heard), `examples/core_dma.cpp` (a packet at the
-address a device uses) and `examples/core_png_test.cpp` (a test).
+(sessions in the order they were last heard), `examples/core_two_lists.cpp` (an object in
+two lists), `examples/core_dma.cpp` (a packet at the address a device uses) and
+`examples/core_png_test.cpp` (a test).
 
 Untrusted input: none.
 Footprint gate: `core_footprint`.
@@ -56,8 +57,9 @@ Footprint gate: `core_footprint`.
 
 Intrusive containers never own their elements: an element stays at one address while it is
 linked, and is unlinked before it is destroyed. Loads and stores take raw pointers, and
-their callers check lengths first. Nothing allocates, waits or can be cancelled, and
-nothing is synchronized: one owner at a time.
+their callers check lengths first. Nothing waits or can be cancelled, and nothing is
+synchronized: one owner at a time. Only a throw allocates: one `malloc` in the hosted
+runtime, a slot of the exception pool in an image.
 
 A hosted panic prints and calls `abort()`; on Windows it first asks `panic_hook`, if one
 is set, whether to print (`log-windows` sets it; decision 0214). A freestanding one calls
@@ -91,7 +93,10 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
   empty when destroyed, but an element destroyed while linked is not detected.
 - **A copied element copies its links.** The copy of an object that is in a list says that
   it is linked, although no list has it: erasing it cuts the list at the original's
-  neighbors. Delete the copy constructor of a type that has a hook.
+  neighbors. Assigning to a linked object overwrites its links. Delete the copy
+  constructor and the copy assignment of a type that has a hook.
+- **A queue destroyed with objects in it says nothing**, unlike a list: each of them goes
+  on saying that it is queued.
 
 ## Not supported
 

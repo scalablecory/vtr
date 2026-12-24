@@ -4,10 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- A usage guide (`USAGE.md`) and five examples whose output is tested: `core_example` (a
-  PNG picture's size), `core_codes`, `core_sessions`, `core_dma` and `core_png_test`. The
-  old `core_example` only exercised what `core_test` covers.
+- A usage guide (`USAGE.md`) and six examples whose output is tested: `core_example` (a
+  PNG picture's size), `core_codes`, `core_sessions`, `core_two_lists`, `core_dma` and
+  `core_png_test`. The old `core_example` only exercised what `core_test` covers.
 - Known hazard (README): A copied element copies its links.
+- Known hazard (README): A queue destroyed with objects in it says nothing.
 - Builds and passes its tests on Windows (decision 0210). `failure_kind` bounds a kind's
   size from `std::exception`'s own, which is 24 bytes in Microsoft's library. With
   libstdc++ the bound is the same 32 bytes on a 64-bit target, and 28 on a 32-bit one.
