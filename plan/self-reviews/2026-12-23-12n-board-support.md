@@ -60,4 +60,19 @@ were written; a fresh session's check of the rows is still to come.
   item for something, search every phase file for it by two names.
 - Plan, for the Linux lead: no item covers the ESP32's own Wi-Fi, Bluetooth or flash.
 - Hardware: record a Hyper-V run with `tools/hyperv/hv_run.py`; it would be the first
-  "tested" row of any board.
+  "tested" row of any board. (Done the same day: six runs.)
+
+## After the second reader
+
+- The tool held the emulator's tests to what they link and exempted the board's own tests,
+  the ones that give the highest level. The strictest check belongs on the strongest claim.
+- `record` asked only for the lines a test prints, which QEMU prints as well. A record of
+  where something ran needs a line that no other place can print; I had not asked.
+- "Unfinished" meant "a component is named", so a driver written for another board made
+  this one look begun. The phase's own words ("code exists for this board") said otherwise.
+- One demo said in its first lines that the emulator cannot show what I credited to it.
+  Read the head of each demo before naming it, and search for "cannot show".
+- The first picture of the screen came after the machine had stopped, and a run was
+  repeated: read a demo's running time before choosing when to act on it.
+- Recommendation (skill `add-board`): the manifest's `board_mark` is written with the
+  bring-up image, by looking at what the emulator prints in its place.

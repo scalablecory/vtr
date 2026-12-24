@@ -12,11 +12,15 @@ A level is never written by hand. A row takes the highest that its evidence show
   tested       the last recorded run on the board of a test that exercises it passed
   emulated     a test that boots an image in the board's emulator exercises it
   modeled      a test on a register model, or in the simulator (the board's twin), does
-  host-tested  a linked library whose own tests run on the development machine, and that no
+  host-tested  a linked library that has its own tests for the development machine, and that no
                test named here exercises
-  unfinished   the row names a component, so there is code, and no test shows it working
-  unstarted    the row names no component: there is no code
+  unfinished   the row names a component and says what code this board has for it (`here`),
+               and no test shows it working
+  unstarted    nothing for this board, though a driver may exist (`driver`)
   not needed   the manifest says why the board does without
+
+A test counts when the CMake files register it and do not disable it. Whether it passes is
+for ci.sh to say; only a recorded run on the board carries its result here.
 
 platforms/support/BOARD.json says what the tree cannot tell by itself:
 
@@ -30,23 +34,32 @@ platforms/support/BOARD.json says what the tree cannot tell by itself:
                default); any other test named here is refused
   modeled_in   presets whose tests run off the board (default: linux-gcc)
   images       the images whose link graph gives the software table
-  hardware     rows {"function", "component": [names], "note", "plan": ["15d: SD on real"],
-               "not_needed": "reason"}. `plan` names an item by its phase and first words;
-               while it is open the page shows those words as what is left. A driver that
-               an image links and no row names is an error
+  hardware     rows {"function", "component": [names], "here", "driver": [names], "note",
+               "plan": ["15d: SD on real"], "not_needed": "reason"}. `here` says what code
+               the board has for a component that no test shows; `driver` names, in place of
+               `component`, one that nothing of this board uses yet. `plan` names an item
+               by its phase and first words; while it is open the page shows those words as
+               what is left. A driver that an image links and no row names is an error
   exercises    {test: [functions and library names]}: what the test really checks. Read the
                test before adding it: that an image links or boots a component is no evidence
-  hardware_tests  {test: {"about", "expect": [regular expressions]}}: tests run on the board;
-               a log that has every one of them is a pass
+  hardware_tests  {image: {"about", "expect": [regular expressions]}}: tests run on the board,
+               each called what the image is; a log that has every one of them is a pass
+  board_mark   {"expect": regular expression, "why"}: the line that only a run on the board
+               itself has, and why an emulator's log cannot. `record` refuses a log without it
 
-platforms/support/hardware-runs.json holds the recorded runs, written by `record` alone.
-The images and tests are read from the CMake files (tools/cmake_tests.py): no build tree."""
+platforms/support/hardware-runs.json holds the recorded runs, and platforms/support/runs/
+the log of each test's last one, both written by `record` alone. The kept log has no
+address, no id of a virtual machine, and no name or path of this machine (`cleaned`); the
+page quotes from it the lines that the test expects. The images and tests are read from the
+CMake files (tools/cmake_tests.py): no build tree."""
 import argparse
 import datetime
 import hashlib
+import ipaddress
 import json
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 
@@ -57,12 +70,13 @@ from plan import items as plan_items  # noqa: E402
 
 DIR = 'platforms/support'
 RUNS = DIR + '/hardware-runs.json'
+LOGS = DIR + '/runs'
 HOST = 'linux-gcc'
 LEVELS = ('tested', 'emulated', 'modeled', 'host-tested', 'unfinished', 'unstarted',
           'not needed')
 KEYS = {'name', 'about', 'directory', 'phase', 'preset', 'emulator', 'modeled_in', 'images',
-        'hardware', 'exercises', 'hardware_tests'}
-ROW_KEYS = {'function', 'component', 'note', 'plan', 'not_needed'}
+        'hardware', 'exercises', 'hardware_tests', 'board_mark'}
+ROW_KEYS = {'function', 'component', 'here', 'driver', 'note', 'plan', 'not_needed'}
 SHOWN = 3  # tests named in a row; the rest are counted
 
 
@@ -71,8 +85,10 @@ class Preset:
 
     def __init__(self, name, root):
         it = cmake_tests.interpret(name, str(root))
-        self.words = it.words
-        self.dirs = cmake_tests.dirs_of(it, str(root))
+        # A disabled test shows nothing: it is as if it were not there.
+        self.words = {t: w for t, w in it.words.items() if t not in it.disabled}
+        self.dirs = {t: d for t, d in cmake_tests.dirs_of(it, str(root)).items()
+                     if t not in it.disabled}
         entries = it.global_properties.get('VTR_MANIFEST_ENTRIES', '')
         self.components = {}  # name -> (kind, directory)
         for e in entries.split(';') if entries else ():
@@ -150,6 +166,24 @@ class Tree:
         runs = [r for r in self.runs if r['board'] == board and r['test'] == test]
         return runs[-1] if runs else None
 
+    def log(self, board, test):
+        """The kept log of the test's last run; '' without one, which `log_errors` reports."""
+        path = self.root / log_name(board, test)
+        return path.read_text() if path.exists() else ''
+
+    def log_errors(self):
+        """What is wrong with the kept logs: each last run has its own, as it was recorded."""
+        last = {log_name(r['board'], r['test']): r for r in self.runs}
+        errors = []
+        for rel, run in last.items():
+            path = self.root / rel
+            if not path.exists() or digest(path.read_text()) != run['log_sha256']:
+                errors.append('%s is not the log that was recorded' % rel)
+        errors += ['%s is the log of no run' % p.relative_to(self.root)
+                   for p in sorted((self.root / LOGS).glob('*'))
+                   if p.relative_to(self.root).as_posix() not in last]
+        return errors
+
     def changed_since(self, rev, directories):
         """Whether a file under the directories differs from its state at rev."""
         p = subprocess.run(['git', 'diff', '--quiet', rev, '--', *directories], cwd=self.root,
@@ -189,6 +223,9 @@ class Board:
     def __init__(self, tree, name):
         self.tree, self.id, self.m = tree, name, tree.manifest(name)
         self.errors = ['unknown key %r' % k for k in sorted(set(self.m) - KEYS)]
+        self.mark = self.m.get('board_mark') or {'expect': '(?!)', 'why': 'no line is known'}
+        if 'board_mark' not in self.m and any(r['board'] == name for r in tree.runs):
+            self.errors.append('a run is recorded, and no `board_mark` shows where it ran')
         self.preset = tree.preset(self.m['preset']) if self.m.get('preset') else None
         self.host = tree.preset(HOST)
         self.linked = set()
@@ -232,6 +269,8 @@ class Board:
         for test in by.get('tested', ()):
             run = self.tree.last_run(self.id, test)
             if run and run['result'] == 'passed':
+                if None in self.shown(test):
+                    failed = 'the run on the board lacks what `%s` now expects; ' % test
                 passed.append((run['date'], run['rev'], test))
             elif run:
                 failed = 'failed on the board (`%s`, %s, %s); ' % (test, run['date'],
@@ -247,6 +286,15 @@ class Board:
             if by.get(level):
                 return level, failed + tests_text(by[level])
         return None, failed.rstrip('; ')
+
+    def shown(self, test):
+        """The line of the test's kept log for each thing it expects; None for one missing."""
+        log = self.tree.log(self.id, test)
+        return [line_of(log, e) for e in self.expected(test)]
+
+    def expected(self, test):
+        """What the test's log has to say: first that it ran on the board, then what it saw."""
+        return [self.mark['expect'], *self.m['hardware_tests'][test]['expect']]
 
     def _left(self, refs):
         """Links to the open plan items among refs."""
@@ -273,10 +321,22 @@ class Board:
             if level or left:
                 self.errors.append('%s is not needed, yet has a test or an open plan item' % name)
             return Row(name, components, 'not needed', r['not_needed'])
+        drivers = r.get('driver', [])
+        self.errors += ['%s: no component %r' % (name, c) for c in drivers if c not in self.known]
+        if drivers and (components or level):
+            self.errors.append('%s has a component or a test, so its driver is one' % name)
         if level is None:
             level = 'unfinished' if components else 'unstarted'
-            if components and not evidence:
-                evidence = 'no test shows it'
+            if components and 'here' not in r:
+                self.errors.append('%s: no test shows it: say what code this board has for it '
+                                   '(`here`), or name the component as a `driver` that nothing '
+                                   'here uses' % name)
+            elif components:
+                evidence = '. '.join(x for x in (evidence or 'no test shows it', r['here']) if x)
+            elif drivers:
+                evidence = 'the driver exists: ' + component_text(self, drivers)
+        elif 'here' in r:
+            self.errors.append('%s has a test: `here` is for a row without one' % name)
         note = r.get('note', '')
         return Row(name, components, level, '. '.join(x for x in (evidence, note) if x), left)
 
@@ -315,10 +375,15 @@ class Board:
         of its components, and each component is linked by one of the row's tests."""
         presets = ([self.preset] if self.preset else []) + [
             self.tree.preset(n) for n in self.m.get('modeled_in', [HOST])]
-        links = {}  # of the registered tests; one on the board itself is not in the build files
-        for test in set(self.m.get('exercises', {})) - set(self.m.get('hardware_tests', {})):
+        links = {}
+        for test in self.m.get('exercises', {}):
             preset = next((p for p in presets if test in p.words), None)
             links[test] = preset.test_links(test) if preset else None
+        for test in self.m.get('hardware_tests', {}):  # each is called what its image is
+            if self.preset is None or test not in self.preset.targets:
+                self.errors.append('the preset has no image %r to run on the board' % test)
+            else:
+                links[test] = self.preset.linked(test)
         for r in self.hardware + self.software:
             tests = [t for t, names in self.m.get('exercises', {}).items()
                      if r.label in names and t in links]
@@ -354,15 +419,42 @@ def component_text(tree_board, names):
                      if n in tree_board.known else '`%s`' % n for n in names) or '-'
 
 
+def last_runs(board):
+    """The last run of each of the board's own tests that has one, in the manifest's order."""
+    runs = [board.tree.last_run(board.id, t) for t in board.m.get('hardware_tests', {})]
+    return [r for r in runs if r]
+
+
 def on_the_board(board):
     """The sentence about runs on the board itself."""
-    runs = [r for r in board.tree.runs if r['board'] == board.id]
+    runs = last_runs(board)
     if not runs:
         return ('No run on the board itself is recorded in `hardware-runs.json`, so nothing '
                 'here is "tested".')
-    last = runs[-1]
-    return 'Last recorded run on the board: `%s`, %s, %s (%s).' % (
-        last['test'], last['result'], last['date'], last['rev'][:9])
+    good = sum(r['result'] == 'passed' for r in runs)
+    return ('[Run on the board itself](#runs-on-the-board): %d of its %d tests, last on %s; '
+            '%d passed.' % (len(runs), len(board.m['hardware_tests']),
+                            max(r['date'] for r in runs), good))
+
+
+def runs_text(board):
+    """The section about the runs: how each test was run, and what its log shows."""
+    out = ['', '## Runs on the board', '',
+           'The last run of each test, by an image built from the revision given. Quoted are the '
+           'lines of its log that make it a pass; the log is kept without addresses. The first '
+           'one shows that it ran on the board: %s.' % board.mark['why']]
+    for run in last_runs(board):
+        test = run['test']
+        out += ['', '**`%s`: %s**, %s at %s ([log](%s)). %s.' % (
+            test, run['result'], run['date'], run['rev'][:9],
+            log_name(board.id, test)[len(DIR) + 1:], board.m['hardware_tests'][test]['about']),
+            '', '```text']
+        for expected, line in zip(board.expected(test), board.shown(test)):
+            text = line if line is not None else 'NOT IN THE LOG: ' + expected
+            if text != out[-1]:  # one line may show two things
+                out.append(text)
+        out.append('```')
+    return out
 
 
 def page(board):
@@ -389,6 +481,8 @@ def page(board):
     out += table(('Function', 'Level', 'Component', 'Evidence', 'Left to do'), [
         (r.label, '**%s**' % r.level, component_text(board, r.components), r.evidence or '-',
          r.left or '-') for r in board.hardware])
+    if last_runs(board):
+        out += runs_text(board)
     out += ['', '## Libraries', '']
     if not board.software:
         out += ['The board has no image yet, so no library is linked.']
@@ -416,16 +510,23 @@ links. The counts below are the hardware functions.
 
 ## The levels
 
+Except for "tested", a level says that such a test is registered in the build files (a
+disabled one does not count), not that it passed today: `tools/ci.sh` runs them. Some need a
+program that not every machine has, and skip without it. `hello_web_qemu` and its Hyper-V
+counterpart skip where there is no chronyd or no curl with HTTP/3, and they are the only
+evidence for many of the libraries on the pages of the UEFI and Hyper-V boards.
+
 - **tested**: a recorded run on the board itself passed. If the component changed after
-  that run, the row says so.
+  that run, the row says so. A page with such runs quotes them.
 - **emulated**: a test boots an image in an emulator of the board and exercises the
   component. A component that a booted image only links is not emulated.
 - **modeled**: a test exercises it against a register model, or in the simulator (the
   board's simulated twin). No emulator test does.
-- **host-tested**: a library whose own tests pass on the development machine; no test
-  shows it on this board or its emulator.
-- **unfinished**: there is code for it, and no test shows it working for the board.
-- **unstarted**: there is no code for it.
+- **host-tested**: a library that has its own tests, which run on the development machine;
+  no test shows it on this board or its emulator.
+- **unfinished**: there is code for it on this board, and no test shows it working.
+- **unstarted**: there is no code for it on this board. Where the driver exists already,
+  the row says so.
 - **not needed**: the board does without it, for the reason given.
 
 The pages are written by `tools/boards.py write` from a manifest per board (`BOARD.json`)
@@ -444,13 +545,14 @@ def index(boards):
 def pages(tree):
     """({file: text}, [error]) of every page."""
     boards = [Board(tree, b) for b in tree.boards()]
+    log_errors = tree.log_errors()
     out = {'%s/%s.md' % (DIR, b.id): page(b) for b in boards}
     out[DIR + '/README.md'] = index(boards)
     names = {b.id for b in boards}
     errors = ['%s/%s.json: %s' % (DIR, b.id, e) for b in boards for e in b.errors]
     errors += ['%s: a run on %r, which has no manifest' % (RUNS, r['board'])
                for r in tree.runs if r['board'] not in names]
-    return out, errors
+    return out, errors + log_errors
 
 
 def cmd_write(root):
@@ -485,6 +587,47 @@ def cmd_check(root):
 
 # ---- recorded runs ---------------------------------------------------------------------
 
+def log_name(board, test):
+    return '%s/%s-%s.txt' % (LOGS, board, test)
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def line_of(log, expected):
+    """The line of the log where the expected expression begins to match; None without one."""
+    m = re.search(expected, log)
+    return log[log.rfind('\n', 0, m.start()) + 1:].partition('\n')[0] if m else None
+
+
+def cleaned(text, machine):
+    """The log as it may be kept: no colours, and no address, id or name of a machine or a
+    network. Of Hyper-V's own log, which hv_run.py prints after the console, only the lines
+    stay that say when the machine started, booted and stopped."""
+    text = re.sub('\x1b\\[[0-9;?]*[A-Za-z]', '', text).replace('\r', '').replace('\0', '')
+    text = re.sub(r"(?<=^--- Hyper-V's log\n)(?:(?!--- ).*\n)*", lambda m: ''.join(re.findall(
+        r"^\S+ (?:18[56]\d\d) '.* (?:started successfully|booted an operating system|"
+        r"by the guest operating system).*\n", m[0], re.M)), text, flags=re.M)
+    text = re.sub(r'(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>', text)
+    text = re.sub(r'(?i)(?<![\w:-])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![\w:-])', '<mac>', text)
+    text = re.sub(r'(?<![\w/.:<])/(?:home|tmp|mnt|root)/(?:[^\s/]+/)*', '', text)  # a file's name
+
+    def address(m):
+        for tail in ('', ':'):  # the colon of "fe80::1: up" is the sentence's
+            try:
+                ipaddress.ip_address(m[0].removesuffix(tail))
+            except ValueError:
+                continue
+            return '<address>' + tail
+        return m[0]
+    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', address, text)
+    text = re.sub(r'(?i)(?<![\w:])[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])', address, text)
+    if machine:
+        text = re.sub(r'(?i)(?<!\w)%s(?!\w)' % re.escape(machine), '<machine>', text)
+    return text.strip('\n') + '\n'
+
+
 def git(root, *args):
     p = subprocess.run(['git', *args], cwd=root, capture_output=True, text=True)
     if p.returncode:
@@ -510,15 +653,22 @@ def cmd_record(root, board, test, log, rev, date):
         raise ValueError('%s has no hardware test %r; it has %s'
                          % (board, test, ', '.join(sorted(tests)) or 'none'))
     expected = tests[test]['expect']
-    data = pathlib.Path(log).read_bytes()
-    if not data.strip() or not expected:
+    text = cleaned(pathlib.Path(log).read_bytes().decode(errors='replace'), socket.gethostname())
+    if not text.strip() or not expected:
         raise ValueError('the log is empty, or the test expects nothing: that shows no run')
-    text = data.decode(errors='replace')
-    missing = [e for e in expected if not re.search(e, text)]
+    mark = tree.manifest(board).get('board_mark')
+    if not mark or line_of(text, mark['expect']) is None:
+        raise ValueError('nothing in the log shows that it is from the board and not from an '
+                         'emulator: ' + ('no line has %r (%s)' % (mark['expect'], mark['why'])
+                                         if mark else 'the manifest knows no such line '
+                                         '(`board_mark`)'))
+    missing = [e for e in expected if line_of(text, e) is None]
     datetime.date.fromisoformat(date)
     run = {'board': board, 'test': test, 'rev': revision(root, rev), 'date': date,
-           'result': 'failed' if missing else 'passed',
-           'log_sha256': hashlib.sha256(data).hexdigest()}
+           'result': 'failed' if missing else 'passed', 'log_sha256': digest(text)}
+    kept = root / log_name(board, test)
+    kept.parent.mkdir(exist_ok=True)
+    kept.write_text(text)
     (root / RUNS).write_text(json.dumps({'runs': tree.runs + [run]}, indent=1) + '\n')
     print('boards: recorded %s on %s: %s' % (test, board, run['result']))
     for e in missing:

@@ -241,6 +241,7 @@ class Interp:
         self.wrapped = {}  # test name -> the targets whose files its later words name
         self.words = {}  # test name -> its COMMAND's words
         self.links = {}  # target -> what target_link_libraries names for it
+        self.disabled = set()  # tests registered and never run: the property DISABLED
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -824,6 +825,12 @@ class Interp:
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
         self.test_names.add(name)
+
+    def c_set_tests_properties(self, a, raw):
+        at = a.index('PROPERTIES')
+        properties = dict(zip(a[at + 1::2], a[at + 2::2]))
+        if _truthy(properties.get('DISABLED', 'OFF')):
+            self.disabled |= set(a[:at])
 
     def c_enable_testing(self, a, raw):
         pass

@@ -3,7 +3,9 @@
 2026-12-22, Hyper-V of Windows build 26300, a Generation 2 VM with one core and 512 MiB on
 the Default Switch, booted by `tools/hyperv/hv_run.py`. The client was Windows' own
 `curl.exe` on the same PC, which was shared (load average of its WSL about 0.2). Rates say
-what these runs did; they are no benchmark.
+what these runs did; they are no benchmark. Their logs were not kept. Six later runs with
+theirs are on [the board's support
+page](../../support/hyperv-x86_64.md#runs-on-the-board).
 
 `web_app_hyperv`: NetVSC 6.1, the disk read, a lease after about 6 s, serving after 8 to 9 s.
 

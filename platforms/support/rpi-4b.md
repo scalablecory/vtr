@@ -2,7 +2,7 @@
 
 # Raspberry Pi 4 Model B: support
 
-**Hardware: 7 emulated, 3 unfinished, 9 unstarted.**
+**Hardware: 7 emulated, 1 unfinished, 12 unstarted.**
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 Planned: the BCM2711 (four Cortex-A72). The kernel-image platform already starts on the emulated board; there is no image of the web application for it, because its network, USB and PCI Express drivers do not exist yet. Emulator: QEMU's `raspi4b`. It has no PCI Express, Ethernet, random-number block or temperature sensor.
@@ -18,15 +18,16 @@ See [its bring-up on hardware](../../plan/phase-15f-rpi-4b.md), [what the levels
 | All four cores | **emulated** | [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md), [`barrier`](../../hal/barrier/README.md) | `kernel_coherence_raspi4b_qemu`, `kernel_doorbell_raspi4b_qemu`, `kernel_smp_raspi4b_qemu`. The emulator does not show weak memory ordering | - |
 | Timer interrupt (Arm generic timer) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `kernel_smp_raspi4b_qemu` | - |
 | Interrupt controller (GIC-400) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `kernel_doorbell_raspi4b_qemu`, `kernel_uart_raspi4b_qemu`, `kernel_validate_raspi4b_qemu` | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
-| Serial console (PL011) | **emulated** | [`arm`](../../hal/arm/README.md) | `kernel_uart_bulk_raspi4b_qemu`, `kernel_uart_input_raspi4b_qemu`, `kernel_uart_raspi4b_qemu` | - |
-| Board detection | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_validate_raspi4b_qemu` | - |
-| Reset and power-off | **unfinished** | [`bcm2835`](../../hal/bcm2835/README.md) | no test shows it | - |
-| SD card (EMMC2) | **unfinished** | [`sdhci`](../../hal/sdhci/README.md) | no test shows it. The driver runs on the Pi 3B's controller; nothing sets up this board's | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
+| Serial console (PL011) | **emulated** | [`arm`](../../hal/arm/README.md) | `kernel_uart_bulk_raspi4b_qemu`, `kernel_uart_input_raspi4b_qemu`, `kernel_uart_raspi4b_qemu`. The emulator holds the CPU while nobody reads, so a stalled reader is not shown | - |
+| Board detection | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_validate_raspi4b_qemu`. The test prints the revision number that the firmware gives; what it means is checked on the Pi 3B's page alone | - |
+| Reset and power-off | **unfinished** | [`bcm2835`](../../hal/bcm2835/README.md) | no test shows it. The platform takes the block from this board's device tree | - |
+| I2C, SPI, PWM, digital audio, framebuffer, mini UART and system timer | **unstarted** | - | the driver exists: [`bcm2835`](../../hal/bcm2835/README.md). It runs on the Pi 3B's page, and nothing has used it on this board. In no plan item | - |
+| SD card (EMMC2) | **unstarted** | - | the driver exists: [`sdhci`](../../hal/sdhci/README.md). It runs on the Pi 3B's controller; nothing sets up this board's | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
 | GPIO pulls, clocks and resets | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
 | DMA with 40-bit addresses | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
 | Random numbers and temperature | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 11. 4B, BCM2711 |
 | PCI Express | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 12. 4B, PCIe |
-| USB host (xHCI behind PCI Express) | **unfinished** | [`xhci`](../../hal/xhci/README.md) | no test shows it. The driver runs on QEMU's `virt`; this board has no PCI Express driver to reach its chip | [13k](../../plan/phase-13k-hardware-ready.md): 12. 4B, PCIe |
+| USB host (xHCI behind PCI Express) | **unstarted** | - | the driver exists: [`xhci`](../../hal/xhci/README.md). It runs on QEMU's `virt`; this board has no PCI Express driver to reach its chip | [13k](../../plan/phase-13k-hardware-ready.md): 12. 4B, PCIe |
 | Ethernet (GENET) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 13. 4B, Ethernet |
 | The board's web image | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 14. 4B composition |
 | Wi-Fi | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 19. Wi-Fi |

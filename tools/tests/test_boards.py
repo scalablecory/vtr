@@ -31,6 +31,8 @@ target_link_libraries(vtr_timer_x INTERFACE vtr_core)
 if(BOARD)
   add_executable(app app.cpp)
   target_link_libraries(app PRIVATE vtr_web vtr_timer_x vtr_warnings)
+  add_executable(timer_board timer.cpp)
+  target_link_libraries(timer_board PRIVATE vtr_timer_x)
   add_test(NAME timer_qemu COMMAND python3 /x/qemu_run.py --machine pi --dtb t)
   add_test(NAME web_qemu COMMAND python3 /x/web.py --board pi --dtb t)
   add_test(NAME app_qemu COMMAND python3 /x/web.py $<TARGET_FILE_DIR:app>/app.img --machine pi)
@@ -43,6 +45,8 @@ else()
   add_test(NAME small_test COMMAND small_test)
   add_test(NAME uart_test COMMAND uart_test)
   add_test(NAME timer_test COMMAND timer_test)
+  add_test(NAME off_test COMMAND off_test)
+  set_tests_properties(off_test PROPERTIES DISABLED TRUE)
 endif()
 '''
 PLAN = '''# Phase 15x: the board
@@ -66,6 +70,7 @@ def manifest():
             {'function': 'Clock chip', 'not_needed': 'it has none'}],
         'exercises': {'timer_qemu': ['Timer'], 'timer_test': ['Timer'], 'uart_test': ['Console'],
                       'web_qemu': ['web']},
+        'board_mark': {'expect': 'counter 19 MHz', 'why': 'QEMU counts at 62'},
         'hardware_tests': {'timer_board': {'about': 'the timer', 'expect': ['timer: [0-9]+ ok']}}}
 
 
@@ -105,10 +110,11 @@ class Fixture(unittest.TestCase):
         self.git('commit', '-q', '-m', 'x')
         return self.git('rev-parse', 'HEAD').strip()
 
-    def runs(self, *runs):
+    def runs(self, *runs, log='counter 19 MHz\ntimer: 5 ok, quick\n'):
         self.put(boards.RUNS, json.dumps({'runs': [
             {'board': 'pi', 'test': 'timer_board', 'rev': rev, 'date': date, 'result': result,
-             'log_sha256': '0'} for rev, date, result in runs]}))
+             'log_sha256': boards.digest(log)} for rev, date, result in runs]}))
+        self.put(boards.log_name('pi', 'timer_board'), log)
 
     def tool(self, *argv):
         out = io.StringIO()
@@ -138,10 +144,20 @@ class Levels(Fixture):
         r = self.row('Console')
         self.assertEqual((r.level, r.evidence), ('modeled', '`uart_test`'))
 
-    def test_code_without_a_test_is_unfinished_and_no_code_unstarted(self):
+    def test_the_boards_code_without_a_test_is_unfinished_and_no_code_unstarted(self):
         del self.m['exercises']['uart_test']
-        self.assertEqual(self.row('Console').level, 'unfinished')
+        self.m['hardware'][1].update(here='It is wired', note='Slow')
+        r = self.row('Console')
+        self.assertEqual((r.level, r.evidence),
+                         ('unfinished', 'no test shows it. It is wired. Slow'))
         self.assertEqual(self.row('Radio').level, 'unstarted')
+
+    def test_a_driver_that_the_board_does_not_use_is_unstarted(self):
+        del self.m['exercises']['uart_test']
+        self.m['hardware'][1] = {'function': 'Console', 'driver': ['uart']}
+        r = self.row('Console')
+        self.assertEqual((r.level, r.evidence, r.components), (
+            'unstarted', 'the driver exists: [`uart`](../../hal/uart/README.md)', []))
 
     def test_not_needed_shows_its_reason(self):
         r = self.row('Clock chip')
@@ -216,6 +232,43 @@ class Runs(Fixture):
         self.assertEqual(status, 1)
         self.assertIn("a run on 'zero', which has no manifest", out)
 
+    def test_a_run_that_lacks_what_the_test_now_expects_is_no_evidence(self):
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.m['hardware_tests']['timer_board']['expect'].append('timer: early shot')
+        r = self.row('Timer')
+        self.assertEqual((r.level, r.evidence), (
+            'emulated', 'the run on the board lacks what `timer_board` now expects; '
+                        '`timer_qemu`'))
+        self.save()
+        self.tool('write')
+        self.assertIn('```text\ncounter 19 MHz\ntimer: 5 ok, quick\n'
+                      'NOT IN THE LOG: timer: early shot\n```\n',
+                      (self.root / 'platforms/support/pi.md').read_text())
+
+    def test_a_run_whose_log_is_not_from_the_board_is_no_evidence(self):
+        self.runs((self.rev, '2026-12-23', 'passed'), log='counter 62 MHz\ntimer: 5 ok\n')
+        self.assertEqual(self.row('Timer').level, 'emulated')
+
+    def test_a_run_needs_the_boards_mark(self):
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        del self.m['board_mark']
+        self.error('a run is recorded, and no `board_mark` shows where it ran')
+
+    def test_a_kept_log_is_the_one_that_was_recorded(self):
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.tool('write')
+        self.assertEqual(self.tool('check')[0], 0)
+        path = self.root / boards.log_name('pi', 'timer_board')
+        path.write_text('timer: 6 ok, quick\n')
+        wrong = 'runs/pi-timer_board.txt is not the log that was recorded'
+        self.assertIn(wrong, self.tool('check')[1])
+        path.unlink()
+        self.assertIn(wrong, self.tool('check')[1])
+
+    def test_a_log_without_a_run_is_found(self):
+        self.put(boards.LOGS + '/pi-other.txt', 'x\n')
+        self.assertIn('runs/pi-other.txt is the log of no run', self.tool('check')[1])
+
     def test_an_unknown_revision_is_refused(self):
         self.runs(('f' * 40, '2026-12-23', 'passed'))
         status, out = self.tool('check')
@@ -246,6 +299,29 @@ class Refusals(Fixture):
         self.m['exercises']['small_test'] = ['Both']
         self.error('Both: no test named for it links uart')
         self.assertNotIn('timer-x', '\n'.join(self.board().errors))
+
+    def test_a_test_on_the_board_exercises_nothing_that_its_image_does_not_link(self):
+        self.m['exercises']['timer_board'] = ['Timer', 'Console']
+        self.error("timer_board exercises 'Console', yet its program links none of its components")
+
+    def test_a_test_on_the_board_is_called_what_its_image_is(self):
+        self.m['hardware_tests']['timer'] = self.m['hardware_tests'].pop('timer_board')
+        self.error("the preset has no image 'timer' to run on the board")
+
+    def test_a_disabled_test_does_not_count(self):
+        self.m['exercises']['off_test'] = ['Timer']
+        self.error('off_test is no test of the board')
+
+    def test_unfinished_needs_the_boards_own_code(self):
+        del self.m['exercises']['uart_test']
+        self.error('Console: no test shows it: say what code this board has for it')
+
+    def test_the_boards_code_or_a_driver_is_for_a_row_without_a_test(self):
+        self.m['hardware'][0]['here'] = 'why'
+        self.error('Timer has a test: `here` is for a row without one')
+        self.m['hardware'][1]['driver'] = ['uart', 'urt']
+        self.error('Console has a component or a test, so its driver is one')
+        self.error("Console: no component 'urt'")
 
     def test_an_image_in_a_scripts_words_is_the_program(self):
         self.m['exercises']['app_qemu'] = ['Timer', 'Console']
@@ -343,7 +419,7 @@ class Record(Fixture):
         self.rev = self.commit()
         self.log = self.root.parent / (self.root.name + '.log')
         self.addCleanup(self.log.unlink, missing_ok=True)
-        self.log.write_text('boot\ntimer: 5 ok\n')
+        self.log.write_text('counter 19 MHz\ntimer: 5 ok\n')
 
     def record(self, *more, test='timer_board', board='pi'):
         return self.tool('record', board, test, str(self.log), '--date', '2026-12-23', *more)
@@ -359,10 +435,47 @@ class Record(Fixture):
                          ('pi', 'timer_board', self.rev, '2026-12-23', 'passed'))
         text = (self.root / 'platforms/support/pi.md').read_text()
         self.assertIn('| Timer | **tested** |', text)
-        self.assertIn('Last recorded run on the board: `timer_board`, passed, 2026-12-23', text)
+        self.assertIn('[Run on the board itself](#runs-on-the-board): 1 of its 1 tests, last on '
+                      '2026-12-23; 1 passed.', text)
+        self.assertIn('**`timer_board`: passed**, 2026-12-23 at %s '
+                      '([log](runs/pi-timer_board.txt)). the timer.\n\n```text\ncounter 19 MHz\n'
+                      'timer: 5 ok\n```\n' % self.rev[:9], text)
+        self.assertIn('shows that it ran on the board: QEMU counts at 62.', text)
+        self.assertEqual(self.tool('check')[0], 0)
+
+    def test_two_expected_things_of_one_line_are_quoted_once(self):
+        self.m['hardware_tests']['timer_board']['expect'].append('5 ok')
+        self.save()
+        self.record('--rev', 'HEAD')
+        self.assertIn('```text\ncounter 19 MHz\ntimer: 5 ok\n```\n',
+                      (self.root / 'platforms/support/pi.md').read_text())
+
+    def test_the_kept_log_names_no_machine_or_network(self):
+        self.log.write_bytes(
+            b'\x1b[1;32mcounter 19 MHz\x1b[0m\r\n'
+            b'address 172.24.1.9 at 5 s, IPv6 fe80::215:5dff:fe0a:765, router fe80::1: up\n'
+            b'mac 00:15:5D:0a:07:65 at 12:34:56, vtr::http 1.2, 999.1.1.1\n'
+            b'pin 00:15:5D:0a:07:65:66:67:68, GET /home\n'
+            b"--- Hyper-V's log\n22:15 18500 'v' started successfully.\n22:16 3086 'v' is slow\n"
+            b"\nmore\n22:17 18601 'v' successfully booted an operating system.\n"
+            b"22:18 18514 'v' was reset by the guest operating system.\n"
+            b'--- /home/someone/a.b/screen.png (kept)\n--- {"ok": true}\n'
+            b'disk D2E32B7B-8DD1-490C-8555-3D2D6A6B3763 of ' +
+            boards.socket.gethostname().upper().encode() + b'\ntimer: 5 ok\n')
+        self.record()
+        self.assertEqual(
+            (self.root / boards.log_name('pi', 'timer_board')).read_text(),
+            'counter 19 MHz\naddress <address> at 5 s, IPv6 <address>, router <address>: up\n'
+            'mac <mac> at 12:34:56, vtr::http 1.2, 999.1.1.1\n'
+            'pin 00:15:5D:0a:07:65:66:67:68, GET /home\n'
+            "--- Hyper-V's log\n22:15 18500 'v' started successfully.\n"
+            "22:17 18601 'v' successfully booted an operating system.\n"
+            "22:18 18514 'v' was reset by the guest operating system.\n"
+            '--- screen.png (kept)\n--- {"ok": true}\n'
+            'disk <id> of <machine>\ntimer: 5 ok\n')
 
     def test_a_log_without_an_expected_line_is_a_failure(self):
-        self.log.write_text('boot\ntimer: none ok\n')
+        self.log.write_text('counter 19 MHz\ntimer: none ok\n')
         _, out = self.record()
         self.assertEqual(self.stored()[0]['result'], 'failed')
         self.assertIn('not in the log: timer: [0-9]+ ok', out)
@@ -386,6 +499,15 @@ class Record(Fixture):
         self.assertIn('git rev-parse', self.record('--rev', 'nowhere')[1])
         self.log.write_text(' \n')
         self.assertIn('the log is empty', self.record()[1])
+        self.assertFalse((self.root / boards.RUNS).exists())
+
+    def test_an_emulators_log_is_refused(self):
+        self.log.write_text('counter 62 MHz\ntimer: 5 ok\n')
+        self.assertIn("emulator: no line has 'counter 19 MHz' (QEMU counts at 62)",
+                      self.record()[1])
+        del self.m['board_mark']
+        self.save()
+        self.assertIn('the manifest knows no such line', self.record()[1])
         self.assertFalse((self.root / boards.RUNS).exists())
 
 

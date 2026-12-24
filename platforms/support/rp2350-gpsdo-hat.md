@@ -2,7 +2,7 @@
 
 # GPSDO HAT (RP2350): support
 
-**Hardware: 12 modeled, 1 unfinished, 7 unstarted, 1 not needed.** Libraries: 4 modeled, 23 host-tested.
+**Hardware: 12 modeled, 1 unfinished, 9 unstarted, 1 not needed.** Libraries: 4 modeled, 23 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The firmware of the GPS-disciplined clock HAT, on an RP2350's Cortex-M33. The image `gpsdo_hat_fw` is built, and nothing has ever booted it: QEMU has no RP2350, and the board does not exist yet. The tests run the chip's drivers on register models, and the firmware's logic in a twin that has simulated buses in place of those drivers.
@@ -27,6 +27,8 @@ See [the board's README](../../platforms/rp2350-gpsdo-hat/README.md), [its bring
 | DACs and temperature sensors (DAC8830, TMP117) | **modeled** | [`ti`](../../hal/ti/README.md) | `gpsdo_hat_twin_test`, `ti_test` | - |
 | Clock generator (Si5340) | **modeled** | [`skyworks`](../../hal/skyworks/README.md) | `skyworks_test`. The firmware does not use the driver yet | [13e](../../plan/phase-13e-gpsdo-hat.md): L6. Ensemble outputs |
 | Pulse outputs steered to the ensemble | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): L6. Ensemble outputs |
+| Commands from the Pi | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): F3. platforms/rp2350-gpsdo-hat |
+| Cross-timestamps with the Pi, and the marker input | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): F3. platforms/rp2350-gpsdo-hat |
 | Hazard3 cores' interrupts (Xh3irq) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): RP2350 Xh3irq |
 | Random numbers (TRNG) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): The RP2350 TRNG |
 | Flash writing (QSPI) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): RP2350 QSPI |

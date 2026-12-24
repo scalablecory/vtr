@@ -7,7 +7,7 @@
  "images": ["gpsdo_hat_fw"],
  "hardware": [
   {"function": "Start, vector table and flash image", "component": ["rp2350-gpsdo-hat"],
-   "note": "The image is built and its size is checked; it has not run",
+   "here": "The image is built and its size is checked; it has not run",
    "plan": ["13e: F5. The image on QEMU"]},
   {"function": "The firmware's clock loop, from power-on to lock", "component": ["rp2350-gpsdo-hat"],
    "note": "On simulated buses, not on the chip's drivers",
@@ -25,6 +25,9 @@
   {"function": "Clock generator (Si5340)", "component": ["skyworks"],
    "note": "The firmware does not use the driver yet", "plan": ["13e: L6. Ensemble outputs"]},
   {"function": "Pulse outputs steered to the ensemble", "plan": ["13e: L6. Ensemble outputs"]},
+  {"function": "Commands from the Pi", "plan": ["13e: F3. platforms/rp2350-gpsdo-hat"]},
+  {"function": "Cross-timestamps with the Pi, and the marker input",
+   "plan": ["13e: F3. platforms/rp2350-gpsdo-hat"]},
   {"function": "Hazard3 cores' interrupts (Xh3irq)", "plan": ["13f: RP2350 Xh3irq"]},
   {"function": "Random numbers (TRNG)", "plan": ["13f: The RP2350 TRNG"]},
   {"function": "Flash writing (QSPI)", "plan": ["13f: RP2350 QSPI"]},

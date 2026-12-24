@@ -22,14 +22,18 @@
   {"function": "PCI Express and MSI", "component": ["x86_64-uefi"]},
   {"function": "Serial console", "component": ["x86_64"]},
   {"function": "Screen (UEFI framebuffer)", "component": ["uefi", "x86_64-uefi"]},
-  {"function": "Reset", "component": ["x86_64-uefi"]},
+  {"function": "Reset", "component": ["x86_64-uefi"],
+   "note": "The test would pass on a power-off too"},
+  {"function": "Power-off", "component": ["x86_64-uefi"],
+   "here": "The image asks the firmware for it when it ends; the tests end the emulator another way. The same code turned a virtual machine off on [a real Hyper-V](hyperv-x86_64.md)"},
   {"function": "Network (virtio-net)", "component": ["virtio", "barrier"]},
   {"function": "Ethernet (Intel e1000e and igb)", "component": ["e1000"],
    "plan": ["15: x86-64 bare metal on a real Intel NIC"]},
   {"function": "Disk (virtio-blk)", "component": ["virtio"]},
   {"function": "Disk (NVMe)", "component": ["nvme"]},
   {"function": "USB (xHCI)", "component": ["xhci"],
-   "note": "No image of this board links the driver; it is booted on QEMU's AArch64 `virt`"}
+   "note": "No image of this board links the driver; it is booted on QEMU's AArch64 `virt`"},
+  {"function": "SATA disks, IOMMU and TPM", "note": "In no plan item"}
  ],
  "exercises": {
   "memory_qemu": ["Start from UEFI, memory map", "allocators"],
@@ -63,10 +67,11 @@
   "m1_uefi_e1000e_shipped": ["Ethernet (Intel e1000e and igb)"],
   "m1_uefi_igb": ["Ethernet (Intel e1000e and igb)"],
   "m1_uefi_igb_shipped": ["Ethernet (Intel e1000e and igb)"],
+  "hello_web_twin": ["stability"],
   "hello_web_link_local_qemu": ["linklocal"],
   "hello_web_qemu": ["Network (virtio-net)", "Date and time (RTC)", "Screen (UEFI framebuffer)",
    "arena", "crypto", "dhcp", "dhcp6", "dns", "ethernet", "http", "http2", "http3", "ip", "json",
-   "log", "mdns", "netstack", "ntp", "pools", "qpack", "quic", "stability", "tcp", "telemetry",
+   "log", "mdns", "netstack", "ntp", "pools", "qpack", "quic", "tcp", "telemetry",
    "text-grid", "throw-trace", "tls", "tls-stream", "udp", "web", "web-json", "x509"]
  }
 }

@@ -1,3 +1,52 @@
 {
- "runs": []
+ "runs": [
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_smp_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "154a3fde45c48d22068621d9f41259788a90f275fbd0c853ec0bee5ae5395c90"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_timer_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "024ea6834a54e297cc5d29e4dee306fe5325caefd2b22608713b43b341b9b9a5"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_display_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "a33ed7fb4e0595f4f810587c39643ab6fa5d8f7f4e6b547484e65dfe5c7b2aec"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_devices_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "fb457e3a1ce8e8e5eec03a1c3cde257e976432ca0c893aabe2c241239a586a7f"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_reset_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "e91206385166ea2bc8738242a5b3c75af10ff6354e9f20ae458be15bbe1f33d7"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "8e249ad7cae1bf55557d0cb1333038497cf5bae2ccec17fb2c34056901c2a7c6"
+  }
+ ]
 }

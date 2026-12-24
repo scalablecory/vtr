@@ -65,6 +65,13 @@ class LinksAndWords(unittest.TestCase):
         it = run('set(m --machine virt)\nadd_test(NAME t COMMAND python3 r.py ${m} "a b")\n')
         self.assertEqual(it.words, {'t': ['python3', 'r.py', '--machine', 'virt', 'a b']})
 
+    def test_a_disabled_test_is_known(self):
+        it = run('add_test(NAME a COMMAND x)\nadd_test(NAME b COMMAND x)\n'
+                 'add_test(NAME c COMMAND x)\n'
+                 'set_tests_properties(a b PROPERTIES TIMEOUT 9 DISABLED TRUE)\n'
+                 'set_tests_properties(c PROPERTIES DISABLED OFF LABELS "x;y")\n')
+        self.assertEqual(it.disabled, {'a', 'b'})
+
 
 class Includes(unittest.TestCase):
     """A file that two directories include, as the web app's cmake/common.cmake is."""

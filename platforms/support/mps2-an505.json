@@ -15,7 +15,9 @@
   {"function": "Clock and timer interrupt", "component": ["cortex_m"]},
   {"function": "Serial console", "component": ["cortex_m"]},
   {"function": "Random numbers", "not_needed": "the profile has no network and keeps no secrets"},
-  {"function": "Network and storage", "not_needed": "the constrained profile has neither"}
+  {"function": "FPU, memory protection unit (MPU) and TrustZone",
+   "note": "The image uses no floating-point registers and runs in the secure state alone. In no plan item"},
+  {"function": "Ethernet chip and storage", "not_needed": "the constrained profile has neither a network nor storage"}
  ],
  "exercises": {
   "cm_constrained_qemu": ["Reset, vector table and memory", "CPU, interrupts (NVIC) and faults",

@@ -2,7 +2,7 @@
 
 # x86-64 PC (UEFI): support
 
-**Hardware: 14 emulated, 1 modeled, 1 unstarted.** Libraries: 40 emulated, 14 host-tested.
+**Hardware: 14 emulated, 1 modeled, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 14 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web applications (the M1 application and hello-web) as UEFI images for an x86-64 PC or virtual machine. Emulator: QEMU's `q35` with OVMF, on KVM. Under KVM the instructions run on a real processor; the machine around it is emulated.
@@ -23,12 +23,14 @@ See [the board's README](../../platforms/x86_64-uefi/README.md), [its bring-up o
 | PCI Express and MSI | **emulated** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `msi_cores_qemu`, `pci_config_qemu` | - |
 | Serial console | **emulated** | [`x86_64`](../../hal/x86_64/README.md) | `console_stall_qemu`, `hello_web_serial_stall_qemu` | - |
 | Screen (UEFI framebuffer) | **emulated** | [`uefi`](../../hal/uefi/README.md), [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `display_1024x768_qemu`, `display_1280x800_qemu`, `hello_web_qemu` | - |
-| Reset | **emulated** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `reset_qemu` | - |
+| Reset | **emulated** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `reset_qemu`. The test would pass on a power-off too | - |
+| Power-off | **unfinished** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | no test shows it. The image asks the firmware for it when it ends; the tests end the emulator another way. The same code turned a virtual machine off on [a real Hyper-V](hyperv-x86_64.md) | - |
 | Network (virtio-net) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_qemu`, `m1_uefi` | - |
 | Ethernet (Intel e1000e and igb) | **emulated** | [`e1000`](../../hal/e1000/README.md) | `m1_uefi_e1000e`, `m1_uefi_e1000e_shipped`, `m1_uefi_igb` and 1 more | [15](../../plan/phase-15-hardware.md): x86-64 bare metal on a real Intel NIC |
 | Disk (virtio-blk) | **emulated** | [`virtio`](../../hal/virtio/README.md) | `storage_demo_uefi` | - |
 | Disk (NVMe) | **emulated** | [`nvme`](../../hal/nvme/README.md) | `storage_demo_uefi` | - |
 | USB (xHCI) | **modeled** | [`xhci`](../../hal/xhci/README.md) | `xhci_test`. No image of this board links the driver; it is booted on QEMU's AArch64 `virt` | - |
+| SATA disks, IOMMU and TPM | **unstarted** | - | In no plan item | - |
 
 ## Libraries
 
@@ -38,7 +40,7 @@ What `web_app_uefi`, `web_app_uefi_e1000e`, `web_app_uefi_igb` and `hello_web` l
 |---|---|---|
 | **emulated** | [`acpi`](../../libraries/platform/acpi/README.md), [`pci`](../../libraries/platform/pci/README.md) | `pci_config_qemu` |
 | **emulated** | [`allocators`](../../libraries/core/allocators/README.md) | `memory_qemu`, `paging_qemu` |
-| **emulated** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dhcp6`](../../libraries/net/dhcp6/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`json`](../../libraries/formats/json/README.md), [`log`](../../libraries/core/log/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`stability`](../../libraries/time/stability/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_qemu` |
+| **emulated** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dhcp6`](../../libraries/net/dhcp6/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`json`](../../libraries/formats/json/README.md), [`log`](../../libraries/core/log/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_qemu` |
 | **emulated** | [`charconv`](../../libraries/core/charconv/README.md) | `charconv_values_qemu` |
 | **emulated** | [`coro`](../../libraries/core/coro/README.md) | `coro_exceptions_qemu` |
 | **emulated** | [`cxxabi`](../../libraries/core/cxxabi/README.md), [`unwind`](../../libraries/core/unwind/README.md) | `unwind_frames_qemu` |
@@ -49,4 +51,5 @@ What `web_app_uefi`, `web_app_uefi_e1000e`, `web_app_uefi_igb` and `hello_web` l
 | **emulated** | [`sync`](../../libraries/core/sync/README.md) | `smp_doorbell_qemu` |
 | **emulated** | [`text-grid`](../../libraries/media/text-grid/README.md) | `display_1024x768_qemu`, `display_1280x800_qemu`, `hello_web_qemu` |
 | **emulated** | [`throw-trace`](../../libraries/core/throw-trace/README.md) | `hello_web_qemu`, `throw_causes_qemu` |
+| **modeled** | [`stability`](../../libraries/time/stability/README.md) | `hello_web_twin` |
 | **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`field-coding`](../../libraries/net/field-coding/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`parse`](../../libraries/core/parse/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | its own tests |

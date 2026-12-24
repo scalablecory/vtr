@@ -2,7 +2,7 @@
 
 # AArch64 server (UEFI): support
 
-**Hardware: 13 emulated, 1 unfinished, 1 unstarted.** Libraries: 40 emulated, 14 host-tested.
+**Hardware: 13 emulated, 2 unfinished, 4 unstarted.** Libraries: 39 emulated, 1 modeled, 14 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web applications (the M1 application and hello-web) as UEFI images for an AArch64 virtual machine or server. The real machines planned for it are Arm cloud instances. Emulator: QEMU's `virt` with AAVMF.
@@ -18,12 +18,16 @@ See [the board's README](../../platforms/aarch64-uefi/README.md), [its bring-up 
 | Several cores | **emulated** | [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md), [`aarch64`](../../hal/aarch64/README.md) | `a64_smp_doorbell_qemu`, `a64_smp_qemu`. The emulator does not show weak memory ordering | - |
 | Clock and timer interrupt (Arm generic timer) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`, `clock_contract_qemu` | - |
 | Interrupt controller (GICv2 and its MSI frame) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`, `m1_uefi` | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
-| Random numbers | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu` | - |
-| Memory for devices (cache maintenance) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_dma_qemu` | - |
+| Interrupt controller (GICv3 with its ITS) | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
+| Machine description by ACPI, without a device tree | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
+| Random numbers | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`. The test checks that the source answers, not its bytes | - |
+| Refusing memory that a device cannot reach | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_dma_qemu` | - |
+| Cache maintenance for devices that do not see the caches | **unfinished** | [`aarch64`](../../hal/aarch64/README.md) | no test shows it. `a64_dma_qemu` runs it and the data survives, but the emulator has no caches, so nothing shows that it is needed or enough | - |
 | Serial console (PL011) and clock chip (PL031) | **emulated** | [`arm`](../../hal/arm/README.md) | `hello_web_qemu` | - |
 | Screen (UEFI framebuffer) | **emulated** | [`uefi`](../../hal/uefi/README.md), [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) | `a64_display_ramfb_qemu`, `hello_web_qemu` | - |
-| PCI Express | **emulated** | [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) | `m1_uefi` | - |
-| Power-off (PSCI) | **unfinished** | [`aarch64`](../../hal/aarch64/README.md) | no test shows it. The tests end the emulator another way | - |
+| PCI Express | **emulated** | [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) | `a64_dma_qemu`, `m1_uefi` | - |
+| Power-off (PSCI) | **unfinished** | [`aarch64`](../../hal/aarch64/README.md) | no test shows it. The image powers the machine off when it ends; the tests end the emulator another way | - |
+| Reset (PSCI) | **unstarted** | - | the driver exists: [`aarch64`](../../hal/aarch64/README.md). The platform has no reset that calls it, and no plan item has one | - |
 | Network (virtio-net) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_qemu`, `m1_uefi` | - |
 | Disk (virtio-blk) | **emulated** | [`virtio`](../../hal/virtio/README.md) | `storage_demo_uefi` | - |
 | Disk (NVMe) | **emulated** | [`nvme`](../../hal/nvme/README.md) | `storage_demo_uefi` | - |
@@ -36,7 +40,7 @@ What `web_app_uefi` and `hello_web` link, by the build files.
 | Level | Component | Evidence |
 |---|---|---|
 | **emulated** | [`allocators`](../../libraries/core/allocators/README.md) | `a64_memory_qemu`, `a64_paging_qemu` |
-| **emulated** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dhcp6`](../../libraries/net/dhcp6/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`json`](../../libraries/formats/json/README.md), [`log`](../../libraries/core/log/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`stability`](../../libraries/time/stability/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_qemu` |
+| **emulated** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dhcp6`](../../libraries/net/dhcp6/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`json`](../../libraries/formats/json/README.md), [`log`](../../libraries/core/log/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_qemu` |
 | **emulated** | [`charconv`](../../libraries/core/charconv/README.md) | `charconv_values_qemu` |
 | **emulated** | [`coro`](../../libraries/core/coro/README.md) | `coro_exceptions_qemu` |
 | **emulated** | [`cxxabi`](../../libraries/core/cxxabi/README.md), [`unwind`](../../libraries/core/unwind/README.md) | `unwind_frames_qemu` |
@@ -49,4 +53,5 @@ What `web_app_uefi` and `hello_web` link, by the build files.
 | **emulated** | [`sync`](../../libraries/core/sync/README.md) | `a64_smp_doorbell_qemu` |
 | **emulated** | [`text-grid`](../../libraries/media/text-grid/README.md) | `a64_display_ramfb_qemu`, `hello_web_qemu` |
 | **emulated** | [`throw-trace`](../../libraries/core/throw-trace/README.md) | `hello_web_qemu`, `throw_causes_qemu` |
+| **modeled** | [`stability`](../../libraries/time/stability/README.md) | `hello_web_twin` |
 | **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`field-coding`](../../libraries/net/field-coding/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`parse`](../../libraries/core/parse/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | its own tests |

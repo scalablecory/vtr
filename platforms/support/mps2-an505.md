@@ -2,7 +2,7 @@
 
 # Arm MPS2+ AN505 (Cortex-M33): support
 
-**Hardware: 5 emulated, 2 not needed.** Libraries: 5 emulated, 6 host-tested.
+**Hardware: 5 emulated, 1 unstarted, 2 not needed.** Libraries: 5 emulated, 6 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The constrained profile on a Cortex-M33 with no firmware, no MMU and no network. It stands for that kind of microcontroller, and no phase plans a run on the FPGA board itself. Emulator: QEMU's `mps2-an505`.
@@ -19,7 +19,8 @@ See [the board's README](../../platforms/mps2-an505/README.md), [what the levels
 | Clock and timer interrupt | **emulated** | [`cortex_m`](../../hal/cortex_m/README.md) | `clock_contract_qemu`, `cm_constrained_qemu` | - |
 | Serial console | **emulated** | [`cortex_m`](../../hal/cortex_m/README.md) | `cm_console_stall_qemu` | - |
 | Random numbers | **not needed** | - | the profile has no network and keeps no secrets | - |
-| Network and storage | **not needed** | - | the constrained profile has neither | - |
+| FPU, memory protection unit (MPU) and TrustZone | **unstarted** | - | The image uses no floating-point registers and runs in the secure state alone. In no plan item | - |
+| Ethernet chip and storage | **not needed** | - | the constrained profile has neither a network nor storage | - |
 
 ## Libraries
 

@@ -2,7 +2,7 @@
 
 # Raspberry Pi Zero 2 W: support
 
-**Hardware: 20 emulated, 6 modeled, 4 unstarted, 3 not needed.** Libraries: 19 emulated, 2 modeled, 24 host-tested.
+**Hardware: 20 emulated, 8 modeled, 5 unstarted, 3 not needed.** Libraries: 19 emulated, 2 modeled, 24 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web application on the BCM2710A1 (the BCM2837's four Cortex-A53 in another package), its network a USB adapter on the board's one USB port. Emulator: QEMU's `raspi3b`. QEMU has no Zero 2 W: this is the Pi 3B's machine, with the same SoC and more memory.
@@ -19,24 +19,27 @@ See [the board's README](../../platforms/rpi-zero-2w/README.md), [its bring-up o
 | Clock and timer interrupt (Arm generic timer) | **emulated** | [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md), [`aarch64`](../../hal/aarch64/README.md) | `clock_contract_qemu`, `kernel_bcm_raspi3b_qemu` | - |
 | Interrupt controllers | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu`, `kernel_uart_raspi3b_qemu` | - |
 | System timer | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu` | - |
-| Serial console (PL011) | **emulated** | [`arm`](../../hal/arm/README.md) | `kernel_uart_bulk_raspi3b_qemu`, `kernel_uart_input_raspi3b_qemu`, `kernel_uart_raspi3b_qemu` | - |
+| Serial console (PL011) | **emulated** | [`arm`](../../hal/arm/README.md) | `kernel_uart_bulk_raspi3b_qemu`, `kernel_uart_input_raspi3b_qemu`, `kernel_uart_raspi3b_qemu`. The emulator holds the CPU while nobody reads, so a stalled reader is not shown | - |
 | Serial console (mini UART) | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_mini_uart_raspi3b_qemu` | - |
 | Serial by DMA (PL011) | **modeled** | [`arm`](../../hal/arm/README.md), [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_pl011_dma_test` | - |
 | Board detection and firmware calls | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu`, `kernel_validate_raspi3b_qemu`, `rpi_zero_2w_no_function_qemu`. The emulator reports a Pi 3B, which the image names as another board with its SoC | - |
-| Random numbers | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu` | - |
-| Reset and power-off | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_poweroff_raspi3b_qemu`, `kernel_reset_raspi3b_qemu` | - |
+| Raw one-time memory (OTP) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 23. The BCM2837's raw OTP registers |
+| Random numbers | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu`. The test checks that the source answers, not its bytes | - |
+| Reset and power-off | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_poweroff_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`. The tests cannot tell the one from the other | - |
 | Temperature sensor | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu` | - |
 | Framebuffer | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu` | - |
 | Clock manager | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu` | - |
 | Clock output on a pin | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_gpclk_test` | - |
 | GPIO pins | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu`. Pulls and edge interrupts only on the register model | - |
 | I2C | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bus_irq_raspi3b_qemu`, `kernel_bus_raspi3b_qemu` | - |
-| SPI0 | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bus_irq_raspi3b_qemu` | - |
+| SPI0 | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bus_irq_raspi3b_qemu`. The emulator never makes it wait, so its interrupt is not shown | - |
 | SPI1 and SPI2 | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_aux_spi_test` | - |
-| DMA | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bus_irq_raspi3b_qemu`, `kernel_bus_raspi3b_qemu` | - |
+| DMA | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bus_irq_raspi3b_qemu`, `kernel_bus_raspi3b_qemu`. The emulator has no caches, so it does not show the cache maintenance | - |
 | PWM | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_pwm_test` | - |
 | Digital audio (I2S) | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_pcm_test` | - |
-| SD card | **modeled** | [`sdhci`](../../hal/sdhci/README.md) | `sdhci_test`. No image of this board uses the card; the Pi 3B's do, on the same emulated machine | - |
+| SD card (Arasan controller) | **modeled** | [`sdhci`](../../hal/sdhci/README.md) | `sdhci_test`. No image of this board uses the card; the Pi 3B's do, on the same emulated machine | - |
+| SD card (SDHOST controller) | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_sdhost_test`. No image of this board uses the card; the Pi 3B's do, on the same emulated machine | - |
+| SDIO bus (to the Wi-Fi chip) | **modeled** | [`sdhci`](../../hal/sdhci/README.md), [`sdio`](../../libraries/storage/sdio/README.md) | `sdhci_sdio_test` | - |
 | USB host | **emulated** | [`dwc2`](../../hal/dwc2/README.md) | `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`, `rpi_zero_2w_bench_qemu` | [15e](../../plan/phase-15e-rpi-zero-2w.md): Verify what emulation could not show |
 | USB device mode | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): DWC2 device (gadget) mode |
 | USB network adapter (CDC-ECM) | **emulated** | [`usb`](../../libraries/platform/usb/README.md) | `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`, `rpi_zero_2w_bench_qemu` | [15e](../../plan/phase-15e-rpi-zero-2w.md): Zero 2 W: rpi-zero-2w with USB Ethernet |

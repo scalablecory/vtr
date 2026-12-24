@@ -40,13 +40,18 @@ most to least mature; a row takes the highest level its evidence shows:
   not evidence, so a board's network stack is not emulated because its image boots.
 - **modeled:** tested only against a register model or the simulator; no emulated board
   runs it on this board.
-- **host-tested:** a library that the image links, whose own tests pass on the development
-  machine; no test shows it on this board, its emulator or its twin. (Claude's reading,
-  2026-12-23, after the first pages: "modeled" was the wrong word for a library that has
-  no model. The owner's list ends in "etc.".)
-- **unfinished:** code exists for this board, with open plan items or a `partial:` tick.
-- **unstarted:** in the board's plan, no code.
+- **host-tested:** a library that the image links and that has its own tests, which run on
+  the development machine; no test shows it on this board, its emulator or its twin.
+  (Claude's reading, 2026-12-23, after the first pages: "modeled" was the wrong word for a
+  library that has no model. The owner's list ends in "etc.".)
+- **unfinished:** code exists for this board, and no test shows it working; the manifest
+  says what code (`here`).
+- **unstarted:** no code for this board. A driver that exists and that nothing of the
+  board uses yet (`driver`) is named in the row and does not make it "unfinished".
 - **not needed:** listed in the board's manifest as deliberately unused, with the reason.
+
+Except for "tested", a level comes from the tests that the build files register, not from
+a passing run; the index says so, and that some of them skip on some machines.
 
 ## Items
 
@@ -60,12 +65,17 @@ most to least mature; a row takes the highest level its evidence shows:
   - [x] Recorded hardware runs, `platforms/support/hardware-runs.json`: per board and
         test, the revision, date and result, written by `boards.py record` from the run's
         log, so a hand edit is never needed; the only input that is not computed from the
-        tree.
-    - [ ] It holds no run yet. The Pi 3B's tests are those of 13k's check sheet; Hyper-V
-          has three. Hyper-V's could be run and recorded now, with
-          `tools/hyperv/hv_run.py` on the Windows PC: the runs its README reports kept no
-          log and no revision. Every other board needs its `hardware_tests` written with
-          its bring-up image.
+        tree. The last log of each test is kept beside it (`platforms/support/runs/`),
+        without addresses, ids or the machine's names, and the page quotes the lines that
+        make it a pass. `record` refuses a log without the manifest's `board_mark`, the
+        line that no emulator prints.
+    - [x] The first runs: six on a real Hyper-V, 2026-12-23, all passed (the timer, four
+          cores, the screen, the disks, the reset, and hello-web asked over the network).
+    - [ ] Hyper-V: the web application itself (`web_app_hyperv`) has no recorded run, and
+          no recorded run changes an adapter or removes a disk under load.
+    - [ ] The other boards. The Pi 3B's tests are those of 13k's check sheet; every other
+          board needs its `hardware_tests` and its `board_mark` written with its bring-up
+          image.
   - [x] `tools/boards.py` (`write`, `check`): computes each row's level from the manifest,
         the registered tests and what their images link (read from the CMake files, so no
         build tree is needed), the plan's open items and the hardware runs, and writes a
@@ -82,6 +92,12 @@ most to least mature; a row takes the highest level its evidence shows:
         page; `.claude/skills/add-board/SKILL.md` says a new board adds its manifest in
         the same commit, and the hardware phases (15 to 15h) say a bring-up records its
         runs.
-  - [ ] The first pages, every board above, checked by a second reader against the tree (a
-        sample of rows per board, every "tested" and "emulated" row included). The twelve
-        pages are written; the second reader's check is what is left.
+  - [x] The first pages, every board above, checked by a second reader against the tree
+        (2026-12-23). The reader read every "emulated" row of the twelve pages and a
+        sample of the others, but not the tests behind the "modeled" rows. The author
+        sampled those, up to three a board where there are any: their case names and
+        models, not every line; each drives the driver against a register model or a
+        simulated host. The reader's nine findings held, but for one part: `stability` has
+        a test, on the boards' simulated twin, so it is "modeled" and not "host-tested".
+        All are applied.
+    - [ ] The "tested" rows came after that reading, so no second reader has seen them.

@@ -60,7 +60,7 @@ Footprint gate: `cm_constrained_footprint`
 - **Addresses are QEMU's model.** They are taken from the AN505 application note and
   QEMU's `mps2-tz` model and checked only under QEMU: the UART at 0x50200000, timers at
   0x50000000 and 0x50001000 (interrupts 3 and 4), the 20 MHz clock, and interrupts 80 to
-  87 being free. A real MPS2+ board is phase 15.
+  87 being free. No phase plans a run on a real MPS2+ board.
 - **The system pages never grow past the free RAM.** There is nothing behind them (no
   MMU, decision 0113 item 6). The page heap's runs are never split or merged, so pages
   freed at one size serve only that size; the default pool keeps its chunks.
