@@ -1052,10 +1052,21 @@ line), each part's absence still proven by a footprint gate.
               until it fails; in `libraries/net/dhcp`'s selecting state, check whether
               the link-local bind resets the transaction id or the socket, or drops an
               OFFER; reproduce it in the twin with a server delayed past the claim.
-        - [ ] The event-log GIF at the head of the showcase (retaken 2026-12-16) still
-              shows "advertises 192.168.100.79 and 1 more (192.168.100.79 added)": retake
-              it with the full set, in the lead's quiet window with the other
-              screenshots.
+        - [x] The event-log GIF at the head of the showcase is retaken with the full
+              address set: vtr.local's "advertises" lines name each address (the lease's
+              IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
+              the traffic has HTTP/3 GETs over QUIC beside HTTP/1.1 and HTTP/2
+              (`screenshots.py`'s `Http3`, through `h3_fetch` and aioquic; the tool
+              refuses before booting when no aioquic Python is found). Taken in the lead's
+              quiet window under the measurement lock, the 1-minute load 0.07 at the start
+              and 4.53 at the end, with the other screenshots (the dashboard counts the
+              same traffic). Eight new entries killed in
+              `tools/tests/screenshots_mutations.json`; the showcase's caption and the
+              README teaser's alt text name the three protocols and the time source.
+          - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
+                a chronyd on the host), not `--live-ntp`: time.local did not resolve on
+                this machine (getaddrinfo: no such name; avahi had no record). Retake with
+                `--live-ntp` once time.local resolves.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
