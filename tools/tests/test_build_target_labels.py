@@ -85,5 +85,105 @@ class Check(unittest.TestCase):
         self.assertTrue(any(l.startswith('[FAIL] odd:') for l in lines), lines)
 
 
+# An image that a link step's POST_BUILD makes, and a device tree of its own custom command;
+# `app_run` is a target made of the image, as test_prep targets are.
+NINJA = '''
+build vtr/x/CMakeFiles/app.dir/app.o: CXX_COMPILER__x /s/app.cpp
+build vtr/x/app.elf: LINK vtr/x/CMakeFiles/app.dir/app.o | vtr/y/liby.a || vtr/z/later.bin
+  POST_BUILD = cd @B/vtr/x && python3 elf2img.py @B/vtr/x/app.elf --out=@B/vtr/x/app.img
+build vtr/y/liby.a: LINK y.o
+build vtr/x/board.dtb | ${cmake_ninja_workdir}vtr/x/board.dtb: CUSTOM_COMMAND /s/board.dts
+build vtr/x/board_dtb: phony vtr/x/board.dtb
+build vtr/z/later.bin: CUSTOM_COMMAND
+build app_run: phony vtr/x/app.elf vtr/x/board_dtb
+'''
+
+
+class Covers(unittest.TestCase):
+    """The labels cover each file of the build tree that the command names."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.ratchet = self.root / 'unlabelled.json'
+        self.ratchet.write_text('{}')
+        self.build = self.tree('kvm-x86_64')
+
+    def tree(self, preset):
+        build = self.root / 'build' / preset
+        build.mkdir(parents=True)
+        (build / 'build.ninja').write_text(NINJA.replace('@B', str(build)))
+        (build / 'CTestTestfile.cmake').write_text('')
+        return build
+
+    def check_one(self, labels, *files, form='%s'):
+        command = ['python3', 'qemu_run.py'] + [form % (self.build / f) for f in files]
+        lines = []
+        code = btl.cmd_check('kvm-x86_64', str(self.ratchet), False, root=str(self.root),
+                             tests=[test('t', command, ['build-target:' + l for l in labels] or
+                                         ['build-nothing'])], out=lines.append)
+        self.assertEqual(code, len(lines) > 1)
+        return lines[0] if code else None
+
+    def test_an_image_and_a_device_tree_each_need_their_label(self):
+        files = 'vtr/x/app.img', 'vtr/x/board.dtb'
+        self.assertIsNone(self.check_one(['app.elf', 'board_dtb'], *files))
+        for one, other in (('app.elf', 'vtr/x/board.dtb'), ('board_dtb', 'vtr/x/app.img')):
+            self.assertRegex(self.check_one([one], *files),
+                             r'^\[FAIL\] t: its command names %s, which none' % other)
+
+    def test_what_a_labelled_target_is_made_of_is_covered(self):
+        self.assertIsNone(self.check_one(['app_run'], 'vtr/x/app.img', 'vtr/x/board.dtb',
+                                         'vtr/y/liby.a', 'vtr/z/later.bin'))
+
+    def test_a_file_inside_an_option_or_a_list_counts(self):
+        for form in ('--image=%s', 'a,%s,b', 'run %s twice'):
+            self.assertIn('names vtr/x/app.img,', self.check_one(
+                ['board_dtb'], 'vtr/x/app.img', form=form))
+
+    def test_a_test_that_builds_nothing_names_no_built_file(self):
+        self.assertIn('names vtr/x/app.elf', self.check_one([], 'vtr/x/app.elf'))
+
+    def test_a_file_that_no_step_makes_is_not_asked_for(self):
+        # What the configure writes, a directory, a log that the test itself makes.
+        self.assertIsNone(self.check_one(['board_dtb'], 'vtr-manifest.json', 'vtr/x', 'x.log'))
+
+    def configured(self, *stale, bad=()):
+        """cmd_configured's status and lines; `bad` presets have a test lacking a label."""
+        def tests_of(preset, _root):
+            app = str(self.root / 'build' / preset / 'vtr/x/app.img')
+            return [test('t', ['python3', app],
+                         ['build-target:' + ('board_dtb' if preset in bad else 'app.elf')])]
+        real = btl.cmake_tests.ctest_stale
+        self.addCleanup(setattr, btl.cmake_tests, 'ctest_stale', real)
+        btl.cmake_tests.ctest_stale = lambda preset, _root: preset in stale
+        lines = []
+        return btl.cmd_configured(str(self.ratchet), str(self.root), tests_of,
+                                  lines.append), lines
+
+    def test_every_configured_preset_without_an_operating_system_is_checked(self):
+        self.tree('linux-gcc')
+        status, lines = self.configured()
+        self.assertEqual(status, 0, lines)
+        self.assertIn('build_target_labels: 0 of 1 kvm-x86_64 tests name no targets, 0 held in '
+                      'the ratchet', lines)
+        self.assertIn('[skip] build_target_labels: qemu-riscv32 is not configured', lines)
+        self.assertEqual(self.configured(bad=['kvm-x86_64'])[0], 1)
+
+    def test_a_tree_older_than_a_cmake_change_is_skipped_but_not_linux_gcc(self):
+        self.tree('linux-gcc')
+        status, lines = self.configured('kvm-x86_64', bad=['kvm-x86_64'])
+        self.assertEqual(status, 0)
+        self.assertIn('[skip] build_target_labels: kvm-x86_64 predates a CMake change '
+                      '(configure it)', lines)
+        self.assertEqual(self.configured('linux-gcc')[0], 1)
+
+    def test_without_linux_gcc_the_check_fails(self):
+        status, lines = self.configured()
+        self.assertEqual(status, 1)
+        self.assertEqual(lines[0], '[FAIL] build_target_labels: linux-gcc is not configured')
+
+
 if __name__ == '__main__':
     unittest.main()

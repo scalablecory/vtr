@@ -195,7 +195,7 @@ class Deps(unittest.TestCase):
 
     # What needs the configured linux-gcc, and the unit tests that read no document.
     LEFT_OUT = ['tools/ci/unit_tests.py', 'tools/check-deps/check_deps.py build/linux-gcc',
-                'tools/tests/build_target_labels.py linux-gcc --check',
+                'tools/tests/build_target_labels.py --configured --check',
                 'tools/check-deps/typeinfo_names.py', 'tools/cmake_tests.py --self-test']
 
     def run_reach(self, status, *args):

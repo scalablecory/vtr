@@ -144,8 +144,9 @@ stage_deps() {
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
     # Every linux-gcc test names what `check.py test` builds for it (a build-target:
     # label, build-nothing or its binary), or is held in tools/check-deps/unlabelled-tests.json:
-    # naming one that does not builds the whole tree (ctest's JSON, under a second).
-    python3 tools/tests/build_target_labels.py linux-gcc --check &&
+    # naming one that does not builds the whole tree. And those targets make every file of
+    # the build tree that its command names. So for each no-OS preset configured here (3 s).
+    python3 tools/tests/build_target_labels.py --configured --check &&
     # Every compile command of each configured no-OS tree merges type-info names.
     python3 tools/check-deps/typeinfo_names.py &&
     # check.py list's test names without a configure, against ctest's in every configured
