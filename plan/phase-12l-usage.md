@@ -718,9 +718,11 @@ parts of the same area, each closed as a batch.
         four sentences that were wrong or half true. All are put right. The loop was tried
         with an adapter that hangs, one taken away while it is asked, a host that keeps the
         memory, and a stop meanwhile.
-    - [ ] The guide's image has not booted on a real Hyper-V, nor has a VHDX file that
-          `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that starts
-          with `switched` at location 1, and without one.
+    - [ ] The guide's image has not written its diary on a real Hyper-V, nor has a VHDX file
+          that `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that
+          starts with `switched` at location 1. Without one it got past the host's time and
+          said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
+          `tools/hyperv/README.md`).
     - [ ] Found: the simulated host does not notice when a guest lends it memory that it
           still holds from an earlier device. Wanted: a line in `host.violations`, with a
           test.

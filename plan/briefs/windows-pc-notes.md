@@ -20,12 +20,23 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
+  start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
+  caller that is `noexcept` panics there.
+- **A simulated test in which nothing can happen any more panics** and lists what waits,
+  where it spun until the time limit. If one of yours does, it hung before.
+- **A task that yields lets timers and sockets in before its next turn.** A lone yield costs
+  more (64 to 146 instructions with Clang), an ordinary pass 1 % at most.
+- **In files you have claimed:** `simulation/src/devices.cpp`'s datagram endpoint gained its
+  line in that list and nothing else, and the image sizes in the root README and
+  `showcases/hello-web.md` are measured anew (`hello_web.efi`: 1,699,840 bytes).
 - **Guides for `uefi`, `virtio` and `hyperv`** (`usage-firmware`, 12l batch 13c), each with a
   table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
   `virtio_first` and others take its place.
 - **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
-  its first page where the driver works: QEMU's `virt`; not tried on a PC; not on the Pi 4B
-  and 5, whose DMA is not coherent (two items in 13f, for M10 and later). `xhci_example` is
+  its first page where the driver works: QEMU as a PC and as `virt` (`guides_qemu` boots
+  both since `xhci-pc`); not tried on a real PC; not on the Pi 4B and 5, whose DMA is not
+  coherent (13f, for M10 and later). `xhci_example` is
   gone, `xhci_first` takes its place.
 - **A test can refuse exactly the n-th coroutine frame of an operation**
   (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An

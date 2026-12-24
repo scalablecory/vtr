@@ -5,8 +5,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased
 
 - `guides_demo` with `guides_qemu`: the image examples of the usage guides of `acpi`,
-  `cxxabi` and `x86_64`, booted. `guides_panic_demo` with `guides_panic_qemu`: the panic
-  of `unwind`'s.
+  `cxxabi`, `x86_64` and `xhci`, booted; the last makes it this platform's first image with
+  USB. `guides_panic_demo` with `guides_panic_qemu`: the panic of `unwind`'s.
 - `runtime_bench` times the write of the timer's register, and `tick_demo` checks the idle
   source's timer: left armed for a later deadline, written for a nearer one, woken early
   with nothing due, delivered early, and already past. `hyperv_timer_demo` does the same

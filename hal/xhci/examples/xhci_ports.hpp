@@ -43,7 +43,8 @@ vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executo
 }
 // guide: end
 
-// `plugged_in` is mirrored in platforms/aarch64-kernel/demo/guides_demo.cpp: change both.
+// `plugged_in` is mirrored in demo/guides_demo.cpp of platforms/aarch64-kernel and of
+// platforms/x86_64-uefi: change all three.
 // guide: ports
 struct plugged_in {
   unsigned port, usb_version; // 2 or 3
