@@ -8,10 +8,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `ip_six`) in place of `ip_example`. The README has the common shape.
 - Known hazards (README), all of them older than their entry:
   - The payload's checksum is the caller's.
-  - The parsers of neighbor discovery do not look at the type.
   - An ICMP error may quote a later fragment.
-  - `subnet_broadcast` on a /31.
   - Lengths are not checked on output.
+- Fixed: `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` read a message of any
+  type as theirs. Each now refuses every type but its own.
+- Fixed: `interface_config::subnet_broadcast` gave one of the hosts of a /31 or /32. It is
+  255.255.255.255 there (RFC 3021 2.2: such a link has no directed broadcast).
 - IGMPv3 codecs (RFC 3376) in `igmp.hpp` (bodies in `detail/igmp_impl.hpp`), replacing
   ipv4.hpp's IGMPv2 namespace: `igmp::parse_query` tells the three query versions apart
   (7.1) and returns a `query` with its Max Resp Time, QRV, QQI and sources;

@@ -11,6 +11,8 @@
   loopback, QEMU's GEM PHY, a PHY strapped powered down and isolated linking after
   `start_autoneg`;
 - a bus failure at every access of every operation, and `poll_backoff`;
+- a PHY that is gone before or during every operation, at each access, and one that comes
+  back (mutations: `mutations.json`);
 - clause 45 over clause 22, and the clause 45 driver's identity, status, latched drops (a
   drop that stays, and a drop and return between two polls), speeds, reset, loopback and
   failures.

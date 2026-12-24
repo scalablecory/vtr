@@ -296,10 +296,11 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   the image. They cost about 1 KiB of code and nothing while idle; a composition that
   does not want them leaves out `discard_listener()` and `chargen_listener()`.
 
-- **29. Neighbor cache under pressure**: a full cache evicts the least recently used entry,
-  resolutions in progress included; frames parked on an evicted resolution are dropped at
-  once (they held transmit buffers forever before), and a resolution's give-up is a
-  scheduled deadline like its retries.
+- **29. Neighbor cache under pressure**: a full cache evicts the least recently used entry
+  that has a MAC address (changed 2026-12-24: until then resolutions in progress too, which
+  were then never reported). Resolutions are started for at most half of the entries, and a
+  frame for an address refused so is dropped at once, not parked. A resolution's give-up is
+  a scheduled deadline like its retries.
 - **30. Slowloris**: no per-peer limits in M1. Head (10 s) and idle (30 s) timeouts bound
   each slow connection, and with 32 slots enough slow peers deny service while they last
   (`m1_sim_exhaustion` measures it); the stack sheds the excess by dropping SYNs and

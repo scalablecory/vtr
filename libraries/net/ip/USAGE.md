@@ -37,9 +37,8 @@ void finish_icmp(std::span<std::byte> message, std::uint8_t type) {
 // everybody, or to ourselves.
 bool is_a_machine(ipv4_address from, const ip::interface_config& net) {
   const auto first = from.octet(0);
-  if (first == 0 || first == 127 || first >= 224 || from == net.address)
-    return false;
-  return net.prefix_length >= 31 || from != net.subnet_broadcast();
+  return first != 0 && first != 127 && first < 224 && from != net.address &&
+         from != net.subnet_broadcast();
 }
 
 // Turns a ping of our address into the answer, in place. False: it is something else.
@@ -331,9 +330,8 @@ std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::by
   const auto out = room.subspan(v6::header_size);
 
   // "Who has this address?" goes to a group that our address belongs to.
-  if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {
-    const auto asked = icmp6::nd::parse_ns(got->h, message);
-    if (!asked || asked->target != me || inside->fragment) // nobody sends this in pieces
+  if (const auto asked = icmp6::nd::parse_ns(got->h, message)) {
+    if (asked->target != me || inside->fragment) // nobody sends this in pieces
       return {};
     const bool nobody = from.is_any(); // asked by one who wants to take the address
     const auto size = icmp6::nd::write_na(out, me, !nobody, true, my_mac);
@@ -380,10 +378,9 @@ message, and it steps over those that a host may ignore. When it refuses one, it
 argument gets the code and the place that an ICMPv6 error to the sender would name; send
 one only if its `icmp` is true.
 
-`parse_ns` checks the message's length, its checksum and the hop limit, but not that it is
-this question at all: compare the type first, as above, for it and for `parse_na`,
-`parse_ra` and `parse_redirect`. For the ping, `verify` is our own call. Type 136 is the
-neighbour's answer, 129 the ping's.
+`parse_ns` takes this question alone, with its length, its checksum and the hop limit
+right, and `parse_na`, `parse_ra` and `parse_redirect` do the same for theirs. For the
+ping, `verify` is our own call. Type 136 is the neighbour's answer, 129 the ping's.
 
 On a wire, this function is not enough to be found. The network card must pass on what
 goes to the group `ipv6_address::solicited_node(me)`, and some switches want to be told
@@ -454,9 +451,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `bool is_a_machine(ipv4_address from, const ip::interface_config& net) {` breaks 4: each
   program lists the senders that cannot be, and forgets one. Wanted:
   `net.can_answer(from)`.
-- `if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {` breaks 5: without
-  this line, `parse_ns` takes any other message for the question, and a program answers an
-  answer. Wanted: the parsers of `nd` compare the type.
 - `room.size() < v6::header_size + 32) // 32: the answer to the first question` breaks 2:
   a writer goes past the end of a buffer that is too small, so the program has to know the
   size of what it writes. Wanted: writers that refuse.
