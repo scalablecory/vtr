@@ -6,7 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - An integer of more than 64 bits, as `basic_writer::value`'s argument or as a described
   member, does not compile. With the compiler's extensions on (`-std=gnu++23`, CMake's
-  default) `__int128` was taken as an integer and its low 64 bits were written.
+  default) `__int128` was taken as an integer and its low 64 bits were written; without
+  them, and on Windows, it was rounded to a `double`.
+- `basic_writer::value` of an unscoped enumeration of 64 bits does not compile: it was
+  rounded to a `double`. Pass its number (`std::to_underlying`).
 - Experimental (decision 0109): `basic_reader`, a pull reader validating RFC 8259's
   grammar, UTF-8, escapes and surrogate pairs, with a depth limit and an optional path;
   `basic_writer` over any all-or-nothing sink (`buffer_sink`), escaping strings and

@@ -142,7 +142,8 @@ standard types (VTG, GLL, GST, TXT and so on; readable through `fields`), `$PSTM
   samples, and on a checklist of the cases minmea's tests and gpsd's traps cover.
 - `nmea_stream_fuzz`: a stream framed, decoded and rebuilt through the writer and a
   second framer, which must give back the same body; the counters match the events.
-- `nmea_gnu_test`, with the compiler's extensions on: `__int128` is refused.
+- `nmea_gnu_test` and a case of `nmea_test`: with the compiler's extensions on and off, a
+  field of `__int128`, `double`, `bool` or an enumeration is refused.
 - The sample sources, the checklist with the test for each case, and per-test evidence:
   `tests/README.md`; mutation specs, each killed by one of the two tests:
   `tests/mutations.json`.
