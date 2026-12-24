@@ -42,9 +42,8 @@ inline constexpr unsigned mailbox_max_polls = 10'000'000;
 enum class mailbox_error : std::uint8_t {
   misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits, or
               // the buffer shares a cache line with other data (firmware.hpp)
-  busy,       // mailbox 1 stayed full
-  no_answer,  // mailbox 0 stayed empty, or held only other channels' messages
-  bad_answer, // the answer named another buffer
+  busy,       // mailbox 1 stayed full, or mailbox 0 was never empty: nothing was sent
+  no_answer,  // mailbox 0 stayed empty, or held only messages that are not the answer
   abandoned,  // an earlier call is still unanswered: its buffer is still the VideoCore's
 };
 
@@ -54,22 +53,28 @@ public:
   explicit mailbox(B bus) noexcept : r_(bus) {}
 
   // Sends `bus_address` (the buffer as the VideoCore sees it) on `channel` and waits for
-  // the answer on that channel. Messages for other channels read while waiting are
-  // dropped and counted. The caller has cleaned the buffer to the point of coherency and
-  // invalidates it after.
+  // its answer, the same word. Every other message is dropped and counted: this object owns
+  // the mailbox, so it is the answer to a call of an earlier stage (a boot loader's). What
+  // is there before the call is dropped first, since it may name the same buffer. The caller
+  // has cleaned the buffer to the point of coherency and invalidates it after.
   //
-  // A call that ended without its answer (no_answer, bad_answer) leaves the message, and
-  // its buffer, with the VideoCore: a late answer would be taken for the next call's if
-  // that names the same buffer, and the late response would land on the new request. So
-  // the next call first waits for that answer (reclaim, bounded as the call is) and is
-  // refused with `abandoned`, sending nothing, while it has not come (P13B-9).
+  // A call that ended without its answer (no_answer) leaves the message, and its buffer,
+  // with the VideoCore: a late answer would be taken for the next call's if that names the
+  // same buffer, and the late response would land on the new request. So the next call
+  // first waits for that answer (reclaim, bounded as the call is) and is refused with
+  // `abandoned`, sending nothing, while it has not come (P13B-9).
   std::expected<void, mailbox_error> call(unsigned channel, std::uint64_t bus_address) noexcept {
     if ((bus_address & 0xf) || bus_address > 0xffffffffu || channel > 0xf)
       return std::unexpected(mailbox_error::misaligned);
     if (!reclaim())
       return std::unexpected(mailbox_error::abandoned);
     const auto message = static_cast<std::uint32_t>(bus_address) | channel;
-    unsigned i = 0;
+    unsigned i = 0; // one bound for both loops
+    while (!empty()) {
+      drop();
+      if (++i == mailbox_max_polls)
+        return std::unexpected(mailbox_error::busy);
+    }
     while (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full)
       if (++i == mailbox_max_polls)
         return std::unexpected(mailbox_error::busy);
@@ -77,17 +82,13 @@ public:
     outstanding_ = message;
     pending_ = true;
     for (i = 0; i < mailbox_max_polls; ++i) {
-      if (r_.template read<mailbox_regs::status0>().raw() & mailbox_regs::empty)
+      if (empty())
         continue;
-      const std::uint32_t answer = r_.template read<mailbox_regs::read0>().raw();
-      if ((answer & 0xf) != channel) {
-        ++foreign_;
-        continue;
+      if (r_.template read<mailbox_regs::read0>().raw() == message) {
+        pending_ = false;
+        return {};
       }
-      if (answer != message)
-        return std::unexpected(mailbox_error::bad_answer);
-      pending_ = false;
-      return {};
+      ++foreign_;
     }
     return std::unexpected(mailbox_error::no_answer);
   }
@@ -96,7 +97,7 @@ public:
   // messages read meanwhile are dropped and counted).
   bool reclaim() noexcept {
     for (unsigned i = 0; pending_ && i < mailbox_max_polls; ++i) {
-      if (r_.template read<mailbox_regs::status0>().raw() & mailbox_regs::empty)
+      if (empty())
         continue;
       if (r_.template read<mailbox_regs::read0>().raw() == outstanding_)
         pending_ = false;
@@ -107,10 +108,18 @@ public:
   }
   // A call's buffer is still the VideoCore's (reclaim has not seen its answer).
   [[nodiscard]] bool abandoned() const noexcept { return pending_; }
-  // Messages for other channels (or buffers) dropped while waiting.
+  // Messages dropped because they answered no call of this object.
   [[nodiscard]] std::uint64_t foreign() const noexcept { return foreign_; }
 
 private:
+  bool empty() noexcept {
+    return (r_.template read<mailbox_regs::status0>().raw() & mailbox_regs::empty) != 0;
+  }
+  void drop() noexcept {
+    (void)r_.template read<mailbox_regs::read0>();
+    ++foreign_;
+  }
+
   regs::block<B> r_;
   std::uint64_t foreign_ = 0;
   std::uint32_t outstanding_ = 0;

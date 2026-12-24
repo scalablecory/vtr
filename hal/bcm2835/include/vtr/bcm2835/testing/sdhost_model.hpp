@@ -14,6 +14,9 @@
 //    mode, or in the waiting state with `waits_after_data` (Linux handles both); CRC16 and
 //    REW_TIME_OUT come from the card's faults;
 //  - SDHSTS clears by writing 1; BUSY_IRPT and the data flag need their enable bits;
+//  - BUSY_IRPT comes only when the card went busy: for CMD12 after a write, and not for CMD7
+//    or CMD12 after a read with BUSYWAIT. No source says what the block does there, so the
+//    model does what a driver must not rely on (QEMU raises it for each);
 //  - the power bit: a command before `power_steps` steps with it set is a violation.
 // Reads of SDARG, SDTOUT, SDCDIV and SDHCFG are violations: QEMU does not answer them.
 //
@@ -95,7 +98,7 @@ public:
       return true;
     }
     if (busy_) {
-      if (busy_never_ends)
+      if (busy_never_ends || !card_busy_)
         return false;
       busy_ = false;
       latch(sdhost_regs::sts_busy, sdhost_regs::cfg_busy_irq);
@@ -236,10 +239,15 @@ private:
     const std::uint32_t word = reg(cmd);
     const auto index = static_cast<std::uint8_t>(word & cmd_index_mask);
     const auto want = expected(index);
+    card_busy_ = want == sd::response_type::r1b && index == sd::cmd::stop_transmission && wrote_;
+    if ((word & (cmd_read | cmd_write)) != 0)
+      wrote_ = (word & cmd_write) != 0;
     if (((word & cmd_no_response) != 0) != (want == sd::response_type::none) ||
         ((word & cmd_long_response) != 0) != (want == sd::response_type::r2) ||
-        ((word & cmd_busywait) != 0) != (want == sd::response_type::r1b))
+        ((word & cmd_busywait) != 0 && want != sd::response_type::r1b))
       violate("a response type that does not fit the command");
+    if (card_busy_ && (word & cmd_busywait) == 0)
+      violate("a command that makes the card busy, without BUSYWAIT");
     if (std::exchange(fail_without_reason, false)) {
       refuse(0);
       return;
@@ -404,6 +412,8 @@ private:
   unsigned moved_ = 0;                         // words of the transfer
   int wait_ = 0;
   bool pending_ = false, busy_ = false, bad_crc_ = false, powered_ = false;
+  bool wrote_ = false;     // the last command with data was a write
+  bool card_busy_ = false; // the last command made the card busy
 };
 
 } // namespace vtr::bcm2835::testing

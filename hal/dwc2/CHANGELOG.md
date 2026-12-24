@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: over a domain that is not coherent, an IN into a buffer that shares a cache line
+  with a neighbour could lose received bytes behind a success. It goes through the bounce
+  buffer now. A bulk or interrupt IN whose buffer cannot be used directly asks for at most
+  2048 bytes; a misaligned one for more was refused before.
 - Fixed: the next transfer of a pipe could start on the bus before the failure of the one
   before it was delivered. A failed transfer now keeps its pipe until then.
 - A failed OUT says whether the device may have taken a packet of it

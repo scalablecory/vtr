@@ -54,19 +54,30 @@ under the delegation; each item's history is in the 13b file):
             says `tran` (`sd::card`, every host), since an empty slot may answer with
             zeros. OUT_OF_RANGE after the card's last block is no failure, and the data
             flag no longer keeps an idle `poll()` busy.
-      - [ ] Two suspicions of the review that only a board settles (the README's "To
-            verify on hardware"): what an empty slot reports, and whether BUSY_IRPT comes
-            for a card that does not go busy.
+      - [x] SDHOST asks for no end of busy after CMD7 and after a read's CMD12: Linux sends
+            both as R1 to this block, and nothing says that BUSY_IRPT comes for a card that
+            does not go busy.
+      - [ ] What only a board settles (the README's "To verify on hardware"): what an empty
+            slot reports, and whether BUSY_IRPT comes for a CMD12 after a write whose card is
+            no longer busy.
 - [x] exFAT repair keeps a sound file whose clusters a damaged one claims: it decides
       whose each is by valid data length, bitmap and chain before it changes anything, cuts
       the other, and changes nothing when that does not decide it
       (`libraries/storage/exfat/README.md`, "Crash consistency" point 8). `fsck.exfat -n`
       calls the repaired volumes clean (`exfat_check_test`, with exfatprogs).
-- [ ] The exFAT and FAT fuzz targets do not check that a repair keeps the data (WR-T8,
-      M): exFAT now bounds how many sets a repair removes, which is not the same. Files
-      whose entries and chains the damage did not touch must survive the repair, byte for
-      byte; the targets assert it. The review found a repair that lost data only by
-      reading.
+- [x] `exfat_repair_fuzz` and `fat_repair_fuzz` check that a repair keeps the data (WR-T8):
+      files whose entries and chains the damage did not touch survive byte for byte. They
+      found two exFAT repairs that lost files (an entry of type 80h deleted became the end
+      mark; a directory damaged to start at another's cluster cost the longer one) and
+      show a FAT one (the first entry found kept a contested cluster); all three are fixed.
+      - [ ] A repair that gives up (`undecided`, exFAT and FAT) counts the collisions and
+            names no file, so its user has to compare every file copied off the volume. Not
+            a small addition: where a collision is counted only its second entry is at hand,
+            and for a cluster nobody proves neither is. Naming them takes another walk with
+            each entry's path. A shape for it: a function of its own, over a volume that the
+            repair left unchanged, which marks the clusters reached twice and calls back
+            with the path of each entry that reaches one. It parses a damaged volume, so it
+            needs its own bounds, tests and fuzz target, once for each library.
 - [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
       neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
       reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second
@@ -259,16 +270,18 @@ QEMU models the blocks of the first six items; the last has register models.
                   checked). In the small blocks BSF-06: the watchdog counts 65536 ticks a
                   second, from Linux's driver; BSF-09: a stopped one has 0 ms left;
                   BSF-10: a refused rate turns the mini UART off.
-            - [ ] A property answer that a boot loader left in the mailbox makes the first
-                  call fail with `bad_answer`. Not seen on QEMU; emptying the mailbox at
-                  the start would take it, but also another owner's message.
+            - [x] A mailbox message that answers no call of this `firmware` object, as one
+                  that a boot loader left, is dropped and counted, within the call's bound.
+                  Linux reads them all and compares none with its buffer.
             - [ ] The watchdog's tick, and whether a stop clears its count, checked on
                   silicon (phase 15).
             - [ ] `rng::read()` right after `init()` may end at its bound while the block
                   discards its first samples; `random::hardware_source` tries again. How
-                  long the warm-up takes has no source: measure it on a board.
-            - [ ] The mini UART's receive overrun (LSR bit 1, cleared by any read of LSR) is
-                  neither reported nor counted.
+                  long the warm-up takes has no source (Linux writes the same count and
+                  waits without a bound): on a board, measure the time from `init()` until
+                  the status register shows a word, and set `rng_max_polls` from it.
+            - [x] The mini UART counts its receive overruns (`aux_uart::overruns()`),
+                  whichever function's look at LSR finds and clears the bit.
 - [ ] Thermal sensor, and the firmware's throttling state.
       - [x] `thermal.hpp`, plus `temperature`, `max_temperature` and... (done: plan/done/phase-13f-peripheral-drivers.md)
             - [x] The adversarial review. BSF-03: a BCM2837 read 5 °C low; the coefficients
@@ -295,11 +308,10 @@ QEMU models the blocks of the first six items; the last has register models.
                   path and sdhci's ADMA2 move such a read without DMA. BDG-08: errors
                   left in DEBUG are cleared at the start. The three surviving mutants
                   are killed.
-            - [ ] DWC2 has the same fault as BDG-02 and is not repaired: `begin_data`
-                  (`hal/dwc2`, `detail/dwc2_impl.hpp`) maps an IN stage's lease after a
-                  check of 4 bytes only. Its one user in the tree reads into whole lines,
-                  so none loses bytes. A stage longer than the bounce buffer would have
-                  to be split over it, and the test's DMA domain is a coherent one.
+            - [x] DWC2 reads into shared cache lines through its bounce buffer, a bulk or
+                  interrupt IN in parts of at most 2048 bytes; a longer control data stage
+                  is refused (`dwc2_storage_test`, over a domain that loses shared lines).
+                  `hal/xhci` takes a coherent domain only, which does not have the fault.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
@@ -314,9 +326,9 @@ QEMU models the blocks of the first six items; the last has register models.
                     Poll a deadline from the executor instead, as the bus drivers do (the
                     README's "Bounded waits"), keeping the 1 s bound. (The lead, from the
                     merge's intent review, 2026-12-23.)
-            - [ ] `parse_framebuffer` accepts an address in the ARM's peripheral window
-                  (0x3f000000 up on a BCM2837): where the window is depends on the SoC, so
-                  the caller would have to pass it, as it does the end of the ARM's memory.
+            - [x] `parse_framebuffer` refuses a framebuffer that reaches the peripherals
+                  (`overlaps_registers`): the caller passes where they begin (`fb_window`),
+                  which `soc_demo.cpp` takes from `/soc`'s `ranges`.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. QEMU 9 and later model SPI0
       (`hw/ssi/bcm2835_spi.c`) and the I²C controller, so `spi0.hpp` gets a raspi3b
       run (research/drivers-13f.md); the rest get a register model from the
@@ -371,12 +383,10 @@ QEMU models the blocks of the first six items; the last has register models.
             - [x] The adversarial review. BSF-04: the cancel of an apply that waits behind
                   another is due at once (`pwm::update_slot::due()`), in RP1's driver and
                   the simulated one too.
-            - [ ] BSF-05: an apply canceled after its registers are written still takes
-                  effect, here and in `hal/rp1`; `pwm.hpp` and decision 0088 say that the
-                  old waveform is restored. Proposed: the contract says that a driver may
-                  take a written apply as past canceling, and that its result tells. To
-                  write the old values back would be right only where the block takes them
-                  at the period's end, which only a board can show for this one.
+            - [x] BSF-05: from its first register write an apply completes with its
+                  waveform, here and in `hal/rp1`, and nothing is written back after it
+                  (decision 0088's amendment, `pwm::update_slot::commit()`; two contract
+                  cases that the simulated controller passes too).
       - [x] GPCLK (decision 0216): `gpclk.hpp`, a generator and one of its pins owned
             together (`bcm2835_gpclk_test`, 7 cases).
             - [x] The adversarial review: no fault.
@@ -641,18 +651,18 @@ QEMU models the blocks of the first six items; the last has register models.
             medium. Ending the use at every broken command would close it, and would end a
             volume at each bus error, since a medium has no identity to compare.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] exFAT's lookup does its dearest work for every entry it passes (WR-A9, S):
-        `finish_set` (`libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp`) sums
-        the set, up-cases the name for the hash and makes UTF-8 before any comparison,
-        and reads the stored name length without using it to reject. Compare the length
-        first; the review's reading, that this alone removes most of the work, fits the
-        code.
-  - [ ] exFAT and FAT look for free clusters a bit at a time (WR-A2, S; the shared,
-        ordered sector cache M): `bit_peek`
-        (`libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp`) maps
-        one cluster to its sector and tests one bit for each call. Scan a word at a time
-        inside a bitmap sector, with WR-A9. The sector cache the two keep twice is shared
-        and ordered only if a write benchmark asks for it.
+  - [x] exFAT's lookup leaves an entry set at the first entry that shows another name, by
+        its length and then its characters, before the sum and the UTF-8 (WR-A9): `stat`
+        among 1000 names takes 89 to 123 µs, from 335 to 444. The stored NameHash is not
+        used: it would save another 21 to 23% among names of one length, and lose a file
+        whose stored hash alone is wrong, which is found today. `exfat_lookup_test`
+        compares lookups with a listing over damaged directories.
+  - [x] exFAT looks for a free cluster 64 bits of the bitmap at a time (WR-A2): the one
+        free cluster of 40,000 in 1.17 µs, from 348. FAT's search stays an entry at a
+        time: 1.9 µs a FAT sector, where reading one takes over 60 µs on QEMU's NVMe
+        (`libraries/storage/fat/README.md`, "Benchmarks").
+        - [ ] The sector cache that exFAT and FAT keep twice, shared and ordered (M): only
+              if a write benchmark asks for it.
 
 ## Precision-time hardware
 

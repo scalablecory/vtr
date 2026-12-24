@@ -33,7 +33,7 @@ write.
 Example: `examples/exfat_example.cpp` (format, a directory and a long-named file, read
 back, renamed, listed, checked).
 
-Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz`
+Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`
 Footprint gate: `exfat_footprint`
 
 ## Files
@@ -51,7 +51,10 @@ Header-only.
   sets.
 - `include/vtr/exfat/detail/scan.hpp`: the volume's directory scans
   (`read_system_entries`, `finish_set`, `scan_step`): the root's system entries, entry
-  sets decoded, broken sets, entries outside a set and misplaced primaries classified.
+  sets decoded, broken sets, entries outside a set and misplaced primaries classified,
+  and a lookup's early rejection of other names' sets (`may_be_wanted`).
+- `include/vtr/exfat/detail/bitmap.hpp`: the search for a clear bit in one sector of the
+  allocation bitmap, 64 clusters at a time.
 - `include/vtr/exfat/detail/check_impl.hpp`: the checker's passes over the volume, and its
   marking, cutting and rewriting of one set.
 - `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
@@ -120,7 +123,8 @@ be lost, torn or reordered):
    `truncate`, `mkdir`, `remove`, `rename`) fails with `needs_repair` until
    `exfat::repair()` succeeds; reads work throughout. Repair walks the tree as the checker
    does: of two entry sets that name one file (the same first cluster, lengths and flags,
-   or two directories with one first cluster), the one found second in the walk (depth
+   or two directories of one name in one directory with one first cluster, whatever their
+   lengths: point 3's growth), the one found second in the walk (depth
    first, in directory order) is deleted whole, so the file keeps exactly one name (which
    one is not chosen: an application that renamed it looks for both); of two files that
    claim one cluster, the one that does not prove it is cut (below); broken entry sets
@@ -190,8 +194,12 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
   reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both
   walk directories to depth `max_check_depth` (32). A repair walks the tree four times.
-- Allocation scans the bitmap from a hint, a bit at a time: a nearly full large volume
-  makes it slow.
+- Allocation scans the bitmap from a hint, 64 clusters at a time and a bitmap sector after
+  another: with a nearly full large volume, most of its time is reading those sectors.
+- A lookup reads the whole directory up to the name. It leaves a set at the first entry
+  that shows another name (its length, then 15 characters an entry); only a set with the
+  name is summed, so another file's bad checksum costs nothing there. The stored NameHash
+  is not used to reject: a file whose hash alone is wrong (`check()` counts it) is found.
 
 ## Known hazards
 
@@ -210,7 +218,9 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **Two files that claim one cluster alike stop a repair** (`corrupt`, point 8), as when a
   wrong length and valid data length end among allocated clusters: the volume stays
   readable and refuses writes until one of the files is removed by other means (this
-  library offers none: copy the files off and format).
+  library offers none: copy the files off and format). One of the files that collide holds
+  another's bytes, and the report gives the number of clusters only, not the files' names,
+  so compare the copies with what they should hold.
 - **A wrong length that runs only into free or lost clusters is not cut back**: nothing
   else claims them, so the file keeps them, with whatever they hold.
 - **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
@@ -241,6 +251,9 @@ TRIM.
   conversion to a chain, rename, no space, a failing device and a read-only mount.
 - `exfat_cache_test`: an entry set of two or three sectors updated from a cache full of
   dirty data, usual and smallest.
+- `exfat_lookup_test`: a lookup against a listing over 300 damaged directories (wrong
+  checksums, types, hashes, one name twice), and the search for a free cluster against one
+  that tests a bit at a time: random bitmaps, and a volume filled over and over.
 - `exfat_run_test`: data in runs of sectors: requests with and without a chain, cached
   sectors inside a run, failures in the middle, buffers and limits a run does not fit,
   broken chains, the valid data length read and written past, and power cut at each write.
@@ -260,20 +273,35 @@ TRIM.
   clang++-20; the USB storage demos' images format, write and check a volume.
 - `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends, and
   none reaches past the volume's last sector.
+- `exfat_repair_fuzz`: a volume with known files, damaged as the input says and repaired:
+  every file that the damage did not touch is there byte for byte. Which those are is
+  tested by `exfat_repair_check_test`.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs:
   `tests/mutations.json`.
 
 ## Benchmarks
 
 `exfat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
+through a 16-sector cache, create and remove, `stat` in a directory of 1000 files, and one
+free cluster found in a volume of 40,000. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
 threads, WSL2, not pinned), linux-clang (clang 20, optimized), under the measurement lock
-(1-minute load 0.95 to 1.11), `tools/bench/collect.py --runs 5 --ab`, fastest median of
-five, beside the version that moved every sector through the cache:
+(1-minute load 0.78 to 0.97), `tools/bench/collect.py --runs 5 --ab`, fastest median of
+five, beside the version that decoded every entry set it passed and tested the bitmap a bit
+at a time:
 
-| Benchmark | µs/op | one sector a request |
+| Benchmark | µs/op | before |
 |---|---|---|
-| `stat` of the 64th long name in a directory | 23.6 | 24.5 |
-| 64 KiB overwrite of a file (16-sector cache) | 1.24 | 20.8 |
-| 64 KiB read of a file (16-sector cache) | 1.03 | 16.3 |
-| create and remove a file (a sync each) | 1.51 | 1.48 |
+| `stat` of the 64th long name in a directory | 6.76 | 24.4 |
+| `stat` of the last of 1000 names of one length | 122 | 444 |
+| `stat` of a missing name among 1000 of its length | 123 | 438 |
+| `stat` of the last of 1000 names of mixed length | 88.9 | 338 |
+| `stat` of a missing name among 1000 of mixed length | 89.4 | 335 |
+| take and give back the one free cluster of 40,000 | 1.17 | 348 |
+| create and remove a file (a sync each) | 1.07 | 1.49 |
+| 64 KiB overwrite of a file (16-sector cache) | 1.23 | 1.23 |
+| 64 KiB read of a file (16-sector cache) | 1.01 | 1.01 |
+
+Rejecting by the stored NameHash too would make the names of one length 21 to 23% faster
+(95 µs) and those of mixed length no faster; it would lose a file whose stored hash alone
+is wrong, which is found today. One sector a request, the overwrite and the read took 20.8
+and 16.3 µs (same machine and day, load 0.95 to 1.11).

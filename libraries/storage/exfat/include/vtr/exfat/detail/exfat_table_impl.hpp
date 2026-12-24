@@ -355,20 +355,32 @@ auto volume<D, CacheSectors>::take_step(std::uint32_t c, std::uint64_t& miss) no
 
 template <io::block_device D, std::size_t CacheSectors>
 auto volume<D, CacheSectors>::alloc_step(std::uint32_t& out, std::uint64_t& miss) noexcept -> step {
-  std::uint32_t c = next_free_;
-  for (; alloc_tried_ < l_.cluster_count; ++alloc_tried_, ++c) {
-    if (!l_.valid_cluster(c))
-      c = 2;
-    const step st = take_step(c, miss);
-    if (st == step::taken)
-      continue;
-    if (st != step::ok) {
-      next_free_ = c;
+  while (alloc_tried_ < l_.cluster_count) {
+    if (!l_.valid_cluster(next_free_))
+      next_free_ = 2;
+    std::uint64_t lba = 0;
+    std::uint32_t off = 0;
+    if (const step st = bit_locate(next_free_, lba, off, miss); st != step::ok)
       return st;
+    const std::byte* bits = fast(lba, kind::alloc, access::read);
+    if (bits == nullptr) {
+      miss = lba;
+      return step::miss;
     }
-    next_free_ = c + 1;
+    // On through this sector, up to the volume's last cluster or the last one not yet tried (so
+    // a search that finds none ends where it began).
+    const std::uint32_t from = off * 8 + (next_free_ - 2) % 8;
+    std::uint32_t count = std::min(ss_ * 8 - from, l_.cluster_count + 2 - next_free_);
+    count = std::min(count, l_.cluster_count - alloc_tried_);
+    const std::uint32_t used = detail::first_clear_bit({bits, ss_}, from, from + count) - from;
+    next_free_ += used;
+    alloc_tried_ += used;
+    if (used == count)
+      continue;
+    if (const step st = bit_poke(next_free_, true, miss); st != step::ok)
+      return st;
+    out = next_free_++;
     alloc_tried_ = 0;
-    out = c;
     return step::ok;
   }
   alloc_tried_ = 0;

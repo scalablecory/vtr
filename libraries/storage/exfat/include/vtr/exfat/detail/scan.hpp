@@ -1,10 +1,10 @@
 // The directory scans of exfat's volume: read_system_entries (the root's bitmap, up-case
 // and label entries at mount, an unknown critical primary refused), finish_set (an entry
-// set checked and decoded) and scan_step (the next valid file entry set, with broken sets,
-// secondary entries outside a set and a subdirectory's critical primaries classified for
-// the checker and repair; exFAT 6.3, 6.4, 7.1 to 7.7, 8.2). Their declarations and
-// contracts are in volume (`../exfat.hpp`), which includes this file at its end; it is
-// not included on its own.
+// set checked and decoded), may_be_wanted (a lookup's early look at a set's entries) and
+// scan_step (the next valid file entry set, with broken sets, secondary entries outside a
+// set and a subdirectory's critical primaries classified for the checker and repair; exFAT
+// 6.3, 6.4, 7.1 to 7.7, 8.2). Their declarations and contracts are in volume
+// (`../exfat.hpp`), which includes this file at its end; it is not included on its own.
 #pragma once
 
 namespace vtr::exfat {
@@ -128,6 +128,23 @@ bool volume<D, CacheSectors>::finish_set(scan_state& s) const noexcept {
   return true;
 }
 
+// The stored NameHash is not used, though 7.6.4 calls a different one a sure mismatch: a set
+// whose hash is wrong is damage that check() reports, and its file is still found.
+template <io::block_device D, std::size_t CacheSectors>
+bool volume<D, CacheSectors>::may_be_wanted(const scan_state& s) const noexcept {
+  const std::byte* entry = s.buf.data() + 32 * (s.count - 1);
+  const auto type = std::to_integer<std::uint8_t>(entry[0]);
+  if (s.count == 2)
+    return type == entry_type::stream && std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size;
+  const std::size_t done = std::size_t{s.count - 3u} * 15;
+  if (done >= s.wanted->size) // an entry after the name's
+    return true;
+  for (std::size_t i = 0; i < 15 && done + i < s.wanted->size; ++i)
+    if (up_.up(static_cast<char16_t>(load_le16(entry + 2 + 2 * i))) != s.wanted->units[done + i])
+      return false;
+  return true; // its type is for finish_set() to check
+}
+
 template <io::block_device D, std::size_t CacheSectors>
 auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss,
                                         kind& mk) noexcept -> step {
@@ -216,6 +233,10 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
     }
     std::memcpy(s.buf.data() + 32 * s.count, entry, 32);
     s.e.slots[s.count++] = pos;
+    if (s.wanted != nullptr && !may_be_wanted(s)) {
+      s.count = 0; // its other entries are passed over as secondaries of no set
+      continue;
+    }
     if (s.count < s.total)
       continue;
     const std::uint8_t n = s.count;

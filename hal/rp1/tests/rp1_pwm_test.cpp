@@ -88,6 +88,9 @@ struct rig {
   bool run(task<void> t) { return run_on(blk, pm, fx.rp1, std::move(t), interrupts, &last); }
   time::instant now() { return pm.clock.at; }
   bool level(std::uint32_t n) { return pm.level(n); }
+  bool puts_out(std::uint32_t n, const waveform& w) { // clk_pwm is 50 MHz
+    return pm.active_range(n) + 1 == w.period_ns / 20 && pm.active_duty(n) == w.duty_ns / 20;
+  }
 };
 
 task<void> apply_into(block_t::channel& ch, waveform w, pwm::result<waveform>& out) {
@@ -331,6 +334,49 @@ TEST_CASE("rp1 pwm: a cancel of an apply that waits behind another is due at onc
     r.pm.advance_to(r.blk.next_due());
     r.blk.poll();
   }
+}
+
+// Applies `next` to a channel running khz1, cancels it after `polls` polls, and goes on
+// until the block has nothing left to do.
+pwm::result<waveform> cancel_after(rig& on, block_t::channel& ch, waveform next, int polls) {
+  pwm::result<waveform> got{std::unexpected(pwm::error::fault)};
+  if (!on.run(apply_into(ch, khz1, got)) || !got)
+    return got;
+  got = std::unexpected(pwm::error::fault); // which stays, if the apply never ends
+  io::cancel_source stop;
+  detached_hook hook;
+  hook.on_done = [](detached_hook*) noexcept {};
+  start_detached(apply_with(ch, next, stop.token(), got), &hook);
+  on.blk.poll();
+  for (int i = 1; i < 100; ++i) {
+    if (i == polls)
+      stop.request_cancel();
+    const time::instant due = on.blk.next_due();
+    if (due > on.now() && due != time::instant::max())
+      on.pm.advance_to(due);
+    on.blk.poll();
+  }
+  return got;
+}
+
+TEST_CASE("rp1 pwm: a cancel after the poll that wrote leaves the apply its waveform") {
+  waveform inverted = khz10, off = khz1;
+  inverted.polarity = polarity::inverted;
+  off.enabled = false;
+  for (const waveform& next : {khz10, inverted, off})
+    for (int polls = 1; polls < 8; ++polls) { // at each stage of the way to it
+      rig r;
+      REQUIRE(r.ready());
+      auto ch = r.blk.attach(0);
+      REQUIRE(ch.has_value());
+      const auto got = cancel_after(r, *ch, next, polls);
+      REQUIRE(got.has_value());
+      CHECK(*got == next && ch->current() == next);
+      CHECK_EQ(r.pm.running(0), next.enabled);
+      if (next.enabled)
+        CHECK(r.puts_out(0, next));
+      CHECK(r.clean());
+    }
 }
 
 TEST_CASE("rp1 pwm: disabling waits for an overflow at DUTY 0, then stops the channel") {

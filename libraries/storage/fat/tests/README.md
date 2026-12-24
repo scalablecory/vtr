@@ -6,7 +6,7 @@ each killed by the test it names. The sync group order and the two syncs before 
 (in `remove` and a shrinking `truncate`) survived the crash sweep, whose fresh volume's
 free clusters are zero, until the write-order tests were added.
 
-`tests/harness.hpp` holds what the four test binaries share: the disk, the volume helpers
+`tests/harness.hpp` holds what the test binaries share: the disk, the volume helpers
 that run each operation to completion, format, and the disk sizes.
 
 ## fat_test
@@ -62,9 +62,10 @@ with a fenced tail). Every LBA the volume computes comes from a layout
 first fails without it.
 
 "a directory entry's cluster past the volume is a bad chain, not a bitmap read" (check
-and repair given a bitmap of exactly `check_bitmap_words()` words, with all-ones words
-after it): the checker counts a bad chain and no cross-link, and writes nothing past the
-bitmap. It fails without ASan when the range check before `marked()` is removed.
+given a bitmap of exactly `check_bitmap_words()` words, repair one of
+`repair_bitmap_words()`, with all-ones words after it): the checker counts a bad chain and
+no cross-link, and writes nothing past the bitmap. It fails without ASan when the range
+check before `marked()` is removed.
 
 ## fat_cache_test
 
@@ -122,17 +123,50 @@ One recorded sweep: 309 cuts on FAT12 and FAT16, all mounted, 143 clean, 131 wit
 clusters, 50 with FAT copies differing, 28 with a size mismatch, 7 with orphan long
 names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
 
+No cut in the sweep leaves a volume whose repair is refused: the test requires each to
+succeed, with no undecided cluster. The checker finds no cross-link before the repair in
+any of them, and without one there is nothing to decide.
+
+## fat_claims_test
+
+`tests/fat_claims_test.cpp`: two entries on one cluster (README, "Crash consistency" point
+8), on FAT16. The damaged file is the root's first entry or its last, so that its victim
+is found after it and before it: a first cluster inside another file, or a link into one,
+costs the damaged file only; one claim under two names leaves the first; a sound claim to
+part of a file, to a whole one with another size, or to a directory's cluster changes no
+byte of the disk, refuses writes and leaves the volume dirty. A directory without its own
+`.` and `..` proves nothing (a file's data in its place, one that looks right but for the
+two names; an entry naming the directory it is in), nor does a file in one. The FAT32 root
+keeps its cluster. Eight shared first clusters are repaired, nine refused. A bitmap one
+word short is refused.
+
 ## fat_fuzz
 
 Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
 mounted, checked, walked, every file read, then a file created, written, read, truncated
 and removed and a directory made; every call must end, and no request may reach past the
-volume's last sector (`vtr/block/testing/fenced_device.hpp`). The checker's bitmap is a heap vector
-of exactly the words the volume needs, so ASan reports an index past it. Seeds:
-`mkfs.fat` images of each type with a directory and long names,
+volume's last sector (`vtr/block/testing/fenced_device.hpp`). The checker's bitmap is a
+heap vector of exactly the words the volume needs, so ASan reports an index past it.
+Seeds: `mkfs.fat` images of each type with a directory and long names,
 `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the
 first file's chain one cluster past the end), and `fat16_dir_cluster_past_volume` and
-`fat32_dir_cluster_past_volume` (the root's subdirectory entry naming cluster `0xfff5`
-and `0x0fff0003`, which the checker must range-check before its bitmap), and
+`fat32_dir_cluster_past_volume` (the root's subdirectory entry naming cluster `0xfff5` and
+`0x0fff0003`, which the checker must range-check before its bitmap), and
 `fat12_full_cache_append` (a FAT12 volume on which the write filled the cache and then
 needed a FAT entry across two sectors, which never came together).
+
+## fat_repair_fuzz
+
+`fuzz/repair_damage.hpp`: a volume of the type the first input byte picks, with 19 files
+whose bytes are known (long names, two chains each through the other, directories in
+directories, a file that holds a copy of a directory), up to 16 damages of five bytes each
+(a field of an entry, one entry's claim written into another, a link in either FAT, a byte
+of a directory), then `repair()`. Each file has the list of bytes it rests on: its slots,
+its links in the active FAT, and the same of the directories above it. A file none of
+whose bytes differs from the sound image's has to be there byte for byte, under its own
+entry or one that made the same claim, whether the repair succeeded or gave up. Seeds:
+`first_cluster_moved`, `first_cluster_moved_5` and `first_cluster_moved_7` (FAT12, FAT16
+and FAT32: `/FIRST`'s first cluster inside another file), and the first campaign's corpus.
+On the repair that let the first entry found keep a cluster, 29 of those 443 inputs lose a
+file. `fat_repair_check_test` checks the harness itself on each type: which files a damage
+touches, and that a file gone, cut or changed counts as lost.

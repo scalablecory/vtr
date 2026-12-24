@@ -233,6 +233,14 @@ struct aux_model {
   std::deque<std::uint8_t> received;
   unsigned fifo_room = 8; // bytes the transmit FIFO takes before it reports full
   bool drains = true;     // the FIFO empties as fast as it is written
+  bool overrun = false;   // a character was lost: LSR bit 1, until LSR is read
+  // A character from the line: lost when eight are waiting.
+  void arrives(char byte) {
+    if (received.size() == 8)
+      overrun = true;
+    else
+      received.push_back(static_cast<std::uint8_t>(byte));
+  }
   aux_model() {
     aux.add<aux_regs::irq>();
     aux.add<aux_regs::enables>();
@@ -277,6 +285,8 @@ struct aux_model {
           std::uint64_t v = 0;
           if (!m.received.empty())
             v |= 1;
+          if (std::exchange(m.overrun, false))
+            v |= 1u << 1;
           if (m.fifo_room)
             v |= 1u << 5;
           if (m.fifo_room == 8)
@@ -299,6 +309,7 @@ struct mailbox_model {
   std::uint64_t ram_bus = 0, ram_size = 0;
   std::deque<std::uint32_t> to_arm;          // mailbox 0
   unsigned busy_reads = 0;                   // status1 reads that report full before the write
+  bool never_empty = false;                  // status0 never says that mailbox 0 is empty
   bool answer = true;                        // the firmware answers at all
   bool answer_tags = true;                   // it knows the tags
   std::vector<std::uint32_t> foreign_before; // messages on other channels queued first
@@ -323,7 +334,8 @@ struct mailbox_model {
     s.add<r::status0>(
         0,
         [](void* c, space::slot&) noexcept -> std::uint64_t {
-          return static_cast<mailbox_model*>(c)->to_arm.empty() ? mailbox_regs::empty : 0;
+          const auto& m = *static_cast<mailbox_model*>(c);
+          return m.to_arm.empty() && !m.never_empty ? mailbox_regs::empty : 0;
         },
         nullptr, this);
     s.add<r::status1>(
