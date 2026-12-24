@@ -196,6 +196,17 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A39.** How many of the tree's entries build at all is unknown beyond A38's 36:
   `--check --compile` over every spec, once, in parts that fit the time limits, and what
   it finds repaired. (From the Windows PC's tools batch 5, 2026-12-23.)
+  - [x] A sample of five specs (e1000, fat, uri, http3, web-app; 242 entries): 227 build,
+    none does not, and 15 of web-app's were not checked (A40). So A38's 36, which
+    `--check-spec` finds by reading, may be most of it; a fault of another kind at a rate
+    under about 1 in 75 would not have shown. About 2 s an entry on the PC. (Batch 6,
+    2026-12-23.)
+- [ ] **A40.** `--check --compile` leaves a header's entry unchecked when no object that
+  includes it was built in the tree and none names it in an `#include` of its own (26 of
+  e1000's 26 until `e1000_test` was built, 19 of http3's 89, 15 of web-app's 46), and
+  counts it without saying which. `unit_for` (`tools/mutate/compile.py`) could ask
+  `tools/reach.py`'s include graph, which needs no build, and the summary could name
+  what to build. (From the Windows PC's tools batch 6, 2026-12-23.)
 
 Done:
 
