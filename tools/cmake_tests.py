@@ -238,6 +238,7 @@ class Interp:
         self.targets = {}  # name -> type
         self.sources = {}  # executable name -> absolute source paths
         self.commands = {}  # test name -> its COMMAND's first word
+        self.words = {}  # test name -> its COMMAND's words
         self.wrapped = {}  # test name -> the targets whose files its later words name
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
@@ -808,6 +809,7 @@ class Interp:
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
         self.commands[name] = rest[0] if rest else ''
+        self.words[name] = rest
         self.wrapped[name] = re.findall(r'\$<TARGET_FILE:([^>]+)>', ' '.join(rest[1:]))
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
@@ -884,6 +886,13 @@ def wraps_of(it):
     """{ctest name: whether it is a script run on a binary the preset builds} for every test
     (a TAP or namespace wrapper of a test binary), from an interpreter that ran."""
     return {name: any(t in it.sources for t in it.wrapped[name]) for name in it.tests}
+
+
+def manifest_of(it):
+    """What the configure would write to vtr-manifest.json: [{name, kind, dir, deps}] of the
+    components it defines, from an interpreter that ran."""
+    entries = split_list(it.global_properties.get('VTR_MANIFEST_ENTRIES', ''))
+    return [json.loads(e) for e in entries]
 
 
 CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)

@@ -19,6 +19,7 @@ renamed file under its old name too). Each check has one line:
   check-spec   tools/mutate.py --check-spec      but for a change of documents alone;
                                                  with --changed when no test can have
                                                  another name (include/, src/, a spec)
+  usage        tools/usage/usage.py check
 
 Everything runs when git cannot tell what changed, or when nothing did. The checks read the
 working tree: a [note] says when a commit of what is staged would hold less. No test runs
@@ -46,6 +47,14 @@ def names_no_test(f):
     return f.endswith(('.md', 'mutations.json')) or '/include/' in f or '/src/' in f
 
 
+def shows_usage(f):
+    """Whether `f` is a usage guide or its index, an example one may show, or what says which
+    components there are."""
+    return f.endswith(('USAGE.md', 'CMakeLists.txt')) or '/examples/' in f or \
+        under('cmake/', 'plan/phase-12l', 'tools/usage/', 'tools/plan',
+              'tools/generated_block.py')(f)
+
+
 # (name, the command, whether a changed file is one that the check reads). A command's {rev}
 # is what the change is counted from.
 CHECKS = (
@@ -59,6 +68,7 @@ CHECKS = (
     ('py_lint', ['tools/lint/py_lint.py', '--changed', '{rev}'],
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
+    ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
 )
 
 

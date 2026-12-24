@@ -383,12 +383,18 @@ function(vtr_benchmark)
 endfunction()
 
 # Hosted example executable.
-# A standalone example. RUN: also a test (exit status 0, with ARGS). FOOTPRINT <component>:
+# A standalone example. RUN: also a test (exit status 0, with ARGS). OUTPUT <file>: that
+# test also compares what the program prints with the file (tools/usage/run_example.py);
+# DRIVER <script.py>: the script starts the program, whose command is its arguments, and
+# what the script prints is compared (a server and its client). FOOTPRINT <component>:
 # registers <component>_footprint, the library's footprint gate (decision 0010, M1b item
 # 1): the example is its minimal consumer and must link nothing from libraries outside
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
-  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT" "SOURCES;DEPS;ARGS" ${ARGN})
+  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT;OUTPUT;DRIVER" "SOURCES;DEPS;ARGS" ${ARGN})
+  if(A_DRIVER AND NOT A_OUTPUT)
+    message(FATAL_ERROR "vtr_example(${A_NAME}): a DRIVER needs an OUTPUT to compare with")
+  endif()
   _vtr_unavailable(unavailable ${A_DEPS})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_EXAMPLES OR unavailable)
     return()
@@ -405,8 +411,19 @@ function(vtr_example)
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
-  if(A_RUN AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
-    add_test(NAME ${A_NAME}_runs COMMAND ${A_NAME} ${A_ARGS})
+  if((A_RUN OR A_OUTPUT) AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
+    set(command ${A_NAME})
+    if(A_OUTPUT)
+      set(driver "")
+      if(A_DRIVER)
+        set(driver ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${A_DRIVER})
+      endif()
+      # ctest puts the emulator only before a command that is itself a target.
+      set(command ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/usage/run_example.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver}
+        ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
+    endif()
+    add_test(NAME ${A_NAME}_runs COMMAND ${command} ${A_ARGS})
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
     _vtr_build_target(${A_NAME}_runs ${A_NAME})
   endif()
