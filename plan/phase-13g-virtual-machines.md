@@ -341,10 +341,12 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           CPU's AES: it is not in the registry's Windows list. All 23 pass there with
           `windows-crypto.patch`, which adds it. `x509` and `netstack` are not in the list
           either, and were not tried.
-    - [ ] The first AES-GCM numbers on Windows are not from a quiet machine (`tls_bench` with
-          `windows-crypto.patch`, 2026-12-23, load 3): sealing a 16 KiB record with AES-128
-          takes 680 us portable and 3.5 us with the CPU's instructions. QUIC's ring copy
-          has no number there: no benchmark goes through the rings.
+    - [x] AES-GCM on Windows has its first numbers (2026-12-23, quiet machine, AMD Ryzen 9
+          5950X; `tls_bench` with `windows-crypto.patch`, the median of three runs, lowest
+          and highest in brackets). Sealing a 16 KiB record with AES-128 takes 676 us
+          portable (664 to 750) and 3.43 us with the CPU's instructions (3.39 to 3.45), with
+          AES-256 889 us (880 to 919) and 4.00 us (3.93 to 4.03).
+    - [ ] QUIC's ring copy has no number on Windows: no benchmark goes through the rings.
     - [x] The last-line tier's `standalone` stage (`tools/ci/run.py`) builds each library's
           `vtr_<name>` and fails a library with sources and no target (`plan/tools.md`
           E19, 11bfe48a1, 2026-12-23); before, it looked for a target named `tcp` and
