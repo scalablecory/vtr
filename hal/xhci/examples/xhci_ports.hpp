@@ -1,7 +1,10 @@
 // What is plugged into the ports of an xHCI controller, for the bench and for a board.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <vtr/exec/executor.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/hid_keyboard.hpp>
@@ -41,8 +44,19 @@ vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executo
 struct plugged_in {
   unsigned port, usb_version; // 2 or 3
   std::uint16_t vendor, product;
-  const char* kind;
+  std::string_view kind; // or why it did not say
 };
+
+inline std::string_view kind_of(const vtr::usb::device& device,
+                                std::span<const std::byte> configuration) {
+  if (device.descriptor.device_class == 9)
+    return "a hub";
+  if (vtr::usb::hid::find_keyboard(configuration))
+    return "a keyboard";
+  if (vtr::usb::msc::find_storage(configuration))
+    return "a stick or a disk";
+  return "something else";
+}
 
 // Tells `show` about each port with something in it. Afterwards `controller.ready()` says
 // whether the controller still runs.
@@ -55,13 +69,8 @@ vtr::task<void> show_ports(Controller& controller, vtr::exec::executor& time, vt
     const auto met = co_await meet(controller, time, port, device, scratch);
     if (!met && met.error() == vtr::io::error::not_connected)
       continue;
-    const char* kind = !met                                            ? "something that fails"
-                       : device.descriptor.device_class == 9           ? "a hub"
-                       : vtr::usb::hid::find_keyboard(scratch.bytes()) ? "a keyboard"
-                       : vtr::usb::msc::find_storage(scratch.bytes())  ? "a stick or a disk"
-                                                                       : "something else";
     show({port, controller.port_major(port), device.descriptor.vendor, device.descriptor.product,
-          kind});
+          met ? kind_of(device, scratch.bytes()) : to_string(met.error())});
   }
 }
 // guide: end

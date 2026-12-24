@@ -60,8 +60,19 @@ on a board:
 struct plugged_in {
   unsigned port, usb_version; // 2 or 3
   std::uint16_t vendor, product;
-  const char* kind;
+  std::string_view kind; // or why it did not say
 };
+
+inline std::string_view kind_of(const vtr::usb::device& device,
+                                std::span<const std::byte> configuration) {
+  if (device.descriptor.device_class == 9)
+    return "a hub";
+  if (vtr::usb::hid::find_keyboard(configuration))
+    return "a keyboard";
+  if (vtr::usb::msc::find_storage(configuration))
+    return "a stick or a disk";
+  return "something else";
+}
 
 // Tells `show` about each port with something in it. Afterwards `controller.ready()` says
 // whether the controller still runs.
@@ -74,13 +85,8 @@ vtr::task<void> show_ports(Controller& controller, vtr::exec::executor& time, vt
     const auto met = co_await meet(controller, time, port, device, scratch);
     if (!met && met.error() == vtr::io::error::not_connected)
       continue;
-    const char* kind = !met                                            ? "something that fails"
-                       : device.descriptor.device_class == 9           ? "a hub"
-                       : vtr::usb::hid::find_keyboard(scratch.bytes()) ? "a keyboard"
-                       : vtr::usb::msc::find_storage(scratch.bytes())  ? "a stick or a disk"
-                                                                       : "something else";
     show({port, controller.port_major(port), device.descriptor.vendor, device.descriptor.product,
-          kind});
+          met ? kind_of(device, scratch.bytes()) : to_string(met.error())});
   }
 }
 ```
@@ -378,6 +384,40 @@ port 5: a keyboard
 
 What `meet` returns is in usb's guide, but for `no_buffer_space`: there was no memory for
 one more device. A task that gets no memory for itself throws `vtr::out_of_space`.
+
+**A broken device costs time, and the next one works.** Two old sticks and a keyboard:
+
+<!-- example: examples/xhci_drawer.cpp#drawer -->
+```cpp
+// A stick that takes an address and then says nothing.
+testing::breaking<testing::storage_model> silent;
+silent.how = testing::breaks::silent;
+silent.at = 2;
+// One that refuses the first thing it is asked.
+testing::breaking<testing::storage_model> refuses;
+refuses.how = testing::breaks::stall;
+testing::keyboard_model keyboard;
+on.chip.attach(5, &silent);
+on.chip.attach(6, &refuses);
+on.chip.attach(7, &keyboard);
+```
+
+The program is `show_ports` again, with a stopwatch:
+
+<!-- output: examples/xhci_drawer.out -->
+```text
+port 5: timed out
+port 6: unsupported
+port 7: a keyboard
+5687 ms in all
+```
+
+The silent stick took 5 of those seconds, and every port after it waited: `show_ports` and
+`watch` meet one device at a time, and have to. Every new USB device answers at the same
+address until it gets its own, so two at once would answer for each other. The driver sees
+to it that the one that failed stays out: its slot is taken back, and a USB 2 port is
+turned off once another is reset. `meet` on that port turns it on again. `watch` tries a
+device once, and again when somebody has pulled it out and put it back.
 
 ## Testing your program
 

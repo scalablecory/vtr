@@ -72,7 +72,7 @@ int vtr::platform::app_main() noexcept {
   }
   const bool runs = show_usb(at->value, usb->size, [](const plugged_in& device) {
     print("guides: usb: port %u, USB %u: %04x:%04x, %s\n", device.port, device.usb_version,
-          device.vendor, device.product, device.kind);
+          device.vendor, device.product, device.kind.data()); // a view of a literal
   });
   if (!runs) {
     print("guides: the USB controller does not run\n");

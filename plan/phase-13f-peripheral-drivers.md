@@ -485,7 +485,7 @@ QEMU models the blocks of the first six items; the last has register models.
       speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
       learns super speed and the 512-byte 09h control endpoint.
       `xhci_test` (on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
-      `xhci_bench`, `xhci_example`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
+      `xhci_bench`, `xhci_first`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
       and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
       `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
       `kernel_xhci_demo_footprint`.
