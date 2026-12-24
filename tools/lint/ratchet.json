@@ -741,7 +741,7 @@
   "hal/riscv/include/vtr/riscv/plic.hpp": ["parameter `c` of `setup`"],
   "hal/riscv/include/vtr/riscv/riscv.hpp": ["parameter `b` of `setup`", "parameter `h` of `set_external_handler`", "parameter `n` of `format`", "parameter `n` of `vformat`", "parameter `n` of `write`", "parameter `s` of `restore_interrupts`", "parameter `s` of `serial_console::write`", "parameter `s` of `soft_lines::set_sink`", "parameter `s` of `write`", "parameter `s` of `write`"],
   "hal/riscv/src/machine.cpp": ["name `l` in `vtr_rv_trap`"],
-  "hal/rp1/include/vtr/rp1/gpio.hpp": ["parameter `b` of `gpio_bank::level_awaiter::level_awaiter`", "parameter `h` of `gpio_bank::level_awaiter::await_suspend`", "parameter `t` of `gpio_bank::level_awaiter::level_awaiter`", "parameter `t` of `gpio_bank::pin::wait_edge`", "parameter `t` of `gpio_bank::pin::wait_level`"],
+  "hal/rp1/include/vtr/rp1/gpio.hpp": ["parameter `t` of `gpio_bank::pin::wait_edge`", "parameter `t` of `gpio_bank::pin::wait_level`"],
   "hal/rp2350/benchmarks/rp2350_bench.cpp": ["member `r` of `array_bus`"],
   "hal/rp2350/include/vtr/rp2350/clocks.hpp": ["parameter `b` of `clocks::clocks`", "parameter `c` of `pll_output_hz`"],
   "hal/rp2350/include/vtr/rp2350/dma.hpp": ["parameter `c` of `ch`", "parameter `c` of `dma::arm`", "parameter `c` of `dma::start`", "parameter `c` of `dma::valid`", "parameter `d` of `fifo_ring::pending`", "parameter `d` of `fifo_ring::resync`", "parameter `d` of `fifo_ring::start`", "parameter `n` of `fifo_ring::consume`"],

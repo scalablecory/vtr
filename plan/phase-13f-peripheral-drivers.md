@@ -307,6 +307,13 @@ QEMU models the blocks of the first six items; the last has register models.
             - [x] The adversarial review. BSF-08: a framebuffer whose message has another tag
                   unanswered is given back. One not aligned as asked is refused, and the
                   mailbox is waited for as long as Linux waits (1 s).
+              - [ ] That wait spins the single core: `mailbox_max_polls` (about 1 s of
+                    register polls, `hal/bcm2835/include/vtr/bcm2835/mailbox.hpp`), bounded
+                    once each for the full flag, the answer and `reclaim`, so a firmware that
+                    never answers stalls the executor up to about 3 s where Linux sleeps.
+                    Poll a deadline from the executor instead, as the bus drivers do (the
+                    README's "Bounded waits"), keeping the 1 s bound. (The lead, from the
+                    merge's intent review, 2026-12-23.)
             - [ ] `parse_framebuffer` accepts an address in the ARM's peripheral window
                   (0x3f000000 up on a BCM2837): where the window is depends on the SoC, so
                   the caller would have to pass it, as it does the end of the ARM's memory.
