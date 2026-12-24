@@ -8,13 +8,13 @@
    pushed with no fixes reported.
 
 2. **Process.** I read the brief's sources (test-suites.md sections 3 and 9, GAP-35 to
-   GAP-37, the rfc8446 survey's header, and `compliance.py`'s survey parsing), then started
-   three general-purpose subagents in parallel, one per survey file. Each one fetched
-   upstream test names with `gh api`, mapped them to our TEST_CASE names and the matrices,
-   and ran `compliance.py cases` on its own file. The walls were 652 s, 780 s and 982 s
-   (from the completion notices). That split worked: three independent files, and the
-   fetched output stayed out of my context. Knowing the result, I would have put these in
-   each brief from the start:
+   GAP-37, the rfc8446 survey's header, and `compliance.py`'s survey parsing), then
+   started three general-purpose subagents in parallel, one per survey file. Each one
+   fetched upstream test names with `gh api`, mapped them to our TEST_CASE names and the
+   matrices, and ran `compliance.py cases` on its own file. The walls were 652 s, 780 s
+   and 982 s (from the completion notices). That split worked: three independent files,
+   and the fetched output stayed out of my context. Knowing the result, I would have put
+   these in each brief from the start:
    - the docs-check rule that a backticked path must exist in our tree, since the three
      source lists cited upstream paths like tests/nghttp2_session_test.c and four were
      flagged;
@@ -60,9 +60,9 @@
      I propose `compliance.py summary --surveys`: per survey file, the count of each first
      word of the Status column, and `--rows untested` to list the row numbers. That would
      have replaced the by-hand cross-check of the plan's row lists.
-   - `compliance.py check` takes matrices only. A `check --surveys` that also validates the
-     Status vocabulary and the backticked names would have caught the path issue before
-     docs-check did.
+   - `compliance.py check` takes matrices only. A `check --surveys` that also validates
+     the Status vocabulary and the backticked names would have caught the path issue
+     before docs-check did.
 
 7. **Instructions.**
    - The brief's "if not, 'untested' (or 'not supported', ...)" conflicts with the rfc8446
