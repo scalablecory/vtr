@@ -12,7 +12,7 @@
 #                         turn; the first failure stops, unless --keep-going. A QEMU
 #                         test that timed out runs again alone: passing alone, it is a
 #                         "load timeout" line under [ok], not a failure
-#   deps                  dependency rules, includes of other components' private
+#   deps [--full]         dependency rules, includes of other components' private
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
 #                         generated indexes, the test cases the compliance matrices and
@@ -20,7 +20,10 @@
 #                         sweep of the files changed since main, no
 #                         -fno-exceptions or -fno-rtti outside cmake/ (decision 0096)
 #                         without a reason, every tool's unit tests (configures
-#                         build/linux-gcc when its manifest is older than a CMake file)
+#                         build/linux-gcc when its manifest is older than a CMake file).
+#                         When every file changed since origin/main is a document (*.md), a
+#                         `[skip]` line names what it leaves out: what reads linux-gcc, and
+#                         the unit tests that read no document. --full runs everything
 #   compliance            every compliance-matrix claim cites a test that exists; every
 #                         decision record's Governs line and cited items hold
 #   standalone           configure+build+test every library on its own
@@ -69,9 +72,9 @@ stage_packages() {
   python3 tools/release/package_test.py
 }
 
-stage_deps() {
-  # The manifest lists the components and their DEPS as of the last configure: a CMake
-  # file or the registry changed since (an edit, a merge) means configuring again.
+# The manifest lists the components and their DEPS as of the last configure: a CMake file or
+# the registry changed since (an edit, a merge) means configuring again.
+refresh_linux_gcc() {
   manifest=build/linux-gcc/vtr-manifest.json
   if [ -f "$manifest" ]; then
     newer=$(git ls-files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' cmake/registry.json \
@@ -85,9 +88,22 @@ stage_deps() {
   else
     cmake --preset linux-gcc >/dev/null
   fi
+}
+
+stage_deps() {
+  # A change of documents alone leaves out what reads no document, each with its reason
+  # (tools/ci/deps_reach.py, whose status 10 no crash gives); --full runs everything.
+  whole=1
+  if [ "${1:-}" != --full ]; then
+    reach=0
+    python3 tools/ci/deps_reach.py || reach=$?
+    [ "$reach" -ne 10 ] || whole=0
+  fi
+  # What reads the sources alone comes first, before a configure.
+  #
   # The documents (no build tree): component rows, links, anchors and cited paths, ticks
   # over gaps, the generated indexes, and PLAN.md's "What's left" with no phase file left
-  # in plan/ without an open item; then every tool's unit tests.
+  # in plan/ without an open item.
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
     python3 tools/plan.py check &&
@@ -112,8 +128,19 @@ stage_deps() {
     { ! git rev-parse -q --verify main >/dev/null ||
       python3 tools/lint/rewrap.py --selftest-tree --changed; } &&
     python3 tools/check-deps/exception_flags.py &&
-    python3 -m unittest discover -q -s tools/tests -p 'test_*.py' &&
     python3 tools/check-deps/check_deps.py --self-test &&
+    python3 tools/size/size_check.py --self-test &&
+    # The source checks over the whole tree (size, history, API comments, header bodies,
+    # names): stale ratchet entries of files nobody linted, and of files gone.
+    python3 tools/lint/source_lint.py --all &&
+    python3 tools/mutate.py --self-test || return 1
+  if [ "$whole" = 0 ]; then
+    python3 tools/ci/unit_tests.py --documents
+    return
+  fi
+  refresh_linux_gcc
+  # Every tool's unit tests, and that those reading documents are the ones above.
+  python3 tools/ci/unit_tests.py &&
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
     # Every linux-gcc test names what `check.py test` builds for it (a build-target:
     # label, build-nothing or its binary), or is held in tools/check-deps/unlabelled-tests.json:
@@ -122,13 +149,8 @@ stage_deps() {
     # Every compile command of each configured no-OS tree merges type-info names.
     python3 tools/check-deps/typeinfo_names.py &&
     # check.py list's test names without a configure, against ctest's in every configured
-    # tree; and the soft size rule's scanner.
-    python3 tools/cmake_tests.py --self-test &&
-    python3 tools/size/size_check.py --self-test &&
-    # The source checks over the whole tree (size, history, API comments, header bodies,
-    # names): stale ratchet entries of files nobody linted, and of files gone.
-    python3 tools/lint/source_lint.py --all &&
-    python3 tools/mutate.py --self-test
+    # tree.
+    python3 tools/cmake_tests.py --self-test
 }
 
 stage_compliance() {
@@ -250,6 +272,8 @@ run_stage() {
     # A QEMU test that timed out beside the others and passed alone (tools/ci/run.py
     # ctest): not a failure, and not hidden either.
     grep '^run.py ctest: load timeout' "$log" | sed 's/^run.py ctest: /    /' || true
+    # What a stage left out, with its reason (deps, for a change of documents alone).
+    grep '^\[skip\] deps: ' "$log" | sed 's/^/    /' || true
     return 0
   fi
   echo "ci: [FAIL] $label (${secs} s)"
@@ -335,7 +359,7 @@ case "$1" in
     for arg in "$@"; do
       case "$arg" in -h|--help) usage; exit 0 ;; esac
     done
-    if [ "$1" != build-test ] && [ $# -gt 1 ]; then
+    if [ "$1" != build-test ] && [ $# -gt 1 ] && [ "$*" != 'deps --full' ]; then
       echo "ci: $1 takes no argument: $2 (tools/ci.sh --help)" >&2
       exit 2
     fi ;;
@@ -345,7 +369,7 @@ case "$1" in
   build-test)
     shift
     build_test "$@" ;;
-  deps) run_stage deps stage_deps ;;
+  deps) run_stage deps stage_deps "${2:-}" ;;
   compliance) run_stage compliance stage_compliance ;;
   standalone) run_stage standalone stage_standalone ;;
   release) run_stage release stage_release ;;

@@ -824,12 +824,26 @@ Done:
       for each pending library, the target it will build or why it counts as
       header-only, from the configured trees, building nothing. (From the E19
       self-review, 2026-12-23.)
-- [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
-  CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
-  component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no
-  manifest; until then the tree-only checks run before the reconfigure. (From the
+- [ ] **E2.** What `ci.sh deps` leaves out for a change of documents alone. (From the
   workers' self-reviews, 2026-12-13: 211 s for a text-only branch; the deps worker: 75 s
   per CMake-touching merge.)
+  - [x] When every file changed since origin/main is a document (`*.md`), it leaves out
+    the configure with the four checks that read linux-gcc, and the tool tests that read
+    no document, each on a `[skip]` line with its reason (`tools/ci/deps_reach.py`).
+    Everything runs for any other file, a mutation spec included, when git cannot tell,
+    when nothing changed, in a CI run, and with `ci.sh deps --full`. The list of the
+    tests that read documents is checked by every full run (`tools/ci/unit_tests.py`
+    records what each test opens). The checks that read the sources alone run before the
+    configure. (The Windows PC's tools batch 6, 2026-12-23.)
+  - [ ] The dependency check without a configure: `cmake_tests.py` reads each component's
+    `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no manifest. It
+    saves nothing alone: the label check and the comparison of test names with ctest's
+    read the configured tree too (a configure takes 5 s on the PC).
+- [ ] **E20.** `tools/ci/unit_tests.py` runs the test files several at a time: they take
+  130 s of the stage's 150 s one after the other, and 38 s four at a time (all 110
+  passed so once, on the PC, load 1). Each file in a process of its own, the output in
+  order; first find which tests share a lock or a path. (From the Windows PC's tools
+  batch 6, 2026-12-23.)
 - [ ] **E6.** `ci.sh deps --profile` prints each step's seconds (whole-stage times swing
   about 10 s with load). (From the 13h tool batch 3 self-review, 2026-12-14.)
 - [ ] **E7.** Failures that say what to do: `ci.sh deps` names the phase file that

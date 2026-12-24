@@ -102,7 +102,7 @@ class Usage(unittest.TestCase):
             self.assertFalse(self.calls.exists(), 'a run started: %s' % args)
 
     def test_a_stage_refuses_an_argument_it_would_ignore(self):
-        for args in (['deps', '--bogus'], ['compliance', 'tcp']):
+        for args in (['deps', '--bogus'], ['compliance', 'tcp'], ['tidy', '--full']):
             p = self.run_ci(*args)
             self.assertEqual(p.returncode, 2, p.stdout)
             self.assertIn('ci: %s takes no argument: %s' % tuple(args), p.stderr)
@@ -193,6 +193,53 @@ class Deps(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertEqual(calls[-1], 'tools/decisions.py check')
 
+    # What needs the configured linux-gcc, and the unit tests that read no document.
+    LEFT_OUT = ['tools/ci/unit_tests.py', 'tools/check-deps/check_deps.py build/linux-gcc',
+                'tools/tests/build_target_labels.py linux-gcc --check',
+                'tools/check-deps/typeinfo_names.py', 'tools/cmake_tests.py --self-test']
+
+    def run_reach(self, status, *args):
+        """(process, calls) of a deps for which deps_reach.py exits with `status`."""
+        fake = Path(self.dir.name, 'bin', 'python3')
+        fake.write_text('#!/bin/sh\necho "$*" >>"%s"\ncase "$*" in *deps_reach.py) '
+                        'echo "[skip] deps: a thing: a reason"; exit %d ;; esac\n'
+                        % (self.calls, status))
+        p = subprocess.run(['sh', str(CI), 'deps', *args], env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        return p, self.calls.read_text().splitlines()
+
+    def test_documents_alone_leave_out_what_reads_none_and_say_so(self):
+        p, calls = self.run_reach(10)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual([c for c in calls if c in self.LEFT_OUT or 'preset' in c], [])
+        self.assertEqual(calls[-1], 'tools/ci/unit_tests.py --documents')
+        for kept in ('tools/check-deps/docs_check.py', 'tools/plan.py check',
+                     'tools/mutate.py --check-spec', 'tools/lint/source_lint.py --all'):
+            self.assertIn(kept, calls)
+        self.assertEqual(p.stdout.splitlines()[1:], ['    [skip] deps: a thing: a reason'])
+
+    def test_any_other_status_of_the_question_runs_everything(self):
+        for status in (0, 1, 2, 9, 11, 126):
+            _, calls = self.run_reach(status)
+            self.assertEqual([c for c in calls if c in self.LEFT_OUT], self.LEFT_OUT, status)
+            self.assertNotIn('tools/ci/unit_tests.py --documents', calls)
+            self.calls.unlink()
+
+    def test_full_runs_everything_and_asks_nothing(self):
+        p, calls = self.run_reach(10, '--full')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([c for c in calls if c in self.LEFT_OUT], self.LEFT_OUT)
+        self.assertNotIn('tools/ci/deps_reach.py', calls)
+
+    def test_a_failure_among_the_kept_checks_or_the_document_tests_fails(self):
+        for failing in ('mutate.py --self-test', 'unit_tests.py --documents'):
+            fake = Path(self.dir.name, 'bin', 'python3')
+            fake.write_text('#!/bin/sh\ncase "$*" in *deps_reach.py) exit 10 ;; *"%s") '
+                            'exit 1 ;; esac\n' % failing)
+            p = subprocess.run(['sh', str(CI), 'deps'], env=self.env, capture_output=True,
+                               text=True, timeout=60)
+            self.assertEqual(p.returncode, 1, failing)
+
     def test_compliance_no_longer_repeats_the_decisions_check(self):
         p = subprocess.run(['sh', str(CI), 'compliance'], env=self.env, capture_output=True,
                            text=True, timeout=60)
@@ -217,7 +264,7 @@ class DepsLogs(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', str(self.ci.parents[1])], check=True)
         bin_dir = Path(self.dir.name, 'bin')
         bin_dir.mkdir()
-        for tool, body in (('cmake', ''), ('python3', 'case "$*" in *"unittest discover"*) '
+        for tool, body in (('cmake', ''), ('python3', 'case "$*" in tools/ci/unit_tests.py*) '
                                            'exec sh "$VTR_FAKE_TESTS" ;; esac\n')):
             (bin_dir / tool).write_text('#!/bin/sh\n' + body)
             (bin_dir / tool).chmod(0o755)

@@ -83,7 +83,15 @@ Components:
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`
   (`foreign-includes.json`; tests `tools/tests/test_check_deps.py`, mutations
   `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
-  Every `tools/tests/test_*.py` runs in `ci.sh deps`.
+  Every `tools/tests/test_*.py` runs in `ci.sh deps` (`tools/ci/unit_tests.py`).
+- `ci/deps_reach.py`: what `ci.sh deps` leaves out when every file changed since
+  origin/main is a document (`*.md`): the checks that read the configured linux-gcc, and
+  the tool tests that read no document. Each is on a `[skip]` line with its reason.
+  Everything runs for any other changed file, when git cannot tell, when nothing changed,
+  in a CI run, and with `tools/ci.sh deps --full`. The tests that read documents are its
+  `DOCUMENT_TESTS`; a full run fails when another test opens one, so a new one is added
+  there. Tests: `tools/tests/test_deps_reach.py`, `tools/tests/test_ci_sh.py`; mutations:
+  `tools/tests/deps_reach_mutations.json`.
 - `registry.py`: cmake/registry.json for the Python tools, and each component's symbol
   namespaces from its headers and sources (`namespace_of`; a `testing/` header's
   namespace counts unless another component opens it outside its testing headers), the
