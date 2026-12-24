@@ -12,34 +12,36 @@ namespace machine = vtr::machine;
 // The far end takes a byte out of the port each 87 us, as at 115200 baud, or takes none.
 struct far_end {
   std::uint64_t now_us = 0;
-  int queued = 0;
+  std::string queued; // in the port, at most 16 bytes
   bool reading = true;
-  std::string text;
+  std::string read;
+
+  void pass_1us() {
+    if (++now_us % 87 == 0 && reading && !queued.empty()) {
+      read += queued.front();
+      queued.erase(0, 1);
+    }
+  }
 };
 
 // The port: what your board's UART has to answer.
 struct uart {
   far_end* wire;
-  bool room() noexcept { return wire->queued < 16; }
-  void send(std::uint8_t byte) noexcept {
-    ++wire->queued;
-    wire->text += static_cast<char>(byte);
-  }
+  bool room() noexcept { return wire->queued.size() < 16; }
+  void send(std::uint8_t byte) noexcept { wire->queued += static_cast<char>(byte); }
   std::uint64_t ticks() noexcept { return wire->now_us; }
   std::uint64_t stall_ticks() noexcept { return 100'000; } // 100 ms
-  void pause() noexcept {                                  // time passes
-    if (++wire->now_us % 87 == 0 && wire->reading && wire->queued > 0)
-      --wire->queued;
-  }
+  void pause() noexcept { wire->pass_1us(); }
 };
 
 class console {
 public:
   explicit console(far_end& wire) : line_(uart{&wire}) {}
   void write(std::string_view text) {
-    if (const std::uint64_t lost = line_.begin()) { // the port takes text again
+    // Before each text: starts its wait, and says what was lost if the port takes text again.
+    if (const std::uint64_t lost = line_.begin()) {
       put("[" + std::to_string(lost) + " characters lost]\n");
-      line_.not_told(lost); // counts them again if that did not get through either
+      line_.not_told(lost); // for next time, if the port has stalled on that very message
     }
     put(text);
   }
@@ -68,8 +70,11 @@ int main() {
   timed("the next", "vtr: 2 clients\n");
   timed("and the next", "vtr: 3 clients\n");
   wire.reading = true;
-  wire.queued = 0;
+  for (int us = 0; us < 5000; ++us)
+    wire.pass_1us();
   timed("a line that is read", "vtr: 4 clients\n");
 
-  std::print("\nwhat arrived:\n{}", wire.text);
+  while (!wire.queued.empty())
+    wire.pass_1us();
+  std::print("\nwhat the far end read:\n{}", wire.read);
 }

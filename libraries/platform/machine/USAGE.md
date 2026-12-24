@@ -27,34 +27,36 @@ namespace machine = vtr::machine;
 // The far end takes a byte out of the port each 87 us, as at 115200 baud, or takes none.
 struct far_end {
   std::uint64_t now_us = 0;
-  int queued = 0;
+  std::string queued; // in the port, at most 16 bytes
   bool reading = true;
-  std::string text;
+  std::string read;
+
+  void pass_1us() {
+    if (++now_us % 87 == 0 && reading && !queued.empty()) {
+      read += queued.front();
+      queued.erase(0, 1);
+    }
+  }
 };
 
 // The port: what your board's UART has to answer.
 struct uart {
   far_end* wire;
-  bool room() noexcept { return wire->queued < 16; }
-  void send(std::uint8_t byte) noexcept {
-    ++wire->queued;
-    wire->text += static_cast<char>(byte);
-  }
+  bool room() noexcept { return wire->queued.size() < 16; }
+  void send(std::uint8_t byte) noexcept { wire->queued += static_cast<char>(byte); }
   std::uint64_t ticks() noexcept { return wire->now_us; }
   std::uint64_t stall_ticks() noexcept { return 100'000; } // 100 ms
-  void pause() noexcept {                                  // time passes
-    if (++wire->now_us % 87 == 0 && wire->reading && wire->queued > 0)
-      --wire->queued;
-  }
+  void pause() noexcept { wire->pass_1us(); }
 };
 
 class console {
 public:
   explicit console(far_end& wire) : line_(uart{&wire}) {}
   void write(std::string_view text) {
-    if (const std::uint64_t lost = line_.begin()) { // the port takes text again
+    // Before each text: starts its wait, and says what was lost if the port takes text again.
+    if (const std::uint64_t lost = line_.begin()) {
       put("[" + std::to_string(lost) + " characters lost]\n");
-      line_.not_told(lost); // counts them again if that did not get through either
+      line_.not_told(lost); // for next time, if the port has stalled on that very message
     }
     put(text);
   }
@@ -83,10 +85,13 @@ int main() {
   timed("the next", "vtr: 2 clients\n");
   timed("and the next", "vtr: 3 clients\n");
   wire.reading = true;
-  wire.queued = 0;
+  for (int us = 0; us < 5000; ++us)
+    wire.pass_1us();
   timed("a line that is read", "vtr: 4 clients\n");
 
-  std::print("\nwhat arrived:\n{}", wire.text);
+  while (!wire.queued.empty())
+    wire.pass_1us();
+  std::print("\nwhat the far end read:\n{}", wire.read);
 }
 ```
 
@@ -96,9 +101,9 @@ a line: 1.0 ms
 the first line that nobody reads: 100.0 ms
 the next: 0.0 ms
 and the next: 0.0 ms
-a line that is read: 1.9 ms
+a line that is read: 1.8 ms
 
-what arrived:
+what the far end read:
 vtr: network up, 192.0.2.7
 [44 characters lost]
 vtr: 4 clients
@@ -108,14 +113,18 @@ A loop that waits for room in the port would still be waiting. Here the first te
 nobody reads costs 100 ms, the ones after it one look at the port each, and when the far
 end is back it hears how much it missed.
 
-`uart` is all that you write for your board: is there room, send a byte, what time is it,
-how long may a text wait, and what to do between two looks. The clock has to go on with
-interrupts off. `serial_line` does the rest, and turns `\n` into `\r\n`. It is for one
+`uart` is what your board has to answer: is there room, send a byte, what time is it, how
+long may a text wait, and what to do between two looks. Use a clock that goes on with
+interrupts off: a console is written to there too, and with a clock that stands still the
+wait has no end. `console` is yours as well, and the same for each port: `begin()` before
+each text, `put` for each character, which also turns `\n` into `\r\n`. It is for one
 context at a time, so two cores need a lock around it.
 
-A slow far end is not a dead one. At 6,400 baud or more nothing is lost with a bound of
-100 ms. One that takes a byte only now and then can hold a long text for seconds, so size
-your texts with that in mind. Before a panic's last words, `try_again()` waits once more.
+A slow far end is not a dead one. The bound is for all the waiting in a text, and each
+character that gets through earns a 64th of it back. So with 100 ms a port that takes a
+character each 1.5 ms (6,400 baud) never runs out, however long the text. It also means
+that a port which takes one now and then holds a text of 4,096 characters for up to 6.5 s.
+Before a panic's last words, `try_again()` waits for a stalled port once more.
 
 Link `vtr::machine`.
 
@@ -144,10 +153,37 @@ const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
   buffer.commit(512);
   return nullptr;
 }
+
+// Writes what is in the buffer. The device changes nothing there, so any buffer in reach will do.
+template <machine::dma_domain Memory>
+bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
+  const auto address = memory.map(buffer, machine::dma_direction::to_device);
+  if (!address)
+    return false;
+  device.write(*address);
+  memory.unmap(buffer, machine::dma_direction::to_device);
+  return true;
+}
 ```
 
-A `vtr::lease` is a buffer with its owner's name on it, from the library `buffer`: some
-bytes that are filled, and room after them (`tailroom`), which `commit` counts as filled.
+All of it comes from `vtr/machine/machine.hpp`, and the test for shared lines from
+`vtr/machine/dma_lines.hpp`. A `vtr::lease` is a buffer with its owner's name on it, from
+the library `buffer`: `bytes()` are the filled ones, `append(n)` gives you room to fill,
+and `commit(n)` counts as filled what a device has written after them. The address from
+`map` is that of the first filled byte, or of the first free one in an empty buffer. Its
+`value` is the number for the device's register.
+
+The direction says what a board without coherent devices has to do:
+
+| Direction | `map` | `unmap` |
+|---|---|---|
+| `to_device`: it reads | writes the cache back | nothing |
+| `from_device`: it writes | drops the cache's lines | drops them again |
+| `both` | the two of them | drops them |
+
+`dma_read_direction` picks between the last two for a buffer that a device is to fill:
+what is in it already must not be dropped. Call `unmap` in each case; on a system that
+counts its mappings, it gives one back.
 
 The board says how its memory looks. `linear_dma_domain` makes a domain of that and of a
 window, the part that the device reaches and what it calls it. On a real board, `phys_of`
@@ -196,6 +232,11 @@ try_at(4096);
 // The driver that nobody should write: the right address, and no map and unmap.
 device.read(vtr::dma_addr{0xc000'0000 + 2048});
 std::println("by hand at 2048: {}", text(std::span(board::cache).subspan(2048)));
+
+auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(1024, 512));
+std::ranges::fill(buffer.append(512), std::byte{'x'});
+if (write_sector(device, memory, buffer))
+  std::println("on the disk: {}", std::string_view(device.sector));
 ```
 
 <!-- output: examples/machine_dma.out -->
@@ -204,10 +245,11 @@ buffer at 1024: sector 7
 buffer at 1032: shares a cache line with other data
 buffer at 4096: out of the disk's reach
 by hand at 2048: --------
+on the disk: xxxxxxxx
 ```
 
-The last line is the fault from the first paragraph. The disk has written its sector, and
-the processor reads what its cache had before. The second line is the same fault in a
+The line at 2048 is the fault from the first paragraph. The disk has written its sector,
+and the processor reads what its cache had before. The second line is the same fault in a
 rarer form: when a line of the cache holds the end of your buffer and somebody else's
 counter, one of the two writes can be lost. `owns_dma_lines` finds that before the
 transfer.
@@ -216,15 +258,19 @@ On a board whose devices see the cache (`coherent` is true), the driver's text s
 is, and the maintenance and the test for shared lines are not compiled into it.
 
 Memory that a driver shares with the device all the time, a ring of descriptors, is mapped
-once with `map_static`, and nothing is cleaned for it. A driver that keeps its ring in
-cached memory therefore says what it needs: `static_assert(Memory::coherent)`.
+once with `map_static(span)`, and nothing is cleaned for it. A driver that relies on more
+says so with `static_assert(Memory::coherent)`, as this repository's virtio and NVMe
+drivers do, and then does not compile for a board like the one above. There, a ring has to
+be in memory that is mapped uncached, or be cleaned entry by entry; the library has no
+part for that.
 
 ## When it goes wrong
 
 - `map` answers `dma_error::unaddressable` when any byte of the buffer is outside the
-  window. The mapping covers the whole room of the buffer, not only the part that you mean
-  to use, so a large buffer at the end of the window is refused for a small read. Copy
-  through a buffer in reach, or give the driver's pool memory that is.
+  window. (A domain that has a limited number of mappings can also say `exhausted`.) The
+  mapping covers the whole room of the buffer, not only the part that you mean to use, so
+  a large buffer at the end of the window is refused for a small read. Copy through a
+  buffer in reach, or give the driver's pool memory that is.
 - Between `map` and `unmap` the buffer is the device's. What you write there can be
   overwritten, and what you read can be old.
 - A type that is no `dma_domain` or `console` stops the compiler at the driver that wants
@@ -235,8 +281,8 @@ cached memory therefore says what it needs: `static_assert(Memory::coherent)`.
 
 Both programs above are tests as they stand. Your driver is a template over the domain,
 so on your PC it takes a model of the board and in the image the board itself. The model
-of a cache is ten lines, and it shows a forgotten `unmap` each time, where a real cache
-may have dropped the line by luck.
+of a cache is ten lines, and it shows a forgotten `map` on the way out and a forgotten
+`unmap` on the way in each time, where a real cache may have dropped the line by luck.
 
 ## Where it stands
 

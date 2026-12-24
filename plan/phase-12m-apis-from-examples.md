@@ -158,6 +158,24 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::println("no ACPI tables here");` breaks 2: wanted
         `acpi::describe(tables.error())`, as the shared item on errors asks.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `pci` ([guide](../libraries/platform/pci/USAGE.md)): from a class of device to its
+      mapped registers and interrupts in one call, and names for what the specification
+      numbers. Target example: examples/pci_target.cpp (new): the board and the disk of
+      `examples/pci_assign.cpp`, the disk started in three lines, and started again after
+      a reset by the same three.
+      - `std::string_view kind(std::uint8_t class_code) {` breaks 4: wanted
+        `device.kind()` and `pci::kind::nvme`.
+      - `std::print(" to bus {}", device.read8(pci::reg::secondary_bus));` breaks 2:
+        wanted `device.bridge()->secondary`.
+      - `if (pci::msix_info vectors; device.read_msix(vectors))` breaks 2: wanted
+        `if (const auto msix = device.msix())`.
+      - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
+        breaks 1: wanted `pci::open(device, host, map)`, or a reason.
+      - `found.restore(b, port);` breaks 4: wanted a reset that restores, with the
+        interrupts too.
+      - Holds 3: a file, a window and a simulated machine are one `config_access` each.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
 - [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
       through, and the groups that share a cache in one call. Target example:
       examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
@@ -172,9 +190,15 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`.
       - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
         wanted `m.node_of(device)`.
+      - "distinct caches; others are counted in `caches_ignored`" breaks 5: wanted room
+        for the caches of 256 processors.
       - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
       - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
-      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] Defect: `max_caches` is 64 where `max_cpus` is 256. `topology-linux` adds each
+        CPU's caches in turn, so with a level 1 pair and a level 2 to a core the table is
+        full after some 21 cores, and `cache_of(id, 3)` is `nullptr` for the CPUs whose
+        level 3 cache comes later. A fake sysfs tree of 32 cores in four groups would show
+        it. Read from the code, not seen on a machine.
 
 ### Batch 10, platform, the buses
 

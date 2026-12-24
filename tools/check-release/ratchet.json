@@ -163,7 +163,6 @@
     "nvme": ["no Names: line"],
     "oscillator": ["no Names: line"],
     "partition": ["no Names: line"],
-    "pci": ["no Names: line"],
     "pools": ["no Names: line"],
     "quic": ["no Names: line"],
     "random": ["no Names: line"],

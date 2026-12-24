@@ -2,9 +2,9 @@ a line: 1.0 ms
 the first line that nobody reads: 100.0 ms
 the next: 0.0 ms
 and the next: 0.0 ms
-a line that is read: 1.9 ms
+a line that is read: 1.8 ms
 
-what arrived:
+what the far end read:
 vtr: network up, 192.0.2.7
 [44 characters lost]
 vtr: 4 clients

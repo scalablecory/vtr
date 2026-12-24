@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- `USAGE.md`, the usage guide, with three examples in the place of the old one. The README
+- `USAGE.md`, the usage guide, with four examples in the place of the old one. The README
   has the common sections and names the hazards "an empty `allowed` means every CPU",
   "`node_cpus` and `smt_siblings` answer for the whole machine" and "a machine larger than
   the model is described in part".

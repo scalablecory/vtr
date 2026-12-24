@@ -41,9 +41,13 @@ private:
 // The disk: it writes a sector to an address of its bus, where the memory is at 0xc0000000.
 struct disk {
   void read(vtr::dma_addr to) {
-    constexpr std::string_view sector = "sector 7";
     std::memcpy(&board::chips[to.value - 0xc000'0000], sector.data(), sector.size());
   }
+  // The other way: it keeps what it finds in memory there.
+  void write(vtr::dma_addr from) {
+    std::memcpy(sector.data(), &board::chips[from.value - 0xc000'0000], sector.size());
+  }
+  std::array<char, 8> sector = {'s', 'e', 'c', 't', 'o', 'r', ' ', '7'};
 };
 
 // guide: driver
@@ -62,6 +66,17 @@ const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
   memory.unmap(buffer, direction);
   buffer.commit(512);
   return nullptr;
+}
+
+// Writes what is in the buffer. The device changes nothing there, so any buffer in reach will do.
+template <machine::dma_domain Memory>
+bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
+  const auto address = memory.map(buffer, machine::dma_direction::to_device);
+  if (!address)
+    return false;
+  device.write(*address);
+  memory.unmap(buffer, machine::dma_direction::to_device);
+  return true;
 }
 // guide: end
 
@@ -92,5 +107,10 @@ int main() {
   // The driver that nobody should write: the right address, and no map and unmap.
   device.read(vtr::dma_addr{0xc000'0000 + 2048});
   std::println("by hand at 2048: {}", text(std::span(board::cache).subspan(2048)));
+
+  auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(1024, 512));
+  std::ranges::fill(buffer.append(512), std::byte{'x'});
+  if (write_sector(device, memory, buffer))
+    std::println("on the disk: {}", std::string_view(device.sector));
   // guide: end
 }

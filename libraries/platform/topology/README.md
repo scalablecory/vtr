@@ -28,6 +28,7 @@ API: `vtr/topology/topology.hpp`.
 
 Examples: `examples/topology_workers.cpp` (one worker to a core, grouped by cache, also in
 a container), `examples/topology_nodes.cpp` (a core for one thread on each node),
+`examples/topology_pairs.cpp` (a partner that shares the cache),
 `examples/topology_lists.cpp` (lists refused, a machine too large).
 
 Untrusted input: CPU lists, sizes and type names read from files (`topology_parse_fuzz`).
@@ -52,7 +53,9 @@ blocks or runs in the background. Queries scan the CPU list (at most 256 entries
 - `node_cpus` and `smt_siblings` answer for the whole machine, allowed or not: `&` them
   with `usable()`.
 - A machine larger than the model is described in part, with the rest in the ignored
-  counts; whether to place threads on such a part is the composition's choice.
+  counts; whether to place threads on such a part is the composition's choice. With three
+  caches to a core the cache table is full after some 21 cores, and `cache_of` then knows
+  no level 3 cache for the rest.
 
 ## Not supported
 

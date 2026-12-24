@@ -71,9 +71,11 @@ already.
 
 A `machine` is a plain struct that you fill and read: processors with their core, socket
 (`package`) and memory (`node`), caches with the processors that share them, and `allowed`
-for the ones that are yours. Leave that empty and all of them are. `one_per_core(0)` picks
-from the allowed ones on node 0, and most desktops have only that node. It gives a
-`cpu_set`, which `&` cuts down to those that are in another. Link `vtr::topology`.
+for the ones that are yours. Leave that empty and all of them are; `usable()` says which
+that makes. What you leave out is one socket, one node and a cache for data and
+instructions alike. `one_per_core(0)` picks the lowest allowed processor of each core on
+node 0, and most desktops have only that node. It gives a `cpu_set`, which `&` cuts down
+to those that are in another. Link `vtr::topology`.
 
 For the machine that you are on, the component `topology-linux` fills the struct on Linux:
 `topology::linux_sysfs::discover(m)` reads the processors, caches and nodes from `/sys`,
@@ -138,23 +140,63 @@ node 1: 4 answers fast
   work on: 5 6 7 13 14 15
 ```
 
-`smt_siblings(id)` is the core of a processor, itself included. Cores are counted within
-their socket, so core 0 is there twice, and the library keeps the two apart. Like
-`node_cpus`, it speaks of the machine and not of what you may use, hence the `&` with
-`usable()`.
+(`print` is a few lines of the example that write a set.) `smt_siblings(id)` gives all
+processors on the core of `id`, itself included. Cores are counted within their socket, so
+core 0 is there twice, and the library keeps the two apart. `node_cpus(node)` gives all
+processors of a node. Both speak of the machine and not of what you may use, hence the `&`
+with `usable()`.
 
-For a pair of threads that hand data to each other, `m.cache_of(id, 3)` gives the cache of
-level 3 that `id` uses, or `nullptr` when it is not known, and its `shared` set is where
-the partner should be.
+`one_per_core` takes 20 us for 128 processors on a laptop of 2013, and four times that for
+twice as many, so ask when the program starts, and keep the answer.
 
-`one_per_core` goes through the whole list once for each processor in it (20 us for 128 of
-them, on a laptop of 2013), so ask when the program starts, and keep the answer.
+## Find a partner that shares the cache
+
+Two threads that hand data to each other want two cores and one cache.
+
+<!-- example: examples/topology_pairs.cpp#partner -->
+```cpp
+// One processor on another core than `id` that shares its level 3 cache and is ours to use.
+std::optional<unsigned> partner_of(const topo::machine& m, unsigned id) {
+  const topo::cpu* self = m.find(id);
+  const topo::cache* cache = m.cache_of(id, 3);
+  if (!self || !cache)
+    return std::nullopt; // no such processor, or its cache is not known
+  const topo::cpu_set others = m.one_per_core(self->node) & cache->shared;
+  for (unsigned other = 0; other < topo::max_cpus; ++other)
+    if (others.contains(other) && !m.smt_siblings(id).contains(other))
+      return other;
+  return std::nullopt;
+}
+```
+
+Six cores of two threads, a cache for each three of them, and processors 4 and 8 to 11 are
+somebody else's:
+
+<!-- example: examples/topology_pairs.cpp#use -->
+```cpp
+m.allowed = *topo::parse_cpu_list("0-3,5-7");
+for (const unsigned id : {0u, 2u, 6u})
+  if (const auto partner = partner_of(m, id))
+    std::println("{} hands its data to {}", id, *partner);
+  else
+    std::println("{} has nobody to share its cache with", id);
+```
+
+<!-- output: examples/topology_pairs.out -->
+```text
+0 hands its data to 2
+2 hands its data to 0
+6 has nobody to share its cache with
+```
+
+The set `shared` alone is not the answer. It has `id` itself in it, the second thread of
+its core, and processors that are not yours.
 
 ## When it goes wrong
 
 A plan is only as good as what is known. When nothing is, `single_node` makes a machine of
-a number, and says of it that it is a guess. The struct holds 256 processors and 64
-caches, and a larger machine is not cut off in silence:
+a number, and says of it that it is a guess. The struct holds 256 processors, and counts
+what does not fit:
 
 <!-- example: examples/topology_lists.cpp#guess -->
 ```cpp
@@ -164,8 +206,14 @@ std::println("{} processors on {} node, {} ignored, a guess: {}", m.cpu_count, m
              m.cpus_ignored, m.fallback);
 ```
 
-Look at `fallback` before you give up a second thread for a core's sake: in a guess every
-processor is a core of its own. A cache whose `size` is 0 is one of unknown size.
+It prints the last line of the output below. In a guess each processor counts as a core,
+so `one_per_core` gives all of them, second threads too.
+
+There is room for 64 caches, and that is soon full: with three to a core, for data,
+instructions and level 2, some twenty cores fill it. The first ones added are kept,
+`caches_ignored` counts the others, and `cache_of` answers `nullptr` for a cache that is
+not there. A plan by level 3 needs an answer for that, as `partner_of` has. A cache whose
+`size` is 0 is one of unknown size.
 
 Lists of processors arrive as text, from Linux or from your own settings.
 `parse_cpu_list` reads them, and refuses a wrong one whole:
@@ -192,8 +240,10 @@ for (const auto* text : {"0-3,8", "", "0-511", "3-1", "0-3,", "0,x"}) {
 256 processors on 1 node, 44 ignored, a guess: true
 ```
 
-The first program puts a `*` before its calls because the text is its own. Yours comes
-from a user, so look first. And mind the empty list: it is a good one, and as `allowed` it
+What comes back is a `std::optional`. The first program puts a `*` before its calls
+because the text is its own; yours comes from a user, so check. A processor past 255 is
+ignored and counted, and one that the machine does not have is in the set all the same,
+until `usable()` drops it. And mind the empty list: it is a good one, and as `allowed` it
 means every processor.
 
 ## Testing your program
@@ -206,8 +256,8 @@ of each core. No such machine is needed, and no thread is started.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is ready to place threads on Linux, and a web server of this repository does. The
-answers are right and the questions are few, so a plan of your own soon counts to 256.
+It is ready to place threads on Linux, and a web server of this repository does. There are
+few questions to ask, so a plan of your own soon counts to 256.
 
 - `for (unsigned id = 0; id < topo::max_cpus; ++id)` breaks 1: a set cannot be gone
   through, so each program counts and asks. Wanted: `for (unsigned id : workers)`.
@@ -218,5 +268,8 @@ answers are right and the questions are few, so a plan of your own soon counts t
 - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
   breaks 1: a machine for a test is written with a loop, a cast and a count kept by hand.
   Wanted: `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`.
+- "distinct caches; others are counted in `caches_ignored`" breaks 5: on a server with
+  many cores the plan has to do without some of the level 3 caches. Wanted: room for the
+  caches of 256 processors.
 - "Device locality (which node a NIC or its queues are attached to)" breaks 4: a thread
   that serves a network card belongs on the card's node. Wanted: `m.node_of(device)`.

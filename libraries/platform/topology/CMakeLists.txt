@@ -11,5 +11,7 @@ vtr_example(NAME topology_workers SOURCES examples/topology_workers.cpp DEPS top
   OUTPUT examples/topology_workers.out FOOTPRINT topology)
 vtr_example(NAME topology_nodes SOURCES examples/topology_nodes.cpp DEPS topology
   OUTPUT examples/topology_nodes.out)
+vtr_example(NAME topology_pairs SOURCES examples/topology_pairs.cpp DEPS topology
+  OUTPUT examples/topology_pairs.out)
 vtr_example(NAME topology_lists SOURCES examples/topology_lists.cpp DEPS topology
   OUTPUT examples/topology_lists.out)
