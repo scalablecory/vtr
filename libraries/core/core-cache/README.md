@@ -2,7 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0029 (heap topology).
 
-Names: target `vtr::core-cache`, include `<vtr/core-cache/...>`, namespace `vtr::core_cache`.
+Names: target `vtr::core-cache`, include `<vtr/core-cache/...>`, namespace
+`vtr::core_cache`.
 
 Per-core allocation caches with batched remote return. One region (from a NUMA node's
 memory provider) is split into equal per-core spans. A core allocates from its own span

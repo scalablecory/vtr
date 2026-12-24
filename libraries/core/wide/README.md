@@ -4,9 +4,9 @@ Status: experimental (0.1.0). Decision 0031.
 
 Names: target `vtr::wide`, include `<vtr/wide/...>`, namespace `vtr::wide`.
 
-Fixed-width multi-precision integers: `UInt<Bits>` and `Int<Bits>` (two's complement), Bits
-a multiple of 64, for exact arithmetic wider than a machine word (time-stability sums,
-fixed-point time, exact rational results). [USAGE.md](USAGE.md) shows it in use.
+Fixed-width multi-precision integers: `UInt<Bits>` and `Int<Bits>` (two's complement),
+Bits a multiple of 64, for exact arithmetic wider than a machine word (time-stability
+sums, fixed-point time, exact rational results). [USAGE.md](USAGE.md) shows it in use.
 
 - Value types; everything is `constexpr`, freestanding and allocation-free.
 - `+ - * / % << >> & | ^ ~`, comparisons, wrapping modulo 2^Bits like the built-in
@@ -61,18 +61,18 @@ digits (with a leading `-` for `Int`), assembly or SIMD paths.
 ## Verification
 `tests/wide_tests.hpp`, built twice (`wide_test` with the native limb, `wide32_test` with
 32-bit limbs): 20,000 random 128-bit add, sub, mul, div, mod, shifts and comparisons
-against `unsigned __int128` and `__int128` (overflow flags against `__builtin_*_overflow`),
-operands drawn from edge patterns (zero, all ones, top bit, runs) at random lengths;
-division of 192 to 1024 bits against bit-by-bit long division; Knuth D's add-back and
-double-correction patterns; multiplication identities; `isqrt` bounds; correctly rounded
-`to_double` including ties above 128 bits; decimal round trips; and `static_assert`s that
-the operations work in constant expressions.
+against `unsigned __int128` and `__int128` (overflow flags against
+`__builtin_*_overflow`), operands drawn from edge patterns (zero, all ones, top bit, runs)
+at random lengths; division of 192 to 1024 bits against bit-by-bit long division; Knuth
+D's add-back and double-correction patterns; multiplication identities; `isqrt` bounds;
+correctly rounded `to_double` including ties above 128 bits; decimal round trips; and
+`static_assert`s that the operations work in constant expressions.
 
 ## Benchmarks
 `benchmarks/wide_bench.cpp` (`wide_bench`). Measured 2026-12-09, Intel Core i7-4810MQ
-(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at load
-11 was within 10%).
+(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
+not pinned, under the machine lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at
+load 11 was within 10%).
 
 | Operation | ns/op |
 |---|---|

@@ -17,7 +17,7 @@ std::uint64_t nanoseconds(std::uint64_t ticks) {
 
 int main() {
   std::puts("after      in 64 bits            with uint128");
-  for (const auto [name, seconds] :
+  for (const auto& [name, seconds] :
        {std::pair("5 seconds", 5), {"6 seconds", 6}, {"a day", 86400}, {"a year", 31536000}}) {
     const std::uint64_t ticks = static_cast<std::uint64_t>(seconds) * ticks_per_second;
     std::printf("%-10s %-21llu %llu\n", name, static_cast<unsigned long long>(in_64_bits(ticks)),

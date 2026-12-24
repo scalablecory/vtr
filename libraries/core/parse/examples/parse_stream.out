@@ -1,0 +1,2 @@
+linking main.o: ok
+linking test.o: undefined reference

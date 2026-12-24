@@ -178,10 +178,11 @@ exception_ptr to cross cores.
   follows the standard: `rtti_divergences` in `testing/rtti_cases.hpp` lists them.
 - An `exception_ptr` that crosses cores panics at its next copy, release or rethrow; it is
   not detected when it is only moved.
-- On Arm, a `noreturn` function an exception leaves through must not be `noexcept`, or
-  GCC drops its callee-saved saves (`unwind`'s README, Known hazards; checked by
-  `noreturn-nothrow` and `cortex_m_propagating_saves`). Each core holds at most `caught_depth` cleanups running at once; one more
-  fails the install, and the unwind ends in `std::terminate`.
+- On Arm, a `noreturn` function an exception leaves through must not be `noexcept`, or GCC
+  drops its callee-saved saves (`unwind`'s README, Known hazards; checked by
+  `noreturn-nothrow` and `cortex_m_propagating_saves`). Each core holds at most
+  `caught_depth` cleanups running at once; one more fails the install, and the unwind ends
+  in `std::terminate`.
 
 ## Not supported
 - A pointer to an incomplete class caught as a pointer to its base: the type-info of an
@@ -189,8 +190,8 @@ exception_ptr to cross cores.
 - Replacing the terminate or unexpected handler:
   `std::terminate` is the platform's panic.
 - Throwing an object larger than `object_capacity`: it panics; there is no heap fallback.
-- `<stdexcept>` (`std::runtime_error`, `std::logic_error` and what derives from them) in an
-  image: libstdc++'s header refuses to compile without a hosted library.
+- `<stdexcept>` (`std::runtime_error` and the other classes with a text) in an image:
+  libstdc++'s header refuses to compile without a hosted library.
 
 ## Verification
 Host tests over hand-written LSDAs check the parser, the personality's decision and the

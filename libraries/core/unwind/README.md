@@ -32,13 +32,12 @@ C++ runtime: the C++ personality routine, the LSDA and `__cxa_*` are `cxxabi`'s.
 
 API: `vtr/unwind/table.hpp` (`tables`, `find_fde`), `vtr/unwind/frame.hpp` (`cursor`,
 `basic_context`), `vtr/unwind/raise.hpp` (`engine`, `exception_header`, `reason`,
-`action`), `vtr/unwind/ehabi.hpp` (`ehabi::find_entry`), `vtr/unwind/ehabi_instructions.hpp`
-(`ehabi::execute`),
-`vtr/unwind/ehabi_raise.hpp` (`ehabi::engine`, `ehabi::control_block`),
-`vtr/unwind/ehabi_exception.hpp` (`ehabi::interrupted_frame`, `ehabi::exception_frames`),
-`vtr/unwind/abi.hpp` (`_Unwind_RaiseException` and the rest), `vtr/unwind/image.hpp`
-(`image_tables`), `vtr/unwind/arch.hpp` (`x86_64`, `aarch64`, `riscv32`, `arm`,
-`registers`).
+`action`), `vtr/unwind/ehabi.hpp` (`ehabi::find_entry`),
+`vtr/unwind/ehabi_instructions.hpp` (`ehabi::execute`), `vtr/unwind/ehabi_raise.hpp`
+(`ehabi::engine`, `ehabi::control_block`), `vtr/unwind/ehabi_exception.hpp`
+(`ehabi::interrupted_frame`, `ehabi::exception_frames`), `vtr/unwind/abi.hpp`
+(`_Unwind_RaiseException` and the rest), `vtr/unwind/image.hpp` (`image_tables`),
+`vtr/unwind/arch.hpp` (`x86_64`, `aarch64`, `riscv32`, `arm`, `registers`).
 
 ### Where the EHABI lives
 In this component, selected by architecture (`VTR_UNWIND_DWARF` or `VTR_UNWIND_EHABI`
@@ -176,16 +175,17 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
 - Floating-point and vector registers beyond AArch64's d8 to d15: not tracked.
 
 ## Verification
-Host tests for every architecture over hand-written tables and stacks: the parsers, the row
-interpreter, the walks and both engines, with every malformed and unsupported form.
+Host tests for every architecture over hand-written tables and stacks: the parsers, the
+row interpreter, the walks and both engines, with every malformed and unsupported form.
 `x86_64_unwind_frames_test` (`hal/x86_64`) walks a compiler's own tables.
 `unwind_frames_qemu` raises, unwinds and backtraces on real frames on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, `interrupt_hook_qemu`
-backtraces from an interrupt handler there, and `guides_panic_qemu` boots the usage guide's
-panic. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz` replay their seeds in ctest. What each
-test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
+backtraces from an interrupt handler there, and `guides_panic_qemu` boots the usage
+guide's panic. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz` replay their seeds in ctest. What
+each test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 Not measured: `unwind_bench` (FDE search through `.eh_frame_hdr` and by scan, row
-computation, and one step to a caller) runs as `unwind_bench_smoke`, but the measurement lock has not yet granted it
-a quiet machine; the open sub-item under phase 13j's E3 tracks the numbers.
+computation, and one step to a caller) runs as `unwind_bench_smoke`, but the measurement
+lock has not yet granted it a quiet machine; the open sub-item under phase 13j's E3 tracks
+the numbers.

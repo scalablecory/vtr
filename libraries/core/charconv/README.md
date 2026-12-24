@@ -138,8 +138,8 @@ boundary.
 
 ## Verification
 
-- `charconv_exact_oracle` (9 s quiet, 23 s at load 10): the reference for doubles is exact rational
-  arithmetic (`tools/reference/exact_double.py`), not glibc: 194,550 texts read
+- `charconv_exact_oracle` (9 s quiet, 23 s at load 10): the reference for doubles is exact
+  rational arithmetic (`tools/reference/exact_double.py`), not glibc: 194,550 texts read
   (midpoints at every binary exponent, cut and one unit off, to 900 digits), 36,284
   doubles written (read back, as short and as near as dtoa's), 20,942 fixed writes.
 - `charconv_values_qemu` (every no-OS preset; `tests/freestanding/charconv_values.cpp`

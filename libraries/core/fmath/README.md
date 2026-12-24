@@ -2,14 +2,17 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::fmath`, include `<vtr/fmath/...>`, namespace `vtr::fmath`.
+
 Freestanding double-precision math in `vtr/fmath/fmath.hpp` (`vtr/fmath/sqrt.hpp` alone
 has `sqrt`, `fabs`, `isnan`, `isinf` and `isfinite`), for estimators and statistics on
 targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`, the regularized
 incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`, `normal_quantile`,
-`chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision
-0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All
-      `constexpr`; no errno,
-no global state, no allocation; every iteration bounded; NaN outside each domain.
+`chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision 0033) `pow`, `cbrt`,
+`hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All `constexpr`; no
+errno, no global state, no allocation; every iteration bounded; NaN outside each domain,
+except that the chi-squared functions take a negative x as 0. [USAGE.md](USAGE.md) shows
+it in use.
 
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
 double, and `sqrt` against the hardware's correctly rounded square root; the same on
@@ -73,16 +76,12 @@ from Machin's formula), then Taylor kernels on the double-double remainder; `ata
 reduction about 1/2, 1, 3/2 and infinity and an odd series. Series coefficients are
 constexpr tables, so no division runs per term.
 
-Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
-deviation).
+Examples: `examples/fmath_first.cpp` (a dimmer's table, computed by the compiler),
+`examples/fmath_dice.cpp` (a chi-squared test), `examples/fmath_poll.cpp` (Wilson's
+interval of a share).
 
-Untrusted input: none (numbers, not bytes)
-Footprint gate: `fmath_footprint`
-
-## Not supported
-Single precision, `tan`, `asin`, `acos`, the gamma function of negative
-arguments, the beta and t distributions (not needed yet), rounding modes other than
-round to nearest.
+Untrusted input: none (numbers, not bytes).
+Footprint gate: `fmath_footprint`.
 
 ## Ownership, cancellation, allocation
 Pure functions. No allocation.
@@ -92,7 +91,7 @@ Pure functions. No allocation.
   and RISC-V with double precision in hardware (`detail::sqrt_is_instruction`, from the
   compiler's own macros). In constant evaluation, with software doubles (Cortex-M33,
   RV32IMAC) and with GCC for anything but x86, whose builtin can be a call to libm, it is
-  an exact 128-bit integer root: about a hundred times the instructions (Performance).
+  an exact 128-bit integer root: about a hundred times the instructions (Benchmarks).
 - Iteration bounds: 1,000,000 for the incomplete gamma series and continued fraction, a
   guard that no argument reaches (they run only where about 90 terms or fewer are
   needed: a < 100, or x more than a / 2 from a; Temme's expansion is O(1) for any a; a
@@ -113,6 +112,11 @@ Pure functions. No allocation.
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
+## Not supported
+Single precision, `tan`, `asin`, `acos`, the gamma function of negative
+arguments, the beta and t distributions (not needed yet), rounding modes other than
+round to nearest.
+
 ## Verification
 `fmath_test` (also in `linux-fma`) checks the accuracy table above against long double
 references, closed forms and mpmath tables, over random arguments spanning each
@@ -129,7 +133,7 @@ exact squares and their neighbours, subnormals, every exponent), and the zeros,
 infinities, NaNs and negatives. `freestanding_link_probe` takes a square root in an image
 with no libm.
 
-## Performance
+## Benchmarks
 `benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2:

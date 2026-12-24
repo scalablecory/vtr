@@ -20,7 +20,8 @@ std::uint16_t port_from(std::string_view text) {
 // guide: end
 
 // guide: clock
-void print_time_of_day(unsigned seconds) {  char text[8] = {'0', '0', ':', '0', '0', ':', '0', '0'};
+void print_time_of_day(unsigned seconds) {
+  char text[8] = {'0', '0', ':', '0', '0', ':', '0', '0'};
   const std::span<char> out = text;
   cc::format_integer(seconds / 3600 % 24, out.subspan(0, 2), 2);
   cc::format_integer(seconds / 60 % 60, out.subspan(3, 2), 2);

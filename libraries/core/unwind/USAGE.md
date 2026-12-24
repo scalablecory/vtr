@@ -44,8 +44,8 @@ app_main()
 These are the parts of the output that a test holds. Each of the three stands in a line
 with its number, its address, and the file and the line of the call. The program is
 [`guides_panic_demo.cpp`](../../../platforms/x86_64-uefi/demo/guides_panic_demo.cpp).
-Its functions are marked `noinline`: one that the compiler has built into its caller
-is printed by `symbolize.py` behind that caller.
+Its functions are marked `noinline`. Without that the compiler may build one into its
+caller, and `symbolize.py` then prints both in one line, as `inlined into`.
 
 **For a tool of your own:** the readers of the tables take bytes, not addresses in the
 running program, so they work on a file or on a stack that you copied, on any system. Two

@@ -1,0 +1,8 @@
+listening on 8080
+listening on 8080
+port "80x": invalid number
+port " 80": invalid number
+port "-1": invalid number
+port "70000": number out of range
+port "0": 0 is no port
+07:05:09

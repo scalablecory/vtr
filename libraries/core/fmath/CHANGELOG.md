@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and three examples in place of `confidence.cpp`; the README in
+  the common shape.
 - `sqrt` is the target's instruction at run time where it has one for doubles, with the
   bits of the integer root that constant evaluation, software doubles and GCC off x86
   keep: 14.5 instructions where the integer root takes 1,486. `vtr/fmath/sqrt.hpp` is new

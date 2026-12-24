@@ -8,6 +8,7 @@ kept where the code and plan can cite it. How a document here states its sources
 |---|---|---|
 | [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
 | [`build-and-test-time.md`](build-and-test-time.md) | Where build and test time goes (ccache misses, whole-tree builds, header costs, `-O0` tests, configure) and the proposed fixes, measured with their load | read the section; each number gives its command |
+| [`core-cache/`](core-cache/) | What a block costs that one thread takes and another frees: core-cache, vtr's default pool, malloc | `handover.cpp`'s first lines give its commands |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`cxx-exceptions-hot-paths.md`](cxx-exceptions-hot-paths.md) | Whether exceptions shrink vtr's hot paths (HTTP/1.1 head, HPACK, TCP input, deep plain and coroutine chains) on four targets, an error taxonomy, a runtime design that fits the rules and a migration plan (probes in `cxx-exceptions-hot-paths/`) | read the document; `measure.py` and `bench.sh` reproduce the numbers |
 | [`cxx-exceptions-rtti-noos.md`](cxx-exceptions-rtti-noos.md) | What C++ exceptions and RTTI would take on the no-OS targets: the runtime pieces, what the toolchains' runtimes need, measured costs, prior art and options (probes in `cxx-exceptions-rtti-noos/`) | read the document; the probes reproduce the numbers |

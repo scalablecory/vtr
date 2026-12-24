@@ -8,7 +8,7 @@ Parsing over a sequence of buffers with a parser written once: a kernel is a syn
 function template over an iterator, run over pointers into one buffer for speed and, for
 the few bytes of a decision that straddle two buffers, over a seam iterator that crosses
 them. It holds no stream, no coroutine and no buffer type, and no protocol: the kernels
-are their protocols' (`http`'s request head).
+are their protocols' (`http`'s request head). [USAGE.md](USAGE.md) shows it in use.
 
 - A kernel's vocabulary: `status`, `yield_now`, `available`, `peek`, `distance`,
   `span_of`, and `find` over byte classes (SSE2 or NEON blocks over pointers).
@@ -29,8 +29,9 @@ vtr::parse::position at;
 const vtr::parse::status s = vtr::parse::run_segments(kernel, buffers, sink, at);
 ```
 
-Example: `examples/lines.cpp` (lines cut inside a line and between a CR and its LF,
-parsed across the cuts).
+Examples: `examples/uncolor.hpp`, a kernel that takes a terminal's color codes out of a
+text, run over three pieces (`examples/parse_first.cpp`), over reads into one buffer
+(`examples/parse_stream.cpp`) and over every cut (`examples/parse_check.cpp`).
 
 Untrusted input: none (the kernels are their protocols', each fuzzed there:
 `http_request_parser_fuzz` for the HTTP/1.1 request head).
@@ -81,7 +82,7 @@ frames.
   offset, the byte classes, the seam iterator, the panic of a span across a seam, a small
   kernel's seam runs (only the undecided bytes), `run_segments`' stopping points, and
   `check_splits` on a kernel that agrees and on one that does not.
-- `parse_example_runs`: the example's lines and seam work.
+- `parse_first_runs`, `parse_stream_runs` and `parse_check_runs`: what the examples print.
 - The HTTP/1.1 request kernel's tests are `http`'s (`http_request_parser_test`).
 - Mutations: `tests/mutations.json`.
 

@@ -13,10 +13,35 @@ times for a number with many digits, so take those where speed matters.
 
 <!-- example: examples/charconv_first.cpp -->
 ```cpp
+// Adds up what people typed into a form, and says what was wrong with the rest.
+#include <cstdio>
+#include <string_view>
+#include <vtr/charconv/floating.hpp>
+
+namespace cc = vtr::charconv;
+
+int main() {
+  double sum = 0;
+  for (const std::string_view typed : {"12.50", "7", ".25", "3,20", "12x", "", "1e999"}) {
+    const auto amount = cc::to_double(typed);
+    if (amount)
+      sum += *amount;
+    else
+      std::printf("\"%s\": %s\n", typed.data(), cc::describe(amount.error()));
+  }
+  char text[cc::max_fixed_chars(2)];
+  const std::size_t length = cc::format_fixed(sum, 2, text);
+  std::printf("sum: %.*s\n", static_cast<int>(length), text);
+}
 ```
 
 <!-- output: examples/charconv_first.out -->
 ```text
+"3,20": invalid number
+"12x": invalid number
+"": invalid number
+"1e999": number out of range
+sum: 19.75
 ```
 
 `to_double` returns a `std::expected`: the number, or why there is none. `describe` has a
@@ -34,6 +59,15 @@ The type that you ask for is the range that you accept: a port is a `std::uint16
 
 <!-- example: examples/charconv_settings.cpp#port -->
 ```cpp
+// The port that the text names, or 0 after saying what is wrong with it.
+std::uint16_t port_from(std::string_view text) {
+  const auto port = cc::to_integer<std::uint16_t>(text);
+  if (port && *port != 0)
+    return *port;
+  std::printf("port \"%.*s\": %s\n", static_cast<int>(text.size()), text.data(),
+              port ? "0 is no port" : cc::describe(port.error()));
+  return 0;
+}
 ```
 
 This function got `8080`, `08080`, `80x`, `80` with a space before it, `-1`, `70000` and
@@ -41,6 +75,14 @@ This function got `8080`, `08080`, `80x`, `80` with a space before it, `-1`, `70
 
 <!-- output: examples/charconv_settings.out -->
 ```text
+listening on 8080
+listening on 8080
+port "80x": invalid number
+port " 80": invalid number
+port "-1": invalid number
+port "70000": number out of range
+port "0": 0 is no port
+07:05:09
 ```
 
 `to_integer` is in `<vtr/charconv/integer.hpp>`, for every whole number type of up to 64
@@ -56,10 +98,18 @@ zeros:
 
 <!-- example: examples/charconv_settings.cpp#clock -->
 ```cpp
+void print_time_of_day(unsigned seconds) {
+  char text[8] = {'0', '0', ':', '0', '0', ':', '0', '0'};
+  const std::span<char> out = text;
+  cc::format_integer(seconds / 3600 % 24, out.subspan(0, 2), 2);
+  cc::format_integer(seconds / 60 % 60, out.subspan(3, 2), 2);
+  cc::format_integer(seconds % 60, out.subspan(6, 2), 2);
+  std::printf("%.8s\n", text);
+}
 ```
 
-It returns 0 and writes nothing when the number does not fit. Here `% 24` and `% 60` see to
-it that each does; otherwise check the length.
+It returns 0 and writes nothing when the number does not fit. Here `% 24` and `% 60` see
+to it that each does; otherwise check the length.
 
 ## Get the same number back
 
@@ -68,12 +118,20 @@ are sometimes too few, and seventeen look bad:
 
 <!-- output: examples/charconv_same_number.out -->
 ```text
+15 digits 0.1                    the same
+17 digits 0.10000000000000001    the same
+shortest  0.1                    the same
+15 digits 0.3                    ANOTHER NUMBER
+17 digits 0.30000000000000004    the same
+shortest  0.30000000000000004    the same
 ```
 
 `format_double` writes the fewest digits that are still the same `double`:
 
 <!-- example: examples/charconv_same_number.cpp#shortest -->
 ```cpp
+char text[cc::max_double_chars];
+const std::string_view shortest(text, cc::format_double(value, text));
 ```
 
 It writes the way `std::to_chars` does, with an exponent wherever that is shorter: 100000
@@ -96,8 +154,8 @@ digits can take 30 µs, a thousand times as long as a usual one
 ([the numbers](README.md#benchmarks)). All of `to_double` uses up to 1.4 KB of stack, and
 `format_double` 3 KB, which counts on a microcontroller.
 
-`format_double` of a NaN or an infinity ends the program, because its text could not be read
-back. `format_fixed` writes them as `nan` and `inf`.
+`format_double` of a NaN or an infinity ends the program, because its text could not be
+read back. `format_fixed` writes them as `nan` and `inf`.
 
 `format_fixed` rounds the number that the `double` really is. 1.005 is a little less than
 that, so with two digits it is `1.00`, as `printf` has it too. Count money in cents.
@@ -123,11 +181,11 @@ uses them. Writing a number takes more lines than it should.
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `char text[cc::max_fixed_chars(2)];` breaks 1: an array, a length and a cast stand
-  between a number and its text. Wanted: `std::puts(cc::fixed(sum, 2).c_str());`, an object
-  that holds its characters.
-- `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: a number that does not
-  fit gives 0, and nothing says so when nobody looks. Wanted: a result that the compiler
-  does not let you drop.
+  between a number and its text. Wanted: `std::puts(cc::fixed(sum, 2).c_str());`, an
+  object that holds its characters.
+- `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: a number that does
+  not fit gives 0, and nothing says so when nobody looks. Wanted: a result that the
+  compiler does not let you drop.
 - "a `float` converts through `double`" breaks 4: the text of a `float` is longer than it
   has to be. Wanted: `cc::format_float(0.1f, text)`, which gives `0.1`.
 - "a hundred times slower than the usual ones" breaks 4: with long numbers from strangers,

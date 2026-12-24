@@ -1,0 +1,12 @@
+call at +0x14, an error           : handler   pad +0x40 selector 1
+call at +0x14, another type       : handler   pad +0x40 selector 2
+call at +0x14, a foreign exception: handler   pad +0x40 selector 2
+call at +0x14, a forced unwind    : handler   pad +0x40 selector 2
+call at +0x24, an error           : cleanup   pad +0x60 selector 0
+call at +0x24, another type       : cleanup   pad +0x60 selector 0
+call at +0x24, a foreign exception: cleanup   pad +0x60 selector 0
+call at +0x24, a forced unwind    : cleanup   pad +0x60 selector 0
+call at +0x30, an error           : terminate
+call at +0x30, another type       : terminate
+call at +0x30, a foreign exception: terminate
+call at +0x30, a forced unwind    : terminate
