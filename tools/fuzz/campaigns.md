@@ -42,6 +42,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `tcp_connection_fuzz` | segment sequences between two connections, with a stream-integrity oracle | `tcp` |
 | `tcp_connection_minimal_fuzz`, `_cubic_fuzz`, `_pacing_fuzz` | the same, in other builds (decision 0042) | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
+| `exfat_repair_fuzz`, `fat_repair_fuzz` | damage to a volume with known files, then a repair: files it did not touch survive | `exfat`, `fat` |
 
 ## Results
 

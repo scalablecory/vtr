@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `repair()` let the entry it found first keep a cluster that two claimed, so a
+  file with a wrong first cluster or a wrong link could empty or cut a sound file, or
+  delete a sound directory. It now decides whose each such cluster is before it changes
+  anything, cuts the entry that does not prove its claim, and changes nothing when it
+  cannot tell (`corrupt`, `repair_report::undecided`). It needs `repair_bitmap_words()`
+  words of bitmap, twice what it took. A repair that fails leaves the volume refusing
+  writes and marked dirty. Hazard: two sound entries that claim one cluster differently
+  stop a repair. Found with `fat_repair_fuzz`, a new target.
 - Fixed, since the first version: with every cached sector but one dirty, an operation
   that needs two FAT sectors at once (an append whose last and next clusters have their
   entries in different ones, a FAT12 entry across two) read the two in turn without end,

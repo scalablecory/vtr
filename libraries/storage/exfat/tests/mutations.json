@@ -347,6 +347,28 @@
   "why": "the fuzz target sees the files that an end mark hides"
  },
  {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (at != pass::look && contested(c)) {\n    if (index >= proof_) {",
+  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (at != pass::look && contested(c)) {\n    if (index >= proof_ && false) {",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files lost when the first set found keeps a contested cluster (both guards go: with either one the repair cuts the other set or refuses)"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "index < proof_ && (contested(c) || unseen_))",
+  "to": "index < proof_ && (contested(c) || unseen_) && false)",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the file lost when two sets prove one cluster and the repair goes on"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/testing/kept_files.hpp",
+  "from": "f.bytes.size() < written)",
+  "to": "f.bytes.size() == 0)",
+  "test": "exfat_repair_check_test",
+  "filter": "what was never written",
+  "why": "a file cut below its valid data length is lost"
+ },
+ {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
   "from": "    out.proven = out.proven && *used;",
   "to": "    out.proven = out.proven && (*used || true);",

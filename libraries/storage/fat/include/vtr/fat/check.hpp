@@ -165,11 +165,6 @@ struct checker {
     bool directory = false;
     bool operator==(const claim&) const = default;
   };
-  // A first cluster that two sound entries have, and the claim of the one found first.
-  struct shared_start {
-    claim what{};
-    bool seen = false; // this survey met that entry
-  };
   task<result<std::uint32_t>> fat_next(std::uint32_t cluster); // the FAT's entry of `cluster`
   // The claim of the short entry `entry` in the directory `in`.
   claim claim_of(const frame& in, const std::byte* entry) const noexcept {
@@ -195,7 +190,9 @@ struct checker {
   // Reserves the clusters of every entry that proves them, in the directories that do.
   task<result<void>> survey();
   task<result<void>> survey_dir(const frame& in, pending& stack);
-  std::array<shared_start, 8> shared_{};
+  // The first clusters that two sound entries have, each with the claim of the entry found
+  // first; only `first` is set until this survey meets it, which no sound claim equals.
+  std::array<claim, 8> shared_{};
   std::size_t shared_count_ = 0;
 
   // The tree from `root`, depth first: survey_dir() or scan() for each directory.

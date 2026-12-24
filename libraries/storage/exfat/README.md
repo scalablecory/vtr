@@ -33,7 +33,7 @@ write.
 Example: `examples/exfat_example.cpp` (format, a directory and a long-named file, read
 back, renamed, listed, checked).
 
-Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz`
+Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`
 Footprint gate: `exfat_footprint`
 
 ## Files
@@ -211,7 +211,9 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **Two files that claim one cluster alike stop a repair** (`corrupt`, point 8), as when a
   wrong length and valid data length end among allocated clusters: the volume stays
   readable and refuses writes until one of the files is removed by other means (this
-  library offers none: copy the files off and format).
+  library offers none: copy the files off and format). One of the files that collide holds
+  another's bytes, and the report gives the number of clusters only, not the files' names,
+  so compare the copies with what they should hold.
 - **A wrong length that runs only into free or lost clusters is not cut back**: nothing
   else claims them, so the file keeps them, with whatever they hold.
 - **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
@@ -261,6 +263,9 @@ TRIM.
   clang++-20; the USB storage demos' images format, write and check a volume.
 - `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends, and
   none reaches past the volume's last sector.
+- `exfat_repair_fuzz`: a volume with known files, damaged as the input says and repaired:
+  every file that the damage did not touch is there byte for byte. Which those are is
+  tested by `exfat_repair_check_test`.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs:
   `tests/mutations.json`.
 

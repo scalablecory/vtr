@@ -47,7 +47,8 @@ task<result<bool>> checker<V>::proves(const claim& what) {
   const bool named =
       std::memcmp(dot, ".          ", 11) == 0 && std::memcmp(dotdot, "..         ", 11) == 0;
   const std::uint32_t self = first_cluster(dot), parent = first_cluster(dotdot);
-  co_return named&& self == what.first&& parent == what.parent;
+  const bool proven = named && self == what.first && parent == what.parent;
+  co_return proven;
 }
 
 template <class V>
@@ -71,15 +72,15 @@ void checker<V>::second_name(const claim& what) noexcept {
   if (v.l_.type == fat_type::fat32 && what.first == v.l_.root_cluster)
     return; // the root keeps its chain against any entry
   for (std::size_t i = 0; i < shared_count_; ++i)
-    if (shared_[i].what.first == what.first) {
-      if (!shared_[i].seen || shared_[i].what != what)
+    if (shared_[i].first == what.first) {
+      if (shared_[i] != what)
         ++fixed.undecided;
       return;
     }
   if (shared_count_ == shared_.size())
     ++fixed.undecided; // more than there is room for
   else
-    shared_[shared_count_++].what.first = what.first;
+    shared_[shared_count_++].first = what.first;
 }
 
 template <class V>
@@ -120,8 +121,8 @@ task<result<void>> checker<V>::survey_dir(const frame& in, pending& stack) {
       continue;
     }
     for (std::size_t i = 0; i < shared_count_; ++i)
-      if (shared_[i].what.first == what.first)
-        shared_[i] = {what, true};
+      if (shared_[i].first == what.first)
+        shared_[i] = what;
     if (auto x = co_await reserve(what.first); !x)
       co_return x;
     if (what.directory &&
@@ -138,8 +139,8 @@ task<result<void>> checker<V>::survey() {
     const std::size_t shared = shared_count_, words = check_bitmap_words(v.l_);
     fixed.undecided = 0;
     std::fill_n(bits.begin() + static_cast<std::ptrdiff_t>(words), words, std::uint64_t{0});
-    for (shared_start& start : shared_)
-      start.seen = false;
+    for (claim& start : shared_)
+      start = {.first = start.first};
     frame root{.root = true, .sound = true};
     if (v.l_.type == fat_type::fat32) {
       root.first = v.l_.root_cluster;

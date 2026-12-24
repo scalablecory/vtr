@@ -62,11 +62,14 @@ under the delegation; each item's history is in the 13b file):
       the other, and changes nothing when that does not decide it
       (`libraries/storage/exfat/README.md`, "Crash consistency" point 8). `fsck.exfat -n`
       calls the repaired volumes clean (`exfat_check_test`, with exfatprogs).
-- [ ] The exFAT and FAT fuzz targets do not check that a repair keeps the data (WR-T8,
-      M): exFAT now bounds how many sets a repair removes, which is not the same. Files
-      whose entries and chains the damage did not touch must survive the repair, byte for
-      byte; the targets assert it. The review found a repair that lost data only by
-      reading.
+- [x] `exfat_repair_fuzz` and `fat_repair_fuzz` check that a repair keeps the data (WR-T8):
+      files whose entries and chains the damage did not touch survive byte for byte. They
+      found two exFAT repairs that lost files (an entry of type 80h deleted became the end
+      mark; a directory damaged to start at another's cluster cost the longer one) and
+      show a FAT one (the first entry found kept a contested cluster); all three are fixed.
+      - [ ] A repair that gives up (`undecided`, exFAT and FAT) counts the collisions and
+            names no file, so its user has to compare every file copied off the volume. The
+            report should name the entries that collide.
 - [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
       neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
       reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second

@@ -1354,7 +1354,6 @@
   "libraries/platform/spi/include/vtr/spi/testing/contract.hpp": ["out `ok` of `send_canceled`", "out `ok` of `send_one`"],
   "libraries/platform/topology/include/vtr/topology/topology.hpp": ["out `ignored` of `parse_cpu_list`"],
   "libraries/storage/exfat/include/vtr/exfat/check.hpp": ["out `top` of `checker::scan`"],
-  "libraries/storage/fat/include/vtr/fat/check.hpp": ["out `top` of `checker::scan`"],
   "libraries/storage/fat/include/vtr/fat/name.hpp": ["out `lossy` of `basis_name`"],
   "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp": ["out `crc` of `sim_card::read_block`", "out `crc` of `sim_card::write_block`"]
  },
