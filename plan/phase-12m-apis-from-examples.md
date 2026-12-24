@@ -177,9 +177,10 @@ Each batch of 12l appends its components' items under its own heading below.
         settings that are named for what they catch.
       - `if (!band.process(std::span(&sample, 1)))` breaks 1: wanted
         `band.process(block)`.
+      - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
+        refused and the next one welcome, as in `audio-meter`.
       - Holds 4: detection in the band, linked channels, an onset kept, a controller for
         another sound, and its gain to look at.
-      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/control.cpp`, `tests/test.cpp`.
 - [ ] `audio-meter` ([guide](../libraries/media/audio-meter/USAGE.md)): blocks in,
       decibels out, and loudness as it is measured today. Target example:
@@ -190,7 +191,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::array<vtr::audio_meter::channel_state, 2> channels;` breaks 1: wanted
         `meter<2> meter;`, with the array kept for channels counted at run time.
       - `20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));`
-        breaks 2: wanted `r->rms_db()`.
+        breaks 2: wanted `r->rms_db()`, with a floor for a silent channel.
       - "Loudness weighting, BS.1770 conformance, true-peak interpolation" breaks 4:
         wanted a loudness in LUFS, and a peak between the samples.
       - Holds 3: any number of channels, and a reading at any time without a stop.
@@ -202,13 +203,13 @@ Each batch of 12l appends its components' items under its own heading below.
       class of the program's own.
       - `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];`
         breaks 1: wanted `player.play(filters)`, with both effects inside.
-      - `if (sound.target_bank())` breaks 5: wanted a wish that waits, the last one
+      - `if (sound.target_bank())` breaks 4: wanted a wish that waits, the last one
         winning.
       - `using bank = audio::basic_cascade<audio::no_stage, double>;` breaks 2: wanted
         `audio::cascade` taken as it is.
       - "concurrent mutation, equal-power fades" breaks 3: wanted
         `.shape = fade::equal_power`.
-      - Holds 4: warm-up, fade, turning around halfway, and any effect that is a bank.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): a level in, a factor
       out. Target example: examples/curve_target.cpp (new): the voice compressor with

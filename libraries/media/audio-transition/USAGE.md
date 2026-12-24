@@ -2,8 +2,8 @@
 
 Someone presses "bass boost" in the middle of a song. Swap one effect for the other, and
 the speaker jumps: a click. This library plays both for a moment, fades from the old one
-to the new one, and then lets the old one go. If the button is pressed again halfway, it
-goes back from where it is.
+to the new one, and then lets the old one go. If the listener thinks better of it halfway,
+it can go back from where it is.
 
 ![A tone at the moment of a change: with a jump when changed at once, and growing smoothly
 when faded](examples/change_picture.svg)
@@ -76,8 +76,9 @@ int main() {
 Both effects are set up beforehand, as [`audio-process`](../audio-process/USAGE.md) shows,
 in the kind that hands out `double`. `player` plays the one it was bound to.
 `transition_to` starts the change and returns at once; the sound that follows carries it
-out. The new effect first runs for 480 samples unheard, so that its filters have settled,
-and then comes in over 480 more. `active_bank` tells which one plays alone.
+out. The new effect first runs for 480 samples unheard, so that its filter has settled
+(one that works on the deepest bass needs longer), and then comes in over 480 more.
+`active_bank` is the old effect until the change has ended, and then the new one.
 
 The 1 in both `bind` calls is the number of channels. For stereo it is 2, and each array
 has twice the entries.
@@ -112,7 +113,8 @@ class player {
   change::processor<bank> sound;
 
 public:
-  // Goes to another sound: false while a change is still under way. Ask again later.
+  // Goes to another sound: false while a change is still under way, and for a filter that
+  // cannot be used.
   bool choose(const audio::section_coefficients& filter) {
     if (sound.target_bank())
       return false;
@@ -198,8 +200,8 @@ once more              another change is under way
 
 `transition_to` answers `unchanged` for an effect with the same settings: the old one
 plays on, and the new one is not used, so you may set it up for something else. `process`
-stops for good when an effect fails; `last_fault` says which of the two and why, and
-`reset` starts the active one from silence.
+stops for good when an effect fails or a sample is no number; `last_fault` says where and
+why, and `reset` starts the active effect from silence.
 
 Two sounds that are each below full scale stay below it in a fade between them. Two that
 are out of step can cancel each other for that moment: a dip, not a click.
@@ -221,7 +223,7 @@ or waits. What a player wants to say is one line, and it takes a class to say it
 - `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];` breaks 1:
   every player with a button needs this pair, and writes it again. Wanted:
   `player.play(filters)`, with both effects inside.
-- `if (sound.target_bank())` breaks 5: a press during a fade is lost unless the program
+- `if (sound.target_bank())` breaks 4: a press during a fade is lost unless the program
   keeps it. Wanted: a wish that waits, and the last one wins.
 - `using bank = audio::basic_cascade<audio::no_stage, double>;` breaks 2: a type to be
   copied from an example. Wanted: `audio::cascade` taken as it is.

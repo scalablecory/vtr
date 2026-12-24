@@ -92,8 +92,9 @@ and the two knobs, and an [`audio-process`](../audio-process/USAGE.md) cascade r
 its guide tells about blocks, stereo and failures. In `bind`, the first 1 is the number of
 channels; for stereo it is 2, with eight states and two of `scratch`. The other 1 is how
 much of the effect, from 0 to 1, and the 10 is the volume: the filters by themselves make
-everything 20 dB softer, like the circuit that they copy. What gets louder can go above
-full scale, so leave it some room, as this band does.
+the middle 20 dB softer, and the bass and the top a little less so, like the circuit that
+they copy. What gets louder can go above full scale, so leave it some room, as this band
+does.
 
 Link `vtr::contour`, and for the file `vtr::audio-sample` and `vtr::wav`.
 (`examples/contour_picture.cpp` draws the picture.)
@@ -155,17 +156,18 @@ What becomes of a deep tone, from soft to as loud as it gets:
 ```text
 a bass of -40 dB:  +5.5 dB
 a bass of -30 dB:  +4.8 dB
-a bass of -20 dB:  -1.5 dB
-a bass of -10 dB:  -6.5 dB
-a bass of   0 dB:  -6.5 dB
+a bass of -20 dB:  -0.5 dB
+a bass of -10 dB:  -0.5 dB
+a bass of   0 dB:  -0.5 dB
 ```
 
 The band gets the sound from the filters, 20 dB softer than you hear it. So write each
-threshold 20 dB lower: the example says -48 and means -28. All the parts
-must live as long as the cascade.
+threshold 20 dB lower: the example says -48 and means -28. Its range is 6 dB, about what
+the filters add; with more, loud bass would end up softer than it came. All the parts must
+live as long as the cascade.
 
-For more bands, `examples/contour_two.cpp` holds two, in stereo, and turns one of them
-down while it plays.
+For more bands, `examples/contour_two.cpp` holds two, in stereo, and holds one of them
+less while it plays.
 
 ## When it goes wrong
 

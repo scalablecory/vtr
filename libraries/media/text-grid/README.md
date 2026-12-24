@@ -21,9 +21,10 @@ cursor addressing, escape sequences, combining characters or wide glyphs.
   and BGR 8:8:8:8 and any PixelBitMask; the palette converted once per grid.
 - UTF-8 text from anyone: ill-formed sequences, controls and characters the font lacks
   draw as U+FFFD (Unicode's maximal-subpart substitution).
-- Painting writes the dirty rows only and never reads the framebuffer, in passes of at
-  most `paint_pass_pixels` (`paint_pass`), so a caller on a shared core yields between
-  them: one pass holds the core a bounded time whatever the framebuffer's size.
+- Painting writes the rows from the first dirty one to the last and never reads the
+  framebuffer, in passes of at most `paint_pass_pixels` (`paint_pass`), so a caller on a
+  shared core yields between them: one pass holds the core a bounded time whatever the
+  framebuffer's size.
 - `log_sink`: `log` records drawn as the console prints them (time, level letter,
   category, message, in the console's SGR colours), the status line the host's, and a
   paint task that paints at most once per 50 ms, yielding after each pass, and refreshes

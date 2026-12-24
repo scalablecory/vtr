@@ -95,8 +95,8 @@ and the memory to work in, and then two numbers with a default of 1: how much of
 effect, from 0 to 1, and the volume. The filters come from
 [`filter-design`](../filter-design/USAGE.md). `cascade` only refers to them and to the two
 arrays, so all three must live as long as it does. `process` reads one span and writes
-another, or the same one. It returns what it did and `why` it stopped. For music rather
-than a joke, `filter-design` has shelves and peaks: the same box is then an equalizer.
+another, or the same one. It returns what it did and `why` it stopped. With the
+peaks of `filter-design` instead, the same box is an equalizer.
 
 Link `vtr::audio-process`, and for the filters and the file `vtr::filter-design`,
 `vtr::audio-sample` and `vtr::wav`. (`examples/process_picture.cpp` draws the picture.)
@@ -168,7 +168,8 @@ struct fuzz {
 ```
 
 It is called once for each frame, in order, after the filters: a `double` for each
-channel, to be changed in place. How much of the effect and the volume come after it.
+channel, to be changed in place. How much of the effect and the volume come after it; with
+none of the effect, it is not called at all.
 Return an error, such as `audio::error::stage_failure`, and the whole effect stops. A
 stage that keeps an echo or an envelope clears it in `reset`, and tells in `aliases`
 whether the bytes in question are memory that it uses. It goes in at `bind`:

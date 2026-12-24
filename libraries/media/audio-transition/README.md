@@ -12,7 +12,7 @@ output. [USAGE.md](USAGE.md) shows it in use.
 
 - `transition_to` with a warmup, in which the new bank runs unheard, and a linear fade of
   at least two frames that starts exactly at the old sound and ends exactly at the new.
-- `cancel` from any moment, back to the old bank from the weight last heard.
+- `cancel`, once a change, back to the old bank from the weight last heard.
 - Banks keep their histories and pending controls; one with the same settings is answered
   with `unchanged` and not borrowed.
 - Changes are timed in frames, not in calls, so the cuts between blocks do not matter.

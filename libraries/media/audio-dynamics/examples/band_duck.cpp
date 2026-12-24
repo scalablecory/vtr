@@ -21,8 +21,10 @@ int main() {
   const auto duck = [&](double music, double voice) {
     const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,
                                                      {.amount = 1, .punch_preserve = 0});
-    if (next) // else the voice is no number: the music stays as low as it was
+    if (next)
       state = *next;
+    else
+      voice = 0; // it was no number: leave it out, and the music as low as it was
     return music * std::pow(10, state.gain_db / 20) + voice;
   };
   // guide: end

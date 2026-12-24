@@ -175,8 +175,8 @@ lacks is the thing people come for: a follower that you give sound, and ask how 
 - `const double power = sample * sample;` breaks 2: the square on the way in and the root
   on the way out are yours to remember. Wanted: `needle.level_db()`.
 - `const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);` breaks
-  1: two results to check for each sample, though only an infinite sample can fail here.
-  Wanted: one check, of the block.
+  1: two results to check for each sample, though only a sample that is infinite or no
+  number can fail here. Wanted: one check, of the block.
 - "Audio squaring, channel linking, peak hold" breaks 4: they are left to you, and a meter
   wants all three. Wanted: a follower that takes a frame of samples and keeps the last
   peak for a second or two.

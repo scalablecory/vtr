@@ -66,12 +66,12 @@ it.
 
 A decibel here is measured from full scale, a sample of 1. RMS is the average level: the
 root of the mean of the squares, which `rms` holds as a `double`, as `sample_peak` and
-`dc` (the offset) are. `count` is the samples so far and `over_unity` those above 1; at 1
-is still fine. `read` returns a `std::expected`, and refuses a channel that is not there.
-The array holds what the meter keeps, one entry for each channel, and `bind` tells the
-meter to use it: keep it alive as long as the meter. Nothing is allocated, and a stereo
-frame takes about 46 ns ([measured](README.md#benchmarks) on a 2.8 GHz Haswell processor).
-Link `vtr::audio-meter`.
+`dc` (the offset) are. `count` is the samples so far and `over_unity` those beyond 1 or
+-1; at 1 is still fine. `read` returns a `std::expected`, and refuses a channel that is
+not there. The array holds what the meter keeps, one entry for each channel, and `bind`
+tells the meter to use it: keep it alive as long as the meter. Nothing is allocated, and a
+stereo frame takes about 46 ns ([measured](README.md#benchmarks) on a 2.8 GHz Haswell
+processor). Link `vtr::audio-meter`.
 
 (`examples/meter_picture.cpp` draws the picture: a reading for each column.)
 
@@ -194,16 +194,16 @@ measured: 2 frames, peak 0.50
 ```
 
 `malformed_frame` means that the frame has more or fewer samples than there are channels,
-and `unbound` that `bind` was not called or was refused. A reading before the first sample
-is all zeros, and the logarithm of 0 is minus infinity: look at `count` first, or add a
-little as `bar` does.
+and `unbound` that no `bind` has succeeded. Before the first sample, and in silence, the
+peak and the RMS are 0, and the logarithm of 0 is minus infinity: add a little, as `bar`
+does.
 
 ## Testing your program
 
-Give it sounds whose numbers you know. A sine of height 1 has a peak of 0 dB and an RMS
-level of -3.0 dB, a square wave has both at 0 dB, and silence is 0 in all of them. The
-result does not depend on how the sound was cut into pieces, because the meter sees one
-frame at a time.
+Give it sounds whose numbers you know. A second of a low sine of height 1 has a peak of 0
+dB and an RMS level of -3.0 dB, a square wave has both at 0 dB, and silence is 0 in all of
+them. The result does not depend on how the sound was cut into pieces, because the meter
+sees one frame at a time.
 
 ## Where it stands
 
@@ -219,8 +219,8 @@ than it should, and loudness as broadcasters mean it is not there.
   the meter looks at, and a `bind` to go with it. Wanted: `meter<2> meter;`, with the
   array kept for channels counted at run time.
 - `20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));`
-  breaks 2: whoever reads a level wants decibels, and writes this line. Wanted:
-  `r->rms_db()`.
+  breaks 2: whoever reads a level wants decibels, and writes this line, which prints
+  `-inf` for a silent channel. Wanted: `r->rms_db()`, with a floor.
 - "Loudness weighting, BS.1770 conformance, true-peak interpolation" breaks 4: matching
   songs, the task above, is done in LUFS by those who do it for a living.
 - Held by the release check: `tests/test.cpp`.

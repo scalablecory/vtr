@@ -1,5 +1,5 @@
 // Contour in stereo with two bands held back, the deep bass and the body above it, and one
-// of them turned down while the music plays.
+// of them held less while the music plays.
 #include <array>
 #include <cmath>
 #include <cstdio>

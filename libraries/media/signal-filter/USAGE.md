@@ -59,10 +59,10 @@ off by up to 0.48 mV before, 0.08 mV after
 
 The hum is gone. The 0.08 mV are the price: the filter bends the beat a little too, right
 after its tip. The five numbers are `b0`, `b1`, `b2`, `a1` and `a2` of a second-order
-section, or biquad, as SciPy and most tools print them, `a0` being 1 and left out. They
-belong to one number of samples a second: for another, ask the tool again. `state` is what
-the filter remembers, so each signal has its own. `advance` returns a `std::expected`: the
-sample, or a `section_error`. Link `vtr::signal-filter`.
+section, or biquad. SciPy prints them in this order, with an `a0` of 1 in the middle that
+you leave out. They belong to one number of samples a second: for another, ask the tool
+again. `state` is what the filter remembers, so each signal has its own. `advance` returns
+a `std::expected`: the sample, or a `section_error`. Link `vtr::signal-filter`.
 
 (`examples/filter_picture.cpp` draws the picture, with the same five numbers.)
 

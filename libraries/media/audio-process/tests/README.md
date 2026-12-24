@@ -4,7 +4,7 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## audio_process_test
 
-`tests/test.cpp`, seven cases: the static and optional-stage paths, a 17-section
+`tests/test.cpp`, eight cases: the static and optional-stage paths, a 17-section
 independent gain, partition invariance, frame-atomic failure, overflowing-wet bypass,
 alias rejection and caller canaries; and the pay-for-use assertions (the stage-free
 cascade and its `progress` hold no stage fields).
@@ -29,6 +29,7 @@ Run each with `tools/mutate.py --spec <file>`.
 
 ## Reports
 
-The FMA, mutation and allocation-watch evidence: `research/projects/smartvektor/wav-example.md`;
-the final gates, the four-profile runtime and the allocation and streaming evidence:
+The FMA, mutation and allocation-watch evidence:
+`research/projects/smartvektor/wav-example.md`; the final gates, the four-profile runtime
+and the allocation and streaming evidence:
 `research/projects/contour/api-follow-through.md`.

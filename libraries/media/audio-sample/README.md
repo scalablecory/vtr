@@ -54,8 +54,9 @@ Every failure is a value, since a file or a device is a peer's input: `decode` a
 
 ## Not supported
 
-Resampling, device and file I/O, automatic loudness, dither and noise shaping, and
-a sample that is split between two calls (`malformed_size`).
+Samples with the high byte first, and 24 bits in four bytes (ALSA's `S24_LE`; `S24_3LE` is
+`pcm_s24`). Resampling, device and file I/O, automatic loudness, dither and noise shaping,
+and a sample that is split between two calls (`malformed_size`).
 
 ## Verification
 

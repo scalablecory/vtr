@@ -110,7 +110,8 @@ Link `vtr::audio-dynamics`. (`examples/band_picture.cpp` draws the picture.)
 The blow of a drum is what you want to hear, the boom after it is not. `punch_preserve`
 gives back a part of what was taken, from 0 to 1, for as long as the sound rises. It and
 `amount` are knobs: turn them while the sound plays, and they glide there in 10
-milliseconds. `play` runs two seconds of drum through the band and measures the last blow.
+milliseconds. Set both each time: left out, `punch_preserve` is 0.75, in the first program
+too. `play` runs two seconds of drum through the band and measures the last blow.
 
 <!-- example: examples/band_punch.cpp#controls -->
 ```cpp
@@ -131,9 +132,10 @@ with punch   -10.6 dB   -30.9 dB
 ```
 
 Held back alone, the drum loses its blow with its boom. With punch it has most of the blow
-again, and the boom is still 7 dB down. The very first instant passes in any case, since
-nothing is turned down before it is heard. For the opposite, a blow *louder* than it was,
-there is nothing here.
+again, and the boom is still 7.6 dB down. For that, the band has to notice a blow sooner
+than it does by itself: this one has `fast_seconds = 0.01`, `onset_db = 1` and
+`onset_width_db = 3`. A blow that comes before the band has let go of the one before it
+starts turned down. There is nothing here to make a blow *louder* than it was.
 
 ## Turn the music down under a voice
 
@@ -157,8 +159,10 @@ dynamics::group_state state; // what it remembers
 const auto duck = [&](double music, double voice) {
   const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,
                                                    {.amount = 1, .punch_preserve = 0});
-  if (next) // else the voice is no number: the music stays as low as it was
+  if (next)
     state = *next;
+  else
+    voice = 0; // it was no number: leave it out, and the music as low as it was
   return music * std::pow(10, state.gain_db / 20) + voice;
 };
 ```
@@ -251,14 +255,17 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 What it does to a bass is what an engineer would do by hand, and the punch is a fine
 control. It takes a third of the program to set it up.
 
-- `std::array<dynamics::group_geometry, 1> link;` breaks 1: five arrays of four types, two
-  of which the program never reads. Wanted: `dynamics::workspace<1> memory;`.
+- `std::array<dynamics::group_geometry, 1> link;` breaks 1: five arrays of four types,
+  none of which the program reads. Wanted: `dynamics::workspace<1> memory;`.
 - `settings.amount = 1; // all of what the next line asks for` breaks 2: the default is a
   band that does nothing, and a program without this line looks broken. Wanted: a default
   of 1.
-- `settings.body_seconds = 0.03;` breaks 3: six times to know before a fast bass is
-  caught. Wanted: `dynamics::config::bass()`, and settings that are named for what they
-  catch.
+- `settings.body_seconds = 0.03;` breaks 3: four times to know before a fast bass is
+  caught, and two more settings before a drum keeps its punch. Wanted:
+  `dynamics::config::bass()`, and settings that are named for what they catch.
 - `if (!band.process(std::span(&sample, 1)))` breaks 1: sound comes as blocks of `float`,
   and the band takes a frame of `double`. Wanted: `band.process(block)`.
+- `band.reset(); // else each later frame is refused too` breaks 5: one bad sample
+  silences the effect for good. Wanted: the frame refused, and the next one welcome, as in
+  `audio-meter`.
 - Held by the release check: `tests/control.cpp`, `tests/test.cpp`.

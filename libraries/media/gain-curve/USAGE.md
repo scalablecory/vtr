@@ -51,12 +51,13 @@ int main() {
     0   -15.0   -18.0    -9.8
 ```
 
-Below its threshold a curve leaves a sound alone. Above it, `ratio` says how many decibels
-more in make one decibel more out: with 4, a sound that gets 8 dB louder comes out 2 dB
-louder. `knee_db` is the width of the bend between the two, half of it on either side of
-the threshold, and `range_db` the most it takes off. What you do not set is -24 dB, 3,
-6 dB and 6 dB; the last of these is small, so set `range_db` yourself. `reduction` returns
-a `std::expected`: the decibels, or an `error`. Link `vtr::gain-curve`.
+Well below its threshold a curve leaves a sound alone. Well above it, `ratio` says how
+many decibels more in make one decibel more out: with 4, a sound that gets 8 dB louder
+comes out 2 dB louder. `knee_db` is the width of the bend between the two, half of it on
+either side of the threshold, and `range_db` the most it takes off. What you do not set is
+-24 dB, 3, 6 dB and 6 dB; the last of these is small, so set `range_db` yourself.
+`reduction` returns a `std::expected`: the decibels, or an `error`. Link
+`vtr::gain-curve`.
 
 (`examples/curve_picture.cpp` draws the picture, with the same call.)
 

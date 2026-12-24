@@ -74,7 +74,7 @@ device and file I/O, automatic loudness.
 
 ## Verification
 
-`audio_process_test` (seven cases) covers the static and optional-stage paths, an
+`audio_process_test` (eight cases) covers the static and optional-stage paths, an
 independent gain reference, partition invariance, frame-atomic failure, bypass, alias
 rejection, caller canaries and the pay-for-use layout assertions;
 `contour_dynamics_test` covers the serial-stage composition and its typed faults.

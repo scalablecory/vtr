@@ -32,8 +32,9 @@ int main() {
   const auto update = [&] {
     screen.paint();
     for (std::uint32_t line = 0; line < height; line += 16) { // a row of text is 16 lines high
-      const auto now = std::span(pixels).subspan(line * line_bytes, 16 * line_bytes);
-      const auto old = std::span(shown).subspan(line * line_bytes, 16 * line_bytes);
+      const auto count = std::min(16u, height - line) * line_bytes;
+      const auto now = std::span(pixels).subspan(line * line_bytes, count);
+      const auto old = std::span(shown).subspan(line * line_bytes, count);
       if (!std::ranges::equal(now, old)) {
         display.send(line, now);
         std::ranges::copy(now, old.begin());

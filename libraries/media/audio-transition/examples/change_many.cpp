@@ -24,7 +24,8 @@ class player {
   change::processor<bank> sound;
 
 public:
-  // Goes to another sound: false while a change is still under way. Ask again later.
+  // Goes to another sound: false while a change is still under way, and for a filter that
+  // cannot be used.
   bool choose(const audio::section_coefficients& filter) {
     if (sound.target_bank())
       return false;

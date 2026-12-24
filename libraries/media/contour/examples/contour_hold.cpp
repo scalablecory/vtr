@@ -18,7 +18,7 @@ int main() {
   dynamics::config settings;
   settings.frequency_hz = 60;
   settings.amount = 1;
-  settings.curve = {.threshold_db = -48, .ratio = 3, .range_db = 12};
+  settings.curve = {.threshold_db = -48, .ratio = 3, .range_db = 6};
   const auto plan = dynamics::prepare(rate, settings);
   std::array<vtr::signal_filter::section_state, 1> filter;
   std::array<dynamics::group_state, 1> control;

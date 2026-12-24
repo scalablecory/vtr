@@ -151,7 +151,7 @@ How loud a tone still is after storing it, plain and like this:
 ```
 
 The same goes for 24-bit sound on its way to 16 bits, only 48 dB further down: write
-`32768` for `128`, and make two bytes a sample.
+`32768` for `128` and `pcm_s16` for `pcm_u8`, and make two bytes a sample.
 
 ## When it goes wrong
 

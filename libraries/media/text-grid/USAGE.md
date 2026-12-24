@@ -70,8 +70,8 @@ for you.
 A character is 8 pixels wide and 16 high. The first row is the status line, the others are
 the log. Each `write` continues the line of the one before, until a `\n`; a long line
 wraps, and when the screen is full the log scrolls. `{}` is light grey on black. Nothing
-shows until `paint`, which draws only the rows that have changed. A large screen gets
-larger letters: twice the size from 2560 by 1440.
+shows until `paint`, which draws from the first row that has changed to the last. A large
+screen gets larger letters: twice the size from 2560 by 1440.
 
 Pixels and cells are yours and must outlive the grid, which allocates nothing. Link
 `vtr::text-grid`. (`examples/grid_picture.cpp` draws the picture from the same pixels.)
@@ -101,8 +101,9 @@ std::vector<std::byte> shown(pixels.size()); // what the display has now
 const auto update = [&] {
   screen.paint();
   for (std::uint32_t line = 0; line < height; line += 16) { // a row of text is 16 lines high
-    const auto now = std::span(pixels).subspan(line * line_bytes, 16 * line_bytes);
-    const auto old = std::span(shown).subspan(line * line_bytes, 16 * line_bytes);
+    const auto count = std::min(16u, height - line) * line_bytes;
+    const auto now = std::span(pixels).subspan(line * line_bytes, count);
+    const auto old = std::span(shown).subspan(line * line_bytes, count);
     if (!std::ranges::equal(now, old)) {
       display.send(line, now);
       std::ranges::copy(now, old.begin());
@@ -120,8 +121,8 @@ nothing new             0 bytes
 ```
 
 Once the log is full, each new line moves all the others up, and then nearly the whole
-screen is sent. This display is 15 rows high exactly. If yours has lines left over at the
-bottom, as one of 135 lines does, send those once: they stay black. If the display wants
+screen is sent. Lines left over below the last row, as on a display of 135 lines, are sent
+once, for they stay black. If the display wants
 the high byte of a pixel first, as most of them do, swap each pair of bytes on the way.
 
 ## Show your program's log
