@@ -41,8 +41,8 @@ int vtr::platform::app_main() noexcept {
     report("system timer clock read", ns_per_call([&] { sink = sc.now().ns; }, 10000));
   }
   if (b.mailbox && map_mmio(phys_addr{b.mailbox}, 0x40)) {
-    bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(b.mailbox), words,
-                                                           b.mailbox_dma_offset);
+    bcm2835::firmware<bus, aarch64::noncoherent_memory, platform::clock> fw(bus(b.mailbox), words,
+                                                                            b.mailbox_dma_offset);
     bool ok = true;
     report("mailbox round trip", ns_per_call([&] { ok &= fw.board_revision().has_value(); }, 200));
     if (!ok)
