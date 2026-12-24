@@ -111,6 +111,22 @@ while part := os.read(0, 1 << 20):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIs(hv_traffic.requests(self.run_with(body), 3, 'x'), right)
 
+    def test_pages_asks_for_pages_alone_and_shows_the_console_and_what_was_wrong(self):
+        for wrong, status in (('', 0), ('a connection each', 1)):
+            run = mock.Mock()
+            run.wait.return_value = True
+            run.console.return_value = 'address 172.20.1.2 at 1 s\n'
+            run.stats.return_value = {}
+            run.process.communicate.return_value = ('the console of it\n', None)
+            out = io.StringIO()
+            with mock.patch.object(hv_traffic, 'Run', return_value=run), \
+                    mock.patch.object(hv_traffic, 'requests',
+                                      side_effect=lambda r, n, what, *o, bad=wrong: what != bad), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(hv_traffic.main(['x.vhdx', 'pages']), status)
+            self.assertIn('--- the run\nthe console of it\n', out.getvalue())
+            run.curl.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

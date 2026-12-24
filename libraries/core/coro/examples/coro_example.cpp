@@ -1,62 +1,55 @@
-// coro: lazy tasks awaiting each other, the outermost started detached, a task whose
-// frame comes from an allocator the caller passes (an arena here) instead of the default
-// pool, and two tasks awaited together through when_all.
-#include <cstddef>
+// A shop's product page. It needs the price and the stock, which are asked for at the same
+// time, and then the delivery time, which depends on the stock.
 #include <cstdio>
-#include <memory>
-#include <vtr/allocators/allocator.hpp>
+#include <functional>
+#include <map>
 #include <vtr/coro/detached.hpp>
-#include <vtr/coro/frame.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 
-namespace {
-vtr::task<int> square(int x) { co_return x* x; }
+// Stands in for your event loop: calls each callback when its time has come.
+struct event_loop {
+  int now = 0; // milliseconds
+  std::multimap<int, std::function<void()>> due;
 
-// The leading allocator_arg_t and allocator select the frame's storage. The allocator's
-// type is a template argument: any allocator of the family (decision 0040).
-template <class A>
-vtr::task<int> pooled_sum(std::allocator_arg_t, A&, int a, int b) {
-  co_return co_await square(a) + co_await square(b);
-}
-
-vtr::task<void> store_square(int x, int* out) { *out = co_await square(x); }
-
-// The sum again, its two squares awaited together: when_all runs each child until it
-// suspends and resumes this task once both have finished.
-template <class A>
-vtr::task<void> run(A& frames, int* out) {
-  *out = co_await pooled_sum(std::allocator_arg, frames, 3, 4);
-  int a = 0;
-  int b = 0;
-  co_await vtr::when_all(store_square(3, &a), store_square(4, &b));
-  out[1] = a + b;
-}
-
-// A bump arena over a buffer of the caller's, an allocator of the family whose free does
-// nothing: its frames carry no trailer and it is reset as a whole.
-struct bump_arena {
-  static constexpr bool deallocate_is_noop = true;
-  alignas(64) std::byte room[1024];
-  std::size_t used = 0;
-  void* allocate(std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
-    const std::size_t a = vtr::alloc::resolve_alignment(n, align);
-    const std::size_t start = (used + a - 1) & ~(a - 1);
-    if (start > sizeof room || n > sizeof room - start)
-      return nullptr;
-    used = start + n;
-    return room + start;
+  void call_after(int milliseconds, std::function<void()> callback) {
+    due.emplace(now + milliseconds, std::move(callback));
   }
-  void deallocate(void*, std::size_t, std::size_t = vtr::alloc::natural) noexcept {}
+  void run() {
+    while (!due.empty()) {
+      const auto next = due.extract(due.begin());
+      now = next.key();
+      next.mapped()();
+    }
+  }
 };
-static_assert(vtr::alloc::allocator<bump_arena>);
-} // namespace
+
+// A question to a service, made to work with co_await. The service calls back after some
+// milliseconds, and the callback is the waiting coroutine itself.
+struct question {
+  event_loop& loop;
+  int milliseconds, answer;
+
+  bool await_ready() { return false; } // the answer is not there yet, so wait
+  void await_suspend(std::coroutine_handle<> waiting) { loop.call_after(milliseconds, waiting); }
+  int await_resume() { return answer; } // what co_await gives
+};
+
+vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+
+vtr::task<void> show_page(event_loop& loop) {
+  int cents = 0, stock = 0;
+  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
+  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, stock);
+
+  const int days = co_await question{loop, 15, stock > 0 ? 2 : 14};
+  std::printf("%d ms: with you in %d days\n", loop.now, days);
+}
 
 int main() {
-  bump_arena frames;
-  int results[2] = {};
-  vtr::start_detached(run(frames, results)); // runs to completion: nothing suspends
-  std::printf("3^2 + 4^2 = %d, by when_all %d (arena bytes used %zu)\n", results[0], results[1],
-              frames.used);
-  return results[0] == 25 && results[1] == 25 ? 0 : 1;
+  event_loop loop;
+  if (!vtr::start_detached(show_page(loop))) // runs until the page first has to wait
+    return 1;
+  std::printf("%d ms: the page waits, the program goes on\n", loop.now);
+  loop.run();
 }

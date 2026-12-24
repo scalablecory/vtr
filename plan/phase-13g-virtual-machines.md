@@ -312,6 +312,11 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           SLAAC, DHCPv6, link-local IPv4, a name that is taken.
     - [x] The log on the display, in colour, at boot and after traffic, in Hyper-V's own
           pictures of the screen (2026-12-22).
+    - [ ] After an image is cut off and boots again with other addresses, Windows can lead
+          `vtr.local` to the dead ones, for 28 s in one try (2026-12-23,
+          `platforms/hyperv-x86_64/tests/README.md`). Not known: whether Windows ignores the
+          cache-flush bit of the new announcement, or does not get the announcement. A
+          capture on the switch would tell.
   - [x] The runner's `screenshot` keeps Hyper-V's picture, and `hv_run.py` makes a PNG file of
         it: the whole length in four bytes, then the pixels (`tools/hyperv/README.md`).
 

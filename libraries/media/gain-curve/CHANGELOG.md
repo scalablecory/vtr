@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, with four examples whose output is tested; they replace the
+  example that only called the API. The README has the common sections; its hazards are
+  titled: a gain that changes distorts, a cut can be total.
+
 ## 0.1.0 — 2026-12-12
 
 - Add immutable `prepared_compression` for validation/constant work at setup;

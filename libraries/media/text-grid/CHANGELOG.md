@@ -1,8 +1,13 @@
 # Changelog: text-grid
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
+
+- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace
+  `text_grid_example`.
 
 - `text_grid_bench --paint-passes` samples maximum observed individual pass times
   for initial painting and twenty scroll repaints at five framebuffer sizes.

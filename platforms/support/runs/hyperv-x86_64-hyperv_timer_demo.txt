@@ -17,7 +17,9 @@ hyperv timer demo ok
 vtr: finished with status 0 (timer irqs 107, device irqs 0)
 
 --- Hyper-V's log
+22:15:49 18609 'vtr-test' properties were successfully initialized. (Virtual machine ID <id>)
 22:15:49 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
 22:15:50 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
 22:15:50 18508 'vtr-test' was shut down by the guest operating system. (Virtual machine ID <id>)
+22:15:48 18304 The virtual machine 'vtr-test' was realized. (VMID <id>).
 --- {"ok": true, "ended": "console said: hyperv timer demo", "error": "", "seconds": 0.2, "events": []}

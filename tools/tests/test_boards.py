@@ -70,7 +70,8 @@ def manifest():
             {'function': 'Clock chip', 'not_needed': 'it has none'}],
         'exercises': {'timer_qemu': ['Timer'], 'timer_test': ['Timer'], 'uart_test': ['Console'],
                       'web_qemu': ['web']},
-        'board_mark': {'expect': 'counter 19 MHz', 'why': 'QEMU counts at 62'},
+        'board_mark': {'expect': 'counter 19 MHz', 'why': 'QEMU counts at 62',
+                       'ok': r'(?m)^ended: well\n\Z'},
         'hardware_tests': {'timer_board': {'about': 'the timer', 'expect': ['timer: [0-9]+ ok']}}}
 
 
@@ -110,11 +111,17 @@ class Fixture(unittest.TestCase):
         self.git('commit', '-q', '-m', 'x')
         return self.git('rev-parse', 'HEAD').strip()
 
-    def runs(self, *runs, log='counter 19 MHz\ntimer: 5 ok, quick\n'):
-        self.put(boards.RUNS, json.dumps({'runs': [
-            {'board': 'pi', 'test': 'timer_board', 'rev': rev, 'date': date, 'result': result,
-             'log_sha256': boards.digest(log)} for rev, date, result in runs]}))
-        self.put(boards.log_name('pi', 'timer_board'), log)
+    def runs(self, *runs, log='counter 19 MHz\ntimer: 5 ok, quick\nended: well\n',
+             test='timer_board'):
+        """These runs, after those there are."""
+        path = self.root / boards.RUNS
+        all_runs = json.loads(path.read_text())['runs'] if path.exists() else []
+        for rev, date, result in runs:
+            run = {'board': 'pi', 'test': test, 'rev': rev, 'date': date, 'result': result,
+                   'status': 0, 'why': ['no reason'], 'log_sha256': boards.digest(log.encode())}
+            all_runs.append(run)
+            self.put(boards.log_name(run), log)
+        self.put(boards.RUNS, json.dumps({'runs': all_runs}))
 
     def tool(self, *argv):
         out = io.StringIO()
@@ -176,6 +183,12 @@ class Levels(Fixture):
         r = self.row('core')
         self.assertEqual((r.level, r.evidence), ('modeled', '`timer_test`'))
 
+    def test_a_library_may_have_a_note(self):
+        self.m['library_notes'] = {'core': 'Seen in its gauges'}
+        self.assertEqual(self.row('core').evidence, 'its own tests. Seen in its gauges')
+        self.m['library_notes']['uart'] = 'x'
+        self.error("a note on 'uart', which is no library of the page")
+
     def test_a_library_without_tests_is_unfinished(self):
         # web-json's tests, in a directory whose name starts with web's, are not web's.
         del self.m['exercises']['web_qemu']
@@ -220,13 +233,74 @@ class Runs(Fixture):
         r = self.row('Timer')
         self.assertEqual(r.level, 'emulated')
         self.assertTrue(r.evidence.startswith('failed on the board (`timer_board`, 2026-12-23'))
-        self.runs((self.rev, '2026-12-22', 'failed'), (self.rev, '2026-12-23', 'passed'))
+        self.runs((self.rev, '2026-12-23', 'passed'))
         self.assertEqual(self.row('Timer').level, 'tested')
+
+    def test_of_one_days_runs_the_last_recorded_says_what_changed_since(self):
+        # Two tests of one row at two revisions, in both orders: whatever their names are,
+        # only a run at the newer revision has seen the change.
+        self.m['hardware_tests']['app'] = {'about': 'all of it', 'expect': ['timer']}
+        self.m['exercises']['app'] = ['Timer']
+        self.put('hal/timer-x/timer.hpp', 'int c;\n')
+        self.save()
+        newer = self.commit()
+        for first, second, level in ((self.rev, newer, 'tested'), (
+                newer, self.rev, 'tested at %s, changed since' % self.rev[:9])):
+            (self.root / boards.RUNS).unlink(missing_ok=True)
+            self.runs((first, '2026-12-23', 'passed'))
+            self.runs((second, '2026-12-23', 'passed'), test='app')
+            self.assertEqual(self.row('Timer').level, level)
+
+    def test_a_run_whose_exit_status_was_not_noted_says_so(self):
+        page = self.root / 'platforms/support/pi.md'
+        path = self.root / boards.RUNS
+        self.runs((self.rev, '2026-12-21', 'failed'), log='counter 19 MHz\n')
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.tool('write')
+        self.assertNotIn('was not noted', page.read_text())
+        noted = json.loads(path.read_text())['runs']
+        for without, who in (((0, 1), 'any of these runs'),
+                             ((0,), '`timer_board` of 2026-12-21 at ' + self.rev[:9])):
+            path.write_text(json.dumps({'runs': [
+                {k: v for k, v in r.items() if k != 'status' or i not in without}
+                for i, r in enumerate(noted)]}))
+            self.assertEqual(self.tool('write')[0], 0)
+            self.assertIn('The exit status of the program that ran the test was not noted for %s; '
+                          'the log alone says how it ended.\n' % who, page.read_text())
+            self.assertNotIn('exited with', page.read_text())
+
+    def test_a_failed_run_stays_on_the_page_after_a_passed_one(self):
+        self.runs((self.rev, '2026-12-21', 'failed'),
+                  log='counter 19 MHz\n  [FAIL] at `noon`: late\nended: well\n')
+        self.runs((self.rev, '2026-12-22', 'failed'), log='counter 19 MHz\n')
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.assertEqual(self.tool('write')[0], 0)
+        text = (self.root / 'platforms/support/pi.md').read_text()
+        self.assertIn('1 of its 1 tests, last on 2026-12-23; 1 passed. 2 earlier runs failed.\n',
+                      text)
+        failed = [boards.log_name(r)[len(boards.DIR) + 1:]
+                  for r in boards.Tree(self.root).runs[:2]]
+        self.assertIn('An earlier run failed, 2026-12-21 at %s ([log](%s)); '
+                      "`[FAIL] at 'noon': late`.\n" % (self.rev[:9], failed[0]), text)
+        self.assertIn('2026-12-22 at %s ([log](%s)); `no reason`.\n' % (
+            self.rev[:9], failed[1]), text)
+        self.assertEqual(self.tool('check')[0], 0)
+        (self.root / boards.DIR / failed[0]).unlink()
+        self.assertIn('is not the log that was recorded', self.tool('check')[1])
+
+    def test_a_kept_log_that_says_fail_or_not_that_it_ended_well_is_no_evidence(self):
+        for log in ('counter 19 MHz\ntimer: 5 ok\n[FAIL] late\nended: well\n',
+                    'counter 19 MHz\ntimer: 5 ok\n',
+                    'counter 19 MHz\ntimer: 5 ok\nended: well\nnot said: x\n'):
+            self.runs((self.rev, '2026-12-23', 'passed'), log=log)
+            self.assertEqual(self.row('Timer').level, 'emulated', log)
 
     def test_another_boards_run_is_not_this_ones(self):
         self.runs((self.rev, '2026-12-23', 'passed'))
         path = self.root / boards.RUNS
         path.write_text(path.read_text().replace('"pi"', '"zero"'))
+        logs = self.root / boards.LOGS
+        (logs / 'pi-timer_board.txt').rename(logs / 'zero-timer_board.txt')
         self.assertEqual(self.row('Timer').level, 'emulated')
         status, out = self.tool('write')
         self.assertEqual(status, 1)
@@ -242,11 +316,12 @@ class Runs(Fixture):
         self.save()
         self.tool('write')
         self.assertIn('```text\ncounter 19 MHz\ntimer: 5 ok, quick\n'
-                      'NOT IN THE LOG: timer: early shot\n```\n',
+                      'NOT IN THE LOG: timer: early shot\nended: well\n```\n',
                       (self.root / 'platforms/support/pi.md').read_text())
 
     def test_a_run_whose_log_is_not_from_the_board_is_no_evidence(self):
-        self.runs((self.rev, '2026-12-23', 'passed'), log='counter 62 MHz\ntimer: 5 ok\n')
+        self.runs((self.rev, '2026-12-23', 'passed'),
+                  log='counter 62 MHz\ntimer: 5 ok\nended: well\n')
         self.assertEqual(self.row('Timer').level, 'emulated')
 
     def test_a_run_needs_the_boards_mark(self):
@@ -258,7 +333,7 @@ class Runs(Fixture):
         self.runs((self.rev, '2026-12-23', 'passed'))
         self.tool('write')
         self.assertEqual(self.tool('check')[0], 0)
-        path = self.root / boards.log_name('pi', 'timer_board')
+        path = self.root / boards.LOGS / 'pi-timer_board.txt'
         path.write_text('timer: 6 ok, quick\n')
         wrong = 'runs/pi-timer_board.txt is not the log that was recorded'
         self.assertIn(wrong, self.tool('check')[1])
@@ -267,7 +342,7 @@ class Runs(Fixture):
 
     def test_a_log_without_a_run_is_found(self):
         self.put(boards.LOGS + '/pi-other.txt', 'x\n')
-        self.assertIn('runs/pi-other.txt is the log of no run', self.tool('check')[1])
+        self.assertIn('runs/pi-other.txt is of no run', self.tool('check')[1])
 
     def test_an_unknown_revision_is_refused(self):
         self.runs(('f' * 40, '2026-12-23', 'passed'))
@@ -419,10 +494,11 @@ class Record(Fixture):
         self.rev = self.commit()
         self.log = self.root.parent / (self.root.name + '.log')
         self.addCleanup(self.log.unlink, missing_ok=True)
-        self.log.write_text('counter 19 MHz\ntimer: 5 ok\n')
+        self.log.write_text('counter 19 MHz\ntimer: 5 ok\nended: well\n')
 
-    def record(self, *more, test='timer_board', board='pi'):
-        return self.tool('record', board, test, str(self.log), '--date', '2026-12-23', *more)
+    def record(self, *more, test='timer_board', board='pi', status=0):
+        return self.tool('record', board, test, str(self.log), '--date', '2026-12-23',
+                         '--status', str(status), *more)
 
     def stored(self):
         return json.loads((self.root / boards.RUNS).read_text())['runs']
@@ -439,7 +515,8 @@ class Record(Fixture):
                       '2026-12-23; 1 passed.', text)
         self.assertIn('**`timer_board`: passed**, 2026-12-23 at %s '
                       '([log](runs/pi-timer_board.txt)). the timer.\n\n```text\ncounter 19 MHz\n'
-                      'timer: 5 ok\n```\n' % self.rev[:9], text)
+                      'timer: 5 ok\nended: well\n```\n' % self.rev[:9], text)
+        self.assertNotIn('failed', text)
         self.assertIn('shows that it ran on the board: QEMU counts at 62.', text)
         self.assertEqual(self.tool('check')[0], 0)
 
@@ -447,7 +524,7 @@ class Record(Fixture):
         self.m['hardware_tests']['timer_board']['expect'].append('5 ok')
         self.save()
         self.record('--rev', 'HEAD')
-        self.assertIn('```text\ncounter 19 MHz\ntimer: 5 ok\n```\n',
+        self.assertIn('```text\ncounter 19 MHz\ntimer: 5 ok\nended: well\n```\n',
                       (self.root / 'platforms/support/pi.md').read_text())
 
     def test_the_kept_log_names_no_machine_or_network(self):
@@ -456,21 +533,21 @@ class Record(Fixture):
             b'address 172.24.1.9 at 5 s, IPv6 fe80::215:5dff:fe0a:765, router fe80::1: up\n'
             b'mac 00:15:5D:0a:07:65 at 12:34:56, vtr::http 1.2, 999.1.1.1\n'
             b'pin 00:15:5D:0a:07:65:66:67:68, GET /home\n'
-            b"--- Hyper-V's log\n22:15 18500 'v' started successfully.\n22:16 3086 'v' is slow\n"
+            b"--- Hyper-V's log\n22:15 18500 'v' started successfully. \n22:16 3086 'v' is slow\n"
             b"\nmore\n22:17 18601 'v' successfully booted an operating system.\n"
-            b"22:18 18514 'v' was reset by the guest operating system.\n"
+            b"22:18 18590 'v' has encountered a fatal error. ErrorCode0: 0x1E, at 172.24.1.9\nx\n"
             b'--- /home/someone/a.b/screen.png (kept)\n--- {"ok": true}\n'
             b'disk D2E32B7B-8DD1-490C-8555-3D2D6A6B3763 of ' +
             boards.socket.gethostname().upper().encode() + b'\ntimer: 5 ok\n')
         self.record()
         self.assertEqual(
-            (self.root / boards.log_name('pi', 'timer_board')).read_text(),
+            (self.root / boards.log_name(self.stored()[0])).read_text(),
             'counter 19 MHz\naddress <address> at 5 s, IPv6 <address>, router <address>: up\n'
             'mac <mac> at 12:34:56, vtr::http 1.2, 999.1.1.1\n'
             'pin 00:15:5D:0a:07:65:66:67:68, GET /home\n'
             "--- Hyper-V's log\n22:15 18500 'v' started successfully.\n"
             "22:17 18601 'v' successfully booted an operating system.\n"
-            "22:18 18514 'v' was reset by the guest operating system.\n"
+            "22:18 18590 'v' has encountered a fatal error. ErrorCode0: 0x1E, at <address>\n"
             '--- screen.png (kept)\n--- {"ok": true}\n'
             'disk <id> of <machine>\ntimer: 5 ok\n')
 
@@ -480,6 +557,52 @@ class Record(Fixture):
         self.assertEqual(self.stored()[0]['result'], 'failed')
         self.assertIn('not in the log: timer: [0-9]+ ok', out)
 
+    def test_a_run_that_its_program_calls_failed_is_never_passed(self):
+        good = 'counter 19 MHz\ntimer: 5 ok\n'
+        for log, status, why in (
+                (good + 'ended: badly\n', 0, r'not in the log: (?m)^ended: well\n\Z'),
+                (good + 'ended: well\nnot said: x\n', 0, r'not in the log: (?m)^ended'),
+                (good + '[FAIL] late\nended: well\n', 0, 'in the log: [FAIL] late'),
+                (good + 'ended: well\n', 3, 'the program that ran it exited with 3')):
+            self.log.write_text(log)
+            _, out = self.record('--rev', 'HEAD', status=status)
+            self.assertIn('timer_board on pi: failed', out)
+            self.assertIn(why, out)
+            run = self.stored()[-1]
+            self.assertEqual((run['result'], run['status'], len(run['why'])),
+                             ('failed', status, 1))
+        text = (self.root / 'platforms/support/pi.md').read_text()
+        self.assertIn('The program that ran it exited with 3.\n', text)
+        self.assertIn('3 earlier runs failed.', text)
+        self.assertEqual(self.tool('check')[0], 0)
+
+    def test_the_exit_status_must_be_given(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.tool('record', 'pi', 'timer_board', str(self.log))
+        self.assertFalse((self.root / boards.RUNS).exists())
+
+    def test_a_manifest_that_knows_no_good_end_records_nothing(self):
+        del self.m['board_mark']['ok']
+        self.save()
+        self.assertIn('says that the run ended well (`ok` in', self.record('--rev', 'HEAD')[1])
+        self.assertFalse((self.root / boards.RUNS).exists())
+
+    def test_a_picture_is_kept_until_the_next_passed_run(self):
+        picture = self.root.parent / (self.root.name + '.png')
+        self.addCleanup(picture.unlink, missing_ok=True)
+        picture.write_bytes(b'\x89PNG\xff')
+        self.record('--picture', str(picture))
+        kept = self.root / boards.LOGS / 'pi-timer_board.png'
+        page = self.root / 'platforms/support/pi.md'
+        self.assertEqual(kept.read_bytes(), b'\x89PNG\xff')
+        self.assertIn('![What the board showed](runs/pi-timer_board.png)', page.read_text())
+        self.assertEqual(self.tool('check')[0], 0)
+        kept.write_bytes(b'other')
+        self.assertIn('pi-timer_board.png is not the picture that was recorded',
+                      self.tool('check')[1])
+        self.assertEqual(self.record('--rev', 'HEAD')[0], 0)
+        self.assertFalse(kept.exists())
+        self.assertNotIn('What the board showed', page.read_text())
     def test_runs_are_added(self):
         self.record()
         self.record('--rev', 'HEAD')

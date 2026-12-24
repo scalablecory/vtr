@@ -180,6 +180,13 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         reaches the caller's heap and those without a thread, not other threads' heaps.
   - [ ] No executor calls `collect()` at its idle point yet: it comes with the wiring of
         the heap into the hosts and images.
+  - [ ] `collect()` can answer `false` with memory still to give back: it drops the result
+        of `store_->purge(segments)` (`detail/heap_impl.hpp`), which gives back at most
+        two runs a call. An idle loop that stops at `false` keeps the rest.
+  - [ ] With nine of ten blocks freed the heap keeps far more than glibc: 2,000 vectors of
+        1 to 300 kB, 200 left, are 326 MiB resident here and 83 with glibc's `malloc`,
+        neither asked; after `give_back()` 54, after `malloc_trim(0)` 34 (2026-12-23, Ryzen 9
+        5950X; the program is `gheap_cache`, the other with `std::allocator`).
   - [ ] Under sanitizers the system pages give whole runs only, and a request over ASan's
         limit aborts instead of failing.
 - [x] API: the allocator-family concept plus unsized free, `usable_size`, `reallocate`;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
+  example that only called the API. The README has the common sections; its hazards are
+  titled: a gain that moves distorts, a peak passes first, freezing has a price, `reset`
+  can click.
+
 ## 0.1.0 — 2026-12-12
 
 - Default zero-amount tracking keeps filter/detector histories warm with exact

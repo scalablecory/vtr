@@ -6,7 +6,7 @@
   the example that only called the API. The README has the common sections; its hazards
   are titled: the payload is the caller's, the writer needs the frame count first, an odd
   payload needs a pad byte. "Not supported" names two kinds of file that other programs
-  accept.
+  accept. A fifth example draws the guide's picture, the sound of the first program.
 
 ## 0.1.0 — 2026-12-11
 

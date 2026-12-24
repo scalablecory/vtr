@@ -1,0 +1,5 @@
+            before    after
+a pause     -120 dB  -120 dB
+a whisper    -49 dB   -31 dB
+talking      -27 dB   -18 dB
+a shout       -4 dB   -10 dB
