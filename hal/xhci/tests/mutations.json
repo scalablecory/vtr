@@ -106,8 +106,8 @@
  },
  {
   "file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp",
-  "from": "if (!usable && !(v & bits::portsc_pr))\n    doom(",
-  "to": "if (!usable && !(v & bits::portsc_pr) && false)\n    doom(",
+  "from": "  if ((v & bits::portsc_csc) || (!usable && !(v & bits::portsc_pr)))",
+  "to": "  if (((v & bits::portsc_csc) || (!usable && !(v & bits::portsc_pr))) && false)",
   "test": "xhci_test",
   "why": "a lost port ends its slots (Disable Slot, not_connected)"
  },
@@ -284,5 +284,7 @@
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "pos == 0 && ev.residue == len;", "to": "pos == 0;", "test": "xhci_test", "filter": "stalls after a packet", "why": "an OUT that stalled after a packet is not untouched"},
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "untouched = len != 0 && pos == 0", "to": "untouched = false && len != 0 && pos == 0", "test": "xhci_test", "filter": "refused at its start", "why": "one that stalled at its start is"},
  {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "    t->untouched = true; // until", "to": "    (void)0; // until", "test": "xhci_test", "filter": "never reached its ring", "why": "a transfer canceled behind another of its endpoint, or with no mapping, took nothing"},
- {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "  t.untouched = false; // (a TD", "to": "  (void)0; // (a TD", "test": "xhci_test", "filter": "fails on the bus", "why": "one whose TD ran is not untouched unless an event says so"}
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp", "from": "  t.untouched = false; // (a TD", "to": "  (void)0; // (a TD", "test": "xhci_test", "filter": "fails on the bus", "why": "one whose TD ran is not untouched unless an event says so"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "  if ((v & bits::portsc_csc) || (", "to": "  if ((", "test": "xhci_next_port_test", "filter": "exchanged for another", "why": "a USB 3 port that is on again has another device than the slot's"},
+ {"file": "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp", "from": "(!usable && !(v & bits::portsc_pr)))", "to": "(!usable && !(v & bits::portsc_pr) && false))", "test": "xhci_next_port_test", "filter": "the controller turned off", "why": "a port that is off with its device still plugged in ends its slots too"}
 ]

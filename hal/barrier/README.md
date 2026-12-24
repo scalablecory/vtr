@@ -1,6 +1,7 @@
 # barrier
 
 Status: experimental (0.1.0). Decisions 0025, 0095.
+
 Names: target `vtr::barrier`, include `<vtr/barrier/...>`, namespace `vtr::barrier`.
 
 The ordering a driver needs between the CPU and a bus-master device: three barriers,
@@ -8,7 +9,7 @@ The ordering a driver needs between the CPU and a bus-master device: three barri
 `dma_*mb`). Every vtr driver with DMA rings orders its descriptors, ownership words and
 doorbells with these and nothing else. It is not a CPU-to-CPU barrier (that is
 `std::atomic_thread_fence`), and it does no cache maintenance (that is the DMA domain's
-map and unmap, decision 0039).
+map and unmap, decision 0039). [USAGE.md](USAGE.md) shows it in use.
 
 - AArch64: outer-shareable DMBs (`dmb oshst`, `dmb oshld`, `dmb osh`): a bus master is
   an observer in the outer-shareable domain, which the C++ fences (`dmb ish*`) do not
@@ -33,7 +34,7 @@ Decision 0095 item 3 says where each goes in a ring driver; the drivers' header 
 say where they put them.
 
 Untrusted input: none (no input).
-Footprint gate: `barrier_footprint`
+Footprint gate: `barrier_footprint`.
 
 ## Files
 - `include/vtr/barrier/dma.hpp`: the three barriers and the test trace.
@@ -43,10 +44,11 @@ Footprint gate: `barrier_footprint`
 
 ### Where it lives, and why
 `hal/barrier`, a driver component: it is inline assembly, which decision 0025 allows only
-in `hal/` and `platforms/`, and the ring drivers (`hal/cadence`, `hal/dwc2`, `hal/e1000`,
-`hal/nvme`, `hal/virtio`, `hal/xhci`) are drivers, which may depend on drivers but not on
-a machine backend. `machine` (portable) could not hold it. Decision 0095 has the
-alternatives, among them barriers supplied by the bus or DMA-domain type.
+in `hal/` and `platforms/`, and the DMA drivers (`hal/bcm2835`, `hal/cadence`,
+`hal/designware`, `hal/dwc2`, `hal/e1000`, `hal/nvme`, `hal/sdhci`, `hal/virtio`,
+`hal/xhci`) are drivers, which may depend on drivers but not on a machine backend.
+`machine` (portable) could not hold it. Decision 0095 has the alternatives, among them
+barriers supplied by the bus or DMA-domain type.
 
 ## Ownership, cancellation, allocation
 None: inline functions, no state outside `VTR_BARRIER_TRACE` builds.

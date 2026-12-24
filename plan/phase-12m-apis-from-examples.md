@@ -910,6 +910,12 @@ Each batch of 12l appends its components' items under its own heading below.
             too.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
+      - [x] A `mount()` whose coroutine frame was refused can be called again.
+      - [ ] An operation that a device error or a refused frame breaks off leaves clusters
+            that no file has, or a chain longer than its file, until a `repair()`: of the
+            single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
+            `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
+            The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
@@ -929,6 +935,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+      - [x] A `rename`, or a directory's growth, that a device error or a refused frame
+            breaks off leaves no file under two names on a volume that takes writes
+            (`exfat_step_test`); a `mount()` broken off can be called again.
+      - [ ] That cost an image that creates files 1,132 bytes of symbols
+            (`kernel_xhci_storage_demo`, qemu-aarch64-kernel; `.text` +2,048, which grows in
+            steps of 2 KB).
+      - [ ] An operation broken off so leaves clusters that no file has, or a chain longer
+            than its file, until a `repair()`: of the failed requests, 18 of 24 of an
+            append, 9 of 12 of a truncate, 6 of 8 of a `remove`; of GCC's refused frames,
+            72 of 108 of an append. No file loses bytes. One cause of the long chains:
+            `release_tail` frees the clusters before it ends the chain. The table is in
+            `libraries/storage/exfat/tests/README.md`, `exfat_step_test`.
+      - [ ] A device that fails the first sync of a `rename` makes the volume ask for a
+            repair also where the write itself failed and the new name never reached it.
 - [ ] A type for volumes that are only read, `fat` and `exfat` alike (an image that reads
       its assets): today one mounted read-only pays for the write code's state (104 bytes
       more in `fat` since a file's first cluster is written in two steps), and a program
@@ -1940,6 +1960,186 @@ Each batch of 12l appends its components' items under its own heading below.
         `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 
 ### Batch 14, CPUs and SoCs
+
+- [ ] `aarch64` ([guide](../hal/aarch64/USAGE.md)): a coroutine run on a bare board by one
+      call, and a crash that names its line.
+      Target example: examples/aarch64_target.cpp (new): the greenhouse in ten lines, whose
+      report says `watch` and the line of the bug.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(watch(sensor));`, the same on every platform.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
+        a `print` that knows its arguments, as `log` does.
+      - "naming the place of a fault" breaks 2: wanted the function and the line, from the
+        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
+        line with ELR as it reads the trace.
+      - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
+      - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
+        breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
+        off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
+        Wanted: a program can choose `platform::reset()`, on every platform that has it.
+      - Held by the release check: `tests/crypto_features_test.cpp`,
+        `tests/drivers_test.cpp`.
+      - Holds 3: another serial port, another interrupt controller and more cores are
+        fields or one call.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
+      Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(flash());`, as for `aarch64`.
+      - `const long long late = (executor.now() - due).ns;` breaks 1: wanted a `print` that
+        knows a duration.
+      - "CPU hot-plug, a core stopping" breaks 4: wanted a core that can be stopped and
+        started again.
+      - Held by the release check: `tests/console_test.cpp`,
+        `tests/crypto_features_test.cpp`, `tests/entropy_test.cpp`,
+        `tests/tsc_math_test.cpp`.
+      - Holds 2: a mistake of the four kinds is named, and a processor that lacks a part
+        is refused by the part's name.
+      - Holds 3: the timer is a type that the caller chooses; `hyperv` brings another.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `cortex_m` ([guide](../hal/cortex_m/USAGE.md)): a chip that can be bought.
+      Target example: examples/cortex_m_target.cpp (new): the door alarm with a clock that
+      the board brings, SysTick for one.
+      - `cm::timer_clock clock;` breaks 3: wanted `setup` over a clock and a serial port of
+        the board's, as `aarch64` takes a serial port in two functions.
+      - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
+        panic at the first interrupt without one.
+      - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
+        wanted `vtr::platform::run(house());`, as for `aarch64`.
+      - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
+        address 0 and the program's code: a read through a null pointer gives a number
+        today, and a write changes the program (seen in QEMU, 2026-12-24).
+      - Held by the release check: `tests/drivers_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
+      function's name.
+      Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
+      - "Naming the place of a fault" breaks 2: wanted `tools/symbolize/symbolize.py` to
+        read `mepc`, as for `aarch64`.
+      - "The RP2350's external interrupt controller, Xh3irq" breaks 4: wanted its driver
+        (phase 13f has it).
+      - "Interrupt nesting and priorities" breaks 4: wanted the PLIC's priorities, which
+        the driver sets all alike.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(dry());`, as for `aarch64`.
+      - Held by the release check: `tests/drivers_test.cpp`, `vtr/riscv/plic.hpp config`.
+      - Holds 3: a serial port and an interrupt controller of the board's go in by one
+        macro and one function.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `arm` ([guide](../hal/arm/USAGE.md)): a serial port that brings its own interrupt,
+      and says where a character was lost.
+      Target example: examples/arm_target.cpp (new): the till on `virt` with a port that is
+      given its interrupt line and served by the run loop, in half the lines.
+      - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks
+        2: wanted an argument of the constructor.
+      - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
+        rearms its line.
+      - `auto scanner = port.connect();` breaks 2: a defect. `scanner = port.connect();` on a
+        stream that is open gives a closed one: `connect` opens the port, and then the move
+        assignment closes the old handle, and with it the port they share. A probe over the
+        model read `state_conflict` from the new stream (2026-12-24); `close()` first and
+        then `connect()` works. Wanted: a handle that is no longer the port's current one
+        does not close it.
+      - A defect on QEMU: `pl011::uart::open` empties the FIFO by LCR_H.FEN, for which QEMU
+        does not call `accept_input` (`hw/char/pl011.c`; reading DR does). If characters
+        waited there, those behind them never come. `kernel_guides_virt_qemu` hung so in 1 of
+        5 runs under load, and in 3 of 3 with a pause before `open` (2026-12-24); its program
+        now speaks first. Wanted: `open` reads DR until RXFE, with a test that types early.
+      - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
+        then a value for it.
+      - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
+      - "parity and two stop bits" breaks 4: wanted them as fields of `open`.
+      - Holds 3: the registers, the clock and the device that moves the bytes are types that
+        the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `bcm2835` ([guide](../hal/bcm2835/USAGE.md)): a Raspberry Pi 3 as one object that
+      hands out its parts, and a firmware that can be asked at any time.
+      Target example: examples/bcm2835_target.cpp (new): the Pi on the mast, whose program
+      asks for its heat and its power supply while it works, without an address in it.
+      - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
+        breaks 1: wanted a `pi3` that reads the addresses, the DMA offset and the clock
+        from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
+      - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
+        for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
+        `watchdog_left_ms()` (2026-12-24).
+      - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
+        `pm::power_off()`, which replaces the running watchdog's count and boots the halt
+        partition. Wanted: as for `aarch64`, a restart that a program can choose.
+      - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
+        breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
+      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
+        the mailbox's interrupt. After an answer that never comes, each later question
+        waits a second and gives `abandoned`, for good: wanted a way to begin again.
+      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
+        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
+        already (from the batch's intent review).
+      - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
+        `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
+        `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
+        `tests/dma_test.cpp`, `tests/firmware_test.cpp`, `tests/gpio_asm_probe.cpp`,
+        `tests/gpio_test.cpp`, `tests/soc_test.cpp`, `tests/spi0_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp1` ([guide](../hal/rp1/USAGE.md)): the pins of a Pi 5 from one call.
+      Target example: examples/rp1_target.cpp (new): the quiz, whose `main` opens the chip
+      in one line and prints the reason when it cannot.
+      - `if (!found || !chip.start(bench.dev, *found, bench.rp1.windows()))` breaks 1:
+        wanted `rp1::open(device, bridge, map)`, which gives a started chip or throws why
+        not, with the pins as `chip.pins()`.
+      - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
+        `fixture.hpp`'s bus with one chip on it, in `testing/`.
+      - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
+      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a pin's `read()`
+        is true when the link is lost (a probe over the model, 2026-12-24), as an open
+        button is, a task in `wait_edge` sleeps on, and `poll()` reads no register while
+        nothing is armed, so `gone()` stays 0 for a program with outputs alone. Wanted:
+        `digital_input` can say `fault`, the poll that finds no chip ends the waits with
+        it, and an idle bank can be asked.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
+      Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
+      `start` names the program, the pin and the time of a step, once each.
+      - `block_.exec(0, pio::ins_set_pindirs_1); // the pin is an output` breaks 1: wanted
+        `configure` to set the direction of the pins in `out_base` and `set_base`, and to
+        take a `gpio` that it hands them over from.
+      - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: it is right for
+        one clock only. Wanted: the time of a step, with the divider from the running
+        `clock_plan`.
+      - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
+        breaks 3: wanted the models in `testing/`.
+      - "every block is tested against a model written" breaks 4: wanted a start-up for a
+        Pico 2, with the image definition that `platforms/rp2350-gpsdo-hat` has, and a run
+        (phase 15b).
+      - Held by the release check: `vtr/rp2350/clocks.hpp pll_config`,
+        `vtr/rp2350/dma.hpp dma_config`, `vtr/rp2350/gpio.hpp pad_config`,
+        `vtr/rp2350/pio.hpp sm_config`, `tests/clocks_test.cpp`, `tests/dma_test.cpp`,
+        `tests/i2c_test.cpp`, `tests/pio_test.cpp`, `tests/spi_test.cpp`,
+        `tests/target_probe.cpp`, `tests/timer_gpio_test.cpp`, `tests/uart_test.cpp`.
+      - Holds 2: a wrong program does not compile, and a full place or a running helper is
+        an error with a name.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
+      Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
+      when any one of the three barriers is taken out.
+      - "A missing `dma_rmb` is caught by no test" breaks 2: wanted a model of a device that
+        sees loads as well as stores, or a checker of the compiled driver.
+      - Holds 1: each barrier is one call without arguments.
+      - Holds 3: there is nothing to replace; each processor has its own instruction.
+      - Holds 4: the three are all that the nine DMA drivers here use.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `sifive` ([guide](../hal/sifive/USAGE.md)): a transfer that wakes the processor.
+      Target example: examples/sifive_target.cpp (new): the flash chip's name read by
+      `run`, with the processor asleep between the bytes.
+      - "Nothing wakes a sleeping core" breaks 2: wanted the block's interrupt, or a
+        `next_due()` that is due at once while frames are on their way. Today a plain idle
+        source makes a transfer of up to 8 bytes last to its bound, 2 ms, and a longer one
+        `timeout`: read in `spi.hpp` (`next_due`, `step`), and shown by no test.
+      - `auto flash = controller.attach({.chip_select = 0, .max_hz = 50'000'000});` breaks
+        2: wanted `chip_selects` without a default. It is 1, and a newcomer's program for a
+        device on chip select 1 compiled and was refused.
+      - "two and four data lines" breaks 4: wanted four, with `spi-nor`'s quad reads.
+      - Holds 1: the block is a type, two numbers and a flag.
+      - Holds 3: the registers and the clock are types that the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 15, device drivers
 

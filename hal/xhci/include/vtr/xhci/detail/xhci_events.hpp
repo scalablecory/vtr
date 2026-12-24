@@ -571,7 +571,9 @@ void host<B, Dma, A>::on_port(unsigned n) noexcept {
   if (v & bits::portsc_changes)
     wr(portsc(n), (v & bits::portsc_preserve) | (v & bits::portsc_changes));
   const bool usable = (v & bits::portsc_ccs) && (v & bits::portsc_ped);
-  if (!usable && !(v & bits::portsc_pr))
+  // A changed connection ends what was there, though a USB 3 port that has another device by
+  // now is on again. (The slot of a device that a reset found is made after this event.)
+  if ((v & bits::portsc_csc) || (!usable && !(v & bits::portsc_pr)))
     doom([&](const slot& s) { return s.where.root_port == n; });
   // A reset that ends after another port's was begun leaves a device at address 0.
   // (One that got its address has ended its reset, whose event came first.)

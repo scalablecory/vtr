@@ -129,7 +129,10 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
-and `malloc-shim`, which a program is started with and does not call.
+and `malloc-shim`, which a program is started with and does not call. From batch 14
+`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
+buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
+chip is found, and no board here starts with it yet.
 
 ## Who does it
 
@@ -742,8 +745,87 @@ parts of the same area, each closed as a batch.
     - [ ] Found: the simulated host does not notice when a guest lends it memory that it
           still holds from an earlier device. Wanted: a line in `host.violations`, with a
           test.
-- [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
+- [x] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
+  - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a
+        tier runs the test (`tools/tests/usage_mutations.json`).
+  - [x] The pilot, `aarch64`, in the short form: an informed demo. `today:` Linux on the
+        Pi, and Circle without Linux; the guide advises both, since no image has booted on
+        a real board. A fresh agent wrote a lamp that blinks. It had to invent every
+        `#include`, because the guide showed a region of its example; it shows the whole
+        file now. With those lines put right the program ran on QEMU by the four steps
+        that the guide gained: 6 lines, 6 timer interrupts. The guide also says now that
+        the board turns itself off, where the coroutines' memory comes from, and which
+        page has the files for a Pi's SD card. The example which printed a page table is
+        gone: `aarch64_drivers_test` has the same.
+  - [x] `x86_64`, `cortex_m` and `riscv`, in the short form: informed demos. `today:` Linux
+        with `SCHED_FIFO` and `isolcpus`; the maker's SDK or Embassy; the maker's SDK. The
+        guides advise these, since none of the three has run on a real machine. A fresh
+        agent wrote a metronome, a house with a door and a window, and the paint robot with
+        a list of its tiles. All three compiled as written and ran on QEMU. It could write
+        the coroutines of `riscv` only from the other two guides, so its example has one
+        now. The guides say now how long an interrupt is kept, where the whole path of the
+        image is, what a complete program looks like, and that nobody has measured the
+        strobe light on a PC.
+  - [x] `barrier` and `sifive`, in the short form: informed demos. `today:` a fence of C++
+        or the processor's own instruction; Linux's driver. A fresh agent wrote a driver
+        that receives packets, and a thermometer on chip select 1. Both compiled as written.
+        The driver ran. The thermometer did not: `attach` refused it, since the block has
+        one chip select unless the program says `chip_selects`, which the guide did not
+        name. With `.chip_selects = 2` it ran, and the guide says so now, as well as what a
+        full queue does, that `flash_interface` does not depend on the device, and why a
+        sleeping processor makes a transfer late. The guide of `barrier` had no line for
+        giving a buffer back after reading it, and did not say that its test misses either
+        one of two barriers; it has both now.
+  - [x] `arm`: an informed demo. `today:` Linux's `/dev/ttyAMA0`; without Linux, Circle on
+        a Raspberry Pi. A fresh agent wrote a GPS receiver at 4800 baud that gives up after
+        two seconds without a character. It did not compile as written: the guide said only
+        "give `read` a cancel token", so the header, the type and the call were guesses.
+        With these three names corrected it compiled and ran, and gave the right lines. The
+        guide has a section on time limits now, with an example that runs, and says early
+        that there is no parity, that the PC program opens no real port, and which numbers
+        of the board example come from the device tree.
+  - [x] `bcm2835`: an informed demo. `today:` `vcgencmd` and `/dev/watchdog` on Linux;
+        without Linux, Circle. A fresh agent wrote a brewing box: it asks for the board, its
+        memory and the processor's speed, and a watchdog guards each round. It compiled as
+        written, and its output was right. It asked for 20 seconds, and the guide had told
+        it that the chip counts to 16. The call for the speed and the type of an error it
+        had to guess. The guide has a table of the questions now, its first program tells
+        "no answer" from "not known", and the models' switches are named.
+  - [x] `rp1`: an informed demo, short form. `today:` Linux with `libgpiod`; nothing here
+        starts on a Pi 5. A fresh agent wrote the door of a chicken coop on the model, with
+        a link that is lost while the door moves. One name was invented, the model's call
+        that takes the link away; with `link_down()` in its place it compiled, and its
+        output was right. The guide has that case as an example now: a waiting task sleeps
+        on, and an output stays as it was.
+  - [x] `rp2350`: an informed demo. `today:` the Pico SDK, which has the first program among
+        its examples. A fresh agent wrote a servo for a garden gate with a PIO program of
+        its own. It compiled as written and measured the right pulses on the model. It did
+        without a loop, because the guide showed none, so its servo stops when the queue is
+        empty. The guide has a servo now that repeats its pulse, with labels, a jump and
+        what `load` refuses, and says that PWM and the SDK do this one better.
+  - [x] Each guide of a processor, a chip or a part of one begins with a table, "Where it
+        works today", after the lead's rule of 2026-12-24. No example of the batch loops
+        over several devices.
+  - [x] Intent review: "serves", no findings. It noted that `bcm2835`'s guide leaves the
+        picture on the screen out, which is in 12m now, and that all guides so far are
+        informed demos, so the grade alone does not say which API to improve first.
+  - [x] A second reader checked five of the guides against the code. Six errors would have
+        cost a user of a real board something: `bcm2835` and `aarch64` said that a watchdog
+        helps after a crash (the platform turns the board off), `rp1` gave the chip its
+        addresses before its firmware had run and called `gone()` enough for a program with
+        outputs alone, `x86_64` named two of the four things that a PC must have, and
+        `rp2350` kept quiet about an input that sticks (erratum E9). Corrected, with four
+        frictions more in 12m.
+  - [x] After a merge the image of `arm`'s guide failed once: its till sold every code that
+        one `read` brought, more than it was asked for, and the image wrote past its list.
+        No reader had seen it. The till stops now, and `arm_queue` has two codes in one
+        `read`. Under load the image also hung, 1 run in 5: it asked for codes before its
+        port was open. The till asks through the open port now, and 12m has the driver's
+        part of it.
+  - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
+        fail, that the firmware slows the processor above `max_temperature`, and that an
+        output of a lost RP1 stays for as long as the chip has power.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

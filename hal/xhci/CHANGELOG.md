@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   what is plugged in, what comes and goes, a stick, devices that fail, a controller that
   stops, and the board's side, which QEMU boots as a PC and as an Arm machine. It says
   first on which machines the driver works today. The README has a `Names:` line.
+- Fixed: a USB 3 device exchanged for another between two polls kept its slot, because the
+  port was on again when the driver looked. A request to the old device ended in
+  `io_failure`. It now ends in `not_connected`, as on a USB 2 port.
 - Fixed: a device whose enumeration failed before it had an address answered for the next
   port's. Its slot stayed the one of address 0, so the enumeration of another root port,
   or of a hub's port, read and addressed that device and reported it as the other's. A
