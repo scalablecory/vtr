@@ -905,6 +905,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] A `rename`, or a directory's growth, that a device error or a refused frame
             breaks off leaves no file under two names on a volume that takes writes
             (`exfat_step_test`); a `mount()` broken off can be called again.
+      - [ ] That cost an image that creates files 1,132 bytes of symbols
+            (`kernel_xhci_storage_demo`, qemu-aarch64-kernel; `.text` +2,048, which grows in
+            steps of 2 KB).
       - [ ] An operation broken off so leaves clusters that no file has, or a chain longer
             than its file, until a `repair()`: of the failed requests, 18 of 24 of an
             append, 9 of 12 of a truncate, 6 of 8 of a `remove`; of GCC's refused frames,
