@@ -106,22 +106,26 @@ constexpr bool parse_template(std::string_view text, site& out, const char** why
   return true;
 }
 
-template <level L, category C, message_text S>
+template <level L, category C, message_text S, kind K>
 consteval site make_site() noexcept {
   site s;
   s.lvl = L;
   s.cat = &C; // C is a template parameter object: static storage
+  s.kind = K;
   const char* why = nullptr;
   if (!parse_template(S.view(), s, &why))
     malformed_message_template(why);
+  // An operation's record keeps its link in the last field slot (decision 0237 item 2).
+  if (of_operation(K) && s.field_count > record::link_slot)
+    malformed_message_template("an operation's message has at most log::max_fields - 1 fields");
   return s;
 }
 
 } // namespace detail
 
-// The static site of one (level, category, template): records point at it.
-template <level L, category C, message_text S>
-inline constexpr site site_of = detail::make_site<L, C, S>();
+// The static site of one (level, category, template, kind): records point at it.
+template <level L, category C, message_text S, kind K = kind::event>
+inline constexpr site site_of = detail::make_site<L, C, S, K>();
 
 // The types a field may be passed as (see the header comment).
 template <class T>

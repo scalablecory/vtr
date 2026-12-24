@@ -3,19 +3,35 @@
 // mDNS responder each hold a `Reports` value, set by their host after its parts are built
 // (`report_to`), and call it for each event:
 //
-//   answered(name, type, answer)                a lookup's answer (dns::result)
-//   handshake(server_name, alpn)                a TLS handshake that completed
-//   handshake_failed(has_alert, alert, from_peer)   one that did not
+//   op = lookup_started(name, type)             a lookup begins (decision 0237: an
+//                                               operation; `op`, the token it returns, is
+//                                               kept until its end, the next line)
+//   answered(op, name, type, answer)            a lookup's answer (dns::result)
+//   op = handshake_started(peer)                a TLS handshake begins
+//   handshake(op, server_name, alpn)            a TLS handshake that completed
+//   handshake_failed(op, has_alert, alert, from_peer)   one that did not
 // An optional noexcept hook, handshake_error(errc, stopping, has_alert, alert, from_peer),
 // records a failed handshake's public error code before connection cleanup. It is called
 // on an exception or cancellation, and compiled out when Reports does not provide it.
 //   ntp_adjusted(adjustment, offset_s, stratum) the NTP client's adjustment of its clock
 //   ntp_wall_time(unix_ns)                      the clock's UTC just after it (when set)
 //   ntp_association(event, server)              an association's state change or kiss
+//   op = ntp_query_started(server)              an association's query sent (an operation)
+//   ntp_replied(op, event)                      its reply taken (event: replied)
+//   ntp_unanswered(op)                          the next query sent with no reply between
+//   ntp_kissed(op, event, server)               a kiss-o'-death, the query's end when open
+// The NTP service calls the four only with the event log, and holds the open queries.
 //   ntp_pool(event, server)                     a pool source added or replaced
 //   ntp_seeded(seed)                            the time from the RTC, or why none (rtc_seed.hpp)
 //   ntp_rtc_time(unix_ns)                       the clock's UTC from the RTC (when seeded)
 //   mdns_state(state, hostname)                 the mDNS responder's state change
+//   claim = mdns_claim_started(hostname)        probing began: the claim of the name, an
+//                                               operation held as its parts (log::op_parts)
+//   mdns_claim_step(claim, state)               announcing
+//   mdns_probed(claim, round, rounds)           each probe sent
+//   mdns_claimed(claim, hostname, renamed)      serving: the claim's end
+//   mdns_claim_failed(claim, why)               probing again, or no address: its end
+// The mDNS part's observer (mdns_reports.hpp) calls the five only with the event log.
 //   mdns_addresses(change, hostname)            the addresses the responder advertises changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
 //   ipv6_dns(server)                            DHCPv6 named a DNS server (web::ipv6)
@@ -37,6 +53,8 @@
 
 #include <cstdint>
 #include <type_traits>
+#include <utility>
+#include <vtr/log/operation.hpp>
 
 namespace vtr::dns {
 struct result; // <vtr/dns/resolver.hpp>
@@ -44,8 +62,34 @@ struct result; // <vtr/dns/resolver.hpp>
 
 namespace vtr::web_host {
 
+// The operation a part keeps while it has no event log (decision 0237): nothing.
+struct no_operation {
+  [[nodiscard]] static constexpr bool open() noexcept { return false; }
+  [[nodiscard]] static constexpr log::op_parts release() noexcept { return {}; }
+};
+
+// An operation a part holds as a member, across its events, rather than in a frame (an NTP
+// query, an mDNS claim): released without an end when the part goes, since the event log
+// may go first, and an operation the program's end cut off has none.
+template <class Op>
+struct unended {
+  Op op{};
+  unended() = default;
+  unended(unended&& other) noexcept : op(std::move(other.op)) {}
+  unended& operator=(unended&&) = delete;
+  ~unended() { (void)op.release(); }
+};
+
 // No event log: nothing reported, nothing held.
 struct no_reports {
+  template <class... Args>
+  [[nodiscard]] static no_operation handshake_started(const Args&... /*unused*/) noexcept {
+    return {};
+  }
+  template <class... Args>
+  [[nodiscard]] static no_operation lookup_started(const Args&... /*unused*/) noexcept {
+    return {};
+  }
   template <class... Args>
   void answered(const Args&... /*unused*/) const noexcept {}
   template <class... Args>
@@ -83,6 +127,51 @@ template <class Events>
 struct events_reports {
   Events* events = nullptr; // set by report_to before the host serves
 
+  // An operation's start (decision 0237): the token it returns goes back with its end.
+  template <class... Args>
+  [[nodiscard]] auto handshake_started(const Args&... args) const noexcept {
+    return events->handshake_started(args...);
+  }
+  template <class... Args>
+  [[nodiscard]] auto lookup_started(const Args&... args) const noexcept {
+    return events->lookup_started(args...);
+  }
+  template <class... Args>
+  [[nodiscard]] auto ntp_query_started(const Args&... args) const noexcept {
+    return events->ntp_query_started(args...);
+  }
+  template <class Op, class... Args>
+  void ntp_replied(Op& op, const Args&... args) const noexcept {
+    events->ntp_replied(op, args...);
+  }
+  template <class Op>
+  void ntp_unanswered(Op& op) const noexcept {
+    events->ntp_unanswered(op);
+  }
+  template <class Op, class... Args>
+  void ntp_kissed(Op& op, const Args&... args) const noexcept {
+    events->ntp_kissed(op, args...);
+  }
+  template <class... Args>
+  [[nodiscard]] log::op_parts mdns_claim_started(const Args&... args) const noexcept {
+    return events->mdns_claim_started(args...);
+  }
+  template <class... Args>
+  void mdns_claim_step(log::op_parts& claim, const Args&... args) const noexcept {
+    events->mdns_claim_step(claim, args...);
+  }
+  template <class... Args>
+  void mdns_probed(log::op_parts& claim, const Args&... args) const noexcept {
+    events->mdns_probed(claim, args...);
+  }
+  template <class... Args>
+  void mdns_claimed(log::op_parts& claim, const Args&... args) const noexcept {
+    events->mdns_claimed(claim, args...);
+  }
+  template <class... Args>
+  void mdns_claim_failed(log::op_parts& claim, const Args&... args) const noexcept {
+    events->mdns_claim_failed(claim, args...);
+  }
   template <class... Args>
   void answered(const Args&... args) const noexcept {
     events->answered(args...);
@@ -145,6 +234,29 @@ struct events_reports {
   }
 };
 
+// The fetcher's report to `events` (a host_events, which must outlive every get): `Hook` is
+// web::fetch_hook (<vtr/web/fetch.hpp>, which the hosts that fetch include), a template
+// argument so this header does not include it. Each get is an operation under its cause
+// (decision 0237 item 12).
+template <class Hook, class Events>
+[[nodiscard]] Hook fetch_hook_to(Events& events) noexcept {
+  using trace_type = decltype(Hook{}.started(nullptr, {}, nullptr, 0, {}));
+  Hook hook{};
+  hook.context = &events;
+  hook.started = [](void* self, auto parent, const char* host, std::uint16_t port,
+                    auto target) noexcept {
+    return static_cast<Events*>(self)->template fetch_started<trace_type>(parent.id, host, port,
+                                                                          target);
+  };
+  hook.stepped = [](void* self, auto& trace, auto /*step*/) noexcept {
+    static_cast<Events*>(self)->fetch_connected(trace);
+  };
+  hook.ended = [](void* self, auto& trace, const auto* got) noexcept {
+    static_cast<Events*>(self)->fetch_ended(trace, got);
+  };
+  return hook;
+}
+
 // The reports of a host whose event log's events are `Events` (void: no event log).
 template <class Events>
 using reports_for = std::conditional_t<std::is_void_v<Events>, no_reports, events_reports<Events>>;
@@ -154,22 +266,34 @@ template <class Reports>
 inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
+// A lookup's operation crosses it as the token's parts (log::op_parts), which the lookup
+// keeps from lookup_started to answered.
 struct dns_hook {
   void* context = nullptr;
-  void (*answered_fn)(void* context, const char* name, std::uint16_t type,
-                      const dns::result& answer) noexcept = nullptr;
+  log::op_parts (*started_fn)(void* context, const char* name,
+                              std::uint16_t type) noexcept = nullptr;
+  void (*answered_fn)(void* context, const log::op_parts& op, const char* name,
+                      std::uint16_t type, const dns::result& answer) noexcept = nullptr;
 
-  void answered(const char* name, std::uint16_t type, const dns::result& answer) const noexcept {
+  [[nodiscard]] log::op_parts lookup_started(const char* name, std::uint16_t type) const noexcept {
+    return started_fn != nullptr ? started_fn(context, name, type) : log::op_parts{};
+  }
+  void answered(const log::op_parts& op, const char* name, std::uint16_t type,
+                const dns::result& answer) const noexcept {
     if (answered_fn != nullptr)
-      answered_fn(context, name, type, answer);
+      answered_fn(context, op, name, type, answer);
   }
 
   // The hook to `events` (a host_events), which must outlive every lookup.
   template <class Events>
   static dns_hook to(Events& events) noexcept {
-    return {&events, [](void* self, const char* name, std::uint16_t type,
-                        const dns::result& answer) noexcept {
-              static_cast<Events*>(self)->answered(name, type, answer);
+    return {&events,
+            [](void* self, const char* name, std::uint16_t type) noexcept {
+              return static_cast<Events*>(self)->lookup_parts(name, type);
+            },
+            [](void* self, const log::op_parts& op, const char* name, std::uint16_t type,
+               const dns::result& answer) noexcept {
+              static_cast<Events*>(self)->answered_parts(op, name, type, answer);
             }};
   }
 };

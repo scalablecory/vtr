@@ -83,14 +83,20 @@ struct sync_snapshot {
 // association's state changed (`from` to `to`; a server added is from `unused`, one
 // removed to `unused`), or its server sent a kiss-o'-death (`kiss_code`: RATE, DENY,
 // RSTR or another, RFC 5905 7.4; DENY and RSTR also change its state to `refused`), or a
-// request was successfully sent (`queried`, only `association` is meaningful).
+// request was successfully sent (`queried`, only `association` is meaningful), or the
+// server's reply to it was taken (`replied`: `association`, and the association's filtered
+// `offset` and `delay` after it, when `has_sample`). A query is `queried` and then
+// `replied`, or `queried` again with no `replied` between when no reply came.
 struct association_event {
-  // Which event: a state change, a kiss, or a successfully sent request.
-  enum class kind : std::uint8_t { state, kiss, queried };
+  // Which event: a state change, a kiss, a successfully sent request, or its reply.
+  enum class kind : std::uint8_t { state, kiss, queried, replied };
   kind what = kind::state;
   std::size_t association = 0;
   source_state from = source_state::unused, to = source_state::unused;
   std::uint32_t kiss_code = 0;
+  bool has_sample = false; // replied: the filter has an output (offset and delay below)
+  double offset = 0.0;     // replied: the filter's offset, s (the server's time minus ours)
+  double delay = 0.0;      // replied: its round-trip delay, s
 };
 
 } // namespace vtr::ntp

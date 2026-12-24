@@ -359,7 +359,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
     if (auto s = store_.load(); s && !s->address.is_any()) {
       lease_.address = s->address;
       lease_.server = s->server;
-      state_ = state::rebooting;
+      set_state(state::rebooting);
     }
   }
   if (state_ == state::init && cfg_.initial_delay_max > time::duration::zero())
@@ -389,7 +389,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
     }
     if (link_returned_ && !stop.requested()) {
       link_returned_ = false;
-      state_ = bound_ ? state::rebooting : state::init;
+      set_state(bound_ ? state::rebooting : state::init);
     }
   }
   running_ = false;
@@ -415,7 +415,7 @@ void client<Socket, Timers, Host, Store, Frames>::end_run() noexcept {
     host_->probe_done();
   unbind();
   answer_until_ = {};
-  state_ = state::init;
+  set_state(state::init);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -576,7 +576,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
     if (stop.requested())
       co_return;
   }
-  state_ = state::selecting;
+  set_state(state::selecting);
   const std::uint32_t xid = next_xid();
   const time::instant started = timers_->now();
   io::ipv4_address offered{}, server{}; // of the offer it requests; any() while selecting
@@ -617,7 +617,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
           ++stats_.offers;
           offered = m->yiaddr;
           server = m->server_id.value_or(m->siaddr);
-          state_ = state::requesting;
+          set_state(state::requesting, offered);
           attempt = ~0u; // the first REQUEST is attempt 0
           break;
         }
@@ -625,7 +625,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
         continue;
       }
       if (*m->type == message_type::ack && take_ack(*m)) {
-        state_ = state::probing;
+        set_state(state::probing);
         co_return;
       }
       if (*m->type == message_type::nak) {
@@ -640,7 +640,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
       }
     }
   }
-  state_ = state::init;
+  set_state(state::init);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -653,7 +653,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
     if (!m)
       co_return;
     if (*m->type == message_type::ack && take_ack(*m)) {
-      state_ = state::probing;
+      set_state(state::probing);
     } else if (*m->type == message_type::nak) {
       ++stats_.naks;
       lose_lease();
@@ -703,7 +703,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
     co_return;
   }
   bind();
-  state_ = state::bound;
+  set_state(state::bound);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -742,9 +742,9 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
       if (*m->type == message_type::ack && take_ack(*m, known)) {
         if (bound_) {
           bind(); // same address, new times
-          state_ = state::bound;
+          set_state(state::bound);
         } else {
-          state_ = state::probing;
+          set_state(state::probing);
         }
         co_return;
       }
@@ -759,7 +759,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
   if (stop.requested())
     co_return;
   if (bound_ && timers_->now() < lease_.obtained + lease_.lease_time) {
-    state_ = state::bound;
+    set_state(state::bound);
     co_return;
   }
   if (bound_) {
@@ -768,7 +768,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
   }
   // No server confirmed the stored address and none refused it: DISCOVER asks for it, and
   // it stays stored until one gives another.
-  state_ = state::init;
+  set_state(state::init);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -790,7 +790,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
       co_return;
     }
     const bool rebinding = now >= t2;
-    state_ = rebinding ? state::rebinding : state::renewing;
+    set_state(rebinding ? state::rebinding : state::renewing);
     ++(rebinding ? stats_.rebinds : stats_.renewals);
     request_fields f = make_fields(message_type::request, xid);
     f.ciaddr = lease_.address;
@@ -809,7 +809,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
         break;
       if (*m->type == message_type::ack && take_ack(*m, lease_.address)) {
         bind();
-        state_ = state::bound;
+        set_state(state::bound);
         co_return;
       }
       if (*m->type == message_type::nak) {

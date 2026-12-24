@@ -84,6 +84,14 @@ struct text_span {
   bool truncated; // the caller's text was longer than the room left for it
 };
 
+// What a record of an operation carries besides its id (decision 0237 item 2), in its last
+// field slot: the instant the operation started and its parent's id (0: none). Trivial, as
+// a union member.
+struct operation_link {
+  std::int64_t started_ns; // a time::instant's ns
+  std::uint32_t parent;
+};
+
 // One field's value; `field_type` says which member is live.
 union field_value {
   std::int64_t sint;
@@ -94,6 +102,7 @@ union field_value {
   std::uint32_t v4;
   std::array<std::uint8_t, 16> v6;
   text_span text;
+  operation_link link; // only in an operation record's last slot (record::link_slot)
 };
 
 // A placeholder's name, as offsets into the site's template text.
@@ -102,13 +111,35 @@ struct name_span {
   std::uint8_t length = 0;
 };
 
-// A call site: its level, category and message template, parsed at compile time
+// What a record is (decision 0237 item 1): a one-shot event, or one of an operation's
+// records (vtr/log/operation.hpp), or the drain's drop warning. Static, in the site.
+enum class kind : std::uint8_t {
+  event,     // a one-shot record (logger::info and the others)
+  start,     // an operation began; the message is its label
+  progress,  // an open operation's state changed; the message is the state
+  done,      // the operation ended as it should; the message is its result
+  failed,    // the operation ended in a failure; the message says which
+  cancelled, // nothing ended the operation before its token went (an exception, a stop)
+  drops,     // the drain's warning that a core's ring dropped records (logger.hpp)
+};
+
+// Whether records of kind `k` belong to an operation (they carry its id, parent and start).
+constexpr bool of_operation(kind k) noexcept {
+  return k != kind::event && k != kind::drops;
+}
+// Whether `k` ends an operation.
+constexpr bool ends_operation(kind k) noexcept {
+  return k == kind::done || k == kind::failed || k == kind::cancelled;
+}
+
+// A call site: its level, category, kind and message template, parsed at compile time
 // (vtr/log/message.hpp makes one static `site` per distinct call). Records point at it.
 struct site {
   level lvl = level::info;
   const category* cat = nullptr;
   std::string_view text;
   std::uint8_t field_count = 0;
+  log::kind kind = log::kind::event;
   std::array<name_span, max_fields> names{};
 
   [[nodiscard]] constexpr std::string_view name(std::size_t index) const noexcept {
@@ -131,6 +162,7 @@ struct record {
   const site* where = nullptr;    // the call site; never null in a record a sink sees
   field_value values[max_fields]; // the first `where->field_count` are live
   std::uint32_t drops = 0; // its core's ring's drop total when committed (low 32 bits; ring.hpp)
+  std::uint32_t op = 0;    // an operation record's id (never 0); 0 in any other record
   field_type types[max_fields] = {};
   std::uint8_t core = 0;      // the core that made the record
   std::uint8_t text_used = 0; // bytes of `texts` in use
@@ -140,6 +172,18 @@ struct record {
   [[nodiscard]] const category& cat() const noexcept { return *where->cat; }
   [[nodiscard]] std::string_view message() const noexcept { return where->text; }
   [[nodiscard]] std::size_t field_count() const noexcept { return where->field_count; }
+  [[nodiscard]] log::kind kind() const noexcept { return where->kind; }
+
+  // The field slot an operation record keeps its link in (decision 0237 item 2), past the
+  // at most `max_fields - 1` fields its message has.
+  static constexpr std::size_t link_slot = max_fields - 1;
+  // For a record of an operation (of_operation(kind())): its id, its parent's (0: none),
+  // and the instant it started (a start's own instant).
+  [[nodiscard]] std::uint32_t op_id() const noexcept { return op; }
+  [[nodiscard]] std::uint32_t parent() const noexcept { return values[link_slot].link.parent; }
+  [[nodiscard]] time::instant started() const noexcept {
+    return time::instant{values[link_slot].link.started_ns};
+  }
   // Field `index` (below field_count()).
   [[nodiscard]] field_view field(std::size_t index) const noexcept {
     field_view f{where->name(index), types[index], values[index], {}, false};

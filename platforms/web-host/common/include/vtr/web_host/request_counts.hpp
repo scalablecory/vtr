@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
+#include <utility>
 #include <vtr/http/server.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/time/time.hpp>
@@ -46,17 +47,23 @@ class request_counter {
 public:
   explicit request_counter(Events* inner) noexcept : inner_(inner) {}
 
-  void request(const http::request_head& head, const io::ipv6_address& peer, std::uint16_t status,
-               time::duration took) noexcept {
+  // The event log's operation for the request (decision 0237), which this passes back.
+  using op_type = decltype(std::declval<Events&>().request_started(
+      std::declval<const http::request_head&>(), std::declval<const io::ipv6_address&>()));
+  [[nodiscard]] op_type request_started(const http::request_head& head,
+                                        const io::ipv6_address& peer) noexcept {
+    return inner_->request_started(head, peer);
+  }
+  void request(op_type& op, const http::request_head& head, const io::ipv6_address& peer,
+               std::uint16_t status) noexcept {
     counts_.count(head.version_major, status);
-    inner_->request(head, peer, status, took);
+    inner_->request(op, head, peer, status);
   }
-  void request_failed(const http::request_head& head, const io::ipv6_address& peer,
-                      time::duration took) noexcept {
+  void request_failed(op_type& op, const http::request_head& head,
+                      const io::ipv6_address& peer) noexcept {
     counts_.count(head.version_major, 500);
-    inner_->request_failed(head, peer, took);
+    inner_->request_failed(op, head, peer);
   }
-  [[nodiscard]] time::instant now() const noexcept { return inner_->now(); }
   [[nodiscard]] const request_counts& counts() const noexcept { return counts_; }
 
 private:
@@ -64,21 +71,27 @@ private:
   request_counts counts_; // added to by request and request_failed
 };
 
-// With web::metrics and no event log: counts alone, and no clock (`took` is not read).
+// With web::metrics and no event log: counts alone; a request's operation is an empty
+// token.
 template <>
 class request_counter<void> {
 public:
   explicit request_counter(const void* /*no events*/) noexcept {}
 
-  void request(const http::request_head& head, const io::ipv6_address& /*peer*/,
-               std::uint16_t status, time::duration /*took*/) noexcept {
+  // No event log: no operation.
+  struct op_type {};
+  [[nodiscard]] static op_type request_started(const http::request_head& /*head*/,
+                                               const io::ipv6_address& /*peer*/) noexcept {
+    return {};
+  }
+  void request(op_type& /*op*/, const http::request_head& head,
+               const io::ipv6_address& /*peer*/, std::uint16_t status) noexcept {
     counts_.count(head.version_major, status);
   }
-  void request_failed(const http::request_head& head, const io::ipv6_address& /*peer*/,
-                      time::duration /*took*/) noexcept {
+  void request_failed(op_type& /*op*/, const http::request_head& head,
+                      const io::ipv6_address& /*peer*/) noexcept {
     counts_.count(head.version_major, 500);
   }
-  [[nodiscard]] time::instant now() const noexcept { return time::instant{}; }
   [[nodiscard]] const request_counts& counts() const noexcept { return counts_; }
 
 private:

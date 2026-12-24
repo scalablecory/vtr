@@ -47,8 +47,8 @@ namespace vtr::web::uefi_host {
 // The event-log part of the set over `Context` (<vtr/web_host/uefi_services.hpp>). With
 // web::ntp the clock may give the firmware RTC's time first (host_ntp.hpp), so the sinks
 // and the events mark it (`rtc`); without, they are the plain ones and pay nothing for it.
-template <log::level Min, class Context>
-class option_part<event_log_at<Min>, Context> {
+template <log::level Min, std::size_t Slots, class Context>
+class option_part<event_log_at<Min, Slots>, Context> {
   static constexpr bool rtc = Context::template has<ntp>;
   // With web::live_log: the feed, and its sink after the display's.
   static constexpr bool live = Context::template has<live_log>;
@@ -65,7 +65,8 @@ public:
   using display_type = web_host::display_out<grid_sink_type>;
   using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_type>;
   using sinks_type = typename feed_sinks::type;
-  using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc, time_source>;
+  using events_type =
+      web_host::host_events<event_log_at<Min, Slots>, sinks_type, rtc, time_source>;
 
   // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
   explicit option_part(const Context& context) noexcept(!live)
@@ -77,6 +78,10 @@ public:
                                  display_type{open_display()})) {
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
+    events_.start_levels(context.template option<event_log_at<Min, Slots>>());
+    // The DHCP host is the set's reported_dhcp_host (uefi_services.hpp, with the event log).
+    static_cast<typename Context::dhcp_host&>(context.running.host)
+        .report_to(this, &option_part::dhcp_changed);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -88,13 +93,14 @@ public:
     return log::drain(events_.logger(), running_->ex, stop);
   }
 
-  // The host's hooks: a lease bound or given up, a carrier change.
+  // The host's hooks: a lease bound or given up, a carrier change. A lease's exchange in
+  // progress (dhcp_changed) ends here with the lease, as its operation's end.
   void address_changed() noexcept {
     const io::ipv4_address address = running_->stack.interface().address;
     if (address == io::ipv4_address{})
-      events_.address_lost();
+      events_.address_lost(lease_);
     else
-      events_.address(address, running_->host.dns_server());
+      events_.address(lease_, address, running_->host.dns_server());
   }
   void link_changed(bool up) noexcept { events_.link(up); }
 
@@ -130,6 +136,14 @@ public:
   }
 
 private:
+  // The DHCP client's state change (reported_dhcp_host's hook), to the event log's lease
+  // operation.
+  static void dhcp_changed(void* target, dhcp::state from, dhcp::state to,
+                           io::ipv4_address address) noexcept {
+    auto* self = static_cast<option_part*>(target);
+    self->events_.dhcp_state(self->lease_, from, to, address);
+  }
+
   // The ring's lines with web::live_log (its option's), else none.
   static std::uint32_t live_records(const Context& context) noexcept {
     if constexpr (live)
@@ -173,6 +187,9 @@ private:
   // With web::live_log: the feed, before the sinks that write it.
   [[no_unique_address]] typename feed_sinks::feed_type feed_;
   events_type events_; // after the sink, which it writes to
+  // The lease exchange's operation while one is open (log::op_parts; id 0: none): set by
+  // dhcp_changed, ended by address_changed or dhcp_changed.
+  log::op_parts lease_{};
   struct no_view {};
   struct no_holdover {};
   // With web::ntp: its holdover, past which the status line says so; set at construction.

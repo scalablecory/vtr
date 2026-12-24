@@ -3,6 +3,19 @@
 //   12:04:31.207 I dhcp lease 10.0.2.15 for 86400s
 //   +2.051 W log  dropped 3 records on core 0
 //
+// An operation's records (vtr/log/operation.hpp; decision 0237 item 10) are lines tied by
+// id: a mark, the id, an end's elapsed time, the message, and a start's parent:
+//
+//   +1.204 I http > #41 GET /now from 192.168.100.31
+//   +1.205 I dns  > #42 lookup upstream.test (in #41)
+//   +1.219 I dns  < #42 (14 ms) 192.168.100.1
+//   +1.220 I http ~ #41 fetching upstream.test
+//   +1.247 I http < #41 (43 ms) 200
+//   +3.250 W ntp  x #43 (2.0 s) no reply
+//
+// text_grid's log_sink (libraries/media/text-grid/src/log_sink.cpp) draws the same parts:
+// change both.
+//
 // The line's format is mirrored in tools/test-runner/screen_text.py's CONSOLE_LINE (the
 // QEMU tests' screen replay): change both.
 //
@@ -185,6 +198,64 @@ private:
 // Columns the console and the display pad a category's name to.
 inline constexpr std::size_t category_columns = 4;
 
+// The mark before an operation record's id (decision 0237 item 10): `>` a start, `~` a
+// progress, `<` a done or cancelled end, `x` a failed one. ASCII, so the serial console,
+// the display's font and tools/test-runner/screen_text.py all read it; change them together.
+constexpr std::string_view operation_marker(kind k) noexcept {
+  switch (k) {
+  case kind::start:
+    return ">";
+  case kind::progress:
+    return "~";
+  case kind::failed:
+    return "x";
+  default:
+    return "<";
+  }
+}
+// The palette colour of that mark: a start bright white, a progress grey, done green,
+// failed red, cancelled yellow.
+constexpr std::uint8_t kind_color(kind k) noexcept {
+  switch (k) {
+  case kind::start:
+    return 15;
+  case kind::done:
+    return 10;
+  case kind::failed:
+    return 9;
+  case kind::cancelled:
+    return 11;
+  default:
+    return 8;
+  }
+}
+
+// An operation's elapsed time as the console and the display print it after its end's id:
+// whole microseconds below a millisecond ("312 us"), milliseconds with one decimal below
+// ten ("2.3 ms"), whole milliseconds below a second ("23 ms"), then seconds with one decimal
+// ("4.0 s"); each truncated toward zero, a negative one as zero.
+template <text_out O>
+void write_elapsed(O& out, time::duration took) noexcept {
+  const std::uint64_t ns = took.ns > 0 ? static_cast<std::uint64_t>(took.ns) : 0;
+  if (ns < 1'000'000) {
+    write_unsigned(out, ns / 1000);
+    out.write(" us");
+  } else if (ns < 10'000'000) {
+    write_unsigned(out, ns / 1'000'000);
+    out.write(".");
+    write_digits(out, ns / 100'000 % 10, 1);
+    out.write(" ms");
+  } else if (ns < 1'000'000'000) {
+    write_unsigned(out, ns / 1'000'000);
+    out.write(" ms");
+  } else {
+    write_unsigned(out, ns / 1'000'000'000);
+    out.write(".");
+    write_digits(out, ns / 100'000'000 % 10, 1);
+    out.write(" s");
+  }
+}
+
 // A writing sink that prints each record as a line on `Out` (the header comment). With
 // `Marks`, it can also print an approximate UTC (set_approximate_utc_offset). Each setter
 // takes the logger clock's instant of the change: a record logged before it is printed
@@ -282,12 +353,31 @@ void console_sink<Out, Marks>::write(const record& rec) noexcept {
   for (std::size_t pad = name.size(); pad < category_columns; ++pad)
     ln.write(" ");
   ln.write(" ");
+  const log::kind k = rec.kind();
+  if (of_operation(k)) {
+    sgr(ln, sgr_foreground(kind_color(k)));
+    ln.write(operation_marker(k));
+    sgr(ln, 0);
+    ln.write(" #");
+    write_unsigned(ln, rec.op_id());
+    ln.write(" ");
+    if (ends_operation(k)) {
+      ln.write("(");
+      write_elapsed(ln, rec.at - rec.started());
+      ln.write(") ");
+    }
+  }
   const bool loud = rec.lvl() >= level::warning;
   if (loud)
     sgr(ln, sgr_foreground(level_color(rec.lvl())));
   write_message(ln, rec);
   if (loud)
     sgr(ln, 0);
+  if (k == log::kind::start && rec.parent() != 0) {
+    ln.write(" (in #");
+    write_unsigned(ln, rec.parent());
+    ln.write(")");
+  }
   ln.write("\n");
 }
 

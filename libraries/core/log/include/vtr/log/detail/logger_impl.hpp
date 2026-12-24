@@ -2,6 +2,7 @@
 // holds the contracts).
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <vtr/log/logger.hpp>
@@ -9,8 +10,19 @@
 namespace vtr::log {
 
 template <class Config, class Sinks>
-template <class... A>
-void logger<Config, Sinks>::push(const site& where, const A&... args) noexcept {
+std::uint32_t logger<Config, Sinks>::next_id() noexcept {
+  const std::size_t core = calling_core();
+  for (;;) {
+    const auto id = static_cast<std::uint32_t>(++started_[core] * cores + core);
+    if (id != 0) // the counter wrapped onto 0 (core 0 only): take the next
+      return id;
+  }
+}
+
+template <class Config, class Sinks>
+template <class Stamp, class... A>
+void logger<Config, Sinks>::push(const site& where, const Stamp& stamp,
+                                 const A&... args) noexcept {
   std::size_t core = 0;
   if constexpr (cores > 1)
     core = Config::core();
@@ -20,7 +32,13 @@ void logger<Config, Sinks>::push(const site& where, const A&... args) noexcept {
     ring.drop();
     return;
   }
-  slot->at = clock_.now();
+  if constexpr (std::same_as<Stamp, op_stamp>) {
+    slot->at = stamp.at;
+    slot->op = stamp.id;
+    slot->values[record::link_slot].link = {stamp.started.ns, stamp.parent};
+  } else {
+    slot->at = clock_.now();
+  }
   slot->where = &where;
   slot->core = static_cast<std::uint8_t>(core);
   slot->text_used = 0;

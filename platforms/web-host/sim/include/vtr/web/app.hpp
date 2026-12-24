@@ -400,7 +400,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
         pages(env.arena_page_bytes), parts(env),
         options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), counter(events()),
-        served(app.handler(), web_host::served_events(counter, events())) {
+        served(app.handler(), web_host::served_events(counter, events()), app.causes()) {
     (void)options;                                            // unused when there is no option
     if constexpr (context_type::template has<web::stability>) // the record, to the view
       part<web::ntp>().service().show_stability(app.view());
@@ -416,8 +416,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (report_to(part, reports), ...); }, options_parts);
-      if constexpr (application_type::fetches)
+      if constexpr (application_type::fetches) {
         parts.reported.report_to(web_host::dns_hook::to(*events()));
+        parts.fetch.report_to(web_host::fetch_hook_to<web::fetch_hook>(*events()));
+      }
     }
     if constexpr (context_type::template has<ipv6>) {
       // The IPv6 part's view to the parts that read it, and its changes to those that watch.

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a host may follow the exchange (`state_host`: an optional
+  `state_changed(from, to, address)`, told of each change of the client's state after its
+  bind or unbind, with the address the new state is about), so a log shows a lease's
+  exchange as one operation (decision 0237). A host without it costs nothing. Usage guide
+  unchanged: its hosts need no exchange to work, and the guide is another session's.
 - Fixed: a stop between a REQUEST and its ACK left the address given to the client for the
   whole lease. `run` now waits for the answer, 4 s at most, and gives the address back;
   with `release_on_stop` false it ends at once, as before. The hazards "A stopped `run`

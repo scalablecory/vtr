@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/http/server.hpp>
+#include <vtr/web/cause.hpp>
 #include <vtr/web/fetch.hpp>
 #include <vtr/web/host_view.hpp>
 #include <vtr/web/router.hpp>
@@ -80,10 +81,13 @@ public:
   static constexpr bool fetches = web::binds_state<Api, Fetcher>;
   static constexpr bool clocked = !std::is_same_v<Clock, no_clock>;
   static constexpr bool viewed = !std::is_same_v<View, no_view>;
+  // Some route takes a web::cause: the router is given the cause_source the request wrapper
+  // sets for each call (request_log.hpp).
+  static constexpr bool caused = web::binds_cause<Api>;
   using router_type = typename detail::router_over<
       Api, typename detail::concat<detail::type_list<State...>, detail::bound_if<clocked, Clock>,
-                                   detail::bound_if<viewed, View>,
-                                   detail::bound_if<fetches, Fetcher>>::type>::type;
+                                   detail::bound_if<viewed, View>, detail::bound_if<fetches, Fetcher>,
+                                   detail::bound_if<caused, web::cause_source>>::type>::type;
 
   // `fetcher` must outlive the application (null when `fetches` is false), and so must
   // `clock` (null without one).
@@ -103,6 +107,13 @@ public:
   {
     return view_;
   }
+  // The cause the router gives a handler's web::cause, or null when no route takes one.
+  [[nodiscard]] web::cause_source* causes() noexcept {
+    if constexpr (caused)
+      return &causes_;
+    else
+      return nullptr;
+  }
   // The state object of type `T` among the application's, or null: what a host fills in
   // after start (connect_identity, https.hpp).
   template <class T>
@@ -118,7 +129,13 @@ private:
   router_type make(Fetcher* fetcher, Clock* clock, std::index_sequence<I...>) noexcept {
     return std::apply([](auto&... bound) { return router_type(bound...); },
                       std::tuple_cat(std::tie(std::get<I>(states_)...), clocks(clock), views(),
-                                     fetchers(fetcher)));
+                                     fetchers(fetcher), cause_sources()));
+  }
+  auto cause_sources() noexcept {
+    if constexpr (caused)
+      return std::tie(causes_);
+    else
+      return std::tuple<>{};
   }
   static auto clocks(Clock* clock) noexcept {
     if constexpr (clocked)
@@ -147,6 +164,10 @@ private:
   // The host view (with web::stability or web::metrics), built before the router that
   // refers to it; the host sets its hooks.
   [[no_unique_address]] View view_{};
+  struct no_causes {};
+  // With a route that takes web::cause: what the router gives it, which the request wrapper
+  // sets for each call (built before the router that refers to it).
+  [[no_unique_address]] std::conditional_t<caused, web::cause_source, no_causes> causes_{};
   router_type router_;
 };
 

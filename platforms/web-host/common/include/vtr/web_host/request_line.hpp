@@ -2,7 +2,8 @@
 // UTC time `HH:MM:SS.mmm`, the level's letter and the category, `prefix_columns`) and the
 // message, and a console line is `console_columns` wide (the display's text grid at
 // 800x480, and a terminal's 100), so a request line's fields share `message_columns`. The
-// peer's address, the version, the status and the time are as long as they are; a peer's
+// peer's address, the version, the status and the operation's mark, id and elapsed time
+// (decision 0237) are as long as they are; a peer's
 // method over `method_columns`, then its target, is shortened to fit, its longest prefix
 // that fits followed by "...". A width is the escaped text's (vtr/log/text.hpp: a byte the
 // log escapes takes four columns, a UTF-8 character one), and a shortened text also fits
@@ -39,13 +40,6 @@ struct column_count {
 [[nodiscard]] inline std::size_t escaped_columns(std::string_view text) noexcept {
   column_count count;
   log::write_escaped(count, text);
-  return count.columns;
-}
-
-// The columns of `took` as the log writes a duration.
-[[nodiscard]] inline std::size_t duration_columns(time::duration took) noexcept {
-  column_count count;
-  log::write_duration(count, took.ns);
   return count.columns;
 }
 

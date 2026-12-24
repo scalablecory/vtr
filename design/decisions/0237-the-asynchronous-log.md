@@ -116,7 +116,12 @@ operations anywhere but in the operation's own frame.
   callback in item 24's shape: a callable or an optional observer member, defaulted to
   nothing, so an unset one adds no code and no field; the event is the library's own type
   (an enum or a struct), not log text. The host's callback turns it into a breadcrumb.
-  Each library stays usable and testable without `log`.
+  Each library stays usable and testable without `log`. The callbacks: `ntp`'s
+  `association_event` gains the kind `replied` (the filter's offset and delay after the
+  reply), so a query ends at its reply; `mdns`'s observer gains an optional
+  `probe_sent(round, rounds, hostname)`, so a name's claim shows its probes; `dhcp`'s host
+  gains an optional `state_changed(from, to, lease)`, so a lease's exchange (discover,
+  request, check, bound; renew, rebind; confirm) is one operation.
 - **10. The console**: the console sink prints an operation's records as lines tied by
   id, after the level letter and the category: `> #41 label (in #40)` for a start (the
   parent when it has one), `~ #41 state` for a progress, and `< #41 (23 ms) result` for
@@ -126,6 +131,24 @@ operations anywhere but in the operation's own frame.
   markers are ASCII, so the serial console, the display's font and the screen replay
   (`screen_text.py`) all read them. With colours the marker takes the result's colour
   (green done, red failed, yellow cancelled).
+- **11. An operation held across a seam that cannot name its token**: an erased hook (a
+  context and function pointers, as the fetcher's resolver report) and a part's observer
+  that the library copies hold the open operation as its parts (`log::op_parts`: id,
+  parent, start), which `op.release()` gives and `lg.resume<L, C>(parts)` makes a token
+  again. Parts dropped leave the operation open, without an end; a part that holds an
+  operation as a member across its events (an NTP association's query) releases it when
+  the part goes, since the event log may go first.
+- **12. Parents** (the lead, 2026-12-24): an operation's parent is passed explicitly, never
+  taken from an ambient current operation. A handler binds `web::cause` (a value: the id
+  of the operation its request is, 0 without an event log), which the request wrapper
+  gives the router for the call; `web::basic_fetcher::get` takes an optional cause, so the
+  upstream fetch is an operation under its request (its start, its connection, its
+  answer). A get without one, and a fetcher whose host reports nothing, pay a test of the
+  fetcher's hook. The alternative proposed first, an ambient current operation that the
+  request wrapper sets while it resumes the handler inline, was refused: it changes the
+  stack depth of every logged request, and the current operation goes stale at the
+  handler's first suspension unless every resume restores it. A fetch's lookups have no
+  parent yet: `dns::connector` carries no context from the get to its resolver.
 
 ## Consequences
 

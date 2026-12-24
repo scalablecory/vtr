@@ -236,6 +236,16 @@ enum class state : std::uint8_t {
   rebooting // INIT-REBOOT/REBOOTING: confirming a known address (RFC 2131 3.2)
 };
 
+// A host that follows the exchange declares
+// `void state_changed(state from, state to, io::ipv4_address address) noexcept`: the client
+// calls it at each change of its state (client::current()), after the change's own effect on
+// the host (bind or unbind first), with the address the new state is about: the offered one
+// while requesting, the lease's otherwise (unspecified in init, and while selecting before
+// any lease). A log turns the changes into one operation per exchange (discover to bound,
+// renew to bound, confirm to bound). A host without it costs nothing.
+template <class H>
+concept state_host = requires(H& h, io::ipv4_address a) { h.state_changed(state{}, state{}, a); };
+
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
                 renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
@@ -323,8 +333,18 @@ private:
     store_.clear();
     lease_ = {};
     answer_until_ = {};
-    state_ = state::init;
+    set_state(state::init);
   }
+  // Enters `s`, telling a state_host of a change (the header comment), with `address`: the
+  // offered address while requesting, the lease's (or the one to ask for) otherwise.
+  void set_state(state s, io::ipv4_address address) noexcept {
+    const state from = state_;
+    state_ = s;
+    if constexpr (state_host<Host>)
+      if (from != s)
+        host_->state_changed(from, s, address);
+  }
+  void set_state(state s) noexcept { set_state(s, lease_.address); }
 
   std::uint32_t next_xid() noexcept { return rng_.next32(); }
   time::duration backoff(unsigned attempt) noexcept;

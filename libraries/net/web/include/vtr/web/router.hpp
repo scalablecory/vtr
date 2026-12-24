@@ -715,4 +715,21 @@ template <class Table, class T>
 inline constexpr bool binds_state =
     detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{});
 
+namespace detail {
+template <class Args>
+struct args_take_cause : std::false_type {};
+template <class... A>
+struct args_take_cause<std::tuple<A...>> : std::bool_constant<(std::same_as<A, cause> || ...)> {};
+template <class Table, std::size_t... I>
+consteval bool any_route_takes_cause(std::index_sequence<I...>) noexcept {
+  return (args_take_cause<typename table<Table>::template at<I>::traits::args>::value || ...);
+}
+} // namespace detail
+
+// Whether some route of `Table` takes a web::cause (cause.hpp): a host binds a cause_source
+// only then.
+template <class Table>
+inline constexpr bool binds_cause = detail::any_route_takes_cause<Table>(
+    std::make_index_sequence<detail::table<Table>::count>{});
+
 } // namespace vtr::web

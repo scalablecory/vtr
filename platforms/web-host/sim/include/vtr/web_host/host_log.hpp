@@ -24,8 +24,8 @@ namespace vtr::web::sim_host {
 // The event-log part of the set over `Context` (<vtr/web/app.hpp>).
 // With web::ntp the clock may give the environment RTC's time first (host_ntp.hpp), which
 // the events and the status line mark (`rtc`), as on the UEFI hosts.
-template <log::level Min, class Context>
-class option_part<event_log_at<Min>, Context> {
+template <log::level Min, std::size_t Slots, class Context>
+class option_part<event_log_at<Min, Slots>, Context> {
   static constexpr bool rtc = Context::template has<ntp>;
   // With web::live_log: the feed, and its sink after the recording.
   static constexpr bool live = Context::template has<live_log>;
@@ -34,7 +34,7 @@ public:
   using recording_type = log::recording_sink<log_records>;
   using feed_sinks = web_host::feed_sinks<live, rtc, recording_type>;
   using sinks_type = typename feed_sinks::type;
-  using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc>;
+  using events_type = web_host::host_events<event_log_at<Min, Slots>, sinks_type, rtc>;
 
   // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
   explicit option_part(const Context& context) noexcept(!live)
@@ -48,6 +48,7 @@ public:
     context.env.status_part = this;
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
+    events_.start_levels(context.template option<event_log_at<Min, Slots>>());
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;

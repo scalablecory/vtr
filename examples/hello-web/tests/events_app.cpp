@@ -57,10 +57,11 @@ using fetcher = web::fetcher6;
 using fetcher = web::fetcher;
 #endif
 
-// The upstream's Date: 502 when the fetch fails or the answer has none.
+// The upstream's Date: 502 when the fetch fails or the answer has none. The fetch is the
+// request's child in the event log (`why`, the request's operation).
 web::handler_task<web::result<std::string_view, web::status_of<502>>>
-fetch(fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
-  const auto got = co_await net.get("upstream.test", 80, "/", arena, stop);
+fetch(fetcher& net, web::arena& arena, vtr::io::cancel_token stop, web::cause why) {
+  const auto got = co_await net.get("upstream.test", 80, "/", arena, stop, why);
   if (got.status == web::fetch_status::ok && !got.date.empty())
     co_return got.date;
   co_return web::status_of<502>{};

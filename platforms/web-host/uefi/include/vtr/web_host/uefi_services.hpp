@@ -82,7 +82,12 @@ struct part_context {
   using log_option = web_host::event_log_of<Options...>; // void: no event log
   // web::link_local: the DHCP client asks for broadcast replies while it holds no lease, and
   // shares the stack's probe series with the link-local agent.
-  using dhcp_host = std::conditional_t<has<link_local>, link_local_dhcp_host, console_dhcp_host>;
+  // web::event_log: it follows the exchange too (reported_dhcp_host), for the log's lease
+  // operation.
+  using base_dhcp_host =
+      std::conditional_t<has<link_local>, link_local_dhcp_host, console_dhcp_host>;
+  using dhcp_host = std::conditional_t<std::is_void_v<log_option>, base_dhcp_host,
+                                       reported_dhcp_host<base_dhcp_host>>;
   using machine_type = nic_machine<Nic, dhcp_host>;
 
   // Listens on `port` in the set's families; panics when it cannot (listen_or_panic).
@@ -201,7 +206,8 @@ public:
         listener_(context_type::listen(running.stack, 80)),
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
-        counter_(events()), served_(app_.handler(), web_host::served_events(counter_, events())) {
+        counter_(events()),
+        served_(app_.handler(), web_host::served_events(counter_, events()), app_.causes()) {
     (void)options;                     // unused when there is no option
     if constexpr (has<web::stability>) // the NTP service's record, to the application's view
       std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());

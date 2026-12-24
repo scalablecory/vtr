@@ -1,28 +1,42 @@
 // The event log a web host keeps for an application that asks for it (decision 0108 items
 // 24 and 25): the option `web::event_log` (or `web::event_log_at<level>` for another
 // minimum level), and `host_events`, the logger every host builds over its own sinks with
-// one function per event its seams report:
+// one function per event its seams report. Work that takes time is an operation (decision
+// 0237: a start, its progress, one end, tied by an id), made by a `..._started` call whose
+// token (or its parts, log::op_parts, across an erased seam) the caller keeps until the end:
 //
-//   dhcp  address(addr, dns), address_lost()     the UEFI host's lease bound or given up
+//   dhcp  dhcp_state(lease, from, to, addr)      the UEFI client's exchange (an operation)
+//         address(lease, addr, dns),             its end: the lease bound or given up (a
+//         address_lost(lease)                    line of its own with no exchange open)
 //         ipv6_dns(server)                       a DNS server from DHCPv6 (web::ipv6)
 //   net   link(up)                               the UEFI host's carrier changes
 //         ipv6_address(addr, usable)             an IPv6 address usable or gone (web::ipv6)
 //         link_local(change)                     the IPv4 link-local address bound, lost
 //                                                to a conflict, replaced by a lease or
 //                                                dropped (web::link_local)
-//   dns  answered(name, type, answer)           each lookup, from the resolvers
-//   http  request(head, peer, status, took),     each request, through logged_handler
-//         request_failed(head, peer, took)       (request_log.hpp); a throw is an error
-//   tls   handshake(name, alpn),                 each HTTPS handshake, from https_server
-//         handshake_failed(has_alert, alert, from_peer)
+//   dns   lookup_started(name, type),            each lookup, from the resolvers
+//         answered(op, name, type, answer)
+//   http  request_started(head, peer),           each request, through logged_handler
+//         request(op, head, peer, status),       (request_log.hpp); a throw is an error
+//         request_failed(op, head, peer)
+//         fetch_started, fetch_connected,        each upstream fetch, under its request
+//         fetch_ended                            (web::fetcher's hook: reports.hpp)
+//   tls   handshake_started(peer),               each HTTPS handshake, from https_server
+//         handshake(op, name, alpn),
+//         handshake_failed(op, has_alert, alert, from_peer)
 //   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
-//         ntp_association(event, server)         a successful query, state change or kiss
+//         ntp_query_started(server),             each query, from its send to its reply,
+//         ntp_replied(op, event),                kiss or none (the service holds one per
+//         ntp_unanswered(op), ntp_kissed(...)    association)
+//         ntp_association(event, server)         a state change, or a kiss with no query
 //         ntp_ensemble(refined, count, offset, frequency) acquisition and later refinement
 //         ntp_pool(replaced, server, why)        a source added from the pool or replaced
 //         ntp_seeded(seed)                       the time from the RTC, or why none
 //         ntp_rtc_time(unix_ns)                  (no line) lines and status show it, "~"
 //         ntp_wall_time(unix_ns)                 (no line) lines and status show UTC from now
-//   mdns  mdns_state(state, hostname, wanted)    the responder's (web::mdns) state changes
+//   mdns  mdns_claim_started(hostname), ...      the claim of a name (an operation): its
+//                                                probes, announcing, serving (mdns_reports)
+//         mdns_state(state, hostname, wanted)    waiting for an address, a renamed probe
 //         mdns_addresses(change, hostname)       the addresses it advertises changed (the
 //                                                cause)
 //
@@ -59,6 +73,7 @@
 // them on its core only.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -84,24 +99,64 @@
 
 namespace vtr::web {
 
+namespace detail {
+// The categories' starting run-time levels of an event log with `Slots` of them, by id
+// (0xff: not set, so the category starts at info, or at the compile-time minimum when that is
+// higher); none without.
+template <std::size_t Slots>
+struct start_levels {
+  std::array<std::uint8_t, Slots> at = [] {
+    std::array<std::uint8_t, Slots> unset{};
+    unset.fill(0xff);
+    return unset;
+  }();
+};
+template <>
+struct start_levels<0> {};
+} // namespace detail
+
 // The option (a host_option, decision 0104): the host logs its events at `Min` and above.
-template <log::level Min>
+// With `Slots` above 0 (event_log_levels), each category's threshold is also a run-time
+// level (decision 0237 item 6): it starts where with() set it, else at info (`Min` when that
+// is higher), so `Min` below info compiles in lines a run may turn on; and the host's
+// logger changes it while it runs (host_events::logger().set_level). Categories with an id
+// of `Slots` or more cannot be logged then (a compile error).
+template <log::level Min, std::size_t Slots = 0>
 struct event_log_at {
   static constexpr web_host::option_needs needs{};
   static constexpr bool logs_events = true; // how a host finds it among the options
   static constexpr log::level min_level = Min;
+  static constexpr std::size_t level_slots = Slots;
+  [[no_unique_address]] detail::start_levels<Slots> start{}; // set by with()
+
+  // This option with `c` starting at `at` (below Min: Min, which the compile-time filter
+  // keeps).
+  [[nodiscard]] constexpr event_log_at with(const log::category& c, log::level at) const noexcept
+    requires(Slots > 0)
+  {
+    event_log_at copy = *this;
+    if (c.id < Slots)
+      copy.start.at[c.id] = static_cast<std::uint8_t>(at < Min ? Min : at);
+    return copy;
+  }
 };
 // The event log at info and above: `web::run<Api>(state, web::event_log{})`.
 using event_log = event_log_at<log::level::info>;
+// The event log with run-time levels for the host's categories (log::cat's, ids below 16),
+// down to debug: `web::event_log_levels{}.with(log::cat::ntp, log::level::warning)`; the
+// others start at info.
+using event_log_levels = event_log_at<log::level::debug, 16>;
 
 } // namespace vtr::web
 
 namespace vtr::web_host {
 
-// The logger's configuration for an event_log_at<Min>: log's defaults with its level.
-template <log::level Min>
+// The logger's configuration for an event_log_at<Min, Slots>: log's defaults with its level
+// and its run-time level slots.
+template <log::level Min, std::size_t Slots = 0>
 struct event_config : log::config {
   static constexpr log::level min_level = Min;
+  static constexpr std::size_t level_slots = Slots;
 };
 
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
@@ -117,10 +172,25 @@ class host_events : log::approximate_flag<Rtc> {
   using rtc_mark = log::approximate_flag<Rtc>;
 
 public:
-  using logger_type = log::logger<event_config<Option::min_level>, Sinks>;
+  using logger_type = log::logger<event_config<Option::min_level, Option::level_slots>, Sinks>;
 
   // `clock` stamps the records and times the requests; it must outlive this.
   host_events(time::clock_ref clock, Sinks sinks) noexcept : lg_(clock, std::move(sinks)) {}
+  // With run-time levels (Option::level_slots above 0), each category's starting level as
+  // `option` gives it (event_log_at::with): the host calls it once, as it builds its log.
+  void start_levels(const Option& option) noexcept {
+    if constexpr (Option::level_slots > 0) {
+      constexpr std::uint8_t floor = static_cast<std::uint8_t>(
+          Option::min_level > log::level::info ? Option::min_level : log::level::info);
+      for (std::size_t id = 0; id < Option::level_slots; ++id) {
+        const std::uint8_t at = option.start.at[id];
+        const log::category slot{static_cast<std::uint16_t>(id), "", 0};
+        (void)lg_.set_level(slot, static_cast<log::level>(at == 0xff ? floor : at));
+      }
+    } else {
+      (void)option;
+    }
+  }
   host_events(const host_events&) = delete;
   host_events& operator=(const host_events&) = delete;
 
@@ -188,6 +258,66 @@ public:
     lg_.template info<log::cat::dhcp, "address {addr}, DNS server {dns}">(addr, dns_server);
   }
   void address_lost() noexcept { lg_.template warning<log::cat::dhcp, "address given up">(); }
+
+  // A lease's exchange is an operation (decision 0237), which the UEFI host's event-log part
+  // holds as its parts (`lease`, id 0 while none is open) from the DHCP client's state changes
+  // (`State`: dhcp::state, a template so this header does not include dhcp): "lease" from
+  // selecting, "renew {addr}" from renewing, "confirm {addr}" from rebooting; a progress at
+  // each later state ("offer of {addr}", "check {addr}", "rebinding"); done with the address
+  // when it is bound (address, below: the line it would be without the operation), failed
+  // when the client starts over or the address is given up.
+  using lease_op = log::operation<logger_type, log::level::info, log::cat::dhcp>;
+  template <class State>
+  void dhcp_state(log::op_parts& lease, State from, State to, io::ipv4_address addr) noexcept {
+    lease_op op = lg_.template resume<log::level::info, log::cat::dhcp>(lease);
+    switch (to) {
+    case State::selecting:
+      op.template failed<"started over">();
+      op = lg_.template start<log::cat::dhcp, "lease">();
+      break;
+    case State::renewing:
+      op.template failed<"started over">();
+      op = lg_.template start<log::cat::dhcp, "renew {addr}">(addr);
+      break;
+    case State::rebooting:
+      op.template failed<"started over">();
+      op = lg_.template start<log::cat::dhcp, "confirm {addr}">(addr);
+      break;
+    case State::requesting:
+      op.template progress<"offer of {addr}">(addr);
+      break;
+    case State::probing:
+      op.template progress<"check {addr}">(addr);
+      break;
+    case State::rebinding:
+      op.template progress<"rebinding">();
+      break;
+    case State::init:
+      if (from != State::bound) // a bound lease's loss is address_lost's end
+        op.template failed<"started over">();
+      break;
+    case State::bound:
+      break; // address ended it, with the address
+    }
+    lease = op.release();
+  }
+  // The lease's address, as the end of its exchange when one is open, else a line of its own.
+  void address(log::op_parts& lease, io::ipv4_address addr, io::ipv4_address dns_server) noexcept {
+    lease_op op = lg_.template resume<log::level::info, log::cat::dhcp>(lease);
+    lease = {};
+    if (op.open())
+      op.template done<"address {addr}, DNS server {dns}">(addr, dns_server);
+    else
+      address(addr, dns_server);
+  }
+  void address_lost(log::op_parts& lease) noexcept {
+    lease_op op = lg_.template resume<log::level::info, log::cat::dhcp>(lease);
+    lease = {};
+    if (op.open())
+      op.template failed<"address given up">();
+    else
+      address_lost();
+  }
   // An IPv6 address of the interface became usable (DAD passed: SLAAC's, DHCPv6's, the
   // link-local one) or stopped being so (expired, removed, found duplicate).
   void ipv6_address(const io::ipv6_address& addr, bool usable) noexcept {
@@ -217,55 +347,172 @@ public:
       lg_.template warning<log::cat::net, "link down">();
   }
 
-  void answered(const char* name, std::uint16_t type, const dns::result& answer) noexcept {
+  // A lookup is an operation (decision 0237): its start names the type and the name, its
+  // end the first address found ("{name} → {addr}"; each further one is a line of its own
+  // after it), or why there is none: done for no data (an IPv6-only name's A, an IPv4-only
+  // name's AAAA: no fault), failed for anything else.
+  using lookup_op = log::operation<logger_type, log::level::info, log::cat::dns>;
+  [[nodiscard]] lookup_op lookup_started(const char* name, std::uint16_t type) noexcept {
+    return lg_.template start<log::cat::dns, "{type} {name}">(type_text(type), name);
+  }
+  void answered(lookup_op& op, const char* name, std::uint16_t type,
+                const dns::result& answer) noexcept {
     const std::string_view asked = name != nullptr ? std::string_view(name) : std::string_view();
     if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_a) {
-      for (std::size_t i = 0; i < answer.count; ++i)
+      op.template done<"{name} → {addr}">(asked, answer.v4(0));
+      for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(i));
     } else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa) {
-      for (std::size_t i = 0; i < answer.count; ++i)
+      op.template done<"{name} → {addr}">(asked, answer.v6(0));
+      for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(i));
-    } else if (answer.code == dns::status::no_data) // the name has none of this family: no fault
-      lg_.template info<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
+    } else if (answer.code == dns::status::no_data) {
+      op.template done<"{name}: {answer}">(asked, describe(answer.code));
+    } else {
+      op.template failed<"{name}: {answer}">(asked, describe(answer.code));
+    }
+  }
+  // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
+  [[nodiscard]] log::op_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
+    return lookup_started(name, type).release();
+  }
+  void answered_parts(const log::op_parts& parts, const char* name, std::uint16_t type,
+                      const dns::result& answer) noexcept {
+    lookup_op op = lg_.template resume<log::level::info, log::cat::dns>(parts);
+    answered(op, name, type, answer);
+  }
+  // An upstream fetch (web::basic_fetcher's get, through its fetch_hook: reports.hpp) is an
+  // operation under the request whose handler gave its web::cause: "GET {host}{target}"
+  // (the port after the host when it is not 80), "connected", then done with the upstream's
+  // status (notice from 400) or failed with why the get gave none. `Trace` is
+  // web::fetch_trace, `Got` web::fetched: templates, so this header does not include the
+  // fetcher's.
+  template <class Trace>
+  [[nodiscard]] Trace fetch_started(std::uint32_t parent, const char* host, std::uint16_t port,
+                                    std::string_view target) noexcept {
+    const std::string_view name = host != nullptr ? std::string_view(host) : std::string_view();
+    const log::op_id cause{parent};
+    log::op_parts parts{};
+    if (port == 80)
+      parts = lg_.template start<log::cat::http, "GET {host}{target}">(cause, name, target)
+                  .release();
     else
-      lg_.template warning<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
+      parts = lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port,
+                                                                              target)
+                  .release();
+    return Trace{.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
+  }
+  template <class Trace>
+  void fetch_connected(Trace& trace) noexcept {
+    fetch_op op = resume_fetch(trace);
+    op.template progress<"connected">();
+    const log::op_parts parts = op.release();
+    trace.id = parts.id;
+  }
+  template <class Trace, class Got>
+  void fetch_ended(Trace& trace, const Got* got) noexcept {
+    fetch_op op = resume_fetch(trace);
+    trace.id = 0;
+    if (got == nullptr)
+      op.template failed<log::level::error, "threw">();
+    else if (got->status != decltype(got->status){}) // fetch_status::ok is its first value
+      op.template failed<"{why}">(describe_fetch(got->status));
+    else if (got->code >= 400)
+      op.template done<log::level::notice, "{status}">(got->code);
+    else
+      op.template done<"{status}">(got->code);
   }
 
-  // A request line: the peer (a mapped IPv4 address as IPv4), the method, the target, the
-  // version, the status and the time, fitted to the console (request_line.hpp).
-  void request(const http::request_head& head, const io::ipv6_address& peer, std::uint16_t status,
-               time::duration took) noexcept {
-    ++requests_;
-    if (status >= 500)
-      request_line<log::level::warning, request_text>(head, peer, status_columns, took, status,
-                                                      took);
-    else if (status >= 400)
-      request_line<log::level::notice, request_text>(head, peer, status_columns, took, status,
-                                                     took);
-    else
-      request_line<log::level::info, request_text>(head, peer, status_columns, took, status, took);
+  using fetch_op = log::operation<logger_type, log::level::info, log::cat::http>;
+  template <class Trace>
+  fetch_op resume_fetch(const Trace& trace) noexcept {
+    return lg_.template resume<log::level::info, log::cat::http>(log::op_parts{
+        .id = trace.id, .parent = trace.parent, .started = time::instant{trace.started_ns}});
   }
-  void request_failed(const http::request_head& head, const io::ipv6_address& peer,
-                      time::duration took) noexcept {
-    ++requests_;
-    request_line<log::level::error, "{peer} {method} {target} {version} threw: 500 {took}">(
-        head, peer, threw_columns, took, took);
+  // A web::fetch_status as a failed fetch's end names it, by its value: the order of
+  // libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
+  template <class Status>
+  [[nodiscard]] static constexpr std::string_view describe_fetch(Status status) noexcept {
+    constexpr std::string_view names[] = {
+        "ok",           "name not found", "resolver timed out", "resolver failed",
+        "connect failed", "bad response", "too large",          "timed out",
+        "no resources", "canceled",       "invalid request"};
+    const auto at = static_cast<std::size_t>(status);
+    return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
   }
 
+  // A query type as a lookup's start names it.
+  [[nodiscard]] static constexpr std::string_view type_text(std::uint16_t type) noexcept {
+    return type == dns::type_a ? "A" : (type == dns::type_aaaa ? "AAAA" : "?");
+  }
+
+  // A request is an operation (decision 0237): its start names the peer (a mapped IPv4
+  // address as IPv4), the method, the target and the version, and its end repeats them
+  // with the status, so the end alone is the whole request line; both fitted to the console
+  // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
+  // 5xx (warning) and for a throw (error, "threw: 500"). The console adds the elapsed time.
+  using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
+  [[nodiscard]] request_op request_started(const http::request_head& head,
+                                           const io::ipv6_address& peer) noexcept {
+    request_op op;
+    fitted_request(head, peer, 0, [&](const auto& who, std::string_view method,
+                                      std::string_view target, std::string_view version) {
+      op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
+          who, method, target, version);
+    });
+    return op;
+  }
+  void request(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
+               std::uint16_t status) noexcept {
+    ++requests_;
+    fitted_request(head, peer, status_columns,
+                   [&](const auto& who, std::string_view method, std::string_view target,
+                       std::string_view version) {
+                     if (status >= 500)
+                       op.template failed<log::level::warning, request_text>(who, method, target,
+                                                                              version, status);
+                     else if (status >= 400)
+                       op.template done<log::level::notice, request_text>(who, method, target,
+                                                                           version, status);
+                     else
+                       op.template done<request_text>(who, method, target, version, status);
+                   });
+  }
+  void request_failed(request_op& op, const http::request_head& head,
+                      const io::ipv6_address& peer) noexcept {
+    ++requests_;
+    fitted_request(head, peer, threw_columns,
+                   [&](const auto& who, std::string_view method, std::string_view target,
+                       std::string_view version) {
+                     op.template failed<log::level::error,
+                                        "{peer} {method} {target} {version} threw: 500">(
+                         who, method, target, version);
+                   });
+  }
+
+  // A handshake is an operation (decision 0237), from the client's first byte (the peer, a
+  // mapped IPv4 address as IPv4) to its end: done with its ALPN, failed with the alert.
   // `server_name` is tls::server's: the configured name the client asked for, always empty
   // on the hosts, whose servers configure none (they serve any name), so it is not shown;
   // the name the client sent is not kept past its ClientHello.
-  void handshake(std::string_view /*server_name*/, std::string_view alpn) noexcept {
-    lg_.template info<log::cat::tls, "handshake, ALPN {alpn}">(
-        alpn.empty() ? std::string_view("(none)") : alpn);
+  using handshake_op = log::operation<logger_type, log::level::info, log::cat::tls>;
+  [[nodiscard]] handshake_op handshake_started(const io::ipv6_address& peer) noexcept {
+    if (peer.is_v4_mapped())
+      return lg_.template start<log::cat::tls, "handshake from {peer}">(peer.v4());
+    return lg_.template start<log::cat::tls, "handshake from {peer}">(peer);
   }
-  void handshake_failed(bool has_alert, std::uint8_t alert, bool from_peer) noexcept {
+  void handshake(handshake_op& op, std::string_view /*server_name*/,
+                 std::string_view alpn) noexcept {
+    op.template done<"handshake, ALPN {alpn}">(alpn.empty() ? std::string_view("(none)") : alpn);
+  }
+  void handshake_failed(handshake_op& op, bool has_alert, std::uint8_t alert,
+                        bool from_peer) noexcept {
     if (!has_alert)
-      lg_.template warning<log::cat::tls, "handshake failed without an alert">();
+      op.template failed<"handshake failed without an alert">();
     else if (from_peer)
-      lg_.template warning<log::cat::tls, "handshake failed: the client's alert {alert}">(alert);
+      op.template failed<"handshake failed: the client's alert {alert}">(alert);
     else
-      lg_.template warning<log::cat::tls, "handshake failed: alert {alert} sent">(alert);
+      op.template failed<"handshake failed: alert {alert} sent">(alert);
   }
 
   // `offset_s`: the clock's offset after the adjustment (s: the combined offset, less the
@@ -314,23 +561,62 @@ public:
         time::duration{static_cast<std::int64_t>(offset_s * 1e9)},
         static_cast<std::int64_t>(frequency * 1e9));
   }
+  // A query is an operation (decision 0237), from its send ("query {server}") to the reply
+  // (done with the server's filtered offset and delay), a kiss (failed with its code), or
+  // the association's next query with none between (failed: no reply). The NTP service
+  // holds each association's open query (ntp_service.hpp).
+  using query_op = log::operation<logger_type, log::level::info, log::cat::ntp>;
+  [[nodiscard]] query_op ntp_query_started(const io::ipv6_endpoint& server) noexcept {
+    if (server.is_v4())
+      return lg_.template start<log::cat::ntp, "query {server}">(server.v4().address());
+    return lg_.template start<log::cat::ntp, "query {server}">(server.address());
+  }
+  void ntp_replied(query_op& op, const ntp::association_event& event) noexcept {
+    if (event.has_sample)
+      op.template done<"offset {offset}, delay {delay}">(
+          time::duration{static_cast<std::int64_t>(event.offset * 1e9)},
+          time::duration{static_cast<std::int64_t>(event.delay * 1e9)});
+    else
+      op.template done<"replied">();
+  }
+  void ntp_unanswered(query_op& op) noexcept { op.template failed<"no reply">(); }
+  // A kiss-o'-death (RFC 5905 7.4): the end of `op` when it is open, else a line of its own.
+  void ntp_kissed(query_op& op, const ntp::association_event& event,
+                  const io::ipv6_endpoint& server) noexcept {
+    const std::uint32_t kiss = event.kiss_code;
+    if constexpr (Rtc) {
+      peer_.kiss_code = kiss;
+      peer_.kiss_from = server.address();
+      peer_.kiss_at = now();
+    }
+    const char code[4] = {static_cast<char>(kiss >> 24), static_cast<char>(kiss >> 16),
+                          static_cast<char>(kiss >> 8), static_cast<char>(kiss)};
+    const std::string_view text(code, sizeof code);
+    if (op.open()) {
+      if (server.is_v4())
+        op.template failed<log::level::warning, "{server} sent the kiss {code}">(
+            server.v4().address(), text);
+      else
+        op.template failed<log::level::warning, "{server} sent the kiss {code}">(server.address(),
+                                                                                  text);
+      return;
+    }
+    at_server<log::level::warning, "{server} sent the kiss {code}">(server, text);
+  }
+
+  // A state change, or a kiss with no open query (ntp_kissed), or a send with no query to
+  // open (a line of its own).
   void ntp_association(const ntp::association_event& event,
                        const io::ipv6_endpoint& server) noexcept {
     if (event.what == ntp::association_event::kind::queried) {
       at_server<log::level::info, "{server} queried">(server);
       return;
     }
+    if (event.what == ntp::association_event::kind::replied)
+      return; // the end of a query (ntp_replied)
     if (event.what == ntp::association_event::kind::kiss) {
-      const std::uint32_t kiss = event.kiss_code;
-      if constexpr (Rtc) {
-        peer_.kiss_code = kiss;
-        peer_.kiss_from = server.address();
-        peer_.kiss_at = now();
-      }
-      const char code[4] = {static_cast<char>(kiss >> 24), static_cast<char>(kiss >> 16),
-                            static_cast<char>(kiss >> 8), static_cast<char>(kiss)};
-      at_server<log::level::warning, "{server} sent the kiss {code}">(
-          server, std::string_view(code, sizeof code));
+      query_op none;
+      ntp_kissed(none, event, server);
       return;
     }
     const std::string_view from = ntp::name(event.from);
@@ -386,8 +672,42 @@ public:
       at_server<log::level::info, "{server} added from the pool">(server);
   }
 
+  // The claim of an mDNS name, an operation (decision 0237) the mDNS part's observer holds
+  // as its parts (mdns_reports.hpp): "claim {name}.local" when probing begins, a progress
+  // per probe sent and at announcing, done at serving ("{name}.local serving", a warning
+  // when a conflict renamed it), failed when it probes again or loses its address.
+  using claim_op = log::operation<logger_type, log::level::info, log::cat::mdns>;
+  [[nodiscard]] log::op_parts mdns_claim_started(std::string_view hostname) noexcept {
+    return lg_.template start<log::cat::mdns, "claim {name}.local">(hostname).release();
+  }
+  void mdns_claim_step(log::op_parts& claim, std::string_view state) noexcept {
+    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+    op.template progress<"{state}">(state);
+    claim = op.release();
+  }
+  void mdns_probed(log::op_parts& claim, unsigned round, unsigned rounds) noexcept {
+    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+    op.template progress<"probe {round} of {rounds}">(round, rounds);
+    claim = op.release();
+  }
+  void mdns_claimed(log::op_parts& claim, std::string_view hostname, bool renamed) noexcept {
+    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+    claim = {};
+    if (renamed)
+      op.template done<log::level::warning,
+                       "{name}.local serving: the name asked for was taken">(hostname);
+    else
+      op.template done<"{name}.local serving">(hostname);
+  }
+  void mdns_claim_failed(log::op_parts& claim, std::string_view why) noexcept {
+    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+    claim = {};
+    op.template failed<"{why}">(why);
+  }
+
   // `state`: what the responder does now ("probing", "announcing", ...) for `hostname`;
-  // `renamed`: a conflict made it other than the name asked for.
+  // `renamed`: a conflict made it other than the name asked for. With the claim operation,
+  // the mDNS part reports only waiting for an address, and a renamed probing, here.
   void mdns_state(std::string_view state, std::string_view hostname, bool renamed) noexcept {
     if (renamed)
       lg_.template warning<log::cat::mdns, "{name}.local {state}: the name asked for was taken">(
@@ -509,7 +829,7 @@ private:
   }
 
   static constexpr log::message_text request_text{
-      "{peer} {method} {target} {version} {status} {took}"};
+      "{peer} {method} {target} {version} {status}"};
   // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
   template <log::level L, class Change>
   void address_lines(const Change& change, std::string_view hostname) noexcept {
@@ -555,27 +875,31 @@ private:
   static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
   static constexpr std::size_t status_columns = 3; // "200"
   static constexpr std::size_t threw_columns = 10; // "threw: 500"
+  // An operation line's mark, id and an end's elapsed time: "< #12345 (999 ms) ".
+  static constexpr std::size_t operation_columns = 18;
 
-  // A request line at L: S's fields after the version are `rest` (the status and `took`, or
-  // `took` alone for a throw, whose outcome is S's text; `outcome_columns` wide either
-  // way); the method and then the target are shortened when the line would not fit
-  // message_columns.
-  template <log::level L, log::message_text S, class... Rest>
-  void request_line(const http::request_head& head, const io::ipv6_address& peer,
-                    std::size_t outcome_columns, time::duration took,
-                    const Rest&... rest) noexcept {
+  // A request's fields fitted to the console, given to `emit(peer, method, target, version)`
+  // (the peer an io::ipv4_address when mapped, else the io::ipv6_address): what follows
+  // the version is `outcome_columns` wide (the status, "threw: 500", or nothing), and the
+  // operation's mark, id and elapsed time take operation_columns; the method and then the
+  // target are shortened when the line would not fit message_columns. A start fits as its
+  // done end would (status_columns), so both show the same target.
+  template <class Emit>
+  static void fitted_request(const http::request_head& head, const io::ipv6_address& peer,
+                             std::size_t outcome_columns, const Emit& emit) noexcept {
     const std::string_view version = head.version_text();
+    if (outcome_columns == 0)
+      outcome_columns = status_columns;
     const std::size_t fixed = peer_columns(peer) + version.size() + outcome_columns +
-                              duration_columns(took) + 5; // five spaces between six fields
+                              operation_columns + 4; // four spaces between five fields
     const fitted_text method(head.method, method_columns, log::text_capacity - version.size());
     const std::size_t used = fixed + method.columns();
     const fitted_text target(head.target, used < message_columns ? message_columns - used : 0,
                              log::text_capacity - version.size() - method.view().size());
     if (peer.is_v4_mapped())
-      lg_.template at<L, log::cat::http, S>(peer.v4(), method.view(), target.view(), version,
-                                            rest...);
+      emit(peer.v4(), method.view(), target.view(), version);
     else
-      lg_.template at<L, log::cat::http, S>(peer, method.view(), target.view(), version, rest...);
+      emit(peer, method.view(), target.view(), version);
   }
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when

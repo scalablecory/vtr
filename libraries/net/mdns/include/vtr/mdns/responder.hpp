@@ -131,7 +131,10 @@ struct address_change {
 // may also have `void addresses_changed(const address_change&, const char* hostname)
 // noexcept`: after each change of the records' addresses, the whole set and what changed,
 // before the state change it causes, so a log names why the responder probes and announces
-// again. Without it nothing of that is compiled.
+// again. Without it nothing of that is compiled. Likewise an optional
+// `void probe_sent(unsigned round, unsigned rounds, const char* hostname) noexcept`: after
+// each probe of the hostname sent (round 1 to `rounds`, config::probes; a probe that could
+// not be sent is not one, and is sent again).
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -421,6 +424,10 @@ private:
     o.addresses_changed(c, static_cast<const char*>(nullptr));
   };
   void report_addresses(const address_set& old, const address_set& now) noexcept;
+  // An observer with `probe_sent(round, rounds, hostname)` is told of each probe sent.
+  static constexpr bool observes_probes = requires(Observer& o) {
+    o.probe_sent(0u, 0u, static_cast<const char*>(nullptr));
+  };
 
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an
   // invalid hostname both stay empty, and run() refuses to start.
