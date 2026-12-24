@@ -49,6 +49,20 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         request handle over streams instead of byte positions, timing per stream), so it
         stays a separate item: `pipelined_client::request`'s API and `request_timing`
         are the shape to follow.
+    - [ ] Not started in the batch that added `request_timeout`, for its size and its
+          evidence: `pipelined_client` is 1,516 lines (`pipeline.hpp` and
+          `detail/pipeline_read.hpp`) over one byte stream; the HTTP/2 handle needs
+          the same waits (a `Waits` wait queue, which changes `http2::client`'s
+          template parameters and its seven callers' types: the http2, web and
+          web-json tests, `examples/https/https_h2.hpp`, hello-web's
+          `twin_https.cpp`), a reader that hands each stream's events to its handle
+          (headers, DATA pieces under the stream's window, trailers, resets, GOAWAY),
+          bodies sent under the stream window from `write`, `write_borrowed` and
+          leases, and `request_timing` per stream. `exchange` is then a loop over
+          handles, its API kept. The real-peer test needs an HTTP/2 server this
+          machine lacks (no nghttpd, nginx or Python `h2`; curl is a client and
+          h2spec tests servers): installing one under `~/.local/opt` is a third-party
+          dev tool, so a decision record first.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
