@@ -24,7 +24,7 @@ class flush_state {
 public:
   // `forgets`: the device may lose a completed write that no flush covered
   // (io::block_geometry::volatile_cache). One that may not has nothing to lose in a flush.
-  explicit flush_state(bool forgets = true) noexcept : forgets_(forgets) {}
+  explicit constexpr flush_state(bool forgets = true) noexcept : forgets_(forgets) {}
 
   // Something was written, or may have been, since the last flush that succeeded.
   [[nodiscard]] bool needed() const noexcept { return needed_; }
@@ -35,8 +35,9 @@ public:
   void left_cache() noexcept { unheld_ = true; }
   void asked() noexcept { asked_ = true; }
 
+  // Out of line, as failed() is: one copy serves the volumes on every device and cache size.
   template <class Kind>
-  void succeeded(std::span<cached_sector<Kind>> cache) noexcept {
+  [[gnu::noinline]] void succeeded(std::span<cached_sector<Kind>> cache) noexcept {
     needed_ = unheld_ = asked_ = false;
     for (cached_sector<Kind>& e : cache) {
       if (!e.dirty)
@@ -48,7 +49,7 @@ public:
   // Another user's flush of the same device counts too. Once the writes are lost nothing is
   // written again, so no sector waits for it.
   template <class Kind>
-  void failed(std::span<cached_sector<Kind>> cache) noexcept {
+  [[gnu::noinline]] void failed(std::span<cached_sector<Kind>> cache) noexcept {
     asked_ = false;
     lost_ = lost_ || (unheld_ && forgets_);
     for (cached_sector<Kind>& e : cache) {

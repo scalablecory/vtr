@@ -158,17 +158,17 @@ coroutine frame refused, the n-th request failed, alone or with all later ones.
 
 | Operation | GCC frames | Clang frames | Requests, GCC |
 |---|---|---|---|
-| create, `/d` full | 90, 2, 36, 0 | 10, 0, 0, 0 | 24, 14, 0, 0 |
-| mkdir | 36, 0, 4, 0 | 6, 0, 0, 0 | 2, 0, 0, 0 |
-| mkdir, `/d` full | 104, 2, 40, 0 | 10, 0, 0, 0 | 26, 14, 0, 0 |
-| mkdir, 255 letters, `/d` full | 170, 4, 102, 22 | 16, 0, 2, 0 | 54, 28, 1, 0 |
-| rename | 56, 2, 0, 0 | 6, 0, 0, 0 | 10, 4, 0, 0 |
-| rename, `/d` full | 120, 8, 36, 0 | 10, 0, 0, 0 | 34, 20, 0, 0 |
-| append | 108, 0, 72, 58 | 14, 0, 2, 2 | 24, 0, 18, 18 |
-| truncate, shorter | 70, 0, 32, 34 | 12, 0, 0, 0 | 12, 0, 9, 9 |
-| truncate, longer | 120, 0, 86, 72 | 12, 0, 0, 0 | 6, 0, 0, 0 |
-| open that empties | 60, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
-| remove | 54, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+| create, `/d` full | 90, 8, 36, 0 | 28, 2, 6, 0 | 24, 18, 0, 0 |
+| mkdir | 36, 0, 4, 0 | 14, 0, 0, 0 | 2, 0, 0, 0 |
+| mkdir, `/d` full | 104, 8, 40, 0 | 32, 2, 6, 0 | 26, 18, 0, 0 |
+| mkdir, 255 letters, `/d` full | 170, 16, 102, 22 | 48, 4, 22, 2 | 54, 36, 1, 0 |
+| rename | 56, 8, 0, 0 | 22, 2, 0, 0 | 10, 8, 0, 0 |
+| rename, `/d` full | 120, 20, 36, 0 | 36, 4, 6, 0 | 34, 28, 0, 0 |
+| append | 108, 0, 72, 58 | 32, 0, 12, 8 | 24, 0, 18, 18 |
+| truncate, shorter | 70, 0, 32, 34 | 30, 0, 10, 10 | 12, 0, 9, 9 |
+| truncate, longer | 120, 0, 86, 72 | 24, 0, 4, 0 | 6, 0, 0, 0 |
+| open that empties | 60, 0, 28, 0 | 22, 0, 6, 0 | 8, 0, 6, 0 |
+| remove | 54, 0, 28, 0 | 20, 0, 6, 0 | 8, 0, 6, 0 |
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
 

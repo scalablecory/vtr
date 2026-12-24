@@ -70,6 +70,9 @@ std::vector<std::byte> image(const std::vector<std::byte>& below = {}) {
   return d.media;
 }
 
+// A volume of static storage needs no code to initialize it.
+[[maybe_unused]] constinit exfat::volume<device> static_volume;
+
 template <class R>
 bool says(const R& r, error why) {
   return !r && r.error() == why;

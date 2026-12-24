@@ -100,7 +100,9 @@ What others do (read 2026-12-24):
   in which runs it was wrong.
 - A volume is 8 bytes larger on a 64-bit target. A cached sector and a handle keep their
   sizes: what they gained was padding. No operation needs more frames than before but
-  `mount` of `exfat` (128 bytes) and `unmount` of `fat` (32), with Clang.
+  `mount` of `exfat` (128 bytes) and `unmount` of `fat` (32), with Clang. An image grows by
+  3,360 bytes of `.text` with `fat` on three devices (`storage_demo_uefi`, x86-64), and by
+  4,096 with both file systems (`kernel_xhci_storage_demo`, aarch64).
 - **After a failed flush, anything that is read may be gone, file contents included, until
   the device is reopened or loses its power.** The device may show what it lost. So a
   repair after `abandon()` believes a directory sector that is not there; and a program

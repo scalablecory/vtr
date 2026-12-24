@@ -86,6 +86,9 @@ constexpr unsigned draws(std::size_t blocks, unsigned of_a_small_one) {
 }
 std::vector<std::byte> image() { return image(small_fat16); }
 
+// A volume of static storage needs no code to initialize it.
+[[maybe_unused]] constinit fat::volume<device> static_volume;
+
 template <class R>
 bool says(const R& r, error why) {
   return !r && r.error() == why;

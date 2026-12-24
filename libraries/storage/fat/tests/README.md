@@ -185,13 +185,13 @@ steps of one fault alone (GCC takes a frame for every inner call, Clang for few)
 
 | Operation | GCC frames: steps, lost, long | Clang frames | Requests |
 |---|---|---|---|
-| create | 23, 0, 0 | 6, 0, 0 | 3, 0, 0 |
-| mkdir | 33, 12, 0 | 6, 0, 0 | 10, 0, 0 |
-| append 2000 bytes | 27, 0, 5 | 9, 0, 1 | 5, 0, 2 |
-| truncate to 700 of 3000 | 28, 1, 4 | 8, 0, 0 | 5, 0, 2 |
-| extend to 9000 | 71, 0, 49 | 31, 0, 23 | 16, 0, 13 |
-| open that empties | 23, 5, 4 | 5, 0, 0 | 4, 2, 2 |
-| remove | 20, 4, 0 | 5, 0, 0 | 4, 2, 0 |
+| create | 23, 0, 0 | 17, 0, 0 | 3, 0, 0 |
+| mkdir | 33, 12, 0 | 19, 3, 0 | 10, 0, 0 |
+| append 2000 bytes | 27, 0, 5 | 18, 0, 2 | 5, 0, 2 |
+| truncate to 700 of 3000 | 28, 1, 4 | 17, 0, 1 | 5, 0, 2 |
+| extend to 9000 | 71, 0, 49 | 51, 0, 35 | 16, 0, 13 |
+| open that empties | 23, 5, 4 | 15, 1, 1 | 4, 2, 2 |
+| remove | 20, 4, 0 | 14, 1, 0 | 4, 2, 0 |
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
 
