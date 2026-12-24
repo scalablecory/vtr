@@ -77,7 +77,8 @@ Claude's reading, the protocol both leads follow:
   its own state is clear lets that program start the device again and then wipes it.
 - **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
   enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
-  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), `hal/ti`
+  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
+  `acpi`, `regs`, `devicetree` and `machine`, `libraries/time/nmea` and `timebase`, `hal/ti`
   and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
   and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
   `virtio` follow when the work on them has landed.
