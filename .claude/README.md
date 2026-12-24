@@ -27,8 +27,8 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, imports by path, in-memory tree sweeps, tool mutation specs |
-| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `profile-uprof`, `merge-worker`, `session-review`, `upkeep` |
-| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
+| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `profile-uprof`, `merge-worker`, `session-review`, `upkeep`, `usage-guide` |
+| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `usage-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
 | `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md`, how a statement is refined and confirmed, how to ask the user |
@@ -163,6 +163,7 @@ second as a pointer.
 | External test evidence 1 to 4 | advice | |
 | Release labels | enforced for the `Status:` line's form | `check_release.py` |
 | `## Files` sections | ratcheted | `check_release.py` (`FILES_PENDING` may only shrink) |
+| Usage stays the best showcase: a branch changing a public header of a component with a `USAGE.md` changes the guide or its examples, or its CHANGELOG says `Usage guide unchanged: <why>` | enforced for the change; advice for the guide's quality | `check_release.py` (`tools/usage/usage_current.py`) |
 
 ### Skills
 
@@ -184,6 +185,7 @@ second as a pointer.
 | `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
 | `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |
 | `session-review` | advice (a procedure) | `tools/sessions/stats.py`, `digest.py` |
+| `usage-guide`: a guide in the template's shape, every code block an example's text, every example's output compared, the index current | advice (a procedure and the grade); the shape, blocks and index enforced | `check_release.py` (`tools/usage/usage_guide.py`); `tools/usage/usage.py check` (`ci.sh deps`); `vtr_example`'s `OUTPUT` tests |
 | `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py`, `perf/vtune.py`, `perf/uprof.py` |
 | `profile-vtune`: hardware hotspots, fixed work and compact saved reports | enforced by the wrapper; attribution and comparison advice in the skill | `tools/perf/vtune.py`, `tools/tests/test_vtune.py`; `.agents/skills/profile-vtune` links to the same skill for Codex discovery |
 | `profile-uprof`: timer profiles of Windows builds, no counters, no elevation | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/tests/test_uprof.py`; `.agents/skills/profile-uprof` links to it |
