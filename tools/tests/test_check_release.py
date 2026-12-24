@@ -1,6 +1,8 @@
 """tools/check-release: the README and convention scans (review AW B2, B5, B18) and the
 ratchet that holds their backlog."""
+import contextlib
 import datetime
+import io
 import json
 import pathlib
 import sys
@@ -375,6 +377,80 @@ class RatchetFile(unittest.TestCase):
         known = json.loads(check_release.RATCHET.read_text())['known']
         words = rc.Tree(set(), set()).words
         self.assertEqual([n for names in known.values() for n in names if n in words], [])
+
+
+class Chosen(unittest.TestCase):
+    """Which components a run checks: --only finds one that another preset alone has, and a
+    run that checks nothing fails or says why."""
+    LIB = {'name': 'lib', 'dir': '/r/libraries/a/lib', 'kind': 'portable'}
+    TOOL = {'name': 'harness', 'dir': '/r/libraries/a/harness', 'kind': 'tool'}
+    WIN = {'name': 'win', 'dir': '/r/hal/windows/win', 'kind': 'hosted'}
+
+    def run_main(self, *only):
+        """(exit status, output, the components checked)."""
+        presets = check_release.Presets()
+        presets.components = {c['name']: c for c in (self.LIB, self.TOOL, self.WIN)}
+        checked, out = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            root = make(tmp, {'b/vtr-manifest.json': json.dumps([self.LIB, self.TOOL]),
+                              'platforms/x': ''})
+            argv = ['x', str(root / 'b')] + (['--only', *only] if only else [])
+            for one in (
+                    mock.patch.object(sys, 'argv', argv),
+                    mock.patch.object(check_release, 'ROOT', root),
+                    mock.patch.object(check_release.registry, 'header_sets', return_value=()),
+                    mock.patch.object(check_release, 'read_presets', return_value=presets),
+                    mock.patch.object(check_release, 'cmake_tests_presets', return_value=set()),
+                    mock.patch.object(check_release, 'test_sources', return_value={}),
+                    mock.patch.object(check_release, 'usage_findings', return_value=[]),
+                    mock.patch.object(check_release, 'exemplar_findings', return_value=[]),
+                    mock.patch.object(check_release.usage_current, 'Branch'),
+                    mock.patch.object(rc, 'Tree'),
+                    mock.patch.object(rc, 'findings', return_value=[]),
+                    mock.patch.object(rc, 'matrix_scopes', side_effect=self.scoped),
+                    mock.patch.object(check_release, 'check', side_effect=lambda comp, tests:
+                                      checked.append(comp['name']) or [])):
+                stack.enter_context(one)
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+                check_release.main()
+        return end.exception.code, out.getvalue(), checked
+
+    def scoped(self, comps):
+        self.scopes = [c['name'] for c in comps]
+        return {}
+
+    def test_a_component_of_another_preset_is_checked_by_name(self):
+        status, out, checked = self.run_main('win')
+        self.assertEqual((status, checked), (0, ['win']))
+        self.assertIn('check_release: 1 checked, 0 failed', out)
+        self.assertEqual(self.scopes, ['lib', 'win'])
+
+    def test_a_name_that_no_preset_has_fails(self):
+        status, out, checked = self.run_main('lib', 'nobody')
+        self.assertEqual((status, checked), (1, ['lib']))
+        self.assertIn('[FAIL] nobody             no preset has a component of this name', out)
+        self.assertIn('1 checked, 1 failed', out)
+
+    def test_a_tool_has_no_release_check_and_a_line_says_so(self):
+        status, out, checked = self.run_main('harness')
+        self.assertEqual((status, checked), (0, []))
+        self.assertIn('[skip] release harness: a component of kind tool has no', out)
+
+    def test_a_whole_run_checks_the_builds_own_and_names_the_others(self):
+        status, out, checked = self.run_main()
+        self.assertEqual((status, checked), (0, ['lib']))
+        self.assertIn('[unchecked] in other presets alone (--only NAME checks one): win\n', out)
+
+    def test_the_case_counts_of_windows_tests_are_read_too(self):
+        def sources(preset):
+            if preset == 'linux-gcc':
+                return {'lib_test': ['a'], 'script': None}
+            return {'win_test': ['b'], 'lib_test': ['c']}
+        with mock.patch.object(check_release.cmake_tests, 'test_sources', side_effect=sources):
+            self.assertEqual(check_release.test_sources(), {'lib_test': ['a'], 'win_test': ['b']})
+        unread = check_release.cmake_tests.Unsupported('x')
+        with mock.patch.object(check_release.cmake_tests, 'test_sources', side_effect=unread):
+            self.assertEqual(check_release.test_sources(), {})
 
 
 class TestNames(unittest.TestCase):

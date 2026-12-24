@@ -47,15 +47,10 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-- **PC lead, 12l batch 1** (2026-12-23): only the measured table in `pools`' guide, and
-  corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dhcp-frames`** (2026-12-24, after batch 5's guides of both): the headers, source
-  and tests of `libraries/net/dhcp` and `dhcp6`: `run`'s coroutine frame under Clang, 30 KB
-  in `dhcp6`. Their API does not change.
-- **PC lead, `gate-windows`** (2026-12-24): `tools/gate.py`'s release step and
-  `tools/usage/usage_refresh.py`, which read only the linux-gcc build.
+- **PC lead, guest targets** (2026-12-24): `cmake/vtr.cmake`'s functions that make a target,
+  and `tests/consumer/`: a project outside the tree builds vtr's fuzz programs.
 - **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
   a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s

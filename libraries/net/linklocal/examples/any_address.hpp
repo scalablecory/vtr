@@ -42,16 +42,16 @@ public:
       dhcp_side_.unbind();
   }
 
-  // May run again after it has ended.
+  // Until `stop`, and then up to 7 s more: a server's address that is still being checked is
+  // given back to the server first. May run again after it has ended.
   vtr::task<void> run(vtr::io::cancel_token stop) {
-    cable_in(); // a client that has run before believes that it has its address still
     vtr::io::linked_cancel_source both(stop); // or when one of the two ends by an exception
     co_await vtr::exec::when_all(both.source(), client_.run(both.token()), stand_in(both.token()));
   }
 
   // The cable is in again, and maybe in another network: lets go of a server's address, which
   // is of no use there, and asks as at the start. Open connections end.
-  void cable_in() noexcept { client_.set_mac(machine_->mac()); }
+  void cable_in() noexcept { client_.start_over(); }
 
   // Until the address may have changed or is gone, also because `run` ends; or until `stop`.
   // For one caller at a time, who tells the others.
