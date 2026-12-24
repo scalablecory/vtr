@@ -6,7 +6,7 @@
 //   }
 //
 // The suggestion inside a finding settles that one pair. This looks at the whole theme: the
-// color it gives removes a finding and brings no other.
+// color it gives removes as many findings as a shade can, and brings no other.
 #pragma once
 
 #include <optional>
@@ -28,9 +28,9 @@ constexpr bool same(const finding& one, const finding& other) noexcept {
   return one.what == other.what && one.first == other.first && one.second == other.second;
 }
 
-// Fewer findings, and none that was not there before.
-constexpr bool improves(const report& now, const report& before) noexcept {
-  if (now.count + now.more >= before.count + before.more || now.more > 0)
+// Whether every finding was there before.
+constexpr bool nothing_new(const report& now, const report& before) noexcept {
+  if (now.more > 0)
     return false;
   for (const finding& each : now) {
     bool known = false;
@@ -43,10 +43,11 @@ constexpr bool improves(const report& now, const report& before) noexcept {
 }
 } // namespace detail
 
-// The shade of a role nearest to the one it has in this mode with which the theme has fewer
-// findings and no new one; nothing when no shade of its hue does that, when the theme has no
-// finding, or when it has no such role. It tries up to 100 shades and derives and checks the
-// theme for each: a few hundredths of a second, for a click and not for a drag.
+// The shade of a role that leaves the theme the fewest findings in this mode and brings no new
+// one, and of those the nearest to the one it has; nothing when no shade of its hue removes a
+// finding, when the theme has none, or when it has no such role. It tries up to 100 shades and
+// derives and checks the theme for each: a few hundredths of a second, for a click and not
+// for a drag.
 [[nodiscard]] constexpr std::optional<repaired> repair(const recipe& look, mode shown,
                                                        const role& who) noexcept {
   const palette colors = derive(look, shown);
@@ -57,6 +58,8 @@ constexpr bool improves(const report& now, const report& before) noexcept {
   const tone from = tone_of(*now);
   constexpr double step = 0.01;
   constexpr int steps = 100;
+  std::optional<repaired> best;
+  int fewest = before.count + before.more;
   for (int i = 1; i <= steps; ++i)
     for (const double way : {-step, step}) {
       const double lightness = from[0] + way * i;
@@ -64,10 +67,15 @@ constexpr bool improves(const report& now, const report& before) noexcept {
         continue;
       const hex value = fitted(shaded(from, lightness));
       const recipe trial = look.instead(shown, who, value);
-      if (detail::improves(check(trial, derive(trial, shown)), before))
-        return repaired{value, difference(*now, value)};
+      const report after = check(trial, derive(trial, shown));
+      if (after.count >= fewest || !detail::nothing_new(after, before))
+        continue;
+      best = repaired{value, difference(*now, value)};
+      fewest = after.count;
+      if (fewest == 0)
+        return best;
     }
-  return std::nullopt;
+  return best;
 }
 
 } // namespace vtr::theme

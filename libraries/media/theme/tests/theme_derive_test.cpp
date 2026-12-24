@@ -1,0 +1,365 @@
+// From a recipe to colors (derive.hpp, checked.hpp): the rules, overrides and additions, and
+// that thousands of brand colors give themes without a finding.
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <initializer_list>
+#include <limits>
+#include <span>
+
+#include <vtr/testing/testing.hpp>
+#include <vtr/theme/check.hpp>
+#include <vtr/theme/checked.hpp>
+#include <vtr/theme/derive.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+using theme::dark, theme::light;
+using theme::hex;
+
+namespace {
+inline constexpr theme::role track{"track"}, note{"note"};
+inline constexpr theme::role_set lane{"lane", 6}, ended{"ended", 6};
+
+inline constexpr theme::recipe look =
+    theme::from(0x6d28d9)
+        .add(track, theme::mix(surface, text, 0.08))
+        .add(lane, theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
+        .add(ended, theme::mix(lane, track, 0.5));
+
+hex color(const theme::palette& from, const theme::role& who) {
+  const auto found = from.find(who);
+  REQUIRE(found.has_value());
+  return *found;
+}
+double lightness(hex value) { return theme::tone_of(value)[0]; }
+double chroma(hex value) { return theme::tone_of(value)[1]; }
+double hue_off(hex one, hex other) {
+  const double off = std::fabs(theme::tone_of(one)[2] - theme::tone_of(other)[2]);
+  return off > 180 ? 360 - off : off;
+}
+hex derived(std::uint32_t seed, const theme::role& who, theme::mode shown = light) {
+  return color(theme::derive(theme::from(hex(seed)), shown), who);
+}
+
+// The colors that two palettes do not share, both having the same roles.
+int differing(const theme::palette& one, const theme::palette& other) {
+  REQUIRE(one.count == other.count);
+  int count = 0;
+  for (int i = 0; i < one.count; ++i)
+    count += one.value[i] != other.value[i];
+  return count;
+}
+
+// A brand color for each number: the corners and edges of the cube, then scattered ones.
+hex seed_of(unsigned i) {
+  if (i < 125)
+    return (i % 5 * 255 / 4) << 16 | (i / 5 % 5 * 255 / 4) << 8 | (i / 25 * 255 / 4);
+  std::uint32_t mixed = i * 2654435761u;
+  mixed = (mixed ^ mixed >> 15) * 2246822519u;
+  return mixed >> 8;
+}
+} // namespace
+
+TEST_CASE("the brand and a second color are in the theme exactly as given") {
+  const auto both = theme::from(0x6d28d9).partner(0xffb300);
+  for (const theme::mode shown : {light, dark}) {
+    const auto colors = theme::derive(both, shown);
+    CHECK_EQ(color(colors, brand).code, 0x6d28d9u);
+    CHECK_EQ(color(colors, partner).code, 0xffb300u);
+    CHECK_EQ(color(colors, accent).code, 0x6d28d9u);
+  }
+}
+
+TEST_CASE("the partner lies where the harmony says, unless that is the red of danger") {
+  const hex seed = 0x1e88e5;
+  const auto off = [&](theme::harmony where) {
+    return hue_off(seed, color(theme::derive(theme::from(seed).partner(where), light), partner));
+  };
+  CHECK(std::fabs(off(theme::harmony::analogous) - 30) < 4);
+  CHECK(std::fabs(off(theme::harmony::complement) - 180) < 4);
+  CHECK_EQ(theme::degrees_of(theme::harmony::triad), 120.0);
+  // A third of the way round from this blue is a red: it is kept 32 degrees from danger's.
+  const hex third = color(theme::derive(theme::from(seed).partner(theme::harmony::triad), light),
+                          partner);
+  const double red = std::fabs(theme::tone_of(third)[2] - 26);
+  CHECK(std::fmin(red, 360 - red) > 29);
+}
+
+TEST_CASE("a grey brand has a partner with a color") {
+  CHECK(chroma(derived(0x808080, partner)) > 0.08);
+  CHECK(std::fabs(theme::tone_of(derived(0x808080, partner))[2] - 250) < 5);
+  // One that leans to a hue has a partner of that hue.
+  CHECK(hue_off(derived(0x7a8088, partner), 0x7a8088) < 8);
+  CHECK(chroma(derived(0x7a8088, partner)) > 0.08);
+}
+
+TEST_CASE("a light theme is dark on light, a dark theme light on dark") {
+  CHECK(lightness(derived(0x6d28d9, ground, light)) > 0.95);
+  CHECK(lightness(derived(0x6d28d9, text, light)) < 0.25);
+  CHECK(lightness(derived(0x6d28d9, ground, dark)) < 0.2);
+  CHECK(lightness(derived(0x6d28d9, text, dark)) > 0.9);
+}
+
+TEST_CASE("the neutrals carry a trace of the brand's hue and those of a grey carry none") {
+  CHECK(chroma(derived(0x6d28d9, text)) > 0.01);
+  CHECK(hue_off(derived(0x6d28d9, text), 0x6d28d9) < 12);
+  CHECK_EQ(chroma(derived(0x808080, text)), 0.0);
+}
+
+TEST_CASE("the accent moves only when the brand would not stand out or carries no text") {
+  CHECK_EQ(derived(0x6d28d9, accent, dark).code, 0x6d28d9u);
+  const hex moved = derived(0x20103a, accent, dark);
+  CHECK(moved != hex(0x20103a));
+  for (const theme::role& behind : {ground, surface, raised})
+    CHECK(theme::difference(moved, derived(0x20103a, behind, dark)) >= 0.19);
+}
+
+TEST_CASE("hover and active go on from the fill, darker in a light theme and lighter in a dark one") {
+  const auto day = theme::derive(theme::from(0x2a6f97), light);
+  CHECK(lightness(color(day, accent_hover)) < lightness(color(day, accent)) - 0.03);
+  CHECK(lightness(color(day, accent_active)) < lightness(color(day, accent_hover)) - 0.03);
+  const auto night = theme::derive(theme::from(0x4a2c97), dark);
+  CHECK(lightness(color(night, accent_hover)) > lightness(color(night, accent)) + 0.03);
+}
+
+TEST_CASE("hover turns the other way where the text on it would lose its contrast") {
+  // White on this red is just readable, so it cannot become lighter.
+  const auto night = theme::derive(theme::from(0xe11d2e), dark);
+  CHECK(lightness(color(night, accent_hover)) < lightness(color(night, accent)));
+  CHECK(theme::contrast(color(night, on_accent), color(night, accent_hover)) >= 4.5);
+}
+
+TEST_CASE("the red of a failure turns away from a red brand") {
+  const hex near_red = 0xd3202b;
+  const double usual = theme::tone_of(derived(0x1e88e5, danger))[2];
+  const double turned = theme::tone_of(derived(near_red.code, danger))[2];
+  CHECK(std::fabs(usual - 26) < 3);
+  CHECK(hue_off(derived(near_red.code, danger), near_red) > 8);
+  CHECK(usual != turned);
+}
+
+TEST_CASE("level::high gives text a contrast of 7 and marks 4.5") {
+  const auto high = theme::derive(theme::from(0x1e88e5).contrast(theme::level::high), light);
+  for (const theme::role& behind : {ground, surface, raised}) {
+    CHECK(theme::contrast(color(high, text_soft), color(high, behind)) >= 7);
+    CHECK(theme::contrast(color(high, outline), color(high, behind)) >= 4.5);
+  }
+  CHECK(theme::contrast(derived(0x1e88e5, outline), derived(0x1e88e5, raised)) < 4.5);
+}
+
+TEST_CASE("an overridden role has the color given and the rules that read it follow") {
+  const auto plain = theme::derive(look, light);
+  const auto changed = theme::derive(look.with(danger, 0x7a0019), light);
+  CHECK_EQ(color(changed, danger).code, 0x7a0019u);
+  CHECK(color(changed, danger_tint) != color(plain, danger_tint));
+  CHECK(color(changed, danger_hover) != color(plain, danger_hover));
+  // What comes earlier, or from something else, stays.
+  for (const theme::role& who : {brand, partner, ground, text, accent, success, warning, info})
+    CHECK_EQ(color(changed, who).code, color(plain, who).code);
+}
+
+TEST_CASE("an override of a role that nothing reads changes that role alone") {
+  CHECK_EQ(differing(theme::derive(look, dark), theme::derive(look.with(text_soft, 0xc0c0c0), dark)),
+           1);
+}
+
+TEST_CASE("an override for one mode leaves the other, and wins over one for both") {
+  const auto one = look.with(dark, text_soft, 0xc0c0c0);
+  CHECK_EQ(color(theme::derive(one, dark), text_soft).code, 0xc0c0c0u);
+  CHECK_EQ(differing(theme::derive(one, light), theme::derive(look, light)), 0);
+  for (const auto& both : {one.with(text_soft, 0x505050), look.with(text_soft, 0x505050)
+                                                              .with(dark, text_soft, 0xc0c0c0)}) {
+    CHECK_EQ(color(theme::derive(both, dark), text_soft).code, 0xc0c0c0u);
+    CHECK_EQ(color(theme::derive(both, light), text_soft).code, 0x505050u);
+  }
+}
+
+TEST_CASE("the order of overrides does not matter") {
+  const auto one = look.with(danger, 0x7a0019).with(accent, 0x0b6b4f).with(lane[2], 0x8a5a00);
+  const auto other = look.with(lane[2], 0x8a5a00).with(accent, 0x0b6b4f).with(danger, 0x7a0019);
+  for (const theme::mode shown : {light, dark})
+    CHECK_EQ(differing(theme::derive(one, shown), theme::derive(other, shown)), 0);
+}
+
+TEST_CASE("instead takes the place of an override and keeps the others") {
+  auto edited = look.with(danger, 0x7a0019);
+  for (std::uint32_t value = 0x404040; value < 0x404100; ++value)
+    edited = edited.instead(dark, text_soft, hex(value));
+  CHECK_EQ(edited.replacements.count, 2);
+  CHECK_EQ(edited.replacements.dropped, 0);
+  CHECK_EQ(color(theme::derive(edited, dark), text_soft).code, 0x4040ffu);
+  CHECK_EQ(color(theme::derive(edited, dark), danger).code, 0x7a0019u);
+}
+
+TEST_CASE("a set in the rule of another set gives each member its own") {
+  const auto colors = theme::derive(look, light);
+  for (int i = 0; i < lane.count; ++i)
+    CHECK_EQ(color(colors, ended[i]).code,
+             theme::mixed(color(colors, lane[i]), color(colors, track), 0.5).code);
+  const auto changed = theme::derive(look.with(lane[2], 0x8a5a00), light);
+  CHECK(color(changed, ended[2]) != color(colors, ended[2]));
+  CHECK_EQ(color(changed, ended[1]).code, color(colors, ended[1]).code);
+}
+
+TEST_CASE("a set of categories is readable on its ground as one, with one lightness") {
+  for (const theme::mode shown : {light, dark}) {
+    const auto colors = theme::derive(look, shown);
+    double least = 1, most = 0;
+    for (const hex each : colors.all(lane)) {
+      CHECK(theme::contrast(each, color(colors, track)) >= 3);
+      least = std::fmin(least, lightness(each));
+      most = std::fmax(most, lightness(each));
+    }
+    CHECK(most - least < 0.012);
+  }
+}
+
+TEST_CASE("each builder of a rule makes the color it says") {
+  const auto colors = theme::derive(
+      theme::from(0x1e88e5)
+          .add(theme::role{"same"}, theme::fixed(0x112233))
+          .add(theme::role{"two"}, theme::fixed(0x112233, 0x445566))
+          .add(theme::role{"copy"}, theme::like(warning))
+          .add(theme::role{"ink"}, theme::ink_on(warning))
+          .add(theme::role{"pressed"}, theme::step(info, on_info, 0.05))
+          .add(theme::role{"plain"}, theme::like(warning).readable_on(surface))
+          .add(theme::role{"apart"}, theme::like(warning).apart_from(warning, 0.1)),
+      dark);
+  CHECK_EQ(color(colors, theme::role{"same"}).code, 0x112233u);
+  CHECK_EQ(color(colors, theme::role{"two"}).code, 0x445566u);
+  CHECK_EQ(color(colors, theme::role{"copy"}).code, color(colors, warning).code);
+  CHECK_EQ(color(colors, theme::role{"ink"}).code, theme::ink(color(colors, warning)).code);
+  CHECK(color(colors, theme::role{"pressed"}) != color(colors, info));
+  CHECK_EQ(color(colors, theme::role{"plain"}).code,
+           theme::readable(color(colors, warning), color(colors, surface)).code);
+  CHECK(theme::least_difference(color(colors, theme::role{"apart"}), color(colors, warning)) >= 0.1);
+}
+
+TEST_CASE("the compiler and the running program derive the same colors") {
+  static constexpr theme::checked<look, light> day;
+  static constexpr theme::checked<look, dark> night;
+  volatile std::uint32_t seed = 0x6d28d9; // out of the compiler's sight
+  theme::recipe again = look;
+  again.seed = hex(std::uint32_t{seed});
+  CHECK_EQ(differing(day.colors, theme::derive(again, light)), 0);
+  CHECK_EQ(differing(night.colors, theme::derive(again, dark)), 0);
+  CHECK_EQ(day[lane[3]].code, color(theme::derive(again, light), lane[3]).code);
+  constexpr auto lanes = night.all<lane>();
+  CHECK_EQ(lanes[5].code, color(theme::derive(again, dark), lane[5]).code);
+}
+
+TEST_CASE("the colors of one brand are the ones this version of the library gives") {
+  // A change here is a change of every theme in the field: say so in the CHANGELOG.
+  const auto day = theme::derive(look, light), night = theme::derive(look, dark);
+  const struct {
+    theme::role who;
+    std::uint32_t in_light, in_dark;
+  } want[] = {
+      {ground, 0xf6f5fa, 0x0e0d14},  {text_soft, 0x4b4955, 0xbab9c0}, {partner, 0xc79200, 0xc79200},
+      {danger, 0xae0718, 0xd7272c},  {lane[0], 0x816dc3, 0xae9af5},   {lane[5], 0x9c7800, 0xc1ab3c},
+  };
+  for (const auto& each : want) {
+    CHECK_EQ(color(day, each.who).css().view(), hex(each.in_light).css().view());
+    CHECK_EQ(color(night, each.who).css().view(), hex(each.in_dark).css().view());
+  }
+  // Every color of the library's own roles, in both modes, for three kinds of brand.
+  CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0xc7afb823u);
+  CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 60900144u);
+  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 1207336185u);
+}
+
+TEST_CASE("the fingerprint is that of the seeds, whatever a recipe adds or overrides") {
+  const std::uint32_t seeds = theme::fingerprint(theme::from(0x6d28d9));
+  CHECK_EQ(theme::fingerprint(look), seeds);
+  CHECK_EQ(theme::fingerprint(look.with(danger, 0x7a0019)), seeds);
+  CHECK(theme::fingerprint(theme::from(0x6d28da)) != seeds);
+  CHECK(theme::fingerprint(look.partner(theme::harmony::triad)) != seeds);
+  CHECK(theme::fingerprint(look.contrast(theme::level::high)) != seeds);
+}
+
+TEST_CASE("a color outside sRGB is given as its nearest, and one with no numbers is a color") {
+  const theme::given_color strong = vtr::color::color<vtr::color::display_p3>{0.0f, 1.0f, 0.0f};
+  CHECK(strong.outside);
+  CHECK(hue_off(strong.value, 0x00ff00) < 6);
+  const theme::given_color inside = vtr::color::color<vtr::color::oklch>{0.6f, 0.1f, 40.0f};
+  CHECK(!inside.outside);
+  const double no_number = std::numeric_limits<double>::quiet_NaN();
+  const theme::given_color none = vtr::color::color<vtr::color::srgb, double>{no_number, 0, 0};
+  CHECK(none.outside);
+  CHECK(none.value.code <= 0xffffffu);
+}
+
+TEST_CASE("more colors than a palette holds are dropped and the ones before them stay") {
+  auto large = theme::from(0x6d28d9);
+  for (const char* const name : {"a", "b", "c", "d"})
+    large = large.add(theme::role_set{name, 50}, theme::mix(surface, text, 0.5));
+  const auto colors = theme::derive(large, light);
+  CHECK(colors.dropped);
+  CHECK_EQ(colors.count, theme::palette::most);
+  CHECK(colors.find(theme::role{"a", 49}).has_value());
+  CHECK(!colors.find(theme::role{"d", 49}).has_value());
+  CHECK_EQ(theme::derive(theme::from(0x6d28d9)
+                             .add(theme::role_set{"all", 1000}, theme::categories()),
+                         light)
+               .count,
+           theme::palette::most);
+}
+
+TEST_CASE("a palette finds a role, the members of a set, and nothing for a stranger") {
+  const auto colors = theme::derive(look, light);
+  CHECK_EQ(colors.all(lane).size(), std::size_t{6});
+  CHECK_EQ(colors.all(lane[2]).size(), std::size_t{1});
+  CHECK_EQ(colors.all(lane[2])[0].code, color(colors, lane[2]).code);
+  CHECK_EQ(colors.all(accent).size(), std::size_t{1});
+  CHECK(colors.all(note).empty());
+  CHECK(!colors.find(lane).has_value());
+  CHECK(!colors.find(lane[6]).has_value());
+}
+
+TEST_CASE("a brand color of any kind gives a theme without a finding") {
+  int themes = 0, with_findings = 0;
+  for (const theme::level aim : {theme::level::standard, theme::level::high})
+    for (unsigned i = 0; i < 400; ++i)
+      for (const theme::mode shown : {light, dark}) {
+        const auto recipe = theme::from(seed_of(i)).contrast(aim);
+        const auto found = theme::check(recipe, theme::derive(recipe, shown));
+        ++themes;
+        if (!found.ok()) {
+          ++with_findings;
+          const auto words = theme::describe(found.items[0]);
+          std::printf("  %s: %.*s\n", seed_of(i).css().c_str(), static_cast<int>(words.size()),
+                      words.data());
+        }
+      }
+  CHECK_EQ(themes, 1600);
+  CHECK_EQ(with_findings, 0);
+}
+
+TEST_CASE("each harmony gives a theme without a finding") {
+  int with_findings = 0;
+  for (const theme::harmony where : {theme::harmony::analogous, theme::harmony::triad,
+                                     theme::harmony::split_complement, theme::harmony::complement})
+    for (unsigned i = 0; i < 150; ++i)
+      for (const theme::mode shown : {light, dark}) {
+        const auto recipe = theme::from(seed_of(i)).partner(where);
+        with_findings += !theme::check(recipe, theme::derive(recipe, shown)).ok();
+      }
+  CHECK_EQ(with_findings, 0);
+}
+
+TEST_CASE("sets of two to eight are readable and distinct whatever the brand color") {
+  int with_findings = 0;
+  for (unsigned i = 0; i < 40; ++i)
+    for (int size = 2; size <= 8; size += 2)
+      for (const theme::mode shown : {light, dark}) {
+        const theme::role_set level{"level", size}, spread{"spread", size};
+        const auto recipe =
+            theme::from(seed_of(i * 7))
+                .add(track, theme::mix(surface, text, 0.08))
+                .add(level, theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
+                .add(spread, theme::distinct().readable_on(surface, theme::for_marks));
+        with_findings += !theme::check(recipe, theme::derive(recipe, shown)).ok();
+      }
+  CHECK_EQ(with_findings, 0);
+}

@@ -154,12 +154,19 @@ TEST_CASE("at the hue of pure blue the edge is where the gamut bends in, before 
   const double most = c::max_chroma<c::srgb>(blue[0], blue[2]);
   CHECK(near(blue[1], 0.313, 5e-4));
   CHECK(near(most, 0.266, 5e-4));
-  // Everything on the way there is inside.
-  for (int i = 0; i <= 100; ++i) {
-    const auto light =
-        c::convert<c::srgb_linear>(c::color<c::oklch, double>{blue[0], most * i / 100, blue[2]});
-    CHECK(light[0] >= -1.1e-6);
-  }
+}
+
+TEST_CASE("everything on the way to the strongest chroma is in the gamut, around pure blue too") {
+  for (double hue = 262; hue < 266; hue += 0.25)
+    for (double lightness = 0.40; lightness < 0.50; lightness += 0.0025) {
+      const double most = c::max_chroma<c::srgb>(lightness, hue);
+      double least_red = 0;
+      for (int i = 1; i <= 50; ++i) {
+        const c::color<c::oklch, double> at{lightness, most * i / 50, hue};
+        least_red = std::fmin(least_red, c::convert<c::srgb_linear>(at)[0]);
+      }
+      CHECK(least_red > -1e-5);
+    }
 }
 
 TEST_CASE("a wider space shows a stronger green") {

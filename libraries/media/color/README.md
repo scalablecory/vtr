@@ -178,7 +178,7 @@ fast paths; floating-point pixel formats (half floats).
 (the sRGB matrix, Oklab, CIEDE2000's 34 pairs, the colour bars, BT.2408's HDR anchors).
 It also covers round trips through every space and adaptation, compile-time plans and
 refusals, constant evaluation, quantization and every 8-bit and r5g6b5 code, gamut
-mapping, hue arcs, Y'CbCr code values, and PQ and HLG. `color_eye_test` (15 cases) checks
+mapping, hue arcs, Y'CbCr code values, and PQ and HLG. `color_eye_test` (16 cases) checks
 contrast against WCAG's published ratios, the vision matrices against the authors' table,
 and the gamut edge against the conversion it searches; `color_hex_test` (8 cases) and
 `color_hex_fuzz` the text form. Per-test evidence is in `tests/README.md`, mutations in
