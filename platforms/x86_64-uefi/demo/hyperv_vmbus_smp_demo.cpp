@@ -71,7 +71,7 @@ void run_core_1(unsigned core) noexcept {
     return;
   const hyperv::features offered = hyperv::require_hyperv();
   hyperv::synic synic(offered, message_pages[1], event_pages[1]);
-  hyperv::idle_source idle(offered, synic);
+  hyperv::idle_source idle(offered, *shared_clock, synic);
   exec::executor ex{time::clock_ref(*shared_clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
@@ -122,7 +122,7 @@ int run() {
     return 1;
   }
   hyperv::synic synic(offered, message_pages[0], event_pages[0]);
-  hyperv::idle_source idle(offered, synic);
+  hyperv::idle_source idle(offered, clock, synic);
   exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);

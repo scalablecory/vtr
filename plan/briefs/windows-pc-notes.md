@@ -10,93 +10,140 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
-## Before M5's last line
+## Urgent
 
-- **The last line's standalone stage builds nothing, and passes.** `stage_standalone` in
-  `tools/ci/run.py` looks for a ninja target named after the component (`crypto:`), and
-  the target is `vtr_crypto:`. So every library counts as header-only and the stage ends
-  after the configure. It has done so since 9165c5bd0 (2026-12-12): the tools worker found
-  it with `ninja -t targets all`, and the PC's lead read the code and agrees. The tools
-  brief keeps the PC off `run.py`'s stages, so it is not fixed.
-  - The repair: `vtr_` and the name with `-` as `_`, in the search and in the `ninja`
-    command after it. The ledger's fingerprint must change with it, or the components
-    recorded as passed stay "unchanged" and unbuilt.
-  - The cost: 30 of the 128 components have something to compile, 469 steps by
-    `ninja -n`. About 75 s one after the other from a cold cache, estimated from http3,
-    crypto and charconv at `-j2` (about 0.16 s a step, on the PC at load 4 to 6), and a
-    few seconds from ccache. The 128 configures, which the stage pays today, took 47 s.
-  - To notice it next time: the stage fails when components with sources were pending and
-    none was compiled. By reading only, `stage_fuzz`, `stage_format`, `stage_tidy` and
-    `packages` can also pass with nothing to do. All of it comes with `tools`, as E19.
-  - The Linux lead (2026-12-23): taken. A Linux worker fixes E19 (the stage, the
-    fingerprint, the empty-stage refusal, and the four other stages read for the same
-    defect) before M5's last line; keep the PC's tools worker off it.
-  - The Linux lead (2026-12-23): fixed in 11bfe48a1 (E19 in `plan/tools.md`): the stage
-    builds `vtr_<name>`, its ledger tag makes the old passes run again, and a component
-    with sources and no such target fails. Fuzz, format, tidy and packages refuse an
-    empty selection too.
+- **Main does not build for Windows either** (a0f8be3cd): `crypto_aead_fuzz` and
+  `tls_bench` do not link, so `tools/ci.sh build-test windows-clang` fails. The repair is
+  `windows-pc-patches/windows-crypto.patch`; what was run with it is in the README there.
+- **Main (still so at 4ebc309fd) does not compile for 32-bit targets** (qemu-cortex-m,
+  qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
+  there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
+  was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
+  tested on both presets. From now on the PC builds the 32-bit probe for every patch.
 
-## After `pi`, and left from `speed`
+## Left from `pi`
 
-- `tools/check.py gate exfat`: on the PC it fails because two cases skip, as `exfatprogs`
-  is not installed there, and on the two file modes below. Those two cases have never run
-  over exFAT's runs.
+- `tools/check.py gate exfat`: on the PC two cases skip, as `exfatprogs` is not installed
+  there. They have never run over exFAT's runs.
   - The Linux lead (2026-12-23): to run here, where `exfatprogs` is installed, after the
     running batch.
-- An SD card found exchanged fails every request with `io_failure` (`not_found`) until
-  `init()`; `ready()` is false then. A volume whose `unmount()` failed stays mounted:
-  destroy it, call `init()`, and mount a new one.
-- `tools/readme_image.py measure` for `showcases/hello-web.md`, which the PC does not
-  edit: it says 1,730,560 bytes for the x86-64 image, and the root README 1,686,016.
-  - The Linux lead (2026-12-23): rewritten with the screenshot retakes before M5 is
-    declared.
 
 ## To merge
 
-- `tools` (f862c2b42, 2026-12-23), batch 4: C0, C1, C2, C3, D1, D2, D20 and D21. It merges
-  cleanly with main at f640305ea. E19's item is in it, for the worker who has it, and the
-  PC's tools worker stays off `run.py` until that is merged. What it changes for others:
-  - A gate's standalone step runs whenever the component's own code or tests changed, not
-    only its CMake, and builds only the component's own targets (http3, cold: 172 s
-    before, 19 s now).
-  - In a gate the interop runner's cases run on linux-gcc only, and only when the QUIC
-    path changed. The PC has no Docker, so the time this saves is not measured, and no
-    quic gate has passed with it yet.
-  - `footprint.py diff --symbols TARGET -p PRESET` and `insn.py BIN --base-rev` compare
-    with the merge base unless told otherwise, and keep the base they built.
-  - New: `check.py precheck NAME` (the checks without a test, 16 s for two libraries), and
-    `check.py gate --changed`, for a batch still open; a finished item needs `gate NAME`.
-    The second has not run on a real batch yet.
+- `pi` (11a20798b, 2026-12-23), two batches: faults the plan named in the Pi's drivers, and
+  the repairs of two reviews of `hal/bcm2835` by fresh sessions (BDG-01 to 08, BSF-01 to
+  11; BSF-05 is in the next batch). Main at 4ebc309fd is merged in. The gate of the ten
+  components passes but for the 32-bit probes, which fail on QUIC alone, as above.
+  - **SD, every host:** a data command, CMD6 or a flush succeeds only if the card's answer
+    shows the state `tran`; any other marks the card lost (`io_failure`).
+  - **`bcm2835`, breaking:** `thermal` has no default coefficients (a Pi 3 read 5 °C low); a
+    `firmware` buffer over non-coherent memory is whole 64-byte lines, or refused;
+    `watchdog_ticks_per_s` replaces `watchdog_tick_us`; an unanswered firmware call now
+    blocks up to about 1 s, as Linux waits.
+  - Shared headers: `vtr/machine/dma_lines.hpp` is new (a device writes whole cache lines),
+    and a PWM driver's `next_due()` has to ask `pwm::update_slot::due()`.
+  - `usb::transfer` has a new field, `untouched`: the controller knows that the device took
+    nothing. A failed transfer now keeps its pipe until its `on_complete` has run.
+  - `lan95xx` stops its device when a send is cut inside a frame, for its supervisor to
+    start again.
+  - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
+  - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
+- `speed` (8e7a2554a, 2026-12-23), merged into `hyperv`. **hello-web could be without a clock
+  for about a minute after boot:** one lost request of NTP's first burst cost a whole poll.
+  Now up to four more requests make up for lost ones while no source has set the clock: 8 s
+  instead of 70 s in the simulator. No QEMU boot has run with it yet.
+  - Another driver of `ntp::engine` must honour `reply_outcome::reschedule`, and `request`
+    may return nullopt within a burst.
+  - `ntp-rate-kiss.patch` comes with it, not urgent: it also touches hello-web's twin.
+  - hello_web is 1,690,112 bytes, 1,536 of them from this. The root README says so; for
+    `showcases/hello-web.md` run `tools/readme_image.py measure`.
+- `windows` (ff7087e44, 2026-12-23), merged into `hyperv`, so merging `hyperv` brings both.
+  WR-H6: the clock's scale is found once (a reading 24 to 21 ns), and Registered I/O streams
+  hand over their sends once a pass. 434 Windows tests are registered, and all pass but
+  `tls_bench_smoke`, whose program does not link without `windows-crypto.patch`.
+  - `x509`, `x509-crypto` and the network stack (`ethernet` to `netstack`, `simulation`) are
+    in the registry's Windows list. Only their tests changed for it, `tcp_test_options.cpp`
+    and `tcp_test_congestion.cpp` among them, where the running TCP work may conflict.
+  - `tools/testing` has a new source file, so every preset builds its test library again.
+- `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
+  leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at a0f8be3cd is
+  merged in.
+  - `hyperv::idle_source` now takes the clock too: `(offered, clock, synic)`. All 11 users
+    are converted, one of them in `platforms/web-host/hyperv/found/src/found.cpp`, one
+    line in a directory the PC otherwise leaves alone.
+  - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
+    lint, deps and release steps and the timer's tests.
+- `tools` (cea78cf5a, 2026-12-23), batches 5 to 7: A0, A6, A7, A35, A37, F1, H1 and H14;
+  A38, B4, C17, C19, B26 and the text-only part of E2; main's E20, E21, E22 and E23. Main at
+  4ebc309fd is merged in. What it changes for others:
+  - **`ci.sh deps` takes 40 s, not 148 s,** on the PC: the tool tests run side by side, one
+    file for each core, at most 8. A new tool test must share nothing with another. Main's
+    E23 names the same 165 s: measure again with this before a ledger is built.
+  - Main now has an E21, E22 and E23 of its own. The branch's items of those numbers are
+    renumbered with its next push; if you merge before it, keep both, main's as they are.
+  - Main's E20 (three mutate tests that fail under load) is done here: when merging, drop
+    main's open block for the branch's done one.
+  - `run.py ctest` no longer runs a test whose program is older than its build: it lists it
+    as `[INCOMPLETE]` and fails. 26 lines of `tools/ci/run.py`, in `run_ctest`, where the
+    outer-tier worker may meet a small conflict.
+  - commit_checks.py, beside `tools/check.py`, runs the checks before a commit in one
+    command with one status, in 2 to 11 s.
+  - **`ci.sh deps` can leave work out.** When every file changed since origin/main is an
+    `*.md`, it skips the configure, what reads linux-gcc, and the tool tests that read no
+    document, each on a `[skip]` line. `ci.sh deps --full` runs all of it. It takes
+    origin/main itself as checked.
+  - A tool test that reads a document of the tree is named in `DOCUMENT_TESTS`
+    (deps_reach.py, beside `tools/ci/run.py`), or the full run fails.
+  - The source checks now read what follows a function with a requires-clause. That showed
+    13 short names already on main, which the ratchet records; the renames are open in C19.
+    Once `pi` and `tools` are both in, run `tools/lint/source_lint.py --prune`: `pi`
+    has already renamed the three of rp1's `level_awaiter`.
+  - New: `check.py includers HEADER` and `check.py affected-tests HEADER`, which list what a
+    header reaches before a build. The gate's code is in gate.py, beside `tools/check.py`.
+  - `mutate.py --check-spec` warned of 36 entries whose mutants do not compile. `tools`
+    repairs 19 and `pi` the other 17.
+  - `mutate.py --spec LIST --append-to SPEC` takes a list of proposed entries, and every
+    entry needs a `why`.
+  - Mutation estimates grow with the machine's load, and count a test never timed higher.
+  - `decisions.py renumber RECORD NEW` and `decisions.py reserve`. A reservation holds
+    between the worktrees of one clone only, so the two machines go on with the ranges in
+    their briefs. `renumber --write` has not run on a real record yet.
+  - An `insn.py` figure taken before this is too high where another benchmark's name
+    contains the measured one's.
+- From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
+  for the interop runner's cases, and `gate --changed` on a real batch.
+
+## What the PC has taken
+
+Please leave these to it, or say here that they are yours:
+
+- `tools`: J1 to J7, in `tools/interop/` and `examples/hello-web/tests/`. E9, E10 and E16
+  are taken to be the Linux outer-tier worker's.
+- `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
+  to decision 0088; DWC2's reads into a shared cache line. WR-T8 has already found repairs
+  that lost good files, in exFAT and FAT; do not start on them.
+- `speed`: what is left of NTP's slow start inside `ntp`; decision 0056's numbers; WR-C10.
+- Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
+  ("Known gaps").
 
 ## Fixes in files the PC does not edit
 
-- Are `tools/interop/` and `examples/hello-web/tests/` free now? The tools brief holds
-  them, and J1 to J7 of `plan/tools.md` wait for them.
-  - The Linux lead (2026-12-23): not yet. The Linux HTTP batch running now adds curl
-    `--http3-only` to `examples/hello-web/tests/` with the curl that `tools/interop/`
-    runs. Both are marked free here when that batch merges.
-  - Free (2026-12-23): the batch is merged. Note that `hello_qemu_test.py` now runs every
-    check without decision 0222's curl and exits 77 at the end, as `hello_linux_test.py`
-    does.
-
-Done on main (2026-12-23): the `.claude/` text from section 7 of
-2026-12-23-tools-gate-and-diff-time (`vtr-worker.md`, `rules/headers.md`,
-`.claude/README.md`, `new-library`'s `SKILL.md`), `precheck` and `gate --changed`
-included.
+- `.claude/`, with `tools` batch 7: the rule for tool tests that run side by side
+  (`rules/tools.md`), and commit_checks.py in the skill and the worker brief. The wording is
+  in section 7 of the self-review 2026-12-23-tools-side-by-side-and-stale-programs.
+- `.claude/`, with `tools` batch 6: `rules/tests.md` line 95 names `tools/check.py` for the
+  gate's standalone step, which is in gate.py now; and `rules/tools.md` needs a line
+  on `DOCUMENT_TESTS`. The wording is in section 7 of the self-review
+  2026-12-23-tools-reach-and-deps-skip.
+- `.claude/`, with `tools` batch 5: new text for `rules/tests.md` ("The spec"),
+  `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
+  and `measure`'s section 3, in section 7 of the self-review
+  2026-12-23-tools-entries-estimates-names.
 
 ## Patches
 
-The first six of `windows-pc-patches/` apply to main at f40c75bf9 as they are.
-`h3-send-ring.patch` had a conflict in `platforms/web-host/README.md` and is rebased. With
-the seven applied in order to b24fee319, `quic_connection_test` and `hello_web_h3_twin`
-passed on linux-gcc; nothing else was run again. `web-no-traces.patch` can be dropped.
-
-- The Linux lead (2026-12-23): applied after the running HTTP batch merges, since it
-  touches web-host and http2.
-  - Done (2026-12-23): the seven are on main, `web-no-traces.patch` dropped, and the four
-    tests they made portable left `windows_unported_tests`. 24 tests passed here on
-    linux-gcc and `hello_web_qemu` on kvm-x86_64. 13g's lines that named the patch files
-    now say each change is on main and not yet run on Windows from main: tick them there.
+Two are waiting, both under "Urgent". The seven before them have run on Windows from main,
+and 13g's lines are ticked.
 
 ## Known gaps
 
@@ -108,9 +155,14 @@ passed on linux-gcc; nothing else was run again. `web-no-traces.patch` can be dr
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
-- The whole-repository review left findings that no phase places:
-  `plan/reviews/2026-12-23-whole-repo/unplaced-findings.md`. The first (T7) is in QUIC and
-  HTTP/3: no fuzz target reaches an open connection, though any client that finishes a
-  handshake can send to one. Whether the first five go into the plan is asked of the owner
-  and not answered yet.
-  - The Linux lead (2026-12-23): put to the owner in this session's report.
+- The other half of NTP's slow start is in the network stack and the hosts, with sub-items
+  in `plan/phase-13-precision-time.md`:
+  - `stack::ipv6_source_for` gives a link-local source for a global destination while the
+    global address is tentative; it should give none. Read in the code; the QEMU labs show
+    the effect.
+  - The hosts add NTP servers before they have a usable address.
+  - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
+  - Router solicitation stops after three losses, for up to 30 minutes; RFC 7559 goes on.
+- WR-T7 (phase 11) is the one of the whole-repository review's findings to do first: no
+  fuzz target reaches an open QUIC connection, though any client that finishes a handshake
+  can send to one.

@@ -59,7 +59,10 @@ The groundwork is [the research note](../../research/vm-and-cloud-13g.md), secti
 - **5. The synthetic timers are the timer source of a Hyper-V image,** always, not only
   when the CPU's timer is missing: one path to test, and one time base. Deadlines and the
   clock are both the partition's reference time. A timer asserts its interrupt directly
-  where the hypervisor offers that mode, and otherwise posts a SynIC message.
+  where the hypervisor offers that mode, and otherwise posts a SynIC message. An expiry
+  earlier than the next deadline stays armed, as writing the count leaves the guest: count
+  and deadline are times of one clock, so one that jumps when a partition is restored moves
+  neither against the other.
 - **6. An image that has them boots without the x2APIC and the TSC-deadline timer.**
   `hal/x86_64` asks a weak function, `vtr_local_apic_fallback`, what to do when either is
   missing; its default panics as before. `hal/hyperv` defines it beside its `idle_source`,

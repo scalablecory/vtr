@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Memory grows by at most 2 MiB at a time, not 64: the largest step held the loop for 4 ms.
 - A first engine made without a free descriptor or socket memory throws `out_of_space`; it
   threw `unsupported`, as on a Windows without Registered I/O.
+- A stream's sends go to Windows in batches, one a pass of the port's loop, as a UDP
+  socket's do. `engine_stats::commits` counts theirs too. Sends that Windows will not start
+  end their writes with its error and reset the connection.
 - Known hazards (README): A closed connection holds its place until the peer closes;
   A completed write is not a delivery;
   A datagram without a posted receive is lost, and nobody counts it;

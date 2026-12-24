@@ -1,0 +1,111 @@
+diff --git a/cmake/registry.json b/cmake/registry.json
+index d39dc0285..be6167491 100644
+--- a/cmake/registry.json
++++ b/cmake/registry.json
+@@ -37,7 +37,7 @@
+     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring"],
+     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
+                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64"],
+-    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
++    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "coro", "core", "crypto", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
+                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
+                 "uri", "web", "web-json", "wide",
+                 "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto"]
+diff --git a/libraries/security/crypto/CMakeLists.txt b/libraries/security/crypto/CMakeLists.txt
+index 851b62699..cf527b931 100644
+--- a/libraries/security/crypto/CMakeLists.txt
++++ b/libraries/security/crypto/CMakeLists.txt
+@@ -37,9 +37,9 @@ endforeach()
+ # valgrind has no tool for another architecture, and none runs under qemu-user), so there
+ # it is not registered: under linux-aarch64 the planted control's failure to start would
+ # pass as the expected failure. Without valgrind it is registered as a skip (exit 77),
+-# never as a pass.
++# never as a pass. There is no valgrind for Windows.
+ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "sanitize"
+-   AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
++   AND NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT WIN32)
+   # The library's sources compiled again with the declassify hook active (the library
+   # itself has it as a no-op), with the same flags as every target.
+   get_target_property(crypto_sources vtr_crypto SOURCES)
+diff --git a/libraries/security/crypto/benchmarks/crypto_bench.cpp b/libraries/security/crypto/benchmarks/crypto_bench.cpp
+index 8b2dcb153..32638e22f 100644
+--- a/libraries/security/crypto/benchmarks/crypto_bench.cpp
++++ b/libraries/security/crypto/benchmarks/crypto_bench.cpp
+@@ -11,6 +11,8 @@
+ #include <vtr/random/entropy.hpp>
+ #if defined(__aarch64__) && defined(__linux__)
+ #include <sys/auxv.h>
++#elif defined(__x86_64__)
++#include <cpuid.h>
+ #endif
+
+ using namespace vtr;
+@@ -60,8 +62,11 @@ namespace {
+
+ crypto::cpu_features host_aes() {
+ #if defined(__x86_64__)
+-  const bool aes = __builtin_cpu_supports("aes"),
+-             clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
++  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
++  // Windows program does not link.
++  unsigned a = 0, b = 0, c = 0, d = 0;
++  const bool leaf = __get_cpuid(1, &a, &b, &c, &d) != 0, aes = leaf && (c & bit_AES) != 0,
++             clmul = leaf && (c & bit_PCLMUL) != 0 && (c & bit_SSSE3) != 0;
+ #elif defined(__aarch64__) && defined(__linux__)
+   const unsigned long hw = getauxval(AT_HWCAP);
+   const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL
+diff --git a/libraries/security/crypto/fuzz/host_features.hpp b/libraries/security/crypto/fuzz/host_features.hpp
+index dfeffbade..a04cb9fc8 100644
+--- a/libraries/security/crypto/fuzz/host_features.hpp
++++ b/libraries/security/crypto/fuzz/host_features.hpp
+@@ -5,14 +5,21 @@
+ #include <vtr/crypto/aes_gcm.hpp>
+ #if defined(__aarch64__) && defined(__linux__)
+ #include <sys/auxv.h>
++#elif defined(__x86_64__)
++#include <cpuid.h>
+ #endif
+
+ namespace vtr::crypto::testing {
+
+ inline cpu_features host_features() {
+ #if defined(__x86_64__)
+-  return {.aes = __builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"),
+-          .clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3")};
++  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
++  // Windows program does not link.
++  unsigned a = 0, b = 0, c = 0, d = 0;
++  if (!__get_cpuid(1, &a, &b, &c, &d))
++    return {};
++  const bool pclmul = (c & bit_PCLMUL) != 0;
++  return {.aes = (c & bit_AES) != 0 && pclmul, .clmul = pclmul && (c & bit_SSSE3) != 0};
+ #elif defined(__aarch64__) && defined(__linux__)
+   const unsigned long hw = getauxval(AT_HWCAP);
+   return {.aes = (hw & (1ul << 3)) != 0, .clmul = (hw & (1ul << 4)) != 0}; // HWCAP_AES, PMULL
+diff --git a/libraries/security/tls/benchmarks/tls_bench.cpp b/libraries/security/tls/benchmarks/tls_bench.cpp
+index 9163c9abd..2a2203a62 100644
+--- a/libraries/security/tls/benchmarks/tls_bench.cpp
++++ b/libraries/security/tls/benchmarks/tls_bench.cpp
+@@ -15,6 +15,8 @@
+ #include <vtr/tls/server.hpp>
+ #if defined(__aarch64__) && defined(__linux__)
+ #include <sys/auxv.h>
++#elif defined(__x86_64__)
++#include <cpuid.h>
+ #endif
+
+ using namespace vtr;
+@@ -41,8 +43,11 @@ std::uint64_t smoke_iterations(std::uint64_t n) {
+
+ crypto::cpu_features host_aes() {
+ #if defined(__x86_64__)
+-  const bool aes = __builtin_cpu_supports("aes"),
+-             clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
++  // CPUID itself: __builtin_cpu_supports needs the compiler's runtime library, which a
++  // Windows program does not link.
++  unsigned a = 0, b = 0, c = 0, d = 0;
++  const bool leaf = __get_cpuid(1, &a, &b, &c, &d) != 0, aes = leaf && (c & bit_AES) != 0,
++             clmul = leaf && (c & bit_PCLMUL) != 0 && (c & bit_SSSE3) != 0;
+ #elif defined(__aarch64__) && defined(__linux__)
+   const unsigned long hw = getauxval(AT_HWCAP);
+   const bool aes = (hw & (1ul << 3)) != 0, clmul = (hw & (1ul << 4)) != 0; // AES, PMULL

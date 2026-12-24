@@ -190,7 +190,9 @@ private:
         }
         const instant t4 = clock_->tai_now();
         ++stats_->received;
-        const auto kiss = handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx);
+        bool rescheduled = false;
+        const auto kiss =
+            handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx, rescheduled);
         if constexpr (Events) {
           if (kiss)
             on_event(ctx, association_event{.what = association_event::kind::kiss,
@@ -200,6 +202,8 @@ private:
                                             .kiss_code = kiss->second});
           notify(seen, on_event, ctx);
         }
+        if (rescheduled) // `next` no longer holds
+          break;
       }
       wake_ = nullptr;
     }
@@ -257,11 +261,11 @@ private:
     ++stats_->sent;
   }
   // Routes a datagram to its association and applies what the engine makes of it. A
-  // kiss-o'-death the engine took: its association and code.
-  std::optional<std::pair<std::size_t, std::uint32_t>> handle(const endpoint& from,
-                                                              std::span<const std::byte> bytes,
-                                                              instant t4, on_adjust_fn on_adjust,
-                                                              void* ctx) noexcept {
+  // kiss-o'-death the engine took: its association and code. `out_rescheduled` is set when
+  // the association's next request moved.
+  std::optional<std::pair<std::size_t, std::uint32_t>>
+  handle(const endpoint& from, std::span<const std::byte> bytes, instant t4, on_adjust_fn on_adjust,
+         void* ctx, bool& out_rescheduled) noexcept {
     const auto p = decode(bytes);
     if (!p) {
       ++stats_->unknown_source;
@@ -270,6 +274,10 @@ private:
     for (std::size_t i = 0; i < N; ++i)
       if (engine_.used(i) && ep_[i] == from && engine_.outstanding(i, p->origin)) {
         const auto out = engine_.reply(i, *p, t4, *leaps_);
+        if (out.reschedule) {
+          due_[i] = timers_->now() + to_duration(engine_.interval(i));
+          out_rescheduled = true;
+        }
         if (out.adjust && (out.adjust->what == adjustment::kind::stepped ||
                            out.adjust->what == adjustment::kind::slewed)) {
           ++stats_->adjustments;
