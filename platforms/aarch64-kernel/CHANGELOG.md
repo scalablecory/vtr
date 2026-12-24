@@ -8,7 +8,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and most real boards should not have.
 - The board code of the libraries' usage guides, booted as it is:
   `kernel_guides_virt_qemu` (`devicetree`, `pci`, `regs`, `arm`, `aarch64`) and
-  `kernel_guides_raspi3b_qemu` (`i2c`, `spi`, `gpio`, `usb`).
+  `kernel_guides_raspi3b_qemu` (`i2c`, `spi`, `gpio`, `usb`, `bcm2835`).
 - USB sticks (decision 0232): `kernel_usb_storage_demo` and `kernel_xhci_storage_demo`,
   with `demo/storage_check.hpp`, which writes only to a stick that its owner marked with a
   text at its start; `kernel_xhci_storage_pull_demo`; their 13 QEMU tests, and two

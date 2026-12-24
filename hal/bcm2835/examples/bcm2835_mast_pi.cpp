@@ -2,22 +2,36 @@
 // start-up of your own calls it, with the memory from 0x3f00'0000 on mapped as device memory.
 #include "bcm2835_mast.hpp"
 
+#include <expected>
+#include <optional>
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/bcm2835/system_timer.hpp>
+#include <vtr/bcm2835/thermal.hpp>
 
 // guide: ask
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
 using clock_1mhz = pi::system_clock<registers>;
 
-// How the board is, or nothing if its firmware does not answer within a second.
-std::optional<mast::health> health_of_pi() {
+std::expected<mast::health, pi::firmware_error> health_of_pi() {
   // The firmware runs on another processor, which does not see this one's caches.
   alignas(64) static std::uint32_t words[32];
   static pi::firmware<registers, vtr::aarch64::noncoherent_memory, clock_1mhz> firmware(
       registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0
       clock_1mhz{registers(0x3f00'3000)});
   return mast::ask(firmware);
+}
+// guide: end
+
+// guide: sensor
+// The temperature from the chip's own sensor, in degrees, without asking the firmware.
+std::optional<int> heat_of_pi() {
+  pi::thermal<registers> sensor(registers(0x3f21'2000), pi::thermal_bcm2837);
+  sensor.init(); // starts it, unless the firmware did
+  const auto heat = sensor.read();
+  if (!heat)
+    return std::nullopt;
+  return *heat / 1000;
 }
 // guide: end
 

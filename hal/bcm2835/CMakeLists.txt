@@ -58,8 +58,8 @@ endif()
 vtr_fuzz(NAME bcm2835_property_fuzz SOURCES fuzz/property_fuzz.cpp DEPS bcm2835
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME bcm2835_bench SOURCES benchmarks/bcm2835_bench.cpp DEPS bcm2835)
-vtr_example(NAME bcm2835_mast SOURCES examples/bcm2835_mast.cpp DEPS bcm2835 regs
-  OUTPUT examples/bcm2835_mast.out FOOTPRINT bcm2835)
+vtr_example(NAME bcm2835_mast SOURCES examples/bcm2835_mast.cpp examples/bcm2835_mast.hpp
+  DEPS bcm2835 regs OUTPUT examples/bcm2835_mast.out FOOTPRINT bcm2835)
 # Its health_of_pi is booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
 vtr_example(NAME bcm2835_mast_pi SOURCES examples/bcm2835_mast_pi.cpp
   DEPS bcm2835 aarch64 regs BOARD aarch64)

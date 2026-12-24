@@ -12,6 +12,8 @@ recovers the chip after a reset, and programs its PLLs and clock generators. It 
 GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks, the clock outputs and the ADC,
 and attaches the I²C, SPI, I²S and DMA blocks to `hal/designware`'s controllers. USB and
 Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
+Only that model has run it: QEMU has no Pi 5, and no platform here starts on the board.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
 - BAR1 (the blocks), BAR2 (the shared SRAM) and the MSI-X table mapped through the host
@@ -138,8 +140,8 @@ rp1::spi_block<rp1::mmio_window<>, Clock, designware::no_gpio_selects,
         {std::move(*tx), std::move(*rx), *cfg});              // leases in the SRAM
 ```
 
-Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
-interrupt handled).
+Examples: `examples/rp1_quiz.cpp` (bring-up on the simulated bus, then two buttons and two
+lamps, polled) and `examples/rp1_quiz_pi5.cpp` (the same for a board, compiled only).
 
 Standards: Raspberry Pi, *RP1 Peripherals*, build 2023-11-07 (b9b6f74), release 1.1:
 2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 3.7, 6, 6.1
@@ -152,7 +154,7 @@ capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO re
 I²S blocks' status registers and the DMA controller's registers and written-back items,
 fuzzed by `designware_fuzz` (their parser is designware's); the
 ADC's CS, FCS and FIFO entries, fuzzed by `rp1_adc_fuzz`.
-Footprint gate: `rp1_footprint`
+Footprint gate: `rp1_footprint`.
 
 ## Files
 - `include/vtr/rp1/rp1.hpp`: the bring-up, `chip`, `peripheral`, `firmware_wait`, errors,

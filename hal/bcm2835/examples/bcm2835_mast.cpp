@@ -9,9 +9,9 @@
 
 namespace model = vtr::bcm2835::model;
 
-void show(const std::optional<mast::health>& now) {
+void show(const std::expected<mast::health, mast::pi::firmware_error>& now) {
   if (!now) {
-    std::puts("the firmware does not answer");
+    std::puts(mast::reason(now.error()));
     return;
   }
   std::printf("%.*s, %u MB, %d C%s\n", static_cast<int>(now->board.size()), now->board.data(),
@@ -33,6 +33,8 @@ int main() {
   show(mast::ask(firmware));
   answers.temperature_mc = 81'900;
   answers.throttle_sticky = 1u << 16; // the voltage was too low, a while ago
+  show(mast::ask(firmware));
+  answers.unknown_tags = true;
   show(mast::ask(firmware));
   mailbox.answer = false;
   show(mast::ask(firmware));

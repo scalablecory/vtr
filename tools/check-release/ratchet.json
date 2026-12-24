@@ -48,7 +48,6 @@
     "aarch64-kernel": ["Known hazards after Not supported"],
     "aarch64-uefi": ["Verification after Benchmarks"],
     "async-io": ["Public API", "Ownership and lifetime", "Cancellation", "Concurrency", "Implementations", "Limits and frames after Not supported", "Timers: arming cannot fail"],
-    "bcm2835": ["Ownership and lifetime", "Bounded waits", "Allocation"],
     "block": ["Fault injection", "Ownership and lifetime"],
     "cadence": ["Ownership and lifetime", "Bounded waits"],
     "crypto": ["API"],
@@ -80,7 +79,6 @@
   "names-line": {"held": {
     "aarch64-kernel": ["no Names: line"],
     "aarch64-uefi": ["no Names: line"],
-    "bcm2835": ["no Names: line"],
     "block": ["no Names: line"],
     "cadence": ["no Names: line"],
     "core-cache": ["no Names: line"],

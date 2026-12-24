@@ -1729,6 +1729,40 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: the registers, the clock and the device that moves the bytes are types that
         the caller gives.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `bcm2835` ([guide](../hal/bcm2835/USAGE.md)): a Raspberry Pi 3 as one object that
+      hands out its parts, and a firmware that can be asked at any time.
+      Target example: examples/bcm2835_target.cpp (new): the Pi on the mast, whose program
+      asks for its heat and its power supply while it works, without an address in it.
+      - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
+        breaks 1: wanted a `pi3` that reads the addresses, the DMA offset and the clock
+        from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
+      - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
+        for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
+        `watchdog_left_ms()` (2026-12-24).
+      - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
+        breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
+      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
+        the mailbox's interrupt. After an answer that never comes, each later question
+        waits a second and gives `abandoned`, for good: wanted a way to begin again.
+      - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
+        `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
+        `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
+        `tests/dma_test.cpp`, `tests/firmware_test.cpp`, `tests/gpio_asm_probe.cpp`,
+        `tests/gpio_test.cpp`, `tests/soc_test.cpp`, `tests/spi0_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp1` ([guide](../hal/rp1/USAGE.md)): the pins of a Pi 5 from one call.
+      Target example: examples/rp1_target.cpp (new): the quiz, whose `main` opens the chip
+      in one line and prints the reason when it cannot.
+      - `if (!found || !chip.start(bench.dev, *found, bench.rp1.windows()))` breaks 1:
+        wanted `rp1::open(device, bridge, map)`, which gives a started chip or throws why
+        not, with the pins as `chip.pins()`.
+      - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
+        `fixture.hpp`'s bus with one chip on it, in `testing/`.
+      - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
+      - A pin's `read()` is true when the link is lost (a probe over the model,
+        2026-12-24), as an open button is. Wanted: `digital_input` can say `fault`.
+      - Holds 2: each step names its error, and a part that is taken says `in_use`.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
       Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
       when any one of the three barriers is taken out.

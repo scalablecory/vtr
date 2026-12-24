@@ -130,7 +130,9 @@ guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
 and `malloc-shim`, which a program is started with and does not call. From batch 14
-`sifive`, one bus driver whose use is taught by `spi`'s guide.
+`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
+buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
+chip is found, and no board here starts with it yet.
 
 ## Who does it
 
@@ -662,6 +664,13 @@ parts of the same area, each closed as a batch.
         guide has a section on time limits now, with an example that runs, and says early
         that there is no parity, that the PC program opens no real port, and which numbers
         of the board example come from the device tree.
+  - [x] `bcm2835`: an informed demo. `today:` `vcgencmd` and `/dev/watchdog` on Linux;
+        without Linux, Circle. A fresh agent wrote a brewing box: it asks for the board, its
+        memory and the processor's speed, and a watchdog guards each round. It compiled as
+        written, and its output was right. It asked for 20 seconds, and the guide had told
+        it that the chip counts to 16. The call for the speed and the type of an error it
+        had to guess. The guide has a table of the questions now, its first program tells
+        "no answer" from "not known", and the models' switches are named.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
