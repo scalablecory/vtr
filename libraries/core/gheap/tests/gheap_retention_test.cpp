@@ -147,6 +147,53 @@ TEST_CASE("gheap retention: a program that swings fast stops paying for it") {
   CHECK(one.heap.inconsistency() == nullptr);
 }
 
+// A heap that has learned to keep its peak, at a tenth of it.
+static void swing_then_rest(program<>& one) {
+  one.grow(full);
+  for (int round = 0; round < 12; ++round) {
+    one.shrink(full / 10);
+    one.grow(full);
+  }
+  one.shrink(full / 10);
+  REQUIRE(one.kept() > 2 * one.blocks.size());
+}
+
+TEST_CASE("gheap retention: an idle loop that heeds collect's answer comes down from a swing") {
+  program one;
+  swing_then_rest(one);
+  int calls = 0, waits = 0;
+  for (gheap::more left = gheap::more::now; left != gheap::more::none; ++calls) {
+    REQUIRE(calls < 2000);
+    left = one.heap.collect();
+    if (left == gheap::more::later) {
+      ++waits;
+      test_clock::now += 1000;
+    }
+  }
+  CHECK(one.bounded());
+  CHECK(waits <= 16); // a halving each, of fewer than 2^13 pages, and the cache's
+}
+
+TEST_CASE("gheap retention: after an idle hour the first round comes down from a swing") {
+  program one;
+  swing_then_rest(one);
+  test_clock::now += 3'600'000;
+  for (int calls = 0; one.heap.collect() == gheap::more::now; ++calls)
+    REQUIRE(calls < 2000);
+  CHECK(one.bounded());
+}
+
+TEST_CASE("gheap retention: steady returns do not put off what a swing raised") {
+  program one;
+  swing_then_rest(one);
+  // Many returns within each delay: with fewer, putting off is made up for before the end.
+  while (one.blocks.size() > 100) {
+    test_clock::now += 50;
+    one.shrink(one.blocks.size() - 1);
+  }
+  CHECK(one.bounded());
+}
+
 TEST_CASE("gheap retention: what a swing raised comes down one step a delay") {
   program one;
   one.grow(full);
@@ -197,6 +244,30 @@ TEST_CASE("gheap retention: a provider that keeps its pages is asked once") {
   CHECK_EQ(one.provider.offers, 1u);
   CHECK_EQ(one.store.stats().returned, 0u);
   CHECK(one.heap.inconsistency() == nullptr);
+}
+
+// As recording_provider, and says when compiled that it keeps its pages.
+struct keeping_provider : recording_provider {
+  static constexpr bool takes_pages = false;
+};
+
+TEST_CASE("gheap retention: over a provider that never takes pages a heap has no bound to keep") {
+  keeping_provider provider;
+  using store_type = gheap::segment_store<keeping_provider, timed>;
+  store_type store(provider, test_seed<timed>(), {.memory_target = 0, .heap_free_bytes = 0});
+  gheap::heap heap(store);
+  CHECK(sizeof(heap) < sizeof(one_heap<timed>::heap_type));
+  CHECK(sizeof(store) < sizeof(one_heap<timed>::store_type));
+  std::vector<void*> blocks;
+  for (std::size_t i = 0; i < full / 10; ++i)
+    blocks.push_back(heap.allocate(page));
+  for (; blocks.size() > 1; blocks.pop_back())
+    heap.deallocate(blocks.back());
+  heap.collect_all();
+  heap.give_back();
+  CHECK_EQ(provider.offers, 0u);
+  CHECK(heap.inconsistency() == nullptr);
+  heap.deallocate(blocks.back());
 }
 
 TEST_CASE("gheap retention: what other heaps freed is bounded once the owner collects") {

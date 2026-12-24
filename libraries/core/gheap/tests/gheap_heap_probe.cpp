@@ -50,10 +50,7 @@ struct reference_heap {
   std::uint32_t rooms;
   std::uint32_t round; // how far collect has come: any that says when it is done needs it
   std::size_t segments;
-  // A bound on free memory needs what is in use, what went back, how much of that was wanted
-  // again, and where to go on.
-  std::uint32_t used, returned, missed;
-  reference_segment *ring, *trim;
+  reference_segment* ring; // no bound on free pages: this provider never takes them back
 };
 
 } // namespace gheap_probe
