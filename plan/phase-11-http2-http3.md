@@ -356,9 +356,55 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     interop files;
   - surveys of the tests of quiche, quinn, ngtcp2/nghttp3, msquic, quic-go, nghttp2 and
     h2o.
-  - [ ] Claude's reading (`research/protocols/test-suites.md`, sections 3 and 9): h2spec
-        is wired already (`http2_interop`, `http2_stream_interop`, `https_h2_interop`),
-        but it is written to RFC 7540, so RFC 9113's changes are a checklist's.
+  - [x] RFC 9113's changes over RFC 7540, which h2spec (wired in `http2_interop`,
+        `http2_stream_interop`, `https_h2_interop`) does not test, are rows of the HTTP/2
+        survey below (Appendix B, 8.2 and 8.3; `research/protocols/test-suites.md`,
+        sections 3 and 9).
+  - [x] The behaviour surveys (GAP-35), 2026-12-24, each row with its RFC section, the
+        projects that test it and our test, or the open status (the gaps below):
+        `research/protocols/compliance/surveys/rfc9113.md` (HTTP/2 and HPACK: RFC 9113's
+        changes, nghttp2, h2o; 152 rows, 122 covered, 25 open, 5 not supported),
+        `surveys/rfc9000.md` (QUIC, RFC 9000 to 9002: quiche, quinn, ngtcp2, msquic,
+        quic-go; 219 rows, 153 covered, 52 open, 14 not supported) and
+        `surveys/rfc9114.md` (HTTP/3 and QPACK: nghttp3, quiche's h3, qifs, h3spec's
+        case list; 159 rows, 112 covered, 37 open, 10 not supported).
+    - [ ] Test batch: the untested rows whose behaviour the code appears to implement
+          already (by grep, not yet by a test), each a new case or table entry in an
+          existing test, no library change expected; a failing one becomes a fix. The
+          QUIC rows include the gaps the Transport and Recovery items' partial lines
+          name, which close with them.
+          `rfc9113.md` rows 12, 22, 36, 41, 53, 57, 74, 88, 89, 91, 93, 96, 97, 112, 116,
+          120, 122, 129, 132, 138, 146 (`http2_connection_test`, `http2_adapter_test`);
+          `rfc9114.md` rows 10, 11, 21, 23, 30, 31, 35, 43, 45, 50 to 53, 61, 62, 70, 71,
+          79, 80, 83, 84, 101, 135, 139 (`http3_connection_test`) and 123, 132
+          (`qpack_test`); `rfc9000.md` rows 9, 16 to 18, 130, 131, 134, 137, 143, 150, 157
+          (`misbehaviour_test.cpp`), 112, 117, 127, 139, 147 to 149, 151 (flow control and
+          stream bookkeeping), 35 to 38, 43, 52, 57, 58, 69, 70, 94, 105, 119, 122
+          (handshake, Retry, Version Negotiation, key update), 25, 163 to 166, 168, 169,
+          174, 178, 209, 217 (ACK and recovery timing, on the virtual clock) and 191, 197,
+          202 to 204 (migration).
+    - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
+          makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
+          with a method other than OPTIONS is not refused), 109 (`:authority` with
+          userinfo is not refused), 68 (a zero-window peer holding a response has no
+          deadline: the README's Known hazards); `rfc9114.md` 59 (TE compared with case),
+          72, 73 (`:path` "*", `:scheme` and `:authority` checks), 76 (plain CONNECT is
+          offered to the handler, while the RFC 9114 matrix's row 15 says it is refused),
+          97 (the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not applied to responses),
+          32 (stream credit for refused or empty unidirectional streams), 140, 149
+          (decoder-stream output and held encoder inserts without flow credit);
+          `rfc9000.md` 162 (skipped packet numbers against optimistic ACKs), 184
+          (spurious-loss undo, a MAY), 210 (keep-alive PING: neither offered nor listed
+          in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
+          (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
+          offered nor listed): each built or listed in its README's Not supported.
+    - [ ] Matrix rows the surveys contradict: `rfc9114.md` (the matrix) row 10 claims
+          leading and trailing whitespace in values covered, but its cited case sends
+          only LF; row 15, CONNECT (above).
+    - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
+          and the error files; the qpack-02, -03 and -06 directories are not run.
+    - [ ] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158) also cite `quic_h3spec` from
+          h3spec's case list, not from its output; each has a unit case of its own.
   - [x] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
         by Claude under the owner's 2026-12-22 delegation, "make the best decisions for
         these three questions"; GAP-36 makes a protocol's known suites part of
