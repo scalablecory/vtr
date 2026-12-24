@@ -42,13 +42,9 @@ std::string holds(int runs) {
 
 } // namespace
 
-TEST_CASE("xhci root watch: the contract, with one run") {
-  CHECK_EQ(holds(1), std::string());
-}
+TEST_CASE("xhci root watch: the contract, with one run") { CHECK_EQ(holds(1), std::string()); }
 
-TEST_CASE("xhci root watch: the contract, with two runs") {
-  CHECK_EQ(holds(2), std::string());
-}
+TEST_CASE("xhci root watch: the contract, with two runs") { CHECK_EQ(holds(2), std::string()); }
 
 TEST_CASE("xhci root watch: a USB 3 device exchanged between two looks is noticed") {
   bed b;

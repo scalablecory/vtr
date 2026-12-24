@@ -435,6 +435,19 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "xhci: ARP reply from 10.0.2.2"
     "xhci: hot-plug: 3 connected, 1 gone, 0 read errors, from the status-change endpoint"
     "xhci demo ok")
+  # The same on the controller's root ports: a usb-kbd there from the start, then a stick is put
+  # in and the keyboard pulled out.
+  vtr_kernel_image(NAME kernel_xhci_watch_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor block)
+  target_compile_definitions(kernel_xhci_watch_demo PRIVATE VTR_XHCI_WATCH)
+  vtr_qemu_test(NAME kernel_xhci_watch_virt_qemu IMAGE kernel_xhci_watch_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --device usb-kbd,id=first,bus=xhci.0,port=2
+    --blockdev driver=null-co,node-name=d0,size=16777216,read-zeroes=on --monitor
+    --input "\\x01cdevice_add usb-storage,drive=d0,bus=xhci.0,port=1\\ndevice_del first\\n\\x01c"
+    --input-after "xhci: ports watched"
+    EXPECT "xhci: port 6: 0627:0001 connected" "xhci: port 6: disconnected"
+    "xhci: port 1: 46f4:0001 connected" "xhci: the stick's first block was read"
+    "xhci: root watch: 2 tries, 2 connected, 1 gone, 0 failed" "xhci demo ok")
   # USB sticks (decision 0232): QEMU's usb-storage, with 512-byte and 4 KiB blocks, over 2 TiB,
   # write-protected, without a medium until the monitor puts one in, two logical units
   # (usb-bot), and one pulled out while it is read.

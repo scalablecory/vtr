@@ -96,10 +96,10 @@ concept numbered_ports = requires(H& h, unsigned n) {
 // (dwc2::host). ready(): it runs. If a port may be enabled with another device in it than the
 // one that was enumerated there, has(address) says whether a device is still the same.
 template <class H>
-concept watched_controller = host_controller<H> && (numbered_ports<H> || root_hub<H>) &&
-                             requires(const H& h) {
-                               { h.ready() } -> std::same_as<bool>;
-                             };
+concept watched_controller =
+    host_controller<H> && (numbered_ports<H> || root_hub<H>) && requires(const H& h) {
+      { h.ready() } -> std::same_as<bool>;
+    };
 
 // What a root_watcher did.
 struct root_watch_stats {
@@ -110,6 +110,7 @@ struct root_watch_stats {
   std::uint32_t no_memory = 0; // tries and disconnected() that wait for memory or an address
 };
 
+// Watches the root ports of the controller H, and tells the sink (above).
 template <watched_controller H, io::timer_service T, port_sink Sink>
 class root_watcher {
 public:
@@ -119,10 +120,10 @@ public:
   root_watcher(const root_watcher&) = delete;
   root_watcher& operator=(const root_watcher&) = delete;
 
-  // Watches the ports until `stop`, or until the controller has stopped and every device was
-  // told as disconnected(). `stop` ends a try at once, and a disconnected() in its own time; the
-  // devices stay, the sink is not told, and a later run() goes on from there. `scratch`: at least
-  // scratch_bytes, room for the largest configuration in whole control packets, and what the
+  // Watches the ports until `stop`, or until the controller has stopped and every device was told
+  // as disconnected(). `stop` ends a try at once, and waits for a disconnected() that is under way;
+  // the devices stay, the sink is not told, and a later run() goes on from there. `scratch`: at
+  // least scratch_bytes, room for the largest configuration in whole control packets, and what the
   // controller's DMA asks of a buffer. It is the caller's again at the end, but empty if the
   // controller did not give it back.
   task<void> run(vtr::lease& scratch, io::cancel_token stop);
@@ -135,12 +136,12 @@ private:
 
   enum state : std::uint8_t {
     vacant,
-    first,                             // its device has not been tried
-    second,                            // tried once; + n: the second try gave way n times
+    first,                                 // its device has not been tried
+    second,                                // tried once; + n: the second try gave way n times
     second_last = second + root_give_ways, // it gives way no more
-    given_up,                          // told as failed()
-    up,                                // told as connected()
-    gone,                              // disconnected() is due
+    given_up,                              // told as failed()
+    up,                                    // told as connected()
+    gone,                                  // disconnected() is due
   };
   struct port_record {
     std::uint8_t address = 0; // its device's, in use on the bus; 0: none
@@ -148,14 +149,13 @@ private:
     std::uint8_t starved : 1 = 0; // waits for memory_due_
     std::uint8_t told : 1 = 0;    // no_buffer_space was told
     std::uint8_t busy : 1 = 0;    // a run() is at it
-    std::uint8_t left : 1 = 0;    // seen without a device while busy
   };
   static_assert(sizeof(port_record) == 2);
 
   // What run() does with one port, and the look at the others meanwhile.
   struct step {
-    step(unsigned n, vtr::lease& l, io::cancel_token t) noexcept
-        : port(n), scratch(&l), stop(t), request(t) {}
+    step(unsigned n, vtr::lease& room, io::cancel_token t) noexcept
+        : port(n), scratch(&room), stop(t), request(t) {}
     unsigned port;
     vtr::lease* scratch;
     io::cancel_token stop;

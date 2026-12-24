@@ -612,7 +612,8 @@ private:
     if (answer == usb::testing::reply::nak)
       return refuse_control(c);
     const bool split = (s.peek(at(c, dwc2::reg::hcsplt)) & bits::hcsplt_spltena) != 0;
-    halt(c, split || answer == usb::testing::reply::stall ? bits::hcint_stall : bits::hcint_xacterr);
+    halt(c,
+         split || answer == usb::testing::reply::stall ? bits::hcint_stall : bits::hcint_xacterr);
     return true;
   }
 

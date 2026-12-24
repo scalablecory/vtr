@@ -1,5 +1,7 @@
 port 5: 0627:0001
 port 6: 46f4:0001
 port 5: gone
-port 5: I/O failure
 port 5: 0627:0001
+port 6: gone
+the stick: not connected
+port 7: timed out

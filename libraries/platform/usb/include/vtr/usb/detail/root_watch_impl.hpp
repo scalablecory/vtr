@@ -68,14 +68,11 @@ void root_watcher<H, T, Sink>::look() noexcept {
     port_record& p = record(n);
     if (again)
       p.starved = 0;
-    const bool connected = status(n).connected;
-    if (p.busy)
-      p.left |= !connected;
-    else if (p.now == up)
-      p.now = stays(n, p.address) ? up : gone;
-    else if (p.now == gone)
+    if (p.busy || p.now == gone)
       continue;
-    else if (!connected)
+    if (p.now == up)
+      p.now = stays(n, p.address) ? up : gone;
+    else if (!status(n).connected)
       vacate(n);
     else if (p.now == vacant)
       p.now = first;
@@ -149,10 +146,6 @@ task<void> root_watcher<H, T, Sink>::run(vtr::lease& scratch, io::cancel_token s
         if (port == 0)
           break;
         more = false;
-        if (record(port).now != second_last && news()) {
-          gives_way(port);
-          continue;
-        }
       }
       served = true;
       try {
@@ -175,7 +168,7 @@ task<void> root_watcher<H, T, Sink>::serve(unsigned port, vtr::lease& scratch,
                                            io::cancel_token stop) {
   struct at_work {
     port_record* p;
-    explicit at_work(port_record& r) noexcept : p(&r) { p->busy = 1, p->left = 0; }
+    explicit at_work(port_record& r) noexcept : p(&r) { p->busy = 1; }
     at_work(const at_work&) = delete;
     at_work& operator=(const at_work&) = delete;
     ~at_work() { p->busy = 0; }
@@ -208,11 +201,10 @@ task<void> root_watcher<H, T, Sink>::tell_gone(step& s) {
 }
 
 template <watched_controller H, io::timer_service T, port_sink Sink>
-task<io::result<void>> root_watcher<H, T, Sink>::meet(step& s, vtr::lease& scratch,
-                                                      device& found) {
+task<io::result<void>> root_watcher<H, T, Sink>::meet(step& s, vtr::lease& scratch, device& found) {
   tried_port root{this, &s, record(s.port).now == first};
-  auto named = enumerate_root(bus_, root, *timers_, 0, scratch, found, s.request.token(),
-                              time::duration{});
+  auto named =
+      enumerate_root(bus_, root, *timers_, 0, scratch, found, s.request.token(), time::duration{});
   if (const auto r = co_await std::move(named); !r)
     co_return r;
   auto read = read_configuration(bus_, *timers_, found, 0, scratch, s.request.token());
@@ -263,7 +255,7 @@ task<void> root_watcher<H, T, Sink>::try_device(step& s) {
 template <watched_controller H, io::timer_service T, port_sink Sink>
 void root_watcher<H, T, Sink>::try_failed(step& s, io::error why) {
   port_record& p = record(s.port);
-  if (p.left || !status(s.port).connected) {
+  if (!status(s.port).connected) {
     vacate(s.port);
   } else if (why == io::error::no_buffer_space) {
     (void)starve(s.port);
