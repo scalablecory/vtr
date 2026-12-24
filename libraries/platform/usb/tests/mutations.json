@@ -270,7 +270,7 @@
   "from": "bounced_ = true; // back where",
   "to": "bounced_ = false; // back where",
   "test": "usb_test",
-  "filter": "repeated flaps",
+  "filter": "goes down and up between two calls",
   "why": "an outage that went down and back up between two calls is still reported"
  },
  {
