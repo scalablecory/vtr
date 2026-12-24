@@ -52,6 +52,48 @@ struct owner_by_value {
 };
 
 template <class A>
+class private_owner {
+  A* frames;
+  A& coroutine_frame_allocator() const noexcept { return *frames; }
+
+public:
+  explicit private_owner(A& a) : frames(&a) {}
+  vtr::task<int> member() { co_return 1; }
+};
+template <class A>
+struct owner_with_argument {
+  A* frames;
+  A& coroutine_frame_allocator(int) const noexcept { return *frames; }
+  vtr::task<int> member() { co_return 1; }
+};
+
+// Objects that name no allocator, of every kind of class that the search for the name could
+// trip over: their coroutines compile, and take the default pool.
+struct last final {
+  vtr::task<int> member() { co_return 1; }
+};
+union either {
+  int number;
+  vtr::task<int> member() { co_return 1; }
+};
+struct abstract {
+  virtual void f() = 0;
+  vtr::task<int> member() { co_return 1; }
+
+protected:
+  virtual ~abstract() = default;
+};
+class kept {
+  virtual ~kept() = default; // nothing can derive from it
+
+public:
+  vtr::task<int> member() const { co_return 1; }
+};
+struct unfinished;
+vtr::task<int> of_unfinished(unfinished&) { co_return 1; }
+vtr::task<int> of_number(int x) { co_return x; }
+
+template <class A>
 void run_free() {
   A a;
   (void)free_coroutine(std::allocator_arg, a, 1);
@@ -74,6 +116,14 @@ int main() {
   run_member<good>();
   run_owner<good>();
   (void)owner_by_value<vtr::alloc::default_pool>{}.member(); // stateless: by value will do
+  (void)last{}.member();
+  (void)either{1}.member();
+  (void)&abstract::member;
+  (void)&kept::member;
+  (void)&of_unfinished;
+  (void)of_number(1);
+  (void)[x = 1]()->vtr::task<int> { co_return x; }
+  ();
 #elif VTR_CASE == 1
   run_free<no_deallocate>();
 #elif VTR_CASE == 2
@@ -89,7 +139,13 @@ int main() {
 #elif VTR_CASE == 7
   good a;
   (void)throwing_owner<good>{&a}.member();
-#else
+#elif VTR_CASE == 8
   (void)owner_by_value<good>{}.member();
+#elif VTR_CASE == 9
+  good a;
+  (void)private_owner<good>(a).member();
+#else
+  good a;
+  (void)owner_with_argument<good>{&a}.member();
 #endif
 }

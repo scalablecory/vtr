@@ -27,12 +27,13 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   refused throws, runs no child and frees the first wrapper and all three tasks (each block
   size in turn, as a wrapper's size is the compiler's); and a detached start whose starter's
   frame is refused says so, frees the task and calls no hook.
-- `coro_frames_refused.cpp` (`coro_frames_refused_0` to `_8`, compile only): a type that
+- `coro_frames_refused.cpp` (`coro_frames_refused_0` to `_10`, compile only): a type that
   lacks `deallocate`, as an arena does, after `std::allocator_arg` in a free and in a member
   coroutine and from `coroutine_frame_allocator()`; an `allocate` without the alignment;
-  either function not `noexcept`; a `coroutine_frame_allocator()` that is not `noexcept` or
-  returns a stateful allocator by value. Each must fail with its own message; case 0,
-  allocators in every place, must compile.
+  either function not `noexcept`; a `coroutine_frame_allocator()` that is not `noexcept`,
+  returns a stateful allocator by value, is private or takes an argument. Each must fail
+  with its message; case 0, allocators in every place and coroutines of final, abstract and
+  incomplete classes, a union, a lambda and a number, must compile.
 - `coro_elide_test.cpp`: frames counted through a counting allocator: under an optimizing
   Clang 20 a child awaited at once, a child that throws and `when_all`'s children take
   none of their own (`when_all`'s wrappers come from the default pool and are not

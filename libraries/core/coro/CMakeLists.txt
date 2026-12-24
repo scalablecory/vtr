@@ -34,8 +34,10 @@ if(TARGET coro_test)
     "has an allocate that is not noexcept"
     "has a deallocate that is not noexcept"
     "coroutine_frame_allocator.. is not noexcept"
-    "returns a stateful allocator by value")
-  foreach(n RANGE 0 8)
+    "returns a stateful allocator by value"
+    "promise cannot call coroutine_frame_allocator" # a private one
+    "promise cannot call coroutine_frame_allocator") # one with an argument
+  foreach(n RANGE 0 10)
     add_test(NAME coro_frames_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${coro_refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/coro_frames_refused.cpp)

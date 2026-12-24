@@ -275,7 +275,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         function that is given the scope, and joins it whatever happens.
   - [x] An object passed after `std::allocator_arg`, or returned by
         `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error that
-        names what it lacks (`coro_frames_refused_1` to `_8`), at no cost in an image. It was
+        names what it lacks (`coro_frames_refused_1` to `_10`), at no cost in an image; a
+        private `coroutine_frame_allocator()` too, but in a final class (README). It was
         ignored, and the frame came from the default pool. `alloc::arena` stays such an
         object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment has
         the reasons and the alternative. Nothing in the tree passed one.

@@ -110,7 +110,9 @@ refusal there refuses the one allocation. The bounds that exist are of work or o
 `collect(n)` looks at `n` segments and gives back at most `n` cached runs, and answers
 `more::now` until every segment has been looked at since the last find (a
 `system_heap`: also every heap without a thread). `more::later` means that memory waits for
-its delay, or an empty page for its class; `more::none`, that nothing is left to do.
+its delay, or an empty page for its class; `more::none`, that nothing is left to do. How
+far a round has come takes 4 bytes more per heap on 32-bit targets, and 0 on 64-bit; the
+hand-written heap of `gheap_heap_footprint` has the same word.
 
 A request is rounded up to its class: to the next 16 bytes up to 128, above that at most a
 quarter more. With the default alignment, which grows with the size to 64 bytes, a small
