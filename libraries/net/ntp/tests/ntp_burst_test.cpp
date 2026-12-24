@@ -166,6 +166,10 @@ TEST_CASE("ntp burst: a burst with one to three answers is completed at the next
   auto w = world_of({{.silent_from = 0, .silent_to = 11}});
   w.run(140);
   CHECK_EQ(requests(w), 10u);
+  // With three answers the poll's is enough: no burst, and the next poll 64 s later (142 s).
+  auto three = world_of({{.silent_from = 0, .silent_to = 9}});
+  three.run(143);
+  CHECK_EQ(requests(three), 10u);
 }
 
 TEST_CASE("ntp burst: no server draws more than eight requests in a poll interval") {

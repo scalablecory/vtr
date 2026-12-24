@@ -8,8 +8,8 @@ the same commit.
 
 Waiting:
 
-- `ntp-rate-kiss.patch`, not urgent; it applies after the merge of the branch `speed`
-  that brings `ntp_burst_test`. After a RATE kiss the full NTP client still sends the one
+- `ntp-rate-kiss.patch`, not urgent; made anew on 2026-12-23 for the second change to the
+  first burst (a burst with one to three answers), and applies only after its merge. After a RATE kiss the full NTP client still sends the one
   request that was already due, 2 s later in a burst. RFC 5905 7.4: "For kiss code RATE,
   the client MUST immediately reduce its polling interval to that server". With the patch
   that request waits for the longer poll: one line of `libraries/net/ntp`, its test and
