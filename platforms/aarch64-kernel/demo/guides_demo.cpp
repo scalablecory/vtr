@@ -3,11 +3,14 @@
 // On QEMU's virt: libraries/platform/devicetree's devicetree_image.cpp with the tree that
 // QEMU passed, libraries/platform/pci's pci_image.cpp with the tree's ECAM window,
 // libraries/platform/regs' regs_board.cpp with the machine's PL011, which has its data and
-// flag registers where the RP2350's UART has them, and last hal/aarch64's
-// aarch64_greenhouse.cpp without a thermometer: its null pointer ends the program.
+// flag registers where the RP2350's UART has them, hal/arm's arm_scanner_virt.cpp with the
+// barcodes that the test types, and last hal/aarch64's aarch64_greenhouse.cpp without a
+// thermometer: its null pointer ends the program.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
@@ -19,6 +22,16 @@ std::optional<vtr::pci::address> find_network_card(volatile std::uint32_t* windo
 bool hello_at(std::uintptr_t address);
 struct thermometer;
 void greenhouse(const thermometer* sensor);
+int till_on_virt(int wanted, void (*sell)(std::string_view code));
+
+namespace {
+
+std::array<std::array<char, 14>, 2> codes{}; // what the till sold, each with a zero behind it
+std::size_t sold_codes = 0;
+
+void sold(std::string_view code) { code.copy(codes[sold_codes++].data(), code.size()); }
+
+} // namespace
 
 int vtr::platform::app_main() noexcept {
   using ull = unsigned long long;
@@ -59,6 +72,16 @@ int vtr::platform::app_main() noexcept {
     print("guides: the UART does not take the text\n");
     return 1;
   }
+  // The console is this port too: nothing is printed until the till is closed.
+  print("guides: arm: scan now\n");
+  const int taken = till_on_virt(2, sold);
+  if (taken != 2) {
+    print("guides: arm: %d codes\n", taken);
+    return 1;
+  }
+  for (const auto& code : codes)
+    print("guides: arm: sold %s\n", code.data());
+
   print("guides demo ok\n");
   greenhouse(nullptr);
   print("guides: a thermometer at no address\n");

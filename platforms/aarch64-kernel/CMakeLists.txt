@@ -313,19 +313,25 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
-  # The board code of the usage guides of devicetree, pci, regs and aarch64, booted: their
-  # example files themselves, on virt. The last one ends in the report of a null pointer.
+  # The board code of the usage guides of devicetree, pci, regs, arm and aarch64, booted:
+  # their example files themselves, on virt. The test types what arm's barcode scanner sends: a
+  # code with a wrong digit, then two good ones, and all again, since what comes before the
+  # port is open can be lost. The last example ends in the report of a null pointer.
   set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
   vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
     ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
     ${guides}/regs/examples/regs_board.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../hal/aarch64/examples/aarch64_greenhouse.cpp
-    DEPS aarch64-kernel aarch64 executor regs)
+    ${CMAKE_CURRENT_LIST_DIR}/../../hal/arm/examples/arm_scanner_virt.cpp
+    DEPS aarch64-kernel aarch64 arm executor pools regs)
+  string(REPEAT "4006381333930\\n4006381333931\\n5901234123457\\n" 3 guides_scanned)
   vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
     ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
+    --input "${guides_scanned}" --input-after "guides: arm: scan now"
     --expect-status 35
     EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
-    "guides: pci: a network card at 00:05.0" "Hello from wherever I am." "guides demo ok"
+    "guides: pci: a network card at 00:05.0" "Hello from wherever I am."
+    "guides: arm: sold 4006381333931" "guides: arm: sold 5901234123457" "guides demo ok"
     "second 1, timer interrupts: 1" "second 2, timer interrupts: 2"
     "second 3, timer interrupts: 3" "vtr: null pointer dereference"
     "vtr panic: unhandled exception")

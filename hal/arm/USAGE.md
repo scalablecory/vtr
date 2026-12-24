@@ -1,0 +1,323 @@
+# arm: a coroutine reads the serial port of an Arm board
+
+A barcode scanner sends thirteen digits, whenever somebody holds a bottle under it. On a
+board without an operating system you would write an interrupt handler that puts each
+character into a ring, and a state machine that takes them out. With this library a
+coroutine reads from the port as from a file, and the processor sleeps in between.
+
+The port has to be a PL011, Arm's own: Raspberry Pis have one, and so has QEMU's `virt`
+board. The library has two more of Arm's parts,
+[a clock and an interrupt controller](#the-date-and-the-interrupts).
+
+**It has run on QEMU and on a model of the port, and on no real board yet.** If your board
+runs Linux, use `/dev/ttyAMA0`; you do not need this. Without Linux,
+[Circle](https://github.com/rsta2/circle) has driven these ports on real Raspberry Pis for
+years.
+
+## A first program
+
+The till of a shop, on a PC. The bench is a model of the port, with another one as the
+scanner at the far end of the line.
+
+<!-- example: examples/arm_scanner.cpp -->
+```cpp
+// The till of arm_scanner.hpp on a PC, over a model of the PL011's registers, with a second
+// model as the scanner at the other end of the line.
+#include "arm_scanner.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <vtr/arm/pl011_stream.hpp>
+#include <vtr/arm/testing/pl011_model.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace uart = vtr::arm::pl011;
+
+// The bench: the scanner, and a clock that goes on by a character's time at each step.
+struct bench {
+  struct clock {
+    const bench* on;
+    vtr::time::instant now() const noexcept { return on->time; }
+  };
+  vtr::arm::testing::pl011_model port, scanner;
+  vtr::time::instant time{};
+
+  bench() {
+    port.peer = &scanner; // what the port sends, the scanner gets
+    scanner.peer = &port;
+  }
+  void scan(std::string_view code) {
+    for (const char digit : code)
+      scanner.tx.push_back(static_cast<std::uint8_t>(digit));
+    scanner.tx.push_back('\r');
+  }
+  void unplug() { scanner.break_pending = true; }
+  void step() { // one character each way; a '#' arrives damaged
+    port.step();
+    if (!scanner.tx.empty() && scanner.tx.front() == '#') {
+      scanner.tx.pop_front();
+      port.receive(uart::dr_fe | '1');
+    } else {
+      scanner.step();
+    }
+    time = time + vtr::time::microseconds(1042); // at 9600 baud
+  }
+};
+
+vtr::task<void> shop(auto& scanner, auto& buffers, std::optional<int>& out_taken) {
+  out_taken = co_await till::take_codes(scanner, buffers, 3, [](std::string_view code) {
+    std::printf("sold: %.*s\n", static_cast<int>(code.size()), code.data());
+  });
+}
+
+int main() {
+  bench desk;
+  uart::port port(desk.port.bus(), bench::clock{&desk});
+  if (!port.open(48'000'000, 9600)) // the clock that feeds the PL011, and the line's speed
+    return 1;
+  auto scanner = port.connect();
+
+  vtr::fixed_buffer_pool<64, 2> buffers;
+  std::optional<int> taken; // empty until the till is closed
+  vtr::start_detached(shop(scanner, buffers, taken));
+
+  desk.scan("4006381333931");
+  desk.scan("400638#333931");
+  desk.scan("5901234123457");
+  desk.unplug();
+  while (!taken) {
+    desk.step();
+    port.poll(); // on a board: when the PL011 raises its interrupt
+  }
+  std::printf("%d codes, %u beeps, %u damaged character\n", *taken,
+              static_cast<unsigned>(desk.scanner.rx.size()),
+              static_cast<unsigned>(port.counters().errors));
+}
+```
+
+<!-- output: examples/arm_scanner.out -->
+```text
+sold: 4006381333931
+sold: 5901234123457
+2 codes, 2 beeps, 1 damaged character
+```
+
+The second code lost a digit on the way, so it is not sold and the scanner does not beep.
+
+The till itself is in the header. It takes a code, checks its last digit, and lets the
+scanner beep. It has no word of the port and works on any stream of bytes, a TCP
+connection too. A `read` gives what has come so far: a part of a code, or the end of one
+and the start of the next.
+
+<!-- example: examples/arm_scanner.hpp -->
+```cpp
+// A till with a barcode scanner on its serial port. The scanner sends the 13 digits of a
+// product and the end of a line. arm_scanner.cpp runs this on a model of the port,
+// arm_scanner_virt.cpp on the port of QEMU's virt board.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <string_view>
+#include <utility>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/stream_util.hpp>
+
+namespace till {
+
+// The last digit is made from the other twelve, so a code with a digit lost shows it.
+constexpr bool whole(std::string_view code) {
+  unsigned sum = 0;
+  for (std::size_t i = 0; i < code.size(); ++i) {
+    if (code[i] < '0' || code[i] > '9')
+      return false;
+    sum += static_cast<unsigned>(code[i] - '0') * (i % 2 == 0 ? 1 : 3);
+  }
+  return code.size() == 13 && sum % 10 == 0;
+}
+
+// Takes codes until `wanted` whole ones have come, or the line ends. Returns how many came.
+// The scanner beeps when it gets a BEL.
+vtr::task<int> take_codes(vtr::io::byte_stream auto& scanner, auto& buffers, int wanted,
+                          void (*sell)(std::string_view code)) {
+  std::array<char, 13> code{};
+  std::size_t size = 0; // of this line, also when it is longer than a code
+  int taken = 0;
+  while (taken < wanted) {
+    auto got = co_await scanner.read(buffers.try_acquire());
+    if (!got.status || *got.status == 0)
+      break;
+    for (const std::byte byte : got.buffer.bytes()) { // a part of a line, or two lines
+      const char c = std::to_integer<char>(byte);
+      if (c != '\r' && c != '\n') {
+        if (size < code.size())
+          code[size] = c;
+        ++size;
+        continue;
+      }
+      if (size == code.size() && whole({code.data(), size})) {
+        sell({code.data(), size});
+        ++taken;
+        auto beep = buffers.try_acquire();
+        beep.append(1)[0] = std::byte{'\a'};
+        co_await vtr::io::write_all(scanner, std::move(beep));
+      }
+      size = 0;
+    }
+  }
+  co_return taken;
+}
+
+} // namespace till
+```
+
+Link `vtr::arm`, `vtr::coro` and `vtr::pools`.
+[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
+library.
+
+## Put it on a board
+
+`take_codes` stays as it is. The bench goes, and an interrupt says when to look at the
+port. This is for QEMU's `virt` board, on a 64-bit processor, with
+[`aarch64`](../aarch64/USAGE.md) for the interrupts and the sleep:
+
+<!-- example: examples/arm_scanner_virt.cpp#board -->
+```cpp
+namespace a64 = vtr::aarch64;
+using serial_port = vtr::arm::pl011::port<vtr::regs::mmio_bus<>, a64::counter_clock>;
+
+constexpr std::uintptr_t registers = 0x0900'0000; // from the board's manual or device tree
+constexpr std::uint64_t feeding_clock = 24'000'000;
+constexpr std::uint32_t interrupt = 33; // the GIC's number for it
+constexpr unsigned line = 3;            // the number that this program gives it
+
+// Serves the port when it raised its interrupt, and lets it raise the next.
+struct serial_interrupts {
+  vtr::exec::interrupt_source& raised;
+  serial_port& port;
+  bool poll() noexcept {
+    const bool any = raised.poll();
+    if (any) {
+      port.poll();
+      a64::rearm_spi(line);
+    }
+    return any;
+  }
+};
+
+vtr::task<void> keep(vtr::task<int> work, int& out_taken) { out_taken = co_await std::move(work); }
+
+// Sells `wanted` products. Returns how many were sold, or -1 if the port cannot be used.
+int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
+  a64::counter_clock clock;
+  vtr::exec::executor executor{vtr::time::clock_ref(clock)};
+  vtr::exec::interrupt_source raised(executor);
+  a64::set_interrupt_sink(&raised);
+  if (!a64::bind_spi(interrupt, line, /*edge=*/false))
+    return -1;
+
+  serial_port port(vtr::regs::mmio_bus<>(registers), clock);
+  port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);
+  if (!port.open(feeding_clock, 9600))
+    return -1;
+  auto scanner = port.connect();
+
+  vtr::paged_buffer_pool<> buffers{64};
+  serial_interrupts serial{raised, port};
+  a64::idle_source idle; // stops the processor until an interrupt
+  int taken = 0;
+  vtr::exec::run(executor, keep(till::take_codes(scanner, buffers, wanted, sell), taken), idle,
+                 serial);
+  port.stop();
+  a64::set_interrupt_sink(nullptr);
+  return taken;
+}
+```
+
+- **For another board,** change the four numbers at the top. They are in its device tree,
+  which [`devicetree`](../../libraries/platform/devicetree/USAGE.md) reads for you.
+- **`set_kick` is needed.** The port calls it when it wants to be polled though no
+  interrupt will come: after a `read` was canceled, for example. Without it that `read`
+  ends only when the next character comes.
+- **If your console is on the same port,** print nothing while the stream is open: it
+  would go out in the middle of what the program writes.
+
+This boots it, among the programs of other guides, and types three codes into the port, of
+which the first has a wrong digit:
+`tools/check.py test --show "arm:" -p qemu-aarch64-kernel kernel_guides_virt_qemu`.
+
+<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_virt_qemu -->
+```text
+guides: arm: sold 4006381333931
+guides: arm: sold 5901234123457
+```
+
+How a program gets onto such a board is in
+[`aarch64`'s guide](../aarch64/USAGE.md#a-program-of-your-own).
+
+## When it goes wrong
+
+| What happens | What you see |
+|---|---|
+| a character arrives damaged | it is left out; `port.counters().errors` counts it |
+| the other end sends too fast, or nobody reads | 544 characters wait: 512 in the port's memory, 32 in the hardware. After that some are lost, and `counters().overruns` counts how often |
+| the other end holds the line down for longer than a character (a "BREAK"), as an unplugged one can | `read` gives 0 bytes, now and from then on. To begin again: `scanner.close();`, then `scanner = port.connect();` |
+| `open` cannot make the speed from its clock, to 3% | it returns false |
+| you read or write after `close()` or `port.stop()` | an exception, `vtr::state_conflict` |
+| you read into a buffer without room, or an empty one from a pool that has none left | an exception, `vtr::invalid_argument` |
+
+**Close the old stream before you connect again.** `scanner = port.connect();` alone
+closes the old one after the new one has begun, and the new one is closed with it.
+
+**A lost character is not reported by `read`.** The line has no way to ask for it again. So
+what you send over it needs a check of its own, as the last digit of a barcode is.
+
+A plug that is pulled does not always look like a BREAK; on many boards the line stays
+quiet, and nothing says so. If that matters, give `read` a cancel token and end it after a
+time.
+
+The end works the other way round, too: `scanner.close()`, or `shutdown_write()`, sends a
+BREAK when the last byte is out. Keep polling the port until then.
+
+## The date, and the interrupts
+
+**`arm::pl031::read_seconds`** reads Arm's PL031, a clock that counts seconds: on QEMU's
+`virt` it is the seconds since 1970. It gives `stopped` if the clock does not run, and
+`not_pl031` if there is another part at the address.
+
+**`arm::gic::gicv2`** is the interrupt controller of the Raspberry Pi 4 and of many
+boards with 64-bit Arm processors. You need it only if you write a platform: `aarch64` has
+it inside, and `a64::bind_spi` above is a call to it.
+
+## Testing your program
+
+Take `bench` from the first program: it is the port's model,
+`vtr/arm/testing/pl011_model.hpp`, and another one as the scanner. The model has the
+registers, both FIFOs of 32 characters and the interrupts. It counts in `misuse` what the
+hardware's manual forbids. What a model sends goes to its `peer`, one character for each
+`step()`, and `receive` puts one in from outside, with an error if you like. For a scanner
+that sends too fast, call `receive` more than 32 times without a `poll()`.
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
+
+The port passes the tests that every byte stream here has to pass, over the model. On QEMU
+it carries typed and looped text on a Raspberry Pi 3, a Raspberry Pi 4 and `virt`.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks 2: a
+  program that forgets it runs, until a `read` is canceled and does not end. Wanted: an
+  argument of the constructor.
+- `struct serial_interrupts {` breaks 1: every board writes this part, which serves the
+  port and allows the next interrupt. Wanted: it comes with the port.
+- `auto scanner = port.connect();` breaks 2: the same line without `auto`, to connect
+  again, gives a stream that is closed. Wanted: it gives an open one.
+- `if (!got.status || *got.status == 0)` breaks 2: a damaged or lost character shows in a
+  counter, not here. Wanted: `read` ends at the place and says so.
+- "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: a fast sender cannot
+  be told to wait.
+- "parity and two stop bits" breaks 4: a device that wants them cannot be used.

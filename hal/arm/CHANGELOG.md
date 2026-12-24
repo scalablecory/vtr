@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [USAGE.md](USAGE.md), a guide, with the examples `arm_scanner` and `arm_scanner_virt` in
+  place of `arm_example`. A known hazard found while writing it: `stream = port.connect()`
+  over a stream that is still open gives a closed one.
 - `pl011::uart` has `room` and `send`, for a writer with a wait of its own.
 - `pl011::port` takes the device that moves its bytes as its last template argument
   (`uart<B>` by default, as before), built in place with `std::in_place`; the PL011's

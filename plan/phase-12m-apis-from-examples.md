@@ -1708,6 +1708,27 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: a serial port and an interrupt controller of the board's go in by one
         macro and one function.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `arm` ([guide](../hal/arm/USAGE.md)): a serial port that brings its own interrupt,
+      and says where a character was lost.
+      Target example: examples/arm_target.cpp (new): the till on `virt` with a port that is
+      given its interrupt line and served by the run loop, in half the lines.
+      - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks
+        2: wanted an argument of the constructor.
+      - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
+        rearms its line.
+      - `auto scanner = port.connect();` breaks 2: a defect. `scanner = port.connect();` on a
+        stream that is open gives a closed one: `connect` opens the port, and then the move
+        assignment closes the old handle, and with it the port they share. A probe over the
+        model read `state_conflict` from the new stream (2026-12-24); `close()` first and
+        then `connect()` works. Wanted: a handle that is no longer the port's current one
+        does not close it.
+      - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
+        then a value for it.
+      - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
+      - "parity and two stop bits" breaks 4: wanted them as fields of `open`.
+      - Holds 3: the registers, the clock and the device that moves the bytes are types that
+        the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
       Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
       when any one of the three barriers is taken out.
