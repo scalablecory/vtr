@@ -4,3 +4,5 @@ a card that needs 250 ms:
   restored: 0xc0000000
 a card that is broken:
   after 1102 ms: it never got ready
+a card that was pulled out:
+  after 102 ms: no link, and there was none before

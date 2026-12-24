@@ -1,5 +1,5 @@
 // Resets a device that hangs, through the port it is plugged into, and gives it back its
-// addresses; then the same with a device that does not come back. Simulated, with its clock.
+// addresses; then the same with two that do not come back. Simulated, with its clock.
 #include <cstddef>
 #include <cstdint>
 #include <print>
@@ -13,12 +13,13 @@ namespace pci = vtr::pci;
 namespace {
 using board = pci::testing::sim_config<4>;
 
+// guide: reset
 std::string_view text_of(pci::reset_state state) {
   switch (state) {
   case pci::reset_state::done:
     return "it answers";
   case pci::reset_state::no_device:
-    return "nothing is plugged in";
+    return "no link, and there was none before";
   case pci::reset_state::link_down:
     return "the link did not come back";
   case pci::reset_state::timed_out:
@@ -28,10 +29,12 @@ std::string_view text_of(pci::reset_state state) {
   }
 }
 
-// guide: reset
-// Resets what is behind `port` and programs it again. A driver sleeps where this moves the
-// simulated clock.
-bool revive(board& b, const pci::topology_view& found, std::size_t port) {
+// Resets the port that a card is plugged into and programs it and the card again. A driver
+// sleeps where this moves the simulated clock.
+bool revive(board& b, const pci::topology_view& found, std::size_t card) {
+  const std::size_t port = found[card].parent;
+  if (port == pci::node::none)
+    return false; // on the first bus: there is no port to reset
   const std::uint64_t start = b.now;
   pci::secondary_reset reset(pci::device(b, found[port].addr), b.now);
   while (const auto next = reset.poll(b.now))
@@ -39,36 +42,49 @@ bool revive(board& b, const pci::topology_view& found, std::size_t port) {
   std::println("  after {} ms: {}", (b.now - start) / 1000, text_of(reset.state()));
   if (reset.state() != pci::reset_state::done)
     return false;
-  std::println("  its address is {:#x}",
-               pci::device(b, found[port + 1].addr).read_bar(0).base.value);
+
+  pci::device device(b, found[card].addr);
+  std::println("  its address is {:#x}", device.read_bar(0).base.value);
   found.restore(b, port);
-  std::println("  restored: {:#x}", pci::device(b, found[port + 1].addr).read_bar(0).base.value);
+  std::println("  restored: {:#x}", device.read_bar(0).base.value);
   return true;
 }
 // guide: end
 } // namespace
 
 int main() {
-  board b;
-  const auto port = b.add(board::none, 1, 0, 0x1b36, 0x000c, 0x060400, 1);
-  b.pcie(port, pci::port_type::root_port);
-  const auto card = b.add(port, 0, 0, 0x8086, 0x10d3, 0x020000);
-  b.bar(card, 0, 0x20000, pci::testing::bar_kind::mem32);
-  b.pcie(card, pci::port_type::endpoint);
-  b.snapshot();
-  b.at(card).ready_after_reset = 250'000; // microseconds until it is up again
+  // guide: card
+  board pc;
+  const auto port = pc.add(board::none, 1, 0, 0x1b36, 0x000c, 0x060400, 1);
+  pc.pcie(port, pci::port_type::root_port);
+  const auto card = pc.add(port, 0, 0, 0x8086, 0x10d3, 0x020000);
+  pc.bar(card, 0, 0x20000, pci::testing::bar_kind::mem32);
+  pc.pcie(card, pci::port_type::endpoint);
+  pc.snapshot(); // a reset brings back these registers
+
+  pc.at(card).ready_after_reset = 250'000; // microseconds
+  // guide: end
 
   pci::topology<4> found;
   pci::resources room;
   room.memory = {.base = 0xc000'0000, .size = 1 << 24};
   room.last_bus = 1;
-  if (!pci::assign(b, room, found).complete())
+  if (!pci::assign(pc, room, found).complete())
     return 1;
 
+  // guide: use
+  const auto at = found.find({.bus = 1, .device = 0, .function = 0});
+  if (!at)
+    return 1;
   std::println("a card that needs 250 ms:");
-  revive(b, found, 0);
+  revive(pc, found, *at);
 
-  b.at(card).ready_after_reset = 60'000'000;
+  pc.at(card).ready_after_reset = 60'000'000;
   std::println("a card that is broken:");
-  revive(b, found, 0);
+  revive(pc, found, *at);
+
+  pc.fail(card); // from now on it answers nothing, and its link is down
+  std::println("a card that was pulled out:");
+  revive(pc, found, *at);
+  // guide: end
 }

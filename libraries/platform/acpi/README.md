@@ -49,19 +49,21 @@ allocation.
 ## Known hazards
 
 - **Spans point into firmware memory.** They are valid while the translation's mapping
-  is; a platform that remaps or reclaims ACPI memory after boot must copy what it keeps.
+  is; a platform that remaps or reclaims ACPI memory after boot must copy what it keeps,
+  and ask `tables` nothing afterwards: each call reads that memory again.
 - **`identity` reads any address that a table holds.** A pointer is followed before a
   checksum can prove it wrong, so an image that does not have all of memory mapped gives a
   translation that answers `nullptr` for the rest.
 
 ## Not supported
 
-- AML (the DSDT and SSDTs are found but not interpreted): no power management, no device
-  enumeration through ACPI namespace.
+- AML: no power management, no device enumeration through the ACPI namespace. `find` gives
+  an SSDT's bytes, and not the DSDT, which the list of tables does not name (its address
+  is in the FADT).
 - Tables other than the MADT and MCFG are returned as bytes, not decoded (FADT, HPET,
   SRAT).
-- MADT entries beyond local APIC, x2APIC and I/O APIC (overrides, NMI sources, an Arm
-  machine's GIC).
+- MADT entries beyond local APIC, x2APIC and the first I/O APIC (further I/O APICs,
+  overrides, NMI sources, an Arm machine's GIC).
 - Searching for the RSDP, and listing the tables that a machine has.
 
 ## Verification

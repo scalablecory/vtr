@@ -66,8 +66,11 @@ void nodes(const acpi::tables& pc) {
 
     pc.for_each_processor([&](std::uint32_t id) {
       each_entry(srat, 48, [&](int kind, std::span<const std::byte> cpu) {
-        if (kind == 0 && cpu.size() >= 16 && std::to_integer<std::uint32_t>(cpu[3]) == id &&
-            std::to_integer<std::uint32_t>(cpu[2]) == node)
+        if (kind != 0 || cpu.size() < 16 || !(acpi::load<std::uint32_t>(cpu.data() + 4) & 1))
+          return; // not a processor with a small id, or not in use
+        const auto high = acpi::load<std::uint32_t>(cpu.data() + 8) & 0xffff'ff00; // its node
+        if (std::to_integer<std::uint32_t>(cpu[3]) == id &&
+            (high | std::to_integer<std::uint32_t>(cpu[2])) == node)
           std::print(" {}", id);
       });
       return true; // go on to the next processor

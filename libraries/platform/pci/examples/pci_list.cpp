@@ -20,9 +20,10 @@ public:
   explicit saved_machine(std::istream& in) {
     std::vector<unsigned>* registers = nullptr;
     for (std::string line; std::getline(in, line);) {
-      unsigned bus = 0, device = 0, function = 0;
-      if (std::sscanf(line.c_str(), "%x:%x.%x", &bus, &device, &function) == 3) {
-        registers = &functions_[bus << 8 | device << 3 | function];
+      unsigned domain = 0, bus = 0, device = 0, function = 0; // a machine with several says which
+      if (std::sscanf(line.c_str(), "%x:%x.%x", &bus, &device, &function) == 3 ||
+          std::sscanf(line.c_str(), "%x:%x:%x.%x", &domain, &bus, &device, &function) == 4) {
+        registers = domain == 0 ? &functions_[bus << 8 | device << 3 | function] : nullptr;
       } else if (registers) {
         std::istringstream bytes(line.substr(line.find(':') + 1));
         for (unsigned byte = 0; bytes >> std::hex >> byte;)
@@ -39,6 +40,7 @@ public:
     return byte[0] | byte[1] << 8 | byte[2] << 16 | byte[3] << 24;
   }
   void write32(pci::address, std::uint16_t, std::uint32_t) {} // it is only a file
+  bool empty() const { return functions_.empty(); }
 
 private:
   std::map<unsigned, std::vector<unsigned>> functions_;
@@ -60,10 +62,12 @@ std::string_view kind(std::uint8_t class_code) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2)
-    return 1;
-  std::ifstream file(argv[1]);
+  std::ifstream file(argc == 2 ? argv[1] : "");
   saved_machine machine(file);
+  if (machine.empty()) {
+    std::println("usage: pci_list FILE, with what lspci -xxx has written");
+    return 1;
+  }
 
   pci::enumerate(machine, [](pci::device<saved_machine>& device) {
     const pci::address at = device.addr();

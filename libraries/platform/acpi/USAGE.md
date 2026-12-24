@@ -88,25 +88,32 @@ of that is in there. `look` stands for the way your image reaches memory at a ph
 address. `init` starts from one address, that of the root pointer (the RSDP), and the
 library finds the rest. Link `vtr::acpi`.
 
-- `madt()` sums up the table of processors and interrupt controllers.
+- `madt()` sums up the table of processors and interrupt controllers. It gives the first
+  I/O APIC, and not the entries that move a legacy interrupt to another input. To route
+  those, read the table yourself, as below for the SRAT; message interrupts need neither.
 - `mcfg()` says where the registers of the PCI devices are. A device's function has 4 KiB
   of them, at `base + (bus << 20 | device << 15 | function << 12)`, whatever `first_bus`
   is, and only the buses from `first_bus` to `last_bus` are there. A large server has
-  several PCI segments, and `mcfg(1)` asks for the second.
-- `find("HPET")` gives the bytes of any table by its four letters, from its first letter
-  on, or an empty span.
+  several PCI segments, and `mcfg(1)` asks for segment 1.
+- `find("HPET")` gives the bytes of a table by its four letters, from its first letter on,
+  or an empty span. `find("SSDT", 1)` gives the second of that name. One table is not in
+  the list that it searches, the DSDT: its address is in the FADT, whose letters are
+  `FACP`.
 
-To make such files of another virtual machine, type `pmemsave 0xe0000 0x20000 bios.bin` in
-QEMU's monitor and look for the text `RSD PTR ` in the file. 16 bytes on is the address of
-the list of tables, a 32-bit number, and 24 bytes on a 64-bit one on machines that have
-it. Save some pages around it, and point the program at both.
+To make such files of another virtual machine with a BIOS, type
+`pmemsave 0xe0000 0x20000 bios.bin` in QEMU's monitor and look for the text `RSD PTR ` in
+the file. Its place there plus 0xe0000 is the first address that the program wants: save
+36 bytes from it to a file of their own. 16 bytes into them is the address of the list of
+tables, a 32-bit number, and 24 bytes in a 64-bit one on machines that have it. Save some
+pages around that as the second file.
 
 ## Start the other processors
 
 A processor is started by its APIC id, and the ids need not count from 0 without gaps.
 `processor_ids` fills your list with them and says how many it wrote. The first is the
 processor that is running, which you name, so it takes one place. The others follow in the
-order of the table, each once, for as long as there is room.
+order of the table, each once, for as long as there is room. A list that comes back full
+may have left some out, and nothing else says so.
 
 <!-- example: examples/acpi_processors.cpp#start -->
 ```cpp
@@ -121,7 +128,7 @@ void plan(const acpi::tables& pc, std::uint32_t boot, std::size_t most) {
 }
 ```
 
-Memory is not equally far from all of them. The table that says so is the SRAT, and the
+Memory is not equally far from all of them. Which is near to which is in the SRAT, and the
 library does not read it for you. It gives you the checked bytes and `load`, which reads a
 number through a pointer, aligned or not. The bounds are yours to check, as here:
 
@@ -151,8 +158,11 @@ void nodes(const acpi::tables& pc) {
 
     pc.for_each_processor([&](std::uint32_t id) {
       each_entry(srat, 48, [&](int kind, std::span<const std::byte> cpu) {
-        if (kind == 0 && cpu.size() >= 16 && std::to_integer<std::uint32_t>(cpu[3]) == id &&
-            std::to_integer<std::uint32_t>(cpu[2]) == node)
+        if (kind != 0 || cpu.size() < 16 || !(acpi::load<std::uint32_t>(cpu.data() + 4) & 1))
+          return; // not a processor with a small id, or not in use
+        const auto high = acpi::load<std::uint32_t>(cpu.data() + 8) & 0xffff'ff00; // its node
+        if (std::to_integer<std::uint32_t>(cpu[3]) == id &&
+            (high | std::to_integer<std::uint32_t>(cpu[2])) == node)
           std::print(" {}", id);
       });
       return true; // go on to the next processor
@@ -249,8 +259,9 @@ that a table holds. A wrong one then stops the machine, unless all of memory is 
 With the window from `mcfg()` mapped as device memory, `pci::ecam_access` of the library
 `pci` reads the devices behind it.
 
-The spans from `find` point into the firmware's memory. Copy what you want to keep before
-your allocator takes that memory over.
+The spans from `find` point into the firmware's memory, and `tables` reads it again for
+each question. Copy what you want to keep before your allocator takes that memory over,
+and ask `tables` nothing after that.
 
 ## Testing your program
 
@@ -278,5 +289,11 @@ table you get honest bytes and read them yourself.
   the specification in the program. Wanted: `pc.memory_nodes()`.
 - `for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it`
   breaks 1: every image for a BIOS writes this. Wanted: `pc.search(mapped)`.
+- `const unsigned count = pc.processor_ids(std::span(ids).first(most), boot);` breaks 2: a
+  list that is too small looks like one that just fits. Wanted: the number that there are,
+  beside the list.
+- "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: a kernel that
+  uses a legacy interrupt, a serial port's, cannot route it. Wanted:
+  `pc.interrupt_input(4)`.
 - `std::println("no ACPI tables here");` breaks 2: the program cannot say what was wrong.
   Wanted: `acpi::describe(tables.error())`.

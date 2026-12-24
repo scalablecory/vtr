@@ -93,6 +93,9 @@ or is cancellable.
   kind (memory or I/O). They are counted, and `node::complete()` is false for them.
   Without an IOMMU a hostile device there can do worse by DMA; support for one would be
   the reason to give each device a share.
+- **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch, a device
+  that is not ready yet loses what `restore` writes, with no sign. Program the switch,
+  wait for the devices behind it, then program those.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge); a cooperative caller at run time drives `secondary_reset` from its timer.

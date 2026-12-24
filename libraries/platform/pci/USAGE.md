@@ -36,9 +36,10 @@ public:
   explicit saved_machine(std::istream& in) {
     std::vector<unsigned>* registers = nullptr;
     for (std::string line; std::getline(in, line);) {
-      unsigned bus = 0, device = 0, function = 0;
-      if (std::sscanf(line.c_str(), "%x:%x.%x", &bus, &device, &function) == 3) {
-        registers = &functions_[bus << 8 | device << 3 | function];
+      unsigned domain = 0, bus = 0, device = 0, function = 0; // a machine with several says which
+      if (std::sscanf(line.c_str(), "%x:%x.%x", &bus, &device, &function) == 3 ||
+          std::sscanf(line.c_str(), "%x:%x:%x.%x", &domain, &bus, &device, &function) == 4) {
+        registers = domain == 0 ? &functions_[bus << 8 | device << 3 | function] : nullptr;
       } else if (registers) {
         std::istringstream bytes(line.substr(line.find(':') + 1));
         for (unsigned byte = 0; bytes >> std::hex >> byte;)
@@ -55,6 +56,7 @@ public:
     return byte[0] | byte[1] << 8 | byte[2] << 16 | byte[3] << 24;
   }
   void write32(pci::address, std::uint16_t, std::uint32_t) {} // it is only a file
+  bool empty() const { return functions_.empty(); }
 
 private:
   std::map<unsigned, std::vector<unsigned>> functions_;
@@ -76,10 +78,12 @@ std::string_view kind(std::uint8_t class_code) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2)
-    return 1;
-  std::ifstream file(argv[1]);
+  std::ifstream file(argc == 2 ? argv[1] : "");
   saved_machine machine(file);
+  if (machine.empty()) {
+    std::println("usage: pci_list FILE, with what lspci -xxx has written");
+    return 1;
+  }
 
   pci::enumerate(machine, [](pci::device<saved_machine>& device) {
     const pci::address at = device.addr();
@@ -115,8 +119,9 @@ QEMU:
 Try your own PC: `sudo lspci -xxx > mine.txt` writes the file on Linux. (Without `sudo` it
 has the first 64 bytes of each device, which say who it is, and not how fast.)
 
-`enumerate` starts at bus 0 and goes through each bridge as the firmware numbered it. A
-large server has several such trees, and it sees the first. For each function you get a
+`enumerate` starts at bus 0 and goes through the bridges as the firmware numbered them, up
+to eight deep. A large server has several such trees, and it sees one. For each function
+you get a
 `device`: `read8`, `read16` and `read32` read a register by its offset, the names of the
 usual ones are in `pci::reg`, and the calls above find what is in a list of capabilities
 for you. Link `vtr::pci`.
@@ -141,6 +146,8 @@ void assign(board& b, const pci::host_bridge& host, pci::topology_view& found) {
   const auto result = pci::assign(b, pci::resources_of(host, 0, 255), found);
   std::println("{} functions, {} of them bridges; {} without an address", result.functions,
                result.bridges, result.unassigned);
+  if (result.dropped != 0 || result.bus_overflow != 0)
+    std::println("and more than `found` or the bus numbers have room for: they stay off");
   for (const pci::node& n : found)
     if (!n.bridge())
       std::println("  {:02x}:{:02x}.{} {:04x}:{:04x} wants {} KiB: {}", n.addr.bus, n.addr.device,
@@ -150,7 +157,9 @@ void assign(board& b, const pci::host_bridge& host, pci::topology_view& found) {
 ```
 
 A `bus_addr` is an address as the devices count, a `phys_addr` one as the processor does.
-They are two types because on many boards they are two numbers.
+They are two types because on many boards they are two numbers. 0 and 255 are the first
+and the last bus number that it may give out. All of this is in `vtr/pci/topology.hpp`,
+and a `pci::topology<16>` has room for sixteen functions, bridges included.
 
 With that, a driver finds its device and starts it. A device has up to six regions of
 registers, its BARs; the NVMe disk has all in the first, the table of its interrupts
@@ -182,7 +191,14 @@ std::optional<vtr::phys_addr> start_disk(board& b, const pci::host_bridge& host,
 
 The last arguments of `write_msix_entry` are an address and a number: the disk raises its
 interrupt 0 by writing that number there. Which ones they are is up to your interrupt
-controller, here those of a PC.
+controller, here those of a PC. `map` gets the physical address of the table and returns a
+`volatile std::uint32_t*` to it; the device's own registers are for your driver to map. A
+network card often has its table in another BAR: read that one with
+`read_bar(msix.table_bar)`, and ask `host.to_phys` for its address too.
+
+`set_command(set, clear)` turns bits on and off, so to stop a device,
+`set_command(0, pci::cmd::bus_master)` takes your memory away from it, and
+`enable_msix(msix, false)` its interrupts.
 
 The board is a simulated one, from the library's own test support. You say what is plugged
 in, and it behaves as the hardware does: a device behind a bridge without a number does
@@ -235,24 +251,78 @@ the disk: registers at 0x600000000, interrupt 0 writes 48 to 0xfee00000
 ```
 
 The graphics card wanted 1 GiB of a window of 256 MiB. It gets nothing, `complete()` says
-so, and the disk is not worse off for it. That is because the two are behind different
-bridges: a bridge's window is given out whole or not at all, so a greedy device takes with
-it what else is behind its own.
+so, and it stays off. The disk is not worse off for it, but only because the two are
+behind different bridges. A bridge passes one block of addresses on to all that is behind
+it; when that block does not fit, none of them gets an address.
 
 Call `assign` once, before any driver runs. It turns every device off first, and gives the
-addresses out anew.
+addresses out anew. On a PC, where the firmware has done it, you do not need it, and a
+screen that the firmware has set up may go dark if you call it.
 
 ## Bring back a device that hangs
 
 When a device does not answer any more, the port that it is plugged into can reset it. The
 reset takes a while, the specification says how long to wait for what, and the device
-comes back with no address at all.
+comes back as after power on: no address, nothing turned on, no interrupts.
+
+The simulated card says how long it takes. `snapshot` ends the building of a board that is
+to be reset: without it a reset leaves registers that are all 0, the vendor's too.
+
+<!-- example: examples/pci_reset.cpp#card -->
+```cpp
+board pc;
+const auto port = pc.add(board::none, 1, 0, 0x1b36, 0x000c, 0x060400, 1);
+pc.pcie(port, pci::port_type::root_port);
+const auto card = pc.add(port, 0, 0, 0x8086, 0x10d3, 0x020000);
+pc.bar(card, 0, 0x20000, pci::testing::bar_kind::mem32);
+pc.pcie(card, pci::port_type::endpoint);
+pc.snapshot(); // a reset brings back these registers
+
+pc.at(card).ready_after_reset = 250'000; // microseconds
+```
+
+`revive` gets the topology that `assign` has filled, and the card's place in it:
+
+<!-- example: examples/pci_reset.cpp#use -->
+```cpp
+const auto at = found.find({.bus = 1, .device = 0, .function = 0});
+if (!at)
+  return 1;
+std::println("a card that needs 250 ms:");
+revive(pc, found, *at);
+
+pc.at(card).ready_after_reset = 60'000'000;
+std::println("a card that is broken:");
+revive(pc, found, *at);
+
+pc.fail(card); // from now on it answers nothing, and its link is down
+std::println("a card that was pulled out:");
+revive(pc, found, *at);
+```
 
 <!-- example: examples/pci_reset.cpp#reset -->
 ```cpp
-// Resets what is behind `port` and programs it again. A driver sleeps where this moves the
-// simulated clock.
-bool revive(board& b, const pci::topology_view& found, std::size_t port) {
+std::string_view text_of(pci::reset_state state) {
+  switch (state) {
+  case pci::reset_state::done:
+    return "it answers";
+  case pci::reset_state::no_device:
+    return "no link, and there was none before";
+  case pci::reset_state::link_down:
+    return "the link did not come back";
+  case pci::reset_state::timed_out:
+    return "it never got ready";
+  default:
+    return "still going on";
+  }
+}
+
+// Resets the port that a card is plugged into and programs it and the card again. A driver
+// sleeps where this moves the simulated clock.
+bool revive(board& b, const pci::topology_view& found, std::size_t card) {
+  const std::size_t port = found[card].parent;
+  if (port == pci::node::none)
+    return false; // on the first bus: there is no port to reset
   const std::uint64_t start = b.now;
   pci::secondary_reset reset(pci::device(b, found[port].addr), b.now);
   while (const auto next = reset.poll(b.now))
@@ -260,10 +330,11 @@ bool revive(board& b, const pci::topology_view& found, std::size_t port) {
   std::println("  after {} ms: {}", (b.now - start) / 1000, text_of(reset.state()));
   if (reset.state() != pci::reset_state::done)
     return false;
-  std::println("  its address is {:#x}",
-               pci::device(b, found[port + 1].addr).read_bar(0).base.value);
+
+  pci::device device(b, found[card].addr);
+  std::println("  its address is {:#x}", device.read_bar(0).base.value);
   found.restore(b, port);
-  std::println("  restored: {:#x}", pci::device(b, found[port + 1].addr).read_bar(0).base.value);
+  std::println("  restored: {:#x}", device.read_bar(0).base.value);
   return true;
 }
 ```
@@ -276,17 +347,29 @@ a card that needs 250 ms:
   restored: 0xc0000000
 a card that is broken:
   after 1102 ms: it never got ready
+a card that was pulled out:
+  after 102 ms: no link, and there was none before
 ```
 
 `poll` never waits. It says when it wants to be called again, so your program can do other
-work in between, and each of its waits has a bound: this dead card cost 1.1 s and an
-answer, and one whose link is dead too costs 1 s. `reset_secondary_bus` is the same in one
-call that blocks, for a program that has nothing else to do.
+work in between, but do call it until it is done: until then the port may hold the reset.
+Each of its waits has a bound, 1 s for the link and 1 s for the card.
+`reset_secondary_bus` is the same in one call that blocks, for a program that has nothing
+else to do.
 
-The port is `found[0]` here, and the card behind it `found[1]`: a topology lists a bridge
-before what is behind it. All that is behind the port is reset, and `restore` programs all
-of it again. Stop the drivers of what is there first; afterwards they start their devices
-from the beginning, interrupts included.
+Everything behind the port is reset. So stop the drivers of all that is there first.
+`restore` gives back the addresses, and the bus numbers of bridges, and leaves the devices
+turned off; their drivers then start them from the beginning, interrupts included.
+
+Two limits:
+
+- `done` speaks for the device directly behind the port. When that is a switch, the
+  devices behind it may need longer, and what `restore` writes to one that is not ready is
+  lost. Go down a level at a time instead: `found.program(b, i)` for the switch, wait
+  until each device behind it has a vendor again, then `program` those.
+- `restore` needs the topology that `assign` has filled. Where the firmware gave the
+  addresses, read the bus numbers, windows and BARs before the reset, and write them back
+  yourself.
 
 ## Use it in an image
 
@@ -312,9 +395,9 @@ std::optional<pci::address> find_network_card(volatile std::uint32_t* window, un
 
 The build compiles this for a 64-bit Arm without an operating system. Where the window is,
 the machine says: `acpi::tables::mcfg()` of the library `acpi` finds it on a PC, and the
-library `devicetree` on a board that has a tree. If the buses in it do not start at 0,
-`ecam_access` still wants the address at which bus 0 would be, and reads below the first
-bus are then yours to refuse.
+library `devicetree` on a board that has a tree. `ecam_access` wants the address at which
+bus 0 is or would be. If the buses do not start at 0, `enumerate` finds nothing, because
+it begins at bus 0; `assign` begins where you say.
 
 ## When it goes wrong
 
@@ -324,26 +407,32 @@ bus are then yours to refuse.
 - **No address.** `result.unassigned` counts the BARs without one, and `complete()` is
   false for the devices that have them. Do not turn such a device on: it would answer at
   whatever address its BAR holds.
+- **More devices than room.** `result.dropped` counts the functions that the topology had
+  no place for, and `result.bus_overflow` the bridges that got no bus number. What is
+  behind either of them is not counted at all. `result.complete()` is true when nothing is
+  missing, addresses included.
 - **An interrupt table that is not there.** `read_msix` copies what the device says of
   itself, and `table_fits` tells whether that lies inside the BAR. Ask before you write to
   the table.
 - **Errors on the link.** `read_errors` reads what a device has recorded, and
-  `clear_errors` clears what was read, so that an error which came in between is there the
-  next time. To have an interrupt instead of asking, call `enable_error_reporting` for the
-  device and for each port above it.
+  `clear_errors` clears what was read, so that an error of another kind which came in
+  between is there the next time. (There is one bit for each kind, and no count.) To have
+  an interrupt instead of asking, call `enable_error_reporting` for the device and for
+  each port above it, and set up the root port's own interrupt.
 
 `read_bar` finds the size of a BAR by writing to it, with the device's decoding off for a
-moment. That is for the start of a driver, and not for a device at work; nor does it have
-anything to say about a file, which takes no writes.
+moment. That is for the start of a driver, and not for a device at work; where you have a
+topology, its `node::bar` holds the answer already. Nor does it have anything to say about
+a file, which takes no writes.
 
 ## Testing your program
 
-`pci/testing/sim_config.hpp` is a machine to plug things into, as above. A driver that
-takes any `config_access` runs on it as it is. `b.fail(card)` makes a device disappear,
-`ready_after_reset` makes it slow to come back, `b.now` is the clock, and `b.set32` writes
-any register that the builders do not know. It has the configuration registers of the
-devices, and not what is behind their BARs: that part of a device is yours to model, for
-which there is the library `regs`.
+`vtr/pci/testing/sim_config.hpp` is a machine to plug things into, as above. A driver that
+takes any `config_access` runs on it as it is. `b.fail(card)` makes a device disappear for
+good, `b.now` is the clock, in microseconds, which only your test moves, and `b.set32`
+writes any register that the builders do not know. It has the configuration registers of
+the devices, and not what is behind their BARs: that part of a device is yours to model,
+for which there is the library `regs`.
 
 ## Where it stands
 
@@ -364,5 +453,15 @@ virtual functions, and what a specification numbers, your program still sees as 
   breaks 1: four questions that every driver has to know and ask. Wanted:
   `pci::open(device, host, map)`, which gives mapped registers and interrupts, or a reason.
 - `found.restore(b, port);` breaks 4: a reset that is not followed by this leaves the
-  devices without addresses. Wanted: a reset that restores, with the interrupts too.
+  devices without addresses, and where the firmware gave them there is no topology to
+  restore from. Wanted: a reset that saves, waits for each device behind a switch and
+  restores, with the interrupts too.
+- `pci::topology<16> found;` breaks 1: how many devices a machine has is what the program
+  wanted to find out. Wanted: a topology on memory of the caller's, or one that grows.
+- `pc.snapshot(); // a reset brings back these registers` breaks 5: a board without it
+  comes back from a reset with vendor 0, and `done` is the answer all the same. Wanted:
+  registers kept from the building, and a reset that takes vendor 0 for no answer.
+- `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4: it
+  begins at bus 0, where a second host bridge has nothing. Wanted: the first bus as an
+  argument.
 - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.

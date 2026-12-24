@@ -107,8 +107,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `using fifo_full = bit<5>;` inside `flags`.
       - `for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)` breaks 1:
         wanted `uart.get(flags::fifo_full)`.
-      - `if (looks == 1000)` breaks 4: wanted
-        `uart.wait_until(flags::fifo_full, false, 1000)`.
+      - `if (looks == 1'000'000)` breaks 4: wanted
+        `uart.wait_until(flags::fifo_full, false, 5ms)`, on the board's clock.
+      - `using write_error = field<control, 29, 1, access::w1c, bool>;` breaks 4: wanted
+        the use of a flag that `fields` does not list refused by the compiler.
       - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
         breaks 1: wanted a lambda that captures the model.
       - `const char* text_of(fault_kind kind) {` breaks 2: wanted
@@ -155,6 +157,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `pc.memory_nodes()`, which could fill a `topology::machine`.
       - `for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it`
         breaks 1: wanted `pc.search(mapped)`.
+      - `const unsigned count = pc.processor_ids(std::span(ids).first(most), boot);`
+        breaks 2: wanted the number that there are, beside the list.
+      - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: wanted
+        `pc.interrupt_input(4)`, for a legacy interrupt.
       - `std::println("no ACPI tables here");` breaks 2: wanted
         `acpi::describe(tables.error())`, as the shared item on errors asks.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -171,11 +177,21 @@ Each batch of 12l appends its components' items under its own heading below.
         `if (const auto msix = device.msix())`.
       - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
         breaks 1: wanted `pci::open(device, host, map)`, or a reason.
-      - `found.restore(b, port);` breaks 4: wanted a reset that restores, with the
-        interrupts too.
+      - `found.restore(b, port);` breaks 4: wanted a reset that saves, waits for each
+        device behind a switch and restores, with the interrupts too, also where the
+        firmware gave the addresses.
+      - `pci::topology<16> found;` breaks 1: wanted a topology on memory of the caller's,
+        or one that grows.
+      - `pc.snapshot(); // a reset brings back these registers` breaks 5: wanted registers
+        kept from the building, and a reset that takes vendor 0 for no answer.
+      - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4:
+        wanted the first bus as an argument.
       - Holds 3: a file, a window and a simulated machine are one `config_access` each.
-      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
+  - [ ] Defect: `secondary_reset` answers `done` for a device whose vendor reads 0000,
+        which `pci::absent()` calls absent, and for a port with a switch once the switch
+        answers: a card behind it that needs 250 ms loses what `restore` writes, with no
+        sign (a review's program: BAR 0xc0000000 before, 0 after, on `sim_config`).
 - [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
       through, and the groups that share a cache in one call. Target example:
       examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and

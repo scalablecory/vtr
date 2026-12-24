@@ -28,11 +28,12 @@ struct flags : reg<0x18, std::uint32_t, access::ro> {
   using fifo_full = field<flags, 5, 1, access::ro, bool>;
 };
 
-// The driver. False when the port takes no byte for 1000 looks.
+// The driver. False when the port takes no byte for a million looks: 6 ms or more at 150 MHz,
+// and a byte takes 1 ms to leave at 9600 baud.
 bool send(auto& uart, std::string_view text) {
   for (const unsigned char c : text) {
     for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)
-      if (looks == 1000)
+      if (looks == 1'000'000)
         return false;
     uart.template write<data>(c);
   }
@@ -69,7 +70,8 @@ so is a `read<data>`. (`.template` is what C++ asks for when `uart` is of any ty
 would write `uart.get<flags::fifo_full>()`.) Link `vtr::regs`.
 
 On the bench, `sim_space<2>` has room for two registers. `add` declares one: its value at
-the start, then what to call when the driver reads it and when it writes it.
+the start, then what to call when the driver reads it and when it writes it. It returns
+`false` when there is no room, or something at that offset already.
 
 ## Change one bit, and lose nothing
 
@@ -93,7 +95,8 @@ struct control : reg<0x10, std::uint32_t, access::rw> {
 ```
 
 To see what happens, put a `traced_bus` between the block and the device. It hands each
-access to a function of yours, and then does it.
+access to a function of yours: a write before it is done, a read after, when its value is
+known. (So a read that hangs the machine is the one after the last line of the trace.)
 
 <!-- example: examples/regs_control.cpp#trace -->
 ```cpp
@@ -154,9 +157,11 @@ clear, once it is dealt with:
 ```
 
 `set` changes one field, `modify` as many as you like, `clear` takes one flag down and
-leaves the others up. In a register like this one each of them is one read and one write,
-and nothing holds off an interrupt between the two: if a handler writes the same register,
-that is yours to arrange. `write<control>(x)` writes `x` as it is, flags included.
+leaves the others in `fields` up. In a register like this one each of them is one read and
+one write, and nothing holds off an interrupt between the two: if a handler writes the
+same register, that is yours to arrange. `write<control>(x)` writes `x` as it is, flags
+included. A register that can only be written has nothing to keep: there `set` writes the
+whole of it, the other fields as 0, so put several into one `value` and `write` that.
 
 The access of a register or a field is what the data sheet's column says:
 
@@ -167,6 +172,9 @@ The access of a register or a field is what the data sheet's column says:
 | W1S | `w1s` | read it, and `trigger` it: writing 1 sets it |
 | SC | `sc` | the same, and the device takes it down again |
 | RC | `rc` | read the whole register once, since the read clears it: no `get` of one field |
+
+One exception: `set` takes fields that are `rw`, also in a register that is `wo`, so
+declare them that way there.
 
 ## Put it on the chip
 
@@ -192,9 +200,11 @@ leave nothing behind: a write of a constant is one store instruction, and a `set
 load, the masks and a store. A test reads the machine code for that, from GCC 14 and Clang
 20 at `-O2`, on x86-64.
 
-The bus only loads and stores. The address has to be mapped as device memory, and when the
-device also reads your memory, a DMA engine for instance, the barrier between the two is
-yours: write it before the register that starts the device.
+The bus only loads and stores. The address has to be mapped as device memory. When the
+device also uses your memory, a DMA engine for instance, two barriers are yours, from the
+component `barrier`: `dma_wmb` between your last write to that memory and the register
+that starts the device, and `dma_rmb` between the read that says it is done and your first
+read of what it wrote.
 
 ## When it goes wrong
 
@@ -205,15 +215,17 @@ for call to 'set'", and on the next lines the access that the field has and the 
 What the compiler cannot know is whether you copied the data sheet right. Three slips stay
 quiet:
 
-- A flag that is not in `fields`. `set` and `modify` then write it back as read, which
-  clears it.
+- A flag that is not in `fields`. `set`, `modify`, `trigger` and the `clear` of another
+  flag then write it back as read, which clears it.
 - A flag that you `set` inside `modify`. There every field of the register can be set,
   the read-only ones and the flags too.
 - A wrong offset or bit. On a chip that often reads as 0; a PCI device that is gone reads
   as all ones.
 
 And hardware gets stuck. No call here waits, so each wait is a loop of yours, and it needs
-a bound, as in `send`.
+a bound, as in `send`. A bound in looks is a bound in time only by way of the clock and
+the bus. So make it several times what the device may take at its slowest, or, where the
+board has a clock, ask that.
 
 ## Testing your program
 
@@ -312,8 +324,12 @@ typing, and care inside `modify`.
 - `for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)` breaks 1: a driver
   for any bus is a template, and every call in it needs `.template`. Wanted:
   `uart.get(flags::fifo_full)`.
-- `if (looks == 1000)` breaks 4: every driver writes this loop, and the bound is easy to
-  forget. Wanted: `uart.wait_until(flags::fifo_full, false, 1000)`.
+- `if (looks == 1'000'000)` breaks 4: every driver writes this loop, and the bound is easy
+  to forget and to get wrong. Wanted: `uart.wait_until(flags::fifo_full, false, 5ms)`, on
+  the board's clock.
+- `using write_error = field<control, 29, 1, access::w1c, bool>;` breaks 4: a flag that
+  the list below it leaves out is cleared by the first `set`. Wanted: the use of a flag
+  that is not listed refused by the compiler.
 - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
   breaks 1: a model's hooks go through `void*`. Wanted: a lambda that captures the model.
 - `const char* text_of(fault_kind kind) {` breaks 2: the faults have names in the source

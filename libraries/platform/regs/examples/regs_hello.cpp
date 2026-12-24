@@ -13,11 +13,12 @@ struct flags : reg<0x18, std::uint32_t, access::ro> {
   using fifo_full = field<flags, 5, 1, access::ro, bool>;
 };
 
-// The driver. False when the port takes no byte for 1000 looks.
+// The driver. False when the port takes no byte for a million looks: 6 ms or more at 150 MHz,
+// and a byte takes 1 ms to leave at 9600 baud.
 bool send(auto& uart, std::string_view text) {
   for (const unsigned char c : text) {
     for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)
-      if (looks == 1000)
+      if (looks == 1'000'000)
         return false;
     uart.template write<data>(c);
   }

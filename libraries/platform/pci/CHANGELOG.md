@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `USAGE.md`, the usage guide, with four examples in the place of the old one, and the
-  common sections in the README.
+  common sections in the README, which names a hazard more:
+  "A reset's `done` speaks for device 0 of the secondary bus".
 - Fixed: `assign` turned on memory (or I/O) decoding in a bridge whose own BAR of that
   kind had no address, which then answered at the BAR's old value. Its windows of that
   kind now stay closed, and what is below is counted as unassigned. Hazard: the README's

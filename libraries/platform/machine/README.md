@@ -55,16 +55,17 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 
 | Concept | Library | Implemented by |
 |---|---|---|
-| `io::byte_stream`, `io::stream_listener`, `io::datagram_socket` | `async-io` | `uring` (Linux), `netstack` (native), `simulation` |
-| `io::packet_device` | `async-io` | `uring` TAP, `virtio` net, `simulation` |
-| `io::event_source`, `exec::interrupt_source`, idle sources | `async-io`, `executor` | `uring` ring, the UEFI platform's idle source |
-| `time::clock` | `time` | Linux monotonic clock, the UEFI platform's TSC clock, the simulator |
-| `random::entropy_source` | `random` | `random-linux` (getrandom), RDSEED/RDRAND, the simulator's seed |
-| `alloc::memory_provider` | `allocators` | `allocators-hosted` (mmap), the UEFI platform's regions |
-| `pci::config_access` | `pci` | the UEFI platform's port access |
+| `io::byte_stream`, `io::stream_listener`, `io::datagram_socket` | `async-io` | `uring`, `iocp`, `netstack` (native), `simulation`; datagrams also `rio` |
+| `io::packet_device` | `async-io` | `uring` TAP, `virtio` net, `hyperv` netvsc, `simulation` |
+| `io::event_source`, `exec::interrupt_source`, idle sources | `async-io`, `executor` | `uring`, `iocp`; the idle sources of `x86_64`, `aarch64`, `cortex_m`, `riscv`, `hyperv` |
+| `time::clock` | `time` | `uring`, `iocp`, `x86_64`, `aarch64`, `cortex_m`, `riscv`, `hyperv`, `simulation` |
+| `random::entropy_source` | `random` | `random-linux`, `random-windows`, `x86_64`, `aarch64`; `seeded_source` (tests) |
+| `alloc::memory_provider` | `allocators` | `allocators-hosted`, `allocators-windows`; the library's own over a span or its pages |
+| `pci::config_access` | `pci` | `x86_64` (ports), `pci::ecam_access`, `pci::testing::sim_config` |
 | `virtio::transport` | `virtio` | `virtio::pci_transport`, the test device |
-| `machine::dma_domain`, `mmio_mapper`, `interrupt_lines`, `console` | `machine` | the UEFI platforms (`identity_dma`, AArch64's `noncoherent_dma`), virtio's `host_dma`, test doubles |
-| `serial_bus::spi_controller`, `i2c_controller`, `delay` | `serial-bus` | `serial_bus::sim` (tests); the RP2350's controllers to come |
+| `machine::dma_domain`, `mmio_mapper` | `machine` | `x86_64`, `aarch64`; a domain also `rp1` |
+| `machine::interrupt_lines`, `console` | `machine` | `x86_64`, `aarch64`, `cortex_m`, `riscv`; a console also `uefi` |
+| `serial_bus::spi_controller`, `i2c_controller`, `delay` | `serial-bus` | `rp2350` (the controllers), `serial_bus::sim` (tests) |
 
 ## Ownership, cancellation, allocation
 

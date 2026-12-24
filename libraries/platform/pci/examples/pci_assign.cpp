@@ -45,6 +45,8 @@ void assign(board& b, const pci::host_bridge& host, pci::topology_view& found) {
   const auto result = pci::assign(b, pci::resources_of(host, 0, 255), found);
   std::println("{} functions, {} of them bridges; {} without an address", result.functions,
                result.bridges, result.unassigned);
+  if (result.dropped != 0 || result.bus_overflow != 0)
+    std::println("and more than `found` or the bus numbers have room for: they stay off");
   for (const pci::node& n : found)
     if (!n.bridge())
       std::println("  {:02x}:{:02x}.{} {:04x}:{:04x} wants {} KiB: {}", n.addr.bus, n.addr.device,

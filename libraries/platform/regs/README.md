@@ -63,9 +63,10 @@ Registers are aligned to their width. No coroutines.
 
 ## Known hazards
 
-- An unlisted flag is cleared by `modify`: `fields` is optional, and a read-write register
-  holding W1C or self-clearing bits that are not listed is written back as read. Listing
-  them is the driver's duty; nothing checks the hardware's layout.
+- An unlisted flag is cleared by `modify`, and by `set`, `trigger` and the `clear` of
+  another flag: `fields` is optional, and a read-write register holding W1C or
+  self-clearing bits that are not listed is written back as read. Listing them is the
+  driver's duty; nothing checks the hardware's layout.
 - Inside its callback `modify` can set every field of the register, whatever the field's
   access: a W1C field set there is written as 1, and cleared.
 - `modify`, `set`, `clear` and `trigger` on a read-write register are a read and a write.

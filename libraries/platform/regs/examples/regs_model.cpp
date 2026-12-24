@@ -17,7 +17,7 @@ struct flags : reg<0x18, std::uint32_t, access::ro> {
 bool send(auto& uart, std::string_view text) {
   for (const unsigned char c : text) {
     for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)
-      if (looks == 1000)
+      if (looks == 1'000'000)
         return false;
     uart.template write<data>(c);
   }
