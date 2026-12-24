@@ -1,0 +1,6 @@
+pcm_u8   48000 bytes, noise 30 dB below the tone
+pcm_s16   96000 bytes, noise 78 dB below the tone
+pcm_s24  144000 bytes, noise 126 dB below the tone
+pcm_s32  192000 bytes, noise 189 dB below the tone
+float32  192000 bytes, no noise
+float64  384000 bytes, no noise
