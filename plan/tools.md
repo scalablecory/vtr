@@ -976,6 +976,11 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E60.** `tools/commit_checks.py` names the test files under `tools/tests/` that
+  import or start a changed tool, with the command that runs them: 8ed073262 changed the
+  arguments of `tools/mutate/contain.py`, and `test_mutate_held.py`, which starts it by
+  hand, failed until the next commit. (From the Windows PC's tools batch 10 self-review,
+  2026-12-23.)
 
 Done:
 
