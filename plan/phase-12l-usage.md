@@ -245,7 +245,21 @@ parts of the same area, each closed as a batch.
         ran right the first time, and what each had to guess is now in the guides.
   - [ ] The phase's other guides of something one looks at have no picture yet:
         `contour`, `text-grid`, and a waveform in `wav`'s.
-  - [ ] The four other kinds' pilots (step 1, "More pilots") are not written.
+  - [x] Two of the four other kinds' pilots, `coro` and `gheap`: guides, examples, READMEs
+        in the common shape, evidence moved to each `tests/README.md`; both are informed
+        demos, each with a 12m item. `coro_cost` prints frame bytes and allocations, and its
+        test compares them with GCC's numbers and with Clang's. A fresh agent wrote a
+        program from each guide (three sensors, one failing, with frames in a fixed block;
+        500 documents loaded on another thread): both compiled and ran right the first
+        time, `coro`'s on both compilers, and what each had to guess is now in the guides.
+        Claims cut or corrected: a frame lasts as long as its task, not until the coroutine
+        ends; an arena is no frame allocator, and what is none is ignored; `when_all`'s own
+        frames remain under Clang; the README's "fixed frame pools and size-class sets" did
+        not exist; `vtr::coro` alone does not link; `destroy()` inside a `when_all` panics;
+        a heap's memory in use is `held` less `returned`; a block can be more than a quarter
+        larger than asked for; a pool is not always faster than the heap; `collect()`
+        returns no gaps between blocks.
+  - [ ] The other two, `throw-trace` and `dns`, are not written.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

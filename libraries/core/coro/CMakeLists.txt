@@ -9,7 +9,14 @@ vtr_test(NAME coro_test SOURCES tests/coro_test.cpp DEPS coro)
 vtr_test(NAME coro_exception_test SOURCES tests/coro_exception_test.cpp DEPS coro)
 vtr_test(NAME coro_elide_test SOURCES tests/coro_elide_test.cpp DEPS coro)
 vtr_benchmark(NAME coro_bench SOURCES benchmarks/coro_bench.cpp DEPS coro)
-vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro RUN FOOTPRINT coro)
+vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro
+  OUTPUT examples/coro_example.out FOOTPRINT coro)
+vtr_example(NAME coro_memory SOURCES examples/coro_memory.cpp DEPS coro
+  OUTPUT examples/coro_memory.out)
+vtr_example(NAME coro_errors SOURCES examples/coro_errors.cpp examples/event_loop.hpp DEPS coro
+  OUTPUT examples/coro_errors.out)
+vtr_example(NAME coro_refusals SOURCES examples/coro_refusals.cpp DEPS coro
+  OUTPUT examples/coro_refusals.out)
 
 # What a program without throw-trace's capture pays for the async frame header, as
 # linux-gcc and linux-clang build it: coro_example's detached starter's and when_all child's
@@ -24,6 +31,14 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
        CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
   set(coro_frames_key "Clang-RelWithDebInfo")
 endif()
+# The same two builds' frame bytes and allocations, which the guide shows; others only run it.
+set(coro_cost_output RUN)
+if(NOT CMAKE_CXX_FLAGS AND coro_frames_key STREQUAL "GNU-Debug")
+  set(coro_cost_output OUTPUT examples/coro_cost.gcc.out)
+elseif(NOT CMAKE_CXX_FLAGS AND coro_frames_key STREQUAL "Clang-RelWithDebInfo")
+  set(coro_cost_output OUTPUT examples/coro_cost.clang.out)
+endif()
+vtr_example(NAME coro_cost SOURCES examples/coro_cost.cpp DEPS coro ${coro_cost_output})
 if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND coro_frames_key)
   add_test(NAME coro_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:coro_example> ${coro_frames_key})

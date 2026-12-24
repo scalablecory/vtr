@@ -1,0 +1,6 @@
+freed twice:               gheap: double free
+freed in the middle:       gheap: not the start of a block
+freed with a wrong size:   gheap: freed with another size than allocated
+malloc's block freed here: gheap: not a block of this heap
+written to after its free: gheap: a freed block was written to
+written past its end:      nothing noticed

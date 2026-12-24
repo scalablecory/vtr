@@ -20,7 +20,19 @@ vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap)
 if(TARGET gheap_model_test)
   target_compile_options(gheap_model_test PRIVATE -O2)
 endif()
-vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap RUN FOOTPRINT gheap)
+# The guide's examples run on Linux's ready-made heap where a reader would.
+vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_example.out)
+vtr_example(NAME gheap_sizes SOURCES examples/gheap_sizes.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_sizes.out FOOTPRINT gheap)
+vtr_example(NAME gheap_threads SOURCES examples/gheap_threads.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_threads.out)
+vtr_example(NAME gheap_system SOURCES examples/gheap_system.cpp DEPS gheap random-linux
+  OUTPUT examples/gheap_system.out)
+vtr_example(NAME gheap_misuse SOURCES examples/gheap_misuse.cpp DEPS gheap gheap-linux
+  DRIVER examples/gheap_misuse.py OUTPUT examples/gheap_misuse.out)
+vtr_example(NAME gheap_refusal SOURCES examples/gheap_refusal.cpp DEPS gheap simulation
+  OUTPUT examples/gheap_refusal.out)
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 
 # Decision 0205 item 8: a single-core page or heap has no atomic instruction, no remote list

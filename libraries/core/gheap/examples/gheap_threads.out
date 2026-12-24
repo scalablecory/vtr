@@ -1,0 +1,3 @@
+20,000 messages received:           22 MiB from the system
+freed, the main thread gives back:  22 MiB from the system
+the receiver gives back:             0 MiB from the system
