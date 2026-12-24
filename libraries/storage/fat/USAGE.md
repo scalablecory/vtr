@@ -91,20 +91,179 @@ int main() {
 A PC opens `card.img` as it would the card: mount it, or look into it with
 `mdir -i card.img ::/2026` from the mtools.
 
-- `add` appends, because it writes at `file.size`, and `open` with `.create` makes a file
-  or opens the one that is there. So a station that starts again goes on with its log. It
-  then leaves out `format`, which erases the card, and lets `mkdir` answer
-  `fat::error::exists`.
+- `add` appends, because it writes at `file.size`, which `write` moves on. It hands its
+  text over as a `vtr::lease`: `borrow` names the memory, and `commit` says how many bytes
+  of it are filled. `write` gives the lease back beside its result, hence the `.first`.
 - **Nothing is safe on the card before `sync` or `unmount`.** Until then lines may be in
-  `sectors` only. That memory and the card have to outlive the volume.
+  `sectors` only.
+- `sectors` is for eight blocks, so its size is eight times the card's block size. It and
+  the card have to outlive the volume.
 - Each call gives a value or a `fat::error`, and `.value()` throws the error, so one
-  `catch` is enough for all of them. `write` gives back the buffer too, hence the
-  `.first`.
+  `catch` is enough for all of them.
 - One thing at a time: a volume has no lock. If several coroutines use it, let them take
-  turns with a `vtr::sync::mutex`. Open a file that is written to only once.
+  turns with a `vtr::sync::mutex`. And have one `fat::file` for a file that you write to,
+  not two: each keeps its own idea of the size, and two of them can damage the card.
 
 Link `vtr::fat` and `vtr::block`, and on Linux `vtr_allocators_hosted_pages` for the
 memory of the coroutines.
+
+## Keep a log for years
+
+The program above erases its card at each start. A real station goes on with it, also
+after a power cut, and takes a new card without a word. This one gives each start a file
+of its own. First it gets the card ready:
+
+<!-- example: examples/fat_log.cpp#begin -->
+```cpp
+// Whether nothing was ever written to the card. One with a partition table, another file system
+// or a damaged one is not blank.
+vtr::task<bool> is_blank(card_type& card) {
+  std::vector<std::byte> first(card.geometry().block_size);
+  const auto read = co_await card.read_blocks(0, 1, vtr::lease::borrow(first));
+  if (!read.status)
+    co_return false;
+  const bool all_the_same = std::ranges::all_of(first, [&](std::byte b) { return b == first[0]; });
+  co_return all_the_same && (first[0] == std::byte{0} || first[0] == std::byte{0xff});
+}
+
+// Makes a card ready for the log, whatever happened to it before.
+vtr::task<void> begin(volume_type& volume, card_type& card, std::span<std::byte> sectors) {
+  auto mounted = co_await volume.mount(card, sectors);
+  if (!mounted && mounted.error() == fat::error::not_fat && co_await is_blank(card)) {
+    (co_await fat::format(card, sectors, {.label = "WEATHER"})).value();
+    mounted = co_await volume.mount(card, sectors);
+  }
+  mounted.value();
+  if (volume.needs_repair()) { // the power went while the card was in use
+    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
+    (co_await fat::repair(volume, bitmap)).value();
+  }
+  const auto made = co_await volume.mkdir("/log");
+  if (!made && made.error() != fat::error::exists)
+    made.value(); // throws
+}
+```
+
+**Do not format whenever `mount` says `not_fat`.** It says so of a blank card, but of a
+damaged one and of one with a partition table as well, and `format` erases them all. That
+is what `is_blank` is for. For the rest, ask somebody. When the power goes during the very
+first format, the card may be neither blank nor FAT: format it once more by hand.
+
+`fat::repair` is in `<vtr/fat/check.hpp>`. A volume whose `mount` failed can be mounted
+again.
+
+Then it looks what is there. A list ends with `not_found`, and any other error means that
+the card could not be read. The loop in the first program stops at both alike.
+
+<!-- example: examples/fat_log.cpp#entries -->
+```cpp
+vtr::task<std::vector<fat::entry_info>> entries(volume_type& volume, const char* path) {
+  const fat::file directory = (co_await volume.open(path, {.write = false})).value();
+  std::vector<fat::entry_info> all;
+  fat::dir_cursor place = volume.list(directory);
+  for (;;) {
+    auto entry = co_await volume.next(place);
+    if (!entry && entry.error() == fat::error::not_found)
+      co_return all; // that was the last one
+    all.push_back(std::move(entry).value());
+  }
+}
+```
+
+An entry also tells `is_dir()`, `write_date` and `write_time`. And now the lines:
+
+<!-- example: examples/fat_log.cpp#record -->
+```cpp
+// The files are called 1.csv, 2.csv and so on.
+vtr::task<std::string> next_name(volume_type& volume) {
+  std::uint32_t last = 0;
+  for (const fat::entry_info& entry : co_await entries(volume, "/log")) {
+    const std::string name(entry.name_view());
+    std::uint32_t number = 0; // stays 0 when the name begins with something else
+    std::from_chars(name.data(), name.data() + name.size(), number);
+    last = std::max(last, number);
+  }
+  co_return "/log/" + std::to_string(last + 1) + ".csv";
+}
+
+void set_day(volume_type& volume, std::chrono::year_month_day day) {
+  const int years = static_cast<int>(day.year()) - 1980;
+  volume.set_time(static_cast<std::uint16_t>(static_cast<unsigned>(years) << 9 |
+                                             static_cast<unsigned>(day.month()) << 5 |
+                                             static_cast<unsigned>(day.day())),
+                  0);
+}
+
+vtr::task<void> record(volume_type& volume, int lines, int& safe) {
+  const std::string name = co_await next_name(volume);
+  auto file = (co_await volume.open(name, {.create = true, .exclusive = true})).value();
+  std::string text; // what the card does not have yet
+  for (int line = 1; line <= lines; ++line) {
+    text += std::to_string(line) + ",21.5\n";
+    if (line % 10 != 0 && line != lines)
+      continue;
+    vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
+    bytes.commit(static_cast<std::uint32_t>(text.size()));
+    (co_await volume.write(file, file.size, std::move(bytes))).first.value();
+    (co_await volume.sync()).value();
+    safe = line;
+    text.clear();
+  }
+}
+```
+
+Without `set_time`, all files are dated 1980. [`fat_log.cpp`](examples/fat_log.cpp) cuts
+the power at each write of the station's second start, in twenty ways, starts it again
+each time and counts the lines. At the end it lists three starts that went well:
+
+<!-- output: examples/fat_log.out -->
+```text
+ 351 bytes, 2026-12-24  1.csv
+ 351 bytes, 2026-12-24  2.csv
+ 351 bytes, 2026-12-24  3.csv
+280 power cuts: synced lines were missing after 0
+```
+
+### What it costs
+
+[`fat_cost.cpp`](examples/fat_cost.cpp) measures the coroutine frames that each operation
+needs at once, and the requests to the card until it returns, each time on a volume that
+was just mounted. Where no writes are shown, they come with the next `sync`. With GCC 14
+in this repository's debug build:
+
+<!-- output: examples/fat_cost.gcc.out -->
+```text
+                         bytes of     requests
+                         frames   reads writes
+nothing                     240       0      0
+format a card of 8 MiB     3040       0     11
+mount                      2176       1      1
+unmount                    1824       0      1
+make a directory          17968       2      0
+open a new file in it     17808       2      0
+the first line, sync       2736       2      4
+one more, sync             2656       2      2
+write 64 KiB, sync         2736       2      4
+read 64 KiB                1808       3      0
+the next name in a list    5808       1      0
+remove the file           11824       3      1
+repair                     6304      38      0
+the volume: 416 bytes, and 4096 for its sectors
+```
+
+- **Where is it allocating?** Only for coroutine frames, from the default pool, which
+  keeps them for the next call. You cannot name another place for them. The first line of
+  the table is what the measurement itself takes.
+- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here. An
+  optimizing Clang 20 makes one frame of a call and all that it calls, and
+  [needs](examples/fat_cost.clang.out) up to 36 KB, for a repair 38. Reading, writing and
+  syncing take much less. On a small controller, open your files at the start.
+- **What does a line cost the card?** Two writes, when it is synced: the end of the file
+  and its entry in the directory. A card wears with each, so sync many small lines
+  together, as `record` does, and accept that the last ones can be lost.
+- **What does a repair need?** Two bits for each cluster of the card. Choose the clusters
+  when you format a large one: `{.sectors_per_cluster = 64}` for a card of 32 GB, or it
+  gets the smallest ones, two tables of 250 MB, and needs 15 MB for a repair.
 
 ## Read a real card, partition and all
 
@@ -175,7 +334,7 @@ day,celsius
 1,7
 2,7
 3,6
-...and so on
+(and so on)
 $ fat_card disk.img /2027
 /2027: error 5
 $ fat_card holiday.jpg
@@ -202,31 +361,22 @@ A device that people unplug has to expect it in the middle of a write. This is w
 can count on, with a card that keeps what it was told to flush:
 
 - **A file that was not changed since the last `sync` is as it was.**
-- **A file that was being changed** has its old length or the new one. What was written
-  into the middle of it may be old in one sector and new in the next.
+- **A file that was being changed** is as it was at its last `sync`, or newer. What was
+  written into the middle of it may be old in one sector and new in the next.
 - **The card is marked.** Until it is repaired, every write to it fails with
-  `needs_repair`. Reading works. So a program that writes begins like this:
-
-<!-- example: examples/fat_power.cpp#start -->
-```cpp
-// Makes a card ready for writing. If the power went while it was in use, it is repaired first.
-vtr::task<void> start(volume_type& volume, card_type& card, std::span<std::byte> sectors) {
-  (co_await volume.mount(card, sectors)).value();
-  if (volume.needs_repair()) {
-    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    (co_await fat::repair(volume, bitmap)).value();
-  }
-}
-```
+  `needs_repair`. Reading works. `begin` in the log above repairs it.
 
 **There is an exception,** for cards that can leave a single sector half old and half new.
 Makers seldom say whether theirs can. On such a card the file being changed can be lost
-altogether, also the lines that a `sync` had already made safe, and in rare cases the
-repair fails with `corrupt`. Then no more can be written: copy the files off and format
-the card.
+altogether, also the lines that a `sync` had already made safe. Where files are deleted
+too, the repair can fail with `corrupt`. Then no more can be written: copy the files off
+and format the card. Both are rare. In
+[our trials](../../../research/fat-torn-sector/torn_sector.cpp), with the cut at the worst
+moment, the first happened 1 to 19 times in 20,000, the second 9 to 86 times in 5000,
+depending on how the card tears.
 
 So do not keep the only copy of something in a file that you write to. For a log, begin a
-new file now and then. For settings, let two files take turns:
+new file now and then, as the station does. For settings, let two files take turns:
 
 <!-- example: examples/fat_power.cpp#settings -->
 ```cpp
@@ -298,80 +448,6 @@ during each write in turn, in fifty different ways:
 
 `crc32` is from `vtr::partition`. The numbers in the header are stored as your processor
 keeps them, so read the file on the same kind of machine.
-
-## Know what it costs
-
-[`fat_cost.cpp`](examples/fat_cost.cpp) measures the coroutine frames that each operation
-needs at once, and counts its requests to the card, each time on a volume that was just
-mounted. "One more, sync", for example, is this:
-
-<!-- example: examples/fat_cost.cpp#line -->
-```cpp
-vtr::task<bool> add_a_line(std::allocator_arg_t, counting_frames&, bench& on, volume_type& volume) {
-  const auto written = (co_await volume.write(on.file, on.file.size, on.bytes(20))).first;
-  const auto synced = co_await volume.sync();
-  const bool both = written && synced;
-  co_return both;
-}
-```
-
-With GCC 14 in this repository's debug build:
-
-<!-- output: examples/fat_cost.gcc.out -->
-```text
-                         bytes of     requests
-                         frames   reads writes
-nothing                     240       0      0
-format a card of 8 MiB     3040       0     11
-mount                      2176       1      1
-unmount                    1824       0      1
-make a directory          17968       2      0
-open a new file in it     17808       2      0
-the first line, sync       2736       2      4
-one more, sync             2656       2      2
-write 64 KiB, sync         2736       2      4
-read 64 KiB                1808       3      0
-the next name in a list    5808       1      0
-remove the file           11824       3      1
-repair                     6304      38      0
-the volume: 416 bytes, and 4096 for its sectors
-```
-
-Clang 20 in its optimized one:
-
-<!-- output: examples/fat_cost.clang.out -->
-```text
-                         bytes of     requests
-                         frames   reads writes
-nothing                     208       0      0
-format a card of 8 MiB     1056       0     11
-mount                      5360       1      1
-unmount                    3744       0      1
-make a directory          28912       2      0
-open a new file in it     35616       2      0
-the first line, sync       8432       2      4
-one more, sync             8432       2      2
-write 64 KiB, sync         8432       2      4
-read 64 KiB                1776       3      0
-the next name in a list    3824       1      0
-remove the file           20720       3      1
-repair                    37992      38      0
-the volume: 416 bytes, and 4096 for its sectors
-```
-
-- **Where is it allocating?** Only for coroutine frames, from the default pool, which
-  keeps them for the next call. You cannot name another place for them. The first line of
-  each table is what the measurement itself takes.
-- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB with GCC, up
-  to 36 KB with Clang, which makes one frame of a call and all that it calls. A repair
-  takes as much with Clang. Reading, writing and syncing take much less. On a small
-  controller, open your files at the start.
-- **What does a line cost the card?** Two writes, when it is synced: the end of the file
-  and its entry in the directory. A card wears with each, so for many small lines sync
-  once every few seconds and accept that those are lost.
-- **What does a repair need?** Two bits for each cluster of the card. Choose the clusters
-  when you format a large one: `{.sectors_per_cluster = 64}` for a card of 32 GB, or it
-  gets the smallest ones, two tables of 250 MB, and needs 15 MB for a repair.
 
 ## When it goes wrong
 
@@ -501,7 +577,10 @@ int main() {
 ```
 
 `{}` in the place of the options gives a card that keeps writes in a cache until it is
-told to flush, as real ones do. That needs the second and the third piece of memory.
+told to flush, as real ones do. That needs the second and the third piece of memory; the
+third may have any size, and a larger one lets more writes be lost together.
+`cut_power_after_writes(1, ...)` cuts during the next write, counted from the call, and
+`power_on` also calls off a cut that has not come yet.
 `{.volatile_cache = false}`, as in the first program, writes at once.
 `card.fail_writes(500, 100)` makes a hundred blocks bad from block 500 on, `fail_reads`
 does the same for reading, and `{.read_only = true}` is a card with its switch on "lock".
@@ -532,8 +611,11 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const char* in_words(fat::error code) {` breaks 2: the errors have no texts, so each
   program begins with a switch like this, or prints numbers. Wanted: a thrown
   `vtr::failure` that says `no space` by itself.
-- `if (entry.error() != fat::error::not_found) // that is how the end looks` breaks 2: the
-  end of a list and a card that broke look alike until you ask. Wanted: `next` gives an
+- `if (!mounted && mounted.error() == fat::error::not_fat && co_await is_blank(card)) {`
+  breaks 2: a blank card and a damaged one get the same answer. Wanted: an error of its
+  own for a blank card.
+- `if (!entry && entry.error() == fat::error::not_found)` breaks 2: the end of a list and
+  a card that broke look alike until you ask. Wanted: `next` gives an
   empty `std::optional` at the end, and throws when it cannot read.
 - `volume_type again; // the old one still belongs to the card that went` breaks 2: a
   volume cannot let go of a card that was pulled out. Wanted: `volume.abandon();`.
@@ -549,7 +631,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   hardly open a file. Wanted: 4 KB at most.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
-- "Its free count is not trusted" breaks 4: nothing tells how much room is left, short of
-  a check of the whole card. Wanted: `co_await volume.free_bytes()`.
+- "Its free count is not trusted" breaks 4: `free_hint()` tells how many clusters are
+  left, but only on FAT32 and not after a power cut. Otherwise it takes a check of the
+  whole card. Wanted: `co_await volume.free_bytes()`.
 - "Without a cluster size, `format` takes the smallest" breaks 3: a large card gets huge
   tables unless you know better. Wanted: `format` chooses as other systems do.

@@ -7,7 +7,7 @@ day,celsius
 1,7
 2,7
 3,6
-...and so on
+(and so on)
 $ fat_card disk.img /2027
 /2027: error 5
 $ fat_card holiday.jpg

@@ -186,8 +186,8 @@ void show(const torn_case& which, tear_shape shape, int draws) {
       seeds += " " + std::to_string(seed);
   }
   std::printf("%-8s write %2d  %-10s  %d draws, %d bad, first seeds%s\n", which.name,
-              static_cast<int>(which.write), shape == tear_shape::any ? "any" : "new_prefix",
-              draws, bad, seeds.c_str());
+              static_cast<int>(which.write), shape == tear_shape::any ? "any" : "new_prefix", draws,
+              bad, seeds.c_str());
 }
 
 } // namespace

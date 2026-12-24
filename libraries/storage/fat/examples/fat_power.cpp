@@ -22,7 +22,6 @@ namespace fat = vtr::fat;
 using card_type = vtr::block::legacy::memory_device<>;
 using volume_type = fat::volume<card_type>;
 
-// guide: start
 // Makes a card ready for writing. If the power went while it was in use, it is repaired first.
 vtr::task<void> start(volume_type& volume, card_type& card, std::span<std::byte> sectors) {
   (co_await volume.mount(card, sectors)).value();
@@ -31,7 +30,6 @@ vtr::task<void> start(volume_type& volume, card_type& card, std::span<std::byte>
     (co_await fat::repair(volume, bitmap)).value();
   }
 }
-// guide: end
 
 // guide: settings
 // Two files take turns, so that the one with the settings in force is never written to. Each

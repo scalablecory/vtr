@@ -120,14 +120,12 @@ vtr::task<bool> open_new_file(std::allocator_arg_t, counting_frames&, bench& on,
   co_return opened.has_value();
 }
 
-// guide: line
 vtr::task<bool> add_a_line(std::allocator_arg_t, counting_frames&, bench& on, volume_type& volume) {
   const auto written = (co_await volume.write(on.file, on.file.size, on.bytes(20))).first;
   const auto synced = co_await volume.sync();
   const bool both = written && synced;
   co_return both;
 }
-// guide: end
 
 vtr::task<bool> write_much(std::allocator_arg_t, counting_frames&, bench& on, volume_type& volume) {
   const auto written = (co_await volume.write(on.file, 0, on.bytes(65536))).first;

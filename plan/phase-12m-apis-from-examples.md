@@ -476,8 +476,12 @@ Each batch of 12l appends its components' items under its own heading below.
         `vtr::block::memory_device`; it goes with 13j's E9.
       - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
         that says `no space` by itself (E9 as well).
-      - `if (entry.error() != fat::error::not_found) // that is how the end looks` breaks 2:
-        wanted an empty `std::optional` at the end.
+      - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `if (!mounted && mounted.error() == fat::error::not_fat && co_await is_blank(card)) {`
+        breaks 2: wanted an error of its own for a blank card. A power cut during the first
+        `format` can leave a card that is neither blank nor FAT (12 of 2500 simulated cuts in
+        the first start of `fat_log`), so that error should cover it.
       - `volume_type again; // the old one still belongs to the card that went` breaks 2:
         wanted `volume.abandon();`.
       - `if (volume.needs_repair()) {` breaks 1: wanted
@@ -494,8 +498,23 @@ Each batch of 12l appends its components' items under its own heading below.
       - "Without a cluster size, `format` takes the smallest" breaks 3: wanted `format` to
         choose as other systems do.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
-      - What a torn sector does to a file and to a whole card is a defect, not a wish: the
-        batch `fat-defects` takes it, from `research/fat-torn-sector/`.
+- [ ] `fat` loses synced data when a power cut tears a directory sector. A defect, so it comes
+      before the wishes above; the batch `fat-defects` takes it. The programs, seeds and
+      untried repairs are in `research/fat-torn-sector/`.
+      - [ ] A synced log comes back empty (`lost`), and `repair()` cuts its clusters without
+            a word. Suggestions: its report names the files whose chain was longer than
+            their size, with the bytes cut, and says that an append which was never synced
+            leaves the same trace; on request it keeps such a chain, or makes it a
+            recovered file.
+      - [ ] A new file in a deleted one's slot can claim another file's cluster (`blocked`):
+            `repair()` fails with `corrupt`, and the volume takes no write again.
+      - [ ] The first cluster of a file itself can be mixed (`mixed`); `repair()` decided
+            the cases seen for the other file.
+      - [ ] A cut during `format` can leave a volume that mounts and is not clean, because
+            nothing is flushed before the boot sector (`cut_format.cpp`); `format.hpp`'s
+            comment says that cannot be.
+      - [ ] The comments of `fat.hpp` ("Order of writes, and what power loss leaves") and
+            the README's guarantees 3, 5 and 8 go back to the strong form once it holds.
 
 ### Batch 8, time
 

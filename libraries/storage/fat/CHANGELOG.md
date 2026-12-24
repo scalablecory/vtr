@@ -4,9 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A usage guide, `USAGE.md`, with five tested examples in the place of `fat_example`: a log
-  on a card, a reader for real cards, settings that survive a power cut, the errors, and
-  what each operation costs.
+- A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a first
+  log, one that goes on after every start and power cut, a reader for real cards, settings
+  that survive a power cut, the errors, and what each operation costs.
 - The README's guarantees after a power cut were too strong for a device that tears a
   sector, and are corrected. New hazard: "A torn directory sector" can cost a file that was
   being changed, synced lines included, and can leave a volume that takes no write again.
