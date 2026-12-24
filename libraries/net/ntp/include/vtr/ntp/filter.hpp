@@ -33,6 +33,12 @@ inline constexpr double mindisp = 0.005; // s
 inline constexpr double maxdist = 1.5;   // s: the largest root distance a candidate may have
 inline constexpr double sgate = 3.0;     // the spike gate, in jitters
 inline constexpr std::size_t nstage = 8;
+// clock_filter::sample_variance's, chosen in the twin (3 to 5 samples, ratios 2 to 5
+// tried). Smaller ones ignore more of a loaded host's lateness, but take ordinary queueing
+// for lateness too; with these, decision 0056's bounds hold as often as with the whole
+// jitter.
+inline constexpr std::size_t calm_samples = 5;
+inline constexpr double calm_ratio = 3.0;
 
 // A duration as double seconds, and back (to 2^-32 s, for |s| below 2^31).
 constexpr double to_seconds(duration d) noexcept { return d.seconds_double(); }
@@ -108,6 +114,18 @@ public:
   [[nodiscard]] constexpr instant time() const noexcept { return last_.time; }
   [[nodiscard]] constexpr bool has_output() const noexcept { return have_; }
   [[nodiscard]] constexpr double jitter() const noexcept { return jitter_; }
+  // The variance (s^2) of the offset of a sample of this source with this delay, for the
+  // clock discipline: how late the sample is, and what all of the source's samples share.
+  // - A sample e later than the least delay is off by up to e / 2, and by just that when
+  //   all of e was on one way, as when the host reads its clock late: e^2 / 4.
+  // - The source's own noise: half the square of the jitter, a difference of two samples
+  //   having twice the variance of one. But at most `calm_ratio` times the jitter of the
+  //   `calm_samples` of least delay counts: a few samples that came late raise the jitter
+  //   until eight more have come, and say nothing against the samples between.
+  [[nodiscard]] constexpr double sample_variance(double delay) const noexcept {
+    const double excess = delay > last_.delay ? delay - last_.delay : 0.0;
+    return excess * excess / 4 + noise_;
+  }
   // The peer dispersion epsilon at `now` (RFC 5905 10: sum of eps_i / 2^(i+1) over the
   // stages sorted by delay, each grown at PHI since `updated`).
   [[nodiscard]] constexpr double dispersion(instant now) const noexcept {
@@ -170,12 +188,17 @@ private:
     if (n == 0)
       return out;
     const stage& best = stage_[idx[0]];
-    double sum = 0.0;
+    double sum = 0.0, calm = 0.0; // of all, and the mean square of the calm ones
     for (std::size_t k = 1; k < n; ++k) {
       const double d = best.offset - stage_[idx[k]].offset;
       sum += d * d;
+      if (k < calm_samples)
+        calm = sum / static_cast<double>(k);
     }
-    const double j = n > 1 ? fmath::sqrt(sum / static_cast<double>(n - 1)) : 0.0;
+    const double mean = n > 1 ? sum / static_cast<double>(n - 1) : 0.0;
+    const double most = calm_ratio * calm_ratio * calm;
+    noise_ = (mean < most ? mean : most) / 2;
+    const double j = fmath::sqrt(mean);
     // Popcorn spike suppressor (RFC 5905 10): a choice far from the last output, soon
     // after it, waits for confirmation. Its jitter is still learned.
     const bool newer = !have_ || last_.time < best.time;
@@ -206,6 +229,7 @@ private:
   instant updated_{};
   double dispersion_ = maxdisp;
   double jitter_ = 0.0;
+  double noise_ = 0.0; // sample_variance's second part (s^2), set by each choice
   double poll_hint_ = 64.0;
   std::uint64_t spikes_ = 0;
 };
