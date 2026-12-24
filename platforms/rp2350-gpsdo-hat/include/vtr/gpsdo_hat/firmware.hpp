@@ -80,7 +80,7 @@ inline constexpr hatproto::version_triple firmware_version{0, 1, 0};
 
 struct firmware_counters {
   std::uint64_t unpaired = 0;      // converter results with no window
-  std::uint64_t drain_errors = 0;  // drains a bus error ended
+  std::uint64_t drain_errors = 0;  // drains that a bus error or a MISO held low ended
   std::uint64_t dac_errors = 0;    // DAC writes a bus error ended (retried next second)
   std::uint64_t sensor_errors = 0; // temperature reads that failed
   std::uint64_t start_attempts = 0;

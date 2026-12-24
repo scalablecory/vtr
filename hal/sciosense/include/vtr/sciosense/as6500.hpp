@@ -15,7 +15,10 @@
 //   read_channel   one channel's six result bytes (spiopc_read_results 0x60 + 8 + 6(n-1))
 //   drain          on INTERRUPT low: reads all four channels (one 24-byte burst from
 //                  address 8) round after round until every one reads empty, at most
-//                  `max_rounds` rounds; each result goes to the sink
+//                  `max_rounds` rounds; each result goes to the sink. 24 zero bytes are
+//                  wrong_id: a MISO that is held low, not an edge on each channel
+//   check          the 17 configuration bytes read back: whether the chip is still there,
+//                  and still has what start gave it
 //
 // The SPI binding must be mode 1 (CPOL 0, CPHA 1; section 8.5.1), at most 50 MHz. Each
 // command starts with a rising SSN, which serial_bus gives every transfer.
@@ -133,15 +136,9 @@ public:
     std::array<std::uint8_t, config_size> back{};
     if (auto r = transfer(std::array<std::uint8_t, 1>{opcode::read_config}, back); !r)
       return r;
-    if (back != *image) {
-      bool zeros = true, ones = true;
-      for (const std::uint8_t b : back) {
-        zeros = zeros && b == 0x00;
-        ones = ones && b == 0xFF;
-      }
-      return std::unexpected(zeros || ones ? serial_bus::device_error::wrong_id
-                                           : serial_bus::device_error::verify_failed);
-    }
+    if (back != *image)
+      return std::unexpected(undriven(back) ? serial_bus::device_error::wrong_id
+                                            : serial_bus::device_error::verify_failed);
     if (auto r = command(opcode::init); !r)
       return r;
     delay_->wait_us(t_por_us);
@@ -159,7 +156,27 @@ public:
     return {};
   }
 
+  // Asks whether the chip still has the settings that start gave it; no result is taken. A
+  // chip that is gone, or lost its power for a moment, reads as one without edges, so a
+  // program that hears nothing asks this. `wrong_id`: nothing drives MISO, or it is held.
+  // `restarted`: the settings are others, so the chip measures nothing that was asked for;
+  // started() is false from then on, and start begins anew. `sequence` when not started.
+  serial_bus::result<void> check() noexcept {
+    if (!started_)
+      return std::unexpected(serial_bus::device_error::sequence);
+    std::array<std::uint8_t, config_size> back{};
+    if (auto r = transfer(std::array<std::uint8_t, 1>{opcode::read_config}, back); !r)
+      return r;
+    if (back == *config_image(cfg_)) // which start has accepted
+      return {};
+    if (undriven(back))
+      return std::unexpected(serial_bus::device_error::wrong_id);
+    started_ = false;
+    return std::unexpected(serial_bus::device_error::restarted);
+  }
+
   // One result of channel n (1 to 4): empty when its FIFO is, bad_value when out of range.
+  // A MISO that is held low gives index 0 and time 0, which only drain can tell from an edge.
   serial_bus::result<gpsdo::tdc_raw> read_channel(unsigned n) noexcept {
     if (n < 1 || n > channels)
       return std::unexpected(serial_bus::device_error::out_of_range);
@@ -174,7 +191,9 @@ public:
   // Reads every channel until all are empty or `max_rounds` bursts were read (0: one more
   // than the deepest FIFO). sink(channel 1..4, gpsdo::tdc_raw) gets each result, channel
   // by channel within a round, so each channel's results arrive in order. A bus error ends
-  // the drain: the results of the failed burst are lost (the chip popped them).
+  // the drain: the results of the failed burst are lost (the chip popped them). So does a
+  // burst of zeros alone, `wrong_id`: something holds MISO low. An edge at index 0 and time
+  // 0 on all four channels at once would look the same.
   template <class Sink>
   serial_bus::result<drain_report> drain(Sink&& sink, unsigned max_rounds = 0) noexcept {
     const unsigned depth = fifo_depth(cfg_.high_resolution);
@@ -193,6 +212,10 @@ public:
       if (auto r = transfer(w, b); !r) {
         ++lost_bursts_;
         return std::unexpected(r.error());
+      }
+      if (b == std::array<std::uint8_t, result_size * channels>{}) {
+        ++lost_bursts_;
+        return std::unexpected(serial_bus::device_error::wrong_id);
       }
       ++rep.rounds;
       bool any = false;
@@ -220,6 +243,7 @@ public:
     return rep;
   }
 
+  // Whether start succeeded and no check has found the settings gone.
   [[nodiscard]] constexpr bool started() const noexcept { return started_; }
   [[nodiscard]] constexpr const config& configuration() const noexcept { return cfg_; }
   [[nodiscard]] constexpr const gpsdo::converter_config& converter() const noexcept {
@@ -227,9 +251,18 @@ public:
   }
   [[nodiscard]] constexpr std::uint64_t rejected() const noexcept { return rejected_; }
   [[nodiscard]] constexpr std::uint64_t full_drains() const noexcept { return full_drains_; }
+  // Drains that ended in an error, a bus's or a held MISO's: what that burst held is lost.
   [[nodiscard]] constexpr std::uint64_t lost_bursts() const noexcept { return lost_bursts_; }
 
 private:
+  // All zeros or all ones: what a line reads that nobody drives, or that something holds.
+  static constexpr bool undriven(std::span<const std::uint8_t> bytes) noexcept {
+    const std::uint8_t first = bytes.front();
+    for (const std::uint8_t b : bytes)
+      if (b != first)
+        return false;
+    return first == 0x00 || first == 0xFF;
+  }
   serial_bus::result<gpsdo::tdc_raw>
   decode(std::span<const std::uint8_t, result_size> b) const noexcept {
     const auto x = gpsdo::decode_result(b, conv_);

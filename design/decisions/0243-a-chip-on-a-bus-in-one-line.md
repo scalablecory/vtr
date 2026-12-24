@@ -31,7 +31,7 @@ library, in the components' `examples/`: `i2c_target.hpp` with `i2c_target.cpp` 
 bench) and `i2c_target_pi.cpp` (a Pi 3), `gpio_target.hpp` with `gpio_target.cpp`,
 `rp2350_target.cpp` (the tasks of both headers on a Pico 2), `spi_target.cpp`,
 `pwm_target.cpp` and `adc_target.cpp`. Those of the two chips are built:
-`skyworks_power.cpp`, and `sciosense`'s faults and gauge.
+`skyworks_power.cpp` and `sciosense_faults.cpp`.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes
@@ -98,7 +98,13 @@ only by the check in `drain`.
   is not `timeout`, which is the controller's own bound. `canceled` stays what the program
   asked for: a second form takes the program's own token too, and whichever came first
   gives the name. A call whose enumeration has no `timed_out` does not compile, with a
-  sentence that says so.
+  sentence that says so. The error need not be in a `std::expected`: a result with a code
+  of its own, as `dns::result` has, gets one line beside its type,
+  `status& outcome_of(result& r) { return r.code; }`, found by argument-dependent lookup.
+  One function that returns a reference serves for reading the code and for setting it,
+  where two functions could disagree. It may also return a reference to something that
+  holds the code, so a `completion` names its status. The program's token comes before the
+  call, so that the call, a lambda, ends the line.
 - **4. The bytes on the wire are in a pool that the program names once, before the bus.**
   `chip_at` takes any `buffer_pool`: `paged_buffer_pool` where there is memory, which
   grows and is the ordinary choice, and `fixed_buffer_pool` on a small chip. The bus gives
@@ -203,7 +209,7 @@ without an operating system yet, and nothing has run on an RP2350.
 | `read_register`, `write_register`, `command` | the program's pool, one buffer until the end | no: an object in the caller's frame | nothing |
 | `read_volts` | none | no | nothing |
 | `measure` | `adc::samples<N>`, the caller's | no | nothing |
-| `within`, around any of them | none | no | nothing |
+| `within`, around any of them | none | no | nothing; a coroutine inside it has a frame of its own, which Clang does not put into the caller's |
 | `when_ready`, `button.pressed()` | as the call inside; none | one, until it returns | its frame, from the image's frame pool; Clang puts it into the caller's |
 | `exec::run` | none | the starter that it has today | its frame, once |
 

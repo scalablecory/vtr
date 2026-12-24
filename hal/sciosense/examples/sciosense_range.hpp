@@ -22,7 +22,7 @@ inline std::int64_t picoseconds(tdc_raw from, tdc_raw to) {
 std::expected<double, const char*> distance(auto& tdc, auto& delay, auto fire) {
   constexpr std::int64_t longest = 10'000'000;                        // ps, there and back: 1.5 km
   constexpr double metres_per_picosecond = 299'792'458.0 / 2 * 1e-12; // light, one way of two
-  constexpr const char* flooded = "too many edges: stray light, or a fault on the data line";
+  constexpr const char* flooded = "too many edges: stray light, or noise on an input";
 
   // Edges that came since the last shot do not belong to this one.
   const auto emptied = tdc.drain([](unsigned, tdc_raw) {});

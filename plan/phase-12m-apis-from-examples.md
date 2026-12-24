@@ -2710,17 +2710,20 @@ Each batch of 12l appends its components' items under its own heading below.
             (`designware_i2c_test`).
 - [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
       number, and a chip that says whether it is still there.
-      Target example: examples/sciosense_target.cpp (new): the rangefinder and the gauge,
-      with no arithmetic on periods and no guess by the time.
+      Target example: the rangefinder and the gauge, with no arithmetic on periods.
       - `return periods * 100'000 + to.stop - from.stop;` breaks 1: wanted
         `tdc.picoseconds(from, to)`.
       - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
         breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
-      - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
-        settings back.
-      - "Six zero bytes are a valid result" breaks 2: a data line that is held low gives
-        edges at period 0. Wanted an error from `drain` when every channel, enabled or not,
-        reads zeros.
+      - [x] A converter says whether it still has its settings: `tdc.check()` reads them
+            back, and gives `restarted` when they are gone (decision 0243, item 12;
+            `sciosense_test`, `examples/sciosense_faults.cpp`).
+      - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
+            Before, each `drain` gave 68 edges at period 0.
+      - [ ] The GPSDO HAT's firmware never calls `check()`: a converter that lost its
+            supply alone stays silent there until the image starts again.
+      - Holds 2: what the driver can see of a missing, restarted or held chip is an error
+        with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
       - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
         on the model and on a board.
