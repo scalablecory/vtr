@@ -1,0 +1,26 @@
+[
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+    "from": "      unmap_all();\n      return refuse();\n    }\n    mapped_second_ = true;",
+    "to": "      return refuse();\n    }\n    mapped_second_ = true;",
+    "test": "bcm2835_dma_test",
+    "why": "no case refuses a copy's destination and then looks at the source's mapping (BCM2835 review of 2026-12-23, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp",
+    "from": "dma_regs::cs_active | dma_regs::cs_wait_writes | priorities",
+    "to": "dma_regs::cs_active | dma_regs::cs_wait_writes | (priorities & 0)",
+    "test": "bcm2835_dma_test",
+    "why": "no case reads CS's two priority fields back (BCM2835 review of 2026-12-23, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp",
+    "from": "a->value + n <= 0x1'0000'0000ull",
+    "to": "a->value + n != 0",
+    "test": "bcm2835_dma_test",
+    "why": "no case's domain gives an address past 32 bits (BCM2835 review of 2026-12-23, 'Tests that prove nothing')",
+    "expect": "survives"
+  }
+]

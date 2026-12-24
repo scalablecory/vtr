@@ -84,6 +84,7 @@ phase 13h by backlog item).
 | [2026-12-20-m5-prototype-read-inventory.md](2026-12-20-m5-prototype-read-inventory.md) | Supporting read inventory for the M5 prototype review | 2026-12-20 | unnumbered | not counted |
 | [2026-12-20-m5-prototype.md](2026-12-20-m5-prototype.md) | M5 I/O prototype functional correctness | 2026-12-20 | 4 (PRV-) | 0 |
 | [2026-12-20-vtune-profile.md](2026-12-20-vtune-profile.md) | Ad-hoc VTune profiling wrapper | 2026-12-20 | 3 (VTP-) | 0 |
+| [2026-12-23-bcm2835-dma-buses-gpio.md](2026-12-23-bcm2835-dma-buses-gpio.md) | `hal/bcm2835`: the DMA engine, PL011 over DMA, BSC, SPI0, AUX SPI, GPIO | 2026-12-23 | 8 (BDG-) | 8: BDG-01 to 08 (not cited) |
 | [2026-12-23-sdio-xhci-pcie.md](2026-12-23-sdio-xhci-pcie.md) | the SDIO bus and `sdio_slot`, xHCI's tables as pages, PCIe enumeration | 2026-12-23 | 12 (SXP-) | 0 |
 | [2026-12-23-whole-repo/](2026-12-23-whole-repo/README.md) | The whole repository, read for performance and design; every file, nothing run | 2026-12-23 | 78 (WR-) | 68: WR-C1; WR-H1, 4, 5, 16; WR-I2; WR-N3, 5, 6, 8, 9; WR-S2, 3; WR-T1, 5, 9 (phase 12k); WR-A1 to 7, 9, 10; WR-C2 to 10; WR-H3, 6 to 12, 15; WR-I1, 3 to 6; WR-N1, 2, 4, 7, 10, 12 to 15; WR-S6 to 8; WR-T2 to 4, 6 to 8, 10, 11 (not cited) |
 <!-- end generated -->
