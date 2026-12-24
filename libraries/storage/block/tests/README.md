@@ -31,6 +31,13 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 The FUA write-back mutation survived until the FUA test overwrote an unflushed block.
 
+## block_power_test
+
+`tests/block_power_test.cpp`, on `block::memory_device`: a flush does not cover a write that
+is in flight when it is asked for; a flush that failed loses some of the writes it covered,
+and the next one succeeds without them, unless `failed_flush_loses` is off; without a
+volatile cache, and with FUA, a cut tears the write on its way and no completed one.
+
 ## block_cache_test
 
 `tests/block_cache_test.cpp`, on `vtr/block/sector_cache.hpp`: the slot given up is unused,

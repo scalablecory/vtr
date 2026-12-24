@@ -31,7 +31,7 @@
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
   "from": "      r.where = place::cache; // larger than the whole log",
-  "to": "      return std::memcpy(at(media_, r.lba, r.count).data(), data.data(), data.size()), void();",
+  "to": "      return (void)std::memcpy(at(media_, r.lba, r.count).data(), data.data(), data.size());",
   "test": "block_test",
   "why": "a write larger than the log stays unflushed (the cache holds it), not written through"
  },

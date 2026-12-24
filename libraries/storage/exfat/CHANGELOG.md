@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Hazard, not new: a `sync()` after a failed one can report success for lost data.
 - With an optimizing Clang an operation takes at most 22 KB of coroutine frames at once,
   not 58, so a board with 64 KB can repair a card: nine coroutines are no longer part of
   their callers' frames. A sector that is not cached takes two frames from the pool for it.

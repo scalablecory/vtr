@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `memory_device` keeps no more than `io::block_device` promises, so a program's test may
+  fail where it passed. A flush covers the writes that had completed, not those in flight;
+  a flush that fails loses some of what it covered, and the next one succeeds
+  (`memory_options::failed_flush_loses`, on by default); a power cut can tear a FUA write
+  on its way, or any write on its way to a disk without a cache.
 - A usage guide, `USAGE.md`: a game's score that survives a power cut, on a disk in memory
   and on a file. Its examples replace `block_example`.
 - New: `testing/torn_writes.hpp`, sweeps of power cuts that tear the write they interrupt

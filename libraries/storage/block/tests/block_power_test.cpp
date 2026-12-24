@@ -110,7 +110,8 @@ TEST_CASE("block: a flush does not cover a write that is still in flight") {
   CHECK_EQ(d.held(5, 0x22), 0u);
   CHECK_EQ(d.held(11, 0x33), 0u);
 
-  // They keep their data past that flush, and the next one covers them.
+  // They keep their data past a flush that saves an older write, and the next one covers them.
+  REQUIRE(d.write(20, 1, 0x66));
   d.begin(late, 5, 1, 0x44);
   d.begin(later, 9, 3, 0x55);
   REQUIRE(d.flush());

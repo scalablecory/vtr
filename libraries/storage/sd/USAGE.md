@@ -315,7 +315,14 @@ and then:                  read
   the program asks `ready()`: it calls `init` until a card is there.
 
 The number is the card's own, from its maker. Some cheap cards of one kind have the same
-one, and count as one card. The little lock on the side of a card is not looked at either.
+one, and count as one card.
+
+**The little lock on the side of a card is looked at only if you ask for it.** The card
+does not know how its lock stands; only a slot with a wire for it does. If the board has
+that wire, and the controller tells (`sdhci::host` does, the Pi's `sdhost` cannot), put
+`sd::obeys_lock<...>` around the slot's type. A locked card can then only be read: a
+write throws, with the code `read_only`. Without the wire do not: every card may then
+look locked.
 
 **A card that was changed on a PC and put back is the same card.** Nothing here notices
 it. A file system that was open meanwhile then writes over it from what it remembers. If

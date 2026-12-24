@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- New: `host::write_protected()`, the card's lock switch, which the card driver asks for
+  only in a slot declared `sd::obeys_lock<host<...>>`.
 - Fixed: over a domain that is not coherent, an ADMA2 read whose first or last cache line
   also holds bytes outside its lease could lose received bytes behind a success. It goes
   through the data port now (`adma2_stats::by_port`).
