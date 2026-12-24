@@ -209,10 +209,12 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
       c->resp = c->more.take(http::response_more::part::body);
     std::span<const std::byte> rest =
         c->fwd ? c->fwd.bytes().subspan(c->fwd_sent) : std::span<const std::byte>(c->resp.bytes());
-    // END_STREAM goes with the last of the response's buffers.
+    // END_STREAM goes with the last of the response's buffers, or with its trailers.
     const bool last = !c->more.holds() || c->more.size(http::response_more::part::body) == 0;
-    const data_written w = c_->write_data(id, rest, ends_after(*c) && last, out_.spare());
-    if (w.written == 0)
+    const bool end = ends_after(*c) && last;
+    const data_written w = end && c->more.holds() ? end_with_more(*c, rest) // trailers?
+                                                  : c_->write_data(id, rest, end, out_.spare());
+    if (w.written == 0 && !w.ended) // no room until the flush
       break;
     out_.commit(static_cast<std::uint32_t>(w.written));
     if (c->fwd)
@@ -223,6 +225,32 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
       response_done(*c);
   }
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
+}
+
+// The last of a response that holds more than its buffer (fill_output writes the result as
+// write_data's): with no trailers, `rest` as DATA with END_STREAM; with trailers, `rest`
+// without it, and once the body is out the trailers in one HEADERS frame with END_STREAM
+// (RFC 9113 8.1), or nothing until out_ is flushed. A section over response_room, or one
+// write_headers refuses (a field HTTP/2 cannot carry), resets the stream instead
+// (INTERNAL_ERROR, counted in oversized_heads; ended, nothing written): its body is out, so
+// no status can answer it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+data_written server_connection<Stream, Timers, Handler, Storage>::end_with_more(
+    stream_ctx& c, std::span<const std::byte> rest) noexcept {
+  const header_list hl{{}, {}, c.more.fields(http::response_more::list::trailers)};
+  if (hl.fields.empty() || !rest.empty())
+    return c_->write_data(c.id, rest, hl.fields.empty(), out_.spare());
+  const std::size_t bound = c_->headers_bound(hl);
+  if (bound <= response_room) {
+    if (out_.tailroom() < bound)
+      return {};
+    if (auto w = c_->write_headers(c.id, hl, true, out_.spare()))
+      return {.taken = 0, .written = *w, .ended = true};
+  }
+  ++stats_->oversized_heads;
+  c_->reset(c.id, error_code::internal_error);
+  c.request_done = true; // reset: nothing more comes
+  return {.taken = 0, .written = 0, .ended = true};
 }
 
 // The origin's rules are alt_svc_handler's. The connection's SETTINGS went out before any

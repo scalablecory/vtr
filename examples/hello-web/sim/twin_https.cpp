@@ -148,6 +148,7 @@ task<void> get_h2(net::stack& client, buffer_pool& pool, exec::executor& ex, cli
       (*out)[i].handshake = true;
       (*out)[i].alpn = "h2";
       (*out)[i].code = rs[i].status;
+      (*out)[i].order = rs[i].order;
       (*out)[i].body.assign(reinterpret_cast<const char*>(bodies[i].data()), rs[i].body_size);
     }
     co_await c.close();
@@ -444,6 +445,9 @@ TEST_CASE("hello-web https twin: an HTTP/2 POST body several times the connectio
   CHECK_EQ(h2[0].body, R"({"id":3,"name":"big"})"sv);
   CHECK_EQ(h2[1].code, 200);
   CHECK_EQ(h2[2].code, 200);
+  // The GETs, sent after the POST's HEADERS, complete while its body still streams.
+  CHECK_EQ(h2[1].order + h2[2].order, 3u);
+  CHECK_EQ(h2[0].order, 3u);
   CHECK_EQ(host.request_h2({"/items/3"})[0].body, R"({"id":3,"name":"big"})"sv);
   CHECK_EQ(host.env.https->handshakes, 2u); // one connection for the three streams
   // The body held no more than the stream's buffers: in, out and body_buffers + 1.

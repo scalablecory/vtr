@@ -8,6 +8,7 @@ is not installed is skipped and named. A TEST_BINARY of this tree must pass both
 output has times in it). First of all a program is asked for its mappings and for a block, so
 that a preload that did nothing cannot pass for one that worked.
 """
+import concurrent.futures
 import os
 import pathlib
 import shutil
@@ -101,7 +102,9 @@ def main(argv):
             if shutil.which(call[0]) is None:
                 print('%s: not installed, skipped' % name)
                 continue
-            without, over = run(call), run(call, shim)
+            # Both runs at once: the compiler's pair is most of the test's time.
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                without, over = pool.map(lambda preload: run(call, preload), (None, shim))
             good = over.returncode == without.returncode and (
                 over.stdout == without.stdout and over.stderr == without.stderr
                 if same_output else over.returncode == 0)

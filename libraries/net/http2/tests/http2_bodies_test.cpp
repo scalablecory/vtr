@@ -67,21 +67,43 @@ struct bodies_h {
   }
 };
 
+// An awaited handler (a coroutine, run as the stream's task): answers a POST as bodies_h
+// does, after a suspension, so the body it reads was gathered before its task started.
+struct awaited_bodies_h {
+  exec::executor* ex = nullptr;
+  vtr::task<void> operator()(const http::request& rq, http::response& rs) {
+    (void)co_await ex->sleep_for(milliseconds(1));
+    bool same = true;
+    for (std::size_t i = 0; i < rq.body.size(); ++i)
+      same = same && static_cast<char>(rq.body[i]) == pattern_at(i);
+    rs.write("awaited ");
+    rs.write_number(rq.body.size());
+    rs.write(same ? " same" : " differs");
+  }
+};
+
 // The response buffers, a base of their own so they outlive the fixture's drain.
 struct responses_base {
   fixed_buffer_pool<16384, 16> responses;
 };
 
 // Buffers of 16 KiB for the connection and the responses (so 100 KiB is several of them).
-struct bodies_fixture : responses_base, fixture_t<bodies_h, 16384> {
-  bodies_fixture() { scfg.limits.max_body = 64 * 1024; }
+template <class H>
+struct bodies_fixture_of : responses_base, fixture_t<H, 16384> {
+  bodies_fixture_of() {
+    this->scfg.limits.max_body = 64 * 1024;
+    if constexpr (requires { this->h.ex; })
+      this->h.ex = &this->ex;
+  }
   sim::legacy::stream serve_over(alloc::arena_memory& memory) {
-    auto [client, server] = sim::legacy::make_stream_pair(b, stream_cfg);
-    ex.spawn(http2::serve_connection(std::move(server), ex, conn_pool, responses, h, scfg, sstats,
-                                     stop.token(), memory));
+    auto [client, server] = sim::legacy::make_stream_pair(this->b, this->stream_cfg);
+    this->ex.spawn(http2::serve_connection(std::move(server), this->ex, this->conn_pool, responses,
+                                           this->h, this->scfg, this->sstats, this->stop.token(),
+                                           memory));
     return std::move(client);
   }
 };
+using bodies_fixture = bodies_fixture_of<bodies_h>;
 
 task<void> send(client_t& c, http2::client_request rq, slot& sl, bool* done) {
   const http2::client_request rqs[] = {rq};
@@ -119,6 +141,24 @@ TEST_CASE("h2 bodies: a 60 KiB body reaches a buffered handler whole, then the n
   f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes("abc")}, s2, &d2));
   REQUIRE(f.run_until([&] { return d2; }, seconds(5)));
   CHECK_EQ(s2.text(), "size 3 same");
+  CHECK_EQ(f.sstats.arena_refusals, 0u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 bodies: a 60 KiB body reaches an awaited handler whole, gathered past the "
+          "connection buffer") {
+  bodies_fixture_of<awaited_bodies_h> f;
+  alloc::arena_memory memory{};
+  auto s = f.serve_over(memory);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const std::string body = pattern(60 * 1024);
+  REQUIRE(body.size() > 16384u * 3); // past the stream's buffer, several times over
+  slot sl;
+  bool done = false;
+  f.ex.spawn(send(c, {.method = "POST", .authority = "h", .body = as_bytes(body)}, sl, &done));
+  REQUIRE(f.run_until([&] { return done; }, seconds(5)));
+  CHECK_EQ(sl.r.status, 200);
+  CHECK_EQ(sl.text(), "awaited 61440 same");
   CHECK_EQ(f.sstats.arena_refusals, 0u);
   REQUIRE(f.run(close(c)));
 }

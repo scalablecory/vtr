@@ -35,10 +35,13 @@ struct frugal_system : linux_heap_system<frugal_provider> {
 };
 using frugal_heap = system_heap<frugal_system>;
 
-// What the kernel says of the mappings that hold `blocks`: the bytes in memory, and those of
-// them in transparent huge pages.
+// What the kernel says of the mappings that hold `blocks`: the bytes in memory, those of them
+// in transparent huge pages, and whether every one of the mappings was advised to take huge
+// pages (MADV_HUGEPAGE, `hg` in VmFlags). How many huge pages the kernel gives depends on
+// what it has free, so a test asserts the advice, and compares `huge` only with itself.
 struct backing {
-  std::size_t resident = 0, huge = 0;
+  std::size_t resident = 0, huge = 0, mappings = 0, advised = 0;
+  bool all_advised() const { return mappings > 0 && advised == mappings; }
 };
 backing backing_of(const std::vector<std::byte*>& blocks) {
   std::ifstream smaps("/proc/self/smaps");
@@ -54,10 +57,13 @@ backing backing_of(const std::vector<std::byte*>& blocks) {
         const auto at = reinterpret_cast<std::uintptr_t>(block);
         counted = counted || (at >= first && at < last);
       }
+      total.mappings += counted ? 1 : 0;
     } else if (counted && std::sscanf(line.c_str(), "Rss: %zu kB", &kib) == 1) {
       total.resident += kib << 10;
     } else if (counted && std::sscanf(line.c_str(), "AnonHugePages: %zu kB", &kib) == 1) {
       total.huge += kib << 10;
+    } else if (counted && line.starts_with("VmFlags:")) {
+      total.advised += (line + " ").find(" hg ") != std::string::npos ? 1 : 0;
     }
   }
   return total;
@@ -79,14 +85,16 @@ bool has_huge_pages() { return alloc::mmap_provider{}.page_sizes().contains(allo
 
 } // namespace
 
-TEST_CASE("gheap linux: huge pages back its segments, and stay whole while blocks come and go") {
+TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while blocks come "
+          "and go") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
   const auto blocks = fill<eager_heap>(16000, 4000); // some 63 MiB in 2 MiB segments
   const backing full = backing_of(blocks);
-  std::printf("  %zu MiB resident, %zu MiB in huge pages\n", full.resident / mib, full.huge / mib);
+  std::printf("  %zu MiB resident, %zu MiB in huge pages, %zu of %zu mappings advised\n",
+              full.resident / mib, full.huge / mib, full.advised, full.mappings);
   CHECK(full.resident >= 60 * mib);
-  CHECK(full.huge >= full.resident / 2); // the kernel may run short of them
+  CHECK(full.all_advised());
   std::vector<std::byte*> kept;
   for (std::size_t i = 0; i < blocks.size(); ++i)
     if (i % 100 == 0) // several in every segment
@@ -96,7 +104,7 @@ TEST_CASE("gheap linux: huge pages back its segments, and stay whole while block
   for (int i = 0; i < 100; ++i)
     eager_heap::collect();
   const backing sparse = backing_of(kept);
-  CHECK(sparse.huge >= full.huge); // no page of a segment in use went back
+  CHECK(sparse.huge >= full.huge); // no huge page of a segment in use was split or went back
   CHECK_EQ(eager_heap::stats().store.returned, 0u);
   for (std::byte* block : kept)
     eager_heap::deallocate(block);
@@ -106,13 +114,14 @@ TEST_CASE("gheap linux: huge pages back its segments, and stay whole while block
   CHECK(eager_system::memory().mapped_bytes() < mib); // but the heap's own pages and its map
 }
 
-TEST_CASE("gheap linux: a large block is backed by huge pages, and goes back whole") {
+TEST_CASE("gheap linux: a large block asks for huge pages, and goes back whole") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
   const auto blocks = fill<eager_heap>(1, 32 * mib);
   const backing full = backing_of(blocks);
-  std::printf("  %zu MiB in huge pages\n", full.huge / mib);
-  CHECK(full.huge >= 16 * mib);
+  std::printf("  %zu MiB in huge pages, %zu of %zu mappings advised\n", full.huge / mib,
+              full.advised, full.mappings);
+  CHECK(full.all_advised());
   eager_heap::deallocate(blocks[0]);
   eager_heap::collect();
   CHECK_EQ(eager_heap::stats().store.held, 0u);

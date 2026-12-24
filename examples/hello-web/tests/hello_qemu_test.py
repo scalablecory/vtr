@@ -83,11 +83,13 @@ synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump
 twice beside it.
 
 With --h3 too (hello_web_qemu: hello.cpp passes web::h3{}), after the certificate's checks:
-aioquic (h3_fetch.py, h3_client.py; curl here has no HTTP/3, so no --http3-only) GETs /,
-/items/1, /items/9, /metrics and the dashboard over HTTP/3 on UDP 443 on one connection,
-pinning the printed key; port 80 announces `h3=":443"; ma=86400, h2=":443"; ma=86400` by
-Alt-Svc and TCP 443 `h3=":443"; ma=86400`; and a client follows Alt-Svc from curl's
-HTTP/2 answer to HTTP/3 for the same body.
+aioquic (h3_fetch.py, h3_client.py) GETs /, /items/1, /items/9, /metrics and the dashboard
+over HTTP/3 on UDP 443 on one connection, pinning the printed key; port 80 announces
+`h3=":443"; ma=86400, h2=":443"; ma=86400` by Alt-Svc and TCP 443 `h3=":443"; ma=86400`;
+and a client follows Alt-Svc from curl's HTTP/2 answer to HTTP/3 for the same body. Then
+decision 0222's curl (`--http3-only`, h3_fetch.check_curl) GETs the checks' paths on one
+QUIC connection, each answer `%{http_version}` 3, and follows Alt-Svc from HTTPS over TCP
+to HTTP/3 (`--alt-svc`). Without that curl the test is skipped.
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns NAME] [--ipv6]
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
@@ -1087,6 +1089,11 @@ def main():
     if not ntp_peer.available():
         print('SKIP: chronyd not installed')
         sys.exit(77)
+    curl_h3 = h3_fetch.curl_h3() if h3 else None
+    if h3 and curl_h3 is None:
+        print('SKIP: curl with HTTP/3 is not built (tools/interop/fetch-curl-h3.sh, '
+              'decision 0222)')
+        sys.exit(77)
     netns.reexec_in_netns(mount=True)
     netns.setup_tap('tap0', HOST_ADDR + '/24')
     six = []
@@ -1186,6 +1193,10 @@ def main():
                     hosts.append(slaac)
                 h3_problem = h3_fetch.check_host(hosts, 443, checks, pem, pin, announced,
                                                  lambda s: print('hello_qemu: ' + s))
+                if h3_problem is None:  # curl too, on hello-web's own HTTP/3 (decision 0222)
+                    h3_problem = h3_fetch.check_curl(curl_h3, hosts, 443, checks, pem, pin,
+                                                     lambda s: print('hello_qemu: ' + s),
+                                                     tempfile.mkdtemp(prefix='vtr-hello-'))
                 if h3_problem:
                     raise RuntimeError(h3_problem)
         schemes = [None] if tls is None else [None, tls]
