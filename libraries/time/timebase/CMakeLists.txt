@@ -5,5 +5,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME timebase KIND portable HEADER_ONLY DEPS core wide)
 vtr_test(NAME timebase_test SOURCES tests/timebase_test.cpp DEPS timebase)
 vtr_benchmark(NAME timebase_bench SOURCES benchmarks/timebase_bench.cpp DEPS timebase)
-vtr_example(NAME timebase_example SOURCES examples/gnss_to_utc.cpp DEPS timebase
-            RUN FOOTPRINT timebase)
+vtr_example(NAME timebase_first SOURCES examples/timebase_first.cpp DEPS timebase
+  OUTPUT examples/timebase_first.out FOOTPRINT timebase)
+vtr_example(NAME timebase_counter SOURCES examples/timebase_counter.cpp DEPS timebase
+  OUTPUT examples/timebase_counter.out)
+vtr_example(NAME timebase_slew SOURCES examples/timebase_slew.cpp DEPS timebase
+  OUTPUT examples/timebase_slew.out)
+vtr_example(NAME timebase_trouble SOURCES examples/timebase_trouble.cpp DEPS timebase
+  OUTPUT examples/timebase_trouble.out)
+vtr_example(NAME timebase_check SOURCES examples/timebase_check.cpp DEPS timebase
+  OUTPUT examples/timebase_check.out)

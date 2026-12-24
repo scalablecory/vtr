@@ -42,6 +42,10 @@ the one that a real caller has over the one that shows a feature.
   one left.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
+- Show the comparison that goes against the library too, with its numbers, and say what to
+  use instead: `gheap`'s opening once promised what plain `malloc` does better. Run the
+  first program on the obvious alternative before you settle on it, and lead with what the
+  library wins.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
   corrected was a claim true of the example and false of a reader's program. Check each
   sentence that says what the library does against the header or a test, each loop against
@@ -101,7 +105,9 @@ does not exist yet.
   to record, not to reword.
 - Give it the sections and lines of `.claude/rules/readme.md`, and remove the component's
   entries under `headings` and `names-line` in `tools/check-release/ratchet.json`. Never
-  add one.
+  add one. An old example that you deleted may have an entry in `tools/lint/ratchet.json`,
+  and `deps` fails until it is gone: `tools/lint/source_lint.py --prune` removes it (check
+  that its diff shows only files you deleted), and nothing is ever added there either.
 - Link the guide in the opening: `[USAGE.md](USAGE.md) shows it in use.`
 - Verification is at most fifteen lines; the rest goes to `tests/README.md`.
 - End the `Untrusted input:` and `Footprint gate:` lines with a full stop: `rewrap.py`

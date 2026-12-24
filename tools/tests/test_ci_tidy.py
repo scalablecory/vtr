@@ -55,6 +55,26 @@ class TidyResults(unittest.TestCase):
                          ('clean', 'unchanged; 3 compiler contract tests current'))
         self.capture.assert_not_called()
 
+    def test_each_source_is_analyzed_once_from_its_first_command(self):
+        root = Path(run.ROOT)
+        bdir = root / 'build/linux-clang'
+        entries = [{'directory': str(bdir), 'file': str(root / 'libraries/first.cpp'),
+                    'command': 'c++ -DONE -c first.cpp'},
+                   {'directory': str(bdir), 'file': '../../libraries/first.cpp',
+                    'command': 'c++ -DTWO -c first.cpp'},  # the same source, by another name
+                   {'directory': str(bdir), 'file': str(root / 'libraries/second.cpp'),
+                    'command': 'c++ -c second.cpp'}]
+        (bdir / 'compile_commands.json').write_text(json.dumps(entries))
+        self.result()
+        dbs = {c.args[0][2] for c in self.capture.call_args_list}
+        self.assertEqual(len(dbs), 1)
+        db = dbs.pop()
+        self.assertNotEqual(db, str(bdir))
+        kept = json.loads((Path(db) / 'compile_commands.json').read_text())
+        self.assertEqual([e['command'] for e in kept],
+                         ['c++ -DONE -c first.cpp', 'c++ -c second.cpp'])
+        self.assertEqual(json.loads((bdir / 'compile_commands.json').read_text()), entries)
+
     def test_failed_analysis_retains_diagnostic_and_only_caches_passes(self):
         self.capture.side_effect = [(True, ''), (False, 'error: broken analysis')]
         result = self.result()
@@ -73,6 +93,25 @@ class TidyResults(unittest.TestCase):
         self.assertTrue(Path(result.log).is_file())
         self.assertEqual(result.detail, [])
         self.assertEqual(list(run.Ledger('tidy').data), ['linux-clang:libraries/first.cpp'])
+
+    def test_sources_nearest_the_root_go_first_and_the_rest_are_named_by_owner(self):
+        root = Path(run.ROOT)
+        files = ['libraries/net/http/src/a.cpp', 'libraries/core/core/src/b.cpp',
+                 'libraries/net/http/src/c.cpp', 'tools/d.cpp']
+        (root / 'build/linux-gcc').mkdir(parents=True)
+        (root / 'build/linux-gcc/vtr-manifest.json').write_text(json.dumps([
+            {'name': 'core', 'dir': str(root / 'libraries/core/core')},
+            {'name': 'http', 'dir': str(root / 'libraries/net/http')}]))
+        self.capture.side_effect = [(True, ''), (None, ''), (None, ''), (None, '')]
+        with patch.object(run, 'sources', return_value=files), \
+                patch('ci.tidy_contracts.ast_sources', return_value=(files, 3)), \
+                patch.object(run, 'tidy_units', return_value=[(f, 'stable') for f in files]):
+            result = self.result()
+        self.assertEqual([c.args[0][4] for c in self.capture.call_args_list], [
+            'libraries/core/core/src/b.cpp', 'libraries/net/http/src/a.cpp',
+            'libraries/net/http/src/c.cpp', 'tools/d.cpp'])
+        self.assertEqual(result.state, 'left')
+        self.assertEqual(result.unreached, ['tidy:libraries/net/http', 'tidy:tools'])
 
 
 class TidyMetadata(unittest.TestCase):

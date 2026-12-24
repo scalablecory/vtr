@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: a tank's level, a clock followed over a
+  network, appliances told apart on one meter, and what a filter gets wrong. They replace
+  `clock_filter.cpp`.
+- Hazards named in the README: "A gate needs a way out", "A NaN stays", "An `init`
+  that is refused leaves a filter certain of its state".
 - gpsdo-hat L4: `fit_noise` skips points whose AVAR or tau is not positive (a cornered
   hat's unresolved value) and is not ok with fewer than five left.
 

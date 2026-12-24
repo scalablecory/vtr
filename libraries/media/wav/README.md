@@ -33,7 +33,7 @@ API: `vtr/wav/wav.hpp` (`description`, `validate`, `header_bytes`, `write_header
 
 Examples: `examples/wav_chime.cpp` (a sound to a file), `examples/wav_record.cpp` (a
 stream whose length is not known in advance), `examples/wav_meter.cpp` (a file read in
-bounded memory).
+bounded memory), `examples/wav_picture.cpp` (the guide's picture).
 
 Untrusted input: the file's header and chunks; fuzzed by `wav_fuzz`.
 Footprint gate: `wav_footprint`.

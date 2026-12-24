@@ -1,0 +1,16 @@
+by hand:
+  read  +10: 40000001
+  write +10: 40000003
+  the read error is gone
+set:
+  read  +10: 40000003
+  write +10: 00000003
+  the read error is kept
+three at once:
+  read  +10: 40000003
+  write +10: 00000008
+  the read error is kept
+clear, once it is dealt with:
+  read  +10: 40000008
+  write +10: 40000008
+  the read error is gone

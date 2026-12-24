@@ -9,5 +9,9 @@ vtr_fuzz(NAME hatproto_frame_fuzz SOURCES fuzz/frame_fuzz.cpp DEPS hatproto
 vtr_fuzz(NAME hatproto_command_fuzz SOURCES fuzz/command_fuzz.cpp DEPS hatproto
          CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/command_corpus)
 vtr_benchmark(NAME hatproto_bench SOURCES benchmarks/hatproto_bench.cpp DEPS hatproto)
-vtr_example(NAME hatproto_example SOURCES examples/round_trip.cpp DEPS hatproto
-            RUN FOOTPRINT hatproto)
+vtr_example(NAME hatproto_read SOURCES examples/hatproto_read.cpp DEPS hatproto
+  OUTPUT examples/hatproto_read.out FOOTPRINT hatproto)
+vtr_example(NAME hatproto_command SOURCES examples/hatproto_command.cpp DEPS hatproto
+  OUTPUT examples/hatproto_command.out)
+vtr_example(NAME hatproto_noise SOURCES examples/hatproto_noise.cpp DEPS hatproto
+  OUTPUT examples/hatproto_noise.out)

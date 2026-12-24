@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::timebase`, include `<vtr/timebase/...>`, namespace `vtr::timebase`.
+
 Exact time representation for the GPSDO and its NTP and PTP servers: device time,
 timescales, protocol formats and the maps between clock domains. Header-only; the
 arithmetic is exact, and a conversion that cannot be rounds to nearest and says so.
@@ -14,29 +16,33 @@ arithmetic is exact, and a conversion that cannot be rounds to nearest and says 
 Conversions that cannot be exact round to nearest (ties away from zero) and say so in
 the header comments; the error bounds are tested.
 
-Example: `examples/gnss_to_utc.cpp` (a GPS week and time of week to TAI, a capture count
-to TAI and back, UTC and a civil date, and the pieces of the NTP and PTP formats).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/timebase_first.cpp` (a GPS week
+and second to a UTC date, over a leap second), `timebase_counter.cpp` (a clock from a
+wrapping timer), `timebase_slew.cpp` (an offset removed without a step),
+`timebase_trouble.cpp` (a truncated week, a stale leap table) and `timebase_check.cpp`
+(tests at compile time and around each leap second).
 
-Untrusted input: none (values, not bytes; `leap_table::add` refuses an announced leap
-second that is malformed or out of order, and the GNSS message parsers that will supply
-one need their own fuzz targets)
-Footprint gate: `timebase_footprint`
+`leap_table::add` refuses an announced leap second that is malformed or out of order; to
+parse the message that announces one is another library's work.
+
+Untrusted input: none (values, not bytes).
+Footprint gate: `timebase_footprint`.
 
 ## Files
 
 - `include/vtr/timebase/instant.hpp`: `instant` (TAI as signed Q64.64 seconds since
   1970-01-01, the PTP epoch; 2^-64 s resolution) and `duration`; civil dates
   (`days_from_civil`, `civil_from_days`).
-- `include/vtr/timebase/timescale.hpp`: `leap_table` (built in through 2017-01-01, TAI - UTC = 37 s; later
-  changes from GNSS or the IERS list with `add`, validated), UTC as POSIX seconds with a
-  flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap second at the end of the
-  current UTC day: NTP's leap indicator, PTP's leap61/leap59); GPS, Galileo and BeiDou
-  week/time-of-week and the resolution of truncated week numbers.
-- `include/vtr/timebase/fixed.hpp`: the generic pieces protocol formats are built from (the formats
-  themselves belong to the `ntp` and `ptp` libraries): binary fixed point of any width
-  (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since its
-  epoch), decimal units with a binary remainder (`split_decimal`, `join_decimal`: PTP's
-  nanoseconds plus 2^-16 ns correction), scaled counts (`to_scaled`: PTP's
+- `include/vtr/timebase/timescale.hpp`: `leap_table` (built in through 2017-01-01,
+  TAI - UTC = 37 s; later changes from GNSS or the IERS list with `add`, validated), UTC
+  as POSIX seconds with a flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap
+  second at the end of the current UTC day: NTP's leap indicator, PTP's leap61/leap59);
+  GPS, Galileo and BeiDou week and time of week.
+- `include/vtr/timebase/fixed.hpp`: the generic pieces protocol formats are built from
+  (the formats themselves belong to the protocol libraries): binary fixed point of any
+  width (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since
+  its epoch), decimal units with a binary remainder (`split_decimal`, `join_decimal`:
+  PTP's nanoseconds plus 2^-16 ns correction), scaled counts (`to_scaled`: PTP's
   TimeInterval), and `unwrap` for truncated values about a pivot (NTP eras, GNSS week
   rollovers).
 - `include/vtr/timebase/clock_map.hpp`: `counter_extender<Bits>` for wrapping hardware
@@ -44,11 +50,6 @@ Footprint gate: `timebase_footprint`
   period changes that keep time continuous: the NCO model); `rate_map` (TAI to TAI with a
   fractional frequency offset, composable and invertible); `slew` (removing an offset at
   a bounded rate, never stepping or going backwards).
-
-## Not supported
-UTC before 1972 (non-integer TAI - UTC); time zones; GLONASS time; the PTP Announce
-`currentUtcOffset` logic and NTP packet handling (protocols are out of scope here);
-smeared leap seconds (a `slew` can implement one).
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
@@ -65,11 +66,18 @@ Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
 
 ## Known hazards
 - **A stale leap table** gives UTC off by a second after an unannounced change. The table
-  must be fed from GNSS UTC parameters (which announce changes months ahead); the GPSDO
-  marks UTC as unverified when its table has not been confirmed recently.
+  must be fed from GNSS UTC parameters (which announce changes months ahead) or the IERS
+  list; nothing in it says how old it is.
 - **`unwrap` needs a pivot within half a wrap** of the true value (68 years for 32-bit
   NTP seconds, 512 weeks for 10-bit GPS weeks): use a recent time (GNSS time, the
   build date), never a default of zero.
+- **`counter_extender` goes back when it is not fed**: a reading more than half a wrap
+  after the last one is taken for one before it, and nothing reports it.
+
+## Not supported
+UTC before 1972 (non-integer TAI - UTC); time zones; a moment as text; GLONASS time; the
+PTP Announce `currentUtcOffset` logic and NTP packet handling (protocols are out of scope
+here); smeared leap seconds (a `slew` can implement one).
 
 ## Verification
 `tests/timebase_test.cpp` (`timebase_test`): civil dates against glibc `timegm`; the
@@ -85,7 +93,7 @@ and scheduling by inverse; rate map composition and inversion; slew monotonicity
 and exact completion; the rounded shift by a power of two against the rounded division on
 60,000 values, ties and the ends of the type. Mutations: `tests/mutations.json`.
 
-## Performance
+## Benchmarks
 `benchmarks/timebase_bench.cpp` (`timebase_bench`). 2026-12-09, Intel Core i7-4810MQ
 (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
 not pinned, under the machine lock at a load average of 1.0 to 1.2:

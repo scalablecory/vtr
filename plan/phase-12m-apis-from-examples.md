@@ -43,11 +43,14 @@ stack) go together.
 - [ ] Shared: the errors of a small library say what happened. Several components give an
       `enum class error` and no text, so each program writes the same `switch`. Components
       whose guides show it cite this item instead of asking for it alone: `wav`
-      ([guide](../libraries/media/wav/USAGE.md)) and `serial-bus`'s `device_error`, by way
-      of `ti` ([guide](../hal/ti/USAGE.md)). Wanted: `describe(error)` beside each
-      `enum class error`, the function that a decision 0096 domain has already
-      (`.claude/rules/errors.md`, "Throwing"), linked only when it is called.
+      ([guide](../libraries/media/wav/USAGE.md)), `audio-sample`
+      ([guide](../libraries/media/audio-sample/USAGE.md)) and `serial-bus`'s
+      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)). Wanted:
+      `describe(error)` beside each `enum class error`, the function that a decision 0096
+      domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
+      called.
       - `return "a damaged WAV file";` breaks 2: wanted `describe(used.error())`.
+      - `return "too loud for this format";` breaks 2: wanted `describe(result.error())`.
       - `return "nothing at this address: check the wiring and the address pin";` breaks
         2: wanted `describe(reading.error())`.
 - [ ] Shared: register models where a user can include them. A model in a driver's
@@ -66,6 +69,130 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
+      together, a callback awaited in one line, and frames in memory the program names.
+      Target example: examples/coro_target.cpp (new): the product page with
+      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
+      through `vtr::callback`, and every frame, the start's too, in a
+      `vtr::fixed_frames` the program declares.
+      - `int cents = 0, stock = 0;` breaks 1: wanted
+        `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.
+      - `bool await_ready() { return false; }` breaks 1: wanted
+        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
+      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
+        breaks 2: wanted one way in which a start says that it found no memory.
+      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
+        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
+        same for `when_all`.
+      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+      - `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: wanted a
+        compile error (the defect in phase 13j, "Coroutine frames").
+      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
+        wanted
+        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+      - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
+        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
+        it panics.
+      - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
+        what a hosted program needs, or the linker's message to name the target.
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
+      and a heap over one's own memory in one line. Target example:
+      examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
+      the program's own pages, its memory in use read from one number, and most of it back
+      without `give_back()` once most pictures are gone (the defects in phase 13i, "Memory
+      return").
+      - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
+        breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
+        `allocators`' choice for every heap, so its item decides it.
+      - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: wanted
+        `heap::stats().in_use`.
+      - `static provider& memory() noexcept {` breaks 3: wanted
+        `using heap = vtr::gheap::heap_over<my_pages, my_entropy>;`.
+      - "A ready-made heap anywhere but on Linux" breaks 4: wanted
+        `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
+        there.
+      - Holds 1: allocating, freeing and giving back are one call each, with no object to
+        make or pass, and Linux's heap needs no setting up.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
+      once, loads that know where their bytes end, and an object that leaves its list by
+      itself. Target example: examples/core_target.cpp (new): the picture reader with its
+      two errors declared in three lines and its numbers read from a span, and the chat
+      sessions with no destructor.
+      - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: wanted
+        `vtr::raise<vtr::malformed_data>();`.
+      - `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }`
+        breaks 1: wanted the names and texts of the codes, once.
+      - `return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};`
+        breaks 5: wanted `vtr::load_be32(file, 16)`, checked. A parser of packets pays for
+        each check, so the pointer form stays for code that has checked the whole header.
+      - `session(const session&) = delete; // a copy would have the links of the original`
+        breaks 5: wanted hooks that are not copied.
+      - `vtr::intrusive_list<session>::erase(*this);` breaks 1: wanted a hook that leaves
+        its list by itself, beside today's, which costs no destructor.
+      - `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks
+        1: wanted `for (const session& s : quietest_first_)`.
+      - "no 64-bit big-endian form" breaks 4: wanted `load_be64` and `store_be64`.
+      - Holds 2: the kinds are thrown and caught by names that say what failed.
+      - Holds 3: the same headers serve a program on an operating system and one without,
+        and a library's own codes need no change where the kind is caught.
+  - [ ] Defect: copying an element that is in an `intrusive_list` or `intrusive_queue`
+        copies its links, and the copy says `linked()`. Erasing the copy then cuts the
+        list at the original's neighbors, and destroying it goes unnoticed. Assigning one
+        linked element to another overwrites its links: `a = d` in a list of three left
+        `size()` at 1 and the list's destructor panicked. A test that copies and one that
+        assigns a linked element would show it.
+  - [ ] An `intrusive_queue` destroyed with elements in it says nothing, where
+        `intrusive_list` asserts that it is empty: assert it too, or say why not.
+- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
+      that combine in a line, and containers that hear of the end of memory. Target
+      example: examples/allocators_target.cpp (new): the drum machine whose sounds are
+      vectors on `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by
+      hand.
+      - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: wanted
+        `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
+      - `bool is_fast(const void* p) {` breaks 4: wanted
+        `vtr::alloc::first_of<fast, default_pool>`.
+      - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2:
+        wanted the same line, and `std::bad_alloc`. It decides `gheap`'s item too. The
+        panic dates from builds without exceptions, as `std_adapter.hpp`'s comments still
+        say; `memory_resource_adapter` panics for the same reason.
+      - `vtr::alloc::from_pmr on_the_stack(&buffer);` breaks 2: wanted `nullptr` when the
+        resource throws.
+      - `struct counting_memory {` breaks 4: wanted
+        `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
+        `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
+      - "links the page source besides `vtr::allocators`" breaks 1: wanted
+        `vtr::allocators` to bring it, as for `coro`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/family_test.cpp`.
+  - [ ] Defect: `from_pmr::allocate` is `noexcept` and calls what may throw, so a
+        `monotonic_buffer_resource` over `null_memory_resource()` that is full ends the
+        program with `terminate`, where the concept promises `nullptr`. Shown by a program
+        with 64 bytes of room that asks for 4096. `from_std::allocate` does the same over
+        a `std::pmr::polymorphic_allocator`; over `std::allocator` it returns `nullptr`.
+- [ ] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
+      lease in one call, and a lease is shared without planning for it. Target example:
+      examples/buffer_target.cpp (new): the page with its header and the chat message,
+      with no `memcpy`, cast or length written by hand.
+      - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1:
+        wanted `message.append("anna: lunch at 12");`.
+      - `put(page.append(size(line)), line);` breaks 1: wanted `page.append(line);`.
+      - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
+        breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
+      - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
+        `auto line = vtr::share(std::move(message));`, with room that the lease kept.
+      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
+        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
+        packet with the caller.
+      - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
+        is the one answer for "none left".
+      - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+      - Holds 4: what a program of packets needs is there.
+  - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
+        (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
+        where a body is sent to many or a head arrives in pieces, or remove them.
+
 ### Batch 2, I/O and the runtime's corners
 
 ### Batch 3, the web stack
@@ -80,7 +207,328 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 8, time
 
+- [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
+      degrees and a point in time, each in one call.
+      Target example: examples/nmea_target.cpp (new): position, speed and time printed
+      from a serial port in ten lines, with no arithmetic and no nested optional.
+      - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
+        breaks 4: wanted `fix->latitude->degrees()`, in a header of its own, since the
+        firmware uses no floating point here.
+      - `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
+        breaks 1: wanted `if (const auto at = fix->position())`.
+      - `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: wanted
+        `nmea::decode<gga>(s)`.
+      - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
+        `fix->utc(released)`, which corrects the week rollover.
+      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+      - `if (const auto sent = w.finish())` breaks 2: the shared item on error texts.
+      - Holds 3: the port, the length limit, a decoder of one's own and a machine without
+        an operating system change a type or a line.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
+      - Held by the release check: `tests/fields_test.cpp`, `tests/framer_test.cpp`,
+        `tests/pstm_writer_test.cpp`, `tests/sentences_test.cpp`.
+- [ ] `stability` ([guide](../libraries/time/stability/USAGE.md)): an estimator that owns
+      the past it looks back on, and takes its sample interval as a time.
+      Target example: examples/stability_target.cpp (new): a day's record with one hole
+      and one wild reading in it, printed with an error bar for each span, with no size
+      and no unit worked out by hand.
+      - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: wanted
+        `stability::record<adev<5>>`, sized by the longest span.
+      - `stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);` breaks
+        2: wanted `{.sample_every = 1s}`.
+      - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
+      - "gaps in the data (a missing sample must be filled by the caller or the record
+        split)" breaks 4: wanted `history.skip()`.
+      - "A `holdover` does not say that its history is too small" breaks 3: wanted
+        `history_too_small`, as the other estimators answer, and `loss.reset(record)`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/confidence_test.cpp`,
+        `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
+- [ ] `servo` ([guide](../libraries/time/servo/USAGE.md)): a loop set up by names and
+      units, that says when it is at its limit and what it refused.
+      Target example: examples/servo_target.cpp (new): the first program with a time
+      constant in seconds of `std::chrono`, one limit, and a line of output when the
+      steering has been at its limit for a minute.
+      - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
+        breaks 3: made for a clock only, and bare numbers; wanted
+        `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
+      - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
+        breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
+        three days of one a second gave the wrong sign in three runs of nine); wanted
+        one that keeps what a new measurement says nothing about.
+      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
+        wanted `steering.limited()`, and a count of the measurements refused.
+      - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
+      says how sure it is, and whose `phase_noise` can be set alone (today that makes it
+      hold on to its first guess for weeks).
+      Target example: examples/oscillator_target.cpp (new): the first program with an
+      uncertainty in each line, and the lines for temperatures never seen marked as such.
+      - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
+        `clock.predict(now, degrees)` with an uncertainty.
+      - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
+        `best.choose(first, second)`.
+      - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
+        for each oscillator, with four statistics of which the choice reads one; wanted
+        only what `choose` needs.
+      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
+      - Holds 3: with or without a thermometer, with forgetting, another span or window
+        and more oscillators are an argument each.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/oscillator/model.hpp model_config`.
+- [ ] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment that can be
+      printed, as a date and a time of day, in UTC or at a fixed offset from it.
+      Target example: examples/timebase_target.cpp (new): the first program without a
+      division or a modulo, and the clock of the timer printed to the nanosecond with no
+      cast.
+      - `of_day / 3600, of_day / 60 % 60,` breaks 1: wanted `timebase::civil(*utc)` with
+        `hour`, `minute` and `second`, or `timebase::format(*utc)`.
+      - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
+        `format`, with the number of digits.
+      - `if (!utc)` breaks 2: the shared item on error texts.
+      - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
+      - Holds 3: another satellite system, counter width, rate or format is a name or a
+        template argument.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `robust` ([guide](../libraries/time/robust/USAGE.md)): a window that owns its memory
+      and takes a `double`, and an outlier test in standard deviations.
+      Target example: examples/robust_target.cpp (new): the first program with readings in
+      degrees, one object, and no array.
+      - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: wanted
+        `robust::rolling_window<31> last;`.
+      - `const robust::hampel odd(15, 1);` breaks 2: wanted
+        `robust::hampel odd{.sigmas = 10, .step = 10}`.
+      - "A NaN stays" breaks 3: wanted `creep.add` that leaves it out and counts it.
+      - "rolling windows over doubles" breaks 4: wanted the window for `double`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
+      that takes times and errors, and leaves out what cannot be, with a way back.
+      Target example: examples/estimation_target.cpp (new): the clock over a network with
+      no matrix and no square, one line for a reading, and a clock that somebody set found
+      within ten readings.
+      - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
+        breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
+      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
+        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
+        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
+        a refusal that cannot be missed.
+      - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
+        `clock.update_unless_absurd(reading)`.
+      - "Extended and unscented filters" breaks 4: wanted the extended filter.
+      - Holds 3: the number of states, the matrices, the noise and the gate are the
+        caller's.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
+      of their kind, a step that says what each number is, and any number of outages.
+      Target example: examples/clocksim_target.cpp (new): the first program with no noise
+      parameter in it, and a year with an outage each month.
+      - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
+        breaks 1: wanted `clocksim::watch_crystal`, `tcxo` and `ocxo`, each with a source
+        for its numbers.
+      - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
+        `clock.step(1s, {.steered_by = loop.output()})`.
+      - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
+        without a word; wanted `bool`, as `add_jump` has.
+      - Holds 3: every noise, fault and receiver property is a field, and the program under
+        test is the caller's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
+- [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
+      kind, a loop that keeps its own steering, and errors that are not squared.
+      Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
+      with no noise parameter and nothing for the caller to report back.
+      - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
+        breaks 1: wanted `gpsdo::quartz::ovenized`, and for one receiver what
+        `characterizer` does for several.
+      - `loop.applied(now.request);` breaks 1: wanted
+        `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
+      - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
+        steps, and without this the loop left lock 22 to 53 times a simulated day; wanted
+        `gpsdo::discipline loop(about, times)`.
+      - "A healthy source is refused now and then" breaks 3: one to six times a simulated
+        day with the default `cusum_h` and a correct noise model; wanted once a month. Find
+        out whether the limit is too low or the model's innovations too wide.
+      - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
+        breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
+      - "receiver time-jump detection from receiver messages" breaks 4: wanted
+        `phase_sample::jumped`.
+      - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
+        `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
+        `vtr/gpsdo/clock_ensemble.hpp member_config`,
+        `vtr/gpsdo/clock_ensemble.hpp group_config`,
+        `vtr/gpsdo/clock_ensemble.hpp clock_ensemble_config`,
+        `vtr/gpsdo/compensation.hpp feedforward_config`,
+        `vtr/gpsdo/compensation.hpp calibration_config`,
+        `vtr/gpsdo/compensation.hpp dither_config`,
+        `vtr/gpsdo/discipline.hpp discipline_config`,
+        `vtr/gpsdo/ensemble.hpp ensemble_config`, `vtr/gpsdo/pps.hpp pps_config`,
+        `tests/capture_test.cpp`, `tests/clock_ensemble_test.cpp`.
+- [ ] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md)): records that say what
+      they are, times in units, and a program for the Pi.
+      Target example: examples/hatproto_target.cpp (new): the first program without a type
+      check by hand and without a scale factor.
+      - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
+        breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
+      - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
+        `second.time_uncertainty.ns()`.
+      - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
+        for each, for a Pi with only the serial line.
+      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
+        for the Pi.
+      - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 9, platform, the machine
+
+- [ ] `machine` ([guide](../libraries/platform/machine/USAGE.md)): a console in one line,
+      and a mapping that ends itself. Target example: examples/machine_target.cpp (new):
+      the disk driver of `examples/machine_dma.cpp` in six lines, on a model of a cache
+      that the library brings.
+      - `for (const char c : text)` breaks 1: wanted `machine::console_on<uart>`; the four
+        HALs write the same class.
+      - `memory.unmap(buffer, direction);` breaks 1: wanted
+        `const auto mapped = memory.map(buffer);`.
+      - `if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers`
+        breaks 4: wanted a `map` that refuses such a buffer.
+      - `device.read(*address);` breaks 4: wanted a hand-over that has the two barriers,
+        `memory.give(buffer, doorbell)`.
+      - `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
+        breaks 4: wanted `machine::testing::cached_memory<8192>`; the tests of `dwc2` have
+        such a model of their own.
+      - "implements what its compositions use from this list" breaks 2: wanted a type to
+        start from, that names each part still missing.
+      - Holds 3: the board, the port and the domain are types of the user's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `regs` ([guide](../libraries/platform/regs/USAGE.md)): registers and fields said
+      once, and named without `.template`. Target example: examples/regs_target.cpp (new):
+      the serial port of `examples/regs_hello.cpp`, with a wait that has its bound built
+      in, and a model whose FIFO is a lambda.
+      - `using fifo_full = field<flags, 5, 1, access::ro, bool>;` breaks 1: wanted
+        `using fifo_full = bit<5>;` inside `flags`.
+      - `for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)` breaks 1:
+        wanted `uart.get(flags::fifo_full)`.
+      - `if (looks == 1'000'000)` breaks 4: wanted
+        `uart.wait_until(flags::fifo_full, false, 5ms)`, on the board's clock.
+      - `using write_error = field<control, 29, 1, access::w1c, bool>;` breaks 4: wanted
+        the use of a flag that `fields` does not list refused by the compiler.
+      - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
+        breaks 1: wanted a lambda that captures the model.
+      - `const char* text_of(fault_kind kind) {` breaks 2: wanted
+        `describe(port.chip.first_fault())`, as the shared item on errors asks.
+      - "`modify` can set every field of the register" breaks 4: wanted `set` of a
+        read-only field or a flag refused inside `modify` too.
+      - "indexed register arrays" breaks 4: wanted
+        `dma.set<control::enable>(channel, true)`.
+      - Holds 3: the bench, a trace, a fixed address and one found at run time are each
+        another bus, and the driver does not change.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/asm_probe.cpp`.
+- [ ] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): the questions
+      that every image asks, answered in one call each. Target example:
+      examples/devicetree_target.cpp (new): what `examples/devicetree_board.cpp` prints,
+      and the free memory, from a boot loader's pointer, in ten lines.
+      - `return property ? property->string().value_or("?") : "?";` breaks 1: wanted
+        `node.text("model")`.
+      - `if (text(node, "device_type") == "memory")` breaks 4: wanted `tree.memory()`,
+        `tree.cpus()` and `tree.console()`.
+      - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: wanted
+        devices in use only, unless asked.
+      - `const auto clock = tree.clock_rate(node, 0);` breaks 5: wanted no answer behind a
+        clock controller, and the controller named instead.
+      - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: wanted
+        `tree.dma_address(node, address, size)`.
+      - `return true; // go on to the next node` breaks 2: wanted
+        `for (dt::node node : tree.nodes())`.
+      - `size = size << 8 | std::to_integer<std::uint32_t>(address[i]);` breaks 1: wanted
+        `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
+      - "a caller leaves the reserved regions out itself" breaks 4: wanted
+        `tree.usable_memory()`.
+      - "`interrupt` reads `interrupts` only" breaks 5: wanted both properties read.
+      - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
+  - [ ] Defect: `blob::interrupt` answers nothing for a node with `interrupts-extended`,
+        which the specification puts before `interrupts` when a node has both. No tree of
+        the fuzz corpus has the property; a test needs one that does.
+  - [ ] Defect: `blob::clock_rate` takes any provider without a `clock-frequency` for a
+        gate and answers with the rate of that provider's first clock. A PL011 on
+        `<&cprman 19>`, with the controller fed by a 19.2 MHz oscillator, gives 19200000
+        (a review's tree), a baud rate that is wrong with no sign.
+        Callers: `examples/web-app/rpi.cpp` and the demos of `platforms/aarch64-kernel`.
+- [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
+      and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
+      the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
+      and processors, in one loop each.
+      - `std::vector<piece> memory;` breaks 3: wanted a translation that captures.
+      - `constexpr char names[][5] = {"HPET", "SRAT", "TPM2"};` breaks 4: wanted
+        `for (auto table : pc) std::println("{}", table.name());`.
+      - `void each_entry(std::span<const std::byte> table, std::size_t at, auto f) {`
+        breaks 4: wanted `for (auto entry : acpi::entries(srat))`.
+      - `const auto node = acpi::load<std::uint32_t>(bank.data() + 2);` breaks 1: wanted
+        `pc.memory_nodes()`, which could fill a `topology::machine`.
+      - `for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it`
+        breaks 1: wanted `pc.search(mapped)`.
+      - `const unsigned count = pc.processor_ids(std::span(ids).first(most), boot);`
+        breaks 2: wanted the number that there are, beside the list.
+      - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: wanted
+        `pc.interrupt_input(4)`, for a legacy interrupt.
+      - `std::println("no ACPI tables here");` breaks 2: wanted
+        `acpi::describe(tables.error())`, as the shared item on errors asks.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `pci` ([guide](../libraries/platform/pci/USAGE.md)): from a class of device to its
+      mapped registers and interrupts in one call, and names for what the specification
+      numbers. Target example: examples/pci_target.cpp (new): the board and the disk of
+      `examples/pci_assign.cpp`, the disk started in three lines, and started again after
+      a reset by the same three.
+      - `std::string_view kind(std::uint8_t class_code) {` breaks 4: wanted
+        `device.kind()` and `pci::kind::nvme`.
+      - `std::print(" to bus {}", device.read8(pci::reg::secondary_bus));` breaks 2:
+        wanted `device.bridge()->secondary`.
+      - `if (pci::msix_info vectors; device.read_msix(vectors))` breaks 2: wanted
+        `if (const auto msix = device.msix())`.
+      - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
+        breaks 1: wanted `pci::open(device, host, map)`, or a reason.
+      - `found.restore(b, port);` breaks 4: wanted a reset that saves, waits for each
+        device behind a switch and restores, with the interrupts too, also where the
+        firmware gave the addresses.
+      - `pci::topology<16> found;` breaks 1: wanted a topology on memory of the caller's,
+        or one that grows.
+      - `pc.snapshot(); // a reset brings back these registers` breaks 5: wanted registers
+        kept from the building, and a reset that takes vendor 0 for no answer.
+      - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4:
+        wanted the first bus as an argument.
+      - Holds 3: a file, a window and a simulated machine are one `config_access` each.
+      - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
+  - [ ] Defect: `secondary_reset` answers `done` for a device whose vendor reads 0000,
+        which `pci::absent()` calls absent, and for a port with a switch once the switch
+        answers: a card behind it that needs 250 ms loses what `restore` writes, with no
+        sign (a review's program: BAR 0xc0000000 before, 0 after, on `sim_config`).
+- [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
+      through, and the groups that share a cache in one call. Target example:
+      examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
+      `examples/topology_nodes.cpp` with no loop up to `max_cpus`.
+      - `for (unsigned id = 0; id < topo::max_cpus; ++id)` breaks 1: wanted
+        `for (unsigned id : workers)`.
+      - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: wanted
+        `const cpu_set work = ours - its_core;`.
+      - `if (cache.level == 3 && !(workers & cache.shared).empty()) {` breaks 4: wanted
+        `for (cpu_set group : pc.groups(workers, 3))`, each worker in one.
+      - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
+        breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`,
+        and an `add_cpu` that counts as `add_cache` does.
+      - "a limit on CPU time (a container's quota)" breaks 4: wanted `m.cpu_time`, in
+        processors.
+      - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
+        wanted `m.node_of(device)`.
+      - "distinct caches; others are counted in `caches_ignored`" breaks 5: wanted room
+        for the caches of 256 processors.
+      - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
+      - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
+  - [ ] Defect: `max_caches` is 64 where `max_cpus` is 256. `topology-linux` adds each
+        CPU's caches in turn, so with a level 1 pair and a level 2 to a core the table is
+        full after some 21 cores, and `cache_of(id, 3)` is `nullptr` for the CPUs whose
+        level 3 cache comes later. A fake sysfs tree of 32 cores in four groups would show
+        it. Read from the code, not seen on a machine.
 
 ### Batch 10, platform, the buses
 
@@ -131,6 +579,179 @@ Each batch of 12l appends its components' items under its own heading below.
         channel count is a field of `description`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
+- [ ] `audio-sample` ([guide](../libraries/media/audio-sample/USAGE.md)): the way down to
+      fewer bits, and a stream cut anywhere. Target example:
+      examples/sample_target.cpp (new): 24-bit sound from a pipe to 8 bits with dither, in
+      one loop with no byte kept by hand.
+      - "a sample that is split between two calls" breaks 4: wanted a decoder that holds
+        the part of a sample until the rest comes, `decoder.feed(bytes)`.
+      - `sample += half_step(random) + half_step(random);` breaks 4: wanted
+        `encode(format, sound, bytes, dither)`.
+      - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
+        breaks 2: wanted `name(f)`.
+      - Texts for its errors: the shared item above.
+      - Holds 1: a conversion is one call over two spans.
+      - Holds 3: a format is a value, and the storage is the caller's.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
+      named knobs that turn while it plays. Target example: examples/process_target.cpp
+      (new): the telephone in stereo, in one object that holds its memory, its strength
+      turned during the song, and the fuzz as a function given to it.
+      - `if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud`
+        breaks 2: wanted `bind(telephone, {.channels = 1, .strength = 1, .gain = 2.5}, memory)`.
+      - `std::array<audio::section_state, sections.size() * channels> states;` breaks 1:
+        wanted `audio::workspace<sections.size(), channels> memory;`.
+      - `bool aliases(const void*, std::size_t) const noexcept { return false; } // and borrows nothing`
+        breaks 1: wanted a stage that is only `process`, or only a function.
+      - `const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was`
+        breaks 4: wanted `box.set_strength(0.5)`, which glides there.
+      - Holds 3: filters, channels, block sizes and a stage of one's own each change one
+        argument or type.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `audio-dynamics` ([guide](../libraries/media/audio-dynamics/USAGE.md)): a band that
+      works as soon as it is made, on blocks. Target example: examples/band_target.cpp
+      (new): the bass line held in stereo with one object and one call for each block,
+      from a named starting point.
+      - `std::array<dynamics::group_geometry, 1> link;` breaks 1: wanted
+        `dynamics::workspace<1> memory;`.
+      - `settings.amount = 1; // all of what the next line asks for` breaks 2: wanted a
+        default of 1.
+      - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
+        settings that are named for what they catch.
+      - `if (!band.process(std::span(&sample, 1)))` breaks 1: wanted
+        `band.process(block)`.
+      - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
+        refused and the next one welcome, as in `audio-meter`.
+      - Holds 4: detection in the band, linked channels, an onset kept, a controller for
+        another sound, and its gain to look at.
+      - Held by the release check: `tests/control.cpp`, `tests/test.cpp`.
+- [ ] `audio-meter` ([guide](../libraries/media/audio-meter/USAGE.md)): blocks in,
+      decibels out, and loudness as it is measured today. Target example:
+      examples/meter_target.cpp (new): two songs matched in LUFS, each metered with one
+      call for each block.
+      - `for (std::size_t i = 0; i < sound.size(); i += 2)` breaks 1: wanted
+        `meter.process(sound)`.
+      - `std::array<vtr::audio_meter::channel_state, 2> channels;` breaks 1: wanted
+        `meter<2> meter;`, with the array kept for channels counted at run time.
+      - `20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));`
+        breaks 2: wanted `r->rms_db()`, with a floor for a silent channel.
+      - "Loudness weighting, BS.1770 conformance, true-peak interpolation" breaks 4:
+        wanted a loudness in LUFS, and a peak between the samples.
+      - Holds 3: any number of channels, and a reading at any time without a stop.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
+      this now", as one call. Target example: examples/change_target.cpp (new): a player
+      with five presets, a button pressed at any time, the last press winning, with no
+      class of the program's own.
+      - `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];`
+        breaks 1: wanted `player.play(filters)`, with both effects inside.
+      - `if (sound.target_bank())` breaks 4: wanted a wish that waits, the last one
+        winning.
+      - `using bank = audio::basic_cascade<audio::no_stage, double>;` breaks 2: wanted
+        `audio::cascade` taken as it is.
+      - "concurrent mutation, equal-power fades" breaks 3: wanted
+        `.shape = fade::equal_power`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): a level in, a factor
+      out. Target example: examples/curve_target.cpp (new): the voice compressor with
+      makeup gain, two lines for each block, silence included.
+      - `const auto gain = cut ? curve::linear(-*cut) : cut;` breaks 1: wanted
+        `c.gain(level)`, the factor itself.
+      - `sample *= float(*gain * std::pow(10, makeup_db / 20));` breaks 4: wanted
+        `.makeup_db = 18` in the settings.
+      - `return 10 * std::log10(sum / double(block.size()) + 1e-12); // -120 dB for silence`
+        breaks 5: wanted a cut of 0 at minus infinity.
+      - Holds 2: threshold, ratio, knee and range are the words that an engineer uses.
+      - Holds 3: the settings are one struct with defaults, and nothing is bound or kept.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): a follower
+      that is given sound and asked how loud. Target example:
+      examples/envelope_target.cpp (new): the needle and the beats, over blocks, with no
+      square, root or choice of speed in the program.
+      - `const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);`
+        breaks 1: wanted `needle.follow(sample)`.
+      - `const double power = sample * sample;` breaks 2: wanted `needle.level_db()`.
+      - `const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);`
+        breaks 1: wanted one check, of the block.
+      - "Audio squaring, channel linking, peak hold" breaks 4: wanted a follower that
+        takes a frame of samples and keeps the last peak for a second or two.
+      - Holds 3: any time, any rate and any quantity, a knob as well as a sound.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): a filter that
+      keeps its own state. Target example: examples/filter_target.cpp (new): the heartbeat
+      cleaned by `notch(rate, 50, 5)` and one call for each sample, and the filter changed
+      while it runs with one more.
+      - `const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};`
+        breaks 1: wanted `notch(500, 50, 5)`, here or in `filter-design`.
+      - `states[s] = result.next;` breaks 1: wanted
+        `filter::chain<2> low_pass(sections);`, and `low_pass(sample)`.
+      - `record(history, sample, output);` breaks 1: wanted `low_pass.change(sections)`.
+      - Holds 2: a section, its state and an output are what a textbook calls them, and
+        each error names its cause.
+      - Holds 3: the arithmetic keeps nothing, so any number of filters, channels and
+        threads are the caller's arrays.
+      - Holds 4: for a part that others build on: steeper filters, a change without a
+        click, refusals that name their cause.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/section_test.cpp`.
+- [ ] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): the filters
+      that people ask for by name, and a look at what they do. Target example:
+      examples/design_target.cpp (new): an equalizer of a low-pass, a shelf and a peak,
+      with named fields, and its curve printed by a function of the library.
+      - `return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);`
+        breaks 4: wanted `low_pass(rate, 1000)`, and the high-pass, the notch and the
+        shelves.
+      - `return 2 * rate * std::tan(std::numbers::pi * hz / rate);` breaks 1: wanted
+        `bilinear` told the pitch to keep.
+      - `return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));`
+        breaks 4: wanted `response_db(section, rate, hz)`.
+      - `peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band`
+        breaks 2: wanted `peaking(rate, {.hz = 100, .q = 0.7, .db = -6})`.
+      - Holds 3: any circuit of the second order goes in as its six numbers.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+- [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
+      are a listener's. Target example: examples/contour_target.cpp (new): the band made
+      better in stereo, 5 dB of bass and 6 of treble, held back when loud, in three lines.
+      - `const auto filters = vtr::contour::prepare(rate, {.bass = 0.3, .treble = 0.02});`
+        breaks 2: wanted `{.bass_db = 5, .treble_db = 6}`.
+      - `return {.bass = std::pow(bass / 10, 4), .treble = std::pow(1 - treble / 10, 3)};`
+        breaks 5: wanted knobs that go up when turned up, evenly.
+      - `if (!contour.bind(*filters, 1, {states, scratch}, 1, 10)) // the filters take 20 dB away`
+        breaks 1: wanted filters that leave the middle as it is.
+      - `if (!contour.bind(*filters, 1, {states, scratch}, 1, 10, {&bass}))` breaks 1:
+        wanted `contour::enhancer<2> sound(rate, {.bass_db = 6, .hold = true});`.
+      - Holds 3: the rate, the channels, the strength and the number of held bands are
+        each an argument or a type.
+      - Holds 4: the two boosts, a band or several that hold back, and a change while it
+        plays, by way of `audio-transition`.
+      - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.
+  - [ ] The two knobs are resistances, and `treble` works backwards: 0 gives the most, 1
+        nearly none. Phase 13d, section 5, has it with the default's other questions.
+- [ ] `text-grid` ([guide](../libraries/media/text-grid/USAGE.md)): text at a place, more
+      letters, and what was drawn. Target example: examples/grid_target.cpp (new): a
+      thermostat on a small display, its temperature changed in place, "Küche" in its
+      title, and only the rows that `paint` names sent.
+      - "glyphs beyond the font" breaks 4: wanted Latin-1 at least, as an option, and a
+        font of the program's own.
+      - "Cursor movement, escape sequences" breaks 4: wanted
+        `screen.put(3, 10, "21.4 °C", {});` in rows kept free of the log.
+      - `if (!std::ranges::equal(now, old)) {` breaks 5: wanted
+        `for (const auto rows : screen.paint()) display.send(rows);`.
+      - `const char32_t c = tg::font_8x16::code_points[screen.at(row, column).glyph];`
+        breaks 2: wanted `screen.text(row)`.
+      - `const framebuffer_view view{` breaks 2: wanted
+        `framebuffer_view view(pixels, {.width = 480, .height = 160}, rgb_888);`, which
+        would also check the size of `pixels`.
+      - `log::logger<log::config, to_screen> logger{vtr::time::clock_ref(clock), to_screen(sink)};`
+        breaks 1: wanted `auto logger = log::to(clock, sink);`.
+      - Holds 3: another display is another view, and the log and its task are added
+        without a change to the grid.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 

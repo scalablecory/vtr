@@ -1,0 +1,9 @@
+ 0:10  closing in   off by  -0.2 ns
+ 0:18  locked       off by   0.5 ns
+ 2:56  on its own   off by  -0.0 ns
+ 2:57  coming back  off by  -0.0 ns
+ 3:02  locked       off by  -0.7 ns
+       if GPS goes now, in 8 hours it will be within 128 ns
+ 4:00  on its own   off by  -0.1 ns
+12:00  coming back  off by -17.6 ns
+12:05  locked       off by  -6.6 ns

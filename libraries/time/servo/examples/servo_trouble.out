@@ -1,0 +1,6 @@
+all well:            off by    -0.000 ms, at its limit   7% of the time
+a minute unmeasured: off by    +0.000 ms, at its limit   7% of the time
+never measured:      off by   -52.000 ms, at its limit   0% of the time
+too fast to hold:    off by  +108.903 ms, at its limit  90% of the time
+connected backwards: off by  -352.000 ms, at its limit 100% of the time
+100 clocks: at most 0.000 ms off after ten minutes, 3.0 ms past zero before
