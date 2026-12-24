@@ -251,7 +251,7 @@ TEST_CASE("log-windows: an output moved goes on, and one assigned over ends") {
   out.write("one\n");
   console_out moved = std::move(out);
   moved.write("two\n");
-  moved = std::move(out); // which holds nothing now
+  moved = std::move(out); // NOLINT(bugprone-use-after-move): it holds nothing now
   std::string text;
   for (const auto& part : by.given) // its thread has ended
     text += part;
