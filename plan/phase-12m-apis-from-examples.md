@@ -1842,6 +1842,28 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
+      disk that nobody waits for without end.
+      Target example: examples/virtio_target.cpp (new): the start counter on a disk found
+      and started in two lines, with a time limit and no guard of its own.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: wanted
+        `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
+        belongs to `async-io`, and every program with one request at a time gains it.
+      - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
+        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
+      - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
+        `virtio::is_disk(device)`. The web host and the storage demo write the same line.
+      - `return "the device breaks the virtio rules";` breaks 2: wanted
+        `describe(started.error())`, as in the shared item above.
+      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
+        an MSI-X entry for the configuration change, as `net_config::config_vector` is.
+        Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
+      - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
+        `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
+      - Holds 3: the transport and the DMA domain are types that the caller gives, so the
+        same driver runs on the model, on x86-64 and on Arm.
+      - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
+        `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 
 ### Batch 14, CPUs and SoCs
 

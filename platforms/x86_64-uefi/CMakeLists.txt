@@ -58,6 +58,16 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME guides_panic_qemu IMAGE guides_panic_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "vtr panic: the tank is empty"
     SYMBOLIZED "fill_tank\\(\\)" "pump_water\\(int\\)" "make_coffee\\(int\\)" "app_main\\(\\)")
+  # The image code of virtio's usage guide, on a disk that says "starts: " (the boot disk, a
+  # virtio disk too, does not) and on a network card on QEMU's user network.
+  set(virtio_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/virtio/examples)
+  vtr_uefi_image(NAME guides_virtio_demo SOURCES demo/guides_virtio_demo.cpp
+    ${virtio_guide}/virtio_disk.cpp ${virtio_guide}/virtio_network.cpp
+    DEPS x86_64-uefi virtio dhcp netstack)
+  vtr_qemu_test(NAME guides_virtio_qemu IMAGE guides_virtio_demo TIMEOUT 60
+    ARGS --netdev user,id=n0 --blank-disk 1 --disk-text "0=starts: "
+    --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --device virtio-blk-pci,drive=d0
+    EXPECT "start number 1" "start number 2" "my address: 10.0.2.15" "guides virtio demo ok")
   # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide, [USAGE.md](USAGE.md), and its examples: a virtual machine that counts its
+  starts on its disk, on the simulated disk and booted on QEMU, six disks that fail, and a
+  network card that gets an address. They replace `virtio_example`, whose calls
+  `virtio_test` covers. The README has the common sections, and names a hazard that was not
+  written down: "A disk that gives up tells nobody".
 - `virtio_bench`: bursts of 1, 8 and 64 frames each way, and the notifications for each.
 - Fixed: a block read into a lease that holds bytes already is mapped both ways. A domain
   with bounce buffers lost those bytes.
