@@ -39,16 +39,16 @@ vtr::task<void> use(hv::netvsc& card, vtr::io::cancel_token stop) {
   std::printf("adapter ...:%02x:%02x, link %s\n", static_cast<unsigned>(mac[4]),
               static_cast<unsigned>(mac[5]), card.link_up() ? "up" : "down");
   static std::array<std::byte, 2048> buffer;
-  for (;;) {
+  while (!stop.requested()) {
     const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-    if (!got.status)
-      co_return; // stopped
-    std::printf("a frame of %d bytes\n", static_cast<int>(got.buffer.size()));
+    if (got.status) // or it was longer than the buffer, or we are to stop
+      std::printf("a frame of %d bytes\n", static_cast<int>(got.buffer.size()));
   }
 }
 
-// Uses the host's network adapter for as long as there is one, and then waits for the next.
-// Throws a vtr::failure when the host does not let go of the memory: `card` is lost then.
+// Uses the host's network adapter for as long as there is one, and then waits for the next, until
+// `stop`. Ends, or throws a vtr::failure, when the host keeps the memory of an adapter that is
+// gone. Nobody may use that memory then, until bus.disconnect() has got it back.
 vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,
                      vtr::exec::executor& loop, vtr::io::cancel_token stop) {
   while (!stop.requested()) {
@@ -66,6 +66,8 @@ vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter
     }
     (void)co_await card.stop();
     (void)co_await loop.sleep_for(vtr::time::seconds(1), stop); // one that fails at once, too
+    if (bus.withheld_pages() != 0)
+      co_return; // the host has not said that it is done with them
   }
 }
 // guide: end

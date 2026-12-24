@@ -32,7 +32,8 @@ vtr::lease lend(hv::page (&memory)[Pages]) {
 }
 inline hv::page time_memory[4], disk_memory[32], block_memory[1];
 
-// Seconds since 1970, as the host believes them. Nothing when it offers no time.
+// Seconds since 1970, as the host believes them. Nothing when it offers no time. Ask once, as the
+// host may have the memory for a while longer, and add what the loop's clock has counted since.
 inline vtr::task<std::optional<std::int64_t>> ask_time(vm_devices& vm) {
   const auto service = vm.bus.find_offer(hv::time_sync_class);
   if (!service)
@@ -88,7 +89,7 @@ inline vtr::task<const char*> use_devices(vm_devices& vm, hv::scsi_address where
 }
 
 // Tells `say` when the machine was switched on, and when the time before. Returns what kept it
-// from that, or a null pointer. Throws a vtr::failure when the host does not even let go of us.
+// from that, or a null pointer. Throws a vtr::failure when the host does not let go of our memory.
 inline vtr::task<const char*> write_diary(vm_devices& vm, hv::scsi_address where, say_times say) {
   const char* problem = nullptr;
   try {
@@ -97,7 +98,11 @@ inline vtr::task<const char*> write_diary(vm_devices& vm, hv::scsi_address where
   } catch (const vtr::failure& failed) {
     problem = failed.what();
   }
-  (void)co_await vm.controller.stop(); // the host lets go of the memory
+  try {
+    (void)co_await vm.controller.stop();
+  } catch (const vtr::failure&) {
+    // The host still has the controller's memory. Leaving the bus asks for all of it.
+  }
   (void)co_await vm.bus.disconnect();
   co_return problem;
 }

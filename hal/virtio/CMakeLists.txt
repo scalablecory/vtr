@@ -27,9 +27,10 @@ vtr_example(NAME virtio_frames SOURCES examples/virtio_frames.cpp
   DEPS virtio coro executor netstack OUTPUT examples/virtio_frames.out)
 vtr_example(NAME virtio_first SOURCES examples/virtio_first.cpp examples/start_counter.hpp
   DEPS virtio coro executor netstack OUTPUT examples/virtio_first.out FOOTPRINT virtio)
-vtr_example(NAME virtio_faults SOURCES examples/virtio_faults.cpp examples/start_counter.hpp
-  DEPS virtio coro executor netstack OUTPUT examples/virtio_faults.out)
-vtr_example(NAME virtio_disk SOURCES examples/virtio_disk.cpp examples/machine.hpp
+vtr_example(NAME virtio_faults DEPS virtio coro executor netstack OUTPUT examples/virtio_faults.out
+  SOURCES examples/virtio_faults.cpp examples/disk_guard.hpp examples/start_counter.hpp)
+vtr_example(NAME virtio_disk
+  SOURCES examples/virtio_disk.cpp examples/disk_guard.hpp examples/machine.hpp
   DEPS virtio coro executor x86_64 BOARD x86_64)
 vtr_example(NAME virtio_network SOURCES examples/virtio_network.cpp
   DEPS virtio dhcp executor netstack x86_64 BOARD x86_64)

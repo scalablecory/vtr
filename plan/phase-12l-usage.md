@@ -698,10 +698,27 @@ parts of the same area, each closed as a batch.
         the largest free piece of memory as a bar. It guessed the fields of a piece and of
         the framebuffer (two wrong: `base` and `size` of a piece), did not know that
         `reserve_framebuffer` returns nothing, and found no clock to wait by; the guide
-        has these now, and why sending the firmware away goes wrong by hand.
-  - [ ] `hyperv`, in the full form, since a program calls the drivers: an informed demo.
+        has these now, and why sending the firmware away goes wrong by hand. A sceptical
+        reader found that nobody runs the constructors of global objects, that a PC goes
+        dark before one can read the text, and that `console_init` differs on Arm; the
+        guide says so.
+  - [x] `hyperv`, in the full form, since a program calls the drivers: an informed demo.
         `today:` the kernel's drivers under Linux or Windows, and a file, a socket and
         `time()`; without an operating system nothing that we know of but one's own driver.
+        A fresh agent wrote a recorder that survives its disk controller taken away and
+        given back. It guessed `block_count()` and `block_size()`, so it did not compile,
+        and each write was refused, since a borrowed lease is empty; the guide has both now.
+        A sceptical reader found that the adapter's loop lent the same memory again although
+        the host had kept it, that the diary did not leave the bus when `stop` threw, and
+        four sentences that were wrong or half true. All are put right. The loop was tried
+        with an adapter that hangs, one taken away while it is asked, a host that keeps the
+        memory, and a stop meanwhile.
+    - [ ] The guide's image has not booted on a real Hyper-V, nor has a VHDX file that
+          `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that starts
+          with `switched` at location 1, and without one.
+    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
+          still holds from an earlier device. Wanted: a line in `host.violations`, with a
+          test.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,

@@ -26,9 +26,10 @@ API: `vtr/virtio/net.hpp` (`net_device`, `net_queue`), `vtr/virtio/blk.hpp`
 in the headers' comments.
 
 Examples: `examples/virtio_first.cpp` (a machine counts its starts, on the simulated
-disk), `examples/virtio_faults.cpp` (the same on six disks that fail or are not ours),
-`examples/virtio_disk.cpp` and `examples/virtio_network.cpp` (an image's disk and its
-network card, booted by `guides_virtio_qemu`).
+disk), `examples/virtio_faults.cpp` (the same on six disks that fail or are not ours, with
+the time limit of `examples/disk_guard.hpp`), `examples/virtio_disk.cpp` and
+`examples/virtio_network.cpp` (an image's disk and its network card, booted by
+`guides_virtio_qemu`).
 
 Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by `virtio_used_ring_fuzz` and `virtio_blk_fuzz`, and where its PCI capabilities put its registers, fuzzed by `virtio_pci_fuzz`.
 Footprint gate: `virtio_footprint`, `m1_footprint_uefi`.

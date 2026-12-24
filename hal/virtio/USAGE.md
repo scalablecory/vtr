@@ -9,8 +9,23 @@ network stack can stand on.
 
 **In a program on Linux you do not need it.** The kernel has these drivers, and a file or
 a socket is three lines. Take this library when the machine is all yours. Its devices are
-the ones that QEMU gives a guest on PCI, with the interface of virtio 1.0 or later. A
-machine type without PCI (QEMU's `microvm`) and virtual machines of Hyper-V have others.
+on PCI, with the interface of virtio 1.0 or later.
+
+### Where it works today
+
+| Your virtual machine | Does it work? |
+| --- | --- |
+| QEMU with KVM, on a PC | yes, disk and network card |
+| QEMU pretending to be a 64-bit Arm machine | yes, disk and network card |
+| QEMU's `microvm`, and Firecracker unless you ask it for PCI | no: their devices are not on PCI |
+| VirtualBox | not tried; you can choose a virtio network card there |
+| Google's cloud, and others built on KVM | not tried |
+| Amazon's cloud | no: it has a network card and disks of its own |
+| VMware | no: it has devices of its own |
+| Hyper-V, Azure | no: Hyper-V's devices are in [`hyperv`](../hyperv/USAGE.md) |
+
+A disk or a card that breaks, hangs or lies has been seen only on this library's simulated
+devices.
 
 ## A first program
 
@@ -197,11 +212,12 @@ program looks at every disk that it finds, until one has the mark:
 
 <!-- example: examples/virtio_disk.cpp#count -->
 ```cpp
-vtr::task<void> count_on(vm_disk& vm, vtr::lease buffer, unsigned& starts) {
+vtr::task<void> count_on(vm_disk& vm, vtr::exec::executor& loop, vtr::lease buffer,
+                         unsigned& starts) {
   try {
-    starts = co_await count_start(vm.disk, std::move(buffer));
+    co_await careful_count(vm.disk, loop, std::move(buffer), starts); // 30 seconds at most
   } catch (const vtr::failure&) {
-    // This disk is broken. There may be another.
+    // This disk is broken, or does not answer. There may be another.
   }
 }
 
@@ -218,7 +234,7 @@ unsigned count_start_of(vm_machine& m, vtr::machine::msi_message interrupt) {
       return;
     vm_disk vm;
     if (vm.start(device, m, interrupt))
-      vtr::exec::run(m.loop, count_on(vm, vtr::lease::borrow(storage), starts), m.idle,
+      vtr::exec::run(m.loop, count_on(vm, m.loop, vtr::lease::borrow(storage), starts), m.idle,
                      m.interrupts, vm.disk);
   });
   return starts;
@@ -231,9 +247,9 @@ interrupt wakes it. The interrupt only wakes the processor. It is the `vm.disk` 
 of the call that then picks up the answer. Every device that you use belongs there, after
 `m.interrupts`.
 
-**This loop waits forever for a disk that never answers.** Put the guard of
-["When it goes wrong"](#when-it-goes-wrong) beside `count_on` when a machine must start
-without its disk too.
+**`careful_count` is `count_start` with a time limit.** The driver has none, and one disk
+that hangs would keep the machine from the others.
+["When it goes wrong"](#when-it-goes-wrong) shows it.
 
 To try it, make a disk of 1 MiB whose first bytes are `starts: `, and give it to QEMU with
 `-drive if=none,id=d0,format=raw,file=disk.img -device virtio-blk-pci,drive=d0`. This is
@@ -443,11 +459,12 @@ The card's `init` has the same kinds and a few of its own, in `virtio::init_erro
 `no_buffers` is a pool that gives nothing.
 
 Later, a failed read, write or flush throws a `vtr::failure`. After a failed write or
-flush the block may be the old one or the new one: read it before you count on either. The
-driver keeps no clock. A device that never answers is waited for until somebody ends it,
-and one that has given up says so only when asked. So let someone ask:
+flush, write again what you wrote since the last flush that succeeded. Reading the block
+proves nothing, because it may come from a memory that a power cut empties. The driver
+keeps no clock. A device that never answers is waited for until somebody ends it, and one
+that has given up says so only when asked. So let someone ask:
 
-<!-- example: examples/virtio_faults.cpp#guard -->
+<!-- example: examples/disk_guard.hpp#guard -->
 ```cpp
 // Beside a program that waits for the disk. Once a second it asks the device whether it has given
 // up. A disk that has work and finishes none of it for `limit` is switched off, so that nobody
@@ -473,26 +490,20 @@ already. After `shutdown`, whoever waits for the disk gets the failure `closed`.
 program runs beside its guard, and the first to finish asks the other to stop. `when_any`
 returns, or throws, when both have ended:
 
-<!-- example: examples/virtio_faults.cpp#careful -->
+<!-- example: examples/disk_guard.hpp#careful -->
 ```cpp
-vtr::task<void> count(driver& disk, vtr::lease buffer, unsigned& starts) {
+template <class Disk>
+vtr::task<void> count(Disk& disk, vtr::lease buffer, unsigned& starts) {
   starts = co_await count_start(disk, std::move(buffer));
 }
 
-vtr::task<void> careful_life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
-  unsigned starts = 0;
+// As count_start, but throws after 30 seconds without a word from the disk.
+template <class Disk>
+vtr::task<void> careful_count(Disk& disk, vtr::exec::executor& loop, vtr::lease buffer,
+                              unsigned& starts) {
   vtr::io::cancel_source stop;
-  try {
-    co_await vtr::exec::when_any(stop, count(disk, std::move(buffer), starts),
-                                 guard(disk, loop, vtr::time::seconds(30), stop.token()));
-  } catch (const vtr::failure& failed) {
-    std::printf("%s, after %d s\n", failed.what(), static_cast<int>(loop.now().ns / 1'000'000'000));
-    co_return;
-  }
-  if (starts != 0)
-    std::printf("start number %u\n", starts);
-  else
-    std::puts("somebody else's disk, left alone");
+  co_await vtr::exec::when_any(stop, count(disk, std::move(buffer), starts),
+                               guard(disk, loop, vtr::time::seconds(30), stop.token()));
 }
 ```
 

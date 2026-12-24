@@ -1,11 +1,11 @@
 # hyperv: a virtual machine on Hyper-V, without Windows or Linux in it
 
 Your program boots by itself in a virtual machine of Hyper-V, the hypervisor in Windows.
-There is no operating system under it, so there is no disk and no network either. They
-are not where a PC has them: Hyper-V has a bus of its own, the VMBus, and a clock and
-interrupts of its own. This library speaks to all of them. It gives you a disk
-whose blocks you read and write with `co_await`, a network adapter that a network stack
-can stand on, the time of day from the host, and a clock and a sleep for your loop.
+No operating system is under it, so nobody has drivers for the disk and the network. Those
+of a PC would not help: Hyper-V has a bus of its own, the VMBus, and a clock and
+interrupts of its own. This library speaks to all of them. It gives you a disk whose
+blocks you read and write with `co_await`, a network adapter that a network stack can
+stand on, the time of day from the host, and a clock and a sleep for your loop.
 
 - **In a program on Windows or Linux you do not need it.** Those have these drivers, and a
   file or a socket is three lines.
@@ -15,7 +15,24 @@ can stand on, the time of day from the host, and a clock and a sleep for your lo
 - **On QEMU or KVM** the disk and the network card are others: take
   [`virtio`](../virtio/USAGE.md).
 
-It is for x86-64, and for one virtual machine that is all yours.
+What you get for doing without an operating system is a small program that has the machine
+to itself: nothing else to boot, to update or to break into. What you pay is that every
+driver has to be here, and this library is young.
+
+### Where it works today
+
+| Your virtual machine | Does it work? |
+| --- | --- |
+| Hyper-V, generation 2 | yes: tried on one PC, with one version of Windows |
+| Hyper-V, generation 1 | not tried; our images need UEFI, which it has not |
+| Hyper-V on a Windows Server | not tried |
+| Azure | not tried |
+| Hyper-V on Arm | no |
+| QEMU with KVM, which can pretend to be Hyper-V | the clock, the sleep and the bus; it has no disk, network or time there |
+| VirtualBox, VMware | no: they have other devices |
+
+A host that is late, silent or wrong, and every other version of Hyper-V, have been seen
+only on the simulated host that comes with this library.
 
 ## A first program
 
@@ -98,7 +115,8 @@ vtr::lease lend(hv::page (&memory)[Pages]) {
 }
 inline hv::page time_memory[4], disk_memory[32], block_memory[1];
 
-// Seconds since 1970, as the host believes them. Nothing when it offers no time.
+// Seconds since 1970, as the host believes them. Nothing when it offers no time. Ask once, as the
+// host may have the memory for a while longer, and add what the loop's clock has counted since.
 inline vtr::task<std::optional<std::int64_t>> ask_time(vm_devices& vm) {
   const auto service = vm.bus.find_offer(hv::time_sync_class);
   if (!service)
@@ -154,7 +172,7 @@ inline vtr::task<const char*> use_devices(vm_devices& vm, hv::scsi_address where
 }
 
 // Tells `say` when the machine was switched on, and when the time before. Returns what kept it
-// from that, or a null pointer. Throws a vtr::failure when the host does not even let go of us.
+// from that, or a null pointer. Throws a vtr::failure when the host does not let go of our memory.
 inline vtr::task<const char*> write_diary(vm_devices& vm, hv::scsi_address where, say_times say) {
   const char* problem = nullptr;
   try {
@@ -163,20 +181,40 @@ inline vtr::task<const char*> write_diary(vm_devices& vm, hv::scsi_address where
   } catch (const vtr::failure& failed) {
     problem = failed.what();
   }
-  (void)co_await vm.controller.stop(); // the host lets go of the memory
+  try {
+    (void)co_await vm.controller.stop();
+  } catch (const vtr::failure&) {
+    // The host still has the controller's memory. Leaving the bus asks for all of it.
+  }
   (void)co_await vm.bus.disconnect();
   co_return problem;
 }
 ```
 
+What begins with `hv::` or `vtr::` is the library's or its neighbors'. `vm_devices`,
+`lend`, `ask_time` and `note` are this program's own, for you to copy.
+
 - **The bus lists what the host offers.** `find_offer` looks for a kind of device there,
   and finds nothing when your virtual machine has none. A device needs its offer to start.
 - **The memory is lent.** Every device talks through memory that it shares with the host,
   in whole pages of 4 KiB. You choose how much. Here 128 KiB carry the disk's requests and
-  answers, half and half. `stop` gives the memory back when the host has let go of it.
+  answers, half and half.
+- **A buffer knows how full it is.** A
+  [`vtr::lease`](../../libraries/core/buffer/USAGE.md) starts empty, and a read fills it.
+  Above, the write sends back what the read has filled. To write a block of your own, take
+  the bytes to fill from `buffer.append(disk.geometry().block_size)`. An empty buffer is
+  an invalid argument.
+- **`disk.geometry()` tells the size:** `block_count`, and `block_size`, mostly 512 bytes
+  and sometimes 4096.
+- **The `bool` that `(void)` drops** is false only when a cancel token ended the call. We
+  gave none.
 - **A disk that is not ours stays as it is.** The program looks for its own word before it
   writes. A virtual machine often starts from a disk of the same controller.
 - **`flush` makes it last.** Without it, a written block may be in the host's memory only.
+
+To do something else meanwhile, start a second task with `spawn`, as
+[`executor`'s guide](../../libraries/io/executor/USAGE.md#leave-something-running-and-stop-it-in-the-end)
+shows.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -250,13 +288,16 @@ Two things are easy to miss:
 - **The clock and the sleep belong together.** A loop on another clock would set its alarm
   for the wrong time.
 - **Everything that you use has its place in `run`.** A device that is not there never
-  hears its answers, and your program waits for them for good.
+  hears its answers, and after a while you read "VMBus: the host did not answer in time".
 
 In Hyper-V, make a virtual machine of generation 2, switch Secure Boot off, and give it
-the image as its first disk;
-[`mkvhdx.py`](../../platforms/hyperv-x86_64/README.md) makes a VHDX file of an image. The
-diary is a second disk of the same controller, at location 1, which is `.lun = 1` above.
-Its first bytes have to be `switched`.
+the image as its first disk.
+[These steps](../../platforms/x86_64-uefi/README.md) make the disk of an image, and give
+the machine the serial port on which its text comes out. The diary is a second disk of the
+same controller, at location 1, which is `.lun = 1` above. It starts with `switched`, and
+the rest is zeros. On Linux `printf switched > diary.img` and `truncate -s 1M diary.img`
+make one, and `qemu-img convert -O vhdx diary.img diary.vhdx` makes a VHDX file of it. We
+have not yet tried such a file on Hyper-V.
 
 What a test of this repository boots is this same code on QEMU, which can pretend to be
 Hyper-V but has neither the time nor the disks. The program says what it misses:
@@ -307,16 +348,16 @@ vtr::task<void> use(hv::netvsc& card, vtr::io::cancel_token stop) {
   std::printf("adapter ...:%02x:%02x, link %s\n", static_cast<unsigned>(mac[4]),
               static_cast<unsigned>(mac[5]), card.link_up() ? "up" : "down");
   static std::array<std::byte, 2048> buffer;
-  for (;;) {
+  while (!stop.requested()) {
     const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-    if (!got.status)
-      co_return; // stopped
-    std::printf("a frame of %d bytes\n", static_cast<int>(got.buffer.size()));
+    if (got.status) // or it was longer than the buffer, or we are to stop
+      std::printf("a frame of %d bytes\n", static_cast<int>(got.buffer.size()));
   }
 }
 
-// Uses the host's network adapter for as long as there is one, and then waits for the next.
-// Throws a vtr::failure when the host does not let go of the memory: `card` is lost then.
+// Uses the host's network adapter for as long as there is one, and then waits for the next, until
+// `stop`. Ends, or throws a vtr::failure, when the host keeps the memory of an adapter that is
+// gone. Nobody may use that memory then, until bus.disconnect() has got it back.
 vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,
                      vtr::exec::executor& loop, vtr::io::cancel_token stop) {
   while (!stop.requested()) {
@@ -334,6 +375,8 @@ vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter
     }
     (void)co_await card.stop();
     (void)co_await loop.sleep_for(vtr::time::seconds(1), stop); // one that fails at once, too
+    if (bus.withheld_pages() != 0)
+      co_return; // the host has not said that it is done with them
   }
 }
 ```
@@ -361,7 +404,8 @@ For addresses and sockets, put a `vtr::net::stack` on it, as
 [`virtio`'s guide](../virtio/USAGE.md#get-on-the-network) does with its card. The stack
 has to learn of a new address too.
 [`hyperv_adapter.hpp`](../../platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp)
-is that loop in full, as this repository's web servers use it.
+does all that for this repository's web servers. It also goes on, with other memory, when
+the host has kept some.
 
 ## When it goes wrong
 
@@ -390,19 +434,26 @@ worn disk:      I/O failure, after 0 s
 stuck:          VMBus: the host did not answer in time, after 10 s
 ```
 
-- **Every question has a time limit.** The bus and a device that starts have 10 seconds
-  for each answer. A read or a write has 180, and up to 45 more, because a busy host can
-  take that long. `request_timeout` in the controller's settings changes it.
-- **"Closed" is an adapter or a controller that is gone.** Each request fails from then
-  on. Call `stop`, wait for an offer, and `start` again.
-- **After a failed write or flush, read before you trust.** The block may be the old one
-  or the new one. Write again everything since the last flush that succeeded.
+What else `read_blocks`, `write_blocks` and `flush` can answer is in `.status`: no room
+for one more request just now, or that you canceled. `raise_failure` throws those as well.
+
+- **Every question has a time limit.** Mostly it is 10 seconds. Whatever a disk is asked
+  has 180, and up to 45 more, because a busy host can take that long; `stop` then gives it
+  30 more. `disconnect` waits 100. The settings of `connect` and `start` change these:
+  `.request_timeout = vtr::time::seconds(20)`.
+- **"The channel is closed", or "not connected" from a disk:** the device is gone. Each
+  request fails from then on. Call `stop`, wait for an offer with `wait_offer`, `start`
+  again, and `open` the disks again.
+- **After a failed write or flush, write again** everything since the last flush that
+  succeeded. Reading proves nothing: the new block may come from a memory that a power cut
+  empties. A block may also be new in part.
 - **One request that runs out of time ends the controller with all its disks.** The host
   could still carry out the late write, on top of a newer one. `stop` it, `start` it, and
   open the disks again.
-- **`stop` itself can throw.** Then the host has not let go of the memory, and may write
-  to it at any time. That is why the memory above is static. The driver cannot be used
-  again; restart the machine.
+- **The host can keep your memory.** Then `stop` throws, or, when the device was taken
+  away, returns without it. The host may still write there, so do not lend it again, and
+  do not free it: that is why it is static above. `bus.withheld_pages()` counts it, and
+  `bus.disconnect()` gets it back. If that throws too, restart the machine.
 
 On another hypervisor `require_hyperv` throws first, and the same program says:
 
@@ -458,9 +509,11 @@ struct simulated_pc {
 ```
 
 - **Time is simulated too.** Its clock jumps to the next event, so the test with the 10
-  seconds above takes no time. `follow` moves it on by itself.
+  seconds above takes no time. `clock.after(vtr::time::seconds(20), [&] { ... })` makes
+  something happen while the program runs.
 - **It breaks on request.** Hold an answer back (`controller.hold`), take a device away
-  (`host.rescind`), refuse a flush, cut the power (`disk.lose_power`).
+  and give it back (`host.rescind(controller.device)`, `host.add(controller.device)`),
+  refuse a flush, cut the power (`disk.lose_power()`).
 - **It watches you.** What a guest must not do, such as changing a frame that is still
   being sent, is a line in `host.violations`. Check that it is empty at the end.
 - **There is a network too:** `netvsp`, in the
@@ -469,9 +522,6 @@ struct simulated_pc {
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
-
-One PC with Hyper-V has run it, with one version of Windows. Every other version is
-simulated only.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

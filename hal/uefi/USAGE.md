@@ -20,6 +20,21 @@ latest list of its memory, and making room for the list changes the list. This l
 tries again when that happens, and never asks for anything that is forbidden after the
 first try.
 
+### Where it works today
+
+| Your computer | Does it work? |
+| --- | --- |
+| QEMU with KVM, on a PC (firmware OVMF) | yes |
+| QEMU pretending to be a 64-bit Arm machine (firmware AAVMF) | yes |
+| Hyper-V, a virtual machine of generation 2 | yes, with Secure Boot off |
+| Hyper-V, generation 1 | no: it has an old BIOS, and no UEFI |
+| VirtualBox, VMware | not tried |
+| a cloud host | not tried |
+| a real PC, a real Arm server | not tried |
+
+Firmware that refuses to go, or whose list of the memory is wrong or grows again and
+again, has been seen only in tests that play the firmware.
+
 ## What you get
 
 Link `vtr::uefi`. It is headers only, and takes no memory but the one buffer for the
@@ -211,15 +226,18 @@ Secure Boot off, because nobody has signed your program.
 It also compiles the second file with `-fno-builtin`, if you ask for that as
 [this test's CMake file](../../platforms/x86_64-uefi/CMakeLists.txt) does.
 
-For Arm the calls to `uefi` are the same. The serial port and `format` come from
-`vtr::aarch64` in both files, and the file is `BOOTAA64.EFI`.
+- **On a PC you would hardly see it.** The power goes off at once, and few PCs have a
+  serial port. Call `firmware->boot->stall(10'000'000)`, which waits ten seconds, before
+  you send the firmware away.
+- **Nobody runs the constructors of your global objects** in a program without a platform.
+  Such an object stays all zeros. Make it in `efi_main`, or `constinit`.
+- **For Arm** the calls to `uefi` are the same, and the file is `BOOTAA64.EFI`. The serial
+  port and `format` come from `vtr::aarch64` in both files, and its `console_init` wants
+  to know where the port is.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
-
-Every image of this repository for QEMU, KVM and Hyper-V starts through it, and it has not
-yet started on a real computer.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

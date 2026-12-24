@@ -1,6 +1,6 @@
 // The start counter in a virtual machine without an operating system, on its real disk.
+#include "disk_guard.hpp"
 #include "machine.hpp"
-#include "start_counter.hpp"
 
 #include <array>
 #include <vtr/exec/event_loop.hpp>
@@ -29,11 +29,12 @@ struct vm_disk {
 // guide: end
 
 // guide: count
-vtr::task<void> count_on(vm_disk& vm, vtr::lease buffer, unsigned& starts) {
+vtr::task<void> count_on(vm_disk& vm, vtr::exec::executor& loop, vtr::lease buffer,
+                         unsigned& starts) {
   try {
-    starts = co_await count_start(vm.disk, std::move(buffer));
+    co_await careful_count(vm.disk, loop, std::move(buffer), starts); // 30 seconds at most
   } catch (const vtr::failure&) {
-    // This disk is broken. There may be another.
+    // This disk is broken, or does not answer. There may be another.
   }
 }
 
@@ -50,7 +51,7 @@ unsigned count_start_of(vm_machine& m, vtr::machine::msi_message interrupt) {
       return;
     vm_disk vm;
     if (vm.start(device, m, interrupt))
-      vtr::exec::run(m.loop, count_on(vm, vtr::lease::borrow(storage), starts), m.idle,
+      vtr::exec::run(m.loop, count_on(vm, m.loop, vtr::lease::borrow(storage), starts), m.idle,
                      m.interrupts, vm.disk);
   });
   return starts;
