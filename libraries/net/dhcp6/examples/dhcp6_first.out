@@ -1,0 +1,4 @@
+    4 s: 2001:db8::50 for 14400 s, name server 2001:db8::53
+ 3604 s: 2001:db8::50 for 14400 s, name server 2001:db8::53
+ 7200 s: no address
+addresses given back: 1
