@@ -43,7 +43,12 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   intent review ("letter only", for two findings; both fixed as proposed, not judged again).
   The examples for boards (`regs_board`, `devicetree_image`, `pci_image`, `acpi_image`) are
   built and were not booted. Two header comments are wrong and go with the defects below.
-- `usage`: **`core`, `allocators` and `buffer`,** from batch 1; 25 of 136 done. The first two
+- `usage`: **batch 8 is closed:** the ten time libraries, all "informed demo", each with a 12m
+  item; 35 of 136 done. Two second readers for seven of them; the intent review: serves, after
+  `gpsdo`'s guide was carried on to the oscillator. Each number that a reader had supplied
+  was run again by the author, and corrected or cut. `gpsdo_days` simulates nine days and
+  takes 8 to 20 s in the tests.
+- `usage`: **`core`, `allocators` and `buffer`,** from batch 1. The first two
   were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
   where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
   numbers that go against the library too. The batch's gate runs when it closes.
@@ -61,8 +66,6 @@ Please leave these to it, or say here that they are yours:
 - **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
   - batch 1, core: `sync`, `log`, `telemetry`, `random`,
     `time`, then `pools` and `arena`;
-  - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
-    `stability`, `gpsdo`, `hatproto`, `nmea`: written, their numbers being run again;
   - batch 5, network services: `dns` first, as the protocols' pilot, then `dhcp`, `dhcp6`,
     `mdns`, `linklocal`; `ntp` waits, being on hello-web's path;
   - batch 10, buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
@@ -89,8 +92,8 @@ Please leave these to it, or say here that they are yours:
   12m), on the branch `pi`: `devicetree`'s `interrupt` for `interrupts-extended` and its
   `clock_rate` behind a clock controller, `topology`'s 64 caches for 256 CPUs, `pci`'s
   `secondary_reset` that says `done` too early.
-- `gpsdo` refuses a healthy receiver one to eight times a simulated day with its default
-  settings, on the branch `speed`.
+- `gpsdo` refuses a healthy receiver one to six times a simulated day with its default
+  settings (13e's open item on the CUSUM threshold), on the branch `speed`.
 - `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
   guides' authors asked of `tools/usage/`.
 - Phase 12n's open items.
