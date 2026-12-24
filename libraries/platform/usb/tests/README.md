@@ -44,7 +44,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 42 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 50 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
@@ -55,6 +55,10 @@ the simulated host and stick, in virtual time with a bound on the loop's turns:
 - Commands that fail: each kind of sense in both formats, unit attentions once and without
   end, a stick without a cache command, data that ends early with a STALL or a short
   packet, and one that says passed and moved less.
+- Writes that the stick lost from its cache: a reset of every kind reported before the
+  flush, on it, between two writes, before a fua write, and after a good flush, where it
+  fails nothing; a stick enumerated again; a medium that went; a flush canceled in
+  between; a deferred error; a stick without a cache command.
 - The transport: seven kinds of wrong status, five of them in several packets too, a
   status that stalls or is empty once and for ever, one that never comes, a stick that
   stops answering and comes back, a controller that hangs in the recovery, a bus error at

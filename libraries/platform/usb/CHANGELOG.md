@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `msc::disk` repeated a flush after the stick had reported a reset, and called
+  writes saved that the reset may have taken from its cache. The next flush, or `fua`
+  write, fails once (`io_failure`, `writes_lost`) when a write had completed since the last
+  good one. So it does after a medium that went and after `detach()` or another `start()`.
+  Hazard: "The first flush on another stick can fail for the last one's writes".
+- Fixed: sense data of a deferred error, which is about an earlier write, was taken for the
+  command's own. A command that got one it had recovered from passed for done, though the
+  stick had not carried it out. The command is repeated, and the next flush fails.
 - Fixed: `cdc::ecm_device::run` begun before the first `start()` returned at once, so
   nobody followed the link of an adapter that was plugged in later. It waits for the start.
 - Fixed: `cdc::ecm_device` before its first `start()` failed receives and sends with

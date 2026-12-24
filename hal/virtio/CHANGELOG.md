@@ -11,6 +11,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   ones (`status::absent`) at the end of the wait, it does no DMA any more, and the buffers
   come back. `pci_transport::reset()` is still false then, and the transport may be probed
   again.
+  Usage guide unchanged: it calls `shutdown()` as before, and says nothing of the two.
 - A usage guide, [USAGE.md](USAGE.md), and its examples: a virtual machine that counts its
   starts on its disk, on the simulated disk and booted on QEMU, six disks that fail, a
   network card that gets an address, and a lamp switched by bare frames. They replace

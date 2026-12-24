@@ -214,11 +214,15 @@ For files there are [fat](../../storage/fat/README.md) and
 give them `usb::msc::legacy::disk` from `vtr/usb/mass_storage_legacy.hpp` in place of
 `usb::msc::disk`.
 
-**Writing can lose data**, and three rules keep it:
+**Writing can lose data**, and four rules keep it:
 
 - What was written after the last `disk.flush()` is gone when the stick is pulled out. A
   few sticks have no such command, and `flush()` returns well all the same;
   `disk.stats().sync_refused` counts that.
+- When a flush throws, write again all that you wrote since the last good one, and then
+  flush again. A second flush alone can succeed for data that is gone. The disk itself
+  makes the next flush fail when the stick lost its power for a moment and says so, and
+  once after you `start()` a stick while something was not flushed.
 - Destroy the file system's volume before you `start()` another stick. Otherwise what the
   first one still had to write goes onto the second.
 - A card that was exchanged in its reader can go unnoticed when the connection fails in

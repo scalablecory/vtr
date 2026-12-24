@@ -67,8 +67,9 @@ it in use.
   request refused for want of a resource (no_buffer_space) or canceled as "present",
   and asks again at the next check. A hub that is silent for `request_limit` is a loss.
 
-Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`).
-Footprint gate: `usb_footprint`.
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from
+a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity,
+capacity and mode data (`usb_mass_storage_fuzz`). Footprint gate: `usb_footprint`.
 
 ## Files
 
@@ -180,7 +181,12 @@ buffers. What it keeps from one request to the next, and what ends it:
   or `detach()`.
 - The use of a medium: ended by sense data that says it is gone or another, and by a
   failed command whose sense data cannot be read; begun by `find_medium()`.
-- Writes in the stick's cache: ended by `flush()`.
+- Writes in the stick's cache: ended by a `flush()` that succeeds. When the stick may have
+  lost them (it reports a reset, a power loss or a deferred error, its medium went, or
+  `detach()` or `start()` was called), the next `flush()` or `fua` write fails with
+  `io_failure`, once, counted in `writes_lost`: a `flush()` that fails before the bus
+  tells it too, one that is canceled does not. Without that a repeated flush would be good
+  news about writes that are gone.
 
 ### Errors
 
@@ -189,7 +195,8 @@ comment, `vtr/io/concepts.hpp`), with the lease back in its pool first; `start()
 `find_medium()` return codes.
 
 - `io_failure` (`io_failure`): the unit reported an error (`last_sense()` has it), moved
-  less than was asked, or broke the transport's rules; also a request it called illegal,
+  less than was asked, broke the transport's rules, or may have lost writes that no flush
+  had made safe (a flush, a `fua` write); also a request it called illegal,
   since the caller's request was checked. (`timed_out`): over the command's limit.
   (`not_connected`): the stick is gone, or its medium is gone or another.
 - `state_conflict` (`closed`): not started, or the controller shut down. (`read_only`): a
@@ -209,8 +216,8 @@ pool during unwinding.
 
 - `io_failure` (`not_connected`): every receive and send before the first `start()`, and
   once the function is lost: a transfer failed with `not_connected` (`gone()`), or
-  `detach()` tore it down; until the next `start()`. The code is kept, so `net::receive_loop` backs off and retries rather
-  than ending as it does on `closed`.
+  `detach()` tore it down; until the next `start()`. The code is kept, so
+  `net::receive_loop` backs off and retries rather than ending as it does on `closed`.
 - `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
   cleared; `io_failure` with the controller's code for a receive whose transfer or halt
   clear failed otherwise.
@@ -390,6 +397,9 @@ the hubs and root ports on it, and has no `reset_port`.
   recovery's control request fails (5 s).
 - A stick that says it has no SYNCHRONIZE CACHE is taken to have no cache. If it has one,
   `flush()` promises what the stick does not keep (`sync_refused` counts it).
+- **The first flush on another stick can fail for the last one's writes.** The disk cannot
+  tell sticks apart, so after `start()` a loss that no flush has told is told by the next
+  one. A stick that loses its power for a moment and reports nothing is not noticed.
 - A stick pulled out loses the writes since the last `flush()`, and nothing tells the disk
   before the next request: the composition watches the port.
 - **A changed medium can be missed.** A reader reports a change once. If the bus fails
@@ -430,10 +440,10 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
-block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
-models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
-`usb_refused_test`: the disk and every `run` with coroutine frames refused.
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (50 cases, the
+block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
+over the register models, and QEMU's `usb-storage` over both controllers with FAT and
+exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. The examples of the usage guide run as tests, and

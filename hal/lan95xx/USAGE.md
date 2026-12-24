@@ -196,9 +196,9 @@ vtr::task<bool> wake(Socket& socket, vtr::buffer_pool& buffers, vtr::exec::execu
   for about 20 KB. When that is full, new ones are lost and nobody counts them. A restart
   loses all that wait.
 - **`try_transmit` returns at once.** The frame leaves in the background, and you hear no
-  more of it. Up to 16 may wait in line; one of exactly 504 or 1016 bytes takes two places.
-  When there is no place it says `no_buffer_space`, and the frame is gone. The buffer needs
-  8 bytes more than the frame.
+  more of it. Up to 16 may wait in line; one of exactly 504 or 1016 bytes takes two
+  places. When there is no place it says `no_buffer_space`, and the frame is gone. The
+  buffer needs 8 bytes more than the frame.
 - **The card hears what is sent to it, to everybody or to any group,** but not what other
   machines say to each other. A PC that starts asks for an address with a frame to
   everybody, and that is what `hear` waits for.
@@ -273,8 +273,8 @@ which explains the power, the two views of the memory and the loop that never sl
   with `b8:27:eb`, but do not test for that.
 - **Your start-up** has mapped the memory from `0x3f00'0000` on as device memory, turned
   the caches on, called `vtr::aarch64::init_counter()`, and has memory for coroutines,
-  exceptions and a console. [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is
-  one.
+  exceptions and a console. [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md)
+  is one.
 - Link `vtr::dwc2`, `vtr::bcm2835` and `vtr::aarch64` too.
 - The other sockets are on the same hub, and `path` owns the hub. A program that wants a
   keyboard as well has to look after the hub itself, as in

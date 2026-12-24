@@ -22,17 +22,17 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
   packets ended with a zero-length packet (USB 2.0 5.8.3), no pad byte (decision 0081's
   revision: the datasheet's text on this could not be read).
 - A deadline on each send (`tx_limit`), as `cdc::ecm_device`'s.
-- Halted endpoints (bulk IN, bulk OUT, interrupt) cleared with CLEAR_FEATURE(ENDPOINT_HALT)
-  and their toggle reset to DATA0.
+- Halted endpoints (bulk IN, bulk OUT, interrupt) cleared with
+  CLEAR_FEATURE(ENDPOINT_HALT) and their toggle reset to DATA0.
 - `stop()`, a device gone from the bus (`not_connected` from the host: `disconnected()`,
   `gone()`), and `idle()` before a `start()` again.
 - Recovery after a USB loss with `cdc::ecm_device`'s interface, so the USB library's
   supervisor (`usb::cdc::supervisor`, `recovery.hpp`) keeps it up behind
   `usb::cdc::hub_path` with `function_finder`: `detach()` (the link down, sends and
-  receives `not_connected` until the next start, every transfer canceled and completed, bounded
-  by `detach_limit`), `start()` again with the address the device had, and `run()` going
-  on across the loss (it reads nothing while the device is down, or not started yet). The
-  Pi 3B's LAN9514 build uses it (`examples/web-app/rpi_usb.hpp`).
+  receives `not_connected` until the next start, every transfer canceled and completed,
+  bounded by `detach_limit`), `start()` again with the address the device had, and `run()`
+  going on across the loss (it reads nothing while the device is down, or not started
+  yet). The Pi 3B's LAN9514 build uses it (`examples/web-app/rpi_usb.hpp`).
 - The internal PHY: 10/100 auto-negotiation, link interrupts on the interrupt endpoint,
   duplex set from what both ends advertise.
 
@@ -43,8 +43,8 @@ contracts are in their comments.
 Examples: the guide's, `lan95xx_first` and `lan95xx_faults` on the model, and
 `lan95xx_pi`, the board's code, which is only compiled.
 
-Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`.
-Footprint gate: `lan95xx_footprint`.
+Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports,
+fuzzed by `lan95xx_rx_fuzz`. Footprint gate: `lan95xx_footprint`.
 
 ## Files
 
