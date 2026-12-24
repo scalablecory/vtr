@@ -514,6 +514,28 @@ TEST_CASE("partition: a copy that is damaged is not said to differ") {
   }
 }
 
+TEST_CASE("partition: build_mbr keeps boot code, and clears the boot sector of a volume") {
+  const pt::mbr_entry one[] = {{.type = 0x0c, .first = 64, .count = 1000}};
+  for (const bool volume : {false, true}) {
+    std::vector<std::byte> sector(512, std::byte{0x5a});
+    sector[0] = std::byte{0xeb};
+    sector[2] = std::byte{0x90};
+    if (volume)
+      std::memcpy(sector.data() + 3, "EXFAT   ", 8);
+    sector[510] = std::byte{0x55};
+    sector[511] = std::byte{0xaa};
+    std::vector<std::byte> before = sector;
+    pt::build_mbr(sector, one, 7);
+    if (volume)
+      std::memset(before.data(), 0, 440);
+    CHECK(std::memcmp(sector.data(), before.data(), 440) == 0);
+    CHECK(!pt::is_volume_boot_record(sector));
+    const auto made = pt::parse_mbr(sector, 2048);
+    REQUIRE(made);
+    CHECK_EQ(made->entries[0].count, 1000u);
+  }
+}
+
 TEST_CASE("partition: build_gpt refuses what the reader refuses, and leaves the image alone") {
   const std::uint64_t first = pt::layout_for(2048, 512).first_usable;
   const std::uint64_t last = pt::layout_for(2048, 512).last_usable;

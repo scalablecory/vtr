@@ -1,6 +1,10 @@
 // Writing partition tables into a disk image in memory: a GPT (protective MBR, primary
 // header and entry array, backup entry array and header, CRCs) or an MBR. For tests,
 // image tools and installers that hold the disk's first and last blocks in memory.
+//
+// Onto a disk that holds something, in this order: zeros over block 0, then a flush, so that
+// a power cut leaves no part of the old and the new in one; a GPT's blocks at the end of the
+// disk; those from block 1 on; a flush; block 0; a flush.
 #pragma once
 
 #include <cstring>
@@ -113,9 +117,12 @@ inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, cons
 }
 
 // Writes an MBR with up to four entries into `sector` (512 bytes), keeping its first 440
-// bytes (boot code).
+// bytes (boot code), unless it is the boot sector of a FAT, exFAT or NTFS volume: those bytes
+// then describe the volume, which would go on being found beside the table, and are cleared.
 inline void build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> entries,
                       std::uint32_t disk_signature) noexcept {
+  if (is_volume_boot_record(sector))
+    std::memset(sector.data(), 0, 440);
   store_le32(sector.data() + 440, disk_signature);
   std::memset(sector.data() + 444, 0, 66);
   for (std::size_t i = 0; i < entries.size() && i < 4; ++i) {

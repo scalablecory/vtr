@@ -106,11 +106,7 @@ void locked_card_is_not_written() {
   REQUIRE(!refused);
   CHECK(refused.error() == fat::error::read_only);
   REQUIRE(v.wait(v.vol.unmount()));
-  const auto wrote = v.on.write(100, 1, 0x5a);
-  REQUIRE(!wrote.status);
-  CHECK(wrote.status.error() == io::error::read_only);
   CHECK_EQ(writes(), before);
-  CHECK(v.on.read(100).status.has_value());
 
   v.on.host.locked = false;
   REQUIRE(v.mount());
@@ -264,12 +260,17 @@ TEST_CASE("sd high speed: a locked card in a slot that obeys the switch is only 
   locked_card_is_not_written<sd::high_speed_card>();
 }
 
-TEST_CASE("sd: a slot that was not said to obey the lock switch writes a locked card") {
-  card_fixture<old_card> f;
-  REQUIRE(f.up);
-  f.host.locked = true;
-  CHECK(!f.card.geometry().read_only);
-  CHECK(f.write(3, 1, 0x5a).status.has_value());
+TEST_CASE(
+    "sd: a write to a locked card throws read_only, if the slot was said to obey the switch") {
+  card_fixture<sd::card<lock_slot, exec::executor>, lock_slot> obeys;
+  card_fixture<sd::card<sd::testing::sim_host, exec::executor>> plain;
+  REQUIRE(obeys.up && plain.up);
+  obeys.host.locked = plain.host.locked = true;
+  CHECK(plain.write(3, 1, 0x5a).status.has_value());
+  CHECK(obeys.write(3, 1, 0x5a).status.error() == io::error::read_only);
+  CHECK(last_thrown == thrown::state_conflict);
+  CHECK_EQ(obeys.count(sd::cmd::write_block), 0u);
+  CHECK(obeys.read(3).status.has_value());
 }
 
 TEST_CASE("sd: the card in the old form returns its failure and the borrowed buffer") {
