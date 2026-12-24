@@ -54,8 +54,8 @@ Claude's reading, the protocol both leads follow:
   stop between a Request and its answer gives the lease back.
 - **PC lead, `usb-frames-3`** (2026-12-24): `libraries/platform/usb`, `hal/lan95xx`: run
   loops that a refused coroutine frame ends, and the last large frames.
-- **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
-  `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
+- **PC lead, `fat-over-exfat`** (2026-12-24): headers and tests of `libraries/storage/fat`:
+  a `format` cut short over an exFAT volume. Later corrections to `exfat`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With

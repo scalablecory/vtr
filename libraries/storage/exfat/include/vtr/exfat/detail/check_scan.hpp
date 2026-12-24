@@ -73,7 +73,7 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
   }
   dir_cursor c = v.list(dir);
   typename V::scan_state state;
-  state.stop_on_broken = acting();
+  state.stop_on_broken = acting() || mending();
   state.in_root = where.root;
   for (;;) {
     std::uint64_t m = 0;
@@ -85,9 +85,8 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
       continue;
     }
     if (fix && st == step::broken) { // repairing: a broken set, an orphan or a misplaced primary
-      if (auto x = co_await erase(state.e.slots, state.broken_n); !x)
+      if (auto x = co_await settle_broken(state); !x)
         co_return x;
-      ++fixed.broken_removed;
       continue;
     }
     if (st == step::corrupt) {
@@ -96,6 +95,11 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
     }
     if (st != step::ok)
       break;
+    if (mending()) { // this set is settled; no deeper than the pass before went
+      if (state.e.is_dir())
+        stack[top++] = {state.e.first_cluster, state.e.size, state.e.contiguous, false};
+      continue;
+    }
     const entry_info set = state.e;
     const name16 units = state.units;
     bool change = false, gone = false; // the set is to be rewritten; to be deleted

@@ -5,7 +5,7 @@
 //           twice is noted (contested());
 //   judge   the repair without a write: a set gives up a contested cluster it does not prove,
 //           and two sets that prove the same one, or none that does, leave it undecided;
-//   act     the same decisions, written.
+//   act     the same decisions, written (what follows for torn sets: check_torn.hpp).
 // What a set's proof rests on (the allocation bitmap, its own chain) changes only after the
 // last set was looked at, so judge and act decide alike.
 #pragma once
@@ -155,13 +155,21 @@ std::uint32_t checker<V, Fix>::unclaimed() const noexcept {
 template <class V, bool Fix>
 void checker<V, Fix>::begin(pass which) noexcept {
   at = which;
+  const std::size_t words = check_bitmap_words(v.l_);
+  if (which == pass::survey || which == pass::start)
+    std::fill_n(bits.begin() + static_cast<std::ptrdiff_t>(words), words, std::uint64_t{0});
+  if (mending()) // the clusters that the sound sets have stay marked
+    return;
   const std::uint32_t boot = r.bad_boot_regions;
   r = {};
   r.bad_boot_regions = boot;
-  const std::size_t words = check_bitmap_words(v.l_);
   std::fill_n(bits.begin(), words, std::uint64_t{0});
-  if (which == pass::survey)
-    std::fill_n(bits.begin() + static_cast<std::ptrdiff_t>(words), words, std::uint64_t{0});
+  if (which == pass::look) {
+    shared_count_ = 0;
+    unseen_ = false;
+  }
+  if (which == pass::act)
+    torn_ = {};
   for (shared_start& start : shared_)
     start.seen = start.entered = false;
 }

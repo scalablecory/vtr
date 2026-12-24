@@ -159,9 +159,10 @@ struct fs {
     REQUIRE(r);
     return *r;
   }
-  exfat::result<exfat::check_report> repair(exfat::repair_report* out = nullptr) {
+  exfat::result<exfat::check_report> repair(exfat::repair_report* out = nullptr,
+                                            std::span<exfat::repair_note> notes = {}) {
     std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
-    return wait(drive.dev, exfat::repair(vol, std::span(bits), out));
+    return wait(drive.dev, exfat::repair(vol, std::span(bits), out, notes));
   }
 };
 
