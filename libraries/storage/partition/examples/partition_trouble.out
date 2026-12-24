@@ -3,17 +3,17 @@ type          first      blocks  name
 Linux            64         960  data
 the first copy of the table is not good
 -- and one in the second
-the table is damaged, and no good second copy was found
+the partition table is damaged: its checksum does not match
 -- copied to a larger disk
 type          first      blocks  name
 Linux            64         960  data
 -- and then the first copy damaged
-the table is damaged, and no good second copy was found
+the partition table is damaged: its checksum does not match
 -- copied to a smaller disk
-the table is damaged, or was made for a larger disk
+the partition table does not fit this disk: it may be a copy of a larger one
 -- block 0 erased
 no table is found: do not take that for an empty disk
 -- a blank disk
 no table is found: do not take that for an empty disk
 -- a disk that fails once
-the disk cannot be read
+the disk could not be read: check it and its connection

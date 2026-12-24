@@ -18,6 +18,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   next EBR and a GPT usable range over the backup header refused.
 - FAT32 and exFAT boot sectors with boot code read as `kind::none`, a damaged one still
   refused; a failing device.
+- Each error has a text of its own, and a value that is no error has "unknown error".
 - sgdisk's GPT and sfdisk's MBR read, and sgdisk accepting ours (`sgdisk -v`; a skip
   without the tools).
 

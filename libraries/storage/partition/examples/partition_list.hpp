@@ -12,25 +12,6 @@ namespace listing {
 
 namespace partition = vtr::partition;
 
-inline const char* in_words(partition::error code) {
-  switch (code) {
-  case partition::error::too_short:
-  case partition::error::no_signature:
-  case partition::error::bad_revision:
-  case partition::error::bad_size:
-  case partition::error::loop: // more than 64 partitions inside another
-    return "the table is damaged, or of a kind that this program does not know";
-  case partition::error::bad_crc:
-    return "the table is damaged, and no good second copy was found";
-  case partition::error::bad_lba:
-  case partition::error::bad_entry:
-    return "the table is damaged, or was made for a larger disk";
-  case partition::error::io:
-    return "the disk cannot be read";
-  }
-  return "unknown error";
-}
-
 // The name in a GPT, with a ? for what is not ASCII. A partition in an MBR has none.
 inline std::string name_of(const partition::partition_info& part) {
   std::string name;
@@ -61,7 +42,7 @@ vtr::task<void> show(Disk& disk) {
   vtr::lease buffer = vtr::lease::borrow(memory);
   const auto table = co_await partition::read_table(disk, buffer);
   if (!table) {
-    std::puts(in_words(table.error()));
+    std::puts(partition::describe(table.error()));
     co_return;
   }
   if (table->k == partition::kind::none) {

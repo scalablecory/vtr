@@ -76,25 +76,6 @@ namespace listing {
 
 namespace partition = vtr::partition;
 
-inline const char* in_words(partition::error code) {
-  switch (code) {
-  case partition::error::too_short:
-  case partition::error::no_signature:
-  case partition::error::bad_revision:
-  case partition::error::bad_size:
-  case partition::error::loop: // more than 64 partitions inside another
-    return "the table is damaged, or of a kind that this program does not know";
-  case partition::error::bad_crc:
-    return "the table is damaged, and no good second copy was found";
-  case partition::error::bad_lba:
-  case partition::error::bad_entry:
-    return "the table is damaged, or was made for a larger disk";
-  case partition::error::io:
-    return "the disk cannot be read";
-  }
-  return "unknown error";
-}
-
 // The name in a GPT, with a ? for what is not ASCII. A partition in an MBR has none.
 inline std::string name_of(const partition::partition_info& part) {
   std::string name;
@@ -125,7 +106,7 @@ vtr::task<void> show(Disk& disk) {
   vtr::lease buffer = vtr::lease::borrow(memory);
   const auto table = co_await partition::read_table(disk, buffer);
   if (!table) {
-    std::puts(in_words(table.error()));
+    std::puts(partition::describe(table.error()));
     co_return;
   }
   if (table->k == partition::kind::none) {
@@ -335,10 +316,10 @@ somebody confirm the disk's name first.
 
 ## When it goes wrong
 
-`read_table` returns an error in place of a table. `in_words` above has them all in four
-groups. No finer reason can be had: the error is that of the first copy, and one changed
-bit can look like a table of another kind. This is what the list shows for a disk that was
-damaged or copied:
+`read_table` returns an error in place of a table, and `describe` has a text for each. An
+error means that no good second copy was found either. Do not take the text for the whole
+reason: it is about the first copy, and one changed bit can look like a table of another
+kind. This is what the list shows for a disk that was damaged or copied:
 
 <!-- output: examples/partition_trouble.out -->
 ```text
@@ -347,20 +328,20 @@ type          first      blocks  name
 Linux            64         960  data
 the first copy of the table is not good
 -- and one in the second
-the table is damaged, and no good second copy was found
+the partition table is damaged: its checksum does not match
 -- copied to a larger disk
 type          first      blocks  name
 Linux            64         960  data
 -- and then the first copy damaged
-the table is damaged, and no good second copy was found
+the partition table is damaged: its checksum does not match
 -- copied to a smaller disk
-the table is damaged, or was made for a larger disk
+the partition table does not fit this disk: it may be a copy of a larger one
 -- block 0 erased
 no table is found: do not take that for an empty disk
 -- a blank disk
 no table is found: do not take that for an empty disk
 -- a disk that fails once
-the disk cannot be read
+the disk could not be read: check it and its connection
 ```
 
 - **One copy is not good**: you still get the partitions, and `primary_ok` or `backup_ok`
@@ -431,8 +412,6 @@ it, and it stays inside the disk. What a program writes around it is too much.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `inline const char* in_words(partition::error code) {` breaks 2: the errors have no
-  text, so each program writes one. Wanted: a thrown `vtr::failure` that says it.
 - `std::puts("no table is found: do not take that for an empty disk");` breaks 2: a blank
   disk, a file system without a table, a GPT without its mark and an MBR without
   partitions give the same answer. Wanted: four.

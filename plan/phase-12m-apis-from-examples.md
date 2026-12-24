@@ -1065,10 +1065,9 @@ Each batch of 12l appends its components' items under its own heading below.
 - [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
       name and open it in one line each, and make a card's table on the card.
       Target example: examples/partition_target.cpp (new): the device's settings partition,
-      found, opened and made, with no buffer, wrapper or table of error words.
-      - `inline const char* in_words(partition::error code) {` breaks 2: wanted a thrown
-        `vtr::failure` that says it. The error is always the first copy's, and one flipped
-        bit can look like a table of another kind.
+      found, opened and made, with no buffer or wrapper.
+      - [x] `partition::describe(error)` has a text for each error, by the shared item on
+            errors; the guide's list uses it in place of a function of its own.
       - `std::puts("no table is found: do not take that for an empty disk");` breaks 2:
         wanted a different answer for a blank disk, a file system without a table, a GPT
         without its mark and an MBR without partitions.

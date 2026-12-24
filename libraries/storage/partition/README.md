@@ -13,7 +13,8 @@ in use.
 - `vtr/partition/partition.hpp`: the sans-I/O parsers `parse_mbr`, `parse_gpt_header`,
   `parse_gpt_entry` over byte spans, and `read_table<MaxPartitions = 16>(device,
   scratch)`, a coroutine returning a `table` (kind none, mbr or gpt; the partitions;
-  `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature).
+  `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature);
+  `describe(error)`, a text for each error.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
