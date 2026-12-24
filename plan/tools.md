@@ -202,6 +202,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   another commit, to show that it fails on the old code: done by hand with a copy of the
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.)
+- [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
+  a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
+  gates. (From the protocol-list self-review, 2026-12-24.)
 - [ ] **A60.** Rerun the 85 entries of `tools/tests/mutate_mutations.json` that batch 7
   did not run after it moved their oracles (`test_mutate_cli.py`, `test_mutate_proven.py`
   and `test_mutate_contain.py`) off the checkout; one recorded mutant had survived then.
@@ -2047,6 +2050,9 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
+  has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
+  2026-12-24.)
 - [ ] **K13.** `screenshots.py --audit DIR`: list a capture's warning and error lines (by
   the event log's colours or prefixes) before it is committed; and refuse for a missing
   aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard

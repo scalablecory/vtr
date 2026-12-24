@@ -256,6 +256,18 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     `check.py precheck`. (From `dns`.)
   - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
     `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/protocols.md`, with the list and `stop_sweep.hpp` (all from `protocol-list`):
+    - A sweep allows no state that the README would call a hazard: a sweep that allows a
+      state says that the state is right. `dhcp`'s passed a lease left at the server.
+    - Its network has a latency longer than its step, so that a stop comes between each
+      message and its answer. On a link without one that window was never tested.
+    - Before a library is held to the list, look up which later RFCs update the ones it
+      implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
+    - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
+    or Clang elides the frame that the test refuses; assert that one was refused.
+  - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
+    gate for each command where a quiet window may come.
   - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
     Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`, its task a
     variable, and `co_await std::move(step)`. That step can then be refused a frame on Clang
