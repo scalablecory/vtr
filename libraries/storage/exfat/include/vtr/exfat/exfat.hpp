@@ -272,7 +272,8 @@ public:
   // Mounted for writing but found dirty: what a power cut may have left (two entry sets
   // naming one file, from a rename or a directory's growth) turns into a cluster freed
   // while in use at the next remove, so every write fails with needs_repair until
-  // repair() (check.hpp) has run.
+  // repair() (check.hpp) has run. The same after an operation that a device error or a refused
+  // frame broke off between those two sets: look here after any that failed.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const upcase_map& upcase() const noexcept { return up_; }
@@ -337,7 +338,9 @@ public:
   // except as `from` itself under another case). The new entry set is made durable (a
   // sync) before the old one is deleted, and the deletion is synced too: a power cut
   // during the call leaves one name or both, never neither; a rename that returned is
-  // durable.
+  // durable. One that fails (io, or out_of_space thrown for a refused frame) leaves the file under
+  // `from`, or with needs_repair() set, and then repair() (check.hpp), without a remount, leaves
+  // one of the names.
   task<result<void>> rename(std::string_view from, std::string_view to);
 
   // --- directories -----------------------------------------------------------------------------
@@ -420,10 +423,6 @@ private:
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
-  result<void> fail_mount(error e) noexcept {
-    dev_ = nullptr;
-    return std::unexpected(e);
-  }
   // Whether a write may change the volume now.
   [[nodiscard]] result<void> may_write() const noexcept {
     if (ro_)
@@ -437,7 +436,8 @@ private:
     needs_repair_ = false;
     set_dirty_flag_ = true;
   }
-  // repair() began: no write until it has finished, and the volume stays marked dirty.
+  // repair() began, or an operation left two sets for one file: no write until a repair has
+  // finished, and the volume stays marked dirty.
   void require_repair() noexcept {
     needs_repair_ = true;
     set_dirty_flag_ = false;
@@ -515,6 +515,7 @@ private:
     std::uint32_t first_cluster = 0;
     std::uint64_t size = 0, valid = 0;
     bool contiguous = false;
+    bool new_directory = false; // create_entry() gives it a zeroed cluster
     bool keep_times = false;
     std::uint32_t create_time = 0, modify_time = 0;
   };
@@ -524,9 +525,13 @@ private:
   // Brings every sector of the set at `slots` into the cache and copies its bytes.
   task<result<void>> gather(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t count,
                             set_bytes& buf);
-  // Writes entries [from, to) of `buf` to their slots (all cached by gather or found free).
+  // Writes entries [from, to) of `buf` to their slots in the cache: all, or, when it fails or a
+  // frame is refused, none.
   task<result<void>> put_entries(const std::array<slot_pos, max_set_entries>& slots,
                                  std::uint8_t from, std::uint8_t to, const set_bytes& buf);
+  // The first sector of the slots [from, to) that is not cached; 0 with all of them there.
+  std::uint64_t not_cached(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t from,
+                           std::uint8_t to) noexcept;
 
   void fill_stream(std::byte* st, const file& f) const noexcept;
 
@@ -534,8 +539,28 @@ private:
   // set (the file and stream entries; the checksum covers the whole set).
   task<result<void>> update_entry(file& f);
 
-  // Marks every entry of the set not in use.
-  task<result<void>> delete_set(const entry_info& e);
+  // Marks every entry of the set at `slots` not in use, in the cache: all of them or none.
+  task<result<void>> delete_set(const std::array<slot_pos, max_set_entries>& slots,
+                                std::uint8_t count);
+  // The same for a set whose sectors are all cached.
+  void clear_in_use(const std::array<slot_pos, max_set_entries>& slots,
+                    std::uint8_t count) noexcept;
+
+  // A second set for a file that has one, just put in the cache. Until drop_first() has succeeded,
+  // leaving its scope (an error, a refused frame) takes it back while it is in the cache alone.
+  // Once the device may have it, needs_repair() is set instead: with two sets, removing one name
+  // would free the clusters of the other, and a file that grew between the syncs would leave two
+  // lengths, which a repair cannot tell apart.
+  struct second_set {
+    volume* of; // null: settled
+    const std::array<slot_pos, max_set_entries>& slots;
+    std::uint8_t count;
+    bool tried = false; // a sync began to write it
+    ~second_set();
+  };
+  // Makes `second` durable (a sync), deletes the set at `slots`, and syncs again.
+  task<result<void>> drop_first(const std::array<slot_pos, max_set_entries>& slots,
+                                std::uint8_t count, second_set& second);
 
   // The next entry of the directory from the cache: ok (`p` set, the cursor moved on); eoc
   // (the end of the directory's clusters); miss (the FAT sector `miss`; the cursor did not
@@ -597,8 +622,8 @@ private:
 
   // A run of `total` free entries in `dir`, not crossing a sector boundary when the set
   // fits in one sector: true with `slots` set. When the directory has none, it grows by a
-  // zeroed cluster if `may_grow` (its own set moved within `up`, its parent, by
-  // move_set()), else false. `dir` is updated as it grows. A run that takes the end mark
+  // cluster if `may_grow` (grow_dir()), else false. `dir` is updated as it grows. A run that
+  // takes the end mark
   // leaves one behind itself: a cut can have left sets there, which a moved end would show.
   task<result<bool>> free_run(file& dir, const file* up, std::uint8_t total,
                               std::array<slot_pos, max_set_entries>& slots, bool may_grow);
@@ -607,14 +632,14 @@ private:
   // anything is written before it.
   task<result<void>> end_at(slot_pos p);
 
-  // A directory grew: its set takes the new length. Updated in place, a torn sector would
-  // invalidate the set and with it the directory and everything below; so the set is
-  // copied with the new length into free entries of `up` (its parent), the copy made
-  // durable (a sync), then the old set deleted (another sync). A cut leaves the old length
-  // (the new cluster's entries unseen), the new one, or both (two sets naming the
-  // directory: the duplicate the checker reports). When `up` has no free run without
-  // growing (and is not the root), the set is updated in place.
-  task<result<void>> move_set(file& d, const file* up);
+  // Grows directory `d` by a zeroed cluster, and its set takes the new length. Updated in
+  // place, a torn sector would invalidate the set and with it the directory and everything
+  // below; so the set is copied with the new length into free entries of `up` (its parent),
+  // found before the cluster is taken, the copy made durable (a sync), then the old set deleted
+  // (another sync). A cut leaves the old length (the new cluster's entries unseen), the new one,
+  // or both (two sets naming the directory: the duplicate the checker reports). When `up` has no
+  // free run without growing (and is not the root), the set is updated in place.
+  task<result<void>> grow_dir(file& d, const file* up);
 
   // Makes the entry set for `name` in `dir` (whose parent is `up`; null for the root).
   task<result<entry_info>> create_entry(const file& dir, const file* up, std::string_view name,

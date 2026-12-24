@@ -283,8 +283,9 @@ const std::vector<std::byte>& past_256() {
   return image;
 }
 
-// A sanitizer looks at the same code with fewer draws, or the test takes over a minute.
-#if defined(__SANITIZE_ADDRESS__)
+// A sanitizer or an unoptimized build looks at the same code with fewer draws, or the test takes
+// over a minute.
+#if defined(__SANITIZE_ADDRESS__) || !defined(__OPTIMIZE__)
 constexpr unsigned draws = 1000;
 #elif defined(__has_feature)
 constexpr unsigned draws = __has_feature(address_sanitizer) ? 1000 : 5000;

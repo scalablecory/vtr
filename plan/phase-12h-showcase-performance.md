@@ -1054,6 +1054,14 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
     `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir` 25,600,
     `remove` 19,560. Looked at only.
+  - [ ] Libraries whose operations change something in steps, and which nobody has tried
+    with each coroutine frame refused in turn: `usb`, `sd`, `dhcp`, `dns`, `executor`. A
+    frame refused half way is where `exfat` left two names for one file, and each device
+    error at the same place did it too. The tool is
+    `vtr/allocators/testing/refuse_nth.hpp` with `vtr_test(... REFUSES_NTH)`; the pattern
+    is `libraries/storage/exfat/tests/exfat_step_test.cpp`. GCC is the compiler to try,
+    which takes a frame for every inner call. `partition` writes nothing to a device, and
+    `flash` and `sdio` keep no structure over several writes (by reading).
   - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`
