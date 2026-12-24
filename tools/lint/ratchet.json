@@ -374,7 +374,6 @@
   "libraries/core/allocators/include/vtr/allocators/single_instance.hpp": ["single_instance_pool"],
   "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["std_allocator::rebind"],
   "libraries/core/allocators/include/vtr/allocators/testing/provider_contract.hpp": ["contract_result"],
-  "libraries/core/buffer/include/vtr/buffer/chain.hpp": ["chain"],
   "libraries/core/buffer/include/vtr/buffer/lease.hpp": ["lease"],
   "libraries/core/buffer/include/vtr/buffer/shared.hpp": ["atomic_count", "basic_slice", "local_count", "shared_control"],
   "libraries/core/core-cache/include/vtr/core-cache/core_cache.hpp": ["cache_stats", "core_heaps"],

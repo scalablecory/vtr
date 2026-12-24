@@ -185,8 +185,6 @@ Each batch of 12l appends its components' items under its own heading below.
       - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
         wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
         packet with the caller.
-      - `if (packet.size() == 0) { // the chain would keep it for ever` breaks 5: wanted
-        a chain that forgets empty packets.
       - "A chain of more than its N pieces" breaks 4: wanted a `vtr::line_reader`.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
@@ -201,19 +199,16 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
         (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
         where a body is sent to many or a head arrives in pieces, or remove them.
-  - [ ] A moved-from `chain` keeps `size()`, `segments()` and `full()`, and `consume` on it
-        reads past the array (`chain.hpp`, no move operations of its own; found by a
-        reader, 2026-12-24). The program: two leases of "hello" and "world" into a
-        `vtr::chain<vtr::lease, 2> a`, `auto b = std::move(a); a.consume(a.size());`.
-        AddressSanitizer: "stack-buffer-overflow", a read of 4 bytes in `consume`. Fix:
-        a move leaves the old chain empty. Then take the bullet "You moved a chain" out
-        of the guide and the hazard out of the README.
-  - [ ] An empty lease takes a place in a `chain`, and `consume` frees it only when bytes
-        behind it go: eight of them make a `chain<lease, 8>` full for good, so a peer who
-        can cause empty packets stops the reader. `consume` asks `empty()`, which is "holds
-        no memory" and not "has no bytes". So a loop that writes `segment(0)` and
-        consumes its size never ends when that packet has no bytes: the guide's own test
-        hung on it. The guide's `incoming_photo` lets such packets go itself.
+  - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
+        (found by a reader, 2026-12-24, as a read past the array in `consume`).
+  - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says
+        true, full or not. Eight of them filled a `chain<lease, 8>` for good, and a loop
+        over `segment(0)` never ended. The alternative, to refuse it, would have made each
+        caller tell that refusal from a full chain.
+  - [x] ThreadSanitizer finds no race in a correct program with `shared_slice`:
+        `atomic_count` gives a reference up with one `acq_rel` operation, where it had a
+        fence that TSan does not model. x86-64 has the same instructions; AArch64 has
+        `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
 - [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
       itself, and a task can await what another thread sends. Target example:
       examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
