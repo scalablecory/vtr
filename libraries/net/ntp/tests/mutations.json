@@ -72,6 +72,21 @@
   "why": "the responder answers with an invalid config"
  },
  {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "    r.transmit = *t3;",
+  "to": "    r.transmit = *t2;",
+  "test": "ntp_test",
+  "filter": "a reply echoes the request and gives the time",
+  "why": "a basic reply's transmit timestamp is the clock at the answer, not at the arrival"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "      if (r.transmit == r.receive)",
+  "to": "      if (r.transmit == r.receive && false)",
+  "test": "ntp_full_test",
+  "why": "in interleaved mode a basic reply's transmit differs from its receive"
+ },
+ {
   "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
   "from": "           panic_threshold >= step_threshold && positive_finite(max_frequency) &&",
   "to": "           positive_finite(max_frequency) &&",
@@ -546,7 +561,7 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
   "to": "  if (false) {",
   "test": "ntp_burst_test",
   "filter": "a server first heard after its burst starts another",
@@ -554,32 +569,56 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
-  "to": "  if (!was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "to": "  if (answered == 1 && cfg_.burst > 1 && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
   "test": "ntp_burst_test",
-  "filter": "a loss after the burst is not made up",
-  "why": "every reply without a system peer starts a burst: a server is asked every 2 s for good"
+  "filter": "one to three answers is completed at the next poll",
+  "why": "a burst with one or two answers is completed by one sample a poll: 142 s with two"
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
-  "to": "  if (a.reach == 0 && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "to": "  if (answered <= cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
   "test": "ntp_burst_test",
-  "filter": "four lost requests are made up for",
-  "why": "the burst's first answer starts a burst inside it, with a new allowance"
+  "filter": "one to three answers is completed at the next poll",
+  "why": "a source with enough replies is given an allowance of extra requests again"
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
-  "to": "  if (a.reach == 0 && !was_in_burst && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "to": "  if (answered < cfg_.burst && !was_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "test": "ntp_burst_test",
+  "filter": "no server draws more than eight requests in a poll interval",
+  "why": "the answer to the burst's last request starts another at once: 15 requests in 64 s"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    a.burst_left = cfg_.burst - answered;",
+  "to": "    a.burst_left = cfg_.burst - 1;",
+  "test": "ntp_burst_test",
+  "filter": "one to three answers is completed at the next poll",
+  "why": "the burst sends more than the source lacks"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "static_cast<std::uint64_t>(p + 1023) << 52",
+  "to": "static_cast<std::uint64_t>((p < 0 ? p + 1 : p) + 1023) << 52",
+  "test": "ntp_full_test",
+  "filter": "the exact power of two",
+  "why": "a precision's seconds are doubled"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "to": "  if (answered < cfg_.burst && !a.asked_in_burst && a.floor == cfg_.min_poll) {",
   "test": "ntp_burst_test",
   "filter": "waits for no burst",
   "why": "a returning source is sent a burst though the clock is set"
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
-  "to": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1) {",
+  "from": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {",
+  "to": "  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_) {",
   "test": "ntp_burst_test",
   "filter": "a server that sent RATE is never sent another burst",
   "why": "a server that asked for fewer requests is sent a burst again"

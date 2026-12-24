@@ -193,7 +193,7 @@ struct volume_stats {
       syncs = 0, flushes = 0;
 };
 
-template <class V>
+template <class V, bool Fix>
 struct checker;
 
 namespace detail {
@@ -215,7 +215,7 @@ class volume {
   static_assert(detail::sectors_a_step <= block::sectors_together &&
                     CacheSectors >= block::sectors_together,
                 "a step would load its sectors in turn for ever");
-  template <class V>
+  template <class V, bool Fix>
   friend struct checker;
   using kind = detail::sector_kind;
   enum class access : std::uint8_t { read, write, overwrite };
@@ -380,6 +380,11 @@ private:
   void repaired() noexcept {
     needs_repair_ = false;
     set_dirty_flag_ = true;
+  }
+  // repair() began: no write until it has finished, and the volume stays marked dirty.
+  void require_repair() noexcept {
+    needs_repair_ = true;
+    set_dirty_flag_ = false;
   }
 
   static constexpr std::uint32_t fat12_state_byte = 37, fat12_dirty = 0x01;

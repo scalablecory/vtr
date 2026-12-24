@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: a PWM apply canceled after its registers were written completed with its waveform,
+  and then the old one came back; one canceled on its way through the inactive level
+  completed `canceled` after the output had gone there. From the first write an apply now
+  completes with its waveform, which stays. Known hazard: "A canceled PWM apply can still
+  take effect".
 - Fixed: a pin given back during a level wait can be waited for by its next owner before the
   next `poll()`; the ADC's `next_due()` is due at once after a queued capture's cancel, and
   the PWM's after the cancel of an apply that waits behind another.

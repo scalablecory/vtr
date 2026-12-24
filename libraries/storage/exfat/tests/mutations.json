@@ -302,11 +302,71 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
-  "from": "at != pass::look && second_name(set)",
-  "to": "at != pass::look && second_name(set) && false",
+  "from": "!looking() && second_name(set, where)",
+  "to": "!looking() && second_name(set, where) && false",
   "test": "exfat_check_test",
   "filter": "each kind of damage",
   "why": "two names of one file are not two files that share clusters"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && (start.name == name || true))",
+  "test": "exfat_check_test",
+  "filter": "deletes no directory for a shorter one",
+  "why": "two directories of different names and lengths at one cluster are not one that grew"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && (start.name == name || true))",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files of a directory that a repair deleted for another"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && start.name == name && false)",
+  "test": "exfat_test",
+  "filter": "crash consistency: a power cut",
+  "why": "a directory that a power cut left with two lengths is repaired, not refused"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (type == std::byte{entry_type::end})",
+  "to": "    if (type == std::byte{entry_type::end} && false)",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "deleting an entry of type 80h does not end the directory"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (type == std::byte{entry_type::end})",
+  "to": "    if (type == std::byte{entry_type::end} && false)",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files that an end mark hides"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_) {",
+  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_ && false) {",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files lost when the first set found keeps a contested cluster (both guards go: with either one the repair cuts the other set or refuses)"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "index < proof_ && (contested(c) || unseen_))",
+  "to": "index < proof_ && (contested(c) || unseen_) && false)",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the file lost when two sets prove one cluster and the repair goes on"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/testing/kept_files.hpp",
+  "from": "f.bytes.size() < written)",
+  "to": "f.bytes.size() == 0)",
+  "test": "exfat_repair_check_test",
+  "filter": "what was never written",
+  "why": "a file cut below its valid data length is lost"
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
@@ -324,6 +384,18 @@
   "filter": "ends a chain that loops",
   "why": "a chain that loops does not contest its own clusters"
  },
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp", "from": "std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size;", "to": "(std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size || true);", "test": "exfat_lookup_test", "filter": "whatever the entries hold", "why": "a name that begins with the wanted one is another name"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp", "from": "std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size;", "to": "std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size &&\n           name_hash(s.wanted->view()) == load_le16(entry + 4);", "test": "exfat_lookup_test", "filter": "stored name hash is wrong", "why": "a lookup does not reject by the stored hash: a file whose hash is damaged is still found"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp", "from": "!= s.wanted->units[done + i])", "to": "!= s.wanted->units[done + i] && i != 14)", "test": "exfat_lookup_test", "filter": "whatever the entries hold", "why": "every character of a name entry is compared"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp", "from": "  if (set_checksum({raw, std::size_t{s.total} * 32}) != load_le16(raw + 2))", "to": "  if (set_checksum({raw, std::size_t{s.total} * 32}) != load_le16(raw + 2) && s.wanted == nullptr)", "test": "exfat_lookup_test", "filter": "passes a set with a wrong checksum", "why": "a lookup never returns a set whose checksum is wrong"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/name.hpp", "from": "    if (guess < count_ && room_[guess] >> 16 == c)", "to": "    if (guess < count_)", "test": "exfat_lookup_test", "filter": "what the table says", "why": "a mapping found by the guess is the character's own"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/name.hpp", "from": "count_ == 0 || c < room_[0] >> 16", "to": "count_ == 0 || c <= room_[0] >> 16", "test": "exfat_lookup_test", "filter": "what the table says", "why": "the first mapping of the table counts"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/bitmap.hpp", "from": "return found < to ? found : to;", "to": "return found;", "test": "exfat_lookup_test", "filter": "first clear bit of any range", "why": "a clear bit past the range is not found"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/bitmap.hpp", "from": "from += 64 - skipped;", "to": "from += 64;", "test": "exfat_lookup_test", "filter": "first clear bit of any range", "why": "the search goes on at the next word's first bit"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "l_.cluster_count + 2 - next_free_);", "to": "l_.cluster_count + 3 - next_free_);", "test": "exfat_lookup_test", "filter": "round the end", "why": "the bitmap's bits past the last cluster are no clusters"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "    if (!l_.valid_cluster(next_free_))\n      next_free_ = 2;", "to": "    if (!l_.valid_cluster(next_free_))\n      next_free_ = 1000;", "test": "exfat_lookup_test", "filter": "round the end", "why": "the search goes round to the first cluster"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "    count = std::min(count, l_.cluster_count - alloc_tried_);", "to": "    count = std::min(count, l_.cluster_count);", "test": "exfat_lookup_test", "filter": "round the end", "why": "a search that finds nothing ends where it began"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "    out = next_free_++;\n    alloc_tried_ = 0;", "to": "    out = next_free_++;", "test": "exfat_lookup_test", "filter": "round the end", "why": "each search tries every cluster"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "held = left - done < valid - pos ? left - done : valid - pos;", "to": "held = left - done;", "test": "exfat_run_test", "filter": "read past the valid data gives zeros", "why": "a read run ends at the valid data length"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "        if (!filled)", "to": "        if (!filled && false)", "test": "exfat_run_test", "filter": "a read that fails in a later run", "why": "a read run the device failed is an error, and its bytes are not in the lease"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "run_at(f, pos, c, lba, rest, block::direction::read)", "to": "run_at(f, pos, c, lba, rest, block::direction::write)", "test": "exfat_run_test", "filter": "a dirty cached sector inside a read run", "why": "a read run stops before a sector only the cache has"},

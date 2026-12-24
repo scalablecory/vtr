@@ -37,13 +37,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   q.depth = 8u * (1 + ((words[0] >> 20) & 3));
   q.order = static_cast<pixel_order>((words[0] >> 22) & 1);
   const std::span<const std::uint32_t> answer = std::span<const std::uint32_t>(words).subspan(2);
-  const std::uint64_t arm_end = 0x3c000000;
-  const auto i = parse_framebuffer(answer, q, arm_end);
+  const fb_window window{.arm_memory_end = 0x3c000000, .peripherals = 0x3f000000};
+  const auto i = parse_framebuffer(answer, q, window);
   if (i) {
     const std::uint64_t line = std::uint64_t{i->virtual_width} * (i->depth / 8);
     if (i->width != q.width || i->height != q.height || i->depth != q.depth || i->pitch < line ||
-        std::uint64_t{i->pitch} * i->virtual_height > i->size || i->phys < arm_end ||
-        i->phys + i->size > (std::uint64_t{1} << 30) || i->size == 0 || i->phys % q.alignment != 0)
+        std::uint64_t{i->pitch} * i->virtual_height > i->size || i->phys < window.arm_memory_end ||
+        i->phys + i->size > window.peripherals || i->size == 0 || i->phys % q.alignment != 0)
       std::abort();
     // The last pixel's offset lies inside the buffer.
     if (i->offset(i->virtual_width - 1, i->virtual_height - 1) + i->depth / 8 > i->size)

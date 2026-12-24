@@ -595,8 +595,8 @@
   "test": "rp1_pwm_test", "filter": "disabling waits",
   "why": "a disable that never takes the output to its inactive level"},
  {"file": "hal/rp1/include/vtr/rp1/detail/pwm.hpp",
-  "from": "  if (target.enabled && inv == chan.invert) {\n    if (dirty)",
-  "to": "  if (target.enabled) {\n    if (dirty)",
+  "from": "  if (target.enabled && inv == chan.invert) {\n    if (committed)",
+  "to": "  if (target.enabled) {\n    if (committed)",
   "test": "rp1_pwm_test", "filter": "polarity change",
   "why": "a polarity change loaded as a plain RANGE and DUTY update"},
  {"file": "hal/rp1/include/vtr/rp1/detail/pwm.hpp",
@@ -847,5 +847,6 @@
  {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "    ++e_.gone;\n    return gpio::edge::none;", "to": "    (void)0;", "test": "rp1_gpio_test", "filter": "a link that drops after IRQRESET", "why": "a link that dropped before the second STATUS is not counted"},
  {"file": "hal/rp1/include/vtr/rp1/detail/gpio.hpp", "from": "      end_level_wait(n); //", "to": "      //", "test": "rp1_gpio_test", "filter": "a pin given back while waited for", "why": "a pin given back keeps its level interrupt until the poll"},
  {"file": "hal/rp1/include/vtr/rp1/detail/adc.hpp", "from": "  if (q_.any_canceled())", "to": "  if (q_.any_canceled() && false)", "test": "rp1_adc_test", "filter": "the cancel of a queued capture", "why": "a queued capture's cancel waits for the running one"},
- {"file": "hal/rp1/include/vtr/rp1/detail/pwm.hpp", "from": "    if (c.slot.due() || (idle && c.slot.dirty()))", "to": "    if (idle && c.slot.dirty())", "test": "rp1_pwm_test", "filter": "an apply that waits behind another", "why": "the cancel of a waiting apply is seen only at the overflow"}
+ {"file": "hal/rp1/include/vtr/rp1/detail/pwm.hpp", "from": "    if (c.slot.due() || (idle && c.slot.dirty()))", "to": "    if (idle && c.slot.dirty())", "test": "rp1_pwm_test", "filter": "an apply that waits behind another", "why": "the cancel of a waiting apply is seen only at the overflow"},
+ {"file": "hal/rp1/include/vtr/rp1/detail/pwm.hpp", "from": "  if (chan.slot.dirty())\n    chan.slot.commit(); // nothing written below is written back\n  const pwm::waveform target = chan.slot.target();\n  const bool committed = chan.slot.committed();", "to": "  const pwm::waveform target = chan.slot.target();\n  const bool committed = chan.slot.dirty();", "test": "rp1_pwm_test", "filter": "a cancel after the poll that wrote", "why": "an apply canceled on its way through the inactive level ends canceled, after the output went there"}
 ]

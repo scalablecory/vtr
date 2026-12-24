@@ -20,7 +20,7 @@ header's comments give the contracts.
 Example: `examples/fat_example.cpp` (format, a directory and a long-named file, read
 back, listed, checked).
 
-Untrusted input: the volume's contents (boot sector, FATs, directories, long-name entries), fuzzed by `fat_fuzz`
+Untrusted input: the volume's contents (boot sector, FATs, directories, long-name entries), fuzzed by `fat_fuzz` and `fat_repair_fuzz`
 Footprint gate: `fat_footprint`, `m1_footprint_uefi`
 
 ## Files
@@ -43,6 +43,8 @@ Header-only.
 - `include/vtr/fat/check.hpp`: `check` and `repair`, the read-only consistency check
   and the repair of a mounted volume, over a caller-supplied cluster bitmap; the bodies
   of the checker's walk are in `detail/check_impl.hpp`.
+- `include/vtr/fat/detail/check_claims.hpp`: which of two entries keeps a cluster both
+  claim.
 
 ## Crash consistency
 
@@ -94,6 +96,20 @@ lost, torn or reordered):
 7. **FSInfo is a hint.** Its free count is not trusted on a dirty volume, and a count of
    zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
    a scan that found nothing.
+8. **Repair decides whose a cluster is before it changes anything.** A power cut leaves no
+   two entries on one cluster; damage does. A file proves its clusters when its chain ends
+   and has as many as its size needs; a directory, which has no size, when its first
+   cluster begins with a `.` and a `..` that name itself and its parent; and either only
+   in a directory that proves its own. An entry that proves nothing is cut before a
+   cluster that another proves, wherever the two stand in the tree, so a wrong first
+   cluster, size or link costs no other file anything. Two entries that prove one cluster
+   with the same first cluster and size are one file under two names: the one found first
+   keeps it, the other is left empty (a directory's second entry is deleted). Two whose
+   claims differ cannot be told apart: repair changes nothing and fails with `corrupt`,
+   and `repair_report::undecided` counts the collisions. Of entries that prove nothing the
+   one found first keeps a cluster. A FAT32 root keeps its chain against any entry. A
+   repair that fails leaves the volume refusing writes and marked dirty, also one mounted
+   clean.
 
 ## Ownership, cancellation, allocation
 
@@ -146,14 +162,22 @@ on a directory of a few thousand slots.
   again after the load, and `block::slot_to_reuse` keeps the sectors it has, so four loads
   are enough whatever the volume holds. The FAT's copies are written from one slot, and
   checked one sector at a time.
-- The checker needs a bitmap of `check_bitmap_words(layout)` words (one bit a cluster)
-  and walks directories to depth `max_check_depth` (32).
+- The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
+  reached), a repair `repair_bitmap_words(layout)` (a second bit: proved); both walk
+  directories to depth `max_check_depth` (32). A repair walks the tree twice, and up to
+  eight times more when entries share first clusters; with more than eight clusters shared
+  so it changes nothing (point 8).
 
 ## Known hazards
 
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that
   mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
   whose root chain runs into a free cluster (damage, not a power cut) needs it too.
+- **Two sound entries that claim one cluster differently stop a repair** (`corrupt`,
+  point 8). Every file stays readable and no write is taken. This library offers no way to
+  go on: copy the files off and format. One of the files that collide holds another's
+  bytes, and the report gives their number only, not their names, so compare the copies
+  with what they should hold.
 - **Two handles to one file** (or a handle to a removed file) can corrupt the volume;
   the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
@@ -184,8 +208,13 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
 - `fat_run_test`: data in runs of sectors: how many requests 1 MiB takes, cached sectors
   inside a run, a request failing in the middle, buffers and limits a run does not fit,
   broken chains, and a power cut at each write showing no size before its data.
+- `fat_claims_test`: whose a cluster is (point 8): the sound entry's, found before the
+  damaged one or after it; two that cannot be told apart leaving the volume as it was.
 - `fat_fuzz`: random volumes of each type mounted, checked, walked and written; every
   call ends, and none reaches past the volume's last sector.
+- `fat_repair_fuzz`: a volume with known files, damaged as the input says and repaired:
+  every file that the damage did not touch is there byte for byte. Which those are is
+  tested by `fat_repair_check_test`.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
   killed by the test it names: `tests/mutations.json`.
 
@@ -205,6 +234,11 @@ every sector through the cache:
 | 64 KiB read of a file (16-sector cache) | 2.39 | 15.0 |
 | 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.39 | 0.33 |
 | create and remove a file (two syncs each) | 1.26 | 1.29 |
+
+Taking and giving back the one free cluster of 40,000 (FAT16), the longest search, takes
+298 µs with the FAT in memory (same machine and day, load 0.99 to 1.00): 1.9 µs for each
+of the FAT's 157 sectors. A request for one sector takes over 60 µs on the NVMe below
+(8.1 ms for 128 of them), so the search is left an entry at a time.
 
 On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
 take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to

@@ -229,7 +229,14 @@ bool framebuffer_check(fw_t& fw) {
   for (unsigned i = 0; i < b.memory_count; ++i)
     if (b.memory[i].base + b.memory[i].size > arm_end)
       arm_end = b.memory[i].base + b.memory[i].size;
-  const auto i = bcm2835::allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
+  const auto soc = tree().find_path("/soc");
+  const auto registers = soc ? soc->range(0) : std::nullopt;
+  check(registers.has_value(), "the tree says where the peripherals are");
+  if (!registers)
+    return false;
+  const auto i =
+      bcm2835::allocate_framebuffer(fw, {.width = 640, .height = 480},
+                                    {.arm_memory_end = arm_end, .peripherals = registers->parent});
   check(i.has_value(), "framebuffer allocated");
   if (!i) {
     print("framebuffer: error %u\n", static_cast<unsigned>(i.error().what));

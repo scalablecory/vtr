@@ -19,3 +19,12 @@ underflow boundaries) and constant evaluation.
   and around the boundaries of Temme's region.
 - The same results bit for bit with `-march=x86-64-v3` (hardware FMA in `two_prod`) and
   with Clang, on 20,000 random (a, x) and log arguments (a `tools/probe.py` run).
+
+## fmath_sqrt_test
+
+`tests/fmath_sqrt_test.cpp`: `sqrt` at run time, in constant evaluation and by
+`detail::sqrt_integer` gives the same bits. It ran on x86-64 with GCC (`_mm_sqrt_sd`) and
+Clang (`__builtin_elementwise_sqrt`), under ASan, with `-march=x86-64-v3` (`linux-fma`)
+and on AArch64 (`linux-aarch64`, qemu-user). `freestanding_link_probe_qemu` takes the
+root of 2 on all four freestanding targets: the instruction on x86-64 and AArch64, the
+integer root on Cortex-M33 and RV32IMAC.

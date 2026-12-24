@@ -23,7 +23,15 @@ constexpr wide::Int<B> div_nearest(const wide::Int<B>& n, const wide::Int<B>& d)
     ++q;
   return n.negative() ? -wide::Int<B>(q) : wide::Int<B>(q);
 }
-// floor(n / d) for d > 0.
+// round(n / 2^Bits), ties away from zero: div_nearest without the division.
+template <std::size_t Bits, std::size_t B>
+constexpr wide::Int<B> shift_nearest(const wide::Int<B>& n) noexcept {
+  static_assert(Bits > 0 && Bits < B, "shift_nearest: 1 to B - 1 bits");
+  // No carry is lost: a magnitude is at most 2^(B - 1) and the half at most 2^(B - 2).
+  const wide::UInt<B> q = (n.magnitude() + (wide::UInt<B>(1u) << (Bits - 1))) >> Bits;
+  return n.negative() ? -wide::Int<B>(q) : wide::Int<B>(q);
+}
+// floor(n / d) for d > 0. By 2^k it is `n >> k`.
 template <std::size_t B>
 constexpr wide::Int<B> div_floor(const wide::Int<B>& n, const wide::Int<B>& d) noexcept {
   wide::Int<B> q = n / d;
@@ -52,11 +60,11 @@ struct duration {
   // Whole nanoseconds, rounded down / to nearest.
   [[nodiscard]] constexpr std::int64_t ns_floor() const noexcept {
     using W = wide::Int<192>;
-    return detail::div_floor(W(v) * W(1'000'000'000), W(1) << 64).low64();
+    return ((W(v) * W(1'000'000'000)) >> 64).low64();
   }
   [[nodiscard]] constexpr std::int64_t ns_nearest() const noexcept {
     using W = wide::Int<192>;
-    return detail::div_nearest(W(v) * W(1'000'000'000), W(1) << 64).low64();
+    return detail::shift_nearest<64>(W(v) * W(1'000'000'000)).low64();
   }
   [[nodiscard]] constexpr double seconds_double() const noexcept { return v.to_double() * 0x1p-64; }
 

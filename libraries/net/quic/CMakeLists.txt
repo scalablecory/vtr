@@ -60,14 +60,15 @@ if(TARGET quic_hq)
       # (tools/ci/run.py), one at a time (the runner's containers have fixed names); exit
       # 77, a skip, without the runner, its images or Docker
       # (tools/interop/fetch-interop-runner.sh). A case's findings are
-      # tools/interop/interop_runner.py's FINDINGS. Left out, as runs here take over a
-      # minute against both peers: handshakeloss and handshakecorruption (decision 0221).
-      # The http3 case is hello-web's (examples/hello-web/CMakeLists.txt: hello_web_qns).
-      set(quic_runner_cases handshake transfer longrtt chacha20 multiplexing retry resumption
-        blackhole keyupdate ecn amplificationlimit transferloss transfercorruption ipv6
-        rebind-port rebind-addr zerortt v2 connectionmigration)
+      # tools/interop/interop_runner.py's FINDINGS. The cases are runner_cases.txt's `quic`
+      # ones; that file says why the others are not here.
+      set(quic_runner_list ${VTR_ROOT}/tools/interop/qns/runner_cases.txt)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${quic_runner_list})
+      file(STRINGS ${quic_runner_list} quic_runner_cases REGEX "^case [a-z0-9-]+ quic$")
       foreach(peer quic-go ngtcp2)
-        foreach(case ${quic_runner_cases})
+        foreach(line ${quic_runner_cases})
+          string(REGEX MATCH "^case ([a-z0-9-]+) quic$" _ "${line}")
+          set(case ${CMAKE_MATCH_1})
           string(REPLACE "-" "_" test_name "quic_runner_${peer}_${case}")
           add_test(NAME ${test_name} COMMAND ${Python3_EXECUTABLE}
             ${VTR_ROOT}/tools/interop/interop_runner.py ${case} ${peer} $<TARGET_FILE:quic_hq>)

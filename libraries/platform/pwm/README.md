@@ -33,7 +33,9 @@ Footprint gate: `pwm_footprint`
 What `quantize` refuses, when `apply` completes (a boundary, `superseded`, a cancel that
 is a request and not an undo) and how a driver's poll drives `update_slot` are in the
 comment at the top of `vtr/pwm/pwm.hpp`; the errors are on `pwm::error` there. Beyond
-it: a canceled apply completes once the restore is loaded, and after a load error
+it: a driver that calls `commit()` before its first register write need not restore
+anything, and its applies are past withdrawing from there; without it a canceled apply
+completes once the restore is loaded. After a load error
 (`fault`) or a counter that never reaches a boundary (`timeout`) the old waveform stays.
 
 ## Ownership, cancellation, allocation
@@ -52,8 +54,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
 ## Known hazards
 - **A canceled apply may have taken effect.** If the boundary passed before the driver
   saw the cancel, the apply completes with its waveform, not `canceled`; callers must use
-  the result, not assume the cancel won. The BCM2835's and RP1's drivers do not write the
-  old waveform back once they have written the new one, so there it always takes effect.
+  the result, not assume the cancel won. With the BCM2835's and RP1's drivers it always
+  takes effect once they have written the first of its registers.
 
 ## Not supported
 - Capture (measuring an input's period and duty), complementary outputs with dead time,
@@ -65,16 +67,17 @@ its awaiter in the caller's frame. No coroutine frames of its own.
 ## Verification
 - `pwm_test`: the simulated controller passes the contract suite (attach checks;
   quantization; start from disabled; taking effect at the boundary; supersede; cancel
-  before and while pending; disable to the inactive level; two channels; invalid
-  requests; an injected load error), with a 100 MHz counter and a 19.2 MHz one that
-  cannot invert. It also tests: rounding and range at compile time; the output level and
-  inversion; completion exactly at the end of the period the load was in; a cancel after
-  the load restoring the old waveform; a cancel after the boundary reporting the new one;
-  a newer apply superseding a loaded one; the update slot stepped by hand (a cancel
-  completing only once the restore is loaded, and a boundary before the restore winning
-  over the cancel); what is due before a boundary, and a cancel due at once
-  (`next_due()`); an abandoned apply taking effect; a slot destroyed under its waiter;
-  a load error; a stopped counter timing out.
+  before, while pending, after the load and behind a loaded apply; disable to the inactive
+  level; two channels; invalid requests; an injected load error), with a 100 MHz counter,
+  one that takes no load back, and a 19.2 MHz one that cannot invert. It also tests:
+  rounding and range at compile time; the output level and inversion; completion exactly
+  at the end of the period the load was in; a cancel after the load restoring the old
+  waveform; a cancel after the boundary reporting the new one; a newer apply superseding a
+  loaded one; the update slot stepped by hand (a cancel completing only once the restore
+  is loaded, a boundary before the restore winning over the cancel, and nothing
+  withdrawing a committed apply); what is due before a boundary, and a cancel due at once
+  (`next_due()`); an abandoned apply taking effect; a slot destroyed under its waiter; a
+  load error; a stopped counter timing out.
 - The mutation specs, each killed by `pwm_test`, are in `tests/mutations.json`; the one
   its compile-time checks kill is in `tests/README.md`.
 

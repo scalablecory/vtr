@@ -44,7 +44,10 @@ enum class dma_error : std::uint8_t {
 // treats that as a resource failure, counted, never as an address. `coherent`: the
 // device sees CPU caches without maintenance; a non-coherent domain cleans and
 // invalidates in map and unmap by direction, and a driver whose shared rings need
-// coherence refuses one whose `coherent` is false.
+// coherence refuses one whose `coherent` is false. What a device writes through a
+// non-coherent domain is whole cache lines: bytes it writes into a line that also holds
+// someone else's can be lost behind a success, so a driver checks owns_dma_lines()
+// (dma_lines.hpp) and refuses or copies the rest.
 template <class D>
 concept dma_domain =
     requires(D& d, const lease& l, dma_direction dir, std::span<const std::byte> s) {

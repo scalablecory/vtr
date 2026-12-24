@@ -330,11 +330,12 @@ finding was resolved.
    generated "What's left" section: `tools/plan.py resolve` (resolve the phase files
    first). After every merge that changes phase items, run `tools/plan.py write` (two
    clean merges can still leave it stale) and `check`; fix a status row its notes flag in
-   the same turn.
-2. A decision number taken on main meanwhile: renumber the branch's record (`git mv`, its
-   heading, its row in `design/decisions/README.md`, every citation: `grep -rn
-   "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),
-   in the merge commit or one right after it.
+   the same turn. When a tier or a tool changes what it covers, grep `tools/` for its
+   name: messages that promise the old coverage do not conflict.
+2. A decision number taken on main meanwhile: `tools/decisions.py renumber RECORD NEW
+   --write` (dry run without `--write`) moves the branch's record, its heading, its
+   citations and the index; then fix by hand the bare numbers it lists. Do it in the merge
+   commit or one right after it.
 3. Run the checks of section 3. Fix what fails on main, and note each fix.
 4. Resume the worker with the merge notes (below). Use the runtime's task-resumption
    API for a completed worker (`followup_task` in Codex); a queued `send_message`
@@ -370,9 +371,11 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 ## 3. Checks after a merge
 
-- `tools/ci.sh deps`. It reconfigures itself when the build manifest is stale (about 75
-  s), and runs `tools/decisions.py check` (which a merge of two branches can break when
-  neither did alone), `tools/lint/source_lint.py --all` and the tool tests.
+- `tools/commit_checks.py --since origin/main` before the push, in place of the single
+  plan, docs, index, decision, Python-lint and spec checks.
+- `tools/ci.sh deps` still runs. It reconfigures itself when the build manifest is stale
+  (about 75 s), and runs `tools/decisions.py check` (which a merge of two branches can
+  break when neither did alone), `tools/lint/source_lint.py --all` and the tool tests.
 - A conflict in a ratchet file (`tools/lint/ratchet.json`, `tools/size/exceptions.json`,
   `tools/check-release/ratchet.json`, `tools/check-deps/*.json`): take main's side, then
   run the tool's `--prune` on the merged tree. Never hand-merge entries.
@@ -397,15 +400,16 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 - A change to a stream or transport's completion behaviour (how many bytes a read returns,
   when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`): the
   component's gate does not build them.
-- `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
-  status outer` before calling a feature done. Outer is the changed components' own tests
-  on one compiler (linux-gcc, with format, deps, compliance and the tidy of what changed;
-  every component after a change to `cmake/`, `tools/ci/` or the root CMake files);
-  linux-gcc's whole tree (the dependents), the other compilers, the sanitizers and the
-  images (kvm-x86_64 included) are the last line's, and a batch's own gates cover them
-  for the components it changed. A run the budget stopped is a failed run, not one to resume:
-  its last line and `status outer` say over budget, and the next run redoes its work, so
-  the fix is to the tier (what it builds or runs), never a second run.
+- `tools/ci.sh outer` in the background after the merges of a batch, and
+  `tools/ci.sh status outer` before calling a feature done. Outer is the changed
+  components' own tests on one compiler (linux-gcc, with format, deps, compliance and the
+  tidy of what changed; every component after a change to `cmake/`, `tools/ci/` or the
+  root CMake files); linux-gcc's whole tree (the dependents), the other compilers, the
+  sanitizers and the images (kvm-x86_64 included) are the last line's, and a batch's own
+  gates cover them for the components it changed. A run the budget stopped is a failed
+  run, not one to resume: its last line and `status outer` say over budget, and the next
+  run redoes its work, so the fix is to the tier (what it builds or runs), never a second
+  run.
 - **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a
   merge that changes `examples/hello-web/hello.cpp`, its CMake line, its options or
   anything the image links, update `showcases/hello-web.md` in the same turn: its code

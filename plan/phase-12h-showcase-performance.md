@@ -1167,8 +1167,15 @@ correctness objective are not in dispute. No held check is a pass or waiver.
 - From the whole-repository review (placed by the lead, 2026-12-23):
   - [ ] The executor reads the clock on every pass (WR-C10, S): `fire_timers`
     (`libraries/io/executor/include/vtr/exec/executor.hpp`) calls `now()` before it
-    looks at the timer heap. Skip the read when the heap is empty. Not measured; the read
-    is dearer on Windows (13g's item on the Windows clock).
+    looks at the timer heap. Skip the read when the heap is empty. The read is dearer on
+    Windows (13g's item on the Windows clock).
+    - [ ] Built, measured and taken out (2026-12-23): it buys nothing in hello-web. An
+      idle pass with no timer armed goes from 46.1 to 12.1 instructions, one with a timer
+      from 50.1 to 52.1 (`insn.py`, linux-clang), and in hello-web's twin 3 of 387,351
+      passes had none armed (the NTP client's next poll is always one). It also adds 16
+      bytes to each image. On x86-64 the clock is one `rdtsc` and a scaling, which KVM
+      does not intercept, so no exit is saved (from the code, not measured). A program
+      with no timers at all would gain; close this, or keep it for one.
   - [ ] The chargen bulk sender divides for each octet (WR-H12, S): `(line + column) %
     95` in `fill` (`platforms/web-host/common/include/vtr/web_host/bulk.hpp`). Before
     the next bulk measurement, give the sender a number of its own and write it a line

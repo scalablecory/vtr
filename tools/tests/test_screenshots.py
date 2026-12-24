@@ -67,10 +67,10 @@ class DriveTest(unittest.TestCase):
         with mock.patch.object(shots, 'drive', side_effect=drive), \
                 mock.patch.object(shots, 'Http1', return_value=client), \
                 mock.patch.object(shots, 'wait_for', side_effect=wait), \
-                mock.patch.object(shots, 'console_text',
+                mock.patch.object(shots.lab, 'plain',
                                   return_value=' ntp  a queried\n ntp  b queried'):
             kept, started, responded, finished, requested = shots.drive_before_ensemble(
-                None, args, lambda text: text, '192.0.2.1', SimpleNamespace(requests=None))
+                None, args, '192.0.2.1', SimpleNamespace(requests=None))
         self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
@@ -453,7 +453,7 @@ class ConsoleSnapshotTest(unittest.TestCase):
             out.flush()
             out.seek(5)
             position = out.tell()
-            self.assertEqual(shots.console_text(out),
+            self.assertEqual(shots.lab.output(out),
                              'certificate: ready\nclock: synchronized\n')
             self.assertEqual(out.tell(), position)
 

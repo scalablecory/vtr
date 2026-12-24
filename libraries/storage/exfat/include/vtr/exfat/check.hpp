@@ -41,15 +41,16 @@
 // made durable before any cluster is freed, so a power cut during the repair leaves a volume the
 // next repair finishes.
 //
-// Clusters two sets claim. Two sets with one first cluster, equal lengths and equal flags, or two
-// directories with one first cluster, are one file under two names: the one found second (depth
-// first, in directory order) is deleted, which frees nothing the other uses. Otherwise a set proves
-// a cluster when it lies within the set's valid data length, the bitmap marks every cluster the set
-// claims, and its lengths are possible and those of its chain. Of two sets, the one that does not
-// prove a contested cluster is cut before it: a file whose length is wrong gives up what it runs
-// into, and a tail nothing was written to costs nothing. Two that prove it, or none, cannot be told
-// apart: repair() then changes nothing and fails with corrupt, and repair_report::undecided counts
-// the clusters. The bitmap, the up-case table and the root keep their clusters against any set.
+// Clusters two sets claim. Two sets with one first cluster are one file under two names when their
+// lengths and flags are equal (a rename), or when they are directories of one name in one directory
+// (one that grew): the one found second (depth first, in directory order) is deleted, which frees
+// nothing the other uses. Otherwise a set proves a cluster when it lies within the set's valid data
+// length, the bitmap marks every cluster the set claims, and its lengths are possible and those of
+// its chain. Of two sets, the one that does not prove a contested cluster is cut before it: a file
+// whose length is wrong gives up what it runs into, and a tail nothing was written to costs
+// nothing. Two that prove it, or none, cannot be told apart: repair() then changes nothing and
+// fails with corrupt, and repair_report::undecided counts the clusters. The bitmap, the up-case
+// table and the root keep their clusters against any set.
 //
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one.
@@ -105,7 +106,9 @@ constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
   return 2 * check_bitmap_words(geo);
 }
 
-template <class V>
+// `Fix`: repair() rather than check(), so that a program that only checks has none of the
+// repair's code.
+template <class V, bool Fix>
 struct checker {
   using kind = typename V::kind;
   using step = typename V::step;
@@ -113,14 +116,15 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  bool fix = false; // repair(): the passes after `look` run too
+  static constexpr bool fix = Fix; // the passes after `look` run too
   check_report r{};
   repair_report fixed{};
 
   // What the walk of the tree is for (detail/check_claims.hpp); check() only looks.
   enum class pass : std::uint8_t { look, survey, judge, act };
   pass at = pass::look;
-  bool acting() const noexcept { return at == pass::act; }
+  bool looking() const noexcept { return !fix || at == pass::look; }
+  bool acting() const noexcept { return fix && at == pass::act; }
 
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
@@ -148,13 +152,9 @@ struct checker {
   // the volume's clusters marks nothing (a caller that can cut the length does so first).
   task<result<std::uint32_t>> clusters(std::uint32_t first, std::uint64_t n, bool contiguous);
 
-  // Repairing: deletes the entries at `slots`.
-  task<result<void>> erase(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t n) {
-    entry_info gone;
-    gone.slots = slots;
-    gone.slot_count = n;
-    co_return co_await v.delete_set(gone);
-  }
+  // Repairing: marks the first `n` entries at `slots` not in use. Clearing InUse in a type of
+  // 80h would make it the end mark, which hides the rest of the directory: it becomes 01h.
+  task<result<void>> erase(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t n);
   // Repairing: rewrites a set's lengths (a first cluster of 0 for an empty file) and its
   // NameHash, from `units`, and the checksum.
   task<result<void>> rewrite(const entry_info& e, const name16& units, std::uint64_t size,
@@ -178,6 +178,7 @@ struct checker {
   struct shared_start {
     std::uint32_t first = 0;
     std::uint64_t size = 0, valid = 0;
+    std::uint64_t name = 0; // its name's hash and its directory's, for a directory
     bool contiguous = false, directory = false;
     bool seen = false;    // this pass met that set: the fields above are its own
     bool entered = false; // the survey walked a directory here whose cluster was reached
@@ -187,8 +188,9 @@ struct checker {
   task<result<extent>> measure(std::uint32_t first, std::uint64_t count, bool contiguous);
   // Marks a claim's clusters, contesting those marked before.
   task<result<void>> survey(std::uint32_t first, std::uint32_t count, bool contiguous);
-  // Whether `set` is a second name of the set this pass met first at its first cluster.
-  bool second_name(const entry_info& set) noexcept;
+  // Whether `set`, in the directory `where`, is a second name of the set this pass met first
+  // at its first cluster.
+  bool second_name(const entry_info& set, const frame& where) noexcept;
   // Whether the survey walks the directory at `first` (`reached`: another set had marked it):
   // at most once more for each shared start, so that a loop of directories ends.
   bool enter(std::uint32_t first, bool reached) noexcept;
@@ -230,7 +232,7 @@ struct checker {
 // check_bitmap_words(vol.geometry()) words.
 template <class V>
 task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
-  checker<V> c{vol, bitmap};
+  checker<V, false> c{vol, bitmap};
   co_return co_await c.run();
 }
 
@@ -242,7 +244,7 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
-  checker<V> c{vol, bitmap, true};
+  checker<V, true> c{vol, bitmap};
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;

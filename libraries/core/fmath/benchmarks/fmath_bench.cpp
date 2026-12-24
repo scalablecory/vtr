@@ -3,7 +3,7 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/fmath/fmath.hpp>
 
-BENCHMARK("fmath: sqrt (correctly rounded, integer root)", n) {
+BENCHMARK("fmath: sqrt", n) {
   double x = 2.0, s = 0;
   for (std::uint64_t i = 0; i < n; ++i) {
     vtr::bench::do_not_optimize(x);

@@ -8,8 +8,8 @@
 
 namespace vtr::fat {
 
-template <class V>
-task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::erase(std::span<const slot_pos> slots) {
   for (const slot_pos& p : slots) {
     auto s = co_await slot(p);
     if (!s)
@@ -19,8 +19,8 @@ task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
   auto s = co_await slot(p);
   if (!s)
     co_return std::unexpected(s.error());
@@ -30,8 +30,9 @@ task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::u
   co_return result<void>{};
 }
 
-template <class V>
-auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<walked>> {
+template <class V, bool Fix>
+auto checker<V, Fix>::chain(std::uint32_t first, std::uint32_t limit, bool sound)
+    -> task<result<walked>> {
   const layout& l = v.l_;
   walked w;
   std::uint32_t prev = 0;
@@ -41,7 +42,7 @@ auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<
     if (!l.valid_cluster(c)) {
       ++r.bad_chains;
       bad = true;
-    } else if (marked(c)) {
+    } else if (marked(c) || (!sound && reserved(c))) {
       ++r.cross_links;
       bad = true;
     } else {
@@ -78,9 +79,8 @@ auto checker<V>::chain(std::uint32_t first, std::uint32_t limit) -> task<result<
   }
 }
 
-template <class V>
-task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_depth>& stack,
-                                    std::size_t& top, std::size_t depth) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::scan(const frame& d, pending& stack) {
   const layout& l = v.l_;
   file dir;
   dir.root = d.root;
@@ -185,19 +185,15 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
     // The entry's slots (its long name's, then its own), for deleting it.
     std::array<slot_pos, 21> slots{};
     std::size_t slot_n = in_lfn ? run_n : 0;
-    for (std::size_t k = 0; k < slot_n; ++k)
-      slots[k] = run[k];
+    std::copy_n(run.begin(), slot_n, slots.begin());
     slots[slot_n++] = p;
     in_lfn = false;
     run_n = 0;
     if (a & attr::volume_id)
       continue;
-    std::uint32_t cl = (std::uint32_t{load_le16(e.data() + 20)} << 16) | load_le16(e.data() + 26);
-    if (l.type != fat_type::fat32)
-      cl &= 0xffff;
-    const bool dot = sn[0] == '.' && sn[1] == ' ';
-    const bool dotdot = sn[0] == '.' && sn[1] == '.' && sn[2] == ' ';
-    if (dot || dotdot) {
+    const std::uint32_t cl = first_cluster(e.data());
+    if (is_dot(e.data())) {
+      const bool dot = sn[1] == ' ', dotdot = !dot;
       if (d.root) // the root has none
         ++r.bad_dot_entries;
       else if (dot && index == 0 && cl == d.first)
@@ -207,6 +203,14 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
       else
         dots_wrong = true;
       continue;
+    }
+    const claim what = claim_of(d, e.data());
+    bool sound = false; // its clusters were reserved for it
+    if (fix) {
+      const auto kept = co_await keeps(d, what);
+      if (!kept)
+        co_return std::unexpected(kept.error());
+      sound = *kept;
     }
     if (a & attr::directory) {
       ++r.directories;
@@ -220,7 +224,7 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
       }
       walked w;
       if (usable) {
-        auto n = co_await chain(cl, 0);
+        auto n = co_await chain(cl, 0, sound);
         if (!n)
           co_return std::unexpected(n.error());
         w = *n;
@@ -236,27 +240,23 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
       }
       if (w.broken && !fix)
         continue;
-      if (depth + 1 >= max_check_depth || top == stack.size()) {
+      if (!stack.push({.first = cl, .parent = what.parent, .sound = sound, .depth = d.depth + 1}))
         ++r.too_deep;
-        continue;
-      }
-      stack[top++] = {cl, d.root ? 0u : d.first, false};
       continue;
     }
     ++r.files;
-    const std::uint32_t size = load_le32(e.data() + 28);
-    const std::uint64_t need = (std::uint64_t{size} + l.cluster_bytes - 1) / l.cluster_bytes;
+    const std::uint64_t need = (std::uint64_t{what.size} + l.cluster_bytes - 1) / l.cluster_bytes;
     if (cl == 0 || (fix && need == 0)) {
-      if ((cl == 0) != (size == 0))
+      if ((cl == 0) != (what.size == 0))
         ++r.size_mismatches;
-      if (fix && (cl != 0 || size != 0)) { // a chain with no size, or a size with no chain
+      if (fix && (cl != 0 || what.size != 0)) { // a chain with no size, or a size with no chain
         if (auto x = co_await set_entry(p, 0, 0); !x)
           co_return x;
         ++fixed.first_clusters_cleared;
       }
       continue;
     }
-    auto n = co_await chain(cl, static_cast<std::uint32_t>(need));
+    auto n = co_await chain(cl, static_cast<std::uint32_t>(need), sound);
     if (!n)
       co_return std::unexpected(n.error());
     if (!n->broken && n->n != need)
@@ -279,43 +279,50 @@ task<result<void>> checker<V>::scan(const frame& d, std::array<frame, max_check_
   co_return result<void>{};
 }
 
-template <class V>
-task<result<check_report>> checker<V>::run() {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::walk(const frame& root, bool surveying) {
+  pending stack;
+  (void)stack.push(root); // an empty stack has room
+  while (stack.count > 0) {
+    const frame next = stack.frames[--stack.count];
+    result<void> done;
+    if (fix && surveying)
+      done = co_await survey_dir(next, stack);
+    else
+      done = co_await scan(next, stack);
+    if (!done)
+      co_return done;
+  }
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+task<result<check_report>> checker<V, Fix>::run() {
   const layout& l = v.l_;
-  if (bits.size() < check_bitmap_words(l))
+  if (bits.size() < (fix ? repair_bitmap_words(l) : check_bitmap_words(l)))
     co_return std::unexpected(error::invalid_argument);
   if (fix && v.ro_)
     co_return std::unexpected(error::read_only);
+  if (fix)
+    v.require_repair();
   if (auto s = co_await v.sync(); !s)
     co_return std::unexpected(s.error());
   for (auto& w : bits)
     w = 0;
-  // The tree, depth first; `depths` holds each frame's depth.
-  std::array<frame, max_check_depth> stack{};
-  std::array<std::size_t, max_check_depth> depths{};
-  std::size_t top = 0;
-  frame root;
-  root.root = true;
+  if (fix)
+    if (auto s = co_await survey(); !s)
+      co_return std::unexpected(s.error());
+  frame root{.root = true, .sound = true};
   if (l.type == fat_type::fat32) {
     root.first = l.root_cluster;
-    auto n = co_await chain(l.root_cluster, 0);
+    auto n = co_await chain(l.root_cluster, 0, true);
     if (!n)
       co_return std::unexpected(n.error());
     if (fix && n->n == 0)
       co_return std::unexpected(error::corrupt); // no root directory to repair into
   }
-  stack[top] = root;
-  depths[top++] = 0;
-  while (top > 0) {
-    --top;
-    const frame d = stack[top];
-    const std::size_t depth = depths[top];
-    const std::size_t before = top;
-    if (auto s = co_await scan(d, stack, top, depth); !s)
-      co_return std::unexpected(s.error());
-    for (std::size_t i = before; i < top; ++i)
-      depths[i] = depth + 1;
-  }
+  if (auto s = co_await walk(root, false); !s)
+    co_return std::unexpected(s.error());
   if (fix) {
     // Unwalked directories would make their clusters look lost: free nothing.
     if (r.too_deep != 0)

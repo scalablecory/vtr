@@ -83,6 +83,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ci import scope, stale  # noqa: E402
+from mutate import held  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATE = os.path.join(ROOT, 'build', 'ci-state')
@@ -1546,6 +1547,8 @@ def main():
     args = scope.configure(sys.argv[1:])
     mode, name, budget, names = parse(args)
     scope.announce()
+    if mode != 'status':
+        held.stop_if_held(ROOT)  # a mutation run is changing the sources
     if mode == 'inner':
         if scope.CURRENT != 'full':
             sys.exit('--scope m5 is supported for outer, last-line, status and ctest')
