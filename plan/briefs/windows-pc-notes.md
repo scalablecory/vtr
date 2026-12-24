@@ -43,6 +43,10 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   intent review ("letter only", for two findings; both fixed as proposed, not judged again).
   The examples for boards (`regs_board`, `devicetree_image`, `pci_image`, `acpi_image`) are
   built and were not booted. Two header comments are wrong and go with the defects below.
+- `usage`: **`core`, `allocators` and `buffer`,** from batch 1; 25 of 136 done. The first two
+  were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
+  where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
+  numbers that go against the library too. The batch's gate runs when it closes.
 - Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
   entries of example files that it deleted, since `deps` fails on a stale one. It adds
   none. (Decided by the PC's lead; the alternative was to do it at each merge.)
@@ -55,7 +59,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 Please leave these to it, or say here that they are yours:
 
 - **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
-  - batch 1, core: `core`, `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`,
+  - batch 1, core: `sync`, `log`, `telemetry`, `random`,
     `time`, then `pools` and `arena`;
   - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
     `stability`, `gpsdo`, `hatproto`, `nmea`: written, their numbers being run again;

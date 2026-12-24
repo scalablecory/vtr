@@ -1,0 +1,30 @@
+# core tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/core/core/tests/mutations.json`).
+
+## Tests
+
+- `core_test.cpp`: list order and erase, queue order, `take`, and removal from the middle,
+  the tail and the head; that pushing a queued element panics; byte order round trips; the
+  address types do not convert into one another (compile-time checks), a range end that
+  would reach 2^64 is refused, a window translates only ranges wholly inside it, including
+  at its edges and at the top of the address space; `memory_overlaps` for empty, adjacent
+  and top-address ranges; on Windows, a panic with and without its hook.
+- `core_failure_test.cpp`: every kind's shape (compile-time), a raise caught by its kind,
+  by the root and as `std::exception`, the code, domain, detail (all 16 bits) and `what()`
+  with and without a domain, `is()` telling two libraries' equal values apart, and every
+  code's name.
+- `core_raise_footprint` (`core_raise_probe.cpp`, an object built with each preset's
+  flags): each form of `raise` is no larger than a copy of its throw, so a program pays
+  nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is
+  captured in the runtime's `__cxa_throw`, only where a program opts in).
+- `x86_64_console_test` (`hal/x86_64`): the printf subset.
+- The examples run as tests, and each one's output is compared with its `.out` file.
+
+## Measurements
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6
+(`tools/bench/collect.py core_bench`): `load_be32` over 4 KiB, 0.4 ns each. The README's
+rows replaced it with what callers pay for.
