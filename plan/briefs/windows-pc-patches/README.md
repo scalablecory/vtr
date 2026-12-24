@@ -8,13 +8,15 @@ the same commit.
 
 Waiting:
 
-- `windows-crypto.patch`: at 5af52958e `crypto_aead_fuzz` and `tls_bench` do not link for
-  Windows, so `tools/ci.sh build-test windows-clang` stops at its build.
-  `__builtin_cpu_supports` needs the compiler's runtime library, which a Windows program
-  does not link; the patch reads CPUID. It also puts `crypto` in the registry's Windows
-  list, less the valgrind check, so its tests run there. With it all 23 of them and
-  `tls_bench_smoke` pass on Windows, and `crypto_aead_fuzz_replay`, `crypto_bench_smoke`
-  and `tls_bench_smoke` on linux-gcc and linux-clang.
+- `windows-crypto.patch`: at a0f8be3cd `crypto_aead_fuzz` and `tls_bench` do not link for
+  Windows (`__builtin_cpu_supports` needs the compiler's runtime library, which a Windows
+  program does not link), so `tools/ci.sh build-test windows-clang` stops at its build.
+  Past that, one test of the 361 fails there, `tls_bench_smoke`, for want of its program;
+  with the patch, which reads CPUID, it passes. The patch also puts `crypto` in the
+  registry's Windows list, less the valgrind check: its 23 tests pass there.
+  `crypto_aead_fuzz_replay`, `crypto_bench_smoke` and `tls_bench_smoke` pass with it on
+  linux-gcc and linux-clang, and with it and `quic-32-bit.patch` (branch `hyperv`)
+  `freestanding_link_probe` builds on qemu-cortex-m and qemu-riscv32.
 
 The Linux lead applied the seven before it on 2026-12-23 (`pools`,
 `upper-layers`, `web-arena`, `web-host-crypto`, `linux-nodelay`, `quic-ring-copy`,
