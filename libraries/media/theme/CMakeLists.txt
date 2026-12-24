@@ -61,6 +61,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(theme_refused_steps -fconstexpr-steps=950000)
   endif()
+  # Never built: it tells clang-tidy how the file is compiled.
+  add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp)
+  target_link_libraries(theme_refused_flags PRIVATE vtr::theme)
+  target_compile_definitions(theme_refused_flags PRIVATE VTR_CASE=0)
   foreach(n RANGE 12)
     add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
