@@ -208,93 +208,90 @@ another. Only you still can, through a span that you kept from `append`: let go 
 Without memory that has to go back somewhere, a `std::shared_ptr<const std::string>` does
 the same and is simpler.
 
-## Read a line that arrives in pieces
+## Read across packets without putting them together
 
-A mail server reads one command to a line, and the network cuts the lines wherever it
-likes. A `chain`, from `<vtr/buffer/chain.hpp>`, holds several packets and treats them as
-one text:
+A camera sends you a photo: four bytes that say how large it is, and then the photo, cut
+into packets wherever the network likes. A `chain`, from `<vtr/buffer/chain.hpp>`, holds
+several packets and lets you read them as one:
 
-<!-- example: examples/line_reader.hpp#reader -->
+<!-- example: examples/photo.hpp#photo -->
 ```cpp
-class line_reader {
+// Four bytes that say how large the photo is, and then the photo.
+class incoming_photo {
 public:
-  static constexpr std::size_t longest = 1000; // no mail command is as long as this
-
-  // Takes the packet out of your lease. When the line has grown too long, it leaves it
-  // with you.
+  // Takes the packet out of your lease. When eight wait already, it leaves it with you.
   bool add(vtr::lease& packet) {
-    if (packets_.size() > longest)
-      return false;
-    if (packet.size() == 0) { // it would take a place in the chain and never leave it
+    if (packet.size() == 0) { // the chain would keep it for ever
       packet.reset();
       return true;
     }
-    if (packets_.full())
-      gather();
-    return packets_.push_back(std::move(packet));
+    return !packets_.full() && packets_.push_back(std::move(packet));
   }
-  // The next whole line, once its end has arrived.
-  std::optional<std::string> next() {
-    const auto end = packets_.find(std::byte{'\n'});
-    if (!end)
+  // The photo's size, once its four bytes are here.
+  [[nodiscard]] std::optional<std::size_t> size() const {
+    std::array<std::byte, 4> four{};
+    if (packets_.copy_out(0, four) < four.size())
       return std::nullopt;
-    std::string line(*end, '\0');
-    packets_.copy_out(0, std::as_writable_bytes(std::span(line)));
-    packets_.consume(*end + 1);
-    return line;
+    std::size_t bytes = 0;
+    for (const std::byte b : four)
+      bytes = bytes * 256 + std::to_integer<std::size_t>(b);
+    return bytes;
+  }
+  [[nodiscard]] bool complete() const {
+    const auto bytes = size();
+    return bytes && packets_.size() - 4 >= *bytes;
+  }
+  // Hands a complete photo to `write`, a piece from each packet, and gives the packets back.
+  void save(auto&& write) {
+    std::size_t left = *size();
+    packets_.consume(4);
+    while (left > 0) {
+      const auto piece = packets_.segment(0).bytes();
+      const std::size_t length = std::min(left, piece.size());
+      write(piece.first(length));
+      packets_.consume(length);
+      left -= length;
+    }
   }
 
 private:
-  // Eight packets with little in them become one.
-  void gather() {
-    vtr::lease all = empty_packet();
-    packets_.copy_out(0, all.append(static_cast<std::uint32_t>(packets_.size())));
-    packets_.consume(packets_.size());
-    (void)packets_.push_back(std::move(all));
-  }
-
   vtr::chain<vtr::lease, 8> packets_;
 };
 ```
 
-Its caller hands over each packet as it comes:
+The photo goes to the disk straight from the packets, and is never copied:
 
-<!-- example: examples/buffer_lines.cpp#use -->
+<!-- example: examples/buffer_photo.cpp#use -->
 ```cpp
-line_reader mail;
-for (const char* text : {"HELO tea.exa", "mple\nMAIL FROM:<anna@tea.example>\nRC",
-                         "PT TO:<ben@tea.example>", "\n"}) {
-  vtr::lease arrived = packet(text);
-  if (!mail.add(arrived))
-    break; // no mail command is that long: hang up
-  while (const auto line = mail.next())
-    std::printf("%s\n", line->c_str());
-  std::printf("  (%d packets held)\n", packets_out);
+incoming_photo photo;
+for (const auto bytes : {"\0\0"sv, "\0\26a boat"sv, " on a small lake"sv}) { // \26 is 22
+  vtr::lease arrived = packet(bytes);
+  if (!photo.add(arrived))
+    return 1; // cut into too many packets
 }
+if (photo.complete())
+  photo.save([](std::span<const std::byte> piece) {
+    std::printf("[%.*s]", static_cast<int>(piece.size()),
+                reinterpret_cast<const char*>(piece.data()));
+  });
+std::printf(" saved, %d packets still in use\n", packets_out);
 ```
 
-<!-- output: examples/buffer_lines.out -->
+<!-- output: examples/buffer_photo.out -->
 ```text
-  (1 packets held)
-HELO tea.example
-MAIL FROM:<anna@tea.example>
-  (1 packets held)
-  (2 packets held)
-RCPT TO:<ben@tea.example>
-  (0 packets held)
+[a boat][ on a small lake] saved, 0 packets still in use
 ```
 
 `packet` stands in for the network here: it makes a lease and counts those not yet given
-back. `copy_out(from, to)` copies and leaves the chain as it was, `consume` drops the
-bytes that were read, and `size()` says how many there are. A packet's memory goes back
-with its last byte. The text is copied once, when its line is whole. `find` starts again
-from the front at each call, so keep the place if your lines are long.
+back. `copy_out(from, to)` copies and leaves the chain as it was, `consume` drops bytes
+from the front, and `size()` says how many there are. `segment(0)` is the first packet,
+whose memory goes back with its last byte. Bytes after the photo stay for the next one.
 
-The number of packets is part of the type, and a chain of eight never holds a ninth. Do
-not let that number limit your lines: someone who types sends one letter to a packet, and
-would be cut off at the ninth. So `gather` copies eight small packets into one, and what
-limits a line is its length. Whoever never ends a line gets 1000 bytes of it into eight
-packets of your memory, and no more.
+**A chain counts packets, not bytes.** Here a ninth does not fit, however little is in the
+eight, so the same photo is taken or refused depending on how it was cut. That is right
+for a camera of yours that fills its packets. It is wrong for lines of text from
+strangers, where somebody who types sends one letter to a packet: for those, append each
+packet to a `std::string`, give its memory back at once, and limit the string's length.
 
 ## When it goes wrong
 
@@ -307,8 +304,9 @@ packets of your memory, and no more.
 - **There is no buffer.** The lease is empty and `if (lease)` is false. That is an answer
   and not an error: do something else, and ask again when a buffer may have come back.
 - **The chain is full.** `push_back` returns false, but the packet that you moved into it
-  is gone, with its bytes. Ask `full()` first, as `line_reader` does. An empty packet
-  takes a place too, and `consume` does not free it when it is the last.
+  is gone, with its bytes. Ask `full()` first, as `incoming_photo` does.
+- **A packet has no bytes in it.** The chain keeps it in front for ever, and a loop that
+  waits for `segment(0)` to change never ends. Do not push one: `add` above lets it go.
 - **You moved a chain.** The old one still says that it holds everything, and `consume` on
   it then reads memory that is not its own. Do not touch it again. This is a mistake in
   the library, and it will be mended.
@@ -318,55 +316,54 @@ packets of your memory, and no more.
 
 ## Testing your program
 
-Code that takes a lease does not see who lent it, so a test lends it plain memory. Send
-the text in packets of every size, from one letter up, and look at two things: the lines,
+Code that takes a lease does not see who lent it, so a test lends it plain memory. Cut the
+same bytes at every place, empty packets included, and look at two things: what is saved,
 and whether all the packets came back.
 
-<!-- example: examples/buffer_lines_test.cpp#cuts -->
+<!-- example: examples/buffer_photo_test.cpp#cuts -->
 ```cpp
-// Whether two commands come out whole when they arrive in packets of this many bytes.
-bool reads_packets_of(std::size_t bytes) {
-  const std::string_view text = "HELO tea.example\nQUIT\n";
-  line_reader mail;
-  std::string lines;
-  for (std::size_t from = 0; from < text.size(); from += bytes) {
-    vtr::lease arrived = packet(text.substr(from, bytes));
-    vtr::lease nothing = packet(""); // these come too
-    if (!mail.add(arrived) || !mail.add(nothing))
-      return false;
-    while (const auto line = mail.next())
-      lines += *line + "|";
+// What is saved when the packets end at these two places. Some packets are then empty.
+std::string saved(std::size_t first, std::size_t second) {
+  incoming_photo photo;
+  for (const auto bytes :
+       {message.substr(0, first), message.substr(first, second - first), message.substr(second)}) {
+    vtr::lease arrived = packet(bytes);
+    if (!photo.add(arrived))
+      return "refused";
   }
-  return lines == "HELO tea.example|QUIT|";
+  std::string all;
+  if (photo.complete())
+    photo.save([&](std::span<const std::byte> piece) {
+      all.append(reinterpret_cast<const char*>(piece.data()), piece.size());
+    });
+  return all;
 }
 ```
 
-Then run it, and try the one who never ends a line:
+Then run it, and try too many packets:
 
-<!-- example: examples/buffer_lines_test.cpp#run -->
+<!-- example: examples/buffer_photo_test.cpp#run -->
 ```cpp
 int right = 0;
-for (std::size_t bytes = 1; bytes <= 22; ++bytes) // one letter at a time, up to all at once
-  right += reads_packets_of(bytes);
-std::printf("%d of 22 right, %d packets left over\n", right, packets_out);
+int tried = 0;
+for (std::size_t second = 0; second <= message.size(); ++second)
+  for (std::size_t first = 0; first <= second; ++first, ++tried)
+    right += saved(first, second) == "a boat";
+std::printf("%d of %d right, %d packets left over\n", right, tried, packets_out);
 
-line_reader mail;
-vtr::lease next = packet("no end in sight ");
+incoming_photo photo; // one letter to a packet
 int taken = 0;
-int most = 0;
-while (mail.add(next)) {
-  ++taken;
-  most = std::max(most, packets_out);
-  next = packet("no end in sight ");
-}
-std::printf("took %d packets, held %d at most, and the next is still mine: %u bytes\n", taken,
-            most, next.size());
+vtr::lease next = packet(message.substr(0, 1));
+while (photo.add(next))
+  next = packet(message.substr(static_cast<std::size_t>(++taken), 1));
+std::printf("took %d packets; complete: %s; the next is still mine: %d byte\n", taken,
+            photo.complete() ? "yes" : "no", static_cast<int>(next.size()));
 ```
 
-<!-- output: examples/buffer_lines_test.out -->
+<!-- output: examples/buffer_photo_test.out -->
 ```text
-22 of 22 right, 0 packets left over
-took 63 packets, held 8 at most, and the next is still mine: 16 bytes
+66 of 66 right, 0 packets left over
+took 8 packets; complete: no; the next is still mine: 1 byte
 ```
 
 ## Where it stands
@@ -389,7 +386,12 @@ own way of putting a string in.
 - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: one must know before
   writing that the message will be shared, and name the counter twice. Wanted:
   `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-- `if (packets_.full())` breaks 5: without the question, `push_back` destroys the packet
-  that it refuses, and small pieces fill the chain. Wanted:
-  `return packets_.push_back(std::move(packet));`, which leaves a refused packet with the
-  caller, and a chain that gathers small pieces itself.
+- `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5: without
+  the question first, a refused packet is lost. Wanted:
+  `return packets_.push_back(std::move(packet));`, which leaves it with the caller.
+- `if (packet.size() == 0) { // the chain would keep it for ever` breaks 5: this works
+  around a mistake in the library. Wanted: a chain that takes empty packets and forgets
+  them.
+- "A chain of more than its N pieces" breaks 4: lines from a stranger cannot be read with
+  a chain. Wanted: a `vtr::line_reader` with a limit in bytes, the same however the text
+  is cut.

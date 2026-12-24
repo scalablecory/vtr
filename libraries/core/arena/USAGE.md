@@ -53,17 +53,23 @@ int main() {
 [guest 1, table 1] [guest 2, table 2] 62 bytes
 ```
 
-Three calls do the work, and each has its own way to say that there is no more memory:
+Four calls hand out memory, and each has its own way to say that there is no more:
 
 | | gives | no memory |
 |---|---|---|
 | `make<T>(...)` | a `T*`, made from the arguments | `nullptr` |
 | `make_array<T>(n)` | a `std::span<T>`, all zero or default | `data()` is `nullptr` |
-| `copy(text)` | an `optional<string_view>` of the copy | empty |
+| `copy(text)` | an `optional<string_view>`, to read | empty |
+| `allocate(bytes)` | a `void*` to raw bytes, right for any ordinary type | `nullptr` |
 
-What they give is yours until the arena ends or you call `party.release()`. An
-`arena_memory` is where arenas take their memory from, 4096 bytes at a time, and it keeps
-one such page for the next arena. Make one for each thread, and an arena for each job.
+For text that you want to change, take a `make_array<char>`. What they give is yours until
+the arena ends or you call `party.release()`. `used()` counts the bytes handed out, and
+`held()` those that the arena has taken for it.
+
+An `arena_memory` is where arenas take their memory from, 4096 bytes at a time, and it
+keeps one such page for the next arena. Make one for each thread, and an arena for each
+job. An arena cannot be copied or moved: a function that returns something from one takes
+the caller's `alloc::arena&`, as `print_badges` does.
 
 To read 20 pairs of short texts into an arena and drop them again took 0.13 to 0.21 µs
 here, and with a `std::vector` of `std::string`s 0.63 to 1.02 (Ryzen 9 5950X, Clang 20 and
@@ -86,20 +92,24 @@ struct guest {
   const guest* before; // the one who came before on the list
 };
 
-// Adds the names of a line such as "Anna,Ben" to those before. nullptr: a name is missing
-// between two commas, or there is no memory.
-inline const guest* read_line(vtr::alloc::arena& notes, std::string_view line, const guest* last) {
-  while (!line.empty()) {
-    const std::size_t end = std::min(line.find(','), line.size());
+// Adds the names of a line such as "Anna,Ben" to the list. false: a name is empty, or there
+// is no memory; the list is then as it was.
+inline bool read_line(vtr::alloc::arena& notes, std::string_view line, const guest*& list) {
+  const guest* longer = list;
+  for (;;) {
+    const std::size_t end = line.find(',');
     const auto name = notes.copy(line.substr(0, end));
     if (!name || name->empty())
-      return nullptr;
-    last = notes.make<guest>(*name, last);
-    if (last == nullptr)
-      return nullptr;
-    line.remove_prefix(std::min(end + 1, line.size()));
+      return false;
+    longer = notes.make<guest>(*name, longer);
+    if (longer == nullptr)
+      return false;
+    if (end == line.npos) {
+      list = longer;
+      return true;
+    }
+    line.remove_prefix(end + 1);
   }
-  return last;
 }
 ```
 
@@ -109,18 +119,15 @@ the arena was, and `rewind` drops all that came after:
 <!-- example: examples/arena_guests.cpp#rewind -->
 ```cpp
 alloc::arena notes(memory);
-const guest* last = nullptr;
+const guest* list = nullptr;
 for (const char* line : {"Anna,Ben", "Chris,Dora,,Emil", "Finn"}) {
   const auto before = notes.mark();
-  const guest* longer = read_line(notes, line, last);
-  if (longer == nullptr) {
-    notes.rewind(before); // Chris and Dora were already in: out again
+  if (!read_line(notes, line, list)) {
+    notes.rewind(before); // Chris and Dora were already in the arena: out again
     std::printf("not understood: %s\n", line);
-    continue;
   }
-  last = longer;
 }
-for (const guest* g = last; g != nullptr; g = g->before)
+for (const guest* g = list; g != nullptr; g = g->before)
   std::printf("%.*s\n", static_cast<int>(g->name.size()), g->name.data());
 ```
 
@@ -132,11 +139,13 @@ Ben
 Anna
 ```
 
-Chris and Dora are gone, and their bytes are used again. Your own pointers do not rewind:
-`last` still points to Ben only because the broken line went into `longer`.
+Chris and Dora are gone, and their bytes are used again. **Your own pointers do not
+rewind.** `list` is right only because `read_line` changes it when the whole line is good,
+and not before.
 
-The newest piece can also be made longer or shorter where it is, `extend(piece, 100, 150)`
-from 100 bytes to 150, which says `false` if something came after it or the page is full.
+The newest piece can also grow where it is: `extend(piece, 100, 150)` makes 100 bytes at
+the pointer `piece` into 150. It says `false` when something came after that piece or the
+page is full; then allocate a new one and copy.
 
 ## Start on the stack
 
@@ -198,8 +207,9 @@ the winner is Otto
 ```
 
 Nothing reports it, and AddressSanitizer does not either, because the page is still in
-use. Copy what must live longer into a `std::string`. In a test, `test_memory`, as below,
-overwrites what goes back.
+use. Copy what must live longer into a `std::string`, or into an arena that lives longer.
+In a test, `test_memory`, as below, overwrites the pages that go back, but not a room of
+your own.
 
 - **You put a `std::string` or a `std::vector` in.** It does not compile: "an arena runs
   no destructor". Put a `string_view` of a `copy` there, or a span from `make_array`.
@@ -207,11 +217,13 @@ overwrites what goes back.
   `data()` is `nullptr`, not whether the span is empty.
 - **You rewind to a mark that is no longer there**, after `release` or an earlier rewind.
   The program ends with `vtr panic: arena: rewind to a position already rewound past`, but
-  only if a block went back in between. Within one page nothing happens at all.
+  only if a page went back in between. Within one page nobody notices, and pieces that you
+  still use are handed out again.
 - **An arena lives as long as the program.** It never gets smaller by itself. Release it
   after each round of work.
-- **Two threads use one arena, or two arenas on one `arena_memory`.** Nothing is locked,
-  and nothing notices. Give each thread its own memory.
+- **Two threads share an arena or an `arena_memory`.** Nothing is locked, and nothing
+  notices. Give each thread its own memory. On one thread, any number of arenas can use
+  the same one at the same time.
 
 ## Testing your program
 
@@ -225,8 +237,8 @@ bool reads(alloc::testing::test_memory& memory, std::size_t fails) {
   memory.takes = 0;
   memory.fail_at = fails;
   alloc::arena notes(memory);
-  const guest* last = read_line(notes, "Anna,Ben", nullptr);
-  return last != nullptr && last->name == "Ben" && last->before->name == "Anna";
+  const guest* list = nullptr;
+  return read_line(notes, "Anna,Ben", list) && list->name == "Ben" && list->before->name == "Anna";
 }
 
 int main() {
@@ -248,9 +260,14 @@ int main() {
 read: yes; without memory, 4 of 4 said so; blocks left over: 0
 ```
 
-`takes` counts the allocations, `live` those that have not gone back. Each is a block of
-its own here, overwritten with `0xdd` and freed when it goes back, so AddressSanitizer
-finds a piece that is used too late.
+`takes` counts the allocations, `live` those that have not gone back. Here each piece is a
+block of its own, so that each can fail; a real arena takes far fewer. When a block goes
+back it is overwritten with `0xdd` and freed, so AddressSanitizer finds a piece that is
+used too late.
+
+A function under test takes an `alloc::arena&` or an `alloc::arena_memory&`, and a
+`test_memory` can be passed for the second. For an arena with a room of its own, which
+wants a pointer, name it first: `alloc::arena_memory& m = memory;`, then `&m`.
 
 ## Where it stands
 

@@ -62,11 +62,20 @@ attempts, and at most 4 repeated words discarded, before it reports failure. No
 coroutines, no frames, no allocation.
 
 ## Known hazards
+
+- **A key has one use.** `generator(k)` gives `siphash24_words(k, {0})`, `{1}` and so on,
+  and `derive(k, 7)` is the pair for `{7, 0}` and `{7, 1}`. One key for a generator and
+  for codes that others see gives the generator's future away. `derive` a key for each
+  use, and use the original for nothing else.
+- **A process that forks has two copies.** After `fork(2)` parent and child draw the same
+  numbers: make a new key in the child.
+- **A range that is upside down is not refused.** `between(6, 1)` gives 6 and
+  `below(0)` 0.
 - **Generators are values.** Copying one gives a second generator with the same future
   output: two users of copies draw the same transaction IDs or delays. Pass generators
   by reference; copy one only to replay it (tests).
 - **`between` is wrong for very wide ranges.** From 2^32 values on it takes a remainder,
-  so some values are likelier than others, up to twice as likely near 2^64. When `hi - lo`
+  so some values are likelier than others, at worst 3 to 2 below 2^63. When `hi - lo`
   exceeds the largest `int64_t`, it overflows, which is undefined. Take the bits of
   `next()` there.
 
@@ -95,3 +104,14 @@ machine is shared). Reproduce with `tools/bench/collect.py random_bench`.
 | generator below(2001) | 22.8 |
 
 Used per connection setup and per DHCP/mDNS event, not per packet.
+
+2026-12-24, AMD Ryzen 9 5950X, `-O2`, best of 7 runs of 5 million in a scratch program,
+at a 1-minute load average of 6 to 8 (the machine is shared). The standard's die is its
+uniform distribution of integers, 1 to 6, over the 64-bit Mersenne Twister:
+
+| ns/op | GCC 14 | Clang 20 |
+|---|---|---|
+| `between(1, 6)` | 8.7 | 10.1 |
+| the standard's die | 2.7 | 2.0 |
+| `siphash24_words` of one word | 7.7 | 9.0 |
+| `siphash13_words` of one word | 4.5 | 5.6 |

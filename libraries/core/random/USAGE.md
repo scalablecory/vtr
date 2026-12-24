@@ -24,7 +24,9 @@ int main() {
   random::key secret{0, 0};
   if (!random::make_key(chance, secret))
     return 1; // no chance to be had, so no game
-  random::generator dice(secret);
+
+  // Key number 1 is for the dice alone.
+  random::generator dice(random::derive(secret, 1));
 
   for (int i = 0; i < 6; ++i)
     std::printf("%d\n", static_cast<int>(dice.between(1, 6)));
@@ -33,23 +35,29 @@ int main() {
 
 <!-- output: examples/random_example.out -->
 ```text
-5
-2
+4
+3
 3
 1
-1
-5
+3
+4
 ```
 
 There are three steps. A **source** gives real chance, slowly, and can fail. A **key** is
 a secret made from it, once, when the program starts. A **generator** makes the numbers,
 quickly, and cannot fail.
 
+**Use a key for one thing only.** `derive` makes as many keys from your secret as you have
+uses, each with a number that you choose, and the secret itself does nothing else. If you
+gave the same key to a generator and to the ticket codes further down, each ticket would
+tell its owner one of the generator's next numbers.
+
 `between(1, 6)` includes both ends, and `below(6)` gives 0 to 5. Each value is exactly as
 likely as the others, which `next() % 6` does not give you, as long as there are fewer
 than 2³² to choose from (4 billion). **Do not ask `between` for a wider range.** There it
-prefers some values, some of them two to one, and when `high - low` is larger than an
-`int64_t` can hold it is undefined. For such a number take the bits of `next()`.
+prefers some values, at worst three to two, and when `high - low` is larger than an
+`int64_t` can hold it is undefined. For such a number take the bits of `next()`. An empty
+range is not noticed: `between(6, 1)` gives 6, and `below(0)` gives 0.
 
 Link `vtr::random`, and for the source one of these:
 
@@ -99,7 +107,7 @@ int main() {
   random::key secret{0, 0};
   if (!random::make_key(chance, secret))
     return 1;
-  random::generator house(secret);
+  random::generator house(random::derive(secret, 1));
 
   random::generator window = house.fork(); // a generator of its own for each table
   random::generator corner = house.fork();
@@ -111,9 +119,9 @@ int main() {
 
 <!-- output: examples/random_cards.out -->
 ```text
-window: S8 SA DA CA HQ
-corner: SQ D8 C7 D7 ST
-window: DT H9 CA C9 DJ
+window: SQ SJ HT SK S9
+corner: H7 DK HT DQ HA
+window: SK CK CA DA DK
 ```
 
 `fork()` makes a generator of its own for each table, 24 bytes large. If one table plays a
@@ -172,9 +180,10 @@ If the codes must still work after the program has started again, keep the key: 
 numbers are `secret.k0` and `secret.k1`. A new key makes all old codes worthless.
 
 `siphash24_words` takes numbers, and `siphash24` takes bytes, as from
-`std::as_bytes(std::span(name))`. `derive` makes a new key for each purpose, whose number
-you choose, so that a code from one is worth nothing in another. For a hash table that
-strangers can put entries into, `siphash13` is enough and does about half the work.
+`std::as_bytes(std::span(name))`. Each night has a derived key, so that a code from one is
+worth nothing on another. For a hash table that strangers can put entries into,
+`siphash13` is enough and quicker: 4.5 ns against 7.7 for one number, and about half the
+work for a long text.
 
 A code has 64 bits. That is plenty for a ticket. For passwords, signatures and keys that
 must hold for years, use [`vtr::crypto`](../../security/crypto/README.md).
@@ -212,6 +221,9 @@ Bob: 6 6 2
   again later.
 - **A generator is copied.** Both go on with the same numbers, and nothing warns. Pass it
   as `random::generator&`, and use `fork()` where you want two.
+- **The program calls the system's `fork()`**, which has only the name in common with the
+  generator's. Then parent and child have the same generator and the same keys, and draw
+  the same numbers. Make a new key in the child.
 - **`seeded_source` in a finished program.** Its numbers look like any others, and so do
   those from a key with numbers you wrote down. Search for both before you ship.
 
@@ -256,7 +268,7 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 vtr's network code takes its secrets and delays from here. For a simulation that needs
 numbers by the billion and no secrecy, `std::mt19937_64` is faster: `between(1, 6)` took
-8.7 ns and the standard's die 2.2, on a Ryzen 9 5950X with GCC 14. There are only whole
+8.7 ns and the standard's die 2.7 ([README](README.md#benchmarks)). There are only whole
 numbers here, no fractions and no bell curve.
 
 - `random::key secret{0, 0};` breaks 3: a secret that is none must be written down first,

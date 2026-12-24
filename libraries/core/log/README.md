@@ -142,6 +142,8 @@ the wait, and unregistered however the wait ends.
   every `remote_poll`.
 - **Only core 0 may drain.** A record of core 0 wakes the drain's task directly, through
   a plain pointer, so `core()` must be 0 where `drain` runs. Nothing checks it.
+- **`core()` is trusted.** A number not below `cores` is an access past the rings, and two
+  threads with one number corrupt their ring, both unchecked.
 - **A sending sink has no flush.** `drain_some` does not compile with one, and `drain`
   returns with records still in the rings when it is stopped.
 - Arguments of a compiled-out call are still evaluated (as any function's): pass values,

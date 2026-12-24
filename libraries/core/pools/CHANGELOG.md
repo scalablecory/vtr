@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`) and five examples whose output is tested. The per-test list
+  moved from the README to `tests/README.md`.
+- Known hazards, now in the README; the code is as it was:
+  "A buffer comes back with its old bytes." and "An object pool is not a fast heap."
 - Removed (decision 0124: nothing waits for a free buffer): the notifying fixed and paged
   providers (`notifying_buffer_pool.hpp`, `pools_notifying_test`) and
   `paged_buffer_pool`'s protected constructor and `release_owner` hook they used.

@@ -47,16 +47,22 @@ int main() {
 1 in use: Dear Chris,
 ```
 
-`try_acquire` gives you a `vtr::lease`, which owns the envelope. It moves like a
-`std::unique_ptr`, and `append` makes room for more bytes in it;
-[`buffer`'s guide](../buffer/USAGE.md) shows all that a lease can do.
-`try_acquire(50)` leaves 50 bytes free in front, for an address that you write later.
+`try_acquire` gives you a `vtr::lease`, which owns the envelope. It can be moved and not
+copied, like a `std::unique_ptr`, and `append` makes room for more bytes in it.
 
-A `paged_buffer_pool` takes no memory until you ask, then some for several buffers at
-once, and gives back what is empty again. It keeps one or two such pieces for the next
-burst. So there is no number to choose.
+To write an address in front of a text that is already there, ask for the room when you
+borrow: `letter = envelopes.try_acquire(12);`, and later `letter.prepend(12)` gives you
+those 12 bytes. They are part of the 200, so 188 are left for the text. [`buffer`'s
+guide](../buffer/USAGE.md) shows this and all else that a lease can do, such as sending
+one text to many readers.
 
-Link `vtr::pools`.
+A `paged_buffer_pool` has no number to choose. It takes no memory until you ask, then
+enough for several buffers at once, and gives a piece back when all its buffers are free,
+but for one or two that it keeps for the next burst. `count()` says how many buffers it
+has at the moment, lent out or not.
+
+Link `vtr::pools`. The headers are `<vtr/pools/paged_buffer_pool.hpp>` for this one,
+`<vtr/pools/buffer_pool.hpp>` for the next, and `<vtr/pools/object_pool.hpp>`.
 
 ## Have a fixed number
 
@@ -88,8 +94,8 @@ again: in the mailbox
 refused so far: 1
 ```
 
-`write_letter` takes any of these pools, because each is a `vtr::buffer_pool`, from
-`<vtr/pools/buffer_pool.hpp>`:
+It is `static` so that a large one does not lie on the stack. `write_letter` takes either
+kind of pool, because each is a `vtr::buffer_pool`:
 
 <!-- example: examples/post.hpp#write -->
 ```cpp
@@ -114,7 +120,7 @@ try when a buffer may have come back.
 ## Lend out objects
 
 An `object_pool` makes your object in one of its places, and hands you a `pool_ptr`, which
-works like a `std::unique_ptr`:
+works like a `std::unique_ptr`, with `->`, `*` and `reset()`:
 
 <!-- example: examples/pools_fireworks.cpp#rockets -->
 ```cpp
@@ -160,8 +166,10 @@ order, replacing one took (Ryzen 9 5950X, `-O2`, on a busy machine):
 | 1500 bytes | 74 / 36 ns | 39 / 20 ns |
 
 Take it where there is no standard heap, where you want to know how many are alive, or
-where running out must be an answer. Each place is a multiple of 64 bytes, so small
-objects waste most of theirs: put many in one `std::vector` instead.
+where a computer without memory must be an answer and not an exception. It grows as long
+as there is memory; to have at most ten rockets, look at `live()`. Each place is a
+multiple of 64 bytes, so small objects waste most of theirs: put many in one
+`std::vector` instead.
 
 ## When it goes wrong
 
@@ -190,17 +198,18 @@ goes along.
 
 - **The pool is empty.** The lease is empty and `if (letter)` is false. If you do not
   look, `append` ends the program: `vtr panic: assertion failed: n <= tailroom()`.
-- **The pool is gone before its buffers.** The program ends with
-  `vtr panic: assertion failed: stats_.live_bytes == 0`. Make the pool before all that
-  borrows from it, so that it goes last, as in each program here.
+- **The pool is gone before its buffers or objects.** The program ends with
+  `vtr panic: assertion failed: stats_.live_bytes == 0`. C++ destroys what was made last
+  first, so make the pool before all that borrows from it, as in each program here.
 - **Two threads use one pool**, or a buffer is let go on another thread than it was
   borrowed on. Nothing is locked, and nothing notices.
   [`vtr::core-cache`](../core-cache/README.md) is made for that.
 - **The pool stays large after a burst.** A piece of memory goes back only when all its
   buffers have. After 1000 buffers of 2048 bytes, a quarter of them still out, one in each
   piece, the pool still held all of its memory.
-- **A size just above a limit wastes memory.** Buffers share a piece up to 8192 bytes;
-  one of 9000 takes 16 KiB for itself.
+- **The buffers are large.** Those of up to 8192 bytes share their pieces of memory. A
+  larger one has a piece for itself, whose size may be rounded up a good deal: one of 9000
+  bytes took 16 KiB here.
 
 ## Testing your program
 
@@ -250,6 +259,6 @@ convenience beside them, and not yet a fast one.
 - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
   breaks 3: old bytes look like new ones. Wanted: a debug build that overwrites what comes
   back.
-- `vtr::object_pool<rocket> rockets; // must be gone last, so it comes first` breaks 4: an
-  object pool cannot have a fixed number, as a buffer pool can. Wanted:
-  `vtr::fixed_object_pool<rocket, 100>`.
+- "no faster than `std::make_unique`" breaks 4: whoever hears of an object pool wants it
+  for speed, and this one costs more. Wanted: one that beats the general heap for small
+  objects.

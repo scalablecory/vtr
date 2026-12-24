@@ -209,9 +209,10 @@ any one door, not the most people who came in at once through both. A gauge that
 amount, such as a speed, has no useful sum: report it for each thread under a name of its
 own.
 
-This program waits for its threads before it reads. To read **while they go on
-counting**, plain integers are not enough: that is a data race, and nothing reports it.
-Make them atomic. This door is as quick, because only one thread writes it:
+This program waits for its threads before it reads. To read **while they go on counting**,
+plain integers are not enough: that is a data race, and nothing reports it. Make them
+atomic. Only one thread writes this door, so it needs no locked instruction, just loads
+and stores as before:
 
 <!-- example: examples/telemetry_live.cpp#live -->
 ```cpp

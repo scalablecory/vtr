@@ -7,7 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide (`USAGE.md`) and six examples whose output is tested. The per-test list
   moved from the README to `tests/README.md`.
 - Known hazards, now in the README; the code is as it was:
-  "Only core 0 may drain." and "A sending sink has no flush."
+  "Only core 0 may drain.", "`core()` is trusted." and "A sending sink has no flush."
 
 - `logger::room()` and `logger::refuse(count)`: a group of records logged as one entry
   (an mDNS address set a line per address) is logged whole or refused whole, its records

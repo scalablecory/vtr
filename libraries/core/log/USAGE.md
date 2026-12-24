@@ -285,16 +285,21 @@ Tell it how many there are, and which one is calling:
 <!-- example: examples/log_threads.cpp#settings -->
 ```cpp
 // Who is calling? 0 is the thread that writes the log, and must be. Each other has its own.
-thread_local std::size_t my_number = 0;
+thread_local std::size_t my_number = 99; // none yet
 
 struct several : settings {
   static constexpr std::size_t cores = 3;
-  static std::size_t core() noexcept { return my_number; }
+  static std::size_t core() noexcept {
+    if (my_number >= cores)
+      std::abort(); // a thread that did not say who it is
+    return my_number;
+  }
 };
 ```
 
 <!-- example: examples/log_threads.cpp#threads -->
 ```cpp
+my_number = 0;
 std::atomic<int> working = 2;
 const auto pump = [&](std::size_t number) {
   my_number = number;
@@ -317,10 +322,18 @@ while (events.drain_some(64) != 0) {
 written or counted as left out: 2000, out of order: 0
 ```
 
-Now each thread has a ring of its own, and the time puts their lines in order. Two rules
-come with it. **Number 0 is the thread that writes the log**, with `drain_some` or
-`log::drain`: an event of number 0 wakes `log::drain`, and from another thread that is a
-data race. And **no two threads have the same number**.
+Now each thread has a ring of its own. Lines that are there at the same time are written
+in the order of their times; one that comes a moment too late stands after a later one.
+Three rules come with it:
+
+- **Number 0 is the thread that writes the log**, with `drain_some` or `log::drain`. An
+  event of number 0 wakes `log::drain`, and from another thread that is a data race.
+- **No two threads have the same number.** They would write over each other's events, and
+  nothing would tell you. That is why a thread here has a wrong number until it says its
+  own, and why `core()` looks: the logger itself does not check, and crashes at a number
+  that is not below `cores`.
+- **The other threads have ended before the last `drain_some`**, as `jthread` sees to
+  here. Otherwise it says 0, and then somebody logs once more.
 
 `log::drain` wakes up for its own thread's events, but looks for those of the others only
 every 50 ms. With room for 64 each, a thread that logs 3 events in a millisecond loses

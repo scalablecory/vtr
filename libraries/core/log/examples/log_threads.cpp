@@ -4,17 +4,22 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <thread>
 
 using namespace vtr;
 
 // guide: settings
 // Who is calling? 0 is the thread that writes the log, and must be. Each other has its own.
-thread_local std::size_t my_number = 0;
+thread_local std::size_t my_number = 99; // none yet
 
 struct several : settings {
   static constexpr std::size_t cores = 3;
-  static std::size_t core() noexcept { return my_number; }
+  static std::size_t core() noexcept {
+    if (my_number >= cores)
+      std::abort(); // a thread that did not say who it is
+    return my_number;
+  }
 };
 // guide: end
 
@@ -46,6 +51,7 @@ int main() {
   log::logger<several, log::sinks<counter>> events(time::clock_ref(clock),
                                                    log::sinks<counter>(counter{}));
   // guide: threads
+  my_number = 0;
   std::atomic<int> working = 2;
   const auto pump = [&](std::size_t number) {
     my_number = number;

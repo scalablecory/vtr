@@ -12,8 +12,8 @@ bool reads(alloc::testing::test_memory& memory, std::size_t fails) {
   memory.takes = 0;
   memory.fail_at = fails;
   alloc::arena notes(memory);
-  const guest* last = read_line(notes, "Anna,Ben", nullptr);
-  return last != nullptr && last->name == "Ben" && last->before->name == "Anna";
+  const guest* list = nullptr;
+  return read_line(notes, "Anna,Ben", list) && list->name == "Ben" && list->before->name == "Anna";
 }
 
 int main() {

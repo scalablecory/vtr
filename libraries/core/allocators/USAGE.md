@@ -79,8 +79,9 @@ functions are static and the type holds nothing, so all sounds share one fast me
 the vectors stay as small as they were. An allocator that is an object works too, as in
 the test below; a container then takes `allocator_ref` of it, a pointer.
 
-`free_list_heap` turns any block of memory into a heap for one thread. It adds 32 bytes to
-each block and aligns to 16. Link `vtr::allocators`; a program that is not built with this
+`free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
+each block and aligns to 16, and ends the program when the memory you give it is smaller
+than about 100 bytes. Link `vtr::allocators`; a program that is not built with this
 repository's CMake also needs `vtr_allocators_hosted_pages`, which gets the pages from
 Linux.
 
@@ -137,8 +138,9 @@ private:
 follow, and `destroy` undoes both. They and the concept `allocator` come with
 `<vtr/allocators/allocator.hpp>`. `create` returns `nullptr` when there is no memory, so
 the class can say no and stay as it was. It is `noexcept`: a constructor that throws ends
-the program. The playlist keeps a reference to its allocator, which must live longer. It
-can take its memory from the pool, or from the stack:
+the program. The playlist keeps a reference to its allocator, which must live longer, and
+so must the titles, which it does not copy. It can take its memory from the pool, or from
+the stack:
 
 <!-- example: examples/allocators_playlist.cpp#use -->
 ```cpp
@@ -275,7 +277,9 @@ them has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6
   cannot take that for an answer, so `std_allocator` ends the program:
   `vtr panic: std_allocator: out of memory`. An allocator for containers should therefore
   have somewhere else to go, as `fast_first` has. `from_pmr` does not return `nullptr`
-  either: when its resource throws `std::bad_alloc`, the program ends.
+  either: when its resource throws `std::bad_alloc`, the program ends. So a stranger
+  who sends a length ends your program if you pass it to `resize` unchecked, where
+  `std::allocator` would throw.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<fast_first>);` checks

@@ -12,7 +12,9 @@ int main() {
   random::key secret{0, 0};
   if (!random::make_key(chance, secret))
     return 1; // no chance to be had, so no game
-  random::generator dice(secret);
+
+  // Key number 1 is for the dice alone.
+  random::generator dice(random::derive(secret, 1));
 
   for (int i = 0; i < 6; ++i)
     std::printf("%d\n", static_cast<int>(dice.between(1, 6)));
