@@ -42,7 +42,7 @@
  {
   "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
   "from": "    const double avg = target + (v_ - target) * w;\n    v_ = target + (v_ - target) * e;",
-  "to": "    const double avg = target;\n    v_ = target;",
+  "to": "    const double avg = target + (v_ - target) * w * 0;\n    v_ = target + (v_ - target) * e * 0;",
   "test": "clocksim_hat_test",
   "filter": "EFC chain sums the DACs",
   "why": "the EFC chain's RC low-pass"
@@ -50,7 +50,7 @@
  {
   "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
   "from": "ocxo_.step(1.0, t_ocxo, 0.0, y_efc);",
-  "to": "ocxo_.step(1.0, t_ocxo, 0.0, 0.0);",
+  "to": "ocxo_.step(1.0, t_ocxo, 0.0, y_efc * 0);",
   "test": "clocksim_hat_test",
   "filter": "ambient step moves the OCXO",
   "why": "the EFC voltage moves the OCXO"
@@ -82,7 +82,7 @@
  {
   "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
   "from": "const double ahead = hat_detail::floor(c) + 1 - c;",
-  "to": "const double ahead = 0.0;",
+  "to": "const double ahead = (hat_detail::floor(c) + 1 - c) * 0;",
   "test": "clocksim_hat_test",
   "filter": "picked TCXO edges unwrap",
   "why": "an edge picker waits for the input's next edge after it is armed"

@@ -37,7 +37,7 @@
  {
   "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
   "from": "if (w.polarity == polarity::inverted && !can_invert)",
-  "to": "if (false)",
+  "to": "if (w.polarity == polarity::inverted && !can_invert && false)",
   "test": "pwm_test",
   "why": "inversion on a channel that cannot invert is unsupported"
  },

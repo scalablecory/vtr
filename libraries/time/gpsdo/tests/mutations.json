@@ -34,7 +34,7 @@
  {
   "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
   "from": "if (rel < 0 || rel > w.span * static_cast<std::int64_t>(q32_one))",
-  "to": "if (false)",
+  "to": "if ((rel < 0 || rel > w.span * static_cast<std::int64_t>(q32_one)) && false)",
   "test": "gpsdo_capture_test",
   "filter": "outside the coarse window",
   "why": "a fine time outside the coarse window is refused"
@@ -106,7 +106,7 @@
  {
   "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
   "from": "return first_ + ref_time::from_q32(s / n);",
-  "to": "return first_;",
+  "to": "return first_ + ref_time::from_q32(s / n * 0);",
   "test": "gpsdo_capture_test",
   "filter": "skew between two converters",
   "why": "the skew is the mean of the samples, not the first"

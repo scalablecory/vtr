@@ -1,6 +1,7 @@
 """Mutation specs: checking them without a build, selecting entries (`--since`,
 `--only`, `--match`), appending an entry, and merging specs (`--union`)."""
 import collections
+import functools
 import json
 import os
 import re
@@ -10,12 +11,17 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cmake_tests  # noqa: E402  test names and sources without a configure
 
+from . import warn  # noqa: E402
+
 
 # Said wherever entries are shown as `#N` (a `[STALE]` line, a run, `--list`): an index is
 # 0-based, and a reader counting from 1 rewrote the wrong entry (12d json review
 # self-review).
 NUMBERING = ('mutate: #N is an entry\'s 0-based index in its spec (the first entry is #0), '
              'as --only takes it')
+
+# The preset of a "test" entry that names none, and of a run without -p.
+DEFAULT_PRESET = 'linux-gcc'
 
 # A why that records a survivor: "Survives: ...", "(survives: ...)", "SURVIVES on ...",
 # "expected survivor": at the start, or after punctuation. A why describing the tool's own
@@ -66,9 +72,11 @@ def spec_problems(spec, entries, root, tests=None, stats=None, with_patch=None):
     for i, m in enumerate(entries):
         where = '%s#%d' % (spec, i)
 
-        def bad(why):
-            out.append('[STALE] %s (%s): %s' % (where, m.get('file') if isinstance(m, dict)
-                                                 else '?', why))
+        def bad(problem):
+            why = m.get('why') if isinstance(m, dict) else None
+            out.append('[STALE] %s (%s): %s%s' % (
+                where, m.get('file') if isinstance(m, dict) else '?', problem,
+                '; its why: %s' % why if why else ''))
         if not isinstance(m, dict):
             bad('not an object')
             continue
@@ -302,8 +310,10 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
     """Validates each spec; prints its problems and one summary line (with `stats`, two
     more: the entries per oracle, and the tests and filters checked). 0 if none. With
     `numbering`, a problem is followed by the NUMBERING note (a run that printed it
-    already passes False). `with_patch`: as spec_problems takes it."""
-    problems, count, counts = [], 0, collections.Counter()
+    already passes False). `with_patch`: as spec_problems takes it. The warnings (warn.py)
+    are printed and counted too, and change no status."""
+    problems, warned, count, counts = [], [], 0, collections.Counter()
+    warnings, read = warn.Warnings(root), functools.cache(lambda f: text_or_none(root, f))
     for spec in specs:
         try:
             entries = json.loads(read_text(os.path.join(root, spec)))
@@ -312,15 +322,27 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
             continue
         count += len(entries) if isinstance(entries, list) else 0
         problems += spec_problems(spec, entries, root, tests, counts, with_patch)
-    for p in problems:
+        if isinstance(entries, list):
+            warned += ['[WARNING] %s#%d (%s): %s; its why: %s' % (
+                spec, i, entries[i]['file'], text, entries[i].get('why'))
+                       for i, text in warnings.of(spec, entries, read)]
+    for p in problems + warned:
         print(p)
-    if problems and numbering:
+    if (problems or warned) and numbering:
         print(NUMBERING)
     if stats:
         print(stats_lines(counts))
-    print('mutate: check-spec: %d spec(s), %d entries, %d problem(s)'
-          % (len(specs), count, len(problems)))
+    print('mutate: check-spec: %d spec(s), %d entries, %d problem(s)%s'
+          % (len(specs), count, len(problems),
+             ', %d warning(s)' % len(warned) if warned else ''))
     return 1 if problems else 0
+
+
+def text_or_none(root, path):
+    try:
+        return read_text(os.path.join(root, path))
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def stats_lines(counts):
@@ -430,6 +452,19 @@ def append_entry(spec, entry):
     with open(spec, 'w', encoding='utf-8') as f:
         f.write(new)
     return True
+
+
+def record(spec, entries, root, preset):
+    """Appends each of `entries` that `spec` lacks, its file named from `root` and with the
+    preset its test ran on (`preset` when the entry names none) unless that is the one an
+    entry without the field runs on; how many were added. A command names its own preset."""
+    added = 0
+    for m in entries:
+        m = dict(m, file=os.path.relpath(os.path.join(root, m['file']), root))
+        if not m.get('cmd') and not m.get('preset') and preset != DEFAULT_PRESET:
+            m['preset'] = preset
+        added += append_entry(spec, m)
+    return added
 
 
 CONFLICT = re.compile(r'^(<{7}|\|{7}|={7}|>{7})(?: .*)?$')

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Runs benchmark binaries several times and prints the fastest ns/op of each benchmark as
 a markdown table, with the machine and its load. Each binary already reports the median
-of its own repeated runs (`--repeat`, default 5; `--cpu K` pins it, `--filter TEXT`
-selects benchmarks: tools/bench/include/vtr/bench/bench.hpp); the minimum over binary
-runs filters out residual noise. Results are keyed by binary and benchmark: two binaries
-of one name (a saved base copy beside the new build) stay two rows.
+of its own repeated runs (tools/bench/include/vtr/bench/bench.hpp); the minimum over
+binary runs filters out residual noise. Results are keyed by binary and benchmark: two
+binaries of one name (a saved base copy beside the new build) stay two rows.
+
+`--filter TEXT` measures only the benchmarks whose name holds TEXT, and only the binaries
+that have one. Before it takes the lock it names every binary that is not built, and
+refuses a TEXT that selects nothing.
 
 `--ab A B` compares two binaries (names under the build tree, or paths): their runs
 alternate, so a load change hits both, and the table holds A's and B's ns/op and B/A per
@@ -79,14 +82,21 @@ def resolve(args, build):
     return out
 
 
-def measure(binaries, runs, env, load):
-    """Runs each binary `runs` times, alternating between them; returns (header lines,
-    {(label, benchmark): fastest ns/op}, the keys in first-seen order)."""
+def has(path, text):
+    """Whether the binary has a benchmark whose name holds `text` (a run of 0 iterations)."""
+    out = subprocess.run([str(path), '--iterations', '0', '--filter', text],
+                         capture_output=True, text=True, check=True).stdout
+    return bool(parse(out))
+
+
+def measure(binaries, runs, env, load, options=()):
+    """Runs each binary `runs` times with `options`, alternating between them; returns
+    (header lines, {(label, benchmark): fastest ns/op}, the keys in first-seen order)."""
     header, best, order = None, {}, []
     for _ in range(runs):
         for label, p in binaries:
             load.append(os.getloadavg()[0])
-            out = subprocess.run([str(p)], capture_output=True, text=True, check=True,
+            out = subprocess.run([str(p), *options], capture_output=True, text=True, check=True,
                                  env=env).stdout
             if header is None:
                 header = [line for line in out.splitlines()
@@ -132,6 +142,7 @@ def main(argv=None):
                     help='compare two binaries: both columns and B/A')
     ap.add_argument('--ab-rev', nargs=2, metavar=('REV', 'BENCH'),
                     help="compare a benchmark built from REV's sources (A) with this tree's (B)")
+    ap.add_argument('--filter', metavar='TEXT', help='only benchmarks whose name holds TEXT')
     ap.add_argument('--preset', default='linux-clang')
     ap.add_argument('--runs', type=int, default=5)
     ap.add_argument('--max-load', type=float, default=1.0)
@@ -158,12 +169,18 @@ def collect(a, build, pair=None):
     if a.ab and (len(binaries) != 2 or binaries[0][0] == binaries[1][0]):
         sys.exit('collect.py: --ab needs two different binaries; %s name %d'
                  % (' and '.join(a.ab), len({lb for lb, _ in binaries})))
+    compared = [label for label, _ in binaries]
+    if a.filter:
+        binaries = [(label, p) for label, p in binaries if has(p, a.filter)]
+        if not binaries:
+            sys.exit('collect.py: no benchmark of %s holds %r' % (', '.join(compared), a.filter))
     load = []
     try:
         with lock.measuring('collect.py ' + ' '.join(lb for lb, _ in binaries)[:100],
                             a.max_load, a.wait) as held:
             env = dict(os.environ, VTR_PERF_LOCK='held, load %.2f at start' % held['load_start'])
-            header, best, order = measure(binaries, a.runs, env, load)
+            header, best, order = measure(binaries, a.runs, env, load,
+                                          ['--filter', a.filter] if a.filter else [])
     except lock.Busy as e:
         print('[lock] refused: %s' % e, file=sys.stderr)
         return lock.EX_TEMPFAIL
@@ -172,7 +189,7 @@ def collect(a, build, pair=None):
     print('# runs: %d, fastest kept; 1-minute load average %.2f to %.2f on %d hardware threads'
           % (a.runs, min(load), max(load), os.cpu_count()))
     print()
-    rows = (ab_table(best, order, binaries[0][0], binaries[1][0]) if a.ab or pair
+    rows = (ab_table(best, order, *compared) if a.ab or pair
             else table(best, order))
     print('\n'.join(rows))
     return 0

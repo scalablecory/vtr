@@ -1,7 +1,7 @@
 """What of `check.py gate` a branch's changes reach: the tests, targets and steps a gate
 leaves out, each with the reason it prints.
 
-`changed` is always check.changed_since_main's set of paths from the root: committed since
+`changed` is always gate.changed_since_main's set of paths from the root: committed since
 main's merge base, uncommitted and untracked, a deleted or renamed file under its old name
 too. It is None when git cannot tell; then nothing is left out. A README, a CHANGELOG and a
 mutation spec are no code (NO_INPUT, as in `mutate.py --since`); everything else is."""

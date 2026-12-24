@@ -162,7 +162,7 @@ class CheckCommand(unittest.TestCase):
         self.assertNotIn('item 1,', p.stdout)
         w = self.run_tool('governs', '--write')
         self.assertIn('1 rewritten: 0007', w.stdout)
-        record = open(os.path.join(self.root, 'design/decisions/0007-a-record.md')).read()
+        record = Path(self.root, 'design/decisions/0007-a-record.md').read_text()
         self.assertEqual(decisions.parse_governs(record), ['libraries/a/'])
         p = self.run_tool('check')
         self.assertNotIn('Governs line', p.stdout)

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 
@@ -61,6 +62,10 @@ class Cost(unittest.TestCase):
         (d / 'CTestCostData.txt').write_text('host_test 4 2.5\nlab_test 1 40\nbad x y\n'
                                              '---\nfailed_test\n')
         self.tree = apply.Tree(self.dir.name, os.path.join(self.dir.name, 'save'))
+        self.load = 0.0
+        p = mock.patch.object(estimate.os, 'getloadavg', lambda: (self.load, 0, 0))
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         self.dir.cleanup()
@@ -76,11 +81,11 @@ class Cost(unittest.TestCase):
                               (2, {'file': 'a.py', 'cmd': 'true'})]),
                   ('b.json', [(0, {'file': 'a.cpp', 'test': 'lab_test'})])]
         lines, whole = estimate.summary(groups, 'linux-gcc', tests, self.tree)
-        # Nothing was timed, so GUESS. a, low: three compiles 0.3, mutants 2 + 2 (the test's
+        # Nothing was timed, so GUESS. a, low: two C++ compiles 0.2, mutants 2 + 2 (the test's
         # 2.5 s in ctest) + 0.3,
-        # baselines 2.5 * 0.8 (ctest's) + 0.3; high: 15, 35 + 35 + 10, 2 + 2.5 * 1.3, 10.
+        # baselines 2.5 * 0.8 (ctest's) + 0.3; high: 10.1, 20 + 20 + 10, 2 + 2.5 * 1.3, 10.
         self.assertEqual(lines[0], 'mutate: a.json: 3 entries (cmd 1, host 2), 2 oracle(s), '
-                                   '7 to 110 s (0 of 3 entries measured, 3 guessed)')
+                                   '7 to 75 s (0 of 3 entries measured, 3 guessed)')
         # b: the 40 s ctest measured, in the mutant's run and the baseline's.
         self.assertEqual(lines[1], 'mutate: b.json: 1 entry (image 1), 1 oracle(s), 64 s to '
                                    '4 min, first builds up to 2 min more (0 of 1 entries '
@@ -89,10 +94,10 @@ class Cost(unittest.TestCase):
         self.assertEqual(lines[2], 'mutate: estimate: 2 spec(s), 4 entries, 72 s to 6 min, '
                                    'first builds up to 2 min more (0 of 4 entries measured, '
                                    '4 guessed)')
-        self.assertAlmostEqual(whole.low, 72.0)
+        self.assertAlmostEqual(whole.low, 71.9)
         lines = estimate.summary(groups[:1], 'linux-gcc', tests, self.tree)[0]
         self.assertEqual(len(lines), 1)
-        self.assertIn(' 8 s to 2 min ', lines[0])
+        self.assertIn(' 8 to 90 s ', lines[0])
         # Nothing selected takes nothing.
         self.assertEqual(estimate.summary([('a', [])], 'linux-gcc', tests, self.tree)[1].high, 0)
 
@@ -163,12 +168,74 @@ class Cost(unittest.TestCase):
             return {'file': '%d.py' % i, 'cmd': 'test %d' % i}
         self.record(*[(cmd(i), [s], [s], 0) for i, s in enumerate((1, 2, 3, 4, 100))])
         t = self.cost(cmd(9))
-        self.assertAlmostEqual(t.low, 1 + 2 + 2 + 1)
-        self.assertAlmostEqual(t.high, 1 + 4 + 4 + 15)
+        # Five are few: GUESS's ends where they are wider (0.3 and 10); the directory's
+        # compiles took 1 s.
+        self.assertAlmostEqual(t.low, 0.8 + 0.3 + 0.3 + 1)
+        self.assertAlmostEqual(t.high, 1.3 + 10 + 10 + 15)
         self.assertIn('(0 of 1 entries measured, 1 from similar ones)', t.text())
+        # Twelve speak for themselves: 2 to 4 s, less than GUESS says.
+        self.record(*[(cmd(10 + i), [s], [s], 0)
+                      for i, s in enumerate((1, 2, 3, 4, 4, 2, 3))])
+        t = self.cost(cmd(99))
+        self.assertAlmostEqual(t.low, 0.8 + 2 + 2 + 1)
+        self.assertAlmostEqual(t.high, 1.3 + 4 + 4 + 15)
         # A kind with fewer than three timed oracles says nothing: a host test is a guess.
         self.record(({'file': 'b.cpp', 'test': 'host_test', 'filter': 'x'}, [9], [9], 0))
         self.assertIn('1 guessed', self.cost({'file': 'c.cpp', 'test': 'gone'}).text())
+
+    def test_a_case_never_timed_takes_what_the_test_s_others_took(self):
+        def case(name, test='host_test'):
+            return {'file': 'a.cpp', 'test': test, 'filter': name}
+        self.record((case('one'), [5], [4], 0), (case('two'), [7], [6], 0),
+                    (case('x', 'host_test_more'), [90], [90], 0))
+        t = self.cost(case('three'))
+        self.assertAlmostEqual(t.low, (1 + 4 + 5) * 0.8 + 1)
+        self.assertAlmostEqual(t.high, (1 + 6 + 7) * 1.3 + 15)
+        self.assertIn('1 from similar ones', t.text())
+
+    def test_ctest_s_time_of_a_whole_test_bounds_a_case_from_above_only(self):
+        m = {'file': 'a.cpp', 'test': 'lab_test'}
+        with mock.patch.object(estimate, 'kind', return_value='host'):
+            whole, one = self.cost(m), self.cost(dict(m, filter='x'))
+        self.assertAlmostEqual(whole.low - one.low, 40 * 0.8 * 2 - 0.5 - 0.2)
+        self.assertGreater(one.high, 40 * 1.3)
+
+    def test_a_compile_takes_what_its_component_s_files_took(self):
+        def compiles(path, seconds):
+            log = times.Recorder(self.tree, 'linux-gcc', lambda m: 'host')
+            log.compile({'file': path}, seconds)
+            log.save()
+        costs = lambda: estimate.Costs(times.known(self.tree), 'linux-gcc', tests, '')
+        near, far = {'file': 'libraries/a/x/src/b.hpp'}, {'file': 'libraries/a/y/b.hpp'}
+        script = {'file': 'tools/x/a.py'}
+        for i in range(3):
+            compiles('tools/x/%d.py' % i, 0.05)
+        # The scripts' checks say nothing of a C++ file's.
+        self.assertEqual(costs().compile(far), estimate.GUESS['compile c'])
+        self.assertAlmostEqual(costs().compile(script)[1], 0.05 * 1.3)
+        for i, seconds in enumerate((3, 4, 9)):
+            compiles('libraries/a/x/%d.hpp' % i, seconds)
+        low, high = costs().compile(near)
+        self.assertAlmostEqual(low, 3 * 0.8)
+        self.assertAlmostEqual(high, 9 * 1.3)
+        self.assertEqual(costs().compile(far), (0.1, 9))
+        self.assertEqual(costs().compile(dict(near, preset='linux-clang')), (0.1, 9))
+        self.assertEqual(costs().compile({'file': 'a.cmake'}), (0, 0))
+
+    def test_the_load_raises_the_high_end_and_is_said(self):
+        m = {'file': 'a.cpp', 'test': 'host_test'}
+        self.record((m, [10], [10], 0), own=10)
+        self.assertIn('25 to 40 s (measured)', self.cost(m).text())
+        with mock.patch.object(estimate.os, 'cpu_count', return_value=32):
+            self.load = 32
+            self.assertIn('25 to 101 s at a load of 32 (measured)', self.cost(m).text())
+            self.load = 5  # less than half as long again: not said
+            self.assertIn('25 to 50 s (measured)', self.cost(m).text())
+
+    def test_the_cases_of_one_test_build_its_binary_once(self):
+        case = [{'file': 'a.cpp', 'test': 'host_test', 'filter': f} for f in 'ab']
+        self.assertEqual(self.cost(*case).builds, 30)
+        self.assertEqual(self.cost(case[0], {'file': 'a.cpp', 'test': 'other_test'}).builds, 60)
 
     def test_a_baseline_shared_by_two_specs_counts_once(self):
         m = {'file': 'a.cpp', 'test': 'host_test'}

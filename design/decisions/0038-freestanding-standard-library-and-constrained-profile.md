@@ -7,8 +7,7 @@
 - Phase: 8
 - Governs: `cmake/toolchains/cortex-m33-freestanding.cmake`, `hal/cortex_m/`,
   `hal/riscv/`, `hal/rp2350/`, `libraries/core/time/`, `libraries/io/executor/`,
-  `libraries/net/tcp/`, `platforms/mps2-an505/`, `tools/check.py`, `tools/ci.sh`,
-  `tools/ci/setup-github.sh`
+  `libraries/net/tcp/`, `platforms/mps2-an505/`, `tools/`
 
 ## Context
 Decisions 0005 and 0006 settled the standard headers for one native target, x86-64 under

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
+import gate  # noqa: E402
 
 KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic',
          'x_test']
@@ -166,26 +167,26 @@ class LintChanged(unittest.TestCase):
 class GateFailedSteps(unittest.TestCase):
     def test_a_component_s_failed_steps_are_named(self):
         failed = []
-        with patch.object(check, 'gate_tests_on', side_effect=lambda p, *_: p != 'linux-clang'), \
-                patch.object(check, 'gate_script', return_value=False), \
+        with patch.object(gate, 'gate_tests_on', side_effect=lambda p, *_: p != 'linux-clang'), \
+                patch.object(gate, 'gate_script', return_value=False), \
                 patch.object(check, 'ensure_configured', return_value=True), \
-                patch.object(check, 'standalone_skip', return_value=None), \
+                patch.object(gate, 'standalone_skip', return_value=None), \
                 patch.object(check, 'drop_foreign_cache'), \
                 contextlib.redirect_stdout(io.StringIO()):
-            ok = check.gate_component('tcp', 'libraries/net/tcp', 'linux-gcc,linux-clang',
-                                      set(check.GATE_STEPS), False, failed)
+            ok = gate.gate_component('tcp', 'libraries/net/tcp', 'linux-gcc,linux-clang',
+                                      set(gate.GATE_STEPS), False, failed)
         self.assertFalse(ok)
         self.assertEqual(failed, ['tests linux-clang', 'release', 'standalone'])
 
     def test_a_failed_release_or_standalone_step_alone_fails_the_component(self):
         for steps, want in (({'release'}, ['release']), ({'standalone'}, ['standalone'])):
             failed = []
-            with patch.object(check, 'gate_script', return_value=False), \
+            with patch.object(gate, 'gate_script', return_value=False), \
                     patch.object(check, 'ensure_configured', return_value=True), \
-                    patch.object(check, 'standalone_skip', return_value=None), \
+                    patch.object(gate, 'standalone_skip', return_value=None), \
                     patch.object(check, 'drop_foreign_cache'), \
                     contextlib.redirect_stdout(io.StringIO()):
-                ok = check.gate_component('tcp', 'libraries/net/tcp', None, steps, False,
+                ok = gate.gate_component('tcp', 'libraries/net/tcp', None, steps, False,
                                           failed)
             self.assertFalse(ok, steps)
             self.assertEqual(failed, want)
@@ -199,7 +200,7 @@ class GateFailedSteps(unittest.TestCase):
                                  return_value=([('tcp_test', '/b/tcp_test', [])], built)), \
                     patch.object(check, 'build', return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(check.gate_tests_on('linux-gcc', 'tcp'), built)
+                self.assertEqual(gate.gate_tests_on('linux-gcc', 'tcp'), built)
 
     def test_the_targets_a_selected_test_declares_are_built_with_it(self):
         # A script test of another component that runs this one's binary (malloc-shim's
@@ -213,7 +214,7 @@ class GateFailedSteps(unittest.TestCase):
                 patch.object(check, 'component_tests', return_value=(tests, True)), \
                 patch.object(check, 'build', return_value=True) as build, \
                 contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(check.gate_tests_on('linux-gcc', 'http'))
+            self.assertTrue(gate.gate_tests_on('linux-gcc', 'http'))
         self.assertEqual(build.call_args_list[-1][0][1],
                          ['gheap_system_test', 'http_test', 'vtr_malloc_shim_preload'])
 
@@ -229,12 +230,12 @@ class GateFailedSteps(unittest.TestCase):
                           side_effect={'core': 'libraries/core/core',
                                        'tcp': 'libraries/net/tcp'}.get), \
                 patch.object(check, 'cmd_lint', return_value=0), \
-                patch.object(check, 'gate_script', return_value=True), \
-                patch.object(check, 'gate_component', side_effect=component), \
+                patch.object(gate, 'gate_script', return_value=True), \
+                patch.object(gate, 'gate_component', side_effect=component), \
                 patch.object(check, 'hosted_components', return_value=[]), \
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
-            self.assertEqual(check.cmd_gate(args), 1)
+            self.assertEqual(gate.cmd_gate(args), 1)
         self.assertIn('gate core: its steps passed\n', out.getvalue())
         self.assertIn('gate tcp: FAILED (tests linux-asan, release)\n', out.getvalue())
 
