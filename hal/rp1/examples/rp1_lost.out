@@ -1,0 +1,8 @@
+the pins have an owner already
+pin 23 is taken
+1 task waits for the button
+0 tasks wait
+the chip is gone
+the button cannot be read; read() says open
+the lamp is still on
+no more pins can be taken

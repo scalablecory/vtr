@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [USAGE.md](USAGE.md), a guide, with the examples `arm_scanner`, `arm_scanner_virt`,
+  `arm_queue` and `arm_silence` in place of `arm_example`.
+- Fixed: characters typed before `uart::open` could stop QEMU's PL011 for good (it waits
+  for a read of DR). Known hazard: "What arrives before `open` may be lost".
+- Fixed: `stream = port.connect()` over a stream that is still open gave a closed one. A
+  port has one stream now: `connect` closes the last one's handle, and what waits on it
+  ends with `closed`.
+- Fixed: one overrun counted twice, by the interrupt and by the next character's flag.
 - `pl011::uart` has `room` and `send`, for a writer with a wait of its own.
 - `pl011::port` takes the device that moves its bytes as its last template argument
   (`uart<B>` by default, as before), built in place with `std::in_place`; the PL011's

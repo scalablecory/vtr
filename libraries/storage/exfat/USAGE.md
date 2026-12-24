@@ -1,0 +1,657 @@
+# exfat: large cards, and files of any length
+
+A trail camera films foxes for a season and keeps the clips on a memory card of 128 GB. A
+card of that size comes with exFAT on it, the file system that takes files of more than
+4 GB and that PCs and cameras read. With this library your program reads and writes such a
+card itself: directories, names in any script, renaming, and putting a card in order after
+a power cut. It needs no operating system, and takes whatever holds blocks of 512 to 4096
+bytes: a card, a partition, a piece of memory.
+
+On a PC, let the system mount the card and use plain files: that is less code than
+anything here. Cards of up to 32 GB usually come with FAT, which is another file system:
+for those there is [`fat`](../fat/README.md), with nearly the same calls and smaller
+needs. On a small controller look at FatFs first, a well-known C library that also writes
+exFAT. What this one adds is the repair after a power cut, and calls that let other work
+go on while the card is busy.
+
+**That repair decides how much memory you need:** for a card of 128 GB about 250 KB for a
+map of the card, or 1 MB if it was formatted with clusters of 32 KB, and up to 58 KB for
+the coroutines ([What it costs](#what-it-costs)). A program that only reads does without
+the map.
+
+## A first program
+
+The camera films three clips. There is no card yet, so a piece of memory stands in for it,
+and the program saves that as `camera.img` at the end.
+
+<!-- example: examples/exfat_first.cpp -->
+```cpp
+// A trail camera puts its clips on a memory card. A clip gets its name when all of it is on the
+// card. The card is a piece of memory here, which the program saves as camera.img at the end: a
+// PC should open that file as it would the card.
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <expected>
+#include <fstream>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+#include <vtr/block/legacy.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/exfat/exfat.hpp>
+#include <vtr/exfat/format.hpp>
+
+namespace exfat = vtr::exfat;
+
+using card_type = vtr::block::legacy::memory_device<>;
+using volume_type = exfat::volume<card_type>;
+
+// Adds a piece at the end of a file.
+vtr::task<void> add(volume_type& volume, exfat::file& file, std::span<std::byte> piece) {
+  vtr::lease bytes = vtr::lease::borrow(piece);
+  bytes.commit(static_cast<std::uint32_t>(piece.size()));
+  (co_await volume.write(file, file.size, std::move(bytes))).first.value();
+}
+
+// Films something, and gives the clip its name when it is whole: "name (2)" if there is a clip of
+// that name.
+vtr::task<void> film(volume_type& volume, std::string name, int seconds) {
+  exfat::file clip =
+      (co_await volume.open("/Clips/unfinished", {.create = true, .truncate = true})).value();
+  std::vector<std::byte> second(20'000, std::byte{0x5a}); // what the camera sees
+  for (int i = 0; i < seconds; ++i)
+    co_await add(volume, clip, second);
+  auto named = co_await volume.rename("/Clips/unfinished", "/Clips/" + name + ".mov");
+  for (int i = 2; !named && named.error() == exfat::error::exists; ++i)
+    named = co_await volume.rename("/Clips/unfinished",
+                                   "/Clips/" + name + " (" + std::to_string(i) + ").mov");
+  named.value();
+}
+
+vtr::task<void> camera(card_type& card) {
+  std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here
+  std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here
+  volume_type volume;
+  try {
+    (co_await exfat::format(card, sectors, {.label = "TRAIL"})).value(); // erases the card
+    (co_await volume.mount(card, sectors, letters)).value();
+    volume.set_time({.year = 2026, .month = 12, .day = 24, .hour = 6}); // from your clock
+
+    (co_await volume.mkdir("/Clips")).value();
+    co_await film(volume, "06.12 a fox at the feeder", 9);
+    co_await film(volume, "07.40 Füchse, two of them", 31);
+    co_await film(volume, "06.12 a fox at the feeder", 4); // the clock was set back
+
+    const exfat::file directory = (co_await volume.open("/clips")).value();
+    exfat::dir_cursor place = volume.list(directory);
+    while (const auto entry = co_await volume.next(place))
+      std::printf("%7llu bytes  %s\n", static_cast<unsigned long long>(entry->size),
+                  std::string(entry->name_view()).c_str());
+
+    (co_await volume.unmount()).value(); // writes what is left: now the card may be taken out
+  } catch (const std::bad_expected_access<exfat::error>& failed) {
+    std::printf("the card failed: error %d\n", static_cast<int>(failed.error()));
+  }
+}
+
+int main() {
+  std::vector<std::byte> memory(4 << 20); // a card of 4 MiB
+  card_type card({.volatile_cache = false}, memory, {}, {});
+  vtr::start_detached(camera(card));
+  while (card.poll()) { // brings each answer of the card to the coroutine that waits for it
+  }
+
+  std::ofstream image("camera.img", std::ios::binary);
+  image.write(reinterpret_cast<const char*>(memory.data()), std::ssize(memory));
+}
+```
+
+<!-- output: examples/exfat_first.out -->
+```text
+ 180000 bytes  06.12 a fox at the feeder.mov
+ 620000 bytes  07.40 Füchse, two of them.mov
+  80000 bytes  06.12 a fox at the feeder (2).mov
+```
+
+**This program erases the card it is given:** that is what `exfat::format` does. The next
+section takes a card as it is.
+
+- **A clip that has its name is whole.** `film` writes to a file called `unfinished`, and
+  `rename` first makes everything written so far safe and then gives the name. When the
+  power goes before that, `unfinished` stays, and the next clip starts it anew, once the
+  card is repaired (below).
+- **A name that is taken is no reason to lose a clip.** `rename` never replaces a file: it
+  fails with `exists`, and the clip would stay `unfinished` until the next one erases it.
+  So `film` tries the next name.
+- `add` appends, because it writes at `file.size`, which `write` moves on. It hands its
+  bytes over as a `vtr::lease`: `borrow` names the memory, and `commit` says how many bytes
+  of it are filled. `write` gives the lease back beside its result, hence the `.first`.
+- What you wrote is safe on the card once `sync`, `rename` or `unmount` has returned, and
+  not before. A volume that ends without `unmount`, as when an exception leaves the
+  function, writes nothing more, and the card needs a repair.
+- The loop over the directory ends at its last name, and at a failed read just the same.
+  `newest`, further down, tells them apart.
+- `sectors` is for eight blocks, so its size is eight times the card's block size. For
+  more of them, say `exfat::volume<card_type, 16>`. `letters` takes the card's own table
+  of small and capital letters: `/clips` and `/Clips` are one directory. Both, and the
+  card, have to outlive the volume.
+- Each call gives a value or an `exfat::error`, and `.value()` throws the error, so one
+  `catch` is enough for all of them.
+- One thing at a time: a volume has no lock. If several coroutines use it, let them take
+  turns with a `vtr::sync::mutex`. And have one `exfat::file` for a file that you write to,
+  not two: two of them can damage the card.
+
+Link `vtr::exfat` and `vtr::block`, and on Linux `vtr_allocators_hosted_pages` for the
+memory of the coroutines.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Take the card that somebody puts in
+
+A card from the shop has a partition table first, and the file system in a partition;
+`block::slice` is that part of the card. `mount_first` looks at each part, and at the
+whole card when it has none:
+
+<!-- example: examples/exfat_card.cpp#find -->
+```cpp
+using part_type = vtr::block::slice<card_type>;
+using volume_type = exfat::volume<part_type>;
+
+struct storage {
+  card_type& card;
+  std::span<std::byte> sectors;     // eight blocks of memory, aligned as the card wants it
+  std::span<std::uint32_t> letters; // exfat::upcase_room of them
+  std::optional<part_type> part;    // where the file system is
+  volume_type volume;
+};
+
+vtr::task<exfat::result<void>> mount_part(storage& on, std::uint64_t first, std::uint64_t count) {
+  on.part.emplace(on.card, first, count);
+  co_return co_await on.volume.mount(*on.part, on.sectors, on.letters);
+}
+
+// Mounts the first exFAT file system of the card, which may be one as a whole or have
+// partitions. not_exfat: it has none.
+vtr::task<exfat::result<void>> mount_first(storage& on) {
+  const vtr::io::block_geometry shape = on.card.geometry();
+  vtr::lease block = vtr::lease::borrow(on.sectors.first(shape.block_size));
+  const auto table = co_await partition::read_table(on.card, block);
+  if (!table && table.error() == partition::error::io)
+    co_return std::unexpected(exfat::error::io);
+  if (!table)
+    co_return std::unexpected(exfat::error::not_exfat);
+  if (table->k == partition::kind::none)
+    co_return co_await mount_part(on, 0, shape.block_count);
+  for (const partition::partition_info& part : table->partitions()) {
+    const auto mounted = co_await mount_part(on, part.first, part.count);
+    if (mounted || mounted.error() != exfat::error::not_exfat)
+      co_return mounted;
+  }
+  co_return std::unexpected(exfat::error::not_exfat);
+}
+```
+
+[`exfat_card.cpp`](examples/exfat_card.cpp) puts in six cards, and says what each is:
+
+<!-- output: examples/exfat_card.out -->
+```text
+exFAT on the whole card:   "HOLIDAY" is ready
+exFAT in a partition:      "HOLIDAY" is ready
+pulled out in use:         the card was pulled out too early, and needs a repair
+formatted with FAT since:  it is a FAT card: use vtr::fat
+never formatted:           the card has no exFAT file system, or a broken one
+with a sector that broke:  the card does not answer: it is out, or worn out
+```
+
+**None of them is formatted.** When `mount_first` fails, the card is new, or damaged, or
+full of somebody's photographs in another file system, and your program cannot tell those
+apart for certain. So say what you found, and let a person decide. Erasing belongs behind
+a button.
+
+`partition::read_table` is in `<vtr/partition/partition.hpp>`, of `vtr::partition`. For
+another device, change `card_type`. Our devices come in two forms, and `exfat` takes the
+one that returns its errors, in a namespace called `legacy`: for an SD card on a board
+that is `vtr::sd::legacy::card` over the board's SD controller ([`sd`](../sd/README.md)).
+Some devices want aligned memory, so give `sectors` the alignment that
+`card.geometry().buffer_alignment` says.
+
+## Record for hours, and lose the power
+
+A name that comes at the end is right for a clip. A recording that runs all night has to be
+of use up to the moment when the power went, so make it safe piece by piece with `sync`.
+Then you can count on this, with a card that keeps what it was told to flush:
+
+- **A file that was not changed since the last `sync` is as it was.**
+- **The file that you were adding to has every byte of its last `sync`**, once the card is
+  repaired. Until then a list of the directory may leave it out, and `open` then fails
+  with `corrupt`. Bytes that you wrote over are another matter: they can be old in one
+  sector and new in the next.
+- **That file may not end where your bytes end.** A card can leave one sector half old and
+  half new, and when that is the sector with the file's entry, the repair cannot know the
+  length. It then gives the file too much rather than too little. What follows your bytes
+  is what the card held there before: **perhaps a file that somebody deleted.** Do not
+  show it or send it on. It can be much: on a card with the usual clusters of 128 KB, one
+  torn sector gave a recording 127 whole records of a deleted one, 64 KB
+  ([`exfat_records_test.cpp`](tests/exfat_records_test.cpp)).
+
+So only your program can tell where the recording ends, and it needs records that can be
+checked:
+
+<!-- example: examples/exfat_power.cpp#records -->
+```cpp
+// A recording is a head and then records. Each record has its length and a checksum, which also
+// covers the checksum before it: a record of another recording, or one from further along in
+// this one, does not fit.
+struct head {
+  std::uint32_t number = 0; // of the file's name
+  std::uint32_t id = 0;     // drawn for each recording, for when a number comes again
+};
+struct record_head {
+  std::uint32_t size = 0, checksum = 0;
+};
+constexpr std::uint32_t longest = 4096; // a damaged record may claim any size
+
+struct recording {
+  exfat::file file;
+  std::uint32_t last = 0; // the checksum of the last record, or of the head
+};
+
+std::uint32_t checksum(std::uint32_t before, std::span<const std::byte> bytes) {
+  const auto start = std::as_bytes(std::span(&before, 1));
+  return vtr::partition::crc32_final(vtr::partition::crc32_update(
+      vtr::partition::crc32_update(vtr::partition::crc32_init, start), bytes));
+}
+```
+
+The checksum before it is part of each checksum. Without that, a whole record of a
+recording that was deleted would be taken for one of this. `crc32_update` is in
+`<vtr/partition/crc32.hpp>`, of `vtr::partition`.
+
+To write a record, `append` uses `add` of the first program. To read one, there is `read`,
+which takes a lease as `write` does and gives the number of bytes that it read:
+
+<!-- example: examples/exfat_power.cpp#read -->
+```cpp
+// Fills `out` from a file, or throws.
+vtr::task<void> read_at(volume_type& volume, exfat::file& file, std::uint64_t at,
+                        std::span<std::byte> out) {
+  const auto got = (co_await volume.read(file, at, vtr::lease::borrow(out))).first;
+  if (got.value() != out.size())
+    throw std::runtime_error("the file is shorter than that");
+}
+```
+
+<!-- example: examples/exfat_power.cpp#append -->
+```cpp
+vtr::task<void> append(volume_type& volume, recording& to, std::string_view data) {
+  if (data.empty() || data.size() > longest)
+    throw std::length_error("a record has 1 to 4096 bytes");
+  const auto content = std::as_bytes(std::span(data));
+  const record_head front{static_cast<std::uint32_t>(data.size()), checksum(to.last, content)};
+  std::vector<std::byte> bytes(sizeof front + content.size());
+  std::memcpy(bytes.data(), &front, sizeof front);
+  std::ranges::copy(content, bytes.begin() + sizeof front);
+  co_await add(volume, to.file, bytes);
+  to.last = front.checksum;
+}
+
+// The record at `at`, or an empty text when no whole one is there. Throws when the card cannot
+// be read: that is not the end of the recording.
+vtr::task<std::string> record_at(volume_type& volume, recording& from, std::uint64_t at) {
+  record_head front;
+  if (from.file.size - at < sizeof front)
+    co_return "";
+  co_await read_at(volume, from.file, at, std::as_writable_bytes(std::span(&front, 1)));
+  if (front.size == 0 || front.size > longest || from.file.size - at - sizeof front < front.size)
+    co_return "";
+  std::string data(front.size, ' ');
+  co_await read_at(volume, from.file, at + sizeof front, std::as_writable_bytes(std::span(data)));
+  if (front.checksum != checksum(from.last, std::as_bytes(std::span(data))))
+    co_return "";
+  from.last = front.checksum;
+  co_return data;
+}
+```
+
+`play` goes through the records and stops at the first that does not fit, and
+`cut_to_records` ends the file there:
+
+<!-- example: examples/exfat_power.cpp#whole -->
+```cpp
+// Calls `use` with each whole record of a recording. Returns where the last one ends, or 0 for a
+// file that is no recording of that number.
+template <class Use>
+vtr::task<std::uint64_t> play(volume_type& volume, recording& what, std::uint32_t number,
+                              Use& use) {
+  head top;
+  if (what.file.size < sizeof top)
+    co_return 0;
+  co_await read_at(volume, what.file, 0, std::as_writable_bytes(std::span(&top, 1)));
+  if (top.number != number)
+    co_return 0;
+  what.last = checksum(0, std::as_bytes(std::span(&top, 1)));
+  std::uint64_t end = sizeof top;
+  for (;;) {
+    const std::string data = co_await record_at(volume, what, end);
+    if (data.empty())
+      co_return end;
+    use(data);
+    end += sizeof(record_head) + data.size();
+  }
+}
+
+std::string path_of(std::uint32_t number) {
+  return "/Recordings/" + std::to_string(number) + ".rec";
+}
+
+// Cuts a recording at the end of its last whole record. Returns how many bytes went.
+vtr::task<std::uint64_t> cut_to_records(volume_type& volume, std::uint32_t number) {
+  recording what{(co_await volume.open(path_of(number))).value()};
+  auto ignore = [](const std::string&) {};
+  const std::uint64_t size = what.file.size;
+  const std::uint64_t end = co_await play(volume, what, number, ignore);
+  if (end == 0 || end == size) // nothing in it yet, or somebody else's file, or in order
+    co_return 0;
+  (co_await volume.truncate(what.file, end)).value(); // safe when it returns
+  co_return size - end;
+}
+```
+
+Which recording was the last one, the directory tells. People put files of their own on a
+card, so this takes only names like `17.rec`:
+
+<!-- example: examples/exfat_power.cpp#newest -->
+```cpp
+// The recorder's files are called 1.rec, 2.rec and so on. Returns the highest number, 0 for none.
+vtr::task<std::uint32_t> newest(volume_type& volume) {
+  std::uint32_t highest = 0;
+  const exfat::file directory = (co_await volume.open("/Recordings", {.write = false})).value();
+  exfat::dir_cursor place = volume.list(directory);
+  for (;;) {
+    const auto entry = co_await volume.next(place);
+    if (!entry && entry.error() == exfat::error::not_found)
+      co_return highest; // that was the last one
+    const std::string name(entry.value().name_view());
+    std::uint32_t number = 0;
+    std::from_chars(name.data(), name.data() + name.size(), number);
+    if (!entry->is_dir() && number < 1'000'000'000 && name == std::to_string(number) + ".rec")
+      highest = std::max(highest, number);
+  }
+}
+```
+
+Now a start: mount, repair, and cut the last recording. `exfat::repair` and what belongs to
+it are in `<vtr/exfat/check.hpp>`.
+
+<!-- example: examples/exfat_power.cpp#start -->
+```cpp
+struct after_a_cut {
+  int brought_back = 0;    // files whose entry was half written
+  std::uint64_t taken = 0; // bytes at the end of the recording that were not whole records
+};
+
+// Mounts the card, and puts it in order if the power went while it was in use.
+vtr::task<after_a_cut> start(volume_type& volume, card_type& card, std::span<std::byte> sectors,
+                             std::span<std::uint32_t> letters) {
+  after_a_cut found;
+  (co_await volume.mount(card, sectors, letters)).value();
+  if (volume.needs_repair()) {
+    std::vector<std::uint64_t> bitmap(exfat::repair_bitmap_words(volume.geometry()));
+    std::array<exfat::repair_note, 8> notes;
+    exfat::repair_report report;
+    (co_await exfat::repair(volume, bitmap, &report, notes)).value();
+    const std::size_t noted = std::min<std::size_t>(report.notes, notes.size());
+    for (const exfat::repair_note& note : std::span(notes).first(noted))
+      found.brought_back += note.removed ? 0 : 1; // note.name_view() says which: tell your user
+  }
+  const auto made = co_await volume.mkdir("/Recordings");
+  if (!made && made.error() != exfat::error::exists)
+    made.value(); // throws
+  const std::uint32_t last = co_await newest(volume);
+  if (last != 0) // every time: the repair may have happened before, or on another machine
+    found.taken = co_await cut_to_records(volume, last);
+  co_return found;
+}
+```
+
+- **A volume that needs a repair takes no writes.** Each fails with `needs_repair`, so a
+  program that forgets this works until the first power cut. Every card needs one that was
+  mounted and not unmounted, even if nothing was written. A mount with
+  `{.read_only = true}` leaves no such mark.
+- **The notes are for people.** Each names a file whose entry was half written, with the
+  length found and the one given, and `removed` when nothing could be brought back.
+- **The last recording is checked at every start,** and not only after a repair or a note.
+  A note comes once: when the power goes again after the repair, the next one finds
+  nothing to note. And when a PC repaired the card in between, this mount finds it in
+  order, with the bytes of others still at the end of your file.
+- **That costs a read of the whole file.** An hour with a record of 500 bytes each second
+  is 1.8 MB, and 3572 requests to the card. So begin a new file every hour or so.
+- **It checks one file, because the recorder writes to one,** the newest. If yours has
+  several open at once, check each of them.
+- `cut_to_records` leaves a file alone that has the name of a recording and does not begin
+  with its number: it is somebody else's.
+
+And the recording itself, which begins a new file at each start:
+
+<!-- example: examples/exfat_power.cpp#record -->
+```cpp
+vtr::task<void> record(volume_type& volume, std::string source, int records, int& safe) {
+  const std::uint32_t number = co_await newest(volume) + 1;
+  recording to{
+      (co_await volume.open(path_of(number), {.create = true, .exclusive = true})).value()};
+  head top{number, std::random_device{}()};
+  const auto bytes = std::as_writable_bytes(std::span(&top, 1));
+  co_await add(volume, to.file, bytes);
+  to.last = checksum(0, bytes);
+  for (int i = 1; i <= records; ++i) {
+    co_await append(volume, to, next_from(source, i));
+    (co_await volume.sync()).value();
+    safe = i; // from here on this one is safe
+  }
+}
+```
+
+`next_from` makes up the text of a record. With small records, call `sync` for every tenth
+only: what came after the last `sync` is lost.
+
+[`exfat_power.cpp`](examples/exfat_power.cpp) runs this on a simulated card on which an
+older recording was deleted. It cuts the power at each write, a hundred times with other
+damage, on a card that leaves every unflushed write half done. The next start loses its
+power as well, and the one after that has to find everything:
+
+<!-- output: examples/exfat_power.out -->
+```text
+3600 power cuts
+37 times the recording's entry was half written, and brought back
+1 of those times it had other bytes after its last record
+after the next start, a synced record was missing 0 times,
+and the recording had something not its own 0 times
+```
+
+The one time with other bytes is what the records are for. It is rare, and it can put
+somebody's deleted file at the end of yours. The clusters of 4 KB on this card hide how
+much it can be.
+
+**After a power cut, put the card back into the recorder before anything else repairs it
+or writes to it.** What we know of the others:
+
+- **Linux** mounts such a card with no more than a warning in its log, and lets you write
+  to it. Do not.
+- **`fsck.exfat`**, the repair tool on Linux, deletes a file whose entry is half written,
+  the one that ours brings back. We read that in the source of exfatprogs and have not run
+  it.
+- **Windows**: we do not know.
+
+### What it costs
+
+[`exfat_cost.cpp`](examples/exfat_cost.cpp) measures the coroutine frames that each
+operation needs at once, and the requests to the card until it returns, each time on a
+volume that was just mounted. Where no flushes are shown, the change is not safe yet. With
+GCC 14 in this repository's debug build:
+
+<!-- output: examples/exfat_cost.gcc.out -->
+```text
+                         bytes of     requests
+                         frames   reads writes flushes
+nothing                     240       0      0       0
+format a card of 8 MiB     3456       2     34       2
+mount                      5648      17      1       1
+unmount                    1440       0      1       1
+make a directory          21680       1      2       0
+open a new file in it     20528       1      0       0
+the first record, sync     4400       1      3       3
+one more, sync             3440       2      2       2
+write 64 KiB, sync         4400       1      3       3
+read 64 KiB                1472       1      0       0
+the next name in a list    5536       0      0       0
+rename the file           21392       1      2       2
+repair, nothing torn      10800      27      0       0
+repair, the file torn     11696      27      1       1
+remove the file           12944       1      1       1
+the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
+```
+
+- **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
+  them for the next call. You cannot name another place for them. The first line of the
+  table is what the measurement itself takes.
+- **How large are the frames?** Large. An optimizing Clang 20 makes one frame of a call and
+  all that it calls: [there](examples/exfat_cost.clang.out) `open` takes 48 KB, and a
+  repair 58 KB. With the 12 KB for `sectors` and `letters`, **a board with 64 KB of memory
+  cannot repair a card in such a build,** and so cannot write to one after a power cut.
+  Reading and writing an open file take much less.
+- **What does a record cost the card?** Two or three writes and as many flushes, when it is
+  synced. A card wears with each write, so sync many small records together, and accept
+  that the last ones can be lost.
+- **What does a repair need?** Two bits of memory for each cluster of the card, and whoever
+  formatted the card chose those: 128 GB in clusters of 128 KB make 250 KB, and in
+  clusters of 32 KB 1 MB. `exfat::repair_bitmap_words(volume.geometry())` says it for the
+  card that is in. If that is more than you have, tell your user, and leave the card
+  mounted for reading. And time: it reads every directory at least four times.
+- **How large are the clusters?** `format` takes 4 KB up to 256 MB, 32 KB up to 32 GB and
+  128 KB above. Each file takes whole ones.
+
+## When it goes wrong
+
+The library has no texts for its errors, so you write them:
+
+<!-- example: examples/exfat_card.cpp#words -->
+```cpp
+const char* in_words(exfat::error code) {
+  switch (code) {
+  case exfat::error::io:
+    return "the card does not answer: it is out, or worn out";
+  case exfat::error::not_exfat:
+    return "the card has no exFAT file system, or a broken one";
+  case exfat::error::needs_repair:
+    return "the card was pulled out too early, and needs a repair";
+  case exfat::error::corrupt:
+    return "what is on the card makes no sense";
+  case exfat::error::no_space:
+    return "the card is full";
+  case exfat::error::read_only:
+    return "the file or the card is marked read-only, or was opened so";
+  case exfat::error::not_found:
+    return "there is no such file, or no such directory";
+  case exfat::error::invalid_name:
+    return "a file cannot have that name";
+  default:
+    return "that cannot be done";
+  }
+}
+```
+
+- **`not_exfat`** is also the answer for a card that something else formatted or
+  partitioned since, even when an old exFAT backup is still on it. A mount that used the
+  backup there would write into the new contents.
+- **`corrupt` for a file, on a card that needs a repair,** means that the file is there and
+  its entry is half written. Repair, and look again. It is not `not_found`: do not make a
+  new file in its place.
+- **`corrupt` from `repair`** means that something other than a power cut damaged the card,
+  so that two files claim the same place. Reading still works: copy the files off, compare
+  them with what they should hold, and format.
+- **`no_space`** changes nothing in the file. But the file was opened, so an empty one stays
+  behind, and if `.truncate` emptied an old one, that is gone.
+- **After a `rename` that failed with `io`, ask `volume.needs_repair()`.** The card may
+  hold the file under both names then, and the volume takes no more writes, because
+  removing one of them would free the other's bytes. Call `exfat::repair` as `start` does,
+  on the same volume and without a new mount: it leaves the file one name, either of the
+  two. The same can happen when a new file or directory makes its directory grow.
+- **After a card was pulled out, start with a new `volume`.** The old one still belongs to
+  the card that went, and will not mount another.
+- **`set_time`** returns false for a year that exFAT cannot write, as from a clock that
+  nobody has set. Without it, all files are dated 1980.
+- When memory runs out, the call itself throws `vtr::out_of_space`, as for every coroutine.
+  Ask `needs_repair()` then as well.
+
+## Testing your program
+
+All programs here ran without a card. `vtr::block::legacy::memory_device` is one made of
+memory. With `{.volatile_cache = false}`, as in the first program, it writes at once. With
+`{}` it keeps writes in a cache until it is told to flush, as real cards do, and needs two
+more pieces of memory for that:
+
+<!-- example: examples/exfat_power.cpp#card -->
+```cpp
+// A card in memory that keeps writes in a cache until it is told to flush.
+struct test_card {
+  explicit test_card(std::vector<std::byte> content) : memory(std::move(content)) {}
+  std::vector<std::byte> memory;
+  std::vector<std::byte> cache = std::vector<std::byte>(memory.size());
+  std::vector<std::byte> log = std::vector<std::byte>(65536); // the unflushed writes
+  card_type card{{}, memory, cache, log};
+};
+```
+
+`cut_power_after_writes(1, {.seed = 7})` cuts during the next write, and another seed
+leaves other damage. `{.seed = 7, .keep = false, .lose = false}` leaves each unflushed
+write half done. From then on every request fails, so your calls return `io`, until
+`power_on()`. Then mount the card with a new volume. `fail_reads(500, 100)` makes a
+hundred blocks unreadable from block 500 on, and `fail_writes` does the same for writing.
+
+Write your code against a `volume_type` of your own, as here, and the test differs from the
+device in one line.
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+It reads and writes cards of any size that exFAT allows, and keeps what was synced through
+a power cut, if you follow the advice on records above. What it lacks is a short way to say
+the usual things, and frames that fit a small controller.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
+  breaks 1: memory that exists only for the library, of a size and type that a reader has to
+  look up. Wanted: `exfat::volume volume(card);`.
+- `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: a lease and its length to write
+  bytes at the end of a file. Wanted: `co_await clip.append(second);`.
+- `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: the devices in their
+  usual form do not work, only those of a namespace called `legacy`. Wanted:
+  `vtr::block::memory_device`.
+- `const char* in_words(exfat::error code) {` breaks 2: the errors have no texts, so each
+  program begins with a switch like this, or prints numbers. Wanted: a thrown
+  `vtr::failure` that says `no space` by itself.
+- `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: the end of a list and
+  a card that broke look alike until you ask. Wanted: `next` gives an empty
+  `std::optional` at the end, and throws when it cannot read.
+- `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: finding the file
+  system of an ordinary card takes two functions, and four objects that have to outlive
+  each other. Wanted: `co_await volume.mount(exfat::first_of(card))`.
+- `if (volume.needs_repair()) {` breaks 1: every program that writes needs this and ten
+  lines more, and one that forgets it works until the first power cut. Wanted:
+  `co_await volume.mount(card, {.repair = true})`.
+- `struct record_head {` breaks 4: each program that records has to make up a format to
+  find its own end again. Wanted: `exfat::journal log(volume, "/Recordings/1.rec");`,
+  which opens at the last whole record.
+- "timestamps from a clock" breaks 4: files get the date that you set last, so a recorder
+  that runs for days has to set it again. Wanted: `exfat::volume volume(card, clock);`.
+- "rename replacing an existing name" breaks 4: to replace a file you have to `remove` the
+  old one first, and after a power cut between the two the name is missing. Wanted:
+  `co_await volume.replace("/settings", bytes);`.
+- "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
+  your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
+- "A repair takes 58 KB of coroutine frames" breaks 4: a controller with 64 KB of memory
+  cannot use a card after a power cut. Wanted: 8 KB at most.

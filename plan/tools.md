@@ -203,6 +203,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
+  to], ...]`). A mutant that restores an old order has to move a line; one that only copies
+  it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
+  probe-again self-review, 2026-12-24.)
 - [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
   a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
   gates. (From the protocol-list self-review, 2026-12-24.)
@@ -423,6 +427,10 @@ Done:
   instantiation reaches: compiling the mutant's file alone passed, while the oracle's
   build failed after 835 s. Compile the oracle's test sources for header entries, and have
   the 10-minute refusal print the exact command to rerun with `--yes`.
+- [ ] **A45.** `mutate.py --oracles-only`: only the entries whose oracle scripts changed
+  (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
+  changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell
+  a lost kill from one never made. (12g hwnet, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -607,6 +615,15 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
+  built, with their presets. `--only release,lint` passed for an example that no hosted
+  compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
+  2026-12-24.)
+- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
+  `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
+  "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
+  check, and one ran on a base 15 commits old. (From the firmware-guides self-review,
+  2026-12-24.)
 - [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
@@ -964,6 +981,9 @@ Done:
 
 - [ ] **D32.** `footprint.py diff --symbols --group NAME=RE`: one total per symbol group,
   such as the hot and the cold paths, instead of summing the matched symbols by hand.
+- [ ] **D33.** `footprint.py diff` prints the call and inlining changes of its largest
+  changed symbols on the first run: three of five 4-to-5-minute diffs bought what one
+  `--disasm` read would have shown. (12g hwnet, 2026-12-24.)
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -2082,6 +2102,14 @@ Done:
     claimed by the Linux lead (`plan/claims.md`, 2026-12-24). They delete it at their end,
     not after a run that raises or is killed. The change is three lines, as in
     `examples/https/interop_test.py`.
+- [ ] **J63.** A runner for a closing list of checks: a line for each with its status, and an
+  exit status that is the worst of them. Workers write one each time, and two reported a
+  failed gate as "exit code 0", the status of an `echo`. (From the usage-cpus self-review,
+  2026-12-24.)
+- [ ] **J64.** The guides' demo images take one file for each guide, with one function, from
+  a list in CMake. `guides_demo.cpp` holds the code of six guides in one `app_main`, whose
+  order matters; one that hangs hides the others, and every batch conflicts there. (From
+  the usage-cpus self-review, 2026-12-24.)
 - [x] **J62.** `usage.py numbers [NAME...]` lists each number with a unit in a `USAGE.md`'s
   text that neither a tested example's output nor the component's README holds, and
   `usage.py check` says how many there are, which is no failure. Sceptical readers had
@@ -2110,8 +2138,15 @@ Done:
 - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD`
   (`tools/tests/test_kernel_vm.py`; 2026-12-21).
 
+- [ ] **J25.** `tools/qemu/repeat.py TEST -n N -p PRESET`: run a registered test's command N
+  times, one line per run and the pass count (hand-written twice in one batch). (12g hwnet,
+  2026-12-24.)
+
 ## K. README image and screenshots
 
+- [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
+  than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
+  usage-cpus self-review, 2026-12-24.)
 - [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
   has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
   2026-12-24.)

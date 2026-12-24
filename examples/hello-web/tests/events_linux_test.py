@@ -58,9 +58,10 @@ LOOKUP_LINE = r'^\+\d+\.\d{3} I dns  upstream\.test → %s$'
 
 class Upstream:
     """upstream.test: an HTTP server on port 80, of both families (a dual-stack socket on
-    the unspecified address) or on 127.0.0.1 alone, recording each client's address."""
+    the unspecified address) or on the address ADDRESS alone (IPv4, or IPv6 with IPv4
+    refused), recording each client's address."""
 
-    def __init__(self, dual):
+    def __init__(self, dual, address='127.0.0.1'):
         peers = self.peers = []
         dates = self.dates = []
 
@@ -81,15 +82,18 @@ class Upstream:
             def log_message(self, *args):
                 pass
 
+        six = dual or ':' in address
+
         class Server(http.server.HTTPServer):
-            address_family = socket.AF_INET6 if dual else socket.AF_INET
+            address_family = socket.AF_INET6 if six else socket.AF_INET
 
             def server_bind(self):
-                if dual:
-                    self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                if six:
+                    self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY,
+                                           0 if dual else 1)
                 super().server_bind()
 
-        self.server = Server(('::' if dual else '127.0.0.1', 80), Handler)
+        self.server = Server(('::' if dual else address, 80), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 

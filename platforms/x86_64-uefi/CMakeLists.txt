@@ -42,11 +42,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
-  # The image code of the usage guides of acpi, cxxabi and hal/xhci, booted: their example
+  # The image code of the usage guides of acpi, cxxabi, x86_64 and xhci, booted: their example
   # files themselves.
   vtr_uefi_image(NAME guides_demo SOURCES demo/guides_demo.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform/acpi/examples/acpi_image.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/cxxabi/examples/cxxabi_image.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../hal/x86_64/examples/x86_64_strobe.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../hal/xhci/examples/xhci_pc.cpp
     DEPS x86_64-uefi executor usb xhci)
   vtr_qemu_test(NAME guides_qemu IMAGE guides_demo TIMEOUT 60
@@ -57,6 +58,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     EXPECT "guides: acpi: [1-9][0-9]* processors"
            "valve open[^a-z]*coffee[^a-z]*valve closed"
            "valve open[^a-z]*valve closed[^a-z]*the pump does not turn"
+           "strobe: 100 flashes, 0 too early" "strobe: the latest was [0-9]+ us late"
            "guides: usb: port 1, USB 3: 46f4:0001, a stick or a disk"
            "guides: usb: port 6, USB 2: 0627:0001, a keyboard"
            "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides demo ok")

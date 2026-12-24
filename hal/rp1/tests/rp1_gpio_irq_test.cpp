@@ -429,6 +429,76 @@ TEST_CASE("rp1 gpio irq: a dropped link delivers nothing and is counted") {
   CHECK_EQ(got.error_or(no_gpio_error), gpio::error::fault);
 }
 
+TEST_CASE("rp1 gpio irq: the poll that finds no chip ends every wait with fault") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  gpio::result<gpio::edge_event> edge_got{std::unexpected(gpio::error::busy)};
+  gpio::result<void> level_got{std::unexpected(gpio::error::busy)};
+  start_detached(wait_edge_into(*r.a, edge_got));
+  start_detached(wait_level_into(*r.b, true, level_got));
+  r.fx.rp1.link_down();
+  CHECK(r.bank.poll());
+  CHECK_EQ(edge_got.error_or(no_gpio_error), gpio::error::fault);
+  CHECK_EQ(level_got.error_or(no_gpio_error), gpio::error::fault);
+  // The pin is still armed: a task that waits again sleeps until the next poll, no longer.
+  edge_got = std::unexpected(gpio::error::busy);
+  start_detached(wait_edge_into(*r.a, edge_got));
+  CHECK_EQ(edge_got.error_or(no_gpio_error), gpio::error::busy);
+  CHECK(r.bank.poll());
+  CHECK_EQ(edge_got.error_or(no_gpio_error), gpio::error::fault);
+  CHECK_EQ(r.bank.gone(), 2u);
+}
+
+TEST_CASE("rp1 gpio irq: a disarm while the chip answers ends the wait with disarmed") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  gpio::result<gpio::edge_event> got{std::unexpected(gpio::error::busy)};
+  start_detached(wait_edge_into(*r.a, got));
+  r.a->disarm();
+  CHECK(r.bank.poll());
+  CHECK_EQ(got.error_or(no_gpio_error), gpio::error::disarmed);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a link that drops during a poll loses no edge that poll delivered") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  REQUIRE(r.b->arm(edge::rising).has_value());
+  gpio::result<gpio::edge_event> a_got{std::unexpected(gpio::error::busy)}, b_got = a_got;
+  start_detached(wait_edge_into(*r.a, a_got));
+  start_detached(wait_edge_into(*r.b, b_got));
+  r.gm.drive(4, true);
+  r.gm.drive(9, true);
+  r.gm.hook_ctx = &r;
+  r.gm.on_irqreset = [](void* ctx, std::uint32_t) {
+    static_cast<irq_rig*>(ctx)->fx.rp1.link_down();
+  };
+  CHECK(r.bank.poll()); // pin 4's edge is read, then pin 9's STATUS is all ones
+  CHECK(a_got.has_value() && a_got->seen == edge::rising);
+  CHECK_EQ(b_got.error_or(no_gpio_error), gpio::error::fault);
+}
+
+TEST_CASE("rp1 gpio: an idle bank and its pins say whether the chip answers") {
+  rig<plain_bank> r;
+  REQUIRE(r.started);
+  auto in = r.bank.take_input(4, gpio::pull::down);
+  auto out = r.bank.take_output(9, true);
+  REQUIRE(in.has_value() && out.has_value());
+  CHECK(r.bank.present());
+  CHECK(!in->level().value_or(true));
+  r.gm.drive(4, true);
+  CHECK(in->level().value_or(false));
+  CHECK(out->level().value_or(false));
+  r.fx.rp1.link_down();
+  CHECK(in->read()); // all ones, as an open button
+  CHECK_EQ(in->level().error_or(no_gpio_error), gpio::error::fault);
+  CHECK_EQ(out->level().error_or(no_gpio_error), gpio::error::fault);
+  CHECK(!r.bank.present());
+}
+
 TEST_CASE("rp1 gpio irq: a STATUS reading reserved bits is gone, not an edge") {
   irq_rig r;
   REQUIRE(r.ready());

@@ -12,8 +12,8 @@ in the code SRAM. This directory is the composition root; the machine is `hal/co
   - the vector table: every external interrupt goes to `vtr_cm_irq`, and the faults go
     to `vtr_cm_fault`;
   - reset: copies .data, clears .bss, calls `cortex_m::setup` with the board (UART0,
-    timers 0 and 1, a 20 MHz clock, interrupt lines on expansion interrupts 80 to 87,
-    the stack limit), runs the static constructors, then calls `app_main` and
+    timers 0 and 1, a 20 MHz clock, interrupt lines on interrupts 5 to 12, the
+    stack limit), runs the static constructors, then calls `app_main` and
     `finish`.
 - `src/runtime.cpp`: the C memory functions and the ARM EABI's `__aeabi_mem*`, panic,
   `std::terminate`, and the system pages the default pool takes coroutine frames from
@@ -32,7 +32,8 @@ Only the `qemu-cortex-m` preset builds this directory (`tools/check.py test -p
 qemu-cortex-m ...`). It needs an `arm-none-eabi` GCC: devkitARM's by default, or the one
 at `VTR_ARM_NONE_EABI` (decision 0038).
 
-Example: `demo/constrained_demo.cpp` (`cm_constrained_qemu`).
+Example: `demo/constrained_demo.cpp` (`cm_constrained_qemu`). `demo/guides_demo.cpp` boots
+the programs of `cortex_m`'s usage guide (`cm_guides_qemu`).
 
 Untrusted input: none (no network, device or file input)
 Footprint gate: `cm_constrained_footprint`
@@ -59,8 +60,9 @@ Footprint gate: `cm_constrained_footprint`
 
 - **Addresses are QEMU's model.** They are taken from the AN505 application note and
   QEMU's `mps2-tz` model and checked only under QEMU: the UART at 0x50200000, timers at
-  0x50000000 and 0x50001000 (interrupts 3 and 4), the 20 MHz clock, and interrupts 80 to
-  87 being free. No phase plans a run on a real MPS2+ board.
+  0x50000000 and 0x50001000 (interrupts 3 and 4), the 20 MHz clock, the dual timer on
+  interrupt 5, and interrupts 6 to 12 raising nothing by themselves. No phase plans a run
+  on a real MPS2+ board.
 - **The system pages never grow past the free RAM.** There is nothing behind them (no
   MMU, decision 0113 item 6). The page heap's runs are never split or merged, so pages
   freed at one size serve only that size; the default pool keeps its chunks.
@@ -81,6 +83,10 @@ more than one core, and a heap.
   handed to a waiting task, every frame back in its pool, ten device interrupts counted,
   and the elapsed time within bounds; the system pages are the free RAM by the sections'
   symbols, and the page heap hands out all of it but 64 KiB of overhead.
+- `cm_held_line_qemu` (`demo/held_line_demo.cpp`): the dual timer holds its line unserved
+  for 20 ms: one interrupt, and other tasks run. Then the interrupt that was left pending,
+  the timer's next one, two pulses on a shut line that come as one after `enable_line`,
+  and `self_interrupt` on a shut line. Mutations are in `hal/cortex_m`'s spec.
 - `cm_overflow_qemu`: a runaway recursion ends in "stack overflow (main stack limit)" and
   a panic, with exit status 35.
 - `cm_frames_qemu`: a chain of awaits, one for every 64 bytes of the system pages, all

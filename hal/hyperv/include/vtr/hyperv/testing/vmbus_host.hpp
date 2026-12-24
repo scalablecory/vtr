@@ -9,7 +9,9 @@
 // an open channel, read and written through the GPADL's page list, with the signals each
 // side owes the other. A device is a `host_device`: what it does with a packet is a function.
 // What a guest must not do is recorded in `violations`, among it releasing memory the host
-// still has (guest_memory reports that).
+// still has (guest_memory reports that) and lending such memory again. The host has it until
+// it no longer uses it and has told the guest so: it answered the teardown, refused the GPADL,
+// or answered an unload or a contact. A rescind alone tells the guest nothing.
 // Faults: a message type left unanswered, answered twice or answered late; no buffers for a
 // number of posts; refusals; and `say`, which sends the guest any bytes. A withdrawn channel's
 // requests are answered as OpenVMM does or not at all (`answers_rescinded`), and its device
@@ -97,6 +99,9 @@ struct host_gpadl {
   std::size_t expected = 0; // pages
   std::vector<std::byte*> pages = {};
   std::uint32_t bodies = 0;
+  std::uint64_t loan = 0;  // which one it is, of all the guest ever sent
+  bool lent_twice = false; // a page of it was lent already: reported
+  bool torn_down = false;  // the guest was told so, while a withdrawn device still uses it
   [[nodiscard]] bool complete() const { return pages.size() == expected; }
 };
 
@@ -156,11 +161,8 @@ public:
     return static_cast<std::size_t>(std::ranges::count(heard, type));
   }
   [[nodiscard]] bool holds(const std::byte* memory, std::size_t bytes) const {
-    for (const auto& [id, gpadl] : gpadls_)
-      for (const std::byte* page : gpadl.pages)
-        if (page >= memory && page < memory + bytes)
-          return true;
-    return false;
+    const auto lent = lent_.lower_bound(memory);
+    return lent != lent_.end() && std::less<>{}(lent->first, memory + bytes);
   }
   [[nodiscard]] std::size_t gpadls() const { return gpadls_.size(); }
   // Byte `at` of memory the guest shared, or null; what follows it does up to the page's end.
@@ -292,6 +294,15 @@ private:
     return nullptr;
   }
 
+  // Notes a page as lent by `gpadl`, and reports one that the guest had not got back.
+  void lend(host_gpadl& gpadl, std::byte* page);
+  // The guest is being told that the memory of loan `loan`, or of every one up to it, is its own.
+  void give_back(std::uint64_t loan) {
+    std::erase_if(lent_, [loan](const auto& each) { return each.second.loan == loan; });
+  }
+  void give_back_to(std::uint64_t loan) {
+    std::erase_if(lent_, [loan](const auto& each) { return each.second.loan <= loan; });
+  }
   void add_pages(host_gpadl& gpadl, std::span<const std::byte> numbers);
   void gpadl_header(std::span<const std::byte> payload);
   void gpadl_body(std::span<const std::byte> payload);
@@ -322,6 +333,14 @@ private:
   std::vector<host_device*> devices_;
   std::map<std::uint32_t, host_channel> channels_;
   std::map<std::uint32_t, host_gpadl> gpadls_;
+  // The pages the guest may not touch: those of gpadls_, which the host uses, and those of
+  // which it has not told the guest that it no longer does.
+  struct lent_page {
+    std::uint32_t gpadl = 0;
+    std::uint64_t loan = 0;
+  };
+  std::map<const std::byte*, lent_page> lent_;
+  std::uint64_t loans_ = 0;
   std::set<std::uint32_t> dropped_gpadls_; // let go of at a rescind, without a teardown
   std::vector<host_device*> waiting_;      // to be offered when their last channel is released
   std::uint64_t offers_made_ = 0;

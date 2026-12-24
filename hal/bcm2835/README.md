@@ -1,12 +1,14 @@
 # bcm2835
 
 Status: experimental (0.1.0). Decisions 0025, 0050.
+Names: target `vtr::bcm2835`, include `<vtr/bcm2835/...>`, namespace `vtr::bcm2835`.
 
 Drivers for the BCM2835-family peripherals the Raspberry Pi 3 (BCM2837) and, where the
 block is unchanged, the Pi 4 (BCM2711) share. Header-only templates over a
 `regs::block` bus: `regs::mmio_bus` on a board, `regs::sim_space` in the tests. Every
 address, interrupt and clock comes from the device tree (the platform translates the
-nodes' `reg` through the bus ranges); nothing here knows a board.
+nodes' `reg` through the bus ranges); nothing here knows a board. [USAGE.md](USAGE.md)
+shows it in use.
 
 - The interrupt controllers: the BCM2835's (GPU banks and their shortcuts, as Linux's
   irq-bcm2835 walks them) and the BCM2836 per-core one.
@@ -36,10 +38,12 @@ API: `vtr/bcm2835/intc.hpp` (`armctrl`, `local_intc`), `system_timer.hpp`, `aux_
 (`clock_output`), `pwm.hpp` (`pwm_block`), `pcm.hpp` (`pcm_controller`), `sdhost.hpp`
 (`sdhost`), all under `vtr/bcm2835/`; each header opens with its contract.
 
-Example: `examples/firmware_example.cpp` (the property calls over the mailbox model).
+Examples: `examples/bcm2835_mast.cpp` (the firmware's answers and the watchdog, over
+models) and `examples/bcm2835_mast_pi.cpp` (the same on a Pi 3; booted by
+`kernel_guides_raspi3b_qemu`, but for the watchdog).
 
-Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`; SDHOST's status, state and command words during a transfer, fuzzed by `sdhost_status_fuzz`
-Footprint gate: `bcm2835_footprint`, `kernel_footprint`
+Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`; SDHOST's status, state and command words during a transfer, fuzzed by `sdhost_status_fuzz`.
+Footprint gate: `bcm2835_footprint`, `kernel_footprint`.
 
 ## Files
 
@@ -79,7 +83,7 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `framebuffer.hpp`: a framebuffer through the property channel's framebuffer tags.
 - `revision.hpp`: board and SoC detection from the board revision code.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 The drivers own no memory. `firmware` borrows the caller's word buffer for the property
 message: it cleans the buffer to memory before the doorbell and invalidates it after the
 answer, through the `Memory` policy (`phys_of`, `clean`, `invalidate`), so a non-coherent
@@ -116,6 +120,11 @@ copied by `poll()`: the hardware never has its address.
 bytes itself: at a bound or a cancel the request ends at once, and nothing touches its
 buffer after that.
 
+Nothing allocates. Each driver is the size of its bus (one pointer) plus its counters. A
+`gpio_bank` without edges is its bus and 8 bytes of claims; with them it adds 54 latches
+and the enable copies, and level waits (`Levels`) a pointer and 16 bytes more. A static
+pin is two pointers, a run-time pin three.
+
 ### Errors
 The constructors of `clock_output`, `pwm_block`, `pcm_controller` and `pl011_dma`, and
 `clock_output`'s `start()` and `stop()`, throw; each declaration's comment lists the kinds
@@ -133,7 +142,7 @@ a block that does not finish a command; `invalid_argument` for a request that do
 the block or its buffer; `canceled`; `closed` when the host does not run. The host works
 on after each of them.
 
-## Bounded waits
+## Limits and frames
 Every wait on a register has a bound and a counter: CPRMAN's BUSY (`cprman_max_polls`,
 `clock_error::busy`, `timeouts()`), the thermal sensor's VALID (`thermal_max_polls`),
 GPPUD's set-up and hold (150 reads each), the mini UART's transmit FIFO
@@ -150,14 +159,19 @@ before an executor runs, as every program here does; beside live work one would 
 it, and no form for that exists. A message that is no answer to the call (one left by a
 boot loader, or on another channel) is dropped and counted (`foreign()`).
 
+An answer that never comes is waited for twice: by its own call and by the next. Later
+calls look for it and are refused at once (`abandoned`), so a firmware that stopped costs
+two seconds, not one a call. The buffer stays the VideoCore's. A second `firmware` object
+with a buffer of its own can ask meanwhile; the first then stays abandoned.
+
 The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
 plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
 past it is `timeout` with the block stopped and the bytes known to have moved
 (`timeouts()`). A DMA transfer's bound is its length at `min_bytes_per_second` plus a
 slack; at the bound or a cancel the channel is paused, the writes in flight waited out
 (`dma_max_polls`, counted in `stuck_writes()`) and the channel reset; if they do not land,
-see "Ownership and lifetime". With interrupts the bounds are the same: a lost one costs
-the wait until `next_due()`.
+see "Ownership, cancellation, allocation". With interrupts the bounds are the same: a lost
+one costs the wait until `next_due()`.
 
 PWM and PCM never spin either: each step waits by time (PWM) or for SYNC up to its bound
 (PCM). `pcm_controller`'s `poll()` has a deadline of the stream's own, `service_slack()`
@@ -208,17 +222,18 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   lag; the DMA engine's DEBUG.LITE on channels 7 to 14 and WAITING_FOR_OUTSTANDING_WRITES
   on a pause.
 - **An empty SD slot may answer.** The Raspberry Pi kernel's driver says that SDHOST
-  "doesn't report any errors for a disconnected interface": a response reads as 0, and data
-  too if the lines are low. `sd::card` therefore takes no data command as done whose
+  "doesn't report any errors for a disconnected interface": a response reads as 0, and
+  data too if the lines are low. `sd::card` therefore takes no data command as done whose
   response does not say `tran`. With pull-ups on the card's pins the data lines read high
   and the request ends as `timed_out`; `route()` sets no pulls.
 - **A canceled PWM apply can still take effect.** From its first register write an apply is
   past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
   behind it. The result tells.
-- **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`), so
-  16.0 s at most. No public document gives it, and QEMU does not count. Leave a margin
-  between the keep-alive and the timeout. To verify on hardware, with whether a stop
-  clears the count.
+- **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`),
+  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max_ms` and starts
+  nothing. No public document gives it, and QEMU does not count. Leave a margin between
+  the keep-alive and the timeout. To verify on hardware, with whether a stop clears the
+  count.
 - **A target that stretches the clock can corrupt a BSC transfer.** The BCM2835's block may
   send a clock pulse that is too short when a target stretches SCL; the target can miss it
   and the bytes after it shift, with no error to report. The manual (3.1) says that
@@ -302,12 +317,6 @@ To verify on hardware:
   at `sd::card`'s timer (1 s).
 - The core clock's real behaviour under load, and the 25 MHz card clock.
 
-## Allocation
-None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
-without edges is its bus and 8 bytes of claims; with them it adds 54 latches and the
-enable copies, and level waits (`Levels`) a pointer and 16 bytes more. A static pin is two
-pointers, a run-time pin three.
-
 ## Not supported
 - GPIO: a toggle (no register for it), per-pin drive, slew or hysteresis (per group:
   `pads<B>`), edges and a level wait on one pin at once (GPEDS has one bit for both),
@@ -318,7 +327,7 @@ pointers, a run-time pin three.
 - The raw OTP registers; the private-key rows.
 - An interrupt-driven mini UART (it is polled); the PL011 is in `hal/arm`.
 - Firmware calls beside live work, by interrupt or by an executor's timer: a call blocks
-  the core ("Bounded waits").
+  the core ("Limits and frames").
 - FIQ routing. (The BCM2836 mailboxes are supported: `local_intc::send`, `mailbox` and
   `clear`, the inter-core doorbell `platforms/aarch64-kernel` uses.)
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path
@@ -339,22 +348,16 @@ pointers, a run-time pin three.
   interrupt, card detect, the firmware's divisor.
 
 ## Verification
-- Host tests against register models that check the device's rules: `bcm2835_test`,
-  `bcm2835_gpio_test`, `bcm2835_soc_test`, `bcm2835_firmware_test`; and
-  `bcm2835_gpio_asm_check` (the code a static pin compiles to). Fuzzed:
-  `bcm2835_firmware_fuzz`, `bcm2835_property_fuzz`.
-- In virtual time, with the shared contract suite of each concept: `bcm2835_bsc_test`,
-  `bcm2835_spi_test` and `bcm2835_aux_spi_test` (polled and by interrupt),
-  `bcm2835_pwm_test`, `bcm2835_pcm_test`, `bcm2835_pl011_dma_test`; and
-  `bcm2835_dma_test`, `bcm2835_gpclk_test`.
-- `bcm2835_sdhost_test` (38 cases): `sd::card` and the block contract over SDHOST's model,
-  each error and bound, late polls and lost words; fuzzed by `sdhost_status_fuzz`; booted
-  as `rpi_3b_sdhost_qemu` (`platforms/rpi-3b`).
-- Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu` (polled),
-  `kernel_bus_irq_raspi3b_qemu` (SPI0, and the BSC's and a DMA channel's interrupt lines),
-  `kernel_soc_raspi3b_qemu`, `kernel_bcm_raspi3b_qemu` and the others in
-  `tests/README.md`. QEMU ends every bus and DMA operation inside the access that starts
-  it, so waiting for one by interrupt is shown on the models only.
+- Host tests against register models that check the device's rules, in virtual time where
+  the driver waits, and with the shared contract suite of each concept: `bcm2835_test` and
+  the others in `tests/README.md`; `bcm2835_gpio_asm_check` (the code a static pin
+  compiles to).
+- `bcm2835_sdhost_test`: `sd::card` and the block contract over SDHOST's model, each error
+  and bound, late polls and lost words; booted as `rpi_3b_sdhost_qemu`.
+- Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu`,
+  `kernel_bus_irq_raspi3b_qemu`, `kernel_soc_raspi3b_qemu`, `kernel_bcm_raspi3b_qemu` and
+  the others in `tests/README.md`. QEMU ends every bus and DMA operation inside the access
+  that starts it, so waiting for one by interrupt is shown on the models only.
 - Per-test evidence, the survivors and two mutations without a spec are in
   `tests/README.md`; the mutation specs are in `tests/mutations.json`.
 

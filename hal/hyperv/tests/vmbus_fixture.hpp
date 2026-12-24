@@ -77,8 +77,13 @@ struct bus_fixture {
   std::string open(hv::vmbus_channel& channel, const hv::channel_offer& offer,
                    std::size_t ring_pages = 8, std::size_t out_pages = 4,
                    vtr::io::cancel_token token = {}) {
+    return open_on(channel, offer, memory.take(ring_pages), out_pages, token);
+  }
+  // The same in the test's own memory.
+  std::string open_on(hv::vmbus_channel& channel, const hv::channel_offer& offer, vtr::lease rings,
+                      std::size_t out_pages = 4, vtr::io::cancel_token token = {}) {
     std::string how;
-    run(opening(*this, channel, offer, memory.take(ring_pages),
+    run(opening(*this, channel, offer, std::move(rings),
                 {.vp = 3, .out_ring_bytes = out_pages * 4096}, token, how));
     return how;
   }

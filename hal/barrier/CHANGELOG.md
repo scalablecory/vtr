@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- A usage guide (`USAGE.md`) with two examples: a ring of packets, and a test that finds a
+  forgotten barrier. It says where a ring like this is not enough: on a board whose device
+  does not see the processor's caches.
 - First version (phase 13h A5, decision 0095): `dma_wmb`, `dma_rmb` and `dma_mb` with the
   outer-shareable DMBs on AArch64, the GEM driver's private helpers made the one idiom
   for every ring driver; the `VTR_BARRIER_TRACE` test seam and `doorbell_check` for

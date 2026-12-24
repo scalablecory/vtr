@@ -107,13 +107,15 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
       !page_aligned(memory.records) || memory.records.capacity() < config.slots.record_bytes() ||
       memory.receive_buffer.capacity() > netvsc_receive_buffer_max)
     raise<invalid_argument>(error::bad_shared_memory);
-  config_ = config;
+  // While the channel opens the device is still idle, and the bus refuses a second start: that
+  // one must not have written anything here.
   const bool opened =
       co_await bus_->open(channel_, offer, std::move(memory.rings),
                           {.vp = config.vp, .out_ring_bytes = config.out_ring_bytes}, token);
   if (!opened)
     co_return false;
   // From here on there is something for stop() to undo.
+  config_ = config;
   offer_ = offer.serial;
   stage_ = stage::starting;
   work_ = std::move(memory.work);

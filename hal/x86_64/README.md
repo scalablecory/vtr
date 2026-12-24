@@ -2,10 +2,12 @@
 
 Status: experimental (0.1.0). Decisions 0018 (platform), 0021 (entropy), 0025 (HAL).
 
+Names: target `vtr::x86_64`, include `<vtr/x86_64/...>`, namespace `vtr::x86_64`.
+
 The x86-64 machine backend: what the no-OS image needs from the CPU once the firmware has
 handed the machine over. Split out of `platforms/x86_64-uefi` (decision 0025); the
 platform is the composition root that calls it, and keeps its public names
-(`platform::tsc_clock` is `x86_64::tsc_clock`).
+(`platform::tsc_clock` is `x86_64::tsc_clock`). [USAGE.md](USAGE.md) shows it in use.
 
 - CPU setup: GDT, TSS, IDT, identity paging, the main stack's guard;
 - the x2APIC with the TSC-deadline timer, MSI delivery and self-IPIs;
@@ -16,9 +18,8 @@ platform is the composition root that calls it, and keeps its public names
 - starting the other cores (decision 0037).
 
 The freestanding build compiles all of it. A hosted build on an x86-64 machine compiles
-only what runs unprivileged (CPUID, RDSEED, RDRAND) and the arithmetic, for the host tests
-and the example (`examples/entropy_example.cpp`: seeds a generator from the CPU, as the
-image does at boot).
+only what runs unprivileged (CPUID, RDSEED, RDRAND) and the arithmetic, for the host
+tests. The example, `examples/x86_64_strobe.cpp`, is booted by `guides_qemu`.
 
 ## Files
 
@@ -86,8 +87,8 @@ image does at boot).
   register save and restore of the `unwind` library (decision 0096 item 2); also built
   for the host, where `x86_64_unwind_frames_test` walks the test binary's own frames.
 
-Untrusted input: none (CPU state; the firmware's memory map is validated by `uefi`)
-Footprint gate: `m1_footprint_uefi`
+Untrusted input: none (CPU state; the firmware's memory map is validated by `uefi`).
+Footprint gate: `m1_footprint_uefi`.
 
 ## Ownership, interrupts, allocation
 
@@ -131,10 +132,10 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
   of those vectors runs on that stack too.
 - A console that nobody empties loses text. `print` and `write` wait for a port that takes
   nothing once, 50 to 300 ms (by the CPU's frequency), and then drop text at one look at
-  the port each, until it takes some again; a line then says how many characters were lost.
-  A panic waits once more. Nothing is lost on a UART that sends at 115,200 baud. A far end
-  that takes a little now and then holds the core for each text, for that wait and a 64th
-  of it for each character sent: at 3 GHz up to 6.5 s for 4 KB.
+  the port each, until it takes some again; a line then says how many characters were
+  lost. A panic waits once more. Nothing is lost on a UART that sends at 115,200 baud. A
+  far end that takes a little now and then holds the core for each text, for that wait and
+  a 64th of it for each character sent: at 3 GHz up to 6.5 s for 4 KB.
 - An interrupt hook's route saves the x87 and SSE state only: a hook built with AVX
   would corrupt the interrupted code's upper vector halves. The images target the
   baseline x86-64 instruction set, which has none.
@@ -154,7 +155,7 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
   from the boot core before starting the others. Assumed, untested before phase 14: the
   TSC is synchronized across cores and the firmware left every core's MTRRs alike.
 
-## Several cores
+### Several cores
 
 `start_cores(trampoline, specs, count, entry, arg)` starts the cores named by APIC id
 with INIT-SIPI-SIPI through a real-mode trampoline copied to `trampoline` (a free page
@@ -173,9 +174,10 @@ trips between two cores with no timer armed).
 
 More than 16 cores (`platform::max_cores`), CPU hot-plug, a core stopping, a CPU without
 the x2APIC or the TSC-deadline timer unless the image has another timer source
-(`local_apic.hpp`; setup panics by name), an xAPIC moved from 0xfee00000, a TSC that is not invariant (the platform warns; time may drift),
-an IOMMU, non-coherent DMA, legacy PIC or IO-APIC routing (the PICs are masked; devices
-use MSI), PCI segments other than 0 (the MCFG's other windows), power management.
+(`local_apic.hpp`; setup panics by name), an xAPIC moved from 0xfee00000, a TSC that is
+not invariant (the platform warns; time may drift), an IOMMU, non-coherent DMA, legacy PIC
+or IO-APIC routing (the PICs are masked; devices use MSI), PCI segments other than 0 (the
+MCFG's other windows), power management.
 
 ## Verification
 

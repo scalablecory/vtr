@@ -362,11 +362,61 @@ TEST_CASE("bcm2835 firmware: a request without an answer ends after 1 s of the c
   CHECK(next.error == mailbox_error::abandoned);
   CHECK(one_second(next.ms));
   CHECK_EQ(r.hw.calls, 1u);
-  // The clock decides, not the number of looks.
+}
+
+TEST_CASE("bcm2835 firmware: the clock decides when a request ends, not the number of looks") {
+  timed_rig r;
+  r.hw.answer = false;
   r.times.step = time::milliseconds(100);
   const auto reads = r.hw.s.reads();
+  CHECK(r.ask().error == mailbox_error::no_answer);
   CHECK(r.ask().error == mailbox_error::abandoned);
-  CHECK(r.hw.s.reads() - reads <= 12);
+  CHECK(r.hw.s.reads() - reads <= 26);
+}
+
+TEST_CASE("bcm2835 firmware: a late answer is waited for once; then each request looks for it") {
+  timed_rig r;
+  r.hw.answer = false;
+  CHECK(r.ask().error == mailbox_error::no_answer);
+  CHECK(r.ask().error == mailbox_error::abandoned); // this one waited
+  for (int i = 0; i < 3; ++i) {
+    const auto next = r.ask();
+    CHECK(next.error == mailbox_error::abandoned);
+    CHECK(next.ms <= 5);
+  }
+  CHECK_EQ(r.hw.calls, 1u);
+  // The answer comes, behind two messages of nobody's: the next request is sent.
+  r.hw.to_arm = {0xc0002008, 0xc0003008};
+  r.late_answer();
+  const auto sent = r.ask();
+  CHECK(sent.error == mailbox_error::no_answer);
+  CHECK_EQ(r.hw.calls, 2u);
+  // The wait is for each lost answer: this one is waited for again.
+  const auto waited = r.ask();
+  CHECK(waited.error == mailbox_error::abandoned);
+  CHECK(one_second(waited.ms));
+  // A mailbox that never says it is empty does not hold the look for ever.
+  r.hw.never_empty = true;
+  const auto noise = r.ask();
+  CHECK(noise.error == mailbox_error::abandoned);
+  CHECK(noise.ms <= 1005);
+  CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 firmware: a second object with its own buffer asks while an answer is lost") {
+  fw_rig r;
+  auto lost = r.fw();
+  r.hw.answer = false;
+  CHECK(lost.board_revision().error() == firmware_error::of(mailbox_error::no_answer));
+  r.hw.answer = true;
+  const std::span<std::uint32_t> own{reinterpret_cast<std::uint32_t*>(r.ram.data() + 512), 64};
+  firmware<m::bus, m::test_memory> again{r.hw.s.bus(), own, 0xc0000000};
+  r.hw.foreign_before = {0xc0001008}; // the lost answer comes while the second one waits
+  const auto revision = again.board_revision();
+  REQUIRE(revision.has_value());
+  CHECK_EQ(*revision, 0xa02082u);
+  CHECK_EQ(again.channel().foreign(), 1u);
+  CHECK_EQ(r.hw.s.faults(), 0u);
 }
 
 TEST_CASE("bcm2835 firmware: the wait for a late answer is part of the next request's 1 s") {
@@ -708,13 +758,13 @@ TEST_CASE("bcm2835 rng: without a device the source reports nothing") {
 TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  p.watchdog_start(1000);
+  CHECK(p.watchdog_start(1000));
   CHECK_EQ(hw.wdog, 65536u); // Linux's SECS_TO_WDOG_TICKS(1)
   CHECK_EQ(hw.rstc & pm_regs::wrcfg_mask, pm_regs::wrcfg_full_reset);
   CHECK_EQ(p.watchdog_left_ms(), 1000u);
   hw.run(60000);
   CHECK_EQ(hw.resets, 0u);
-  p.watchdog_start(1000); // the keep-alive
+  CHECK(p.watchdog_start(1000)); // the keep-alive
   hw.run(60000);
   CHECK_EQ(hw.resets, 0u);
   CHECK_EQ(p.watchdog_left_ms(), 84u); // 5536 ticks
@@ -724,18 +774,31 @@ TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") 
   CHECK_EQ(hw.s.faults(), 0u);
 }
 
-TEST_CASE("bcm2835 pm: stop, clamping, reset and power-off") {
+TEST_CASE("bcm2835 pm: a time the watchdog cannot count is refused, and nothing changes") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  p.watchdog_start(1000);
+  for (const std::uint32_t ms : {watchdog_max_ms + 1, 60'000u, UINT32_MAX})
+    CHECK(!p.watchdog_start(ms));
+  hw.run(2'000'000);
+  CHECK_EQ(hw.resets, 0u); // it was not started
+  CHECK(p.watchdog_start(1000));
+  CHECK(!p.watchdog_start(60'000));
+  CHECK_EQ(p.watchdog_left_ms(), 1000u); // the one that runs keeps its time
+  CHECK(p.watchdog_start(watchdog_max_ms));
+  CHECK_EQ(p.watchdog_left_ms(), 15'998u); // 15,999 ms in whole ticks, rounded down twice
+  CHECK_EQ(hw.resets, 0u);
+}
+
+TEST_CASE("bcm2835 pm: stop, reset and power-off") {
+  m::pm_model hw;
+  pm<m::bus> p(hw.s.bus());
+  CHECK(p.watchdog_start(1000));
   p.watchdog_stop();
   CHECK_EQ(p.watchdog_left_ms(), 0u); // though WDOG still holds its count
   CHECK_EQ(hw.wdog, 65536u);
   hw.run(1'000'000);
   CHECK_EQ(hw.resets, 0u);
-  p.watchdog_start(60'000); // past the 20-bit count
-  CHECK_EQ(hw.wdog, watchdog_max_ticks);
-  CHECK_EQ(p.watchdog_left_ms(), 15'999u);
+  CHECK(p.watchdog_start(16'000 - 1)); // reset() does not wait for it
   p.reset();
   hw.run(10);
   CHECK_EQ(hw.resets, 1u);

@@ -138,12 +138,46 @@ to 0 never names the bytes of the new file that reuses its clusters in the same 
   and of two clusters, full and not, with a file's data right behind it.
 - The read-only mark through `open` and `handle`; the times.
 
+## exfat_step_test
+
+`tests/exfat_step_test.cpp`, with `vtr/allocators/testing/refuse_nth.hpp`: an operation is
+run again and again, broken off at its first step, its second and so on: the n-th
+coroutine frame refused, the n-th request failed, alone or with all later ones.
+
+- A rename, in a directory with room and in one that has to grow: afterwards the file has
+  one name, or the volume asks for a repair, which needs no remount and leaves one. Before
+  the cure, frames 21 to 24 (GCC) and requests 2 and 3 (any compiler) left two names on a
+  volume that took writes, and the survivor of a `remove` read the next file's bytes.
+- The same file grows after the broken-off rename, and the power fails at each write of
+  that, eight draws each: a repair finds one name, with every synced byte.
+- A mount works when it is called again.
+- Every operation: the volume takes a new file (after a repair if it asks for one), no file
+  has another's bytes, and `repair()` leaves nothing. What stays, over both ways of a fault
+  (steps, repairs asked for, lost, long), `/d` with room or, for the four that add an entry
+  set, without:
+
+| Operation | GCC frames | Clang frames | Requests, GCC |
+|---|---|---|---|
+| create, `/d` full | 90, 2, 36, 0 | 10, 0, 0, 0 | 24, 14, 0, 0 |
+| mkdir | 36, 0, 4, 0 | 6, 0, 0, 0 | 2, 0, 0, 0 |
+| mkdir, `/d` full | 104, 2, 40, 0 | 10, 0, 0, 0 | 26, 14, 0, 0 |
+| mkdir, 255 letters, `/d` full | 170, 4, 102, 22 | 16, 0, 2, 0 | 54, 28, 1, 0 |
+| rename | 56, 2, 0, 0 | 6, 0, 0, 0 | 10, 4, 0, 0 |
+| rename, `/d` full | 120, 8, 36, 0 | 10, 0, 0, 0 | 34, 20, 0, 0 |
+| append | 108, 0, 72, 58 | 14, 0, 2, 2 | 24, 0, 18, 18 |
+| truncate, shorter | 70, 0, 32, 34 | 12, 0, 0, 0 | 12, 0, 9, 9 |
+| truncate, longer | 120, 0, 86, 72 | 12, 0, 0, 0 | 6, 0, 0, 0 |
+| open that empties | 60, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+| remove | 54, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+
+`lost`: a cluster that no file has; `long`: a chain longer than its file.
+
 ## exfat_torn_test
 
 `tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with
 each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,000 draws a shape,
-500 under a sanitizer. What the code did before each fix, 5,000 draws (`any`,
-`new_prefix`):
+500 under a sanitizer or without optimization. What the code did before each fix, 5,000
+draws (`any`, `new_prefix`):
 
 | Case | Cuts that failed |
 |---|---|
@@ -167,6 +201,12 @@ there.
 a name of 255 characters, whose entry set takes two sectors or, when it begins in the last
 slot of one, three, with 16 slots and with 4: the write succeeds and the volume checks
 clean.
+
+## exfat_lookup_test
+
+`tests/exfat_lookup_test.cpp`: a lookup against a listing over 300 damaged directories
+(wrong checksums, types, hashes, one name twice), and the search for a free cluster
+against one that tests a bit at a time: random bitmaps, and a volume filled over and over.
 
 ## exfat_run_test
 
@@ -197,6 +237,22 @@ in runs of sectors (the rules themselves are `block_run_test`'s,
   the write made, and no cluster of it is free or shared. Writes that grow the file from
   inside a sector, at one, and inside its last cluster (where the run alone asks for the
   flush); that make it a chain; and past a gap, smaller and larger than the cache.
+
+## exfat_records_test and exfat_clips_test
+
+Each includes a program of the guide and runs its functions on damaged cards.
+
+- `exfat_records_test` (`examples/exfat_power.cpp`): a card of 2 MiB with clusters of
+  128 KB, on which a recording of 400 records was deleted. A new one gets a record and a
+  `sync()` at a time, and the power goes during write 258, which leaves each unflushed
+  write half done. Of the seeds 0 to 7999, 6 end the repaired file with 65,024 bytes of the
+  deleted one, which are 127 whole records; the test takes three of them. Checked after a
+  start, after another program's repair and then a start, and after a start cut off at each
+  of its writes and then another: no record of the deleted one, every synced one.
+- `exfat_clips_test` (`examples/exfat_first.cpp`): three clips filmed under one name are
+  three files. Two clips with a power cut at every write, four draws of the damage each: a
+  clip that has its name is whole, one that was finished is there, and after the repair
+  the camera films the next.
 
 ## Freestanding
 

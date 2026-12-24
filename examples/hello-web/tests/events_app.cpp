@@ -15,12 +15,15 @@
 // goes, the fetcher's DNS answers logged, and the TLS handshakes logged; and on
 // Linux, without web::ntp, every response's Date is the realtime clock's, and a fetch goes
 // over IPv4 though the name has an AAAA record (hello_web_events_linux). Built with
-// HELLO_EVENTS_IPV6 (hello_web_events6, Linux only) it passes web::ipv6 too: its fetch asks
+// HELLO_EVENTS_IPV6 (hello_web_events6, every host) it passes web::ipv6 too: its fetch asks
 // AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
-// (hello_web_events6_linux). Built with HELLO_EVENTS_H2 (hello_web_events_h2) it passes
-// web::h2 and no web::h3: port 80 announces HTTP/2 by Alt-Svc and the HTTPS port nothing
-// (hello_web_events_h2_twin). It passes web::connection_limit, which the HTTPS server's
-// connection budget reads.
+// (hello_web_events6_linux, hello_web_events6_qemu). Built with HELLO_EVENTS_H2
+// (hello_web_events_h2) it passes web::h2 and no web::h3: port 80 announces HTTP/2 by
+// Alt-Svc and the HTTPS port nothing (hello_web_events_h2_twin). Built with
+// HELLO_EVENTS_UNCOVERED (hello_web_events_uncovered, Linux only) it passes
+// web::mdns("uncovered"), a name the credentials' leaf does not cover, and the host panics
+// at start (hello_web_uncovered_linux). It passes web::connection_limit, which the HTTPS
+// server's connection budget reads.
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -35,6 +38,9 @@
 #endif
 #ifdef HELLO_EVENTS_H2
 #include <vtr/web/h2.hpp>
+#endif
+#ifdef HELLO_EVENTS_UNCOVERED
+#include <vtr/web/mdns.hpp>
 #endif
 
 #include "../../web-app/test_credentials.hpp"
@@ -100,6 +106,10 @@ int vtr::platform::app_main() noexcept {
 #elif defined(HELLO_EVENTS_H2)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
                        web::event_log{}, live, limit);
+#elif defined(HELLO_EVENTS_UNCOVERED)
+  // A name the leaf (vtr.local alone) does not cover: the host panics at start.
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
+                       web::mdns("uncovered"), web::event_log{}, live, limit);
 #else
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
                        web::event_log{}, live, limit);

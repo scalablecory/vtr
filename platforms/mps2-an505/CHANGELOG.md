@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `platform::enable_line`, and the interrupt lines are interrupts 5 to 12, where 80 to 87
+  were: line 0 is the board's dual timer, a device that a program can wait for.
+  `cm_held_line_demo` with `cm_held_line_qemu` boots it.
+- `cm_guides_demo` with `cm_guides_qemu`: the examples of `cortex_m`'s usage guide,
+  booted.
 - Provide the C ABI `memchr` required by unused compiled library sections retained by
   the all-library freestanding probe. The native memory contract checks the provider.
 

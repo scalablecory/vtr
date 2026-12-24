@@ -262,6 +262,17 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   set_tests_properties(hello_web_events6_linux PROPERTIES
     LABELS "netns;build-target:hello_web_events6" TIMEOUT 60)
 endif()
+# The UEFI host's fetcher6_for in an IPv6 lab (tests/events_qemu_test.py --ipv6): the lease
+# names no DNS server, so upstream.test is looked up at DHCPv6's and fetched over IPv6 from
+# the SLAAC address, then over IPv4 once IPv6 is refused.
+if(VTR_FREESTANDING AND VTR_BUILD_TESTS AND TARGET hello_web_events6 AND
+   VTR_UEFI_ARCH STREQUAL "x86_64")
+  add_test(NAME hello_web_events6_qemu COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_qemu_test.py
+    $<TARGET_FILE_DIR:hello_web_events6>/hello_web_events6.img --arch ${VTR_UEFI_ARCH} --ipv6)
+  set_tests_properties(hello_web_events6_qemu PROPERTIES
+    LABELS "netns;qemu;build-target:hello_web_events6" TIMEOUT 60)
+endif()
 # The same program with web::h2 and no web::h3 (HELLO_EVENTS_H2): port 80 announces HTTP/2
 # by Alt-Svc, the HTTPS port nothing (decision 0108 item 17), on the simulated host
 # (hello_web_events_h2_twin); the Linux and UEFI builds compile that host's part.
@@ -278,6 +289,22 @@ if(TARGET hello_web_events_h2_sim)
   if(TARGET hello_web_events_h2_twin)
     target_link_libraries(hello_web_events_h2_twin PRIVATE hello_web_events_h2_sim)
   endif()
+endif()
+# The same program with web::mdns("uncovered") (HELLO_EVENTS_UNCOVERED), on the Linux host
+# alone: the given leaf covers vtr.local only, so the host panics at start, as the other
+# hosts do (web_host::require_leaf_covers; their check is hello_web_twin's).
+vtr_app(NAME hello_web_events_uncovered SOURCES tests/events_app.cpp DEPS tls tls-stream crypto
+  x509 random telemetry mdns HOSTS linux EVENT_LOG)
+if(TARGET hello_web_events_uncovered)
+  target_compile_definitions(hello_web_events_uncovered PRIVATE HELLO_EVENTS_UNCOVERED=1)
+endif()
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND
+   TARGET hello_web_events_uncovered)
+  add_test(NAME hello_web_uncovered_linux COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/uncovered_linux_test.py
+    $<TARGET_FILE:hello_web_events_uncovered>)
+  set_tests_properties(hello_web_uncovered_linux PROPERTIES
+    LABELS "netns;build-target:hello_web_events_uncovered" TIMEOUT 60)
 endif()
 # A test program (tests/services_app.cpp) on the Linux host alone: web::test_services and
 # web::mdns without web::ipv6. Discard and chargen served, refused without

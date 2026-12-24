@@ -12,6 +12,8 @@ recovers the chip after a reset, and programs its PLLs and clock generators. It 
 GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks, the clock outputs and the ADC,
 and attaches the I²C, SPI, I²S and DMA blocks to `hal/designware`'s controllers. USB and
 Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
+Only that model has run it: QEMU has no Pi 5, and no platform here starts on the board.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
 - BAR1 (the blocks), BAR2 (the shared SRAM) and the MSI-X table mapped through the host
@@ -138,8 +140,9 @@ rp1::spi_block<rp1::mmio_window<>, Clock, designware::no_gpio_selects,
         {std::move(*tx), std::move(*rx), *cfg});              // leases in the SRAM
 ```
 
-Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
-interrupt handled).
+Examples: `examples/rp1_quiz.cpp` (bring-up on the simulated bus, then two buttons and two
+lamps, polled), `examples/rp1_quiz_pi5.cpp` (the same for a board, compiled only) and
+`examples/rp1_lost.cpp` (a pin that is taken, a chip that is lost).
 
 Standards: Raspberry Pi, *RP1 Peripherals*, build 2023-11-07 (b9b6f74), release 1.1:
 2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 3.7, 6, 6.1
@@ -152,7 +155,7 @@ capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO re
 I²S blocks' status registers and the DMA controller's registers and written-back items,
 fuzzed by `designware_fuzz` (their parser is designware's); the
 ADC's CS, FCS and FIFO entries, fuzzed by `rp1_adc_fuzz`.
-Footprint gate: `rp1_footprint`
+Footprint gate: `rp1_footprint`.
 
 ## Files
 - `include/vtr/rp1/rp1.hpp`: the bring-up, `chip`, `peripheral`, `firmware_wait`, errors,
@@ -297,7 +300,7 @@ not the DMA controller, before any access.
   the pointer to the level waiters' list more. A poll while anything is armed reads
   PCIE_INTS, one STATUS per flagged pin (two when the pin is armed for both kinds and
   showed one), and posts the acknowledge (each read a PCIe round trip, 3.3.1.1); an idle
-  bank's poll touches no register.
+  bank's poll touches no register. `present()` and a pin's `level()` are one read each.
 - PWM: 4 channels a block; periods of 2 to 2^32 - 1 counts of clk_pwm (at its 50 MHz default,
   40 ns to 85.9 s, held to 0088's 4.29 s); SET_UPDATE waited for 1 ms, polled every 10 us;
   an overflow waited for twice the old period plus 2 ms. A poll reads INTR only while a
@@ -451,8 +454,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   Table 4 cell by cell; the pads, overrides and VOLTAGE_SELECT; an edge as an MSI re-armed
   by the acknowledge; IRQRESET per pin; an edge during the handler, one between STATUS's
   read and IRQRESET delivered once, and a pulse there lost; a level wait's one interrupt,
-  cancel, busy, give-back (its next owner may wait at once) and destruction; spurious, stray and dropped-link interrupts;
-  polled operation; an idle poll touching nothing.
+  cancel, busy, give-back (its next owner may wait at once) and destruction; spurious and
+  stray interrupts; a dropped link, which ends the waits with fault and keeps the edges
+  already read, and which an idle bank and its pins tell when asked; polled operation; an
+  idle poll touching nothing.
 - `rp1_i2c_test` and `rp1_spi_test`: decision 0088's I²C and SPI contracts over designware's
   models attached as I2C1 and SPI0, polled and by MSI (native and GPIO selects); a poll per
   MSI and the acknowledge; clk_sys's rate; the bus clear through the pads (pulses seen on

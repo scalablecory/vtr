@@ -1,0 +1,5 @@
+card: temperature 21.5
+card: door open
+driver: slot 0 is in use
+driver: on the wire for 12 us
+driver: on the wire for 7 us
