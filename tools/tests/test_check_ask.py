@@ -113,11 +113,10 @@ class WholeTree(Fixture):
         _, out, _, _ = self.check(['test', '-p', 'p', 'app'], steps=40, configured=False)
         self.assertEqual(out.splitlines()[0], '[note] p: 40 build steps first')
 
-    def test_cmake_runs_before_a_count_of_only_its_own_step(self):
-        status, out, _, _ = self.check(['test', '-p', 'p', 'old'], steps=[1, 601])
-        self.assertEqual(status, 2, out)
+    def test_cmake_runs_once_and_before_the_steps_are_counted(self):
+        self.check(['test', '-p', 'p', 'old'], steps=[601])
         self.refreshed.assert_called_once_with('p')
-        self.check(['test', '-p', 'p', 'old'], steps=[2])
+        self.check(['test', '-p', 'p', 'old'], steps=[2], configured=False)
         self.refreshed.assert_not_called()
 
     def test_a_dry_run_that_fails_is_left_to_the_build(self):
@@ -179,9 +178,9 @@ class Presets(Fixture):
 
 class Refresh(unittest.TestCase):
     def test_it_builds_only_the_ninja_files(self):
-        with patch.object(check, 'run') as run, \
+        with patch.object(check, 'run', return_value=(0, '', 0.0)) as run, \
                 patch.object(check, 'log_path', side_effect=lambda n: n):
-            check.refreshed('p')
+            self.assertTrue(check.refreshed('p'))
         run.assert_called_once_with(['cmake', '--build', '--preset', 'p', '--target',
                                      'build.ninja'], 'p-refresh')
 

@@ -775,26 +775,26 @@ def refuse(why, option):
 
 def refreshed(preset):
     """Regenerates build/<preset>'s ninja files if a CMake file changed: until then ninja and
-    ctest know only the old targets and tests. A failure shows in the build that follows."""
-    run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
-        log_path(preset + '-refresh'))
+    ctest know only the old targets, tests and labels, so nothing is chosen from them before.
+    False when CMake fails, which it says."""
+    st, _, _ = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+                   log_path(preset + '-refresh'))
+    # From the preset, for a cache variable that it gained (as `build` does).
+    return st == 0 or configure(preset)
 
 
-def steps_to_build(preset, targets):
-    """planned_steps, once ninja's only step is not to run CMake first."""
-    build_dir = os.path.join(ROOT, 'build', preset)
-    n = planned_steps(build_dir, targets)
-    if n == 1:
-        refreshed(preset)
-        n = planned_steps(build_dir, targets)
-    return n
+def manifest_is_old(preset):
+    """Whether a CMake file changed since build/<preset> was configured (or ninja cannot
+    tell)."""
+    return planned_steps(os.path.join(ROOT, 'build', preset), {'build.ninja'}) != 0
 
 
 def may_build(preset, per_test, fresh, full):
     """Whether `test` goes on to build what PER_TEST ({test: targets, None for the whole
     tree}) needs; says how much that is when it is much, or the tree is FRESH."""
     whole = [name for name, targets in per_test.items() if targets is None]
-    n = steps_to_build(preset, None if whole else set().union(*per_test.values()))
+    n = planned_steps(os.path.join(ROOT, 'build', preset),
+                      None if whole else set().union(*per_test.values()))
     if isinstance(n, str) or (n <= WARN_STEPS and not fresh):
         return True  # what stops ninja is the build's to report
     names = '%s%s' % (', '.join(whole[:6]), ' ...' if len(whole) > 6 else '')
@@ -851,7 +851,6 @@ def test_presets(args, presets):
         if not ensure_configured(preset):
             statuses.append(1)
             continue
-        refreshed(preset)
         text, ran = io.StringIO(), []
         with contextlib.redirect_stdout(text):
             status = test_preset(args, preset, ran)
@@ -879,7 +878,9 @@ def test_preset(args, preset, several=None):
     """Builds what the tests need and runs them on one preset; the exit status. `several`,
     a list, when other presets are tested too: it gets the tests this one registers."""
     fresh = not configured_here(preset)
-    if not ensure_configured(preset):
+    # Before the tests are chosen: an old list lacks those a merge added, and the targets
+    # that the others need since.
+    if not ensure_configured(preset) or not (fresh or refreshed(preset)):
         return 1
     picked = selected_tests(args, preset, several is not None)
     if picked is None:
@@ -1540,14 +1541,18 @@ def components():
 
 def list_test_names(preset):
     """(names, note) of the preset's ctest tests, without configuring: ctest's own list when
-    build/<preset> was configured from this checkout, else the CMake files read by
-    tools/cmake_tests.py (a fresh worktree waited minutes for a configure here; review
-    2026-12-11-navigability, finding 3). `note` says where the names came from, or None."""
-    if configured_here(preset):
+    build/<preset> was configured from this checkout and no CMake file changed since, else
+    the CMake files read by tools/cmake_tests.py (a fresh worktree waited minutes for a
+    configure here; review 2026-12-11-navigability, finding 3). `note` says where the names
+    came from, or None."""
+    here = configured_here(preset)
+    if here and not manifest_is_old(preset):
         return test_names(preset), None
     try:
         return cmake_tests.test_names(preset, ROOT), (
-            'test names read from the CMake files: build/%s is not configured here' % preset)
+            'test names read from the CMake files: ' + (
+                'one changed since build/%s was configured' if here else
+                'build/%s is not configured here') % preset)
     except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
         return [], ('test names need a configure here (tools/cmake_tests.py: %s); run '
                     'cmake --preset %s' % (str(e)[:160], preset))
