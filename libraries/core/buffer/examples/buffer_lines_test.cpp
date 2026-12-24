@@ -9,8 +9,10 @@ int main() {
   int right = 0;
   for (std::size_t cut = 0; cut <= text.size(); ++cut) {
     line_reader mail;
-    mail.add(packet(text.substr(0, cut)));
-    mail.add(packet(text.substr(cut)));
+    vtr::lease first = packet(text.substr(0, cut));
+    vtr::lease second = packet(text.substr(cut));
+    mail.add(first);
+    mail.add(second);
     right += mail.next() == "HELO tea.example" && mail.next() == "QUIT" && !mail.next();
   }
   std::printf("%d of %zu cuts read right, %d packets left over\n", right, text.size() + 1,
@@ -19,9 +21,12 @@ int main() {
 
   // guide: full
   line_reader mail;
+  vtr::lease next = packet("no end in sight ");
   int taken = 0;
-  while (mail.add(packet("no end in sight ")))
+  while (mail.add(next)) {
     ++taken;
-  std::printf("took %d packets and refused the next: %d held\n", taken, packets_out);
+    next = packet("no end in sight ");
+  }
+  std::printf("took %d packets, and the next is still mine: %u bytes\n", taken, next.size());
   // guide: end
 }
