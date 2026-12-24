@@ -104,7 +104,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
-  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = false;
+  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_cleared_ = false;
   l_ = {};
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = g.block_count;

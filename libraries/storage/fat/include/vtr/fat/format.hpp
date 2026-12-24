@@ -1,7 +1,9 @@
 // Making a FAT file system on a block device (spec sections 3 to 5): the boot sector, for
 // FAT32 FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an
-// empty root directory (with a volume label entry when one is given). The device is
-// flushed at the end.
+// empty root directory (with a volume label entry when one is given). A power cut at any time
+// leaves the old volume as it was, no volume (mount() fails with not_fat), or the new one: the
+// old boot sector's signature goes first and the new one's comes last, each in a write that
+// changes only it, and the device is flushed around them.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
 // FAT32 above; the cluster size is the smallest power of two that puts the cluster count
@@ -155,6 +157,19 @@ inline void boot_sector(std::byte* s, const layout& l, const format_options& o) 
   s[510] = std::byte{0x55};
   s[511] = std::byte{0xaa};
 }
+
+// Writes one block and flushes the device, so that every write until now is durable.
+template <io::block_device D>
+task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte> block) {
+  vtr::lease w = vtr::lease::borrow(block);
+  w.commit(static_cast<std::uint32_t>(block.size()));
+  auto r = co_await dev.write_blocks(lba, std::move(w));
+  if (!r.status)
+    co_return std::unexpected(error::io);
+  if (auto f = co_await dev.flush(); !f)
+    co_return std::unexpected(error::io);
+  co_return result<void>{};
+}
 } // namespace detail
 
 // Formats `dev` (all of it: pass a block::slice for a partition). `scratch`: memory of at
@@ -181,6 +196,17 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const layout& l = p.l;
   if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
     co_return std::unexpected(error::invalid_argument);
+  // The old volume stops being one before anything of it is erased: its boot sector loses its
+  // signature, and nothing else, so a torn write leaves the old volume or none.
+  std::byte* const block = scratch.data();
+  vtr::lease old = vtr::lease::borrow(scratch.first(bps));
+  auto found = co_await dev.read_blocks(0, 1, std::move(old));
+  // One that cannot be read is no volume either, and is written below.
+  if (found.status && (block[510] != std::byte{0} || block[511] != std::byte{0})) {
+    block[510] = block[511] = std::byte{0};
+    if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+      co_return std::unexpected(done.error());
+  }
   // Zero the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
@@ -251,20 +277,23 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
         co_return std::unexpected(error::io);
     }
   }
-  // The boot sector last (with its backup at 6 for FAT32): a format cut short leaves no
-  // volume that looks valid.
   detail::boot_sector(s, l, o);
-  for (std::uint64_t lba : {std::uint64_t{6}, std::uint64_t{0}}) {
-    if (lba == 6 && l.type != fat_type::fat32)
-      continue;
+  if (l.type == fat_type::fat32) { // its backup
     vtr::lease w = vtr::lease::borrow(scratch.first(bps));
     w.commit(bps);
-    auto r = co_await dev.write_blocks(lba, std::move(w));
+    auto r = co_await dev.write_blocks(6, std::move(w));
     if (!r.status)
       co_return std::unexpected(error::io);
   }
-  if (auto f = co_await dev.flush(); !f)
-    co_return std::unexpected(error::io);
+  // The boot sector last, and its signature after everything else is durable: a torn write of
+  // it changes only those two bytes, so a format cut short leaves no volume that looks valid.
+  s[510] = s[511] = std::byte{0};
+  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
   co_return l;
 }
 

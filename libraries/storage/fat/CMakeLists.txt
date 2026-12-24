@@ -11,6 +11,7 @@ vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
 # VTR_CRASH_DRAWS=16 multiplies their draws for a soak.
 vtr_test(NAME fat_crash_test SOURCES tests/fat_crash_test.cpp DEPS fat block)
 vtr_test(NAME fat_claims_test SOURCES tests/fat_claims_test.cpp DEPS fat block)
+vtr_test(NAME fat_torn_test SOURCES tests/fat_torn_test.cpp DEPS fat block)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 vtr_fuzz(NAME fat_fuzz SOURCES fuzz/fat_fuzz.cpp DEPS fat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

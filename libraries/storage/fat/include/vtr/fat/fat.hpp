@@ -514,6 +514,11 @@ private:
   // Splits `path` into its directory (resolved into `dir`) and its last component.
   task<result<void>> walk_to_parent(std::string_view path, file& dir, std::string_view& leaf);
 
+  // Zeroes the first cluster and size in free slots that still hold a deleted entry's, and
+  // makes that durable (a sync, only when there was one): a power cut that tears the entry
+  // written there next must not leave its name on the old cluster, which another file may have.
+  task<result<void>> clear_claims(std::span<const slot_pos> slots);
+
   // Makes the entries for `name` in `dir` (long-name slots and the short one).
   task<result<entry_info>> create_entry(const file& dir, std::string_view name,
                                         std::uint8_t attributes, std::uint32_t cluster);
@@ -529,6 +534,7 @@ private:
   std::uint64_t clock_ = 0;
   bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, needs_repair_ = false;
   bool fsinfo_dirty_ = false, need_flush_ = false;
+  bool claims_cleared_ = false; // clear_claims() changed slots, and no sync since has succeeded
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
   std::uint16_t date_ = (1 << 5) | 1, time_ = 0;
   volume_stats stats_{};
