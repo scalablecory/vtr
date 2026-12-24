@@ -48,12 +48,7 @@ task<void> walk(volume& v, fat::file dir, int depth) {
     auto e = co_await v.next(c);
     if (!e)
       co_return;
-    fat::file child;
-    child.first_cluster = e->first_cluster;
-    child.size = e->size;
-    child.attributes = e->attributes;
-    child.entry = e->where();
-    child.writable = false;
+    fat::file child = v.handle(*e);
     if (e->is_dir()) {
       if (depth < 2)
         co_await walk(v, child, depth + 1);

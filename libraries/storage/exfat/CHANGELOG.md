@@ -4,7 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- Hazard, not new: a `sync()` after a failed one can report success for lost data.
+- Fixed: a `sync()` after a failed one could report success for lost data. What the volume
+  still has is now written again; when it no longer has all of it, changes, `sync()` and
+  `unmount()` fail with the new `error::writes_lost` until another mount
+  (`writes_lost()`, `abandon()`, `other_flush_failed()`; decision 0241). Hazard: after a
+  failed flush, anything read may be gone.
+- Fixed: after an `unmount()` that failed while it cleared VolumeDirty, or a repair after
+  such a mount, a volume could take writes while the disk called it clean. The first now
+  leaves it `read_only`, and a repair writes the flag.
+- Fixed: `write()` and `sync()` on a volume that was unmounted reported success and wrote
+  nothing. They, and handles of an earlier mount, give `invalid_argument`.
+- New: `error.hpp`, with `describe(error)`, a text for each error.
 - With an optimizing Clang an operation takes at most 22 KB of coroutine frames at once,
   not 58, so a board with 64 KB can repair a card: nine coroutines are no longer part of
   their callers' frames. A sector that is not cached takes two frames from the pool for it.

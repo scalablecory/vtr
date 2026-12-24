@@ -23,31 +23,6 @@ namespace exfat = vtr::exfat;
 namespace partition = vtr::partition;
 using card_type = vtr::block::legacy::memory_device<>;
 
-// guide: words
-const char* in_words(exfat::error code) {
-  switch (code) {
-  case exfat::error::io:
-    return "the card does not answer: it is out, or worn out";
-  case exfat::error::not_exfat:
-    return "the card has no exFAT file system, or a broken one";
-  case exfat::error::needs_repair:
-    return "the card was pulled out too early, and needs a repair";
-  case exfat::error::corrupt:
-    return "what is on the card makes no sense";
-  case exfat::error::no_space:
-    return "the card is full";
-  case exfat::error::read_only:
-    return "the file or the card is marked read-only, or was opened so";
-  case exfat::error::not_found:
-    return "there is no such file, or no such directory";
-  case exfat::error::invalid_name:
-    return "a file cannot have that name";
-  default:
-    return "that cannot be done";
-  }
-}
-// guide: end
-
 // guide: find
 using part_type = vtr::block::slice<card_type>;
 using volume_type = exfat::volume<part_type>;
@@ -103,15 +78,15 @@ vtr::task<void> put_in(const char* what, card_type& card) {
   std::string answer;
   if (!found) {
     const bool fat = co_await is_fat(card, sectors);
-    answer = fat ? "it is a FAT card: use vtr::fat" : in_words(found.error());
+    answer = fat ? "it is a FAT card: use vtr::fat" : exfat::describe(found.error());
   } else if (on.volume.needs_repair()) {
-    answer = in_words(exfat::error::needs_repair);
+    answer = exfat::describe(exfat::error::needs_repair);
   } else {
     answer = "\"" + std::string(on.volume.label()) + "\" is ready";
   }
   if (found)
     (void)co_await on.volume.unmount();
-  std::printf("%-26s %s\n", what, answer.c_str());
+  std::printf("%s\n    %s\n", what, answer.c_str());
 }
 
 struct test_card {

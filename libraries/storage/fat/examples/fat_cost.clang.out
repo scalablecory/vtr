@@ -3,7 +3,7 @@
 nothing                     208       0      0       0
 format a card of 8 MiB     2208       2     12       2
 mount                      1904       1      1       1
-unmount                    2080       0      1       1
+unmount                    2112       0      1       1
 make a directory          13888       2      7       3
 open a new file in it     14272       2      0       0
 the first line, sync       3136       2      5       4
@@ -13,4 +13,4 @@ read 64 KiB                1344       3      0       0
 the next name in a list    3776       1      0       0
 remove the file           12864       3      1       1
 repair                     9280      38      0       0
-the volume: 520 bytes, and 4096 for its sectors
+the volume: 528 bytes, and 4096 for its sectors

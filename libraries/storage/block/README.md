@@ -35,6 +35,9 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`.
   (how many sectors one request may move past that cache: the device's limit and
   alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
   (what a write makes of the cached copies).
+- `include/vtr/block/flush_state.hpp`: for a file system with such a cache, what a flush's
+  answer means (`flush_state`): after a failure the sectors that were sent wait to be
+  written again, or the writes are lost because the cache no longer has them all.
 - `include/vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old
   form (every failure a code) for the file systems' tests until 13j's E9.
 - `include/vtr/block/testing/overwrite_mark.hpp`: for demos and tests, the text by which
@@ -51,6 +54,11 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 - `include/vtr/block/testing/torn_writes.hpp`: for a file system's tests, power cuts that
   leave a sector part old and part new: during each write of a workload in turn
   (`cut_each_write`), or during its last ones, many times (`tear_writes`).
+
+- `include/vtr/block/testing/failed_flush.hpp`: for a file system's tests, a device whose
+  n-th write or flush fails (`failing_device`), and sweeps over the changes that a program
+  makes (`saved_is_on_the_disk`, `power_cut_in_the_next_try`, `unmount_fails`,
+  `mount_fails`).
 
 ### Fault injection
 
@@ -126,9 +134,11 @@ the test injects).
 - `block_power_test`: 4 cases. What the contract does not promise is not kept: a write in
   flight at a flush, one that a failed flush covered, and one on its way to a disk without
   a cache.
-- `block_cache_test`: which slot a full cache gives up, and that a step gets four sectors.
+- `block_cache_test`: which slot a full cache gives up, that a step gets four sectors, and
+  what a flush's answer makes of the sectors that were sent.
 - `block_run_test`: the length of a run at every limit and with cached sectors in its way,
   what a write leaves cached, and the request itself.
+- `block_scores_test`: what the guide does after a failed flush saves the last good score.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

@@ -197,12 +197,18 @@ vtr::task<exfat::result<void>> mount_first(storage& on) {
 
 <!-- output: examples/exfat_card.out -->
 ```text
-exFAT on the whole card:   "HOLIDAY" is ready
-exFAT in a partition:      "HOLIDAY" is ready
-pulled out in use:         the card was pulled out too early, and needs a repair
-formatted with FAT since:  it is a FAT card: use vtr::fat
-never formatted:           the card has no exFAT file system, or a broken one
-with a sector that broke:  the card does not answer: it is out, or worn out
+exFAT on the whole card:
+    "HOLIDAY" is ready
+exFAT in a partition:
+    "HOLIDAY" is ready
+pulled out in use:
+    the volume was not unmounted properly the last time: it needs a repair before anything can be written
+formatted with FAT since:
+    it is a FAT card: use vtr::fat
+never formatted:
+    no exFAT volume was found here: the disk may be empty, or hold another file system
+with a sector that broke:
+    the disk failed to read or write: see that it is still connected, and try again
 ```
 
 **None of them is formatted.** When `mount_first` fails, the card is new, or damaged, or
@@ -464,7 +470,7 @@ power as well, and the one after that has to find everything:
 <!-- output: examples/exfat_power.out -->
 ```text
 3600 power cuts
-37 times the recording's entry was half written, and brought back
+38 times the recording's entry was half written, and brought back
 1 of those times it had other bytes after its last record
 after the next start, a synced record was missing 0 times,
 and the recording had something not its own 0 times
@@ -510,7 +516,7 @@ rename the file           21392       1      2       2
 repair, nothing torn      10800      27      0       0
 repair, the file torn     11696      27      1       1
 remove the file           12944       1      1       1
-the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
+the volume: 1560 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
@@ -533,33 +539,7 @@ the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
 
 ## When it goes wrong
 
-The library has no texts for its errors, so you write them:
-
-<!-- example: examples/exfat_card.cpp#words -->
-```cpp
-const char* in_words(exfat::error code) {
-  switch (code) {
-  case exfat::error::io:
-    return "the card does not answer: it is out, or worn out";
-  case exfat::error::not_exfat:
-    return "the card has no exFAT file system, or a broken one";
-  case exfat::error::needs_repair:
-    return "the card was pulled out too early, and needs a repair";
-  case exfat::error::corrupt:
-    return "what is on the card makes no sense";
-  case exfat::error::no_space:
-    return "the card is full";
-  case exfat::error::read_only:
-    return "the file or the card is marked read-only, or was opened so";
-  case exfat::error::not_found:
-    return "there is no such file, or no such directory";
-  case exfat::error::invalid_name:
-    return "a file cannot have that name";
-  default:
-    return "that cannot be done";
-  }
-}
-```
+`exfat::describe(error)` gives a text for each error, for the person who runs your program.
 
 - **`not_exfat`** is also the answer for a card that something else formatted or
   partitioned since, even when an old exFAT backup is still on it. A mount that used the
@@ -572,20 +552,79 @@ const char* in_words(exfat::error code) {
   them with what they should hold, and format.
 - **`no_space`** changes nothing in the file. But the file was opened, so an empty one stays
   behind, and if `.truncate` emptied an old one, that is gone.
-- **After a `sync` that failed, do not trust the next one.** It may succeed although the
-  card has lost what the first one sent. Mount again, repair if it asks for that, and write
-  again what you had not saved. This is a fault of the library, and is on our list.
 - **After a `rename` that failed with `io`, ask `volume.needs_repair()`.** The card may
   hold the file under both names then, and the volume takes no more writes, because
   removing one of them would free the other's bytes. Call `exfat::repair` as `start` does,
   on the same volume and without a new mount: it leaves the file one name, either of the
   two. The same can happen when a new file or directory makes its directory grow.
-- **After a card was pulled out, start with a new `volume`.** The old one still belongs to
-  the card that went, and will not mount another.
+- **After a card was pulled out, call `volume.abandon()`** before you mount again. The
+  volume still belongs to the card that went. A file that was open has to be opened anew:
+  the old `exfat::file` gives `invalid_argument`.
 - **`set_time`** returns false for a year that exFAT cannot write, as from a clock that
   nobody has set. Without it, all files are dated 1980.
 - When memory runs out, the call itself throws `vtr::out_of_space`, as for every coroutine.
   Ask `needs_repair()` then as well.
+
+### When `sync` fails
+
+**Call it again, and look at the answer.** Most programs need no more than that. The
+volume still has what is not safe yet, and writes all of it once more. When `sync` says
+that it worked, that is true, whatever went wrong before. If `io` stays, try the card in
+another slot, then throw it away.
+
+One error is different: `writes_lost`. Large pieces go straight from your memory to the
+card, and the volume does not keep them. When the card then fails to save, nobody has them
+but you. Calling `sync` again does not help: the volume writes nothing more until it is
+mounted again. So keep what you wrote since the last good `sync` until the next one:
+
+<!-- example: examples/exfat_keep.cpp#safe -->
+```cpp
+// Makes a note safe that was written. `note` is all that was written since the last good sync.
+// False: this card does not save any more.
+vtr::task<bool> make_safe(storage& on, const std::string& note) {
+  for (int tries = 0; tries < 5; ++tries) {
+    const auto saved = co_await on.volume.sync();
+    if (saved)
+      co_return true;
+    if (saved.error() != exfat::error::writes_lost)
+      continue; // the volume has everything yet, and the next sync writes it again
+
+    on.volume.abandon(); // it does not have the note any more, but we do
+    (co_await on.volume.mount(on.card, on.sectors, on.letters)).value();
+    std::vector<std::uint64_t> bitmap(exfat::repair_bitmap_words(on.volume.geometry()));
+    (co_await exfat::repair(on.volume, bitmap)).value();
+    co_await write(on.volume, note);
+    ++on.mounted_again;
+  }
+  co_return false;
+}
+```
+
+The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
+throw away what the next `sync` can still save.
+
+[`exfat_keep.cpp`](examples/exfat_keep.cpp) does this on cards that fail once while they
+save, and lose other things each time. Then it cuts the power:
+
+<!-- output: examples/exfat_keep.out -->
+```text
+100 notes of  100 bytes: mounted again for   0, missing after a power cut 0
+100 notes of 4096 bytes: mounted again for 100, missing after a power cut 0
+```
+
+Linux does not write again after a failed `fsync`, and the next one may say that all is
+well. That is why the database PostgreSQL stops itself at the first failure and starts
+again from its log.
+
+**After such a failure, do not believe what you read** until the card was taken out or lost
+its power, file contents included. A card may go on showing what it has lost. So write
+again from memory, without looking first what is missing. A program that keeps two copies
+and starts again meanwhile can take the lost one for the newer one, and write over the only
+good one. The library cannot see that, and we know no cure in a program: tell your user,
+and let the card lose its power before anything is saved again.
+
+If two volumes are on one card, only the one that asked hears of the failure. Tell the
+other: `other.other_flush_failed()`.
 
 ## Testing your program
 
@@ -609,7 +648,7 @@ struct test_card {
 `cut_power_after_writes(1, {.seed = 7})` cuts during the next write, and another seed
 leaves other damage. `{.seed = 7, .keep = false, .lose = false}` leaves each unflushed
 write half done. From then on every request fails, so your calls return `io`, until
-`power_on()`. Then mount the card with a new volume. `fail_reads(500, 100)` makes a
+`power_on()`. Then use a new volume, as after a restart. `fail_reads(500, 100)` makes a
 hundred blocks unreadable from block 500 on, and `fail_writes` does the same for writing.
 
 Write your code against a `volume_type` of your own, as here, and the test differs from the
@@ -633,9 +672,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: the devices in their
   usual form do not work, only those of a namespace called `legacy`. Wanted:
   `vtr::block::memory_device`.
-- `const char* in_words(exfat::error code) {` breaks 2: the errors have no texts, so each
-  program begins with a switch like this, or prints numbers. Wanted: a thrown
-  `vtr::failure` that says `no space` by itself.
+- `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: what it throws does
+  not say what the matter is, only its number. Wanted: a thrown `vtr::failure` that says
+  `no space` by itself.
+- `if (saved.error() != exfat::error::writes_lost)` breaks 4: when the card fails to save,
+  each program needs a loop, a mount and a repair to get its bytes there. Wanted:
+  `co_await volume.keep(note);`, which holds them until they are safe.
 - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an empty
   `std::optional` at the end, and throws when it cannot read.

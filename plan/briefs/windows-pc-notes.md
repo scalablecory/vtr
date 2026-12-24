@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A `sync()` of `fat` or `exfat` that succeeds after a failed one is true now** (decision
+  0241, auto-accepted): the volume writes again what it still holds, or says the new error
+  `writes_lost` until `abandon()` and a new mount. A `switch` over either `error` needs a case
+  for it, a handle does not outlive its mount, and one filled in by hand is refused: use
+  `volume::handle(entry)`. A program that keeps bytes on a disk should read "When `sync`
+  fails" in `libraries/storage/fat/USAGE.md`. `storage_demo_uefi` is 3.4 KB larger.
 - **The guides of `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx`, and what their
   readers found wrong in the drivers** (12l batch 15). What reaches your code:
   `usb::control()` says `timed_out` at its own limit, and `canceled` only when the caller

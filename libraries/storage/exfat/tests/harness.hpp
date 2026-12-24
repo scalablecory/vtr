@@ -31,21 +31,26 @@ using small_vol = exfat::volume<device, 4>; // the smallest cache a volume takes
 
 // A disk of `blocks` blocks: its media, the device's volatile cache when it has one, and
 // the device's write log; `dev` works on the three.
-struct disk {
-  disk(std::size_t blocks, const block::memory_options& o)
+template <class Device>
+struct disk_of {
+  disk_of(std::size_t blocks, const block::memory_options& o)
       : media(blocks * o.block_size), cache(o.volatile_cache ? media.size() : 0),
         log(512 * std::size_t{o.block_size}), dev(o, media, cache, log) {}
-  explicit disk(std::size_t blocks, bool volatile_cache = true, std::uint32_t bs = 512)
-      : disk(blocks, {.block_size = bs, .volatile_cache = volatile_cache}) {}
-  disk(const std::vector<std::byte>& image, bool volatile_cache = true, std::uint32_t bs = 512)
-      : media(image), cache(volatile_cache ? image.size() : 0), log(512 * std::size_t{bs}),
-        dev({.block_size = bs, .volatile_cache = volatile_cache}, media, cache, log) {
-    if (volatile_cache)
+  explicit disk_of(std::size_t blocks, bool volatile_cache = true, std::uint32_t bs = 512)
+      : disk_of(blocks, {.block_size = bs, .volatile_cache = volatile_cache}) {}
+  explicit disk_of(const std::vector<std::byte>& image, bool volatile_cache = true,
+                   std::uint32_t bs = 512)
+      : disk_of(image, block::memory_options{.block_size = bs, .volatile_cache = volatile_cache}) {}
+  disk_of(const std::vector<std::byte>& image, const block::memory_options& o)
+      : media(image), cache(o.volatile_cache ? image.size() : 0),
+        log(512 * std::size_t{o.block_size}), dev(o, media, cache, log) {
+    if (o.volatile_cache)
       std::copy(media.begin(), media.end(), cache.begin());
   }
   std::vector<std::byte> media, cache, log;
-  device dev;
+  Device dev;
 };
+using disk = disk_of<device>;
 
 template <class T>
 task<void> store(task<T> t, std::optional<T>& out) {
@@ -97,10 +102,10 @@ inline std::vector<std::byte> pattern(std::uint32_t seed, std::size_t n) {
 }
 
 // A mounted volume with helpers that run each operation to completion.
-template <class V = vol_t>
+template <class V = vol_t, class Disk = disk>
 struct fs {
-  explicit fs(disk& on) : drive(on), mem(cache_sectors * 4096), room(exfat::upcase_room) {}
-  disk& drive;                     // the disk the volume is mounted from
+  explicit fs(Disk& on) : drive(on), mem(cache_sectors * 4096), room(exfat::upcase_room) {}
+  Disk& drive;                     // the disk the volume is mounted from
   V vol;                           // the volume under test
   std::vector<std::byte> mem;      // the volume's sector cache
   std::vector<std::uint32_t> room; // its up-case table

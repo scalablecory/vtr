@@ -129,18 +129,22 @@ vtr::task<score> load(Disk& disk) {
   co_return newest;
 }
 
+template <vtr::io::block_device Disk>
+vtr::task<void> put(Disk& disk, score what) {
+  what.check = check_of(what);
+  std::vector<std::byte> memory(disk.geometry().block_size);
+  std::memcpy(memory.data(), &what, sizeof what);
+  vtr::lease bytes = vtr::lease::borrow(memory);
+  bytes.commit(static_cast<std::uint32_t>(memory.size()));
+  const auto written = co_await disk.write_blocks(what.number % 2, std::move(bytes));
+  written.status.value();
+}
+
 // Writes a score over the older of the two.
 template <vtr::io::block_device Disk>
 vtr::task<void> store(Disk& disk, std::uint32_t points) {
   const score in_force = co_await load(disk);
-  score next{.number = in_force.number + 1, .points = points};
-  next.check = check_of(next);
-  std::vector<std::byte> memory(disk.geometry().block_size);
-  std::memcpy(memory.data(), &next, sizeof next);
-  vtr::lease bytes = vtr::lease::borrow(memory);
-  bytes.commit(static_cast<std::uint32_t>(memory.size()));
-  const auto written = co_await disk.write_blocks(next.number % 2, std::move(bytes));
-  written.status.value();
+  co_await put(disk, {.number = in_force.number + 1, .points = points});
 }
 
 // The same, and does not return before the score would survive a power cut. The first flush is
@@ -152,6 +156,19 @@ vtr::task<void> save(Disk& disk, std::uint32_t points) {
   co_await store(disk, points);
   const auto new_one_safe = co_await disk.flush();
   new_one_safe.value();
+}
+
+// Call it at the start of the program, and before the next save when one has failed. A disk may
+// go on showing a score that it lost, so the one in force is written once more, to its own block:
+// the same bytes, which a power cut cannot make worse.
+template <vtr::io::block_device Disk>
+vtr::task<void> make_sure(Disk& disk) {
+  const score in_force = co_await load(disk);
+  if (in_force.number == 0)
+    co_return;
+  co_await put(disk, in_force);
+  const auto safe = co_await disk.flush();
+  safe.value();
 }
 
 } // namespace scores
@@ -315,11 +332,16 @@ first, or catch `std::exception`.
 After a failed write, the block may be old, new or half of each. After a failed flush, the
 same is true of every write since the last good one.
 
-**After a failed flush, do not call `save` again.** Linux reports a failure once. The next
-flush may succeed though the lost blocks never reached the disk, and reading still shows
-them. `save` would then take such a score for a safe one, and write over the only one that
-is. Stop, and tell somebody. The simulated disk does the same: let one of its flushes fail
-with `fail_next(1)`, flush again, cut the power, and look what is left.
+**After a failed flush, anything that you read may be gone**, until the disk is opened
+anew or loses its power. Linux reports a failure once. The next flush may succeed though
+the lost blocks never reached the disk, and reading still shows them. `save` alone would
+then take such a score for a safe one, and write over the only one that is.
+
+So write again before you go on: `make_sure` puts the score that it finds into the same
+block once more. Call it after a `save` that failed, and at each start of the program,
+since the one before may have ended with such a failure. The simulated disk loses blocks
+in the same way: [`block_scores_test.cpp`](tests/block_scores_test.cpp) lets a flush fail,
+saves again and cuts the power, with `make_sure` and without.
 
 ## Testing your program
 

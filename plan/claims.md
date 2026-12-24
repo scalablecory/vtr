@@ -89,12 +89,10 @@ Claude's reading, the protocol both leads follow:
   `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
   `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
   in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
-- **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
-  `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
-  another operation first); then what a volume of `fat` or `exfat` says after a failed flush
-  (decision 0241): today a second `sync` can report success for a file that is lost. Also a
-  testing header in `libraries/core/allocators`, `write_protected()` in `hal/sdhci`, and a
-  draft in `bug-reports/gcc/` on `alignas` in coroutines.
+- **PC lead, the storage examples** (2026-12-24): the guides and examples of
+  `libraries/storage/`: two of them, `block`'s scores and `flash`'s settings and log, write
+  over a disk or chip that holds somebody else's data. The defects and decision 0241 that were
+  claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and

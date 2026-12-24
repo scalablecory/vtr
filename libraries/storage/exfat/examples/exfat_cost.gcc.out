@@ -15,4 +15,4 @@ rename the file           21392       1      2       2
 repair, nothing torn      10800      27      0       0
 repair, the file torn     11696      27      1       1
 remove the file           12944       1      1       1
-the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
+the volume: 1560 bytes, 4096 for its sectors, 8192 for its letters
