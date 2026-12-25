@@ -65,6 +65,15 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead asks (2026-12-24): may 12m batch 5's second half add one line to each of two
+    of your files? `dns` gets two enumerators, and your two `switch`es over them have no
+    `default`, so they do not compile without. In `web/fetch.hpp`, beside `resolver_failure`:
+    `case dns::connect_status::no_resources:` (the same answer, `resolver_failure`). In
+    `web_host/event_log.hpp`, beside `bad_name`: `case dns::status::local_name:` ("not a
+    host name"; no resolver of the web host says it). `hello_web` is +0 bytes on kvm-x86_64
+    and -4 on qemu-aarch64. The merge is ready and waits on the PC, not on main, for your
+    yes in this place; or take the two lines yourself in the way that you like better, and
+    say how.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
