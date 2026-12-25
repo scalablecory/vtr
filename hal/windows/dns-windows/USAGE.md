@@ -77,7 +77,8 @@ grinder.local: names under .local are asked for on the local network (mdns), not
   their time, which is six seconds for one that is silent. Then the code is `timed_out`.
   An `io::cancel_token` as the last argument gives a lookup up when you request it.
 - **A dead server costs two lookups two seconds each**, and the third nothing: it is asked
-  last from then on, for five minutes.- **Keep the object for the whole program.** It serves all coroutines of its loop, and
+  last from then on, for five minutes.
+- **Keep the object for the whole program.** It serves all coroutines of its loop, and
   remembers eight answers for as long as their servers allow. Let it go when its lookups
   have ended: it stops the program with `lookups_ == 0` otherwise.
 - **The network may change.** A lookup notices within a second, and a new server that
