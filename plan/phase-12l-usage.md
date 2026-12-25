@@ -532,7 +532,17 @@ parts of the same area, each closed as a batch.
         later piece of the same packet starts a new one, which its IPv6 half no longer
         does (RFC 5722).
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
-  - [ ] `ntp`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to take").
+  - [x] `ntp`: an informed demo. Today: chronyd or systemd-timesyncd for the machine, and
+        `chronyd -Q`, which measured the guide's server in a line in 0.2 s and said "No
+        suitable source" for a refusal, an unsynchronized server and silence alike, after
+        8 to 10 s each. The first program asks one server over io_uring and tells those
+        three apart; the full client keeps a clock from four servers with a liar outvoted,
+        and a server limits a gadget that asks twice a second, both in a simulated office.
+        Found writing it: `client` and `server` keep a pointer to their config, so one
+        passed as a temporary compiles and drops every request (a README hazard, first in
+        12m).
+    - [ ] The guide's two readers (a newcomer and a sceptic) have not read it yet.
+    - [ ] Its frame sizes are measured by hand with `frames.py`, not held by a test.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:

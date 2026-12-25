@@ -1062,8 +1062,36 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
       - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `ntp` ([guide](../libraries/net/ntp/USAGE.md)): a client that asks `pool.ntp.org` and
+      reads the system clock without a line of the program's, and objects that copy what
+      they are given. Target example: examples/ntp_target.cpp (new): today's first program
+      by name, in twenty lines, and a program whose clock the full client steers without a
+      callback written.
+      - `const vtr::ntp::server_config config{.seed = vtr::random::key{host, 7}};` breaks
+        5: `client` and `server` keep a pointer to their config, so `{.seed = key}` in the
+        call compiles and the server then drops every request (found writing the guide;
+        README hazard "A config passed as a temporary is dropped"). Wanted: the config
+        taken by value, as `full_client` and `pool` take theirs, or the rvalue overload
+        deleted. First, because it is a silent failure.
+      - `struct system_clock {` breaks 1: wanted `vtr::ntp::system_clock`, the system's
+        UTC through the leap table, for Linux and Windows.
+      - `const char* in_words(ntp::query_error why) {` breaks 2: wanted
+        `ntp::describe(found.error())`, as the first shared item has it.
+      - `std::puts("usage: ntp_first ADDRESS");` breaks 3: a name takes a `dns::resolver`, a
+        `dns::named_endpoint` and `run_named`. Wanted: a client given a resolver once, and
+        `client.query("pool.ntp.org")`.
+      - `auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::any(), 0});` breaks
+        1: wanted the socket without `legacy`, with the conversion to decision 0096 (phase
+        13j, E9).
+      - `vtr::exec::run(loop, ask(ring, loop, {*address, ntp::port}, secret, status), ring);`
+        breaks 1: wanted `exec::run` that returns a `task<int>`'s value (the executor's).
+      - `clock.steer.apply(change, clock.raw.tai_now());` breaks 1: wanted a
+        `ntp::disciplined_clock<Raw>` that `full_client` steers itself.
+      - `ntp::duration::ratio(-5, 2)` breaks 2: wanted `ntp::duration::seconds(2.5)`;
+        `from_seconds` is in `filter.hpp`.
+      - Holds 4: one query, a clock kept right from several servers with a liar outvoted, a
+        pool from a name, and a server with a rate limit; NTS is listed in "Not supported".
 
-### Batch 6, security
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source

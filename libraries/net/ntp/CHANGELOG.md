@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with its tested examples: one query over io_uring against
+  servers that answer, refuse, do not know the time and are not there
+  (`examples/ntp_first.cpp`), a clock kept right from four servers of which one lies
+  (`ntp_keep.cpp`), and a server that limits a client asking twice a second
+  (`ntp_serve.cpp`), the last two in a simulated office (`office.hpp`). Graded an informed
+  demo. Known hazard: "A config passed as a temporary is dropped."
 - Added: the full client's event form reports each reply it takes (`association_event`'s
   kind `replied`, with the association's filtered offset and delay after it), so a log
   shows a query from its send to its reply (decision 0244). The other forms are unchanged.
