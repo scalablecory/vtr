@@ -104,4 +104,16 @@ of a format may name 16383 channels. No coroutines.
 
 ## Benchmarks
 
-`audio_effect_bench`: not measured yet on a quiet machine.
+`audio_effect_bench`, a high-pass and a gain on 10 ms of stereo at 48 kHz: 2026-12-25, AMD
+Ryzen 9 5950X under WSL2, linux-gcc (GCC 14, optimized), not pinned, under the measurement
+lock at a 1-minute load of 0.98, `tools/bench/collect.py --runs 5`:
+
+| 10 ms of sound | µs |
+|---|---|
+| the chain alone | 8.59 |
+| an effect | 8.83 |
+| an effect, silence | 9.47 |
+| a turn of a knob, and the block after it | 10.42 |
+
+So the effect adds 0.23 µs to its chain, and both take less than a thousandth of the time
+that the sound lasts.

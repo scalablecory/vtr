@@ -159,4 +159,15 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 
 ## Benchmarks
 
-`audio_effect_windows_bench`: not measured yet on a quiet machine.
+`audio_effect_windows_bench`, a high-pass and a gain on 10 ms of stereo at 48 kHz:
+2026-12-25, AMD Ryzen 9 5950X, windows-clang (clang 20, optimized), not pinned, under the
+measurement lock at a 1-minute load of 0.98, one run (the median of its 5):
+
+| | µs |
+|---|---|
+| 10 ms of sound by the chain alone | 3.41 |
+| the same through the object, as the engine calls it | 3.71 |
+| a format locked and unlocked | 18.65 |
+| a knob saved, read again and told | 0.41 |
+
+The store is the test host's: Windows' own is not measured.

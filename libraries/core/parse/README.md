@@ -133,24 +133,24 @@ cut. A `word<N>` holds N characters. No coroutine frames.
 
 `parse_bench`: a mail of 4 KiB by `examples/mail_text.hpp` and by a loop with a state for
 each byte; the line kernel over 4 KiB of 64-byte lines; both also cut at a moving offset;
-and the field-value scan alone. The mail: 2026-12-25, AMD Ryzen 9 5950X, `-O2`, one run
-with other work on the machine, so these only indicate:
+and the field-value scan alone. 2026-12-25, AMD Ryzen 9 5950X under WSL2, linux-clang
+(clang 20, optimized), not pinned, under the measurement lock at a 1-minute load of 0.94
+to 1.14, `tools/bench/collect.py --runs 5`:
 
-| Case | Clang 20 ns | GCC 14 ns |
-|---|---|---|
-| a mail by steps, whole | 1,372 | 622 |
-| a mail by steps, split at a moving offset | 1,216 | 647 |
-| a mail by a loop with a state for each byte | 3,224 | 2,189 |
+| Case | ns |
+|---|---|
+| a mail by steps, whole | 1,104.9 |
+| a mail by steps, split at a moving offset | 1,132.0 |
+| a mail by a loop with a state for each byte | 5,867.1 |
+| CR LF lines, 4 KiB whole | 1,173.5 |
+| CR LF lines, 4 KiB split at a moving offset | 989.1 |
+| find a field value's end, 4 KiB (SSE2) | 133.2 |
 
-The kernels: recorded 2026-12-18, Intel Core i7-4810MQ, linux-clang (clang 20,
-optimized); instructions from `tools/perf/insn.py` (callgrind, 2,000 iterations), wall
-time the median of 5 under the measurement lock at a 1-minute load of 0.88:
+With GCC 14 the mail took 622 ns by steps, 647 split and 2,189 by the loop, in one run with
+other work on the machine (2026-12-25), so these three only indicate.
 
-| Case | instructions | ns |
-|---|---|---|
-| CR LF lines, 4 KiB whole | 20,941.8 | 2,846.6 |
-| CR LF lines, 4 KiB split at a moving offset | 21,843.1 | 2,903.4 |
-| find a field value's end, 4 KiB (SSE2) | 4,106.7 | 336.0 |
+Instructions of the kernels (`tools/perf/insn.py`, linux-clang, 2,000 iterations,
+2026-12-18): 20,941.8 for the lines whole, 21,843.1 split, 4,106.7 for the scan.
 
 The line kernel scans for CR a byte at a time (its byte class has no vector form): it is
 a test kernel, not a fast one.

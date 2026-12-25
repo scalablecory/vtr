@@ -201,4 +201,11 @@ Claude's reading, the protocol both leads follow:
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. The rest of 13d stays
-  free. The next free decision number is 0256.
+  free. The next free decision number is 0257.
+- **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
+  `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
+  `allocators-hosted`, `hal/windows/allocators-windows`, and new, a ready heap for Windows
+  (a component `gheap-windows` in `hal/windows/`): the calls that their guides ask for,
+  decision 0256 first. Additions beside what is there; where a call must change (a
+  generator that is not copied in silence), its uses in your components are changed as
+  forced additions and told here. Not `log`, yours.
