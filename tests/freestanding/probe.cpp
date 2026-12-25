@@ -29,9 +29,13 @@
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/coro/callback.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/coro/fixed_frames.hpp>
+#include <vtr/coro/start.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/callback.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/launch.hpp>
@@ -88,6 +92,16 @@ vtr::task<int> program(vtr::exec::executor& ex) {
   const auto [one, two] = co_await vtr::when_all(child(), child());
   co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two;
 }
+// A board's own source of events, awaited by a task whose frames lie in memory of its own.
+vtr::task<void> hears(std::allocator_arg_t, auto& /*frames*/, vtr::exec::executor& ex,
+                      vtr::callback_done<int>& bell, int& heard) {
+  heard += co_await vtr::callback<int>([&](auto done) { bell = done; });
+  const auto rung = co_await vtr::exec::callback<int>(ex, {}, [&](auto done) {
+    bell = done;
+    return [&]() noexcept { heard = -1; };
+  });
+  heard += rung.value_or(0);
+}
 struct board {
   vtr::time::instant at{};
   vtr::time::instant now() noexcept { return at; }
@@ -135,6 +149,17 @@ extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;
   vtr::start_detached(rests(ex, &rested));
   return rested;
+}
+
+extern "C" int vtr_freestanding_callback(vtr::exec::executor& ex) {
+  static vtr::fixed_frames<2, 1024> frames;
+  static vtr::callback_done<int> bell{{}};
+  static int heard = 0;
+  vtr::start(std::allocator_arg, frames, hears(std::allocator_arg, frames, ex, bell, heard),
+             [](const std::exception&) { heard = -2; });
+  bell(1);
+  bell(2);
+  return heard;
 }
 
 extern "C" int vtr_freestanding_program() {

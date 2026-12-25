@@ -276,6 +276,44 @@ This program and the next ones run on a simulated clock, `exec::run(world, morni
 a `sim::world world`, which jumps to whatever comes next. That is why their times are
 exact, and why they are done at once.
 
+### Something that knows only callbacks
+
+A gauge comes with a library of its own: it takes a function, and calls it when it has
+measured. `exec::callback` waits for that call or for `stop`, whichever comes first, so a
+limit and a race work around it as around a sleep:
+
+<!-- example: examples/executor_gauge.cpp#pressure -->
+```cpp
+auto pressure(exec::executor& ex, gauge& tank, io::cancel_token stop) {
+  return exec::callback<int>(ex, stop, [&](auto done) {
+    const int id = tank.read_async([done](int bar) { done(bar); });
+    return [&tank, id]() noexcept { tank.forget(id); }; // when `stop` comes first
+  });
+}
+
+task<void> check(exec::executor& ex, gauge& tank) {
+  const io::result<int> bar =
+      co_await io::within(ex, 2_s, [&](auto stop) { return pressure(ex, tank, stop); });
+  if (bar)
+    std::printf("%d s: %d bar\n", seconds(ex), *bar);
+  else
+    std::printf("%d s: no reading, %d still asked\n", seconds(ex), tank.waiting());
+}
+```
+
+<!-- output: examples/executor_gauge.out -->
+```text
+1 s: 210 bar
+3 s: no reading, 0 still asked
+```
+
+What the lambda returns takes the question back when the stop comes first, and may be left
+out when the library has no such call: a late `done` does nothing. `done.fail(...)` is
+thrown from the await. `done` is called on the executor's thread; from an interrupt
+handler, use an `exec::interrupt_source`. The rest is in
+[`vtr::coro`'s guide](../../core/coro/USAGE.md), whose `vtr::callback` is the same without
+an executor and a stop.
+
 ## Leave something running, and stop it in the end
 
 A beacon tells the ground where you are, every ten seconds, for as long as you fly. It is

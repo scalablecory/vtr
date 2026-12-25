@@ -11,6 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `when_any(calls)`, `first_answer(calls)` and `exec::when_all(calls)` hand each call its
   token and give results. Each takes the program's own token, and memory for its frames.
   What was there stays: `task_scope`, and `when_any` and `exec::when_all` over a source.
+- `co_await exec::callback<int>(ex, stop, [&](auto done) { ... })` (`callback.hpp`) waits
+  for something that calls back, or for the stop: `vtr::callback` with a token. A new
+  example, `executor_gauge`, reads one under a time limit.
 - `executor(clock)` takes a clock, or a machine that has one, without `time::clock_ref`.
 - Known hazards (README): A limit, a race and a scope wait for a task that ignores its token.
 - Known hazards (README): `run(launch)` does not return while a spawned service runs.

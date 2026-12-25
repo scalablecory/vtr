@@ -1,3 +1,4 @@
 30 ms: 37.49 euros
-no order: no space
-allocations outside the slots: 1
+the order is off: no space
+every frame fits in 512 bytes: yes
+allocations outside: 0

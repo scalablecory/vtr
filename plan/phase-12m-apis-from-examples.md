@@ -108,24 +108,35 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
-- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
-      together, a callback awaited in one line, and frames in memory the program names.
-      Target example: examples/coro_target.cpp (new): the product page with
-      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
-      through `vtr::callback`, and every frame, the start's too, in a
-      `vtr::fixed_frames` the program declares.
-      - `bool await_ready() { return false; }` breaks 1: wanted
-        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
-      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
-        breaks 2: wanted one way in which a start says that it found no memory.
-      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
-        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
-      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
+      give up, and the memory of the frames named once. Target example:
+      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
+      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
+        breaks 1: wanted a start that returns an owner,
+        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
+        goes.
+      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
+        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
+        takes its frame before `start` is called.)
+      - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
+        task throws goes to the one handler.
+      - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
+      - Holds 4: a callback takes no allocation, and all frames may lie in memory of the
+        program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
-      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
-        wanted
-        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+  - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
+        back, takes a failure through `done.fail`, and drops a late or second call
+        (decision 0252 item 14).
+    - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
+          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          (Clang, optimized).
+  - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
+        around it from memory that the program names, and one way to hear of a refusal
+        (decision 0252 item 13).
+  - [x] `vtr::fixed_frames<3, 512>`: frames in memory of a fixed size (decision 0252 item
+        15).
   - [x] `const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));`: the
         results of the tasks, and `when_all(std::allocator_arg, frames, ...)` for memory of
         the program's own (decision 0252 items 5 and 7).

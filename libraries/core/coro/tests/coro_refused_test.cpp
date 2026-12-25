@@ -1,10 +1,10 @@
-// The default pool runs out where coro itself takes frames from it: `when_all`'s wrappers,
-// partway, and a detached task's starter. Nothing of what was made may stay behind. The
-// test brings its own system page source (one chunk, in place of the build's), so that the
-// pool can be emptied; CMakeLists.txt turns the sanitizers' `::operator new` pages off for
-// it.
+// The default pool runs out where coro itself takes frames from it: `when_all`'s wrappers, partway,
+// a detached task's starter, and the table behind `callback`. Nothing of what was made may stay
+// behind. The test brings its own system page source (one chunk, in place of the build's), so that
+// the pool can be emptied; CMakeLists.txt turns the sanitizers' `::operator new` pages off for it.
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/coro/callback.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/testing/testing.hpp>
@@ -113,6 +113,56 @@ TEST_CASE("coro refused: a when_all refused its second wrapper frame frees the f
     default_pool::deallocate(one_of_each[i], 16 * (i + 1));
   CHECK(second_refused > 0); // one size was the wrapper's
   CHECK_EQ(ran, 0);
+}
+
+namespace {
+struct asked {
+  int begun = 0;
+  bool refused = false, answered = false;
+};
+vtr::task<void> ask(std::allocator_arg_t, task_frames&, asked& out) {
+  try {
+    co_await vtr::callback([&](auto done) {
+      ++out.begun;
+      done();
+    });
+    out.answered = true;
+  } catch (const vtr::out_of_space& e) {
+    out.refused = e.code() == vtr::errc::no_space;
+  }
+}
+// What the table asks for beyond the 32 places it has. Taken before any case has cut the one
+// chunk into blocks of other sizes.
+constexpr std::size_t next_places = 64 * 16; // 64 places of 16 bytes
+void* const set_aside = default_pool::allocate(next_places);
+// Runs it to its end; it waits for nobody.
+void run(vtr::task<void> work) { work.handle().resume(); }
+} // namespace
+TEST_CASE("coro refused: a callback whose table finds no memory throws, and asks nobody") {
+  static task_frames frames;
+  asked last_place, first, second;
+  std::array<vtr::detail::wait_number, 31> held; // the table has 32 places of its own
+  REQUIRE(set_aside != nullptr);
+  {
+    const emptied_pool empty;
+    for (auto& one : held)
+      one = vtr::detail::list_wait(&held);
+    run(ask(std::allocator_arg, frames, last_place));
+    const auto last = vtr::detail::list_wait(&held);
+    run(ask(std::allocator_arg, frames, first));
+    CHECK(vtr::detail::take_wait(last) == &held);
+  }
+  CHECK(last_place.answered);
+  CHECK(first.refused);
+  CHECK_EQ(first.begun, 0);
+  const auto last = vtr::detail::list_wait(&held);
+  default_pool::deallocate(set_aside, next_places); // room again
+  run(ask(std::allocator_arg, frames, second));
+  CHECK(second.answered);
+  CHECK_EQ(second.begun, 1);
+  CHECK(vtr::detail::take_wait(last) == &held);
+  for (const auto one : held)
+    CHECK(vtr::detail::take_wait(one) == &held);
 }
 
 TEST_CASE("coro refused: a detached start refused its starter's frame says so and frees the "
