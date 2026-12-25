@@ -81,6 +81,16 @@ TEST_CASE("timebase units: none turns into a number or into another by itself") 
   CHECK_EQ(sizeof(rate), 8u);
 }
 
+TEST_CASE("timebase units: a required value has no default, and takes what its type takes") {
+  using told = required<fine_duration>;
+  CHECK(!(std::is_default_constructible_v<told>));
+  CHECK((std::is_convertible_v<vtr::time::duration, told>));
+  CHECK(!(std::is_convertible_v<double, told>));
+  const told from_library = vtr::time::seconds(60);
+  CHECK(*from_library == s(60));
+  CHECK(fine_duration(told(us(5))) == us(5));
+}
+
 TEST_CASE("timebase units: a NaN and an infinity are not finite") {
   CHECK(s(1).finite());
   CHECK(!s(std::nan("")).finite());
@@ -130,6 +140,13 @@ TEST_CASE("timebase text: digits of a second are cut off, never rounded up") {
            "2026-01-01 00:00:00.999999999999999999");
   CHECK_EQ(text(at(2026, 1, 1, 0, std::uint64_t{1} << 63), {.digits = 2}),
            "2026-01-01 00:00:00.50");
+  // A count of milliseconds shows as that count, though most have no exact fraction.
+  for (int count = 0; count < 1000; ++count) {
+    const auto then = instant::from_seconds(0) + duration::nanoseconds(count * 1'000'000);
+    char expected[32];
+    std::snprintf(expected, sizeof expected, "1970-01-01 00:00:00.%03d", count);
+    REQUIRE(format_tai(then, {.digits = 3}).view() == expected);
+  }
   // 2^-10 s is 0.0009765625 exactly.
   CHECK_EQ(text(at(2026, 1, 1, 0, std::uint64_t{1} << 54), {.digits = 10}),
            "2026-01-01 00:00:00.0009765625");

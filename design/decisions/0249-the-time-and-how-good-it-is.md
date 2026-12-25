@@ -3,7 +3,8 @@
 - Status: proposed (the PC lead agreed to it, 2026-12-24; auto-accepted once it is built)
 - Date: 2026-12-24
 - Phase: 12m (batch 8)
-- Governs: `libraries/time/` (the ten libraries below), `platforms/rp2350-gpsdo-hat/`
+- Governs: `libraries/time/` (the ten libraries below), `platforms/rp2350-gpsdo-hat/`,
+  `tests/freestanding/`
 
 ## Context
 
@@ -91,11 +92,12 @@ does not grow by a byte.
 
   A program writes a time in one way, `s(60)`, `ms(5)`, `ns(2.1)`: wherever a new object
   takes a time, it takes a `fine_duration`. A `time::duration` converts to it, for the
-  programs that have one. An offset and a rate do not convert to a `double`, to each other or to a plain
-  duration, so the direction is always in a word. `behind()` of a clock that is ahead is
-  negative. Each type is one `double`. A frequency is an integer in a field that ends in
-  `_hz`, as `max_hz` is for the buses. `timebase::ppb`, which makes an exact fraction for a
-  `rate_map`, stays as it is; that is why the new makers have other names.
+  programs that have one. An offset and a rate do not convert to a `double`, to each other
+  or to a plain duration, so the direction is always in a word. A field that has no right
+  default is a `required<T>`: leaving it out does not compile. `behind()` of a clock that
+  is ahead is negative. Each type is one `double`. A frequency is an integer in a field
+  that ends in `_hz`, as `max_hz` is for the buses. `timebase::ppb`, which makes an exact
+  fraction for a `rate_map`, stays as it is; that is why the new makers have other names.
 - **2. An answer carries its quality, and the figure is a promise.** What tells a time or
   an offset also tells `good_to` or `within`, and says in words why there is none. The
   truth is within the figure at least 19 times in 20, because people read "give or take"
@@ -124,11 +126,14 @@ does not grow by a byte.
   - `within_metres` is from GST where the receiver sends it: twice the root of the sum of
     the squares of its two errors. Otherwise it is HDOP times 10 m, for an error of 5 m
     (one standard deviation) in the distance to each satellite, and marked as reckoned.
+    Until the receiver has told its HDOP, 5 is taken. To both comes the way that it can
+    have gone since the second of its sentence, where it tells its speed.
   - A sentence comes some tenths of a second after its second, so the time is good to one
     second. `pulse(at, {.caught_within = us(5)})`, called with the moment of the receiver's
     pulse, makes it as good as the program says that it caught it; there is no default.
-  - `second()` is the second that the newest sentences stand for, in TAI: the name of the
-    pulse before them.
+  - `second(now)` is the second that the newest sentences stand for, in TAI: the name of
+    the pulse before them. After one second there is none, so that a receiver that stops
+    does not name the next pulse too.
   - `released`, a date that the program was built on, has no default. It repairs the date
     of a receiver whose week count has started again, which is older by 1024 weeks.
   - When a sentence disagrees with the time that the object had, it keeps its time, and

@@ -107,7 +107,8 @@ private:
   out.number(at.second, 2);
   if (how.digits != 0)
     out.put('.');
-  std::uint64_t fraction = utc.fraction;
+  // 0.4 s has no exact fraction of 2^64. The nearest is below it, and must not show 0.399.
+  std::uint64_t fraction = utc.fraction + (utc.fraction != 0 && ~utc.fraction != 0 ? 1 : 0);
   for (unsigned i = 0; i < how.digits; ++i) { // ten times the fraction: a digit, and the rest
     const wide::UInt<128> ten = wide::UInt<128>(fraction) * wide::UInt<128>(10u);
     out.put(static_cast<char>('0' + (ten >> 64).low64()));

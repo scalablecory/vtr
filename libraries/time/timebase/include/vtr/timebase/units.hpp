@@ -17,10 +17,28 @@
 #pragma once
 
 #include <compare>
+#include <concepts>
 
 #include <vtr/time/time.hpp>
 
 namespace vtr::timebase {
+
+// A value that a configuration has to be given, because no default would be right: a
+// struct with such a member does not compile when it is left out. It takes what a T takes.
+template <class T>
+class required {
+public:
+  template <class U>
+    requires std::convertible_to<const U&, T>
+  // NOLINTNEXTLINE(google-explicit-constructor): it stands for the value itself
+  constexpr required(const U& value) noexcept : value_(value) {}
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  constexpr operator T() const noexcept { return value_; }
+  [[nodiscard]] constexpr const T& operator*() const noexcept { return value_; }
+
+private:
+  T value_;
+};
 
 // A length of time, in seconds inside. A time::duration converts to it (rounded to a
 // double's 15 digits), so an API that takes one takes both.

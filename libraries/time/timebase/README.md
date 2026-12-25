@@ -57,7 +57,8 @@ Footprint gate: `timebase_footprint`.
   `format` and `format_tai` (a moment as text, in the returned object).
 - `include/vtr/timebase/units.hpp`: `fine_duration` (`s`, `ms`, `us`, `ns`, `ps`, or a
   `time::duration`), `offset` (`ahead`, `behind`), `parts` (`per_million`,
-  `per_billion`) and `rate` (`fast`, `slow`).
+  `per_billion`) and `rate` (`fast`, `slow`); `required<T>`, a value that a
+  configuration has to be given.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. A `leap_table` is 1 KiB (64 entries).

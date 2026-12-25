@@ -1532,20 +1532,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 8, time
 
-- [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
-      degrees and a point in time, each in one call.
-      Target example: examples/nmea_target.cpp (new): position, speed and time printed
-      from a serial port in ten lines, with no arithmetic and no nested optional.
-      - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
-        breaks 4: wanted `fix->latitude->degrees()`, in a header of its own, since the
-        firmware uses no floating point here.
-      - `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
-        breaks 1: wanted `if (const auto at = fix->position())`.
-      - `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: wanted
-        `nmea::decode<gga>(s)`.
-      - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
-        `fix->utc(released)`, which corrects the week rollover.
-      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+- [x] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): `nmea::receiver` gives a position
+      in degrees and a point in time, each in one call and with how good it is, from the
+      bytes and the pulse (decision 0249); `decode<gga>(s)`, `degrees`, and decoders for
+      VTG, GLL, GST and TXT. Examples: `nmea_where.cpp`, `nmea_clock.cpp`, `nmea_pulse.cpp`.
       - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.

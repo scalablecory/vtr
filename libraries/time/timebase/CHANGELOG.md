@@ -5,6 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - `units.hpp`: `fine_duration`, `offset`, `parts` and `rate`, whose direction is a word;
+  `required`, a value that a configuration has to be given;
   and `text.hpp`: `civil`, `format` and `format_tai`, a moment as a date, a time of day and
   a text (decision 0249). `timebase` depends on `time` for them.
 - `describe(time_error)`: why a time cannot be converted, for the person who runs the
