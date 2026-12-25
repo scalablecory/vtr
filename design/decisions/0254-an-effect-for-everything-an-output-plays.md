@@ -223,6 +223,7 @@ says which it is.
   |---|---|---|
   | `effect.hpp` | `audio-effect` | the page of an effect: `about`, `knobs`, `VTR_AUDIO_EFFECT(type)` |
   | `running.hpp` | `audio-effect` | an effect that runs, turned by another thread |
+  | `host.hpp` | `audio-effect` | a library for one system, such as `audio-effect-windows` |
   | `settings.hpp` | `audio-effect-windows` | a program that turns the knobs of one output |
   | `testing/engine.hpp` | `audio-effect-windows` | tests: calls a DLL as the engine does (item 15) |
   | `install.hpp`, after the experiment | `audio-effect-windows` | a program that installs and removes |

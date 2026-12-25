@@ -8,7 +8,7 @@
 
 namespace vtr::audio_effect::windows {
 constinit std::atomic<long> alive{0};
-using detail::the_effect;
+using host::the_effect;
 
 namespace {
 void copy_text(WCHAR (&to)[256], const char* from) noexcept {

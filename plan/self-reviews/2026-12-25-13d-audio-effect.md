@@ -48,6 +48,10 @@
   `refused_2`), one comparison that is always true and so does not compile, one that
   survived because the test never asked a second time. The last was a real gap in the
   test.
+- **The Windows library included a `detail/` header of the portable one.** `check_deps.py`
+  refused it in the closing gate. It is a public header now, `host.hpp`, and it should have
+  been one from the split on: it is the contract between the two libraries. Running
+  `ci.sh deps` at the first build of the second library finds this in two minutes.
 - **Commas in a linker option:** CMake's `LINKER:` splits `/EXPORT:Name,PRIVATE`. It needs
   `SHELL:-Xlinker`.
 - **Names that Windows' headers take:** `nan`, `near`, `far`, `small`. The portable tests

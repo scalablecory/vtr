@@ -14,7 +14,7 @@ struct plain {}; // no knobs at all
 } // namespace
 
 TEST_CASE("knobs: the list has each field with its name, its stops and where it starts") {
-  const auto all = fx::detail::dials_of<tint>;
+  const auto all = fx::host::dials_of<tint>;
   REQUIRE(all.size() == 3u);
   CHECK(all[0].name == "louder" && !all[0].is_switch);
   CHECK_EQ(all[0].least, -12.0);
@@ -26,7 +26,7 @@ TEST_CASE("knobs: the list has each field with its name, its stops and where it 
   CHECK_EQ(all[1].first, 1.0);
   CHECK(all[2].name == "at");
   CHECK_EQ(all[2].first, 200.0);
-  CHECK_EQ(fx::detail::dials_of<plain>.size(), 0u);
+  CHECK_EQ(fx::host::dials_of<plain>.size(), 0u);
 }
 
 TEST_CASE("knobs: beyond a stop a knob stands at the stop, and no number is where it started") {
@@ -50,7 +50,7 @@ TEST_CASE("knobs: beyond a stop a knob stands at the stop, and no number is wher
 }
 
 TEST_CASE("knobs: a UUID is read in the order of its digits, and nothing else is one") {
-  const auto id = fx::detail::read_id(tint::about.id);
+  const auto id = fx::host::read_id(tint::about.id);
   REQUIRE(id.has_value());
   const std::array<std::uint8_t, 16> want{0x01, 0x23, 0xab, 0xcd, 0x45, 0x67, 0x89, 0xef,
                                           0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
@@ -62,11 +62,11 @@ TEST_CASE("knobs: a UUID is read in the order of its digits, and nothing else is
                                 string_view("0123abcg-4567-89ef-0011-223344556677"),
                                 string_view("0123abcd-4567-89ef-00-1223344556677"),
                                 string_view("{123abcd-4567-89ef-0011-22334455667}")})
-    CHECK(!fx::detail::read_id(bad));
+    CHECK(!fx::host::read_id(bad));
 }
 
 TEST_CASE("knobs: a system's half reaches the effect through the table alone") {
-  constexpr fx::detail::table table = fx::detail::table_of<tint>(2, 7);
+  constexpr fx::host::table table = fx::host::table_of<tint>(2, 7);
   CHECK_EQ(table.major, 2);
   CHECK_EQ(table.minor, 7);
   CHECK(std::string_view(table.about.name) == "Tint");

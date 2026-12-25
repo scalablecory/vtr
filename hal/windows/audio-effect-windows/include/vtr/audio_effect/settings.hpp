@@ -15,7 +15,7 @@
 #pragma once
 #include <cstddef>
 #include <span>
-#include <vtr/audio_effect/detail/table.hpp>
+#include <vtr/audio_effect/host.hpp>
 #include <vtr/audio_effect/knobs.hpp>
 #include <vtr/audio_effect/settings_error.hpp>
 
@@ -27,7 +27,7 @@ namespace detail {
 class stored_settings {
 public:
   stored_settings(IAudioSystemEffectsPropertyStore& store, const std::array<std::uint8_t, 16>& id,
-                  std::span<const dial> dials) noexcept;
+                  std::span<const host::dial> dials) noexcept;
   ~stored_settings();
   stored_settings(const stored_settings&) = delete;
   stored_settings& operator=(const stored_settings&) = delete;
@@ -40,7 +40,7 @@ public:
 private:
   IAudioSystemEffectsPropertyStore& store_; // with a reference of its own
   std::array<std::uint8_t, 16> id_;
-  std::span<const dial> dials_;
+  std::span<const host::dial> dials_;
 };
 } // namespace detail
 
@@ -54,14 +54,14 @@ template <class Effect>
 class settings {
 public:
   explicit settings(IAudioSystemEffectsPropertyStore& store) noexcept
-      : stored_(store, detail::id_of<Effect>(), detail::dials_of<Effect>) {}
+      : stored_(store, host::id_of<Effect>(), host::dials_of<Effect>) {}
 
   [[nodiscard]] Effect load() const { return all().knobs; }
   void save(const Effect& to) {
     const Effect good = positions<Effect>{.knobs = to}.within_stops().knobs;
-    std::array<double, detail::dials_of<Effect>.size()> knobs{};
+    std::array<double, host::dials_of<Effect>.size()> knobs{};
     std::size_t i = 0;
-    for (const auto& each : detail::knobs_of<Effect>())
+    for (const auto& each : host::knobs_of<Effect>())
       knobs[i++] = each.get(good);
     stored_.save(knobs);
   }
@@ -78,11 +78,11 @@ public:
 
 private:
   positions<Effect> all() const {
-    std::array<double, detail::dials_of<Effect>.size()> knobs{};
+    std::array<double, host::dials_of<Effect>.size()> knobs{};
     positions<Effect> is;
     stored_.load(knobs, is.strength, is.on);
     std::size_t i = 0;
-    for (const auto& each : detail::knobs_of<Effect>())
+    for (const auto& each : host::knobs_of<Effect>())
       each.put(is.knobs, knobs[i++]);
     return is.within_stops();
   }

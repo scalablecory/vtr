@@ -25,7 +25,8 @@ for Windows' audio engine of the same struct. [USAGE.md](USAGE.md) shows it in u
 API: `vtr/audio_effect/effect.hpp` (all of it, and `VTR_AUDIO_EFFECT`),
 `vtr/audio_effect/knobs.hpp` (`about`, `knob`, `knobs`, `positions`),
 `vtr/audio_effect/running.hpp` (`running`), `vtr/audio_effect/wave_format.hpp`
-(`wave_format`, `read_wave_format`, `float32_format`).
+(`wave_format`, `read_wave_format`, `float32_format`). For a library that brings effects into
+a system: `vtr/audio_effect/host.hpp` (`host::table`, `host::the_effect`).
 
 Examples: `examples/audio_effect_first.cpp`, `examples/audio_effect_by_name.cpp`.
 
@@ -41,8 +42,7 @@ Footprint gate: `audio-effect_footprint`
 - `include/vtr/audio_effect/effect.hpp`: `knobs.hpp` and `running.hpp`, and the macro that
   makes an effect the one of its DLL.
 - `include/vtr/audio_effect/detail/newest.hpp`: the three slots between the two threads.
-- `include/vtr/audio_effect/detail/table.hpp`: an effect as code that is compiled once for
-  all of them sees it.
+- `include/vtr/audio_effect/host.hpp`: an effect as a library for one system sees it.
 - `include/vtr/audio_effect/detail/id.hpp`: the UUID.
 
 ## Ownership, cancellation, allocation

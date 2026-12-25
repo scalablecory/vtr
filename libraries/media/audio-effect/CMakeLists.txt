@@ -22,7 +22,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME audio_effect_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${audio_effect_refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_effect_refused.cpp)
-    set_tests_properties(audio_effect_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(audio_effect_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_effect_refused.cpp")
     list(GET audio_effect_refused_expect ${n} expect)
     if(n GREATER 0)
       set_tests_properties(audio_effect_refused_${n} PROPERTIES

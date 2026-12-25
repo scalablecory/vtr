@@ -887,5 +887,5 @@ TEST_CASE("object: knobs turn on another thread, also while a format is locked a
 
 TEST_CASE("object: its memory is what the README says") {
   CHECK(sizeof(fx::windows::effect_object) <= 512);
-  CHECK(fx::detail::the_effect.align <= 4096);
+  CHECK(fx::host::the_effect.align <= 4096);
 }

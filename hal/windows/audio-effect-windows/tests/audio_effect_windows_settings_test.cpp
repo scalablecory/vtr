@@ -24,7 +24,7 @@ namespace audio = vtr::audio;
 namespace fx = vtr::audio_effect;
 using fx::testing::engine_error;
 constexpr double no_number = std::numeric_limits<double>::quiet_NaN();
-const GUID id = fx::windows::guid_of(fx::detail::id_of<night>());
+const GUID id = fx::windows::guid_of(fx::host::id_of<night>());
 
 struct fixture {
   fx::testing::fake_store store;

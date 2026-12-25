@@ -21,14 +21,14 @@ HRESULT read_one(IPropertyStore& from, const PROPERTYKEY& key, bool is_switch, d
 }
 } // namespace
 
-settings_state::settings_state(std::span<const detail::dial> dials) {
+settings_state::settings_state(std::span<const host::dial> dials) {
   knobs.reserve(dials.size());
   for (const auto& each : dials)
     knobs.push_back(each.first);
 }
 
 HRESULT read_settings(IAudioSystemEffectsPropertyStore& store, const GUID& id,
-                      std::span<const detail::dial> dials, settings_state& out) {
+                      std::span<const host::dial> dials, settings_state& out) {
   reference<IPropertyStore> user;
   if (const HRESULT opened = store.OpenUserPropertyStore(STGM_READ, user.out()); FAILED(opened))
     return opened;

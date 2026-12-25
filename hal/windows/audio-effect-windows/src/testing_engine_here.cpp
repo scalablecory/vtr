@@ -5,5 +5,5 @@
 namespace vtr::audio_effect::testing {
 engine::engine()
     : engine(new inside(GetModuleHandleA(nullptr), DllGetClassObject,
-                        windows::guid_of(detail::the_effect.id))) {}
+                        windows::guid_of(host::the_effect.id))) {}
 } // namespace vtr::audio_effect::testing

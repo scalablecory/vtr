@@ -18,7 +18,7 @@ void check(HRESULT got) {
 
 stored_settings::stored_settings(IAudioSystemEffectsPropertyStore& store,
                                  const std::array<std::uint8_t, 16>& id,
-                                 std::span<const dial> dials) noexcept
+                                 std::span<const host::dial> dials) noexcept
     : store_(store), id_(id), dials_(dials) {
   store_.AddRef();
 }

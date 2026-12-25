@@ -74,7 +74,7 @@ engine::engine(const char* dll, const char* id) : in_(nullptr) {
     raise<invalid_argument>(engine_error::no_dll);
   const auto factory = reinterpret_cast<get_class>(
       reinterpret_cast<void*>(GetProcAddress(loaded.at, "DllGetClassObject")));
-  const auto whose = detail::read_id(id);
+  const auto whose = host::read_id(id);
   if (factory == nullptr || !whose)
     raise<invalid_argument>(engine_error::no_effect);
   in_ = new inside(loaded.at, factory, windows::guid_of(*whose));

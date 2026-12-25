@@ -45,9 +45,8 @@ HRESULT __stdcall DllGetClassObject(REFCLSID id, REFIID iid, void** out) {
   if (out == nullptr)
     return E_POINTER;
   *out = nullptr;
-  return id == windows::guid_of(detail::the_effect.id)
-             ? windows::the_factory.QueryInterface(iid, out)
-             : CLASS_E_CLASSNOTAVAILABLE;
+  return id == windows::guid_of(host::the_effect.id) ? windows::the_factory.QueryInterface(iid, out)
+                                                     : CLASS_E_CLASSNOTAVAILABLE;
 }
 HRESULT __stdcall DllCanUnloadNow() {
   return vtr::audio_effect::windows::alive == 0 ? S_OK : S_FALSE;

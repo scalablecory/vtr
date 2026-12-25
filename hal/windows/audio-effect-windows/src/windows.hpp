@@ -1,7 +1,7 @@
 // Windows' interfaces for audio effects, and what the sources of this library share to use
 // them. vtr's audio headers come first: windows.h defines `small`, `near` and `far`.
 #pragma once
-#include <vtr/audio_effect/detail/table.hpp>
+#include <vtr/audio_effect/host.hpp>
 #include <vtr/audio_effect/wave_format.hpp>
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX

@@ -32,7 +32,7 @@ struct both {
                       audio::gain(audio::decibels(louder))};
   }
 };
-constexpr fx::detail::table table = fx::detail::table_of<both>(1, 0);
+constexpr fx::host::table table = fx::host::table_of<both>(1, 0);
 
 struct input {
   std::span<const std::uint8_t> left;
@@ -63,7 +63,7 @@ void require(bool good) {
 }
 struct running {
   alignas(table.align) std::array<std::byte, table.bytes> room;
-  running(audio::form like, const fx::detail::standing& first) {
+  running(audio::form like, const fx::host::standing& first) {
     table.make(room.data(), like, first);
   }
   ~running() { table.end(room.data()); }
@@ -92,7 +92,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto turned = [&] {
     knobs = {from.number(0, 24000), from.number(-30, 30), from.number(0, 1)};
     const bool on = from.byte() % 4 != 0;
-    return fx::detail::standing{.on = on, .strength = from.number(-0.1, 1.1), .knobs = knobs};
+    return fx::host::standing{.on = on, .strength = from.number(-0.1, 1.1), .knobs = knobs};
   };
   running effect(format->form(), turned());
   const bool refused = table.refused(effect.room.data()) != nullptr;

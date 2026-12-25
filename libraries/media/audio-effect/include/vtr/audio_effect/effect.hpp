@@ -7,7 +7,7 @@
 // once in one source file, outside of every namespace.
 #pragma once
 #include <vtr/audio/chain.hpp>
-#include <vtr/audio_effect/detail/table.hpp>
+#include <vtr/audio_effect/host.hpp>
 #include <vtr/audio_effect/knobs.hpp>
 #include <vtr/audio_effect/running.hpp>
 
@@ -17,5 +17,5 @@
 #define VTR_AUDIO_EFFECT_MINOR 0
 #endif
 #define VTR_AUDIO_EFFECT(Effect)                                                                   \
-  constinit const vtr::audio_effect::detail::table vtr::audio_effect::detail::the_effect =         \
-      vtr::audio_effect::detail::table_of<Effect>(VTR_AUDIO_EFFECT_MAJOR, VTR_AUDIO_EFFECT_MINOR);
+  constinit const vtr::audio_effect::host::table vtr::audio_effect::host::the_effect =             \
+      vtr::audio_effect::host::table_of<Effect>(VTR_AUDIO_EFFECT_MAJOR, VTR_AUDIO_EFFECT_MINOR);

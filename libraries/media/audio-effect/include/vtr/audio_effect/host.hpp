@@ -1,5 +1,7 @@
-// An effect as code that is compiled once for all effects sees it: a table of numbers and
-// functions. A system's half (`audio-effect-windows`) calls these; `table_of<Effect>` is one.
+// For a library that brings effects into a system, as `audio-effect-windows` does: an effect as
+// code that is compiled once for all effects sees it, a table of numbers and functions.
+// `table_of<Effect>` makes one, and VTR_AUDIO_EFFECT (effect.hpp) makes it `the_effect`. Who
+// writes or plays an effect needs none of this.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -12,7 +14,12 @@
 #include <vtr/audio_effect/knobs.hpp>
 #include <vtr/audio_effect/running.hpp>
 
-namespace vtr::audio_effect::detail {
+namespace vtr::audio_effect::host {
+using detail::id_of;    // the 16 bytes of an effect's id
+using detail::knobs_of; // its knobs, none if it names none
+using detail::read_id;  // those 16 bytes from a text, or nothing
+
+// One knob, as a number.
 struct dial {
   std::string_view name;
   double least, most, first; // `first` is where it stands at first
@@ -25,12 +32,14 @@ struct standing {
   std::span<const double> knobs;
 };
 
+// `room` is memory of `bytes` and `align` that the caller has: `make` puts the effect there,
+// `end` takes it away, and between them the other calls keep to the threads of `running`.
 struct table {
   audio_effect::about about;
   std::array<std::uint8_t, 16> id;
   std::uint16_t major, minor; // the version
   std::span<const dial> dials;
-  std::size_t bytes, align; // of a `running<Effect>`, which `room` below holds
+  std::size_t bytes, align; // of a `running<Effect>`
   void (*make)(void* room, audio::form, const standing&);
   void (*end)(void* room) noexcept;
   const audio::refusal* (*refused)(const void* room) noexcept;
@@ -39,6 +48,7 @@ struct table {
   std::optional<audio::refusal> (*turn)(void* room, const standing&);
 };
 
+// What `table_of<Effect>` points to.
 template <class Effect>
 struct functions {
   using runs = running<Effect>;
@@ -96,4 +106,4 @@ constexpr table table_of(std::uint16_t major, std::uint16_t minor) {
 
 // The effect of this program or DLL. VTR_AUDIO_EFFECT defines it.
 extern const table the_effect;
-} // namespace vtr::audio_effect::detail
+} // namespace vtr::audio_effect::host

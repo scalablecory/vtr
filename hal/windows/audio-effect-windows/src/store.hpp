@@ -18,15 +18,15 @@ struct settings_state {
   double strength = 1;
   std::vector<double> knobs;
 
-  explicit settings_state(std::span<const detail::dial> dials);
-  [[nodiscard]] detail::standing standing() const noexcept {
+  explicit settings_state(std::span<const host::dial> dials);
+  [[nodiscard]] host::standing standing() const noexcept {
     return {.on = on, .strength = strength, .knobs = knobs};
   }
 };
 
 // Reads all of it, or returns why the store cannot be read. Throws: `std::bad_alloc`.
 HRESULT read_settings(IAudioSystemEffectsPropertyStore& store, const GUID& id,
-                      std::span<const detail::dial> dials, settings_state& out);
+                      std::span<const host::dial> dials, settings_state& out);
 
 // One setting to write.
 struct change {
