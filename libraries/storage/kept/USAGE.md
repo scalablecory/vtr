@@ -110,6 +110,9 @@ in the same way. Link `vtr::kept`, and for the chip in memory `vtr::flash` and
 
 ## Keep it on a card or in a disk image
 
+This is not ready for a real drive: one that cannot read a half written sector can lose a
+saved value to one power cut, and the format on blocks will change for that reason.
+
 On a disk nothing looks new: a block of zeros can be part of somebody's file. So a person
 has to say once that the place may be used, and `claim` is the call for it:
 

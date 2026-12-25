@@ -150,6 +150,10 @@ would, and its memory comes back when the device lets go of it.
 
 ## Known hazards
 
+- **On a disk that cannot read a half written sector, one cut can lose a saved value.** The
+  first save after a start writes the bytes of the copy in force over themselves. A drive or
+  a card may answer such a sector with a failure after a cut, and that copy is gone. The
+  format on blocks changes for this reason, so keep nothing there yet that you would miss.
 - **The very first save is not protected.** When the power goes in it, or in a `claim()`,
   the place can read as somebody else's: nothing on the medium tells it from that. It
   takes another `claim()`, so save once where the device is made.
