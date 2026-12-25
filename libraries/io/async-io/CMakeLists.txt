@@ -14,7 +14,7 @@ if(TARGET async_io_test AND NOT VTR_FREESTANDING)
   file(GENERATE OUTPUT ${within_refused_flags} CONTENT
     "-I$<JOIN:${within_includes},\n-I>\n$<$<BOOL:${within_definitions}>:-D$<JOIN:${within_definitions},\n-D>>\n")
   set(within_refused_expect "compiles" "needs `canceled` and `timed_out`"
-    "finds no error in what this call returns" "finds no error in what this call returns")
+    "cannot say that the time was up" "cannot say that the time was up")
   foreach(n 0 1 2 3)
     add_test(NAME async_io_within_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${within_refused_flags}

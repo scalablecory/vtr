@@ -9,14 +9,13 @@
 
 namespace {
 
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+vtr::task<int> ask(question service) { co_return co_await service; }
 
 // guide: page
 // The code under test: when the customer can have it, or 0 when nobody knows.
 vtr::task<void> delivery(event_loop& loop, question price, question stock, int& days) {
-  int cents = 0, pieces = 0;
   try {
-    co_await vtr::when_all(ask(price, cents), ask(stock, pieces));
+    const auto [cents, pieces] = co_await vtr::when_all(ask(price), ask(stock));
     days = co_await question{loop, 15, pieces > 0 ? 2 : 14};
   } catch (const vtr::connection_failure&) {
     days = 0;

@@ -8,7 +8,7 @@ using namespace vtr;
 
 // guide: turn
 struct lamp : time::timer_node {
-  time::duration every = time::seconds(1); // more than zero
+  time::duration every = 1_s; // more than zero
 };
 
 // Sets the lamp to its first turn after `now`, and leaves out those that are over.
@@ -22,7 +22,7 @@ int main() {
   // guide: use
   time::timer_heap due;
   lamp porch;
-  porch.when = time::instant{} + time::seconds(1);
+  porch.when = time::instant{} + 1_s;
   due.insert(porch);
 
   for (const int at : {1000, 2000, 7300, 8000}) { // when the program looks, in ms
