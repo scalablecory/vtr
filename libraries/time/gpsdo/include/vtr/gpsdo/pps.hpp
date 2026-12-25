@@ -82,6 +82,16 @@ public:
     return accept(t, second, qerr);
   }
 
+  // Where a second begins on the count, before its phase: the first edge's time and whole
+  // seconds of capture_hz from there. A sample's phase is counted from here, so a pulse of
+  // the oscillator's own is compared with GNSS time as (its time - grid(k)) - phase.
+  // Nothing before the first edge.
+  [[nodiscard]] constexpr std::optional<ref_time> grid(std::int64_t second) const noexcept {
+    if (!started_)
+      return std::nullopt;
+    return n0_ + ref_time{(second - k0_) * static_cast<std::int64_t>(c_.capture_hz), 0};
+  }
+
   // Forgets the counter history (a new anchor: the next edge has phase qErr - delay).
   constexpr void restart() noexcept {
     started_ = false;

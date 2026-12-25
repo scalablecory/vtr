@@ -406,11 +406,36 @@ TEST_CASE("twin: a converter that lost its settings is started again at that sec
     // Both count their reference periods from the release of RSTIDX: it is released again.
     CHECK_EQ(r->b.rstidx_releases, i + 2u);
     const std::uint64_t edges = n.edges, unpaired = r->fw.counters().unpaired;
+    const std::uint64_t used = n.pps_used, refused = n.refused;
     r->step();
     CHECK(n.edges - edges > 100); // the TCXO's 100, the PPS and the read-backs
     CHECK_EQ(r->fw.counters().unpaired, unpaired);
+    // The new index 0 is another moment, and the time goes on: the next pulse is taken.
+    CHECK_EQ(n.pps_used, used + 1);
+    CHECK_EQ(n.refused, refused);
   }
   CHECK_EQ(r->b.tdc_model[0].early + r->b.tdc_model[1].early, 0u);
+}
+
+TEST_CASE("twin: a board that starts within a second tells the OCXO's pulse as it is") {
+  const hat_params p = hardware();
+  // A quarter of a second and seven tenths of one before the first.
+  for (const std::int64_t before : {2'500'000, 7'000'000}) {
+    auto r = std::make_unique<rig>(p, 40, unit_config(p), before);
+    double told = 0;
+    for (int s = 0; s < 60; ++s) {
+      const second_report& rep = r->step();
+      REQUIRE(rep.ocxo_pps);
+      told = rep.ocxo_pps_offset - rep.local_phase;
+    }
+    // The pulse comes when the OCXO's own second is full, a channel's delay later. The delay
+    // of the receiver's pulse is in the unit's calibration.
+    const double truth =
+        p.tdc[static_cast<std::size_t>(clocksim::hat_input::ocxo_pps)].offset / ref_hz -
+        r->hat.last().truth.ocxo_phase;
+    std::printf("OCXO pulse told %.1f ns, in truth %.1f ns\n", told * 1e9, truth * 1e9);
+    CHECK(std::fabs(told - truth) < 4 * p.receiver.noise);
+  }
 }
 
 TEST_CASE("twin: a converter that does not answer is counted, and goes on when it does") {

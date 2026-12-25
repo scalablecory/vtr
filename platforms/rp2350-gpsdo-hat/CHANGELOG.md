@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Fixed: after a converter had been started again, the firmware refused every PPS, for good:
+  the new index 0 was taken for the first one. Reference time now goes on through it.
+- Fixed: the offset of the OCXO PPS, in `epoch` and in `$PVTRT`, was up to half a second
+  wrong, by where in a second the board had started. Before the first PPS there is none.
 - The twin counts how often the truth lies within the figure that the board tells its host
   (`hatproto::epoch::good_to()`, decision 0249). A pulse whose phase is no number counts as
   no pulse (`gpsdo`'s fix), for 84 bytes of code.

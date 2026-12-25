@@ -114,7 +114,8 @@ public:
   }
   std::int64_t release_rstidx() noexcept {
     ++rstidx_releases;
-    return 0; // the twin's reference index 0 is at PIO count 0 (clocksim/hat.hpp)
+    index_zero = now;
+    return index_zero * 15; // PIO ticks in a reference period
   }
   bool tdc_interrupt(unsigned t) noexcept { return tdc_model[t - 1].interrupt_low(); }
   std::size_t receiver_read(std::span<std::uint8_t> out) noexcept {
@@ -144,6 +145,9 @@ public:
 
   bool pi_booted = true;
   bool ocxo_on = false;
+  // In reference periods since the PIO began to count: now, and when RSTIDX was last
+  // released. The converters count from there.
+  std::int64_t now = 0, index_zero = 0;
   std::uint64_t rstidx_releases = 0;
   std::uint64_t discarded = 0; // windows left unpaired at a second's end
   std::vector<std::string> text;
@@ -209,9 +213,13 @@ struct rig {
   bool anchored = false;
   double anchor = 0.0;
   double channel_delay;
+  // How long the converters had counted when the simulation began, in reference periods: a
+  // board does not start at a whole second of GPS, or of its own OCXO's pulse.
+  std::int64_t before;
 
-  rig(const clocksim::hat_params& p, std::uint64_t seed, const firmware_config& c)
-      : hat(p, seed), fw(b, c), channel_delay(p.tdc[0].offset / 1e7) {
+  rig(const clocksim::hat_params& p, std::uint64_t seed, const firmware_config& c,
+      std::int64_t started_before = 0)
+      : hat(p, seed), fw(b, c), channel_delay(p.tdc[0].offset / 1e7), before(started_before) {
     hat.write_dacs(0, 0); // power-up: both DACs at code 0 until the firmware's first write
     fw.start();
     sync_dacs();
@@ -235,13 +243,15 @@ struct rig {
       auto& m = b.tdc_model[ch.tdc - 1];
       if (m.level(ch.channel - 1) >= m.depth() / 2) // the INTERRUPT is served
         fw.service_converters();
-      b.add_window(in, {e.earliest, e.span});
+      b.add_window(in, {e.earliest + before * 15, e.span});
       const auto raw = gpsdo::decode_result(std::span<const std::uint8_t, 6>(e.result),
                                             fw.core().config().converter);
       if (!raw && raw.error() == gpsdo::capture_error::empty)
         continue; // the converter took no result
-      const std::uint32_t refid =
+      const std::uint32_t index =
           (std::uint32_t{e.result[0]} << 16) | (std::uint32_t{e.result[1]} << 8) | e.result[2];
+      const std::uint32_t refid =
+          (index + static_cast<std::uint32_t>(before - b.index_zero)) & 0xffffff;
       const std::uint32_t stop =
           (std::uint32_t{e.result[3]} << 16) | (std::uint32_t{e.result[4]} << 8) | e.result[5];
       ++pushed;
@@ -249,6 +259,7 @@ struct rig {
         ++dropped;
     }
     fw.service_converters();
+    b.now = before + r.second * 10'000'000 + 1000; // the second's edges are behind
     const second_report& rep = fw.end_second();
     sync_dacs();
     if (!anchored && rep.loop.used) {

@@ -44,8 +44,8 @@ struct second_report {
   gpsdo::phase_sample gnss{}; // local minus GNSS
   gpsdo::phase_sample tcxo{}; // local minus TCXO (invalid on the second it re-anchors)
   double applied = 0.0;       // the steering change the codes realized this second
-  bool ocxo_pps = false;      // the OCXO PPS read-back was measured
-  double ocxo_pps_offset = 0; // its time less the second it marks, s (the channel's delay)
+  bool ocxo_pps = false;      // the OCXO PPS was measured, and there was a GNSS PPS before
+  double ocxo_pps_offset = 0; // its time less the second's, counted as gnss.phase is, s
   gpsdo::ensemble_time ensemble{};
   bool ensemble_valid = false;
   double local_phase = 0.0; // the loop's estimate of the OCXO less GNSS time, s
@@ -75,8 +75,18 @@ public:
         pps_(pps_config(c)), tcxo_(tcxo_config(c)), disc_(loop_config(c)), act_(actuator_config(c)),
         ens_(ensemble_config(c)) {}
 
-  // The PIO count of reference index 0's edge, recorded when RSTIDX was released.
+  // The PIO count of reference index 0's edge, recorded when RSTIDX was released. Reference
+  // time counts from the first one: after a later release the converters count from another
+  // edge, and what lies between the two is added to what they say. Both are edges of the
+  // reference, a whole number of periods apart (the coarse windows need the count exact to
+  // a tick or two, so rounding cannot take the wrong one).
   void set_coarse_at_zero(std::int64_t coarse) noexcept {
+    if (indexed_) {
+      const auto k = static_cast<std::int64_t>(c_.converter.coarse_per_ref);
+      const std::int64_t d = coarse - c_.converter.coarse_at_zero;
+      index_zero_.period += (d + (d < 0 ? -k : k) / 2) / k;
+    }
+    indexed_ = true;
     c_.converter.coarse_at_zero = coarse;
     conv_ = {gpsdo::tdc_converter(c_.converter), gpsdo::tdc_converter(c_.converter)};
   }
@@ -87,22 +97,23 @@ public:
     const unsigned t = channel_of(in).tdc - 1;
     if (in == input::tcxo || in == input::pi_clock)
       cal_[t].add(raw.stop); // uncorrelated with the reference: the code-density histogram
-    const auto time = conv_[t].convert(raw, w, cal_[t]);
-    if (!time) {
+    const auto since_index = conv_[t].convert(raw, w, cal_[t]);
+    if (!since_index) {
       ++n_.refused;
       if (in == input::gnss_pps)
         pps_failed_ = true;
       return;
     }
+    const gpsdo::ref_time time = *since_index + index_zero_;
     switch (in) {
     case input::gnss_pps:
       if (pps_seen_)
         ++n_.pps_duplicate;
-      pps_time_ = *time;
+      pps_time_ = time;
       pps_seen_ = true;
       break;
     case input::tcxo: {
-      const gpsdo::input_phase ph = tcxo_.add(*time);
+      const gpsdo::input_phase ph = tcxo_.add(time);
       if (ph.valid) {
         if (ph.segment != tcxo_segment_) { // re-anchored: the phase is not continuous
           tcxo_segment_ = ph.segment;
@@ -114,12 +125,12 @@ public:
       break;
     }
     case input::ocxo_pps:
-      ocxo_pps_ = *time;
+      ocxo_pps_ = time;
       break;
     case input::ensemble_pps:
     case input::ensemble_10m:
       if (readbacks_ < max_readbacks)
-        readback_[readbacks_++] = {in, *time};
+        readback_[readbacks_++] = {in, time};
       break;
     case input::clk_out:
     case input::pi_clock:
@@ -188,17 +199,15 @@ public:
     r.ensemble_valid = ensemble_on_ && ens_.status(0).started; // anchored to GNSS time
     // The loop's own estimate of the OCXO against GNSS, as the samples see it.
     r.local_phase = out_.phase - disc_.output_offset();
-    if (ocxo_pps_) {
-      // Its place in the OCXO's second, in [-0.5 s, 0.5 s): the PIO's divider started
-      // where it started, not at reference index 0.
+    if (const auto grid = pps_.grid(second_); ocxo_pps_ && grid) {
+      // In [-0.5 s, 0.5 s): the PIO's divider started where it started, which is any place
+      // in GNSS time's second.
       r.ocxo_pps = true;
       const auto hz = static_cast<std::int64_t>(c_.reference_hz);
-      std::int64_t p = ocxo_pps_->period % hz;
-      if (p < 0)
-        p += hz;
-      const gpsdo::ref_time in_second{p, ocxo_pps_->frac};
-      const double at = in_second.periods() / static_cast<double>(hz);
-      r.ocxo_pps_offset = at >= 0.5 ? at - 1.0 : at;
+      gpsdo::ref_time after = *ocxo_pps_ - *grid;
+      after.period %= hz;
+      const double at = after.periods() / static_cast<double>(hz);
+      r.ocxo_pps_offset = at >= 0.5 ? at - 1.0 : (at < -0.5 ? at + 1.0 : at);
     }
     // The next second starts empty.
     pps_time_.reset();
@@ -238,8 +247,10 @@ private:
   measurement_counters n_{};
   second_report report_{};
   std::int64_t second_ = 0;
-  double steer_ = 0.0;    // the total correction requested of the actuator
-  double realized_ = 0.0; // what its model says the codes give
+  bool indexed_ = false;         // the converters have an index 0
+  gpsdo::ref_time index_zero_{}; // the present one, in reference time (the first is 0)
+  double steer_ = 0.0;           // the total correction requested of the actuator
+  double realized_ = 0.0;        // what its model says the codes give
   bool calibrated_ = false;
   bool ensemble_on_ = false;
   // The second in progress.
