@@ -649,15 +649,10 @@ Each batch of 12l appends its components' items under its own heading below.
         type.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
       - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
-  - [ ] `trace_names.py` classes some of an application's functions as the platform's
-        (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
-        "Function start filename", which for a function that begins with an inlined call is
-        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
-        gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
-        `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
-        `main`'s address shows it). hello-web's error page shades frames by this class.
-        Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
-        `llvm-dwarfdump`'s `decl_file`.
+  - [x] A function that begins with an inlined call is classed by its own file, not by the
+        inlined function's: `trace_names.py` takes the outermost entry of
+        `llvm-symbolizer-20 --output-style=JSON`. In optimized Clang's
+        `throw_trace_awaited` seven of 63 functions had another's file, `main` among them.
   - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
         child of `fork()` that throws, and a signal handler that calls `find`, get on
         whatever other threads were doing (`throw_trace_linux_test`).
@@ -669,8 +664,8 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
         and fails a link with `-s`, each at build time. Wanted: a CMake error, at
         configure time, that names the package.
-  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
-        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
+  - [x] A coroutine without parameters is `bill()` in GCC's builds as in Clang's: GCC's
+        clone takes the frame's pointer, and `trace_names.py` names the coroutine itself.
 
 - [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
       handler reaches the code that was interrupted, on every target. Target example:
@@ -686,9 +681,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: an image has it without a line of code.
       - Holds 2: there is no call that anybody could forget or get wrong.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
-  - [ ] Defect: `tools/symbolize/symbolize.py` ends in a Python traceback (`KeyError:
-        'Address'`) when a frame's address lies before the image, such as `#3 0x0` in a
-        log. `guides_panic_qemu` shows it when `unwind_image.cpp` does not stop at 0.
+  - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
+        `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
 - [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
       image, and an exception that is too large found by the build. Target example:
       examples/cxxabi_target.cpp (new): the coffee machine without exception classes of

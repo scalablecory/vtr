@@ -189,8 +189,8 @@ stod
 ...
   _start
   task price_of(...)
-  task bill(...)
-  task order_page(...)
+  task bill()
+  task order_page()
   task vtr::detail::run_detached(...)
 ```
 

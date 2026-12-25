@@ -1,0 +1,307 @@
+# 0257: What a program says when it fails
+
+- Status: proposed (2026-12-25; nothing of it is built)
+- Date: 2026-12-25
+- Phase: 12m
+- Governs: `libraries/core/throw-trace/`, `libraries/core/unwind/`,
+  `libraries/core/cxxabi/`, `hal/linux/throw-trace-linux/`,
+  `hal/windows/throw-trace-windows/`, `tools/image-builder/trace_names.py`
+
+## Context
+
+A program with throw-trace knows where each exception was thrown, but has to print it by
+itself: a header of 49 lines on Linux, DbgHelp's calls on Windows, about 30 lines for a
+backtrace in an image. A backtrace from
+an interrupt handler ends at the interrupt. An image has no `std::runtime_error`, and
+learns only when it throws that an exception is too large. Phase 12m asks for the API
+under which the wanted program can be written (the owner, 2026-12-23: "improving the APIs
+itself from the perspetive of a shippable highly concise and understandable example").
+
+Bounds: strict pay-for-use; 0096 (what throws), 0105 and 0107 (what a trace holds), 0124
+(memory that is out is answered at once), 0205 (the heap) and 0230 stand. hello-web's
+calls, its error page and its log stay as they are.
+
+The calls are Claude's. The owner has not asked for them one by one. Every number below
+comes from a probe on this design ("What was tried"); a number that is an estimate says
+so.
+
+### The target programs
+
+Five, written first, in a commit of their own that stays off main until they compile:
+throw_trace_target.cpp (the bakery), interpose_target.cpp (four threads and an own C++
+library), throw_trace_windows_target.cpp (a trace into the program's log),
+unwind_target.cpp (an interrupt says where the program was) and cxxabi_target.cpp (a
+coffee machine). Each is in its component's `examples/`.
+
+## What the reader sees
+
+`throw_trace_target.cpp`, optimized, Clang 20 on Linux. The compiler made one function of
+several; the lines name them all. These are real frames, printed by a stand-in and named
+afterwards. The shared library's offsets are examples.
+
+```
+6.00 euros
+std::invalid_argument: stod
+  #0 0x7ffff7ca9277 (libstdc++.so.6+0xa9277)
+  #1 __gnu_cxx::__stoa(...) at string_conversions.h:85
+  #2 std::stod(...) at basic_string.h:4200
+  #3 add_up(...) at throw_trace_target.cpp:10
+  #4 main at throw_trace_target.cpp:18
+  #5 0x7ffff782a1ca (libc.so.6+0x2a1ca)
+  #6 0x7ffff782a28b (libc.so.6+0x2a28b)
+  #7 _start
+terminate, with this exception:
+std::invalid_argument: stod
+  ...
+  #3 add_up(...) at throw_trace_target.cpp:10
+  #4 main at throw_trace_target.cpp:22
+  ...
+terminate called after throwing an instance of 'std::invalid_argument'
+  what():  stod
+```
+
+The same from tasks: after the machine's frames, the tasks that waited, by name.
+
+```
+std::invalid_argument: stod
+  ...
+  #3 price_of(...) at bakery.cpp:20
+  #4 std::coroutine_handle::resume() at coroutine:137
+  #5 main at bakery.cpp:42
+  ...
+  task price_of(...)
+  task bill()
+  task order_page()
+```
+
+| Case | What is printed |
+|---|---|
+| No debug information, or an image without lines | `#3 add_up(...)`, from the name table |
+| No name table either | `#3 0x4011d6`, and once `image: BUILD-ID at 0x400000`, which `symbolize.py` reads |
+| A shared library's function | `#0 0x7ffff7ca9277 (libstdc++.so.6+0xa9277)` |
+| More than 16 frames | `(and their callers: a trace holds 16)` |
+| More than 16 waiting tasks | `(and the tasks that wait for these)` |
+| No `std::exception` | its type alone, `bakery::closed`, then its frames |
+| A cause (`std::throw_with_nested`) | `caused by TYPE: TEXT` and its frames; after 8, `(and more causes)` |
+| A copy, or one never thrown | `(no trace)`, and nothing of another throw's |
+| Traces were dropped earlier, for want of memory | `(no trace; 3 throws had no memory for theirs)`, as this may be one |
+| A null `exception_ptr` | `no C++ exception` |
+| `what()` with several lines | the further lines indented under the first |
+| `what()` with other control bytes, or over 1 KB | the bytes as `\x1b`; cut, with `...` |
+| `what()` returns null | `(no text)` |
+
+A text from outside can therefore print neither a false frame nor a terminal's commands.
+
+## Decision
+
+### throw-trace
+
+1. **`print`**, in a header of its own, print.hpp: `print(const std::exception&)` and
+   `print(const std::exception_ptr&)`, both `noexcept`, to standard error or the board's
+   console. The second is for `catch (...)`, with `std::current_exception()`, and for an
+   exception kept until later. The same calls in an image, on Linux and on Windows.
+2. **`print(e, line)`** hands each line, without its newline, to a callable that takes a
+   `std::string_view`. It need not be `noexcept`: what it throws ends the printing and
+   goes no further, since a log that fails must not replace the failure it was to report.
+   (The first sketch demanded `noexcept`. The first sink that anybody writes did not
+   compile.)
+3. **What it promises.** On Linux and in an image it takes no heap and no exception slot,
+   so it works for `std::bad_alloc` and with a full pool. A line is one write; no lock is
+   held across the callable, so a callable that prints does not hang. Not from a signal or
+   interrupt handler. On Windows DbgHelp takes memory: where it fails, the line has the
+   module and the offset. In an image it returns when the console has taken the text, and
+   nothing else on that core runs meanwhile, so a request path takes the callable form.
+4. **`print_uncaught()`**: from then on, an exception that ends the program is printed
+   first, then the program ends as before. It covers what nobody catches, what leaves a
+   `noexcept` function and what leaves a detached task. The heading is "terminate, with
+   this exception:", because `terminate` in a handler (a `std::thread` nobody joined) has
+   a current exception that is not its reason. A handler set earlier runs afterwards; one
+   set later replaces it, and a second call puts it back. On Windows each thread has its
+   own terminate handler. A callback at thread start sets it, so threads started after the
+   call are covered.
+5. **A detached task's panic has its trace** when `print_uncaught()` is called.
+   `escaped_detached` in `libraries/core/coro/include/vtr/coro/detached.hpp` becomes a
+   weak definition in the same header, which the printer's own replaces at link time; the
+   panic's message stays. On Windows, where a weak function in a header does not link, a
+   pointer that is null until the call stands in: 8 bytes and one test, in the cold
+   function. In an image `std::terminate` is weak in the same way.
+6. **`find(const std::exception_ptr&)`** beside today's `find`. libstdc++ answers through
+   the type information's own conversion, without a rethrow, so no slot is taken; `print`
+   finds a cause the same way.
+7. **File and line come from a table written by the build.** `trace_names.py` adds to the
+   name table, for each call in the program, its file, its line and the functions inlined
+   there. The process reads that table, never DWARF or a PDB of its own: the reader checks
+   every offset against the table's size, a parent comes before its child, so a damaged
+   table gives wrong or missing lines and neither a crash nor a loop. Windows asks
+   DbgHelp, as its examples do today.
+   On by default for programs that call `vtr_trace_names`; an image asks for it (`LINES`),
+   because it is large there; `vtr_app` keeps names alone, so hello-web does not change.
+8. **The table of traces grows** in a hosted program: the first 16 (Windows 32) static as
+   now, then further blocks from the system, never given back, found without a lock. A
+   refusal is counted as today. That is 0124's "resources grow", instead of a number for
+   the user to choose.
+9. **A static C++ runtime on Linux** (`-static-libstdc++`, `-static`): the target
+   `vtr::throw-trace-capture-static`, which wraps the throw at link time as an image does.
+   Linked with a shared runtime by mistake, it says so and ends when the program starts.
+10. **`name_table` takes an address**, with the program's start and end, and refuses one
+    outside.
+11. **`vtr_trace_names` looks for its LLVM tools at configure time** and names the
+    package, `llvm-20`. `-s` in the target's or the project's link options is refused
+    there too.
+
+### unwind
+
+12. **`vtr::platform::print_trace()`** prints the calls that lead to it, in an image, from
+    ordinary code or an interrupt handler, in the form of a panic's trace. It replaces the
+    30 lines of `unwind_image.cpp`.
+13. **Through an interrupt.** The three HALs' entry stubs get an unwind table that marks
+    an interrupted frame; `cursor` already looks such a frame up at its own address. The
+    tables stand in an object of their own, which `print_trace()` links, so an image
+    without it has none. On RISC-V the stack switch keeps the interrupted address in a
+    word of its frame that is free today: two instructions for an interrupt with a hook,
+    none for others. The object of its own was tried on x86-64; on the other two the
+    table stood in the stub's file.
+14. **The first and last instructions.** On x86-64 and RISC-V the tables the images have
+    are exact in compiled code, but for four instructions of the x86-64 start-up. On
+    64-bit Arm they are not: Clang describes the stack only after the prologue.
+    `-fasynchronous-unwind-tables` makes them exact and costs 48,372 bytes in hello_web,
+    so it is a CMake option, `VTR_ASYNC_UNWIND_TABLES`, off by default. Without it the
+    interrupted function is always named, and a caller can be missing or wrong when the
+    interrupt hits a prologue or an epilogue: 37 of 6,219 instructions in the probe.
+15. **An image that crashes gains by it.** A page fault's report ends at the entry stub
+    today. With item 13's object linked it names the function that failed and its callers.
+    The platforms link it only with `print_trace()`; whether every image gets it is the
+    leads' choice (Open questions).
+
+### cxxabi
+
+16. **`<stdexcept>` in an image**, in the tree, because libstdc++'s refuses to compile
+    there: `logic_error`, `runtime_error` and their seven children, with a constructor
+    from `const char*`. There is none from `std::string`, which an image does not have. A
+    text in the image's read-only data is kept by address and takes no memory. Any other
+    is copied to the heap, with a count that copies share.
+17. **When no memory is left for the text**, the exception is thrown all the same, with
+    its own type, and `what()` is "(no memory was left for this error's text)". A hosted
+    runtime throws `std::bad_alloc` instead. Here the type decides which handler runs, and
+    the first failure is the one to report. The answer comes at once (0124).
+18. **An exception that is too large does not link.** A step after the link of each image
+    reads the code: the size is a constant in the first argument's register at each call
+    of `__cxa_allocate_exception`. It fails with "brew() throws
+    std::_Nested_exception<...>, 96 bytes; an exception slot has 64
+    (VTR_EXCEPTION_BYTES)". A size it cannot read fails as well, with the function's name;
+    the run-time panic stays. A check in the compiler cannot do this: the library cannot
+    see a plain `throw`.
+19. **`VTR_EXCEPTION_SLOTS` (4) and `VTR_EXCEPTION_BYTES` (64)** are CMake cache variables
+    of a build, since its images share one runtime library. The guide says what takes a
+    slot: each exception held, by a handler or an `exception_ptr`, and each cause, on its
+    core. With none left the image panics.
+
+## Who uses it
+
+| New | User |
+|---|---|
+| `print`, `print(e, line)` | the examples of three components, each of which prints by itself today |
+| `print_uncaught`, a detached task's trace | `throw_trace_uncaught.cpp`; any program with `start_detached` |
+| lines for inlined functions | `print`; the examples need `noinline` today |
+| `find(exception_ptr)` | `print`, for `catch (...)` |
+| `print_trace`, the stubs' tables | `unwind_image.cpp`, `interrupt_hook.cpp`; a crash report, if chosen |
+| `capture-static` | outside: a program shipped for many Linux versions |
+| the table that grows | outside: 32 threads that throw at once lose one trace in six today |
+| `<stdexcept>`, the size check | outside: an image's application code; the check also guards `hello_web`'s 20 throws |
+| `VTR_EXCEPTION_SLOTS`, `_BYTES` | outside: an image that keeps more than four failures |
+
+The size check has no failing program in the tree: its largest exception has 24 bytes.
+
+## What it costs
+
+| | Who does not use it | Who does |
+|---|---|---|
+| `print` with lines | 0 | 6.0 KB (Arm) to 10.1 KB (x86-64) of code as prototyped; the name reader's 1.7 KB is there already |
+| line table | 0 | 1.2 to 4.3 KB for the examples; 178 KB for hello_web (its name table: 76 KB) |
+| a throw | 0 | as today: 1.2 to 2.0 µs more on Linux, 0.8 on Windows; `print` adds nothing to it |
+| detached task | 0 on Linux and in images; Windows: 8 bytes and a test | the printer |
+| interrupted frames | 0 | x86-64: 120 bytes of table |
+| exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
+| `<stdexcept>` | 0 | 0.8 KB for two classes as prototyped; 24 bytes an object |
+| the size check | no bytes; 1.7 s at hello_web's link, 7.8 s at the RISC-V test image's | the same |
+
+The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
+The build time needs work before it lands: 7.8 s is too much for one small image.
+
+## Alternatives
+
+- **DWARF read in the process.** File and line without a build step, also for shared
+  libraries. It means `.debug_line`, `.debug_info` with its abbreviations and ranges for
+  the inlined functions, and split and compressed forms: a parser of a file that may be
+  damaged, run while the program is failing. The table needs none of it, and works in an
+  image. Left out, not half built.
+- **A tool afterwards only.** `symbolize.py` stays for programs without a table; as the
+  only way it asks a user for a second step for each failure.
+- **Lines in every image by default**: hello_web would grow by 178 KB.
+- **`print` as a string or a `std::formatter`**: needs memory when memory is out.
+- **A guide's lines instead of `print_uncaught`**: it is seven lines on Linux, but wrong
+  on Windows (threads) and impossible for a detached task.
+- **The weak function in coro's library, not its header**: measured first. The linker
+  takes the first definition it meets, so with throw-trace before coro on the command line
+  a program got the printer without asking.
+- **The stubs' tables in the stubs' own file**: every image pays them.
+- **Reading a function's instructions** to find the return address in a prologue on Arm:
+  no table, but a decoder that must know what each compiler emits.
+- **`std::bad_alloc` when a text finds no memory**: see 17.
+
+## Left out
+
+- `/MD` on Windows. The runtime is then another module's code, which the linker cannot
+  wrap. The build's message names the reason. A vectored exception handler could see those
+  throws: an open item, not tried.
+- The line at which a waiting task waits (0107 item 5).
+- Lines of functions in shared libraries: their file and offset are printed.
+- A program that unloads a library while it keeps an exception from it: the guide says
+  that the library has to stay.
+
+## Open questions
+
+For the leads, not the owner:
+
+- Whether every image's crash report goes through the interrupt (item 15), for 120 bytes
+  on x86-64. hello-web's image is the Linux lead's; Claude would say yes.
+- `escaped_detached` is in coro, which this work changes in one place.
+
+## Evidence
+
+### What was tried
+
+Probes of 2026-12-25; none is in the tree.
+
+- **Interrupts, x86-64** (QEMU with KVM): a debug exception after every instruction of a
+  program with calls, `alloca`, pushed arguments, `std::sort` and `memcpy`, and in each a
+  walk compared with a list of return addresses kept beside it. 10,356 instructions, 825
+  of them the first of a function or after a return, none wrong; the same with the tables
+  in an object of their own.
+- **64-bit Arm** (QEMU): the same by software step. 6,219 instructions; 37 wrong with
+  today's tables, none with asynchronous ones.
+- **RV32** (QEMU, one instruction at a time): 5,743 timer interrupts at 112 places, 120 at
+  a return, 70 at a `cm.push`; none wrong. Not every instruction: the machine has no step.
+- **The tables read, not run**: each instruction of hello_web that moves the stack pointer
+  compared with the table. x86-64: 4 of 21,755 differ, all in start-up (`efi_main` and
+  `setup_cpu`). Arm: 2,003 of 2,023 stack moves differ, and 1 of 4,446 with asynchronous
+  tables.
+- **`exception_ptr` to `std::exception` without a throw**: ten kinds of exception, GCC 14
+  and Clang 20, `-O0` and `-O2`, each as a real `catch` decides. libstdc++ only: the
+  image's `type_info.hpp` has the same `__do_catch`, not yet called this way.
+- **A static runtime**: throws traced in all 12 combinations of two compilers, two linkers
+  and the static forms, the library's own throws and threads included.
+- **Sizes from the code**: every throw read in hello_web (x86-64: 20, Arm: 14), in
+  `web_error_test` for five presets (17 each) and in RISC-V's `unwind_frames` (41).
+  Cortex-M was not tried.
+- **The weak function**: GCC and Clang on Linux with both linkers, right in either order
+  from the header; Windows refuses it. In hello_web (x86-64) no function changed its size;
+  `.text` grew by 16 bytes of padding and `.data` shrank by 16. In
+  `throw_trace_awaited` (Linux, Clang) no section changed.
+- **Windows threads**: a handler set in `main` was not called for a throw in another
+  thread, nor a process-wide exception filter; from a callback at thread start it was.
+- **A fresh reader** had the header alone and was asked to break it: 15 findings. Items 2
+  (a callable without `noexcept`), 3, 4 (heading, a later handler, Windows threads), 19
+  and the rows for a copy, a null pointer and hostile text come from it.
+- **Not tried**: the table that grows, `print` on Windows, and the whole of `print`
+  running in an image.

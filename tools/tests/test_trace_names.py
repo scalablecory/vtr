@@ -2,6 +2,7 @@
 front-coded layout (decoded here as names.hpp reads it), and the table of a small ELF the
 test links (its functions' offsets from __image_start, its type names)."""
 import importlib.util
+import json
 import os
 import shutil
 import struct
@@ -104,6 +105,20 @@ class Names(unittest.TestCase):
         self.assertEqual(got[:6], [b'fail()', b'vtr::task::step(...)', b'fail()', b'fail()',
                                    b'a<...>::f<...>(...)', b'memcpy'])
         self.assertTrue(got[6].startswith(b'fail') and got[6] != b'fail()', got[6])
+
+    def test_gccs_coroutine_clones_are_named_as_the_coroutine(self):
+        # GCC's clone takes the frame's pointer; the coroutine takes nothing, or a store.
+        self.assertEqual(trace_names.short_names([
+            '_Z4billPZ4billvE14_Z4billv.Frame.actor',
+            '_Z4billPZ4billvE14_Z4billv.Frame.destroy',
+            '_Z4billPZ4billvE14_Z4billv.Frame.actor.cold', '_Z4billv.cold',
+            '_Z4shipPZ4shipR5storeE20_Z4shipR5store.Frame.actor',
+            '_ZN3bar4till4lookEPZNKS0_4lookEvE26_ZNK3bar4till4lookEv.Frame.actor']),
+            [b'bill()', b'bill()', b'bill() (.actor.cold)', b'bill() (.cold)', b'ship(...)',
+             b'bar::till::look() const'])
+        # A frame type that names no coroutine leaves the clone's name as it is.
+        self.assertEqual(trace_names.without_frame('_Z1gE9_Z1fv.Frame.actor'),
+                         '_Z1gE9_Z1fv.Frame.actor')
 
     def test_a_long_name_is_cut(self):
         long = '_Z' + str(300) + 'x' * 300 + 'v'
@@ -367,28 +382,40 @@ class Clones(unittest.TestCase):
 class Symbolizer(unittest.TestCase):
     """declaring_files on a symbolizer's output (a stand-in script prints it)."""
 
+    @staticmethod
+    def frame(name, file, declared, start):
+        return {'Column': 0, 'Discriminator': 0, 'FileName': file, 'FunctionName': name,
+                'Line': 4, 'StartAddress': start, 'StartFileName': declared, 'StartLine': 3}
+
     # A path as a build's debug information holds it: through the build directory.
-    OUTPUT = ('0x1000\nf()\n  Filename: /t/a.cpp\n  Function start filename: /t/b/../a.cpp\n'
-              '  Function start line: 3\n  Function start address: 0x1000\n  Line: 4\n\n'
-              # the debug information of a dropped function: it starts elsewhere
-              '0x1060\ng()\n  Filename: /t/b.hpp\n  Function start filename: /t/b.hpp\n'
-              '  Function start address: 0x0\n\n'
-              # no debug information
-              '0x10a0\nh\n  Filename: ??\n  Function start address: 0x10a0\n\n'
-              # GCC's coroutine ramp: its declaring file shown as <invalid>
-              '0x10e0\nship(store&)\n  Filename: /t/b/../c.cpp\n'
-              '  Function start filename: <invalid>\n  Function start address: 0x10e0\n\n'
-              # the same, of a function the debug information starts elsewhere
-              '0x1120\nk()\n  Filename: /t/d.cpp\n'
-              '  Function start filename: <invalid>\n  Function start address: 0x1100\n\n')
+    ANSWERS = [
+        ('0x1000', [('f()', '/t/a.cpp', '/t/b/../a.cpp', '0x1000')]),
+        # the debug information of a dropped function: it starts elsewhere
+        ('0x1060', [('g()', '/t/b.hpp', '/t/b.hpp', '0x0')]),
+        # no debug information
+        ('0x10a0', [('h', '', '', '0x10a0')]),
+        # GCC's coroutine ramp: its declaring file not known, as either style shows it
+        ('0x10e0', [('ship(store&)', '/t/b/../c.cpp', '', '0x10e0')]),
+        ('0x10f0', [('load(store&)', '/t/c.cpp', '<invalid>', '0x10f0')]),
+        # the same, of a function the debug information starts elsewhere
+        ('0x1120', [('k()', '/t/d.cpp', '', '0x1100')]),
+        # a function that begins with an inlined call
+        ('0x1140', [('take()', '/t/pool.hpp', '/t/pool.hpp', '0x1140'),
+                    ('main', '/t/a.cpp', '/t/a.cpp', '0x1140')]),
+        # a program part that the symbolizer cannot read
+        ('0x1160', None)]
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.script = os.path.join(self.dir, 'symbolizer')
         with open(os.path.join(self.dir, 'out.txt'), 'w') as f:
-            f.write(self.OUTPUT)
+            for address, frames in self.ANSWERS:
+                entry = {'Address': address, 'ModuleName': 'x.elf'}
+                if frames is not None:
+                    entry['Symbol'] = [self.frame(*one) for one in frames]
+                f.write(json.dumps(entry) + '\n')
         with open(self.script, 'w') as f:
-            f.write('#!/bin/sh\ncat > /dev/null\ncat %s\n' % os.path.join(self.dir, 'out.txt'))
+            f.write('#!/bin/sh\nexec grep -F -f - %s\n' % os.path.join(self.dir, 'out.txt'))
         os.chmod(self.script, 0o755)
         self.saved = trace_names.SYMBOLIZER
         trace_names.SYMBOLIZER = self.script
@@ -398,12 +425,18 @@ class Symbolizer(unittest.TestCase):
         shutil.rmtree(self.dir)
 
     def test_only_a_function_starting_at_the_address_gets_its_file(self):
-        self.assertEqual(trace_names.declaring_files('x.elf', [0x1000, 0x1060, 0x10a0]),
-                         {0x1000: '/t/a.cpp', 0x10e0: '/t/c.cpp'})
+        self.assertEqual(
+            trace_names.declaring_files('x.elf', [0x1000, 0x1060, 0x10a0, 0x1160]),
+            {0x1000: '/t/a.cpp'})
 
-    def test_an_invalid_declaring_file_is_the_first_lines_file(self):
-        files = trace_names.declaring_files('x.elf', [0x10e0, 0x1120])
-        self.assertEqual((files.get(0x10e0), files.get(0x1120)), ('/t/c.cpp', None))
+    def test_an_unknown_declaring_file_is_the_first_lines_file(self):
+        files = trace_names.declaring_files('x.elf', [0x10e0, 0x10f0, 0x1120])
+        self.assertEqual((files.get(0x10e0), files.get(0x10f0), files.get(0x1120)),
+                         ('/t/c.cpp', '/t/c.cpp', None))
+
+    def test_a_function_that_begins_with_an_inlined_call_has_its_own_file(self):
+        self.assertEqual(trace_names.declaring_files('x.elf', [0x1140]).get(0x1140),
+                         '/t/a.cpp')
 
     def test_a_clone_without_its_own_file_is_classed_with_its_coroutine(self):
         functions = {0x1000: (4, '_Z1fv.resume'), 0x1060: (4, '_Z1fv.cleanup'),
