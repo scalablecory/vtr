@@ -2659,6 +2659,10 @@ Done:
   broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
+  `decisions.py governs --write NNNN...` for the named records only (it rewrites 55 others
+  today); `probe.py --preset windows-clang` that also runs the program; and `merge.py tests`
+  finds the hello-web tests for a change to `platforms/web-host` alone, where it finds none.
 
 Done:
 

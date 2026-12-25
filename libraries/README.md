@@ -19,7 +19,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-json, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
-| [`media/`](media/README.md) | audio, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas |
+| [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept, drive |
 | [`formats/`](formats/README.md) | json |
@@ -79,6 +79,7 @@ unavoidable.
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/linux/x509-linux` | `vtr::x509-linux` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
+| `hal/windows/audio-effect-windows` | `vtr::audio-effect-windows` | `<vtr/audio_effect/...>` | `vtr::audio_effect` |
 | `hal/windows/dns-windows` | `vtr::dns-windows` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |

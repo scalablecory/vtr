@@ -1,0 +1,236 @@
+// What Windows' audio engine hands to an effect, as objects of a test: an output, its store
+// for settings, a service that takes log lines. They keep to what their interfaces' reference
+// says, and count their references, so that a test sees one that was not given back.
+#pragma once
+#include "windows.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace vtr::audio_effect::testing {
+using windows::holding;
+using windows::lock;
+
+// An object that lives where a test puts it. `count` is 1 when nobody else has a reference.
+template <class Face>
+class counted : public Face {
+public:
+  STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
+    const bool mine = iid == __uuidof(IUnknown) || iid == __uuidof(Face);
+    *out = mine ? this : nullptr;
+    if (!mine)
+      return E_NOINTERFACE;
+    AddRef();
+    return S_OK;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++count; }
+  STDMETHODIMP_(ULONG) Release() override { return --count; }
+  std::atomic<ULONG> count{1};
+};
+
+struct stored_value {
+  PROPERTYKEY key;
+  PROPVARIANT value; // of a type that holds no memory
+};
+inline bool operator==(const PROPERTYKEY& a, const PROPERTYKEY& b) {
+  return a.fmtid == b.fmtid && a.pid == b.pid;
+}
+
+// The settings of one effect on one output, for every program that opens them.
+class fake_store final : public counted<IAudioSystemEffectsPropertyStore> {
+public:
+  // One opening of the store. What is set counts once it is committed.
+  class opened final : public IPropertyStore {
+  public:
+    opened(fake_store& of, bool writes) : of_(of), writes_(writes) {}
+    virtual ~opened() = default;
+    STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
+      const bool mine = iid == __uuidof(IUnknown) || iid == __uuidof(IPropertyStore);
+      *out = mine ? this : nullptr;
+      if (!mine)
+        return E_NOINTERFACE;
+      AddRef();
+      return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++count_; }
+    STDMETHODIMP_(ULONG) Release() override {
+      const ULONG left = --count_;
+      if (left == 0) {
+        --of_.open;
+        delete this;
+      }
+      return left;
+    }
+    STDMETHODIMP GetCount(DWORD*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetAt(DWORD, PROPERTYKEY*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetValue(REFPROPERTYKEY key, PROPVARIANT* out) override {
+      if (key.pid == of_.unreadable)
+        return E_FAIL;
+      const holding held(of_.lock_);
+      *out = of_.value(key);
+      return S_OK;
+    }
+    STDMETHODIMP SetValue(REFPROPERTYKEY key, REFPROPVARIANT value) override {
+      if (!writes_ || key.pid == of_.unwritable)
+        return STG_E_ACCESSDENIED;
+      set_.push_back({key, value});
+      return S_OK;
+    }
+    STDMETHODIMP Commit() override {
+      if (of_.full)
+        return E_FAIL;
+      of_.store(set_);
+      set_.clear();
+      return S_OK;
+    }
+
+  private:
+    fake_store& of_;
+    bool writes_;
+    std::atomic<ULONG> count_{1};
+    std::vector<stored_value> set_;
+  };
+
+  STDMETHODIMP OpenUserPropertyStore(DWORD access, IPropertyStore** out) override {
+    *out = nullptr;
+    if (closed)
+      return E_FAIL;
+    if (read_only && access != STGM_READ)
+      return E_ACCESSDENIED;
+    ++open;
+    *out = new opened(*this, access != STGM_READ);
+    return S_OK;
+  }
+  STDMETHODIMP OpenDefaultPropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+  STDMETHODIMP OpenVolatilePropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+  STDMETHODIMP ResetUserPropertyStore() override { return E_NOTIMPL; }
+  STDMETHODIMP ResetVolatilePropertyStore() override { return E_NOTIMPL; }
+  STDMETHODIMP RegisterPropertyChangeNotification(
+      IAudioSystemEffectsPropertyChangeNotificationClient*) override {
+    return E_NOTIMPL;
+  }
+  STDMETHODIMP UnregisterPropertyChangeNotification(
+      IAudioSystemEffectsPropertyChangeNotificationClient*) override {
+    return E_NOTIMPL;
+  }
+
+  // What is stored under a key, VT_EMPTY for nothing.
+  PROPVARIANT value(const PROPERTYKEY& key) const {
+    const auto at = std::ranges::find(values_, key, &stored_value::key);
+    PROPVARIANT none;
+    PropVariantInit(&none);
+    return at != values_.end() ? at->value : none;
+  }
+  // Stores values, and then tells of each change, on the thread that calls.
+  void store(const std::vector<stored_value>& values) {
+    {
+      const holding held(lock_);
+      for (const auto& each : values) {
+        const auto at = std::ranges::find(values_, each.key, &stored_value::key);
+        if (at != values_.end())
+          at->value = each.value;
+        else
+          values_.push_back(each);
+      }
+    }
+    if (changed)
+      for (const auto& each : values)
+        changed(each.key);
+  }
+
+  std::function<void(const PROPERTYKEY&)> changed;
+  std::atomic<int> open{0}; // openings that were not given back
+  // Faults: no opening at all, none for writing, a key that cannot be read or written, and no
+  // room for what is committed.
+  std::atomic<bool> closed{false}, read_only{false}, full{false};
+  std::atomic<DWORD> unreadable{0}, unwritable{0};
+
+private:
+  lock lock_;
+  std::vector<stored_value> values_;
+};
+
+// An output, which has a store for the effect with the id `whose`, and no other.
+class fake_device final : public counted<IMMDevice> {
+public:
+  explicit fake_device(const GUID& whose) : whose_(whose) {}
+  STDMETHODIMP Activate(REFIID iid, DWORD, PROPVARIANT* how, void** out) override {
+    *out = nullptr;
+    if (iid != __uuidof(IAudioSystemEffectsPropertyStore))
+      return E_NOINTERFACE;
+    if (how == nullptr || how->vt != VT_CLSID || *how->puuid != whose_)
+      return E_INVALIDARG;
+    return store.QueryInterface(iid, out);
+  }
+  STDMETHODIMP OpenPropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+  STDMETHODIMP GetId(LPWSTR*) override { return E_NOTIMPL; }
+  STDMETHODIMP GetState(DWORD*) override { return E_NOTIMPL; }
+  fake_store store;
+
+private:
+  GUID whose_;
+};
+// The devices of a stream, of which the second is the output.
+class fake_devices final : public counted<IMMDeviceCollection> {
+public:
+  explicit fake_devices(fake_device& output) : output_(output) {}
+  static constexpr UINT output_place = 1;
+  STDMETHODIMP GetCount(UINT* out) override {
+    *out = 2;
+    return S_OK;
+  }
+  STDMETHODIMP Item(UINT place, IMMDevice** out) override {
+    *out = nullptr;
+    if (place != output_place)
+      return E_INVALIDARG;
+    output_.AddRef();
+    *out = &output_;
+    return S_OK;
+  }
+
+private:
+  fake_device& output_;
+};
+
+// Windows' log for effects, whose lines a test can read.
+class fake_log final : public counted<IAudioProcessingObjectLoggingService> {
+public:
+  void STDMETHODVCALLTYPE ApoLog(APO_LOG_LEVEL, LPCWSTR format, ...) override {
+    wchar_t wide[512];
+    va_list more;
+    va_start(more, format);
+    _vsnwprintf_s(wide, _TRUNCATE, format, more);
+    va_end(more);
+    std::string line;
+    for (const wchar_t* c = wide; *c != 0; ++c)
+      line += *c < 128 ? static_cast<char>(*c) : '?';
+    const holding held(lock_);
+    lines_.push_back(std::move(line));
+  }
+  std::vector<std::string> lines() {
+    const holding held(lock_);
+    return lines_;
+  }
+
+private:
+  lock lock_;
+  std::vector<std::string> lines_;
+};
+class fake_services final : public counted<IServiceProvider> {
+public:
+  explicit fake_services(fake_log& log) : log_(log) {}
+  STDMETHODIMP QueryService(REFGUID service, REFIID iid, void** out) override {
+    *out = nullptr;
+    return service == windows::logging_service ? log_.QueryInterface(iid, out) : E_NOINTERFACE;
+  }
+
+private:
+  fake_log& log_;
+};
+} // namespace vtr::audio_effect::testing

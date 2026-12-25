@@ -8,6 +8,8 @@
 #include <vtr/audio/loudness.hpp>
 #include <vtr/audio/player.hpp>
 #include <vtr/audio/rate.hpp>
+#include <vtr/audio_effect/effect.hpp>
+#include <vtr/audio_effect/wave_format.hpp>
 #include <vtr/audio_sample/decoder.hpp>
 #include <vtr/audio_sample/dither.hpp>
 #include <vtr/audio_transition/switcher.hpp>
@@ -40,6 +42,15 @@ struct chip {
 struct chime {
   std::span<const float> samples;
   audio::form form() const noexcept { return {48000, 1}; }
+};
+
+// An effect with a knob, which another thread or an interrupt's task turns.
+struct warm {
+  static constexpr vtr::audio_effect::about about{
+      .id = "8d2f6b7a-51c3-4e0f-a7d4-3b9c1e5f7a60", .name = "Warm", .maker = "Probe"};
+  double bass = 3;
+  static constexpr auto knobs = vtr::audio_effect::knobs(&warm::bass, "bass", 0, 6);
+  auto effects() const { return std::tuple{audio::low_shelf(200_Hz, audio::decibels(bass))}; }
 };
 
 } // namespace
@@ -76,6 +87,11 @@ bool audio_probe(std::span<const std::byte> file, std::span<float> room, double 
   good = good && bell.play(sound, {.again = true}) && bell.fade_to(sound, audio::duration(1)) &&
          bell.fill(room) == 0 && box.process(room) == 0 &&
          box.set(vtr::contour::enhancer{.treble_db = 4}).has_value();
+
+  vtr::audio_effect::running<warm> knobs({.rate = 48000, .channels = 2});
+  const auto told = vtr::audio_effect::read_wave_format(file);
+  good =
+      good && !knobs.turn({.strength = 0.5}) && !knobs.process(room) && told && told->channels == 2;
 
   audio::player<2, audio::same_rate> small(audio::stereo(48000));
   audio::chain call{audio::stereo(8000), audio::to_rate(48_kHz), audio::limiter{}};

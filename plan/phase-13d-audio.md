@@ -224,16 +224,24 @@ the owner.
         each driver and not globally. Equalizer APO works on other vendors' outputs (from
         general knowledge, not looked up); how, and what breaks on Windows 11, is to be
         read up. `PKEY_CompositeFX_EndpointEffectClsid` holds several EFX on one output
-        (since Windows 10 1803), so the vendor's own effect need not be replaced.
+        (since Windows 10 1803); a pack of ours may still take the place of the vendor's.
       - What the audio engine's process accepts: which signature a DLL needs, and what
         stops working (protected content) without one.
       - What passes an EFX by. It is applied to raw streams too; exclusive mode and
         hardware offload are not in the pages that were read.
       - Which headers and import libraries the `windows-clang` toolchain has. The
         interfaces are implemented here, not taken from Microsoft's sample base class.
-- [ ] The adapter: `IAudioProcessingObject`, `IAudioProcessingObjectConfiguration`,
-      `IAudioProcessingObjectRT`, `IAudioSystemEffects3` and
-      `IAudioProcessingObjectNotifications`, with the class factory. What holds:
+      - [x] Written as a proposal: decision 0254, with the lead's changes of 2026-12-25.
+      - [ ] What reading could not settle, and the virtual machine must: whether Windows
+            takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
+            and which signature the engine asks for. The record has the experiment as a
+            list of steps, and what we do in each outcome.
+- [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
+      operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
+      with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
+      `IAudioProcessingObjectConfiguration`, `IAudioProcessingObjectRT`,
+      `IAudioSystemEffects3` and `IAudioProcessingObjectNotifications`, with the class
+      factory. What holds:
       - The real-time call takes no lock, allocates nothing, waits for nothing and touches
         no pageable memory, code included. The chain's storage is taken when the format is
         locked. `contour` allocates nothing already.
@@ -241,28 +249,46 @@ the owner.
         that cannot go on passes the sound through unchanged. Windows turns effects off for
         an output after ten failures, so a refusal is told apart from a fault.
       - Float32 at the engine's rate, with the channel counts and rates that the chain
-        takes; for any other it says so at the format question, never by silence.
+        takes. Another rate or more channels pass through unchanged, and the effect shows
+        as off and says why: a refusal would count towards the ten failures, which turn
+        the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
+      - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
+            reference is not known.
+      - [ ] An effect that began with a setting that it cannot have stays off until the
+            output starts anew, also when the knob is turned back.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
       that they last over a restart, and turned while music plays without a click, by the
       chain's own ramps. On and off through `IAudioSystemEffects3`, by which Windows can
       show the effect. A boost can go over full scale: decide with a measurement whether
       `audio`'s limiter ends the chain by default. A window with the knobs is a later item;
       a command-line program that sets them comes first.
-- [ ] Tests that need no installed driver: a host in the test process that loads the DLL
+      - [x] The knobs, the strength, on and off, from the store's interface to the audio
+            thread, and `settings<Effect>` for a program, against a store of the test's.
+      - [ ] `default_output()`, which gives a program the store of a real output, and
+            whether a program without administrator rights may write there.
+      - [ ] The command-line program.
+      - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
+- [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
-      with an allocation trap and a lock check on the audio call, and its output equal to
-      the bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      with a trap for every call to Windows on the audio call, and its output equal to the
+      bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
+            their numbers in the READMEs, with those of Contour's block.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
       real one: install, hear or record the difference, turn it off, remove it, and find
       the output as it was. The removal is written and tested before the installation.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
+      - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
+      - [ ] The listener's, with the program that installs.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
-administrator rights, and is only for after the virtual machine); a certificate or
-Microsoft's signing if others are to install it; and how it sounds.
+administrator rights, and is only for after the virtual machine); Microsoft's signature,
+without which it may run on nobody's normal Windows, theirs included, or for their own PC
+one of the two ways around it with what each costs (decision 0254, risk 1); and how it
+sounds.
 
 ## The owner's part (from phase 15)
 
