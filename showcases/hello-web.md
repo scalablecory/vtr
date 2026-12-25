@@ -13,21 +13,22 @@ the toolchain.
 
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
 and a line in its zone, a ring while it runs, then a check or a cross. The lease and
-vtr.local's claim run at once, the claim's probes and announcement shown as they go;
-time.local and pool.ntp.org resolve to the lab's NTP servers (one chronyd on the host, at
-two addresses), their queries follow, and the clock moves from the RTC's time to NTP's,
-the times turning to UTC. Then two live-log streams stay open, pinned live at the Web
-zone's foot, while three clients send requests at once: HTTP/1.1, HTTP/2 on one TLS
+vtr.local's claim run at once, the claim's probes and announcement shown as they go.
+Taken on a live network, with no delay added: QEMU's user-mode network carries the
+image's traffic through the host's own connection, so pool.ntp.org resolves to real pool
+servers and time.home.arpa to the home network's own time server, their queries take the
+real wide-area and LAN round trips, and the clock moves from the RTC's time to NTP's, the
+times turning to UTC. Then two live-log streams stay open, pinned live at the Web zone's
+foot, while three clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS
 connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
-read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
-ms to each round trip, as for a client a wide-area hop away, so the TLS handshakes and the
-DNS and NTP lookups are seen in flight; a request is handled in microseconds once its head
-has arrived, so its line ends at once, and only the held `/log` streams stay live in the
-Web zone. The Network zone keeps a live line for each open connection, its protocol and
-the requests it has carried so far (four at once near the end), and the Time zone shows
+read, a 404, a 400 and the two failing routes with a cross. A request is handled in
+microseconds once its head has arrived, so its line ends at once, and only the held
+`/log` streams stay live in the Web zone. The Network zone keeps a live line for each open
+connection, its protocol and the requests it has carried so far, and the Time zone shows
 ten whole lines of NTP's queries, their offsets and the clock's moves. The status bar
-counts the operations in flight, the core's busy share (7 to 9% while the clients send)
-and the requests served. Each frame is a QMP
+counts the operations in flight, the core's busy share and the requests served. The
+user-mode network carries no multicast, so vtr.local is advertised with nobody to answer,
+and its IPv6 is QEMU's own, not the LAN's. Each frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
@@ -296,15 +297,16 @@ a check or a cross. It needs nothing more from the image than the console's line
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 
-*The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
-after boot: the clock synchronized to the lab's NTP server, the stability charts' first
-averaging time (they grow one octave at a time as NTP polls every 64 s), the server's
-counters after the traffic of the event log above, the operations panel drawing the same
-lines as the display does (the held `/log` stream a live bar and row, the connections
-live in the Network zone, the requests just served checked), and the log panel's last
-lines over `/log`, the page's own polling among them. The run fails on any script error
-or failed request on the page. Taken by `tools/screenshots/screenshots.py`; the build is
-in [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
+*The dashboard in headless Chromium, served by the booted image under QEMU on the same
+live network, after the event log's traffic: the clock synchronized to its NTP sources
+(the real pool servers and the home network's own), the stability charts' first averaging
+time (they grow one octave at a time as NTP polls every 64 s), the server's counters after
+the traffic of the event log above, the operations panel drawing the same lines as the
+display does (the held `/log` stream a live bar and row, the connections live in the
+Network zone, the requests just served checked), and the log panel's last lines over
+`/log`, the page's own polling among them. The run fails on any script error or failed
+request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
+[examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad

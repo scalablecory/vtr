@@ -1,0 +1,131 @@
+{
+  "mode": "live-net",
+  "captured_utc": "2026-12-25T20:47:53.669547+00:00",
+  "network": "QEMU user-mode network: NAT through the host's connection, QEMU's DHCP and its DNS forwarder to the host's resolver; no lab, relay or added delay",
+  "host_resolved": {
+    "pool.ntp.org": [
+      "192.231.84.117",
+      "142.202.190.19",
+      "216.250.115.174",
+      "103.152.113.186"
+    ],
+    "time.home.arpa": [
+      "a LAN address"
+    ]
+  },
+  "ntp": {
+    "name": "pool.ntp.org",
+    "wanted": 4,
+    "time": {
+      "time": "2026-12-25T20:47:53.648Z",
+      "quality": "synchronized",
+      "stratum": 2,
+      "offset_s": -0.0002650882412716108,
+      "since_sync_s": 8.135773405
+    },
+    "system": {
+      "synchronized": true,
+      "stratum": 2,
+      "leap": 0,
+      "poll_log2_s": 6,
+      "offset_s": -0.00026507912224829665,
+      "jitter_s": 0.004038455749162721,
+      "frequency_ppm": 3.562208206901945,
+      "root_delay_s": 0.0013364700134843588,
+      "root_dispersion_s": 0.1937125399708748,
+      "since_update_s": 8.135815202360055,
+      "system_peer": 0,
+      "sources": 4,
+      "steps": 1,
+      "updates": 8
+    },
+    "sources": [
+      {
+        "server": "a LAN address:123",
+        "state": "selected",
+        "reach": 63,
+        "stratum": 1,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": -0.0014203668056725822,
+        "delay_s": 0.0013212113384972947,
+        "dispersion_s": 0.18902335674939477,
+        "jitter_s": 0.0015895060913474132,
+        "root_delay_s": 1.52587890625e-05,
+        "root_dispersion_s": 3.0517578125e-05,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.306158297
+      },
+      {
+        "server": "103.152.113.186:123",
+        "state": "combined",
+        "reach": 63,
+        "stratum": 3,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": 0.003954490154618773,
+        "delay_s": 0.03079489081331527,
+        "dispersion_s": 0.1892425841667482,
+        "jitter_s": 0.0019392584318470856,
+        "root_delay_s": 1.52587890625e-05,
+        "root_dispersion_s": 1.52587890625e-05,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.306158297
+      },
+      {
+        "server": "192.231.84.117:123",
+        "state": "outlier",
+        "reach": 63,
+        "stratum": 2,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": -0.011509830494595218,
+        "delay_s": 0.08287410202406455,
+        "dispersion_s": 0.1895080686972415,
+        "jitter_s": 0.0016900611016920101,
+        "root_delay_s": 0.0001678466796875,
+        "root_dispersion_s": 0.0297088623046875,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.306158297
+      },
+      {
+        "server": "216.250.115.174:123",
+        "state": "combined",
+        "reach": 63,
+        "stratum": 2,
+        "leap": 0,
+        "poll_log2_s": 6,
+        "offset_s": -0.005053577799844919,
+        "delay_s": 0.07067071442357807,
+        "dispersion_s": 0.18948739335521853,
+        "jitter_s": 0.005942532653158884,
+        "root_delay_s": 0.1452484130859375,
+        "root_dispersion_s": 0.028106689453125,
+        "sent": 6,
+        "accepted": 6,
+        "kisses": 0,
+        "since_added_s": 142.306158297
+      }
+    ],
+    "replaced": [],
+    "pool": {
+      "lookups": 1,
+      "lookup_failures": 0,
+      "added": 4,
+      "replaced_unreachable": 0,
+      "replaced_refused": 0,
+      "replaced_unselected": 0,
+      "duplicates": 0,
+      "held_out": 0,
+      "short_answers": 0,
+      "unheld": 0,
+      "blocked": 0
+    }
+  }
+}

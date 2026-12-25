@@ -1954,7 +1954,7 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
-    - [ ] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
+    - [x] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
           gif re-taken without a test network -- i want it on a live network, to resolve
           pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as
           well, without simulated latencies." Claude's reading: the guest itself resolves
@@ -1994,9 +1994,25 @@ line), each part's absence still proven by a footprint gate.
         - [ ] `libraries/core/log`'s operation test and `libraries/media/canvas`'s
               zoned-display example, guide and screen fixture still show `time.local` as a
               sample server name; they do not name hello.cpp's server, and were left.
-      - [ ] The GIF, event-log.png and the dashboard retaken with it in a quiet window;
-            captions in the README, the showcase and SHOTS say it is a live network,
-            with real pool addresses and the local server, and no added delay.
+      - [x] The GIF, event-log.png, the error pages and the dashboard retaken with it
+            (2026-12-25, one boot, under the measurement lock: the 1-minute load 0.92 at
+            the start and 7.75 at the end, as docs/README.md records). The guest resolved
+            time.home.arpa to a LAN address and pool.ntp.org to four public pool addresses
+            (AAAA: no records); the clock stepped 2.147 s from the RTC's time and synced
+            at stratum 2 from the LAN server, the ensemble acquired with 2 sources, one
+            pool server an outlier. The first request 12.48 s after boot, the ensemble
+            ready at 76.49 s (capture-timing.json). event-log.gif 731,052 bytes (43
+            frames, 401 colors; the trial before it 722,815), event-log.png 13,620,
+            error-page-fail.png 57,591, error-page-fail-plain.png 43,616, dashboard.png
+            242,766. Frames read with `screen_text` before it (the trial) and after it.
+            Captions in the README, the showcase, SHOTS (docs/README.md) and the website
+            say it is a live network, real pool servers and the home network's own, no
+            delay added, and that mDNS and IPv6 are not the LAN's; the lab's 150 ms
+            sentences are gone where they described these pictures. The website's mDNS row
+            is `unseen` now (its lines have scrolled off the last frame).
+        - [ ] The end load (7.75) was another job's, arrived during the run; the guest's
+              own busy share on the status bar is its core's, but a retake at a quiet end
+              would make the record cleaner.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
