@@ -375,10 +375,10 @@ TEST_CASE("hello-web twin: /metrics' memory object gives the page heap, the defa
   // The bundle's two pools, then each part's in the options' order (NTP's resolver and
   // client, mDNS, DHCPv6); the request arenas over pages of the twin's size.
   CHECK(has(memory, R"("default_pool":\{"chunks":[1-9]\d*,"given_back":\d+\},"pools":\[)"
-                    R"(\{"name":"conn","buffer_bytes":16384,"buffers":8,"leased":\d+,)"
-                    R"("bytes":131072,"failures":0\},)"
-                    R"(\{"name":"resp","buffer_bytes":4096,"buffers":8,"leased":\d+,)"
-                    R"("bytes":32768,"failures":0\},)"
+                    R"(\{"name":"conn","buffer_bytes":16384,"buffers":[1-9]\d*,"leased":\d+,)"
+                    R"("bytes":\d+,"failures":0\},)"
+                    R"(\{"name":"resp","buffer_bytes":4096,"buffers":\d+,"leased":\d+,)"
+                    R"("bytes":\d+,"failures":0\},)"
                     R"(\{"name":"ntp dns","buffer_bytes":2048,"buffers":4,"leased":\d+,)"
                     R"("bytes":8192,"failures":0\},)"
                     R"(\{"name":"ntp","buffer_bytes":128,"buffers":\d+,"leased":\d+,)"
@@ -390,9 +390,13 @@ TEST_CASE("hello-web twin: /metrics' memory object gives the page heap, the defa
                     R"("arenas":\{"page_bytes":4096,"pages":\d+,"runs":\d+,)"
                     R"("spare":(true|false),"refusals":0,"peak_used":[1-9]\d*,)"
                     R"("peak_held":[1-9]\d*\}\}\}$)"));
-  // A growing pool's bytes are its buffers' strides (2048 is its own stride).
+  // A growing pool's bytes are its buffers' strides (2048, 16384 and 4096 are their own).
   const std::string mdns = pool_of(memory, "mdns");
   CHECK_EQ(member(mdns, "bytes"), member(mdns, "buffers") * 2048);
+  const std::string conn = pool_of(memory, "conn");
+  CHECK_EQ(member(conn, "bytes"), member(conn, "buffers") * 16384);
+  const std::string resp = pool_of(memory, "resp");
+  CHECK_EQ(member(resp, "bytes"), member(resp, "buffers") * 4096);
   // This request's connection holds its input buffer while it is answered.
   CHECK(member(pool_of(memory, "conn"), "leased") >= 1);
   CHECK(member(memory, "peak_held") >= member(memory, "peak_used"));
