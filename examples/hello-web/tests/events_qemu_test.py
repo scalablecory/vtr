@@ -225,9 +225,11 @@ def main():
                 raise RuntimeError('fetch status %d not logged exactly %d times' %
                                    (status, count))
         # The upstream fetch is an operation under the request that made it (decision 0244:
-        # the handler's web::cause): its start names the request's number as its parent.
+        # the handler's web::cause): its start names the request's number as its parent. The
+        # request's own start names its connection ("(in #4)", decision 0244 A1).
         shown = plain(out)
-        parents = set(re.findall(r'^\S+ I http > #(\d+) \S+ GET /fetch HTTP/1\.1$', shown, re.M))
+        parents = set(re.findall(r'^\S+ I http > #(\d+) \S+ GET /fetch HTTP/1\.1(?: \(in #\d+\))?$',
+                                 shown, re.M))
         children = re.findall(r'^\S+ I http > #\d+ GET upstream\.test/ \(in #(\d+)\)$', shown,
                               re.M)
         if not children or not set(children) <= parents:

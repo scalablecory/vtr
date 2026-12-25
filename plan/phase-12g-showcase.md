@@ -2043,8 +2043,9 @@ line), each part's absence still proven by a footprint gate.
                 the ensemble's line "{n} sources, offset {o}, {f} ppb". A connection's line
                 gets its status ("HTTP/1.1 · 3 requests", `operation::status`, which the
                 console and /log leave out). screen_text reads the "9:9|3" zones line.
-            - [ ] The QEMU check and the twin's display check of the side-by-side layout on
-                  the image are not rerun yet (hello_web_qemu reads it with screen_text).
+            - [x] The QEMU checks of the side-by-side layout on the image pass:
+                  hello_web_qemu (screen_text reads it) on kvm-x86_64, qemu-aarch64 and
+                  kvm-x86_64-1core, hello_web_events_qemu on kvm-x86_64 and qemu-aarch64.
         - [x] An HTTP/3 connection's handshake is an operation, "QUIC handshake from
               {peer}", from the turn after its first Initial to its confirmation
               ("handshake, ALPN h3") or to its close (a CRYPTO_ERROR's alert, the client's
