@@ -12,7 +12,7 @@
 // is hal/wasm/page/module.js.
 //
 // A module has one thread and no clock, storage or random numbers: the page gives it what it
-// needs. A panic calls the one import, `vtr.panic`, with the message, and stops the module.
+// needs. A panic calls the import `vtr.panic` with the message, and stops the module.
 #pragma once
 
 #include <cstddef>
@@ -25,6 +25,15 @@
 #define VTR_WASM_EXPORT(name) extern "C" [[clang::export_name(#name)]]
 #else
 #define VTR_WASM_EXPORT(name) extern "C"
+#endif
+
+// The declaration of a function of the page's that the module calls by NAME: one of those that
+// the page gives to `Module.load`. It returns before the module goes on, so what the page has
+// to wait for cannot be asked for in this way. On another target the test defines it.
+#ifdef __wasm__
+#define VTR_WASM_IMPORT(name) extern "C" [[clang::import_module("page"), clang::import_name(#name)]]
+#else
+#define VTR_WASM_IMPORT(name) extern "C"
 #endif
 
 // The exports by which page/module.js finds BUFFER, a text_buffer. Once in a module.

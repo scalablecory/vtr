@@ -1,5 +1,6 @@
 #include "../../tests/audio-model/reference.hpp"
 #include "app.hpp"
+#include "config.hpp"
 #include <cmath>
 #include <cstring>
 #include <limits>

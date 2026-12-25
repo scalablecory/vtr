@@ -1,0 +1,24 @@
+before a file: knobs 100 %, +5.0 dB at 60 Hz, +4.0 dB at 16 kHz, a result: false
+a file: My song.wav, 0:01, stereo, 44,100 Hz
+  to save: My song-contour.wav, 176444 bytes, 4548b6f9
+  its level: 176.4 KB, 16 bits. All of it is turned down by 4.4 dB, or the loudest places would be cut off.
+  the loudness: Both play equally loud here, since the louder one always seems better: the original is turned down by 0.4 dB. The file that you save is not.
+  volumes: 0.956 and 1.000
+  plays by itself: false
+the original: the same place: 0.500, seen: true, the other: false
+  half as loud: 0.478 and 0.500
+less bass: the old result is still offered: false, −11.7 dB at 60 Hz
+  to save: 176444 bytes, 5f09cd96
+  its level: 176.4 KB, 16 bits. All of it is turned down by 5.7 dB, or the loudest places would be cut off.
+  the volume stays the person's: 0.153 and 0.500
+no strength: the file as it was: true, Both are equally loud.
+the first setting again: 100 %, +5.0 dB at 60 Hz, 176444 bytes, 4548b6f9
+a long one: to save: false, how far: true
+  stopped: true, the key goes on from there: true, at work: false
+  and again: at work: true
+no WAV: This is not a WAV file, whatever its name says. Save the music as WAV in an audio program, and choose that. A result: false
+  over the page: the browser leaves it to the page: true, the frame shows it: true
+dropped: Tief.WAVE, 0:00, mono, 11,025 Hz, to Tief-contour.wav, 10046 bytes, 6933c36f, refused: false
+  its level: 10 KB, 16 bits. All of it is turned down by 4.2 dB, or the loudest places would be cut off.
+asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/module.js /vtr/contour/worker.js /vtr/site.css
+kept: cookies 0, entries 0, databases 0

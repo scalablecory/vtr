@@ -1,5 +1,6 @@
 #pragma once
 #include "error.hpp"
+#include "settings.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -7,24 +8,9 @@
 #include <expected>
 #include <span>
 #include <string_view>
-#include <vtr/audio_dynamics/prepare.hpp>
-#include <vtr/contour/model.hpp>
-#include <vtr/wav/wav.hpp>
 
 namespace wav_app {
 using namespace std::literals;
-struct band {
-  double frequency, q, db;
-};
-struct settings {
-  vtr::contour::controls knobs{};
-  double strength = 1, gain_db = 0;
-  vtr::audio_sample::format output = vtr::audio_sample::format::float32;
-  vtr::audio_sample::clipping clipping = vtr::audio_sample::clipping::reject;
-  std::uint32_t tail_frames = 0;
-  std::span<band> bands{};
-  vtr::audio_dynamics::config dynamics{};
-};
 inline std::string_view trim(std::string_view s) noexcept {
   const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
   while (!s.empty() && space(s.front()))
@@ -78,7 +64,15 @@ inline std::expected<settings, error> parse(std::string_view text, std::span<ban
       continue;
     }
     unsigned flag = 0;
-    if (key == "strength" || key == "bass" || key == "treble" || key == "gain_db") {
+    if (key == "bass_db" || key == "treble_db") {
+      double x = 0;
+      if (!number(value, x))
+        return std::unexpected(error::config);
+      if (!cfg.listener)
+        cfg.listener.emplace();
+      flag = key == "bass_db" ? 1u << 25 : 1u << 26;
+      (key == "bass_db" ? cfg.listener->bass_db : cfg.listener->treble_db) = x;
+    } else if (key == "strength" || key == "bass" || key == "treble" || key == "gain_db") {
       double x = 0;
       if (!number(value, x))
         return std::unexpected(error::config);
@@ -178,6 +172,8 @@ inline std::expected<settings, error> parse(std::string_view text, std::span<ban
     seen |= flag;
   }
   cfg.bands = bands.first(count);
+  if (cfg.listener && (seen & (2 | 4))) // the same knobs twice
+    return std::unexpected(error::config);
   if (!vtr::audio_dynamics::valid(cfg.dynamics))
     return std::unexpected(error::config);
   return cfg;

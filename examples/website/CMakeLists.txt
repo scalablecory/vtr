@@ -7,12 +7,13 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   add_custom_target(website ALL VERBATIM
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_site.py --out ${root}/vtr
       --studio ${CMAKE_BINARY_DIR}/vtr/theme-studio/site
-    DEPENDS theme_studio_site)
+      --contour ${CMAKE_BINARY_DIR}/vtr/contour-wav/site
+    DEPENDS theme_studio_site contour_page_site)
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?wide the page has the
     # wide letters of another system (tools/browser/page.js).
     foreach(address page_test.html page_test.html?wide keys_test.html lists_test.html
-        lists_test.html?wide)
+        lists_test.html?wide contour_test.html)
       string(REPLACE ".html" "" page ${address})
       string(REPLACE "?" "_" name ${page})
       string(REPLACE "?wide" "" page ${page})
@@ -20,6 +21,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
         ${VTR_ROOT}/tools/browser/run_page.py --mount /vtr ${root}/vtr
         --mount /vtr/ ${root}/vtr/index.html
         --mount /vtr/theme-studio/ ${root}/vtr/theme-studio/index.html
+        --mount /_sounds ${VTR_ROOT}/examples/contour-wav/page/tests
         --mount / ${CMAKE_CURRENT_SOURCE_DIR}/tests
         --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/${page}.txt ${address})
       set_tests_properties(website_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120

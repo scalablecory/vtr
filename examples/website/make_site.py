@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Makes the website in a directory: page/ with what the tree knows filled in, and the theme
-studio beside it.
+"""Makes the website in a directory: page/ with what the tree knows filled in, and beside it the
+theme studio and what the page of Contour runs.
 
-    make_site.py --out DIR --studio DIR [--address URL]
+    make_site.py --out DIR --studio DIR --contour DIR [--address URL]
 
-The target `website` runs it. The studio's DIR is the folder that the target
-theme_studio_site makes. {{name}} in a page stands for a value that is read from the tree:
+The target `website` runs it. The two folders are those that the targets theme_studio_site and
+contour_page_site make. {{name}} in a page stands for a value that is read from the tree:
 hello.cpp, the root README's license, the showcase's sizes, the recording and what its last
 frame says, and the lists of lists.py. Whatever is not found there, or has another shape than
 expected, ends the run with a message, and no site is made. ADDRESS is where the site will be,
@@ -301,10 +301,13 @@ def pages(address):
     """Each page as (its file, its text)."""
     shared = parts()
     for name, known in (('index', values(address)), ('libraries', lists.libraries()),
-                        ('boards', lists.boards())):
+                        ('boards', lists.boards()), ('contour', {'repository': REPOSITORY})):
         # The way to the others says which page this is.
         here = shared | {'nav': shared['nav'].replace(
             'href="%s.html"' % name, 'href="%s.html" aria-current="page"' % name)}
+        if name == 'contour':  # it plays what it has made itself, and nothing else
+            here['head'] = here['head'].replace("img-src 'self';",
+                                                "img-src 'self'; media-src blob:;")
         page = fill((HERE / 'page' / (name + '.html')).read_text(encoding='utf-8'), known | here)
         check_links(page)
         yield name + '.html', page
@@ -326,7 +329,7 @@ def check_links(page):
             raise Stale('the page links to %s, which is not there' % path)
 
 
-def make(out, studio, address):
+def make(out, studio, contour, address):
     """The site in OUT, which is emptied first."""
     made = list(pages(address))
     if out.exists():
@@ -344,6 +347,7 @@ def make(out, studio, address):
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
         shutil.copyfile(source, out / name)
+    shutil.copytree(contour, out / 'contour')
     shutil.copytree(studio, out / 'theme-studio')
     # The studio stands alone elsewhere, so only the site's copy has a way back.
     page = (studio / 'index.html').read_text(encoding='utf-8')
@@ -361,10 +365,11 @@ def main(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', required=True, type=Path, metavar='DIR')
     parser.add_argument('--studio', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--contour', required=True, type=Path, metavar='DIR')
     parser.add_argument('--address', default=ADDRESS, metavar='URL')
     args = parser.parse_args(argv)
     try:
-        make(args.out, args.studio, args.address)
+        make(args.out, args.studio, args.contour, args.address)
     except Stale as stale:
         print('make_site.py: %s' % stale)
         return 1

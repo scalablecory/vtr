@@ -37,13 +37,21 @@ def studio_in(folder, page='<header>\n  <h1>Theme studio</h1>\n'):
     return studio
 
 
+def contour_in(folder):
+    """A folder like the one that contour_page_site makes, in FOLDER."""
+    contour = Path(folder) / 'made'
+    contour.mkdir()
+    (contour / 'worker.js').write_text('// it works\n')
+    return contour
+
+
 class FromTheTree(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
         studio = studio_in(cls.folder.name)
         cls.out = Path(cls.folder.name) / 'vtr'
-        make_site.make(cls.out, studio, 'https://example.org/vtr/')
+        make_site.make(cls.out, studio, contour_in(cls.folder.name), 'https://example.org/vtr/')
         cls.page = (cls.out / 'index.html').read_text(encoding='utf-8')
 
     @classmethod
@@ -120,7 +128,8 @@ class FromTheTree(unittest.TestCase):
 
     def test_every_page_has_the_same_way_to_the_others_and_says_which_it_is(self):
         ways, ends = set(), set()
-        for name, here in (('index', []), ('libraries', ['libraries']), ('boards', ['boards'])):
+        for name, here in (('index', []), ('libraries', ['libraries']), ('boards', ['boards']),
+                           ('contour', ['contour'])):
             page = (self.out / (name + '.html')).read_text(encoding='utf-8')
             way = page[page.index('<nav aria-label="Site">'):page.index('</nav>')]
             self.assertEqual(re.findall(r'href="(\w+)\.html" aria-current="page"', page), here)
@@ -129,6 +138,13 @@ class FromTheTree(unittest.TestCase):
             self.assertIn("default-src 'none'", page)
         self.assertEqual((len(ways), len(ends)), (1, 1))
         self.assertIn('no rights are granted', ends.pop())
+
+    def test_the_page_of_contour_alone_may_play_and_only_what_it_made(self):
+        plays = {path.stem: re.findall(r'media-src [^;]*', path.read_text(encoding='utf-8'))
+                 for path in self.out.glob('*.html')}
+        self.assertEqual({name: found for name, found in plays.items() if found},
+                         {'contour': ['media-src blob:']})
+        self.assertEqual((self.out / 'contour/worker.js').read_text(), '// it works\n')
 
     def test_the_studio_has_a_way_back_in_the_site_alone(self):
         self.assertEqual((self.out / 'theme-studio/index.html').read_text(),
@@ -145,14 +161,15 @@ class FromTheTree(unittest.TestCase):
     def test_a_studio_without_its_title(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(Stale, "title in the studio's page"):
-                make_site.make(Path(folder) / 'vtr', studio_in(folder, '<h1>Studio</h1>'), '')
+                make_site.make(Path(folder) / 'vtr', studio_in(folder, '<h1>Studio</h1>'),
+                               contour_in(folder), '')
 
     def test_the_folder_is_emptied_first(self):
         with tempfile.TemporaryDirectory() as folder:
             out, studio = Path(folder) / 'vtr', studio_in(folder)
             out.mkdir()
             (out / 'old.html').write_text('old')
-            make_site.make(out, studio, '')
+            make_site.make(out, studio, contour_in(folder), '')
             self.assertFalse((out / 'old.html').exists())
 
 

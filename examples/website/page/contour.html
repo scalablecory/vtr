@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>Contour on your own music</title>
+<meta name="description" content="Give a WAV file of yours more bass and more shine, hear it beside the original, and save it. The file stays on your computer.">
+<link rel="stylesheet" href="contour.css">
+<script type="module" src="contour.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>More bass and more shine for your own music</h1>
+  <p>Small speakers and quiet rooms take the bottom and the top from music. Contour puts them
+    back and leaves the middle, where the voices are, as it is. Choose a WAV file, hear it with
+    and without, and save what you like.</p>
+</header>
+
+<main id="main">
+<section class="contour">
+  <noscript><p class="needs">Your browser does the work here, with a script and a WebAssembly
+    module, and scripts are turned off in it. Turn them on for this page to use it.</p></noscript>
+  <p class="needs" id="none" hidden>Your browser does the work here, with a WebAssembly module,
+    and this one does not run any. A newer browser will.</p>
+  <div class="tool" id="tool" hidden>
+    <div class="file" id="drop">
+      <label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">Choose a WAV file</span></label>
+      <span class="or">or drop it here</span>
+      <p class="name"><b id="name"></b> <span id="form"></span></p>
+      <p class="stays">The file never leaves your computer. This page changes it right here, in
+        your browser, and sends nothing anywhere.</p>
+    </div>
+
+    <p class="refused" id="refused" role="alert" hidden></p>
+
+    <form class="knobs" id="knobs" aria-label="Contour's knobs">
+      <p><label for="strength">Strength</label> <output id="strength-says" for="strength"></output>
+        <input id="strength" type="range" min="0" max="1" step="0.01" value="1"></p>
+      <p><label for="bass">Bass</label> <output id="bass-says" for="bass"></output>
+        <input id="bass" type="range" min="-11.7" max="5.5" step="0.1" value="5"></p>
+      <p><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
+        <input id="treble" type="range" min="0.5" max="6.4" step="0.1" value="4"></p>
+      <button type="reset" id="reset">Back to the first setting</button>
+    </form>
+
+    <div class="result" id="result" hidden>
+      <div class="working" id="working" hidden>
+        <progress id="progress" max="1" value="0" aria-label="How far it is"></progress>
+        <span id="far"></span>
+        <button type="button" id="stop">Stop</button>
+      </div>
+      <p class="stopped" id="stopped" hidden>Stopped.
+        <button type="button" id="again">Go on with these knobs</button></p>
+      <div class="ready" id="ready" hidden>
+        <div class="listen">
+          <fieldset id="which"><legend>Listen to</legend>
+            <label><input type="radio" name="which" value="before"> the original</label>
+            <label><input type="radio" name="which" value="after" checked> with Contour</label>
+          </fieldset>
+          <audio id="before" controls preload="metadata" hidden aria-label="The original"></audio>
+          <audio id="after" controls preload="metadata" aria-label="With Contour"></audio>
+          <p id="loud"></p>
+        </div>
+        <div class="save">
+          <a class="go" id="save">Save the result</a>
+          <p id="level"></p>
+        </div>
+      </div>
+      <p class="unseen" id="said" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="more">
+  <h2>What it does</h2>
+  <ul>
+    <li><b>Bass</b> is how much louder 60 Hz gets, where a bass drum is. <b>Treble</b> is the same
+      for the very top, where the cymbals are. Voices, at 1,000 Hz, stay where they were.</li>
+    <li><b>Strength</b> goes from your file as it is to all of Contour.</li>
+    <li>More bass can go above what a file can hold, and would be cut off there. Then all of the
+      music is turned down, by as little as is needed, and the page says by how much.</li>
+    <li>You get a WAV file of 16 bits, or of 24 if yours has more. The title and the like, if yours
+      has them, are not copied.</li>
+    <li>Long recordings work, up to a result of 4 GB. The file is read piece by piece, and the
+      browser keeps the result, in memory or on the disk, until you leave the page: it needs as
+      much room there as your file has.</li>
+  </ul>
+  <p>The page runs <a href="{{repository}}/blob/main/libraries/media/contour/USAGE.md">vtr's Contour
+    library</a>, compiled to WebAssembly. A program for the command line,
+    <a href="{{repository}}/blob/main/examples/contour-wav/README.md">contour_wav</a>, makes the
+    same file from the same knobs, byte for byte.</p>
+</section>
+</main>
+{{footer}}
+</body>
+</html>

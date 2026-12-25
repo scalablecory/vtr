@@ -1,0 +1,50 @@
+/* The page of Contour: a file, three knobs, a player and a link that saves. */
+.contour { padding-block: 2rem 1rem; }
+.needs, .refused { padding: 1rem 1.25rem; background: var(--warning-tint); font-size: 1.125rem; max-width: 48rem; }
+.tool { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem 3.5rem; align-items: start; }
+.tool > .refused { grid-column: 1 / -1; margin: 0; }
+
+.file { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 1.5rem; background: var(--raised); border: 2px dashed var(--outline); }
+.file.over { border: 2px solid var(--accent); background: var(--accent-tint); }
+.choose { position: relative; }
+.choose input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.choose span, .save .go { display: inline-block; background: var(--accent); color: var(--on-accent); padding: 0.7rem 1.4rem; font-weight: 600; }
+.choose:hover span { text-decoration: underline; }
+.choose input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.or { color: var(--text-soft); }
+.file .name { margin: 0; overflow-wrap: anywhere; }
+.name:has(b:empty) { display: none; }
+.name span { color: var(--text-soft); }
+.file .stays { flex-basis: 100%; max-width: none; margin: 0; color: var(--text-soft); }
+
+.knobs p { display: grid; grid-template-columns: auto 1fr; gap: 0 1rem; max-width: none; margin: 0 0 1.25rem; }
+.knobs label { font-weight: 600; }
+.knobs output { text-align: right; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.knobs input[type="range"] { grid-column: 1 / -1; height: 1.75rem; margin: 0.25rem 0 0; background: linear-gradient(var(--outline), var(--outline)) center / 100% 4px no-repeat; border: 0; }
+.knobs input[type="range"]::-webkit-slider-thumb { width: 1.25rem; height: 1.75rem; border: 0; }
+.knobs input[type="range"]::-moz-range-thumb { width: 1.25rem; height: 1.75rem; border: 0; }
+.tool button { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+
+.working { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.working progress { flex: 1; min-width: 5rem; height: 0.75rem; accent-color: var(--accent); }
+.working span { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.listen fieldset { border: 0; margin: 0 0 0.75rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
+.listen legend { float: left; font-weight: 600; margin-right: 1.5rem; }
+.listen input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-align: -0.15em; margin: 0 0.3rem 0 0; }
+.listen audio { display: block; width: 100%; }
+.listen p, .save p { margin: 0.6rem 0 0; font-size: 0.9375rem; color: var(--text-soft); max-width: none; }
+.save { margin-top: 1.5rem; }
+.save .go { max-width: 100%; overflow-wrap: anywhere; }
+.save .go:not([href]) { background: var(--border); color: var(--text-soft); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.contour + .more { padding-top: 1.5rem; }
+
+@media (max-width: 48rem) {
+  .tool { grid-template-columns: minmax(0, 1fr); }
+  .result:not([hidden]) { order: -1; }
+  .file, .tool > .refused { order: -2; }
+  .file { padding: 1rem; }
+  .listen legend { float: none; margin-bottom: 0.25rem; padding: 0; }
+}
+@media (pointer: coarse) { .or { display: none; } } /* a finger drops no files */

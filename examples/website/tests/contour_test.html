@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The page of Contour, as a person uses it</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<iframe id="page" src="/vtr/contour.html"></iframe>
+<script type="module">
+// What the bytes of a result have to be, contour_page_test and contour_wav_same_as_page say
+// (examples/contour-wav/page/tests); here it is that the page hands them on.
+import { report, until } from "/_test/page.js";
+import { wav } from "/_sounds/sounds.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
+const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
+const words = (id) => $(id).textContent.trim(), seen = (id) => $(id).checkVisibility();
+const near = (value) => value.toFixed(3);
+
+const file = (name, form) => new page.File([form instanceof Uint8Array ? form : wav(form)], name);
+const holding = (one) => {
+  const data = new page.DataTransfer();
+  data.items.add(one);
+  return data;
+};
+const choose = (one) => {
+  $("file").files = holding(one).files;
+  $("file").dispatchEvent(new page.Event("change", { bubbles: true }));
+};
+const drop = (one) => {
+  const event = (name) => new page.DragEvent(name, { dataTransfer: holding(one), bubbles: true, cancelable: true });
+  const over = event("dragover");
+  $("knobs").dispatchEvent(over); // beside the frame, too
+  say("  over the page", `the browser leaves it to the page: ${over.defaultPrevented}, the frame shows it: ${$("drop").classList.contains("over")}`);
+  $("knobs").dispatchEvent(event("drop"));
+};
+const turn = (id, value) => {
+  $(id).value = value;
+  $(id).dispatchEvent(new page.Event("input", { bubbles: true }));
+  $(id).dispatchEvent(new page.Event("change", { bubbles: true }));
+};
+const ready = () => until(() => $("save").href && !$("ready").hidden, "a result");
+const saved = async () => {
+  const bytes = await (await fetch($("save").href)).arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return `${bytes.byteLength} bytes, ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}`;
+};
+const volumes = () => `${near($("before").volume)} and ${near($("after").volume)}`;
+
+say("before a file", `knobs ${words("strength-says")}, ${words("bass-says")}, ${words("treble-says")}, a result: ${seen("result")}`);
+
+const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });
+choose(song);
+await ready();
+say("a file", `${words("name")}, ${words("form")}`);
+say("  to save", `${$("save").download}, ${await saved()}`);
+say("  its level", words("level"));
+say("  the loudness", words("loud"));
+say("  volumes", volumes());
+say("  plays by itself", !$("before").paused || !$("after").paused);
+
+$("after").currentTime = 0.5;
+doc.querySelector("[value=before]").click();
+say("the original", `the same place: ${near($("before").currentTime)}, seen: ${seen("before")}, the other: ${seen("after")}`);
+$("before").volume *= 0.5;
+await until(() => $("after").volume < 0.6, "the other volume");
+say("  half as loud", volumes());
+
+turn("bass", -11.7);
+say("less bass", `the old result is still offered: ${Boolean($("save").href)}, ${words("bass-says")}`);
+await ready();
+say("  to save", await saved());
+say("  its level", words("level"));
+say("  the volume stays the person's", volumes());
+turn("strength", 0);
+await ready();
+const same = new Uint8Array(await (await fetch($("save").href)).arrayBuffer()), was = new Uint8Array(await song.arrayBuffer());
+say("no strength", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}, ${words("loud")}`);
+$("reset").click();
+await until(() => !$("save").href, "the start");
+await ready();
+say("the first setting again", `${words("strength-says")}, ${words("bass-says")}, ${await saved()}`);
+
+const long = file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 });
+choose(long);
+await until(() => $("progress").value > 0.1, "some of it");
+say("a long one", `to save: ${Boolean($("save").href)}, how far: ${/^\d+ %/.test(words("far"))}`);
+$("stop").click();
+say("  stopped", `${seen("stopped")}, the key goes on from there: ${doc.activeElement === $("again")}, at work: ${seen("working")}`);
+$("again").click();
+await until(() => $("progress").value > 0.1, "some of it again");
+say("  and again", `at work: ${seen("working")}`);
+
+choose(file("photo.wav", new TextEncoder().encode("GIF89a and more")));
+await until(() => seen("refused"), "a refusal");
+say("no WAV", `${words("refused")} A result: ${seen("result")}`);
+drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 }));
+await ready();
+say("dropped", `${words("name")}, ${words("form")}, to ${$("save").download}, ${await saved()}, refused: ${seen("refused")}`);
+say("  its level", words("level"));
+
+const asked = page.performance.getEntriesByType("resource").map(({ name }) => new URL(name)).filter(({ protocol }) => protocol !== "blob:");
+say("asked for", [...new Set(asked.map(({ origin, pathname, search }) => (origin === location.origin ? "" : origin) + pathname + search))].sort().join(" "));
+say("kept", `cookies ${doc.cookie.length}, entries ${page.localStorage.length + page.sessionStorage.length}, databases ${(await page.indexedDB.databases()).length}`);
+await report(true, lines.join("\n") + "\n");
+</script>
