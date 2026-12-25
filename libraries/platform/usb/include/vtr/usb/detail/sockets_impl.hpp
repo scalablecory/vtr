@@ -219,7 +219,9 @@ task<void> sockets<H, T, Takers...>::offer_again(spot s) {
 }
 
 template <watched_controller H, io::timer_service T, device_taker... Takers>
-task<void> sockets<H, T, Takers...>::renew(spot s) {
+task<void> sockets<H, T, Takers...>::renew(spot s)
+  requires(reset_wisher<Takers> || ...)
+{
   if (s.at.depth() == 1) {
     root_.meet_again(static_cast<unsigned>(s.of - ports_.data()) + 1);
     co_return;
@@ -243,7 +245,9 @@ task<void> sockets<H, T, Takers...>::renew(spot s) {
 }
 
 template <watched_controller H, io::timer_service T, device_taker... Takers>
-task<void> sockets<H, T, Takers...>::renew_all() {
+task<void> sockets<H, T, Takers...>::renew_all()
+  requires(reset_wisher<Takers> || ...)
+{
   while (!stopping()) {
     spot due;
     each_spot([&](spot s) {

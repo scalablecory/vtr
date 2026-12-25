@@ -286,9 +286,11 @@ private:
   // Reads what an offer needs from the device again.
   [[gnu::noinline]] task<void> offer_again(spot s);
   // Turns the device's port off, so that its hub, or the controller's own, tells of it as gone.
-  [[gnu::noinline]] task<void> renew(spot s);
+  [[gnu::noinline]] task<void> renew(spot s)
+    requires(reset_wisher<Takers> || ...);
   // Does so for each device whose taker wished it.
-  [[gnu::noinline]] task<void> renew_all();
+  [[gnu::noinline]] task<void> renew_all()
+    requires(reset_wisher<Takers> || ...);
 
   // --- hubs ---
   [[nodiscard]] hub_node* node_of(const record* mine) noexcept;
