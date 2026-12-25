@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Effects on sound by name** (decision 0247, items 1 to 13): the new library `audio`
+  (`high_pass(80_Hz)`, `compressor`, `chain`, `apply`), and `wav::load` and `save`. The seven
+  audio libraries are in the Windows preset too. `examples/contour-wav` grew by 272 bytes,
+  for two kinds of files that `wav` now takes; `hello_web` by none.
 - **The theme studio, part one** (12o), `examples/theme-studio`: a static page that runs
   `vtr::theme` as WebAssembly and gives its C++. **`theme::distinct()` with several colors to
   avoid and no `stagger` picks other colors than before**, clear of them for color-blind

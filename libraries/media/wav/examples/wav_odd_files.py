@@ -20,7 +20,8 @@ FILES = (
     ('compressed', wav(bytes(800), tag=2)),
     ('header cut off', wav(b'', missing=20)),
     ('sound cut off', wav(bytes(8000), missing=3000)),
-    ('nothing in it', wav(bytes(8000))),
+    ('silence', wav(bytes(8000))),
+    ('nothing in it', wav(b'')),
 )
 
 with tempfile.TemporaryDirectory() as d:

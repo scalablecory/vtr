@@ -3,9 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <vtr/signal_filter/section.hpp>
-
-using namespace vtr::signal_filter;
+#include <vtr/filter_design/named.hpp>
+#include <vtr/signal_filter/chain.hpp>
 
 // A heart at 75 beats a minute, in millivolts, as an electrode on the skin finds it.
 double heart(double t) {
@@ -17,19 +16,19 @@ double heart(double t) {
 }
 
 int main() {
-  // Takes out 50 Hz, at 500 samples a second: SciPy's iirnotch(50, 5, fs=500).
-  const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};
-  section_state state; // at rest
+  // Takes out 50 Hz, at 500 samples a second.
+  const auto notch = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
+  if (!notch)
+    return 1;
+  vtr::signal_filter::chain clean(*notch);
 
   double before = 0, after = 0; // how far the signal is from the heart, at worst
   for (int i = 0; i < 2000; ++i) {
     const double t = i / 500.0, hum = 0.5 * std::sin(2 * std::numbers::pi * 50 * t);
-    const auto clean = advance(notch, state, heart(t) + hum);
-    if (!clean)
-      return 1;
+    const double shown = clean(heart(t) + hum);
     if (t > 0.5) { // the filter has settled
       before = std::max(before, std::fabs(hum));
-      after = std::max(after, std::fabs(*clean - heart(t)));
+      after = std::max(after, std::fabs(shown - heart(t)));
     }
   }
   std::printf("off by up to %.2f mV before, %.2f mV after\n", before, after);

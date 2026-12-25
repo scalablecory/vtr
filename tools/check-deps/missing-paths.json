@@ -21,7 +21,6 @@
     "design/requirements.md: tests/simulation",
     "design/streaming-filters.md: libraries/core/stream-filter",
     "design/streaming-filters.md: libraries/core/workspace",
-    "design/streaming-filters.md: libraries/media/audio",
     "plan/adhoc/README.md: research/smartvektor-patents",
     "plan/adhoc/gap-review.md: plan/reviews/2026-12-11-gaps.md",
     "plan/adhoc/gpsdo-hat.md: hardware/gpsdo-hat/gpsdo-hat.kicad_pcb",
