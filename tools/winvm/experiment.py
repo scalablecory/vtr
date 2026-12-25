@@ -36,6 +36,7 @@ KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.
        'Microsoft.Windows.Build.Appx.AppxSip.dll.manifest',
        'Microsoft.Windows.Build.Appx.AppxPackaging.dll.manifest',
        'Microsoft.Windows.Build.Appx.OpcServices.dll.manifest')
+ALSO = ('cut_off.exe', 'plant.dll')  # programs of ours that try the installer
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,10 +44,10 @@ class Files:
     """What goes into the machine and is not made here."""
     kit: Path  # the folder of the SDK's signtool.exe
     effects: Path  # with the DLLs of quieter, vendor and contour
-    contour: Path  # contour.exe
+    contour: Path  # contour.exe, with those of ALSO beside it
 
     def missing(self):
-        need = [self.kit / name for name in KIT]
+        need = [self.kit / name for name in KIT] + [self.contour.with_name(name) for name in ALSO]
         need += [self.effects / effect.dll for effect in (infs.QUIETER, infs.VENDOR, infs.CONTOUR)]
         return [str(path) for path in [*need, self.contour] if not path.is_file()]
 
@@ -173,7 +174,8 @@ class Experiment:
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
-        shutil.copyfile(self.files.contour, folder / 'kit/contour.exe')
+        for file in (self.files.contour, *map(self.files.contour.with_name, ALSO)):
+            shutil.copyfile(file, folder / 'kit' / file.name)
         (folder / 'ask').mkdir()
         for file in self._beside:
             shutil.copyfile(file, folder / 'ask' / file.name)
@@ -188,9 +190,11 @@ class Experiment:
             (folder / 'Autounattend.xml').write_text(answer.text(), encoding='utf-8')
         return folder
 
-    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=(), on=None,
+              within=START_S, whole=True):
         """One start of the machine. Returns the folder of its results. `keys` are pressed after
-        each picture.
+        each picture. `on`: {words: what to do with the running machine when the guest says them
+        (the step `say`)}. Not `whole`: the machine loses its power, and leaves no results.
         """
         stick.make(self.vm.stick, self._folder(steps, packages or {}, iso is not None))
         number = 1 + (len(list(self.vm.runs.iterdir())) if self.vm.runs.exists() else 0)
@@ -199,8 +203,10 @@ class Experiment:
             if iso:
                 self._watch_setup(running)
             else:
-                self._watch(running, START_S, keys)
+                self._watch(running, within, keys, on or {})
         out = run / 'out'
+        if not whole:
+            return out
         stick.results(self.vm.stick, out)
         if not (out / 'done.txt').exists():
             why = out / 'error.txt'
@@ -218,11 +224,18 @@ class Experiment:
         Experiment._watch(running, SETUP_S)
 
     @staticmethod
-    def _watch(running, within, keys=()):
+    def _watch(running, within, keys=(), on=()):
         """Waits for the end, with a picture each half minute for whoever looks for a reason."""
-        began, taken = time.monotonic(), set()
+        began, taken, heard = time.monotonic(), set(), 0
 
         def look():
+            nonlocal heard
+            said = [line[5:].strip() for line in running.console().splitlines()
+                    if line.startswith('vtr: ')]
+            for words in said[heard:]:
+                heard += 1
+                if words in on:
+                    on[words](running)
             half = int(time.monotonic() - began) // 30
             if half not in taken and running.on():
                 taken.add(half)

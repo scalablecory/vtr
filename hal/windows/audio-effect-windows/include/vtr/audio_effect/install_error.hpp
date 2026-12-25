@@ -12,6 +12,7 @@ enum class install_error : std::uint8_t {
   other_card,     // no sound card of the kinds that were tried: Bluetooth, a virtual output
   makers_effects, // the maker's effects would fall silent beside ours, or ours beside them
   installed,      // it is on an output already
+  folder_taken,   // another product has the effect's folder in Program Files
   busy,           // another program installs or removes it at this moment
   windows,        // Windows refused one of the steps, and all of them were taken back
   not_heard,      // Windows took it all and then played without it, and it was taken back
@@ -32,6 +33,8 @@ enum class install_error : std::uint8_t {
     return "the sound card's own effects and this one cannot be heard together";
   case install_error::installed:
     return "it is installed on an output already";
+  case install_error::folder_taken:
+    return "another program has the folder in Program Files that this one would be in";
   case install_error::busy:
     return "it is being installed or removed at this moment";
   case install_error::windows:
@@ -53,6 +56,7 @@ constexpr errc to_errc(install_error why) noexcept {
   case install_error::no_right:
     return errc::read_only;
   case install_error::installed:
+  case install_error::folder_taken:
     return errc::exists;
   case install_error::windows:
   case install_error::not_heard:

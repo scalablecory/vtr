@@ -119,6 +119,8 @@ install_look installation::look(const output& at) const {
     raise<state_conflict>(install_error::app_control);
   if (const auto before = in_->computer.read_journal(); before && before->whole)
     raise<state_conflict>(install_error::installed);
+  if (in_->computer.folder_is_anothers())
+    raise<state_conflict>(install_error::folder_taken);
   return look_at(windows::read_place(windows::card_of(at.id)), in_->computer.names().id);
 }
 

@@ -8,12 +8,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `audio-effect`, `vtr_audio_effect` in CMake that makes its DLL, `settings` for a program
   that turns the knobs, `default_output()`, `outputs()` and `installed()` for the outputs
   of a computer, and `testing::engine`, which runs the DLL in a test (decision 0254).
-  Nothing installs one yet.
+- `installation` puts an effect onto an output and removes it (decision 0254 items 17 to
+  19): a driver package signed on the computer itself, with a certificate that is trusted
+  for some seconds; the volume set back; an entry under "Installed apps"; and "on" only
+  when the effect has run in Windows' engine. Tried in a virtual machine only.
+  `settings::has_played()` says whether a sound went through the effect, and
+  `settings_error::elsewhere` tells an output without it from a fault.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
   a part of the sound card for its settings instead of the output, and so never saw a knob.
   `testing::engine` had the same mistake, and gives the devices as Windows does now.
 - Known hazards (README): Little was seen in Windows' engine; The knobs need keys that the
-  installation makes; Windows may refuse to lock the memory; Off takes effect with the
+  installation makes; The computer trusts a certificate for some seconds; An installation
+  is for a model of sound card; The program that installs may run from a folder that
+  others can write to; Windows may refuse to lock the memory; Off takes effect with the
   next sound at the latest, but a refused output stays refused; An effect without a
   limiter is limited by Windows; `Reset` keeps the tail; A change can come too early to be
   heard of; Without memory, a change is lost; Locked pages are not counted by Windows; A

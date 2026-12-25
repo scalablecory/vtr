@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import socket
 import struct
 import sys
@@ -373,6 +374,210 @@ class FakeWindows(experiment.Experiment):
         return [{'db': self.loud[out]}] * 2
 
 
+class FakeInstaller(FakeWindows):
+    """Windows with a small contour.exe: a step may be told to do its part badly."""
+
+    def __init__(self, vm, bad=()):
+        super().__init__(vm, lambda form, test_mode: True)
+        self.bad, self.there, self.refuses, self.said = bad, 'nothing', False, {}
+        self.results = {'base': {'out': str(self.folder(vm)), 'control': str(self.folder(vm)),
+                                 'soft': -12, 'soft bass': [{'db': -12.0}]}}
+        self.starts.clear()
+
+    @staticmethod
+    def folder(vm):
+        out = vm.home / f'base-{len(list(vm.home.iterdir()))}'
+        out.mkdir()
+        (out / 'state-oem.txt').write_text('own')
+        return out
+
+    def _restored(self, name):
+        super()._restored(name)
+        self.there, self.refuses = 'nothing', False
+
+    def _run(self, program, words):
+        """The status of a command, after which `there` is what is there."""
+        verb = words.split()[0]
+        if program == 'cut_off':
+            self.there = 'something'
+            return 9
+        if verb == 'install':
+            if self.refuses or self.there == 'whole':
+                return 1
+            self.there = 'half' if 'install' in self.bad else 'whole'
+        elif verb == 'remove':
+            self.there = 'something' if 'remove' in self.bad else 'nothing'
+        elif verb == 'status' and self.away:
+            return 1
+        return 0
+
+    def _remains(self):
+        there, whole = self.there != 'nothing', self.there == 'whole'
+        self.asked = getattr(self, 'asked', 0) + 1
+        return {'certificates': {'Root': int(self.there == 'something'), 'My': 0}, 'keys': 0,
+                'packages': 2 * there, 'folders': ['Contour'] * there,
+                'files': ['Contour.exe'] * there, 'key': there, 'listed': there,
+                'journal': ('whole ' if whole else 'begun ') + '1 loud card' if there else '',
+                'components': int(there), 'cards': int(there), 'outputs': [],
+                'volume': f'level {self.asked if "volume" in self.bad else 1}'}
+
+    def start(self, name, *steps, on=None, within=0, whole=True, **how):
+        out = super().start(name, *steps, **how)
+        self.away, before, lines, found = False, self.there, [], []
+        for one in steps:
+            if one['do'] == 'install' and one['effect'] == 'vendor':
+                (form,) = how['packages'].values()
+                self.refuses = form['named'] in ('efx', 'postmix', 'postmix and mfx')
+            for words in one.get('commands', []) if one['do'] in (
+                    'contour', 'while_it_plays') else []:
+                lines.append(f'> {words}\n= {self._run("contour", words)}\nsaid\n')
+            if one['do'] == 'cut_off':
+                lines.append(f'> {one["words"]}\n= {self._run("cut_off", one["words"])}\n')
+            elif one['do'] == 'remains':
+                found.append(self._remains())
+            elif one['do'] == 'say':
+                on[one['words']](mock.Mock())
+                self.away = 'out' in one['words']
+            elif one['do'] == 'as_user':
+                on[one['asks']](mock.MagicMock())
+                if one['asks'] == 'yes':
+                    self._run('contour', one['commands'][0])
+            elif one['do'] == 'uninstall_entry':
+                on['the entry asks'](mock.MagicMock())
+                self._run('contour', 'remove')
+            elif one['do'] == 'planted':
+                (out / 'planted.txt').write_text('a.exe x.dll\n' if 'plants' in self.bad else '')
+                (out / 'control.txt').write_text('powershell.exe user plant.dll\n')
+            elif one['do'] == 'play_long':
+                (out / 'engine.txt').write_text('now memory 5000 handles 1\n' * 8)
+                (out.parent / 'sound.wav').write_text('')
+            elif one['do'] == 'sleep':
+                (out / 'sleep.txt').write_text('none')
+        (out / 'contour.txt').write_text(''.join(lines))
+        (out / 'remains.txt').write_text(''.join(json.dumps(one) + '\n' for one in found))
+        if any(one['do'] == 'state' for one in steps):
+            (out / 'state-oem.txt').write_text('own' if self.there == 'nothing' else 'own\nours')
+            for name in ('state-devices.txt', 'state-audio.reg'):
+                (out / name).unlink()
+        # Where a start both plays and changes something, the sound is before the change.
+        self.heard = getattr(self, 'heard', {})
+        self.heard[out] = 5 * ((before if steps[0]['do'] == 'play' else self.there) == 'whole')
+        return out
+
+    def levels(self, out, hertz):
+        more = self.heard[out] if hertz == experiment.BASS and 'silent' not in self.bad else 0
+        return [{'db': self.loud[out] + more}] * 2
+
+
+class Installer(InFolder):
+    def run_with(self, *bad, course=None):
+        fake = FakeInstaller(mock.Mock(home=self.folder), bad)
+        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: course or
+                               [None, *[-7.0] * 8, None]), \
+                mock.patch.object(installer.time, 'sleep'):
+            installer.run(fake)
+        return fake
+
+    def wrong(self, fake):
+        return {name.removeprefix('contour.exe: '): found['wrong']
+                for name, found in fake.results.items() if found.get('wrong')}
+
+    def test_an_installer_that_does_all_of_it(self):
+        fake = self.run_with()
+        self.assertEqual(self.wrong(fake), {})
+        self.assertEqual(sorted(fake.results), sorted([*installer.PARTS, 'base']))
+        self.assertEqual(fake.results['contour.exe: installed and removed']['bass up'], 5)
+        self.assertEqual(fake.results['contour.exe: installed and removed']['left_count'], 0)
+        self.assertEqual(fake.results["contour.exe: beside a maker's effect"]['mfx'],
+                         {'maker': 3.0, 'said': 'said', 'both': -2.0, 'after': 3.0})
+        self.assertIn('sleep: ', installer.report(fake.results))
+
+    def test_a_removal_that_leaves_something(self):
+        wrong = self.wrong(self.run_with('remove'))
+        self.assertEqual(sorted(wrong), sorted([
+            'installed and removed', 'cut off', 'the power goes', 'the card begins anew',
+            'the card is taken out', 'other cards', "beside a maker's effect", 'without rights',
+            'while it plays']))
+        for text in ('certificate in Root', 'packages: 2', "folders: ['Contour']", 'key: True',
+                     'listed: True', 'components: 1', 'cards: 1', 'journal: begun 1 loud card'):
+            self.assertIn('killed at journal: ' + text, wrong['cut off'])
+        self.assertIn('removal killed at journal: key: True', wrong['cut off'])
+
+    def test_an_installation_that_does_not_come_to_its_end(self):
+        wrong = self.wrong(self.run_with('install'))
+        for name in ('installed and removed', 'cut off', 'the card begins anew', 'other cards',
+                     "beside a maker's effect", 'without rights', 'planted files', 'an hour'):
+            self.assertIn('journal: begun 1 loud card', ' '.join(wrong[name]), name)
+
+    def test_an_effect_that_nobody_hears(self):
+        wrong = self.wrong(self.run_with('silent'))
+        self.assertEqual(wrong['installed and removed'], ['the bass is 0.00 dB up'])
+        self.assertIn('restart: not heard', wrong['the card begins anew'])
+        self.assertIn('not heard when the card is back', wrong['the card is taken out'])
+        self.assertEqual(len(wrong["beside a maker's effect"]), 3)
+
+    def test_a_planted_file_that_ran_and_a_volume_that_changed(self):
+        wrong = self.wrong(self.run_with('plants', 'volume'))
+        self.assertEqual(wrong, {'planted files': ['ran: a.exe x.dll'],
+                                 'cut off': ['the volume changed']})
+
+    def test_an_hour_with_a_gap(self):
+        for course in ([None, *[-7.0] * 4, None, *[-7.0] * 4], [-7.0] * 4 + [-8.0] * 4):
+            fake = self.run_with(course=course)
+            self.assertEqual(self.wrong(fake), {'an hour': ['the level changed']})
+            shutil.rmtree(self.folder)
+            self.folder.mkdir()
+
+    def test_only_the_parts_that_are_named(self):
+        fake = FakeInstaller(mock.Mock(home=self.folder))
+        installer.run(fake, ['sleep'])
+        self.assertEqual(sorted(fake.results), ['base', 'sleep'])
+
+    def test_what_a_command_said(self):
+        (self.folder / 'contour.txt').write_text(
+            '\ufeff> install --yes\r\n= 0\r\nIt is on.\r\nAll of it.\r\n> status\r\n= -1\r\n',
+            encoding='utf-8', newline='')
+        self.assertEqual(installer.answers(self.folder), [
+            ('install --yes', 0, 'It is on.\nAll of it.\n'), ('status', -1, '')])
+        self.assertEqual(installer.refused(self.folder), ['status: -1: '])
+        self.assertEqual(installer.refused(self.folder, 0), ['2 answers, not 1'])
+        self.assertEqual(installer.refused(self.folder, 0, -1), [])
+        self.assertEqual(installer.refused(self.folder, 0, -2), ['status: -1: '])
+
+    def test_what_the_guest_says_is_heard_once(self):
+        said, did = ['starting\nvtr: no\nvtr: go\n'], []
+        running = mock.Mock()
+        running.console = lambda: said[0]
+        running.on = lambda: False
+
+        def until_off(within, look):
+            look()
+            look()
+            said[0] += 'vtr: go\n'
+            look()
+        running.until_off = until_off
+        experiment.Experiment._watch(running, 5, on={'go': did.append})
+        self.assertEqual(did, [running, running])
+
+    def test_a_level_in_a_long_recording(self):
+        path = self.folder / 'a.wav'
+        sound.tone(path, 1000, -12, 2.5)
+        with open(path, 'ab') as file:
+            file.write(bytes(4 * 48000 * 2))
+        found = sound.course(path, 1000)
+        self.assertEqual([db and round(db) for db in found], [-12, -12, -12, None, None])
+
+    def test_a_card_is_taken_out_and_put_in(self):
+        running = machine.Running.__new__(machine.Running)
+        running.qmp = mock.Mock()
+        running.take_card_out()
+        running.put_card_in()
+        self.assertEqual(running.qmp.ask.call_args_list, [
+            mock.call('device_del', id='card'),
+            mock.call('device_add', driver='usb-audio', bus='usb.0', audiodev='sound',
+                      id='card')])
+
+
 class Experiment(InFolder):
     def run_with(self, takes, **more):
         vm = mock.Mock(home=self.folder)
@@ -456,7 +661,7 @@ class Experiment(InFolder):
     def test_a_script_of_ours_is_asked(self):
         built = self.folder / 'built'
         built.mkdir()
-        for name in (*experiment.KIT, 'contour.exe', 'a.ps1', 'b.inf'):
+        for name in (*experiment.KIT, *experiment.ALSO, 'contour.exe', 'a.ps1', 'b.inf'):
             (built / name).write_text(name)
         vm = mock.Mock(home=self.folder)
         its = experiment.Experiment(vm, experiment.Files(built, built, built / 'contour.exe'))
@@ -483,7 +688,7 @@ class Experiment(InFolder):
     def test_a_vendor_that_is_named_alone(self):
         fake, _ = self.run_with(lambda form, test_mode: True)
         before = len(fake.starts)
-        installer.run(fake)
+        installer.run(fake, ['beside a vendor named as efx', 'loud bass without an effect'])
         starts = fake.starts[before:]
         found = fake.results['beside a vendor named as efx']
         self.assertEqual((found['vendor'], found['with ours'], found['both heard']), (3, 9, True))
@@ -511,7 +716,8 @@ class Experiment(InFolder):
     def test_every_step_is_one_of_the_scripts(self):
         source = ''.join((ROOT / f'tools/winvm/{name}.py').read_text()
                          for name in ('experiment', 'installer'))
-        script = (ROOT / 'tools/winvm/guest/job.ps1').read_text()
+        script = ''.join((ROOT / f'tools/winvm/guest/{name}.ps1').read_text()
+                         for name in ('job', 'installer'))
         asked = set(re.findall(r"step\(\s*'(\w+)'", source))
         self.assertGreater(len(asked), 8)
         self.assertLessEqual(asked, set(re.findall(r'^function Do-(\w+)', script, re.M)))

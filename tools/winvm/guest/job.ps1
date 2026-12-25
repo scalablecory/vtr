@@ -327,8 +327,12 @@ function Do-as_user($step) {
   $who = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
   Register-ScheduledTask -TaskName 'vtr user' -Action $run -Principal $who -Force | Out-Null
   Start-ScheduledTask 'vtr user'
+  if ($step.asks) { # Windows asks for an administrator's permission, and the host answers
+    Start-Sleep 8
+    Say $step.asks
+  }
   $said = ''
-  for ($i = 0; $i -lt 60 -and $said -notmatch '(?m)^end'; $i++) {
+  for ($i = 0; $i -lt 150 -and $said -notmatch '(?m)^end'; $i++) {
     Start-Sleep 1
     # In quotes: without a file yet it is nothing, and "nothing -notmatch" is false.
     $said = "$(Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue)"
@@ -362,6 +366,8 @@ function Do-settings($step) {
   Start-Process 'ms-settings:sound-defaultoutputproperties'
   Start-Sleep 160
 }
+
+. "$Stick\guest\installer.ps1"
 
 $job = Get-Content "$Stick\job.json" -Raw | ConvertFrom-Json
 foreach ($step in $job.steps) {

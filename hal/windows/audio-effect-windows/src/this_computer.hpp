@@ -39,6 +39,8 @@ public:
   // Where `copy_program` writes the card's package for.
   void aim_at(card_place at) { place_ = std::move(at); }
   [[nodiscard]] bool has_packages(); // of this effect, in Windows' store of drivers
+  // Whether something is in the program's folder that no installation of this effect put there.
+  [[nodiscard]] bool folder_is_anothers() const;
 
   std::optional<journal> read_journal() override;
   void write_journal(const journal&) override;

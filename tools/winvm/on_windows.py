@@ -23,7 +23,7 @@ POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 CARD = infs.Card('HDAUDIO\\FUNC_01&VEN_1AF4&DEV_0012', ('eLineOutTopo', 'eLineOutWave'))
 PARSE = r"""
 $bad = 0
-foreach ($file in 'agent.ps1', 'job.ps1') {
+foreach ($file in 'agent.ps1', 'job.ps1', 'installer.ps1') {
   $errors = $null
   $tree = [Management.Automation.Language.Parser]::ParseFile("$PWD\$file", [ref]$null,
     [ref]$errors)
@@ -124,7 +124,7 @@ def main(argv):
                 fine = done.returncode == 0 and (its / file).with_suffix('.cat').is_file()
                 print(f'{name}/{file}:', 'its catalogue is made' if fine else done.stdout)
             bad += not fine
-    for script in ('agent.ps1', 'job.ps1'):
+    for script in ('agent.ps1', 'job.ps1', 'installer.ps1'):
         shutil.copyfile(HERE / 'guest' / script, folder / script)
     done = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-Command', PARSE],
                           cwd=folder, capture_output=True, text=True, errors='replace')

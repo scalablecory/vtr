@@ -3,9 +3,6 @@
 //   audio_effect::settings<night> settings(audio_effect::default_output());
 //
 // All of this only reads: which outputs there are, and whether an effect is installed.
-//
-// **No effect of this library has been installed yet.** Where an installed one is looked for is
-// where Windows' own effect pack is, and what Windows answers for one of ours was not seen.
 #pragma once
 #include <array>
 #include <cstdint>

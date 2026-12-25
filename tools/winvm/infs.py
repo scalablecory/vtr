@@ -140,7 +140,9 @@ def component(effect, pack=None, outside=False):
 # How a card's driver names an effect: by itself, as an endpoint, a mode or a stream effect or in
 # the way of Windows Vista ("post-mix"), or in lists. The number is its place among the keys of
 # effects, and the second one that of the list of modes that it is for.
-NAMED = {'efx': (7, 7), 'mfx': (6, 6), 'sfx': (5, 5), 'postmix': (2, None)}
+NAMED = {'efx': ((7, 7),), 'mfx': ((6, 6),), 'sfx': ((5, 5),), 'postmix': ((2, None),),
+         # As a driver for Windows 7 and later ones may have it.
+         'postmix and mfx': ((2, None), (6, 6))}
 LISTS = {'list': ((15, 7),),
          # As a common onboard card has it, with the two for sound that the card mixes itself.
          'every list': ((13, 5), (14, 6), (15, 7), (19, 11), (20, 12))}
@@ -149,7 +151,7 @@ LISTS = {'list': ((15, 7),),
 def _named(effect, named):
     """The lines of a card's extension that name the effect."""
     lines = []
-    for number, modes in LISTS.get(named) or (NAMED[named],):
+    for number, modes in LISTS.get(named) or NAMED[named]:
         # A list is appended to, so that the effects of others stay in it.
         lines.append(_add('FX\\0', f'{FX},{number}', LIST_APPEND if named in LISTS else TEXT,
                           effect.id))

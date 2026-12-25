@@ -1,8 +1,8 @@
 # audio-effect-windows
 
-**There is no installer here yet.** One Windows 11, in a virtual machine, has loaded
-effects of this library and played through them (decision 0254 has the results). Nobody
-has listened to one, and none has run on a real computer.
+**Not on a real computer yet.** One Windows 11, in a virtual machine, has installed
+effects of this library, played through them and removed them again (decision 0254 has the
+results). Nobody has listened to one.
 
 Status: experimental (0.1.0). Windows 11 only. Not reviewed for production use.
 
@@ -20,6 +20,10 @@ object (APO). A programmer writes one struct and one line of CMake, and nothing 
   Windows 11 keeps them for each output, and tells the effect of a change.
 - `default_output()` and `outputs()` name the outputs of the computer, for `settings`, and
   `installed<Effect>()` says whether Windows knows the effect at all.
+- `installation` puts the effect onto an output and takes it away again: the driver
+  package, its signature, the output's volume, the entry under "Installed apps". It says
+  that the effect is on when it has run in Windows' audio engine, and else takes all of it
+  back.
 - `testing::engine` runs the DLL in a test's own process. Nothing is installed and nothing
   sounds. In the audio call, a function that the DLL imports from Windows, or a method of an
   object that the engine gave it, ends the test with its name.
@@ -28,12 +32,16 @@ object (APO). A programmer writes one struct and one line of CMake, and nothing 
 
 API: `vtr/audio_effect/settings.hpp` (`settings`), `vtr/audio_effect/settings_error.hpp`
 (`settings_error`), `vtr/audio_effect/output.hpp` (`output`, `outputs`, `default_output`,
-`installed`, `output_error`), `vtr/audio_effect/testing/engine.hpp` (`engine`,
-`engine_error`), and the function of `audio_effect.cmake`. The effect itself is written
-with `audio-effect`'s `vtr/audio_effect/effect.hpp`.
+`installed`, `output_error`), `vtr/audio_effect/installation.hpp` (`installation`,
+`package`, `package_of`, `install_step`, `install_end`, `install_look`),
+`vtr/audio_effect/install_error.hpp` (`install_error`),
+`vtr/audio_effect/testing/engine.hpp` (`engine`, `engine_error`), and the function of
+`audio_effect.cmake`. The effect itself is written with `audio-effect`'s
+`vtr/audio_effect/effect.hpp`.
 
 Examples: `examples/night.hpp` and `examples/night.cpp` (an effect),
-`examples/night_try.cpp` (it is tried), `examples/night_knobs.cpp` (and turned).
+`examples/night_try.cpp` (it is tried), `examples/night_knobs.cpp` (turned) and
+`examples/night_install.cpp` (installed; no test runs it, since it changes the computer).
 `examples/contour-windows` in the repository is Contour.
 
 Untrusted input: `audio_effect_fuzz` of `audio-effect` (the engine's formats and the stored
@@ -47,6 +55,17 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 - `include/vtr/audio_effect/output.hpp`: the outputs of this computer, and whether an effect
   is installed.
 - `src/devices.hpp`, `src/output.cpp`: how these are read.
+- `include/vtr/audio_effect/installation.hpp`,
+  `include/vtr/audio_effect/install_error.hpp`, `src/installation.cpp`: who may install an
+  effect, and where.
+- `src/install_steps.hpp`, `src/install_steps.cpp`: the order of the steps, and what is
+  taken back when one fails, without a computer. `src/effect_keys.hpp`,
+  `src/effect_keys.cpp`: what changes in the keys of a sound card.
+  `src/driver_package.hpp`, `src/driver_package.cpp`: the texts of the INF files and of
+  the script that signs them.
+- `src/this_computer.hpp`, `src/this_computer_files.cpp`, `src/this_computer_signing.cpp`,
+  `src/this_computer_drivers.cpp`, `src/this_computer_sound.cpp`: each step by Windows'
+  calls.
 - `include/vtr/audio_effect/testing/engine.hpp`: for tests.
 - `audio_effect.cmake`: `vtr_audio_effect`.
 - `src/effect_object.hpp`, `src/effect_object.cpp`: the object that the engine calls.
@@ -78,6 +97,12 @@ at each change. Of two reads that overlap, the one that began last counts.
 `settings` holds a reference to the store and nothing else: each call reads or writes there.
 It belongs to one thread.
 
+`installation` keeps a view of the DLL's bytes, which must outlive it, and allocates from
+the heap. What it did is written down in the registry (`HKLM\SOFTWARE\vtr\<name>`) before
+it is done, so any later `installation` of the same effect can remove it, whatever became
+of the first program. `install` and `remove` have no cancellation: each step ends by
+itself, and the longest, the signing, is ended after three minutes.
+
 ### Errors
 
 No exception leaves the object: its methods answer with an `HRESULT` by decision 0254's
@@ -90,7 +115,13 @@ table. An effect whose `effects()` throws plays nothing of itself: the sound pas
   (`output_error::untold`) when Windows does not answer; `std::bad_alloc`. Also
   `state_conflict`: from `default_output` when nothing is connected (`none`), and from
   `settings` when the output has gone (`gone`) or Windows does not know the effect
-  (`not_installed`).
+  (`not_installed`). An installed effect that is not on this output is `state_conflict`
+  (`settings_error::elsewhere`).
+- `installation`: `state_conflict` for what it refuses before anything has changed: every
+  `install_error` up to `busy`. `io_failure` when it had begun: `windows` and `not_heard`,
+  and all was taken back; `left_over`, and `remove` can be tried again, best after a
+  restart. The constructor: `invalid_argument` for a version or a name that Windows cannot
+  write down.
 - `testing::engine`: `invalid_argument` (`engine_error::no_dll`, `no_effect`, `manifest`),
   `state_conflict` (`refused`), `std::bad_alloc`.
 
@@ -108,8 +139,18 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
   sleep and a change of the format are not tried.
 - **The knobs need keys that the installation makes.** Windows opens a store only if the
   INF file has declared one for the effect (`FX\0\{id}` with `Default`, `User` and
-  `Volatile`). Without it `settings` throws `io_failure`, and the effect plays as it is at
-  first.
+  `Volatile`), as `installation` does. Without it `settings` throws `elsewhere`, and the
+  effect plays as it is at first.
+- **The computer trusts a certificate for some seconds.** Windows wants the driver package
+  signed, so `install` makes a certificate, uses it, deletes its key, and has the computer
+  trust it until the package is in. If the power goes in these seconds, it stays trusted
+  until `install` or `remove` runs next, or until its end, a day after it was made. Its
+  key was gone before the trust began.
+- **An installation is for a model of sound card.** A second card of the same model gets
+  the effect too. Bluetooth and virtual outputs are refused.
+- **The program that installs may run from a folder that others can write to.** It loads
+  and reads nothing from there and nothing that the environment names, but it cannot know
+  whether it was itself exchanged before Windows asked for the rights.
 - **Windows may refuse to lock the memory.** At first a process may lock less than the size of
   this DLL, so the effect raises the smallest working set of the engine's process, and leaves
   it raised. Where Windows refuses that too, the effect runs in memory that could be paged
@@ -143,7 +184,9 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 ## Not supported
 
-- Installing: no INF files, no signature, no program that does it.
+- An effect on two outputs of a computer at a time, on every output, or on a microphone.
+- A signature that other computers trust already, which handing an effect to others takes
+  (decision 0254, risk 1). Smart App Control is refused for the same reason.
 - Windows 10's store and its property pages: there an effect plays as it is at first.
 - Effects that change the sample rate or the number of channels, or that listen to a
   reference signal.
@@ -152,7 +195,10 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 
-- `audio_effect_object_test` (39 cases): every method in the engine's order and in wrong
+- `audio_effect_install_test` (14 cases): the changes in a card's keys, beside a maker's
+  and back; the texts of the packages; the steps, failed and cut off at every place,
+  against a computer of the test. It changes nothing.
+- `audio_effect_object_test` (40 cases): every method in the engine's order and in wrong
   ones, with other calls in between; blocks bit for bit as the chain makes them; what is
   locked in memory. Audio calls are watched, but where another thread turns knobs.
 - `audio_effect_settings_test` (15 cases): what a program stores; the DLL's code, locked
@@ -161,8 +207,9 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 - `audio_effect_rude_runs`, `audio_effect_rude_log_runs`: calls that the watch finds.
 - `audio_effect_night_try_runs`, `audio_effect_night_knobs_runs`: the guide's programs.
 - Mutations: `tests/mutations.json`.
-- In Windows' own engine: `tools/winvm/` installs three effects in a virtual machine and
-  measures what is played. It is run by hand; decision 0254 has the results of 2026-12-25.
+- In Windows itself: `tools/winvm/` installs effects in a virtual machine, by hand-made
+  files and by `installation`, and measures what is played. It is run by hand; decision
+  0254 has the results of 2026-12-25.
 - **Not tested:** no memory at all (`E_OUTOFMEMORY`), and a real computer.
 
 ## Benchmarks

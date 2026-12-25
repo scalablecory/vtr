@@ -35,7 +35,7 @@ import stick  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 BUILT = ROOT / 'build/windows-clang'
 KITS = Path('/mnt/c/Program Files (x86)/Windows Kits/10/bin')
-TARGETS = 'quieter_effect,vendor_effect,contour_effect,contour'
+TARGETS = 'quieter_effect,vendor_effect,contour_effect,contour,cut_off,plant'
 
 
 def files():
@@ -76,6 +76,7 @@ def parse(argv):
     run = commands.add_parser('run')
     run.add_argument('--iso', type=Path, required=True)
     run.add_argument('--again', nargs='+', default=[], metavar='PART')
+    run.add_argument('--only', nargs='+', metavar='PART', choices=installer.PARTS)
     asks = commands.add_parser('ask')
     asks.add_argument('scripts', nargs='+', type=Path, metavar='SCRIPT.ps1')
     asks.add_argument('--from', dest='snapshot', default='base',
@@ -124,7 +125,7 @@ def main(argv=None):
                 if args.command == 'run':
                     its.forget(*args.again)
                     its.run(args.iso)
-                    installer.run(its)
+                    installer.run(its, args.only)
                 print(experiment.report(its.results))
                 print(installer.report(its.results))
     except (machine.Stopped, stick.Unreadable, sound.NoSound) as why:

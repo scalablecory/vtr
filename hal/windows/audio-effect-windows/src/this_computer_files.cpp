@@ -175,13 +175,29 @@ void this_computer::copy_program() {
 }
 
 void this_computer::erase_package_files() {
+  if (folder_is_anothers())
+    return;
   std::error_code failed;
   std::filesystem::remove_all(install_folder(), failed);
   if (failed)
     fail(static_cast<std::uint32_t>(failed.value())); // NOLINT(value-call)
 }
 
+bool this_computer::folder_is_anothers() const {
+  for (const wstring& ours : {journal_key(), list_key()}) {
+    registry_key key;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ours.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, key.out()) ==
+        ERROR_SUCCESS)
+      return false;
+  }
+  std::error_code none;
+  // An empty one may be what a removal left until the next start.
+  return std::filesystem::exists(folder(), none) && !std::filesystem::is_empty(folder(), none);
+}
+
 void this_computer::erase_program() {
+  if (folder_is_anothers())
+    return;
   const wstring program = folder() + L"\\" + wide(names_.folder) + L".exe";
   (void)SetCurrentDirectoryW(system_folder().c_str()); // a folder that is in use stays
   if (DeleteFileW(program.c_str()) == 0 && GetLastError() != ERROR_FILE_NOT_FOUND &&

@@ -2,8 +2,8 @@
 #
 # Makes night.dll of a source that has VTR_AUDIO_EFFECT (vtr/audio_effect/effect.hpp): an
 # audio processing object for Windows 11, decision 0254 item 14. DEPS are vtr components. The
-# DLL needs nothing beside it: Microsoft's C++ library is inside of it. The files that install
-# it (INF) are not made yet.
+# DLL needs nothing beside it: Microsoft's C++ library is inside of it. The program that installs
+# it (vtr/audio_effect/installation.hpp) makes the files that Windows wants for that.
 include_guard(GLOBAL)
 
 function(vtr_audio_effect)

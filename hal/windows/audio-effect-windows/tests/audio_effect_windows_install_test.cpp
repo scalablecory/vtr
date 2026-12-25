@@ -168,6 +168,9 @@ TEST_CASE("install: what comes to the keys afterwards stays when ours goes") {
                              .keys = {}};
   CHECK(win::to_take_out(like, ours).values.empty());
   CHECK(!win::to_take_out(like, ours).whole_key);
+  win::effect_key kind_alone = like;
+  kind_alone.values.erase(modes(7));
+  CHECK(!win::to_take_out(kind_alone, ours).whole_key);
 }
 
 namespace {

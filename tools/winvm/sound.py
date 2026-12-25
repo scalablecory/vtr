@@ -97,6 +97,25 @@ def ends(path, hertz):
     return [whole[0], whole[-1]] if whole else None
 
 
+def course(path, hertz, every=1.0):
+    """The tone's level in the first channel for each `every` seconds of a recording of any
+    length: decibels, or None where it does not play."""
+    found = []
+    with open(path, 'rb') as file:
+        head = file.read(4096)
+        at = head.find(b'data')
+        _, channels, rate, _, _, bits = struct.unpack_from('<HHIIHH', head, head.find(b'fmt ') + 8)
+        if at < 0 or bits != 16 or not 1 <= channels <= 8:
+            raise NoSound('a format that is not expected')
+        file.seek(at + 8)
+        while raw := file.read(round(every * rate) * 2 * channels):
+            samples = array.array('h')
+            samples.frombytes(raw[:len(raw) // (2 * channels) * 2 * channels])
+            part = level(samples[::channels], rate, hertz)
+            found.append(part and part['db'])
+    return found
+
+
 def decibels(amplitude):
     return max(SILENT, 20 * math.log10(amplitude / 32767)) if amplitude > 0 else SILENT
 
