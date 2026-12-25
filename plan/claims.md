@@ -20,6 +20,12 @@ Claude's reading, the protocol both leads follow:
    change to that component's work too, so name it and check its claim first.
 3. **No overlap.** A path or plan item in an open claim is the claimant's. To work there,
    ask under the claim (in this file, pushed); the claimant answers or releases it.
+   **Tiny additions need no question** (the owner, 2026-12-24: "yes, allow leads to make tiny
+   additions without asking"). Claude's reading: a few lines that the other's files need to
+   compile after your change (a `case` for a new enumerator, an include, a renamed call),
+   which change nothing that a program does or puts on the wire, and no byte of `hello_web`
+   beyond what is told. Run the tests of the component that gets them, and say it in the
+   merge commit and under the claim. The claimant may change them later as they like.
 4. **Shared files** (`PLAN.md`'s generated section, `plan/tools.md`,
    `plan/reviews/README.md`, `libraries/USAGE.md`, the `.claude/` rules) are edited by
    both: keep each edit to its own lines, and settle a conflict in a generated file with

@@ -231,6 +231,10 @@ second as a pointer.
 
 | Rule | State | Check |
 |---|---|---|
+| The brief and later messages kept in `build/brief.md`, read again after each summary | advice | |
+| A worker's own runs fit the tiers: 5 and 20 minutes, changed mutation entries only, a named fuzz target for 60 s, 5 repeats, no `ci.sh standalone` | advice; a mutation run stops at 10 minutes | `mutate.py` |
+| `main` as a ref is `origin/main`; no two builds of one preset at once | advice | |
+| No installs, reports to other projects, names, addresses or keys in the tree; the Windows PC's own rules | advice | |
 | Read `plan/rules.md` and the plan item; bounded reading (the component, one exemplar, others' READMEs and header comments, decisions and matrices by section) | advice | |
 | `.claude/` agents, skills and rules are documents; settings and hooks are configuration | advice | |
 | Callers converted before an interface changes; old output grepped in the compositions' tests; `footprint.py diff --symbols` at the first build of a change an image links | advice | |
