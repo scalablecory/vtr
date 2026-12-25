@@ -253,6 +253,38 @@ frame.style.height = "650px";
 await drawn();
 say("wide again", `the row is over the previews: ${find("#role-row").nextElementSibling.id}`);
 
+// The page is as wide when its content fits a tall window as when it does not, and nothing in it
+// moves sideways as the content changes.
+const root = page.document.documentElement;
+await go("#seed=6d28d9");
+frame.style.height = `${find("main").offsetHeight + 60}px`;
+await drawn();
+const corners = () => ["#field", "#strength", "#output", '[data-form="1"]', "#paste"].map((what) => `${placeOf(what).left} ${placeOf(what).top}`).join();
+const fits = root.scrollHeight <= root.clientHeight, wideWhenShort = root.clientWidth, before = corners();
+await until(() => find("#copy").textContent === "Copy", "the button's own word");
+const whenCopy = corners();
+await snippet();
+await until(() => find("#copy").textContent === "Copied", "the button's answer");
+say("copied, nothing moves", whenCopy === corners());
+await go("#seed=6d5dfc&both.on-accent=ffb0b0&light.accent=4d2ece&dark.accent-hover=4d2ece");
+const filler = page.document.createElement("div");
+filler.style.height = "400px";
+find("main").append(filler);
+await drawn();
+say("the bar of the page", `fits: ${fits}, then does not: ${root.scrollHeight > root.clientHeight}, as wide: ${wideWhenShort === root.clientWidth}, a bar that takes room: ${root.clientWidth < page.innerWidth}`);
+say("with a fault and a row of colors too long for its place", `there: ${!find("#not-yet").hidden}, ${find("#chips").scrollWidth > find("#chips").clientWidth}, nothing moves: ${before === corners()}`);
+filler.remove();
+// On a telephone the word has a line of its own, and the buttons stay in theirs.
+frame.style.width = "390px";
+await drawn();
+const pasteWith = placeOf("#paste");
+find("#not-yet").hidden = true;
+say("on a telephone", `the buttons stay: ${pasteWith.left === placeOf("#paste").left && pasteWith.top === placeOf("#paste").top}`);
+find("#not-yet").hidden = false;
+frame.style.width = "1366px";
+frame.style.height = "650px";
+await drawn();
+
 // Addresses from strangers.
 const held = await snippet();
 await go("#seed=6d28d9&second=<img%20src=x%20onerror=alert(1)>");

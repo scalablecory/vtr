@@ -234,6 +234,11 @@ class BrowserTest(Tree):
                 self.assertIn('--window-size=10,20', words)
                 self.assertEqual(words[-1], 'http://x/')
 
+    def test_scroll_bars_are_hidden_in_a_picture_alone(self):
+        for shot in (None, 'a.png'):
+            words = browser.command('edge', 'C:\\t', 'http://x/', shot, (10, 20))
+            self.assertEqual('--hide-scrollbars' in words, shot is not None)
+
     def test_a_screen_is_the_color_profile_of_the_browser(self):
         for screen, profile in ((None, []), ('srgb', ['--force-color-profile=srgb']),
                                 ('p3', ['--force-color-profile=display-p3-d65'])):
