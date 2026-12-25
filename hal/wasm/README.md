@@ -78,11 +78,14 @@ The stack has 512 KiB and lies below the module's data, so one that is full trap
 and the text buffer at its limits. On the preset `wasm`, in a headless browser:
 `wasm_probe_test` checks the runtime and `module.js` (constructors, memory functions, text
 of every length, panics, a full stack, a missing file), and `wasm_greeting_test` and
-`wasm_moon_test` use the examples' pages as a person does. `wasm_throws_refused` and `wasm_catches_refused` check
-the linker's message. `wasm_answers_test` (`tests/wasm/`) compares what `fmath`, `color`,
-`charconv` and `theme` answer in a browser with what they answer natively, bit for bit.
-More in `tests/README.md`; mutations in `tests/mutations.json`. The browser tests skip on
+`wasm_moon_test` use the examples' pages as a person does. `wasm_throws_refused` and
+`wasm_catches_refused` check the linker's message. `wasm_answers_test` (`tests/wasm/`)
+compares what `fmath`, `color`, `charconv` and `theme` answer in a browser with what they
+answer natively, bit for bit. More in `tests/README.md`; mutations in `tests/mutations.json`. The browser tests skip on
 a machine without Edge (under WSL) or Playwright's Chromium.
 
 ## Benchmarks
-`benchmarks/wasm_bench.cpp` (`wasm_bench`) runs on a host.
+`benchmarks/wasm_bench.cpp` (`wasm_bench`) runs on a host, not in a browser. First numbers
+(2026-12-24, Ryzen 9 5950X, Clang 20.1.2, not under the machine lock, load average 8;
+median of 5 runs): the product of two 128-bit numbers 2.1 ns; 65 bytes received and 64 of
+them answered 5.0 ns.

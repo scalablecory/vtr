@@ -12,14 +12,13 @@ BENCHMARK("wasm: product of two 128-bit numbers", n) {
   vtr::bench::do_not_optimize(now.high);
 }
 
-BENCHMARK("wasm: 64 bytes received and answered", n) {
+// Not the text itself: moved onto its own place it costs nothing.
+BENCHMARK("wasm: 65 bytes received, all but the first answered", n) {
   static vtr::wasm::text_buffer<128> shared;
-  unsigned length = 64;
   for (std::uint64_t i = 0; i < n; ++i) {
     vtr::bench::do_not_optimize(shared);
-    length = shared.answer(shared.received(length));
+    vtr::bench::do_not_optimize(shared.answer(shared.received(65).substr(1)));
   }
-  vtr::bench::do_not_optimize(length);
 }
 
 VTR_BENCH_MAIN

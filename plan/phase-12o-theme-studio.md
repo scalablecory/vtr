@@ -23,7 +23,8 @@ Claude's reading:
 
 ## Items
 
-- [ ] A decision record for the WebAssembly target, a proposal until the owner accepts it:
+- [x] A decision record for the WebAssembly target, a proposal until the owner accepts it
+  (decision 0238):
   - the target triple (wasm32, freestanding or WASI);
   - exceptions through WebAssembly's native exception handling (decision 0096 keeps them
     on in every build);
@@ -40,9 +41,8 @@ Claude's reading:
     against `tests/wasm/answers.txt`).
   - [ ] The test programs of `color` and `theme` themselves do not run under the preset:
     the harness (`tools/testing`) catches exceptions, so this waits for the next item.
-  - [ ] Exceptions in a module (decision 0238 item 3). A module that throws or catches
-        does
-    not link, and the linker's message names the decision.
+  - [ ] Exceptions in a module (decision 0238 item 3). Until then a module that throws or
+    catches does not link, and the linker's message says why.
   - [ ] No tier runs the preset: `tools/ci/run.py` has no line for it.
 - [ ] The studio page (`examples/`, an application):
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;

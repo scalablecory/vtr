@@ -7,10 +7,11 @@
 namespace {
 constinit vtr::wasm::text_buffer<64> shared;
 
-// Set by a constructor that has to run, once, before any export.
+// Set by a constructor that has to run, once, before any export. Volatile, or the compiler
+// runs it and stores its result in the module.
 struct counted {
-  counted() { ++runs; }
-  static inline int runs = 0;
+  counted() { runs = runs + 1; }
+  static inline volatile int runs = 0;
 };
 counted at_start;
 
