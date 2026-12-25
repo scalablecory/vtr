@@ -614,6 +614,9 @@ Done:
   failure, so the summary alone lists every failure: a worker read the last lines of a
   dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
   2026-12-24.)
+- [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
+  gates in a row tidied the same translation units about ten times over (over 15 min).
+  (12g async log, 2026-12-24.)
 
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a
@@ -1715,6 +1718,9 @@ Done:
   "Closed without the change" sentence, wrapped at its indent, and refuses a first clause
   still starting "partial:" or "untested". `decisions.py item NNNN N` prints one
   numbered item of a record. (M5 audit apply, 2026-12-24.)
+- [ ] **F15.** `decisions.py renumber` prints each line it changes and leaves alone a
+  citation of another record with the same number (one in `plan/claims.md` naming the
+  PC's 0238 was rewritten to the renumbered record's). (12g async log, 2026-12-24.)
 
 ## G. Docs, release and source checks
 
@@ -2514,6 +2520,11 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N21.** `tools/consumers.py HEADER`: the targets that include a header, per preset,
+  so a host-header change builds them all; and `--output PATTERN`, an old output line
+  grepped across the twins, `.py` tests, `tools/` drivers, `.out` files and `USAGE.md`
+  blocks. A changed host header broke the web app's UEFI images for hours, and console
+  changes broke script tests one at a time. (12g async log, 2026-12-24.)
 
 Done:
 
