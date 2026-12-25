@@ -2659,6 +2659,10 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
+  sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
+  an example links: both were found by hand, five rebuilds of one example. (12l usage7,
+  2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
