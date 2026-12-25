@@ -110,7 +110,9 @@ TEST_CASE("quic streams: an empty STREAM frame without FIN is harmless and count
   CHECK_EQ(drain(e.h.server, 4), 1500u);
   bool fin = true;
   std::array<std::byte, 8> b{};
-  CHECK_EQ(*e.h.server.read(12, b, fin), 0u); // stream 12 is not open
+  const auto unopened = e.h.server.read(12, b, fin); // stream 12 is not open
+  REQUIRE(!unopened);
+  CHECK(unopened.error() == stream_error::unknown_stream);
 }
 
 TEST_CASE("quic streams: a repeated FIN or RESET_STREAM with the same final size is accepted") {
