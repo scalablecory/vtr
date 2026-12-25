@@ -1,0 +1,139 @@
+// Short names of a dns::system_resolver: which names the servers are asked for, in which order,
+// and what ends the search.
+#include "lab.hpp"
+
+using namespace dns_linux_testing;
+using reply = server_script::reply;
+
+namespace {
+
+constexpr io::ipv4_address found_at(std::uint8_t last) {
+  return io::ipv4_address::from_octets(192, 0, 2, last);
+}
+constexpr std::string_view two_suffixes =
+    "nameserver 127.0.0.1\nsearch office.example lab.example\n";
+
+} // namespace
+
+TEST_CASE("dns linux: a name without a dot is found under the suffixes of the search line, in "
+          "their order, and the answer says as what") {
+  lab t("", two_suffixes);
+  t.scripts[0].hosts[1] = {"printer.lab.example", found_at(2), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.lab.example: 192.0.2.2");
+  // Now the first suffix knows one too.
+  t.scripts[0].hosts[2] = {"printer.office.example", found_at(1), 300};
+  asked.flush();
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.office.example: 192.0.2.1");
+  REQUIRE(asked.search().size() == 2);
+  CHECK_EQ(asked.search()[1], "lab.example");
+}
+
+TEST_CASE("dns linux: a name with a dot, or with one at its end, is asked for as it is") {
+  lab t("", two_suffixes);
+  t.scripts[0].hosts[1] = {"www.lab.office.example", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"printer.office.example", found_at(2), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.resolve(asked, "www.lab").code, status::no_such_name);
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  const auto whole = t.resolve(asked, "printer.");
+  CHECK_EQ(whole.code, status::no_such_name);
+  CHECK_EQ(whole.full_name(), "printer");
+  CHECK_EQ(t.scripts[0].queries, 2u);
+}
+
+TEST_CASE("dns linux: a name that no suffix has is asked for as it was written, as the servers of "
+          "containers want it") {
+  lab t("", two_suffixes);
+  t.scripts[0].hosts[1] = {"db", found_at(3), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "db"), "db: 192.0.2.3");
+  const unsigned before = t.scripts[0].queries;
+  const auto none = t.resolve(asked, "cache");
+  CHECK_EQ(none.code, status::no_such_name);
+  CHECK_EQ(none.full_name(), "cache");
+  CHECK_EQ(t.scripts[0].queries - before, 3u); // two suffixes, and the name
+}
+
+TEST_CASE("dns linux: a name that is there without such an address ends the search, so that its "
+          "two addresses are of one machine") {
+  lab t("", two_suffixes);
+  t.scripts[0].hosts[1] = {"printer.office.example", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"printer.lab.example", {}, 300, io::ipv6_address::from_groups(
+                                                               0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.1");
+  const auto six = t.resolve(asked, "printer", family::ipv6);
+  CHECK_EQ(six.code, status::no_data);
+  CHECK_EQ(six.full_name(), "printer.office.example");
+}
+
+TEST_CASE("dns linux: a server that fails ends the search, and the answer says at which name") {
+  lab t("", two_suffixes);
+  t.scripts[0].mode = reply::server_failure;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  const auto failed = t.resolve(asked, "printer");
+  CHECK_EQ(failed.code, status::server_failure);
+  CHECK_EQ(failed.full_name(), "printer.office.example");
+  CHECK_EQ(t.scripts[0].queries, 2u); // each of a lookup's two rounds, for the one name
+}
+
+TEST_CASE("dns linux: the hosts file knows a short name before any suffix, and a whole name of it "
+          "is found by the short one") {
+  lab t("192.0.2.77 printer\n192.0.2.78 scanner.lab.example\n", two_suffixes);
+  t.scripts[0].hosts[1] = {"printer.office.example", found_at(1), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer: 192.0.2.77");
+  CHECK_EQ(t.scripts[0].queries, 0u);
+  CHECK_EQ(t.say_whole(asked, "scanner"), "scanner.lab.example: 192.0.2.78");
+  CHECK_EQ(t.scripts[0].queries, 2u); // for scanner.office.example, twice
+  CHECK_EQ(t.say_whole(asked, "localhost"), "localhost: 127.0.0.1");
+}
+
+TEST_CASE("dns linux: names of this network's own domain under .local go to its servers, and other "
+          "ones do not") {
+  lab t("", "nameserver 127.0.0.1\ndomain corp.local\n");
+  t.scripts[0].hosts[1] = {"printer.corp.local", found_at(1), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.corp.local: 192.0.2.1");
+  CHECK_EQ(t.say_whole(asked, "printer.corp.local"), "printer.corp.local: 192.0.2.1");
+  const unsigned before = t.scripts[0].queries;
+  CHECK_EQ(t.resolve(asked, "grinder.local").code, status::local_name);
+  CHECK_EQ(t.scripts[0].queries, before);
+}
+
+TEST_CASE("dns linux: a suffix that makes the name too long is passed over") {
+  const std::string part(60, 'x');
+  const std::string suffix = part + "." + part + "." + part + "." + part;
+  lab t("", "nameserver 127.0.0.1\nsearch " + suffix + " lab.example\n");
+  const std::string name(20, 'p');
+  const std::string whole = name + ".lab.example";
+  t.scripts[0].hosts[1] = {whole.c_str(), found_at(4), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  REQUIRE(asked.search().size() == 2);
+  CHECK_EQ(t.say_whole(asked, name), whole + ": 192.0.2.4");
+}
+
+TEST_CASE("dns linux: a new search line holds from the next look at the file") {
+  lab t("", "nameserver 127.0.0.1\n");
+  t.scripts[0].hosts[1] = {"printer.lab.example", found_at(2), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say(asked, "printer"), absent);
+  write(t.files.servers(), "nameserver 127.0.0.1\nsearch lab.example\n");
+  t.clock.by = seconds(1);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.2");
+}
+
+TEST_CASE("dns linux: dns::connector finds a short name") {
+  lab t("", two_suffixes);
+  t.scripts[0].hosts[1] = {"door.lab.example", first_address, 300};
+  auto listener = uring::legacy::listen(t.ring, io::ipv4_endpoint{first_address, 0});
+  REQUIRE(listener);
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  uring::legacy::tcp6_stream_source streams{uring::tcp6_stream_source{&t.ring}};
+  dns::connector connector(asked, streams, t.loop);
+  std::optional<dns::connect_status> ended;
+  exec::run(t.loop, connect_to(connector, "door", listener->local_endpoint().port(), &ended),
+            t.ring);
+  CHECK(ended == dns::connect_status::connected);
+}

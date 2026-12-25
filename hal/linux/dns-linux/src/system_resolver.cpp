@@ -1,16 +1,16 @@
 // system_resolver over stat(2), open(2) and read(2); contract in vtr/dns/system_resolver.hpp.
 #include <vtr/dns/system_resolver.hpp>
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <fcntl.h>
+#include <span>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
-#include <vtr/core/panic.hpp>
-#include <vtr/dns/hosts.hpp>
 #include <vtr/dns/resolv_conf.hpp>
+#include <vtr/dns/search_list.hpp>
+#include <vtr/io/address.hpp>
 
 namespace vtr::dns {
 
@@ -37,31 +37,21 @@ std::int64_t nanoseconds(const ::timespec& at) noexcept {
   return std::int64_t{at.tv_sec} * 1'000'000'000 + at.tv_nsec;
 }
 
-// Counts a lookup while it is under way, whichever way it ends.
-class counted {
-public:
-  explicit counted(unsigned& count) noexcept : count_(count) { ++count_; }
-  counted(const counted&) = delete;
-  counted& operator=(const counted&) = delete;
-  ~counted() { --count_; }
-
-private:
-  unsigned& count_;
-};
-
 } // namespace
 
 system_resolver::system_resolver(uring::ring& ring, exec::executor& loop, const random::key& secret,
                                  const system_files& files)
-    : loop_(&loop), servers_file_{std::string(files.servers)},
-      hosts_file_{std::string(files.hosts)}, looked_(loop.now()),
-      sockets_(uring::udp6_socket_source{&ring}), streams_(uring::tcp6_stream_source{&ring}),
-      resolver_(sockets_, streams_, loop, buffers_, {.seed = secret}) {
-  (void)uring::udp6_socket_source{&ring}.open(); // throws where there is no IPv6
+    : system_resolver_base(
+          loop,
+          {uring::legacy::udp6_socket_source(uring::udp6_socket_source{&ring}),
+           uring::legacy::udp_socket_source(uring::udp_socket_source{&ring})},
+          {uring::legacy::tcp6_stream_source(uring::tcp6_stream_source{&ring}),
+           uring::legacy::tcp_stream_source(uring::tcp_stream_source{&ring})},
+          secret),
+      servers_file_{std::string(files.servers)}, hosts_file_{std::string(files.hosts)},
+      looked_(loop.now()) {
   reload();
 }
-
-system_resolver::~system_resolver() { VTR_ASSERT(lookups_ == 0); }
 
 system_resolver::identity system_resolver::look_at(const std::string& path) noexcept {
   struct ::stat is{};
@@ -104,17 +94,17 @@ void system_resolver::reload() {
   files_stats_.read += 2;
   servers_file_ = std::move(servers);
   hosts_file_ = std::move(hosts);
-  looked_ = loop_->now();
-  take_servers();
+  looked_ = now();
+  take_settings();
 }
 
-void system_resolver::look_at_files() {
-  if (loop_->now() - looked_ < look_again_after)
+void system_resolver::look_again() {
+  if (now() - looked_ < look_again_after)
     return;
-  looked_ = loop_->now();
+  looked_ = now();
   if (look_at(servers_file_.path) != servers_file_.was) {
     read_again(servers_file_, files_error::servers_unreadable);
-    take_servers();
+    take_settings();
   }
   if (look_at(hosts_file_.path) != hosts_file_.was)
     read_again(hosts_file_, files_error::hosts_unreadable);
@@ -135,31 +125,21 @@ void system_resolver::read_again(file& known, files_error unreadable) {
   ++files_stats_.failed;
 }
 
-void system_resolver::take_servers() noexcept {
-  std::array<io::ipv6_address, resolver_type::max_servers> named;
-  std::size_t count = parse_resolv_conf(servers_file_.text, named);
+void system_resolver::take_settings() noexcept {
+  // More than are asked, for a machine without IPv6: the ones that it can reach may come late.
+  std::array<io::ipv6_address, 8> servers;
+  std::size_t count = parse_resolv_conf(servers_file_.text, servers);
   if (count == 0 && !names_a_server(servers_file_.text))
-    named[count++] = io::ipv6_address::mapped(io::ipv4_address{0x7f000001});
-  std::array<io::ipv6_endpoint, resolver_type::max_servers> now{};
-  for (std::size_t i = 0; i < count; ++i)
-    now[i] = {named[i], server_port};
-  if (std::ranges::equal(std::span(now).first(count), servers()))
-    return; // what they said still holds
-  servers_ = now;
-  server_count_ = count;
-  resolver_.set_servers(servers());
+    servers[count++] = io::ipv6_address::mapped(io::ipv4_address{0x7f000001});
+  set_servers(std::span<const io::ipv6_address>(servers).first(count));
+  std::array<std::string_view, search_list::most> suffixes;
+  const std::size_t known = parse_search_line(servers_file_.text, suffixes);
+  set_search(std::span<const std::string_view>(suffixes).first(known));
 }
 
-vtr::task<result> system_resolver::look_up(host_text host, std::uint16_t type,
-                                           io::cancel_token stop) {
-  const counted under_way(lookups_);
-  if (host.c_str() && (type == type_a || type == type_aaaa)) {
-    look_at_files();
-    if (const auto known = known_here(host.c_str(), type == type_a ? family::ipv4 : family::ipv6,
-                                      hosts_file_.text, loop_->now()))
-      co_return *known;
-  }
-  co_return co_await resolver_.resolve(host.c_str(), type, stop);
+vtr::task<system_result> system_resolver::look_up(host_text host, std::uint16_t type,
+                                                  io::cancel_token stop) {
+  return search_for(*this, host, type, stop);
 }
 
 } // namespace vtr::dns

@@ -1,7 +1,7 @@
-// The name servers of a resolver configuration file's text, in the format of resolv.conf(5)
-// (the file itself is the host's: a composition reads it and passes the text): each
-// `nameserver ADDRESS` line names one server, asked in the file's order. Other keywords
-// (search, domain, options, sortlist) are not read; a line whose first non-blank character
+// The name servers and the search line of a resolver configuration file's text, in the format
+// of resolv.conf(5) (the file itself is the host's: a composition reads it and passes the
+// text): each `nameserver ADDRESS` line names one server, asked in the file's order. Other
+// keywords (options, sortlist) are not read; a line whose first non-blank character
 // is `#` or `;` is a comment. Into IPv4 addresses, an IPv6 server or an address that does
 // not parse is skipped; into IPv6 ones (for a dual-stack resolver), every server, an IPv4
 // one mapped (::ffff:a.b.c.d), except a link-local one (with its `%zone` it does not parse;
@@ -19,31 +19,66 @@
 namespace vtr::dns {
 
 namespace detail {
-// Calls `take(word)` with each nameserver line's address word, in order, until it returns
-// false.
-template <class Take>
-constexpr void for_each_nameserver(std::string_view text, Take take) noexcept {
+// The line's next word, taken off its front: up to a blank or a comment; empty at the end.
+constexpr std::string_view take_setting(std::string_view& line) noexcept {
   constexpr auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
+  while (!line.empty() && blank(line.front()))
+    line.remove_prefix(1);
+  std::size_t size = 0;
+  while (size < line.size() && !blank(line[size]) && line[size] != '#' && line[size] != ';')
+    ++size;
+  const std::string_view word = line.substr(0, size);
+  line.remove_prefix(size);
+  return word;
+}
+
+// Calls `take(keyword, rest)` with each line's first word, when blanks follow it, and what is
+// behind it, in order, until it returns false.
+template <class Take>
+constexpr void for_each_setting(std::string_view text, Take take) noexcept {
   while (!text.empty()) {
     const std::size_t end = text.find('\n');
     std::string_view line = text.substr(0, end);
     text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
-    while (!line.empty() && blank(line.front()))
-      line.remove_prefix(1);
-    constexpr std::string_view keyword = "nameserver";
-    if (!line.starts_with(keyword) || line.size() == keyword.size() || !blank(line[keyword.size()]))
-      continue; // a comment, another keyword, or not this one
-    line.remove_prefix(keyword.size());
-    while (!line.empty() && blank(line.front()))
-      line.remove_prefix(1);
-    std::size_t word = 0;
-    while (word < line.size() && !blank(line[word]) && line[word] != '#' && line[word] != ';')
-      ++word;
-    if (!take(line.substr(0, word)))
+    const std::string_view keyword = take_setting(line);
+    if (keyword.empty() || line.empty() || line.front() == '#' || line.front() == ';')
+      continue; // a comment, or a keyword alone
+    if (!take(keyword, line))
       return;
   }
 }
+
+// Calls `take(word)` with each nameserver line's address word, in order, until it returns
+// false.
+template <class Take>
+constexpr void for_each_nameserver(std::string_view text, Take take) noexcept {
+  for_each_setting(text, [&](std::string_view keyword, std::string_view rest) {
+    return keyword != "nameserver" || take(take_setting(rest));
+  });
+}
 } // namespace detail
+
+// Fills `out` with the suffixes of the last `search` or `domain` line in `text`, in order, as
+// views into it: how many. An earlier such line does not count (resolv.conf(5)). Each is
+// without the dot that may end it; the root domain, ".", which adds nothing to a name, is left
+// out. What is no domain's name is given as it stands: search_list leaves it out.
+constexpr std::size_t parse_search_line(std::string_view text,
+                                        std::span<std::string_view> out) noexcept {
+  std::size_t count = 0;
+  detail::for_each_setting(text, [&](std::string_view keyword, std::string_view rest) {
+    if (keyword != "search" && keyword != "domain")
+      return true;
+    count = 0;
+    for (auto word = detail::take_setting(rest); !word.empty(); word = detail::take_setting(rest)) {
+      if (word.ends_with('.'))
+        word.remove_suffix(1);
+      if (!word.empty() && count < out.size())
+        out[count++] = word;
+    }
+    return true;
+  });
+  return count;
+}
 
 // Whether `text` has a nameserver line at all, with an address that is of use or not. Without
 // one, resolv.conf(5) says, the server is this machine.
