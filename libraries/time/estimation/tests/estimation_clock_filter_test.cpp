@@ -102,8 +102,8 @@ TEST_CASE("a clock that was set is found with the eighth reading that says so") 
   CHECK(std::fabs(clock.rate_within().fraction() - 1e-4) < 1e-15);
   // It counts from none again.
   clock.pass(timebase::s(60));
-  CHECK(clock.add(ahead(1), {.jitter = timebase::ms(5)}) == reading::used);
   CHECK(clock.add(ahead(3), {.jitter = timebase::ms(5)}) == reading::left_out);
+  CHECK(clock.add(ahead(1), {.jitter = timebase::ms(5)}) == reading::used);
 }
 
 TEST_CASE("readings that cannot be are left out as long as a good one comes in between") {

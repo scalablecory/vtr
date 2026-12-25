@@ -201,3 +201,18 @@ TEST_CASE("the third witness counts in what the DAC did, and forgets at a hole")
   CHECK_EQ(named.guilty(), -1);
   CHECK_EQ(named.apart(), 0.0);
 }
+
+TEST_CASE("a quartz that moved against both receivers, as none of its kind does, blames neither") {
+  constexpr vtr::estimation::clock_noise steady{0, 1e-24, 0, 0};
+  constexpr std::array<double, 2> noise{1e-22, 1e-22};
+  third_witness both, one;
+  for (int second = 0; second < 1200; ++second) {
+    const double moved = second >= 600 ? 1e-10 * (second - 599) : 0;
+    both.add(0, moved, 2 * moved, true);
+    one.add(0, 0, moved, true);
+    both.judge(steady, noise);
+    one.judge(steady, noise);
+  }
+  CHECK_EQ(both.guilty(), -1);
+  CHECK_EQ(one.guilty(), 1); // the same parting, with one that the quartz agrees with
+}

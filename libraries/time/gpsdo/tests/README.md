@@ -82,6 +82,10 @@ days for each row, on half of which the clock's own receiver was the one (linux-
 31 ns is half of the 60 by which they were apart at the end: nobody can do better who cannot
 tell which one is right.
 
+One mutant survives by intent: without the guard that keeps the filter's own word on two that
+part slowly out of `doubt()`, nothing changed in 78 days at 13 rates of drift. The allowance
+for such a pair in `weigh()` keeps the filter from giving its word.
+
 ## gpsdo_test
 
 `tests/gpsdo_test.cpp`, against the simulated twin (`clocksim`, fixed seeds):

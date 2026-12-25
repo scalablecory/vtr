@@ -300,6 +300,15 @@ TEST_CASE("holdover: a history that is too small says so, and a record can begin
   REQUIRE(!in_short.worst(1));
   CHECK(in_short.worst(1).error() == stability::error::history_too_small);
   CHECK(in_long.worst(1).has_value());
+  // Four and sixty fill the 64: the first trial would be the only one.
+  stability::holdover<1> in_full(4, {60});
+  stability::history<2> full(small);
+  for (const auto ps : x) {
+    full.push(ps);
+    in_full.update(full);
+  }
+  REQUIRE(!in_full.worst(0));
+  CHECK(in_full.worst(0).error() == stability::error::history_too_small);
   // Begun again, it answers as a new one does.
   long_one.clear();
   in_long.reset(long_one);
