@@ -31,6 +31,12 @@ class derivation {
 public:
   using palette = basic_palette<Color>;
   static constexpr int core_parts = 12;
+  // A theme for more than sRGB starts from the narrower one, and differs from it where a person
+  // sees it: a color that comes out as good as the same is that one, when it has all that is asked
+  // of it here too. But a role with the color of another has it exactly. A set of categories has
+  // its colors from there always: chosen again, a lane that is blue on one screen would be green on
+  // another.
+  static constexpr bool is_wide = is_wide_color<Color>;
 
   static constexpr int parts(const recipe& from) noexcept {
     return core_parts + from.additions.count;
@@ -38,13 +44,19 @@ public:
   // The addition that a part derives, when it is a set of categories: that part needs both
   // modes, and is place_sets followed by take. Null for the other parts, which are run's.
   static constexpr const addition* set_of(const recipe& from, int part) noexcept {
-    if (part < core_parts)
+    if (is_wide || part < core_parts)
       return nullptr;
     const addition& each = from.additions.items[part - core_parts];
     return each.how.how == rule::kind::categories ? &each : nullptr;
   }
 
-  constexpr derivation(const recipe& from, palette& out) noexcept : recipe_(from), out_(out) {}
+  constexpr derivation(const recipe& from, palette& out) noexcept
+    requires(!is_wide)
+      : recipe_(from), out_(out) {}
+  // `narrower` is the theme for the next narrower gamut, whole, which must outlive the object.
+  constexpr derivation(const recipe& from, palette& out, const palette& narrower) noexcept
+    requires is_wide
+      : recipe_(from), out_(out), narrower_(&narrower) {}
 
   constexpr void run(int part) noexcept {
     if (part >= core_parts) {
@@ -52,12 +64,13 @@ public:
       return;
     }
     if (part == 0) {
-      put(roles::brand, taken(recipe_.seed));
-      put(roles::partner, recipe_.has_second ? taken(recipe_.second_seed) : partner());
+      put(roles::brand, taken(recipe_.seed, roles::brand));
+      put(roles::partner,
+          recipe_.has_second ? taken(recipe_.second_seed, roles::partner) : partner());
     }
     constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
     for (int i = rules * part / core_parts; i < rules * (part + 1) / core_parts; ++i)
-      put(core_rules[i].who, color(core_rules[i].how, role::single));
+      put_by(core_rules[i].how, core_rules[i].who, role::single);
     if (part == 0) {
       static_assert(rules / core_parts >= surface_count, "the surfaces are derived in part 0");
       follow_surfaces();
@@ -73,8 +86,56 @@ public:
   }
 
 private:
-  static constexpr Color taken(const given_color& given) noexcept {
+  // The color that was given for a role: that of the narrower theme, when that one has it.
+  constexpr Color taken(const given_color& given, const role& who) const noexcept {
+    if constexpr (is_wide)
+      if (given.widest < gamut_of<typename Color::space>)
+        if (const int at = narrower_->index(who); at >= 0)
+          return narrower_->value[at];
     return given.template in<Color>();
+  }
+
+  // The color that a rule gives a role, put in the theme.
+  constexpr void put_by(const rule& how, const role& who, int member) noexcept {
+    if constexpr (is_wide)
+      if (out_.count < palette::most) {
+        const Color& before = narrower_->value[out_.count];
+        const Color now = how.how == rule::kind::categories ? before : color(how, member);
+        put(who, is_as_good(how, member, now, before) ? before : now);
+        return;
+      }
+    put(who, color(how, member));
+  }
+  // Whether nobody sees a difference between the two, and `before` has what the rule asks here.
+  constexpr bool is_as_good(const rule& how, int member, const Color& now,
+                            const Color& before) const noexcept
+    requires is_wide
+  {
+    constexpr double visible = 0.02;
+    if (difference(now, before) >= visible)
+      return false;
+    // The color of another role is that color to the digit: a button in the brand color that
+    // was picked.
+    if (how.how == rule::kind::like && now == read(how.from, member))
+      return now == before;
+    if (how.how == rule::kind::ink || how.how == rule::kind::step) {
+      const int fill = out_.index_for(how.from, member);
+      // One step from the fill, as it was there.
+      if (fill < 0 || (how.how == rule::kind::step && out_.value[fill] != narrower_->value[fill]))
+        return false;
+      const Color other = how.how == rule::kind::ink ? out_.value[fill] : read(how.to, member);
+      if (contrast(before, other) < for_text.at(out_.wanted))
+        return false;
+    }
+    if (how.needs.count == 0)
+      return true;
+    Color later[decltype(rule::needs)::most]{};
+    demands<Color> asked(before, out_.wanted, out_.shown);
+    ask(asked, how, how.needs.count, member, later);
+    // The rules of the library aim at more than is checked, a program's at just that.
+    if (out_.count < core_roles)
+      asked.allow(told_apart_with_room - told_apart);
+    return asked.holds(before);
   }
 
   // The surfaces that the program did not give go where those it gave put them.
@@ -96,11 +157,14 @@ private:
   constexpr void add(const addition& each) noexcept {
     size_ = each.set ? each.who.count : 0;
     if (!each.set)
-      put(role{each.who.name}, color(each.how, role::single));
+      put_by(each.how, role{each.who.name}, role::single);
     else
       for (int i = 0; i < each.who.count && !out_.dropped; ++i)
-        put(each.who[i], color(each.how, i));
+        put_by(each.how, each.who[i], i);
   }
+
+  // The two colors that a recipe gives, and the role of each rule of the library.
+  static constexpr int core_roles = 2 + static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
 
   // The color of a role that a rule names; for member `member` of a set, its own member of
   // the named set. A name that no color has yet is black, and the check reports it.
@@ -116,7 +180,7 @@ private:
     }
     const replacement* best = recipe_.replacement_of(who, out_.shown);
     out_.who[out_.count] = who;
-    out_.value[out_.count++] = best != nullptr ? taken(best->color) : value;
+    out_.value[out_.count++] = best != nullptr ? taken(best->color, who) : value;
   }
 
   constexpr Color color(const rule& how, int member) const noexcept {
@@ -224,13 +288,14 @@ private:
   // A grey has nothing across the wheel, and two greys are no theme: its partner is the hue
   // it leans to, or a blue when it leans nowhere, at full strength.
   constexpr Color partner() const noexcept {
-    tone from = tone_of(taken(recipe_.seed));
+    tone from = tone_of(recipe_.seed.template in<Color>());
     double hue = clear_of_danger(from[2] + degrees_of(recipe_.turn), from[2] + 180);
     constexpr double grey = 0.03, trace = 0.003, full = 0.12, blue = 250;
     if (from[1] < grey) {
       hue = from[1] < trace ? blue : clear_of_danger(from[2], from[2]);
       from[1] = full;
     }
+    // Of sRGB in every theme, so that a wider one has it as light, and stronger.
     double strongest = 0.5, chroma = 0;
     for (double lightness = 0.5; lightness < 0.86; lightness += 0.05)
       if (const double now = color::max_chroma<color::srgb>(lightness, hue); now > chroma)
@@ -259,11 +324,7 @@ private:
     Color later[decltype(rule::needs)::most]{};
     for (int kept = how.needs.count; kept > 0; --kept) {
       demands<Color> asked(start, out_.wanted, out_.shown);
-      for (int i = 0; i < kept; ++i) {
-        const need& each = how.needs.items[i];
-        if (const auto named = named_by(each.other, member, later[i]); !named.empty())
-          asked.add(each, named); // a name that no color has is the check's to report
-      }
+      ask(asked, how, kept, member, later);
       const Color found = asked.met();
       if (asked.holds(found))
         return found;
@@ -274,17 +335,27 @@ private:
     }
     return nearest;
   }
+  // The first `kept` needs of a rule, with the colors they name. `later` has room for each, and
+  // must outlive `asked`.
+  constexpr void ask(demands<Color>& asked, const rule& how, int kept, int member,
+                     Color* later) const noexcept {
+    for (int i = 0; i < kept; ++i) {
+      const need& each = how.needs.items[i];
+      if (const auto named = named_by(each.other, member, later[i]); !named.empty())
+        asked.add(each, named); // a name that no color has is the check's to report
+    }
+  }
   // Whether contrasts are all that a rule asks, if anything, and a color has them: of most
   // colors they are, and laying out the search is then the greater part of the work.
   constexpr bool has_contrasts(const rule& how, const Color& start, int member) const noexcept {
     for (const need& each : how.needs)
       if (!each.is_contrast())
         return false;
-    const double light = luminance(start);
+    const auto light = light_of(start);
     Color later{};
     for (const need& each : how.needs)
       for (const Color& other : named_by(each.other, member, later))
-        if (color::contrast_of_luminance(light, luminance(other)) < each.contrast_at(out_.wanted))
+        if (contrast_of(light, light_of(other)) < each.contrast_at(out_.wanted))
           return false;
     return true;
   }
@@ -297,12 +368,13 @@ private:
     const replacement* const given = recipe_.replacement_of(name, out_.shown);
     if (given == nullptr)
       return {};
-    later = taken(given->color);
+    later = taken(given->color, name);
     return {&later, 1};
   }
 
   const recipe& recipe_;
   palette& out_;
+  const palette* narrower_ = nullptr;
   int size_ = 0; // of the set whose members are being derived; 0 for a single role
 };
 

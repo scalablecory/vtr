@@ -112,9 +112,8 @@ namespace detail {
 // Whether white or black is readable on a fill.
 template <class Color>
 constexpr bool carries_text(const Color& fill, double ratio) noexcept {
-  const double light = luminance(fill);
-  return color::contrast_of_luminance(light, 1) >= ratio ||
-         color::contrast_of_luminance(light, 0) >= ratio;
+  const auto light = light_of(fill);
+  return contrast_of(light, 1) >= ratio || contrast_of(light, 0) >= ratio;
 }
 
 // The shade of `like` nearest to it that satisfies `enough`, darker or lighter; `likely` is
@@ -164,15 +163,17 @@ public:
   // calls, as many as a rule has needs.
   constexpr void add(std::span<const Color> grounds, double ratio) noexcept {
     for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1)) {
-      light_[count_] = luminance(grounds.front());
+      light_[count_] = light_of(grounds.front());
       ratio_[count_++] = ratio;
     }
     if (!grounds.empty())
       more_[lists_++] = {grounds, ratio};
   }
   [[nodiscard]] constexpr bool empty() const noexcept { return count_ == 0; }
-  // Whether something with this luminance has every contrast, times `margin`.
-  [[nodiscard]] constexpr bool met_by(double light, double margin = 1) const noexcept {
+  // Whether something with this luminance, or what light_of gave, has every contrast, times
+  // `margin`.
+  template <class Light>
+  [[nodiscard]] constexpr bool met_by(const Light& light, double margin = 1) const noexcept {
     return least_part(light, margin) >= margin;
   }
   // Where text on these grounds finds more contrast: 1 for lighter, 0 for darker.
@@ -184,18 +185,16 @@ public:
 private:
   // The least contrast of something with this luminance, as a part of what is needed there. It
   // stops at one below `enough`.
-  constexpr double least_part(double light, double enough) const noexcept {
+  template <class Light>
+  constexpr double least_part(const Light& light, double enough) const noexcept {
     double least = 22;
     for (std::size_t i = 0; i < count_; ++i)
-      if (const double now = color::contrast_of_luminance(light, light_[i]) / ratio_[i];
-          now < least)
+      if (const double now = contrast_of(light_[i], light) / ratio_[i]; now < least)
         if (least = now; least < enough && enough < 21)
           return least;
     for (std::size_t i = 0; i < lists_; ++i)
       for (const Color& ground : more_[i].grounds)
-        if (const double now =
-                color::contrast_of_luminance(light, luminance(ground)) / more_[i].ratio;
-            now < least)
+        if (const double now = contrast_of(light_of(ground), light) / more_[i].ratio; now < least)
           least = now;
     return least;
   }
@@ -206,7 +205,8 @@ private:
     double ratio = 1;
   };
   list more_[kept]{};
-  double light_[kept]{}, ratio_[kept]{};
+  decltype(light_of(Color{})) light_[kept]{};
+  double ratio_[kept]{};
   std::size_t count_ = 0, lists_ = 0;
 };
 
@@ -216,7 +216,7 @@ constexpr Color readable_shade(const Color& like, std::span<const Color> grounds
                                double ratio) noexcept {
   const needed_contrasts<Color> needed(grounds, ratio);
   return nearest_shade(like, needed.roomier_end(),
-                       [&](const Color& value) { return needed.met_by(luminance(value)); });
+                       [&](const Color& value) { return needed.met_by(light_of(value)); });
 }
 template <class Color>
 constexpr Color ink_for(const Color& fill, double ratio) noexcept {

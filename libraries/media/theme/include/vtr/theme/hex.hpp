@@ -65,14 +65,17 @@ struct hex {
 };
 
 namespace detail {
-// A tone with the lightness and the hue as asked, and the chroma cut to what sRGB has there.
-constexpr tone cut_to_srgb(tone wanted) noexcept {
+// A tone with the lightness and the hue as asked, and the chroma cut to what the gamut has
+// there.
+template <class Gamut>
+constexpr tone cut_to(tone wanted) noexcept {
   const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
   if (wanted[1] > 0)
-    wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
+    wanted[1] = color::max_chroma<Gamut>(lightness, wanted[2], wanted[1]);
   wanted[0] = lightness;
   return wanted;
 }
+constexpr tone cut_to_srgb(const tone& wanted) noexcept { return cut_to<color::srgb>(wanted); }
 
 template <class Color>
 concept shown_color = requires(tone wanted) {
@@ -105,10 +108,30 @@ constexpr hex hex::fitted(tone wanted) noexcept { return rounded(detail::cut_to_
 [[nodiscard]] constexpr double contrast(hex one, hex other) noexcept {
   return color::contrast_of_luminance(luminance(one), luminance(other));
 }
+
+namespace detail {
+// The screens that a type of color is for: sRGB ones, unless it has a wider gamut (shade.hpp).
+template <class Color>
+struct screens_of {
+  using linear = color::srgb_linear; // the space whose colors they show
+  static constexpr double light(const Color& value) noexcept { return luminance(value); }
+};
+// What the checks read of a color's light: its luminance, or for a wide color one for each
+// kind of screen.
+template <class Color>
+constexpr auto light_of(const Color& value) noexcept {
+  return screens_of<Color>::light(value);
+}
+constexpr double contrast_of(double one, double other) noexcept {
+  return color::contrast_of_luminance(one, other);
+}
+} // namespace detail
+
 // The same for two colors of another type.
 template <detail::shown_color Color>
 [[nodiscard]] constexpr double contrast(const Color& one, const Color& other) noexcept {
-  return color::contrast_of_luminance(luminance(one), luminance(other));
+  using detail::contrast_of; // and what a wide color has of its own
+  return contrast_of(detail::light_of(one), detail::light_of(other));
 }
 
 // The color as `who` sees it on the screen.
@@ -118,12 +141,18 @@ template <detail::shown_color Color>
 }
 
 namespace detail {
-// Where a color lies in Oklab as `who` sees it on a screen.
+// Where a color lies in Oklab as `who` sees it on a screen with the gamut of `Linear`.
+template <class Linear = color::srgb_linear>
 constexpr color::color<color::oklab, double>
 sight(const color::color<color::srgb_linear, double>& light, vision who) noexcept {
   if (who == vision::normal)
     return color::convert<color::oklab>(light);
-  return color::convert<color::oklab>(color::clip(color::simulate(light, who)));
+  return color::convert<color::oklab>(
+      color::clip(color::convert<Linear>(color::simulate(light, who))));
+}
+template <class Color>
+constexpr color::color<color::oklab, double> sight_of(const Color& value, vision who) noexcept {
+  return sight<typename screens_of<Color>::linear>(value.template as<color::srgb_linear>(), who);
 }
 
 // The same for every vision, worked out once for a color compared with many.
@@ -140,8 +169,11 @@ struct sights {
       by[i] = sight(light, each[i]);
   }
   template <shown_color Color>
-  constexpr explicit sights(const Color& value) noexcept
-      : sights(value.template as<color::srgb_linear>()) {}
+  constexpr explicit sights(const Color& value) noexcept {
+    const auto light = value.template as<color::srgb_linear>();
+    for (int i = 0; i < kinds; ++i)
+      by[i] = sight<typename screens_of<Color>::linear>(light, each[i]);
+  }
 };
 
 // The distance to the vision that tells the two apart worst.
@@ -165,8 +197,7 @@ constexpr double least_distance(const sights& a, const sights& b) noexcept {
 template <detail::shown_color Color>
 [[nodiscard]] constexpr double difference(const Color& one, const Color& other,
                                           vision who = vision::normal) noexcept {
-  return color::delta_e_ok(detail::sight(one.template as<color::srgb_linear>(), who),
-                           detail::sight(other.template as<color::srgb_linear>(), who));
+  return color::delta_e_ok(detail::sight_of(one, who), detail::sight_of(other, who));
 }
 
 // The same to the vision that tells the two apart worst.

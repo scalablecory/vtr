@@ -126,9 +126,9 @@ private:
   }
 
   constexpr void examine_recipe() noexcept {
-    if (recipe_.seed.outside)
+    if (recipe_.seed.widest == gamut::none)
       outside(roles::brand, recipe_.seed);
-    if (recipe_.has_second && recipe_.second_seed.outside)
+    if (recipe_.has_second && recipe_.second_seed.widest == gamut::none)
       outside(roles::partner, recipe_.second_seed);
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
@@ -171,7 +171,7 @@ private:
       return;
     if (colors_.index(each.who) < 0)
       missing(each.who);
-    if (each.color.outside)
+    if (each.color.widest == gamut::none)
       outside(each.who, each.color);
     for (int k = 0; k < which; ++k)
       if (const replacement& other = recipe_.replacements.items[k];

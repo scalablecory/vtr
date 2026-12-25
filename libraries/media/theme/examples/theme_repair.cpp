@@ -14,7 +14,9 @@ int main() {
   }
 
   if (const auto better = theme::repair(look, theme::light, text_soft)) {
-    std::printf("use %s? it is %.2f away\n", better->value.css().c_str(), better->moved);
+    const auto color = better->value.css();
+    std::printf("use %.*s? it is %.2f away\n", static_cast<int>(color.size()), color.data(),
+                better->moved);
     look = look.instead(theme::light, text_soft, better->value);
   }
   // guide: end
