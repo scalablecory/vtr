@@ -24,6 +24,7 @@
 
 #include <cstdint>
 
+#include <vtr/theme/given.hpp>
 #include <vtr/theme/harmony.hpp>
 #include <vtr/theme/requirement.hpp>
 #include <vtr/theme/role.hpp>
@@ -50,32 +51,6 @@ enum class harmony { analogous, triad, split_complement, complement };
   }
   return 180;
 }
-
-// A color as someone gave it. One that sRGB cannot show is kept as its nearest, and reported.
-struct given_color {
-  hex value{};
-  bool outside = false; // of sRGB: the check of the recipe refuses it
-
-  constexpr given_color() = default;
-  constexpr given_color(hex exact) : value(exact) {}
-  constexpr given_color(std::uint32_t rrggbb) : value(rrggbb) {}
-  template <class Space, class T>
-  constexpr given_color(const color::color<Space, T>& any) {
-    const auto shown = color::convert<color::srgb>(color::color_cast<double>(any));
-    constexpr double slack = 0.5 / 255; // what rounding to 8 bits forgives
-    for (const double v : shown.c)
-      if (!(v >= -slack && v <= 1 + slack))
-        outside = true;
-    value = outside ? fitted(color::convert<color::oklch>(color::color_cast<double>(any)))
-                    : hex{color::encode<color::b8g8r8x8>(shown)};
-  }
-
-  // As a theme of this type of color has it.
-  template <class Color>
-  [[nodiscard]] constexpr Color in() const noexcept {
-    return Color(value);
-  }
-};
 
 // A role of the program's own, or a set of them, and its rule.
 struct addition {
@@ -127,6 +102,20 @@ struct recipe {
           (each.first == second && each.second == first))
         return true;
     return false;
+  }
+  // The widest screens that this theme has colors of their own for: the first gamut with every
+  // color that was given. One that no screen has is the check's to refuse.
+  [[nodiscard]] constexpr gamut widest() const noexcept {
+    gamut out = seed.widest;
+    const auto also = [&](const given_color& each) {
+      if (each.widest > out)
+        out = each.widest;
+    };
+    if (has_second)
+      also(second_seed);
+    for (const replacement& each : replacements)
+      also(each.color);
+    return out == gamut::none ? gamut::rec2020 : out;
   }
   // What the library's own colors come from: the seeds, the partner and the contrast level.
   [[nodiscard]] constexpr recipe seeds_only() const noexcept {

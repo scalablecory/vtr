@@ -82,6 +82,23 @@ class Fixtures(unittest.TestCase):
         self.assertIn('t.py:17: not in a paragraph of prose', out)
         self.assertEqual(path.read_text(), (FIXTURES / 'python.in').read_text())
 
+    def test_nothing_is_written_when_one_argument_is_wrong(self):
+        path = self.copy('python')
+        before = path.read_text()
+        broken = Path(self.dir.name, 'bad.py')
+        broken.write_text('def f(:\n')
+        for second in (str(broken), str(Path(self.dir.name, 'gone.md'))):
+            status, out = self.run_tool('--fix', '--width', '60', str(path), second)
+            self.assertEqual(status, 1, out)
+            self.assertIn(second, out)
+            self.assertIn('rewrap: nothing was written\n', out)
+            self.assertEqual(path.read_text(), before)
+        # A line beside --fix is no file: the call meant one paragraph.
+        with self.assertRaises(SystemExit):
+            self.run_tool('--fix', '--width', '60', str(path), '12')
+        status, out = self.run_tool('--width', '60', str(path), '12', '17')
+        self.assertEqual((status, path.read_text()), (1, before), out)
+
     def test_the_limit_is_the_linters(self):
         self.assertEqual(rewrap.limit_of('a.py'), 100)
         self.assertEqual(rewrap.limit_of('a.hpp'), 100)
@@ -154,6 +171,27 @@ class Markdown(unittest.TestCase):
 
     def test_fenced_code_is_no_prose(self):
         self.assertEqual(self.spans('```\nlong text\n```\n'), [])
+
+    def test_a_field_that_a_tool_reads_as_one_line_stays_one(self):
+        words = ' word' * 30
+        for field in ('Untrusted input:', 'Footprint gate:', 'Compliance matrices (`d/`):',
+                      'Versions follow [decision 0003](x.md)'):
+            text = 'Short.\n%s%s\nmore%s\n' % (field, words, words)
+            new, _ = rewrap.rewrap('a.md', text, None, 90)
+            self.assertEqual(new.split('\n')[:2], text.split('\n')[:2], field)
+            self.assertGreater(new.count('\n'), text.count('\n'))  # the prose is filled
+            with self.assertRaisesRegex(ValueError, 'a.md:2: a field that a tool reads'):
+                rewrap.rewrap('a.md', text, [1], 90)
+        # Prose that only names one is prose.
+        self.assertEqual(self.spans('The\nfield Untrusted input: x\n'), [(0, 1)])
+
+    def test_a_field_that_may_go_on_begins_a_paragraph(self):
+        text = 'Status: experimental (0.1.0).\nNames: target `a`,\nnamespace `b`.\n'
+        self.assertEqual(self.spans(text), [(0, 0), (1, 2)])
+        text = '- An entry.\n  Usage guide unchanged: a\n  reason.\n'
+        self.assertEqual(self.spans(text), [(0, 0), (1, 2)])
+        # Not in a comment, where the word begins nothing.
+        self.assertEqual(len(rewrap.paragraphs('a.cpp', '// One\n// Names: b\n')), 1)
 
     def test_a_hard_break_ends_nothing_it_does_not_hold(self):
         self.assertEqual(self.spans('one  \ntwo\n'), [(1, 1)])

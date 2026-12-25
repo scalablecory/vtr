@@ -56,11 +56,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 
 .field { position: relative; touch-action: none; cursor: crosshair }
 .field canvas { display: block; width: 100%; height: 126px; border-radius: 12px }
-/* Where sRGB ends in a field of Display P3: light and dark beside each other, seen on any color. */
-.srgb-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
-.srgb-line path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke: #0007; stroke-width: 2.5 }
-.srgb-line path + path { stroke: #fffb; stroke-width: 1 }
-.srgb-word { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; padding: 0 6px; border-radius: 8px; background: #000a; color: #fff; font-size: 11px; line-height: 16px }
+/* Where a gamut ends in a field of more: light and dark beside each other, seen on any color. */
+.gamut-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.gamut-line path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke: #0007; stroke-width: 2.5 }
+.gamut-line path + path { stroke: #fffb; stroke-width: 1 }
+.gamut-word { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; padding: 0 6px; border-radius: 8px; background: #000a; color: #fff; font-size: 11px; line-height: 16px }
 .outside { position: absolute; left: 8px; bottom: 7px; pointer-events: none; padding: 1px 8px; border-radius: 9px; background: #000b; color: #fff; font-size: 12px }
 .knob { position: absolute; width: 38px; height: 38px; margin: -19px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 1.5px #0009, 0 6px 18px #0006 }
 .knob:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 1.5px #0009, 0 0 0 8px #fff }
@@ -68,20 +68,31 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 .sliders { flex: 1; min-width: 0 }
 .sliders label { display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: 13px }
 .sliders span { width: 60px }
-.hex input { width: 94px;font: 600 15px/1 ui-monospace, Consolas, monospace; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--text) }
-.hex input[aria-invalid=true] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) }
+/* As high as the sliders, so that nothing moves when a color has more to say than six digits:
+   its three numbers then stand under each other. */
+.hex textarea { display: block; width: 104px; height: 72px; resize: none; overflow: hidden; font: 600 15px/20px ui-monospace, Consolas, monospace; padding: 25px 10px 0; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--text) }
+.hex textarea.long { font-size: 12px; line-height: 19px; padding: 6px 0 0 8px }
+.hex textarea[aria-invalid=true] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) }
 input[type=range] { appearance: none; flex: 1; min-width: 90px; height: 14px; border-radius: 7px; margin: 5px 0; background: var(--track, var(--border)); box-shadow: inset 0 0 0 1px #8886; cursor: pointer }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
-/* The strength where sRGB ends, on a screen that goes on, and the one where the field ends. The
-   thumb's middle stops 11 px from either end. */
+/* The strengths where sRGB and P3 end, when the slider goes on, and the one where the field ends.
+   The thumb's middle stops 11 px from either end. */
 .ends { display: flex; flex: 1; position: relative }
-.srgb-end, .field-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
+.gamut-end, .field-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--at-end, 1)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
 .field-end { left: calc(11px + (100% - 22px) * var(--field)); top: 6px; bottom: 6px; width: 1px; box-shadow: 0 0 0 .5px #0008 }
-.srgb-end small, .field-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
+.gamut-end small, .field-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
 .field-end small { top: 20px }
-.ends:has(.srgb-end:not([hidden])) .field-end small { visibility: hidden } /* one at a time */
+.ends:has(.gamut-end:not([hidden])) .field-end small { visibility: hidden } /* one at a time */
+#end-1 small { right: auto; left: -11px } /* beside the one for sRGB, which stands before it */
 .ends:hover small, .ends:focus-within small { display: block }
+.reach { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 12px }
+.range { color: var(--text-soft); font-size: 14px }
+.range select { background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 4px }
+/* A strong green of sRGB, and in it the one of P3: a square is seen where a browser shows it. */
+.proof { display: none; order: 2; align-items: center; gap: 8px; color: var(--text-soft); font-size: 12.5px }
+.proof i { flex: none; width: 24px; height: 24px; border: 7px solid #0f0; border-radius: 5px; background: color(display-p3 0 1 0) }
+@media (color-gamut: p3) { .proof { display: flex } }
 /* It has its room always, so that the page does not jump when a part is chosen. */
 .role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }
 .role-row .quiet { padding: 4px 11px }
@@ -98,7 +109,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .harmonies label { position: relative; display: grid; justify-items: center; gap: 2px; padding: 4px 2px 3px; border-radius: 9px; font-size: 12.5px }
 .harmonies label:has(:checked) { background: var(--surface); box-shadow: 0 0 0 2px var(--accent-text); font-weight: 650 }
 .about { order: 1; color: var(--text-soft); font-size: 12.5px }
-#contrast { order: 2 }
+.reach { order: 2 }
 #contrast legend { font-size: 13px }
 #contrast span { padding: 3px 11px; font-size: 13px }
 

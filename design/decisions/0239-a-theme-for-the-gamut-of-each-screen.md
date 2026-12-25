@@ -1,6 +1,6 @@
 # 0239: A theme for the gamut of each screen
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-24
 - Phase: 12o
 - Governs: `libraries/media/theme/`, `examples/theme-studio/`
@@ -64,10 +64,22 @@ Three things make this more than a second set of numbers:
   color as written and for it cut to every narrower gamut, channel by channel, which is
   what a browser or a screen does at worst. Text stays readable where a wide gamut is only
   claimed. Where such a rule fails, the text on a fill gives way first, then the text of
-  that hue, and a fill that was given keeps its color.
+  that hue, and a fill that was given keeps its color. A finding that only such a cut
+  brings says so: "contrast 4.30 on a screen with fewer colors, needs 4.5". It must hold
+  for the bytes too that sRGB has of the color, cut and then rounded to 24 bits. Not for
+  the bytes of P3 itself: the alternative moved three times as many colors and by more
+  (below), for a rounding that an sRGB page meets on that screen as well.
 - **7. Close colors stay**: a role that comes out within 0.02 (Oklab, what an eye can just
   tell) of its color in the next narrower theme keeps that one, when it still meets all
   that it must. The themes differ where a person sees it, and not by a trace in each grey.
+  A role that takes the color of another as it is (`like`) keeps it to the digit, so a
+  given color stays the one that was given. Between the roles of the library, two colors
+  that must be 0.050 apart may be 0.045 apart in a wider theme: the alternative moved a
+  given fill for a difference that nobody sees. A partner that the theme finds is as light
+  as in the narrower theme. Sought anew it was darker or lighter by more than 0.02 in 303
+  of 3,000 P3 themes, by up to 0.129 (0.034 for the seed that showed it): the nearest that
+  sRGB has to a seed has a slightly other hue, and the lightness at which the partner's
+  hue is strongest is sought in steps of 0.05, so a little hue could turn a whole step.
 - **8. Sets keep their sRGB colors** in every theme: derived again, a lane that was blue
   on one screen was green on another. If they do not pass beside a wide color, the check
   says so.
@@ -140,13 +152,17 @@ Three things make this more than a second set of numbers:
   that is a pair of patches in CSS, one color inside the other, "you see a square here if
   it does". The page has the pixel of item 17, so that its samples and forms are as wide
   as its field.
-- **23. The field** has a range to choose: "this screen", the widest gamut that the screen
-  says yes to, or "up to Rec. 2020" for a person who wants a color that their screen does
-  not claim. Each narrower gamut has an outline with its name, and one says where this
-  screen ends. What lies beyond is drawn as its nearest color there, and the page says so;
-  the knob, the box, the address and the snippet hold the true value. Rec. 2020 on a
-  screen that claims it is drawn on a P3 canvas of floats, whose values may go beyond its
-  space: a canvas of Rec. 2020 does not exist.
+- **23. The field** has a range to choose, "Colors up to" sRGB, P3 or Rec. 2020. It is the
+  widest gamut that the screen says yes to until a person chooses, and it widens for a
+  color that is given beyond it. A narrower one brings the color that is held with it, as
+  one change to undo. Each narrower gamut has an outline with its name, and one says where
+  this screen ends. What lies beyond is drawn as strong as this screen's own field is
+  there, and the page says so; the knob, the box, the address and the snippet hold the
+  true value. A picked color is never beyond the range: a field that is softened beside
+  pure blue lies outside it by up to 0.0025, and such a color is cut to it, not moved by
+  `gamut_map`, which takes a pure blue 0.049 away. Rec. 2020 on a screen that claims it is
+  drawn on a P3 canvas of floats, whose values may go beyond its space: a canvas of Rec.
+  2020 does not exist.
 - **24. The color box** shows the nearest hex and beside it the value that is held. It
   takes a hex, `p3 00c26e`, `oklch(…)`, `color(display-p3 …)` and `color(rec2020 …)`, the
   last read with the transfer function that this browser has, which the page asks it for.
@@ -154,10 +170,10 @@ Three things make this more than a second set of numbers:
 - **25. Unrounded picks**: a switch on the CSS tab, "hex" or "oklch", kept in the address.
   With "oklch" a color from the field or a slider is held as it was picked, the snippet
   has `theme::oklch(…)`, and the sheet has that format.
-- **26. What the forms wear**: the theme of this screen, and a switch beside "Light" and
-  "Dark" for "as on other screens", one entry for each narrower gamut. A finding opens the
-  theme that it is about. On an sRGB screen the forms wear sRGB's, and the page says that
-  there is more.
+- **26. What the forms wear**: the theme of this screen, or as on P3 or sRGB screens where
+  the theme and this screen have more. One note stands for a finding on all kinds of
+  screens, names those that it is about, and shows the forms as on them until it closes.
+  On an sRGB screen the forms wear sRGB's, and the page says that there is more.
 - **27. The switches of the sheet** stand on the CSS tab, each with one line on what it
   does: hex or oklch; the pixel of item 17, on when the theme is wide, since whoever picks
   a strong green wants it seen; and, only for a theme beyond P3, item 16's, off.
@@ -190,10 +206,13 @@ inline constexpr theme::checked<look> colors;
 - The engine's headers become templates over the color. That is the larger part of the
   work, and what can break the promise to today's themes. Its gate: the fingerprints, the
   sheets byte by byte, the compile time and the footprint of a program, before and after.
-- Item 6 takes some brilliance from wide colors where text lies on them. How much, by kind
-  of role, is measured with the engine, before the page shows wide themes.
+- Item 6 takes some brilliance from wide colored text, and next to none from fills (the
+  numbers are below).
+- A screen of 8 bits that has P3 rounds a color by itself, and can end 1 % short of a
+  contrast (item 6).
 - The hardest theme beyond P3 must compile without a flag for a compiler's step limit,
-  with items 6, 7 and 12 in: a snippet compiles when the page says so.
+  with items 6, 7 and 12 in: a snippet compiles when the page says so. So a wide theme is
+  derived, checked and written in parts, each a constant expression of its own.
 - The pixel makes a browser paint the page anew in P3, and what that costs in memory is
   not measured.
 - A theme in `oklch()` alone needs a browser of 2023 or later.
@@ -221,8 +240,15 @@ inline constexpr theme::checked<look> colors;
 - **The pixel** (item 17), the same screen: the two greens differ in CSS too as long as
   the page has a picture in P3, and no longer after. Eight forms of it did that, down to
   one black pixel of 8 bits, as a CSS background, nearly transparent, or out of sight. A
-  gradient in P3 did not, nor did three controls. Not tried there: the very sheet that the
-  library will write, and a page with several layers.
+  gradient in P3 did not, nor did three controls.
+- **The library's own sheet** (2026-12-25, an HDR monitor, Edge 159 on Windows, no other
+  browser), with `wide_pixel`, on a page with three green fields that each hold a square
+  of a duller green, and a button that takes the pixel away. The first field lies on the
+  page itself. The owner: "for three greens: i see the duller pixel in 1, and it goes away
+  when taking the pixel away". So the page shows the P3 accent with the pixel, and cuts it
+  to sRGB without. The owner said nothing of the second field, a part with a layer of its
+  own, nor of the third, a Rec. 2020 color beside its cut to P3. Claude's reading: no
+  square was there, as Chromium's source has it; that is not confirmed by eye.
 - **Why**, in Chromium's source of 2026-12-25 (fc10ae1046df). `UnionColorVolumeInto` in
   `cc/paint` counts pictures, and neither plain colors nor gradients.
   `cc/tiles/tile_manager.cc` takes the color space of a tile from the count of its layer.
@@ -253,4 +279,41 @@ inline constexpr theme::checked<look> colors;
   colors 1,423 were painted one step of 255 beside the exact rounding, on a canvas and as
   a background alike, and of 109,644 hex colors in their decimals 217, all with a red of 1
   to 13. So item 12's last sentence holds for nearly every color, and for `#6d28d9`.
-- Not measured: the footprint of a wide theme, and light above white.
+- **Wide themes as built** (2026-12-25): 6,000 random seeds beyond sRGB, both modes, no
+  finding, and the sRGB themes of 6,000 recipes as before to the bit. What item 6 changes
+  by more than 0.02, in 100 themes, and the most chroma that it takes:
+
+  | Role | P3 | P3, high contrast | Rec. 2020 |
+  |---|---|---|---|
+  | `accent` | 0.03 | 12.6 (0.101) | 0.57 (0.018) |
+  | `accent_text` | 8.3 (0.036) | 14.3 (0.039) | 40.4 (0.091) |
+  | `second_text` | 1.7 (0.021) | not taken | 18.9 (0.051) |
+  | `focus` | 0.25 (0.020) | 12.8 (0.052) | 19 |
+
+  Measured before `like` kept its color to the digit (item 7), which can only lower
+  `accent`'s and `focus`'s.
+- **After the cut, rounded**: checked in full precision alone, 2,082 of 6,000 P3 palettes
+  and 3,258 of 6,000 for Rec. 2020 were short of a contrast in the bytes of sRGB, by up to
+  0.05 where 7 was asked. Checked in bytes too, none is, and none has a finding. For that
+  1.5 % of the P3 colors moved, by 0.0007 (the median) and in 95 of 100 by less than
+  0.0015, and 2.6 % of those for Rec. 2020. 31 of 252,000 moved by 0.02 or more: of 8
+  palettes the partner has black or white text now where it had the other, which 4.49 does
+  not carry. A P3 fill that was given stayed in all 5,237 palettes that had kept it. For
+  Rec. 2020 it moved in 6 of 5,117, where neither white nor black is readable both on the
+  color and on its bytes. With the bytes of P3 asked for as well, 4.5 % of the P3 colors
+  moved, 3,882 of them by 0.005 or more; without, 4,514 of the 6,000 palettes are short
+  there, by up to 0.07 of 7.
+- **The distances after the cut**: 120 of 6,000 P3 palettes had a pair 0.048 apart for
+  0.050. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing
+  that one cut straight to sRGB kept (3,000 themes).
+- **Clang's step limit**: the hardest recipe found for Rec. 2020 compiles with 950,000
+  steps, below the default of 1,048,576; its checked theme takes 22 s of Clang and 12 s of
+  GCC. A plain one takes 2.9, 5.1 and 7.5 s of Clang for sRGB, P3 and Rec. 2020, and 1.5,
+  2.8 and 4.1 s of GCC (least of 3, load 4, without a sheet).
+- **Footprint**: a program that reads one color of a P3 theme has that number and nothing
+  of the library. A whole sheet is 1,753 bytes for sRGB, 2,957 with P3 and 3,969 with Rec.
+  2020; the pixel adds 288.
+- **The field of Rec. 2020** has no step between neighboring columns above 0.045 through
+  any eyes (0.025 away from blue), and has at least 0.878 of the strongest blue. By
+  numbers; it was not seen on a screen that has it.
+- Not measured: what the pixel costs in memory, and light above white.

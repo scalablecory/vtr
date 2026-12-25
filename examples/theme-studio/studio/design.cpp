@@ -36,7 +36,7 @@ theme::recipe design::built(int shown) const noexcept {
                       .readable_on(surface, theme::for_marks));
 }
 
-bool give(design& to, where in, const theme::role& who, theme::hex color) noexcept {
+bool give(design& to, where in, const theme::role& who, const theme::given_color& color) noexcept {
   auto& list = to.look.replacements;
   const replacement made{who, color, {in != where::dark, in != where::light}};
   const auto is_same_line = [&](const replacement& each) {

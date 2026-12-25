@@ -214,6 +214,6 @@ x86-64, 2026-12-24):
 | the same four while a filter is changed | 17.8 | |
 | a gain and a limiter that has work | 51.9 | 756,909 |
 | a player, one sound of its own rate | 3.1 | 73,173 |
-| a player, one sound at 44,100 | 74.3 | 1,129,325 |
+| a player, one sound at 44,100 | 74.3 (before the resampler got faster) | 1,048,880 |
 
 The dearest of them, a sound at another rate, takes 0.7% of the 10 ms.

@@ -126,14 +126,18 @@ The loudness range of EBU Tech 3342, loudness of objects and scenes (Annex 4), l
 | `meter`, 10 ms of stereo at 48 kHz | 3.3 µs |
 | `loudness`, 10 ms of stereo at 48 kHz | 3.2 µs |
 | `loudness`, 10 ms of stereo at 96 kHz | about 42 µs (one run on a busy machine) |
-| `true_peak`, 10 ms of stereo at 48 kHz | 107 µs |
+| `true_peak`, 10 ms of stereo at 48 kHz | about 27 µs (one run on a busy machine) |
 
-`loudness` costs far more than twice as much at 96 kHz as at 48, since it has one more duty
-there. The two filters of the weighting are designed for each rate and cost the same for a
-sample at any. But above 48 kHz BS.1770-6 asks for a low-pass before them, 301 samples long
-at 96 kHz, and it takes most of the time. It is worked out tap by tap over up to 64 samples,
-which the compiler does several at a time, without the taps that are 0, half of them at 96
-kHz. By `tools/perf/insn.py` those 10 ms take 809,200 instructions. Sample by sample with
-every tap they took 3,030,310, and 181 µs under the lock.
+`loudness` costs far more than twice as much at 96 kHz as at 48, since it has one more
+duty there. The two filters of the weighting are designed for each rate and cost the same
+for a sample at any. But above 48 kHz BS.1770-6 asks for a low-pass before them, 301
+samples long at 96 kHz, and it takes most of the time. It is worked out tap by tap over up
+to 64 samples, which the compiler does several at a time, without the taps that are 0,
+half of them at 96 kHz. By `tools/perf/insn.py` those 10 ms take 809,200 instructions.
+Sample by sample with every tap they took 3,030,310, and 181 µs under the lock.
+
+`true_peak` sums 32 samples for each of seven places between two, in the same way: 599,110
+instructions, where sample by sample took 1,917,768, and 107 µs under the lock. None of
+its taps is 0.
 
 An i7-4810MQ took 46.2 ns for the first row (2026-12-16).

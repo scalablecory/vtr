@@ -2,12 +2,12 @@
 
 namespace studio {
 
-void outline::read(color_field& field, double strength) noexcept {
+void outline::read(color_field& field, screen narrower, screen of, double strength) noexcept {
   for (int y = 0; y < rows; ++y)
     for (int x = 0; x < columns; ++x) {
       // The last row of the field stands for its border.
       const int row = y * step < color_field::high ? y * step : color_field::high - 1;
-      inside[y][x] = static_cast<float>(field.inside_srgb(strength, x * step, row));
+      inside[y][x] = static_cast<float>(field.inside(narrower, of, strength, x * step, row));
     }
 }
 

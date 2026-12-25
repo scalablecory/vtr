@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The time of `to_double` and `format_double` hardly depends on the number any more
+  (decision 0253): the shortest digits by Schubfach, texts of up to 19 digits by Lemire's
+  method, both on one table of 840 bytes. The texts and the bits are what they were. On
+  one machine with other work on it, `1e-323` went from 2.1 µs to 15 ns to read, the
+  largest double from 13 µs to 51 ns to write, and 0.1 from 281 to 38 ns. `format_double`
+  no longer needs the 800-digit decimal, nor its 3 KB of stack. With Clang on x86-64 a
+  program that only writes doubles shrinks by about 2.5 KB, and one that only reads them
+  grows by about 1.2 KB. Known hazards (README): "A long text can be built to be slow to
+  read" replaces "The slowest numbers are a hundred times slower than the usual ones".
 - `hex.hpp`: unsigned integers to and from hexadecimal text (`hex_to_integer`,
   `format_hex`, `hex_digit`), for the color libraries first.
   Usage guide unchanged: its reader has decimal numbers, and `color`'s guide shows

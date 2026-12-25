@@ -124,6 +124,33 @@ TEST_CASE("true peak: each place between two samples has every pitch at its heig
   }
 }
 
+TEST_CASE("true peak: it is that of a program with each tap for each sample, to the bit") {
+  std::uint32_t random = 1;
+  for (const auto& [rate, stride] : {std::pair{48000.0, 1u}, {96000.0, 2u}, {192000.0, 4u}})
+    for (int time = 0; time < 50; ++time) { // short sounds, each with its peak somewhere else
+      constexpr std::size_t before = detail::peak_taps - 1, frames = 100;
+      std::vector<float> noise(before + frames);
+      for (std::size_t i = before; i < noise.size(); ++i) {
+        random = random * 1664525 + 1013904223;
+        noise[i] = static_cast<float>(random >> 8) / (1 << 23) - 1;
+      }
+      double highest = std::fabs(static_cast<double>(noise.back()));
+      for (std::size_t i = 0; i < frames; ++i) {
+        highest = std::max(highest, std::fabs(static_cast<double>(noise[i + before])));
+        for (std::size_t place = stride; place < detail::peak_places; place += stride) {
+          double sum = 0;
+          for (std::size_t tap = 0; tap < detail::peak_taps; ++tap)
+            sum += static_cast<double>(detail::peak_filter[place - 1][tap]) *
+                   static_cast<double>(noise[i + tap]);
+          highest = std::max(highest, std::fabs(sum));
+        }
+      }
+      true_peak heard(mono(rate));
+      heard.process(std::span(noise).subspan(before));
+      CHECK_EQ(heard.read().value, decibels::of(highest).value);
+    }
+}
+
 TEST_CASE("true peak: a constant is what it is, and no sample is above its own peak") {
   true_peak heard(mono(48000));
   const std::vector<float> constant(1000, 0.25f);

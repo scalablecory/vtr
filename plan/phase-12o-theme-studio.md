@@ -53,28 +53,48 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn
-      inside it; a color picked beyond sRGB is still kept as its nearest there, and the page
-      says so (the next item but three);
+    - [x] the field follows the screen, with the limit of each narrower gamut drawn inside
+      it, or goes as far as a person chooses, and a picked color is kept as picked;
     - [x] a color-blind view, one switch over the whole page, field and sliders included;
     - [x] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [x] a telephone: the field stays in sight while a part is changed;
     - [ ] colors beyond sRGB, Display P3, Rec. 2020 and Rec. 2100, in `vtr::theme`, the
       snippet and the style sheet (decision 0239):
       - [x] the rules and the checks as templates over the color, with today's output;
-      - [ ] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
+      - [x] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
         from their colors measured, and the hardest theme within Clang's step limit;
+        - [x] each contrast holds in the 24 bits that sRGB has of a wide color
+          (`theme_wide_test`);
+        - [ ] a contrast can end 1 % short where a screen of 8 bits rounds a color in P3,
+          and a pair can be 0.048 apart for 0.050 after a cut to sRGB (the README's Known
+          hazards);
       - [x] the sheet of an sRGB theme in `oklch()`, as it was before it was rounded to 24
         bits (items 11 to 13), with its switch on the page (part of item 25);
-      - [ ] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
-        (items 14 to 17), then that sheet on a page of its own for the owner's one look;
+      - [x] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
+        (items 14 to 17);
+        - [x] the owner's one look at that sheet on a page of its own (2026-12-25): the P3
+          green is seen with the pixel, and not without it;
+          - [ ] not confirmed by eye: that a part with its own layer, and a Rec. 2020 color
+            in CSS, are cut there, as Chromium's source has it; and no browser but Edge 159;
       - [ ] light above white (items 18 to 21);
       - [ ] the studio with all of that (items 22 to 29);
+        - [x] a wide theme picked, seen as on each kind of screen, and exported (items 22 to
+          27, and 29 but for a lit mark);
+        - [ ] the field of Rec. 2020 on a screen that has it: tested by its numbers, seen
+          by nobody;
+        - [ ] a lit mark (item 28);
       - [ ] charts keep sRGB colors on every screen (item 8);
     - [ ] hello-web's display as a fourth thing that wears the theme;
-    - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
-      frame's script took at most 9.5 ms and its style and layout 3.3 ms at the 95th
-      percentile, and frames came every 16.7 ms; paint was not measured.
+    - [x] the time of a frame in a quiet window (2026-12-25, load 0.5 to 1.0, headless):
+      while the field is dragged or the strength slid a frame's script takes 3.4 to 7.4 ms
+      (median) and 4.7 to 8.6 ms (95th percentile), the longest of 2,640 frames 15.6 ms,
+      and no frame came late;
+      - [ ] style, layout and paint each on its own: the time between frames holds them,
+        and a graphics card's work on a visible window is in none of it;
+      - [ ] the first field over a gamut takes 170 to 190 ms, one late moment at the start
+        and at each change of the range: first in line, since the range is dragged;
+      - [ ] `derive_wide` measured again in a quiet window, now that it holds each contrast
+        in the bytes of sRGB: about a tenth (P3) and a sixth (Rec. 2020) slower at a load.
 
   What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;

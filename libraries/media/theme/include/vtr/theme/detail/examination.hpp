@@ -126,9 +126,9 @@ private:
   }
 
   constexpr void examine_recipe() noexcept {
-    if (recipe_.seed.outside)
+    if (recipe_.seed.widest == gamut::none)
       outside(roles::brand, recipe_.seed);
-    if (recipe_.has_second && recipe_.second_seed.outside)
+    if (recipe_.has_second && recipe_.second_seed.widest == gamut::none)
       outside(roles::partner, recipe_.second_seed);
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
@@ -171,7 +171,7 @@ private:
       return;
     if (colors_.index(each.who) < 0)
       missing(each.who);
-    if (each.color.outside)
+    if (each.color.widest == gamut::none)
       outside(each.who, each.color);
     for (int k = 0; k < which; ++k)
       if (const replacement& other = recipe_.replacements.items[k];
@@ -379,9 +379,10 @@ private:
 
   constexpr void examine_contrast(int a, int b, double needed) noexcept {
     const Color first = colors_.value[a], second = colors_.value[b];
-    const double got = contrast(first, second);
-    if (got >= needed || exempt(a, b))
+    const double of_light = contrast_of(light_of(first), light_of(second));
+    if (has_contrast(first, second, needed, of_light) || exempt(a, b))
       return;
+    const double got = rounded_by_screens<Color> ? contrast(first, second) : of_light;
     finding found{.what = kind::contrast,
                   .first = colors_.who[a],
                   .second = colors_.who[b],

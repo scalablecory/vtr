@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Numbers near the ends of a double's range are read and written as fast as others (see
+  `charconv`'s changelog). Known hazards (README): "A long number can be built to be slow
+  to read" replaces "The slowest numbers are a hundred times slower than the usual ones".
 - The guide's programs read with an arena over the heap (`alloc::arena_from`), which has no
   size to guess; the guide says when to give it a room.
 - A usage guide (`USAGE.md`) and four examples in place of the one that there was. The

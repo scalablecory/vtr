@@ -20,6 +20,10 @@ class Progress:
         self.stopped = None  # why, once a failure stopped the gate
         self.took = []  # [(step, seconds)] of the steps that ended
         self.presets = {}  # {preset: [seconds building, seconds testing]}
+        # Of the component whose steps run now: {step that passed: (build tree, the targets it
+        # built, the names of its tests)}.
+        self.built = {}
+        self.skips = []  # of each step that failed only by skips: (known here, the others)
         self._now = now
         self._begun = now()
         self._running = None  # (step, when it started)
@@ -40,6 +44,11 @@ class Progress:
             step, since = self._running
             self.took.append((step, self._now() - since))
             self._running = None
+
+    def add(self, steps):
+        """Steps that were thought to need no run, and do."""
+        self.left += steps
+        self.total += len(steps)
 
     def leave_out(self, step):
         """`step` does not apply, which the gate has said: it is not one that did not run."""
@@ -64,6 +73,17 @@ class Progress:
             return None
         return 'NOT RUN: %s (--keep-going runs every step, whatever fails)' % ', '.join(
             self.left)
+
+    def only_skips(self):
+        """What to say of a gate in which nothing else failed than tests that skipped."""
+        known = {t: why for one, _ in self.skips for t, why in one.items()}
+        others = {t: why for _, one in self.skips for t, why in one.items()}
+        if not others:
+            return 'FAILED only by skips known on this machine: %s; every other test passed' % (
+                ', '.join('%s (%s)' % one for one in sorted(known.items())))
+        return 'FAILED only by skips, and these are not known here: %s' % ', '.join(
+            '%s (%s)' % (t, why[0] if why else 'it does not say why')
+            for t, why in sorted(others.items()))
 
     def summary(self, most=5):
         """The closing lines: each preset's build and test time, the slowest steps."""
