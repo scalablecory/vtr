@@ -1926,9 +1926,10 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
-      - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
-            responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
-            fail, so a mutant telling the observer there survives.
+      - [x] mdns's `probe_sent` is tested for a probe whose send fails (the responder's
+            `--step_` branch): `mdns6_test`'s "a probe whose send fails is not told to the
+            observer" holds the pool's spare buffer for the first round; the mutant
+            telling the observer there is killed (`libraries/net/mdns/tests/mutations.json`).
       - [ ] In the twin, 10 concurrent plain requests did not all complete within 120 s
             (the async log's worker, 2026-12-24; not investigated). A showcase of
             concurrency needs many requests at once to finish: find whether the twin's

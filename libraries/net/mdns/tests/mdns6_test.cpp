@@ -754,6 +754,43 @@ TEST_CASE("mdns6: an observer with probe_sent is told of each probe sent, number
   CHECK_EQ(log.counted, (std::vector<std::uint64_t>{1, 2, 3, 4})); // told after it counts
 }
 
+TEST_CASE("mdns6: a probe whose send fails is not told to the observer; its round is sent "
+          "again and told once") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 2> pool;
+  // One buffer held: the run takes the other for its receives, so the first probe finds
+  // the pool empty and is not sent.
+  std::vector<vtr::lease> held;
+  held.push_back(pool.try_acquire());
+  REQUIRE(pool.available() == 1u);
+  probe_log log;
+  mdns::config c{.seed = random::key{0x6d64, 9}};
+  c.hostname = "box";
+  c.probes = 4;
+  probed6 r(
+      *sock, segment.ex, pool, [](void*) noexcept { return addr(1); }, mdns::ipv6_options{},
+      nullptr, c, probe_observer{&log});
+  log.stats = &r.stats();
+  io::cancel_source stop;
+  segment.ex.spawn(run_probed(r, stop.token()));
+  REQUIRE(segment.run_until([&] { return r.stats().send_failures != 0; }, seconds(2)));
+  CHECK_EQ(r.stats().probes, 0u);
+  held.clear(); // the buffers back: the next round's send goes out
+  (void)segment.run_until([] { return false; }, seconds(10));
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  const std::vector<std::string> want = {"probing",       "probe 1/4 box", "probe 2/4 box",
+                                         "probe 3/4 box", "probe 4/4 box", "announcing",
+                                         "serving"};
+  CHECK_EQ(log.seen, want);
+  CHECK_EQ(log.counted, (std::vector<std::uint64_t>{1, 2, 3, 4}));
+}
+
 // --- unicast sources ------------------------------------------------------------------------
 
 TEST_CASE("mdns6: a legacy unicast query from a link-local source is answered with its ID; one "

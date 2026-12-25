@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: an observer may have `probe_sent(round, rounds, hostname)`, told after each probe
   of the name is sent, so a log shows a name's claim with its probes (decision 0244). An
-  observer without it costs nothing.
+  observer without it costs nothing. A probe whose send fails is not told (tested in
+  `mdns6_test`).
 - Usage guide unchanged: its observer example shows the state changes, which stay the
   observer's main use.
 - Added: a usage guide, `USAGE.md`, and its examples: a name and a service, a name tag to
