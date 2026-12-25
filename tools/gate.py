@@ -1,11 +1,10 @@
-"""`check.py gate` and `check.py precheck`: every new-library gate for one component or
-several, in one call. What a gate may leave out is tools/gate_reach.py's; the builds, the
-lint and the lookups are check.py's, called as `check.NAME` so that a test can replace them
-there."""
+"""`check.py gate`: every new-library gate for one component or several, in one call. The checks
+before its tests, `check.py precheck` too, are tools/gate_checks.py's, and what a gate may leave
+out is tools/gate_reach.py's; the builds, the lint and the lookups are check.py's, called as
+`check.NAME` so that a test can replace them there."""
 import argparse
 import functools
 import glob
-import json
 import os
 import re
 import subprocess
@@ -16,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a gate runs (it imports this module)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
+import gate_checks  # noqa: E402  the checks that need no test, and what Windows has not run
 import gate_progress  # noqa: E402  a line per step, the steps that did not run, the times
 import gate_reach  # noqa: E402  what a gate leaves out, and why
 import gate_record  # noqa: E402  the steps that passed on these files, and their times
@@ -23,10 +23,8 @@ import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
 import registry  # noqa: E402  cmake/registry.json
-import sweep  # noqa: E402  each changed public header alone
 from ci import deps_passed  # noqa: E402  a pass of `ci.sh deps` at this very tree
 from mutate import proven  # noqa: E402  the content of the tree's files
-from tidy_profiles import absent_here  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,8 +32,6 @@ GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')
 # The presets the freestanding link probe is built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
-# Those `precheck` builds it on: the ones that fail most, for their sizes differ.
-PROBE_32_BIT = ('qemu-cortex-m', 'qemu-riscv32')
 # The time for the whole end of a batch (`CLAUDE.md`, "Three tiers").
 LIMIT = 20 * 60
 
@@ -324,7 +320,7 @@ def cmd_gate(args):
     again = getattr(args, 'again', False)
     same = memory.unchanged() if memory and whole and not again else {}
     # What the checks of precheck do for all components needs no step of its own.
-    done = PROBE_32_BIT if whole else ()
+    done = gate_checks.PROBE_32_BIT if whole else ()
 
     def plan(n):
         return [step_name(kind, preset, n) for kind, preset in own[n]
@@ -358,7 +354,7 @@ def cmd_gate(args):
     if whole:
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
-        bad = prechecks(names, dirs, base, not args.no_fix, probe_skip is None)
+        bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, probe_skip is None)
         pre_ok = not bad
         if bad:
             progress.stop('precheck (%s)' % ', '.join(bad))
@@ -449,7 +445,7 @@ def cmd_gate(args):
                                 ('the link probe', probe_ok)) if not good]
     if shared:
         print('gate %s: %s failed (shared by all)' % (name, ' and '.join(shared)))
-    note = windows_note({n: dirs[n] for n in names if not left_out[n]}) \
+    note = gate_checks.windows_note({n: dirs[n] for n in names if not left_out[n]}) \
         if ok and 'tests' in steps else None
     if note:
         print(note)
@@ -550,31 +546,6 @@ class Memory:
                 pass  # what it was built from cannot be told, so it runs again
         gate_record.record(tree, name, self.dirs[name], steps, self.start,
                            tests={step: ran for step, (_, _, ran) in built.items()})
-
-
-WINDOWS = 'windows-clang'
-
-
-def windows_note(dirs):
-    """What a gate that passed says of the components `dirs`, {name: directory}, that have tests
-    on windows-clang which no gate here passed on these same files, or None. No gate runs them by
-    itself but a Windows backend's, and a test failed there after a green gate. Nothing where
-    that toolchain is not installed."""
-    if absent_here(WINDOWS):
-        return None
-    try:
-        there = set(cmake_tests.test_dirs(WINDOWS, ROOT).values())
-        tree = gate_record.Tree(ROOT, {n: d for n, d, _, _ in check.components()})
-    except (cmake_tests.Unsupported, proven.Unreadable, OSError, ValueError, KeyError,
-            IndexError):
-        return None
-    missing = [n for n, cdir in dirs.items() if not registry.header_set(n)
-               and any(d == cdir or d.startswith(cdir + '/') for d in there)
-               and not any(gate_record.passed(tree, n, [step_name('tests', WINDOWS, cases)])
-                           for cases in (None, '+interop'))]
-    return missing and '[note] not passed on windows-clang at this code: %s; tools/check.py ' \
-        'gate %s --presets windows-clang --only tests' % (
-            ', '.join(missing), ','.join(missing)) or None
 
 
 # The presets a gate falls back on, for a component with no test on its usual ones.
@@ -780,114 +751,3 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
             sorted({os.path.basename(exe) for _, exe, _ in tests} |
                    {t for _, _, declared in tests for t in declared}), [t for t, _, _ in tests])
     return built and st == 0 and not skipped
-
-
-def contract_sources(preset):
-    """The sources that a test on `preset` compiles itself, by its `compiler-contract:` label
-    (tools/ci/tidy_contracts.py)."""
-    label = 'compiler-contract:'
-    try:
-        tests = json.loads(proven.run(['ctest', '--show-only=json-v1'],
-                                      os.path.join(ROOT, 'build', preset)))['tests']
-    except (proven.Unreadable, ValueError, KeyError):
-        return set()
-    return {os.path.relpath(lb[len(label):], ROOT) for t in tests
-            for lb in check.test_labels({p['name']: p.get('value')
-                                         for p in t.get('properties', [])})
-            if lb.startswith(label)}
-
-
-def tidy_coverage(units):
-    """True when the compile database clang-tidy will read holds each .cpp of `units`: one
-    that is missing (an unregistered file, a source of another architecture with no
-    tidy_profiles.py entry) fails a gate's tidy after minutes, or is checked with guessed
-    flags."""
-    ok = True
-    for preset, files in sorted(check.tidy_groups(units).items()):
-        if absent_here(preset):
-            print('[skip] tidy coverage %s (%d files): its headers are not on this machine' % (
-                preset, len(files)))
-            continue
-        if not check.ensure_configured(preset) or not check.build(preset, ['build.ninja']):
-            ok = False
-            continue
-        with open(os.path.join(ROOT, 'build', preset, 'compile_commands.json')) as f:
-            known = {os.path.relpath(os.path.join(c['directory'], c['file']), ROOT)
-                     for c in json.load(f)}
-        missing = sorted(set(files) - known)
-        if missing:  # a source that must not compile has no command, but a test that says so
-            missing = sorted(set(missing) - contract_sources(preset))
-        ok &= not missing
-        print('[%s] tidy coverage %s: %d changed .cpp files, %d without a compile command' % (
-            'FAIL' if missing else 'ok', preset, len(files), len(missing)))
-        for f in missing:
-            print('    %s: register it in its CMakeLists.txt, or, when only another preset '
-                  'compiles it, in tools/tidy_profiles.py' % f)
-    return ok
-
-
-# The checks of `ci.sh deps` that failed most gates, each a second or two.
-DOCUMENT_CHECKS = (('docs', ['tools/check-deps/docs_check.py']),
-                   ('indexes', ['tools/indexes.py', 'check']),
-                   ('plan', ['tools/plan.py', 'check']),
-                   ('decisions', ['tools/decisions.py', 'check']))
-# The changed public headers, each compiled alone: 0.3 s for one, 3 s for forty.
-HEADER_JOBS, HEADER_SECONDS = 4, 60
-
-
-def cmd_precheck(args):
-    """The checks a gate fails late or often on that need no test: the document checks of
-    `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
-    is rewritten), that clang-tidy will find each changed .cpp of these components, that each
-    changed public header compiles as the first of a source (tools/sweep.py --alone), the
-    release check (README fields, names, counts, test file names) and the link probe on the
-    two 32-bit presets. All run, whatever fails."""
-    names = [n for n in args.component.split(',') if n]
-    dirs = gated_dirs(names)
-    missing = [n for n in names if not dirs[n]]
-    if missing or not names:
-        print('[FAIL] no component %s'% ', '.join(repr(n) for n in missing or ['']))
-        return check.DID_NOT_RUN
-    failed = prechecks(names, dirs, main_name(), False, any(
-        n not in check.hosted_components() and dirs[n].startswith(('libraries/', 'hal/'))
-        for n in names))
-    print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
-                               'passed (no test ran: the gate is `check.py gate`)'))
-    return 1 if failed else 0
-
-
-def prechecks(names, dirs, base, fix, probe):
-    """The checks of `precheck` on the components `names` (in `dirs`), of what changed since
-    `base`; all run, and the failed ones are returned. `fix`: format instead of only checking.
-    `probe`: with the 32-bit link probes."""
-    failed = []
-
-    def step(label, ok):
-        if not ok:
-            failed.append(label)
-    for label, cmd in DOCUMENT_CHECKS:
-        step(label, gate_script('precheck ' + label, [sys.executable] + cmd))
-    step('lint', check.cmd_lint(argparse.Namespace(files=[], all=False, base=base,
-                                                   fix=fix, format_only=True)) == 0)
-    inside = tuple(d + '/' for d in dirs.values())
-    changed = [f for f in check.changed_files(base) if f.endswith('.cpp')
-               and f.startswith(check.TIDY_DIRS) and f.startswith(inside)]
-    step('tidy coverage', tidy_coverage(changed))
-    headers = [f for f in check.changed_files(base) if f.startswith(inside)
-               and sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
-    # 2, "not all could be checked here", is said on a line and fails nothing: the tests of
-    # another preset compile them.
-    step('headers alone', not headers or sweep.alone(
-        headers, HEADER_JOBS, time.monotonic() + HEADER_SECONDS) != 1)
-    checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
-    for n in names:
-        if n not in checked:
-            print('[skip] release %s: a component in %s/ has no such step' % (
-                n, dirs[n].split('/')[0]))
-    if checked:
-        step('release', check.ensure_configured('linux-gcc') and gate_script(
-            'precheck release', [sys.executable, 'tools/check-release/check_release.py',
-                                 'build/linux-gcc', '--only'] + checked))
-    for preset in PROBE_32_BIT if probe else ():
-        step('link probe ' + preset, check.build(preset, ['freestanding_link_probe']))
-    return failed

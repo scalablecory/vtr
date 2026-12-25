@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
+import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
@@ -618,10 +619,10 @@ class Precheck(unittest.TestCase):
                 patch.object(check, 'changed_files', side_effect=lambda base: list(
                     changed) if base == 'origin/main' else self.fail(base)), \
                 patch.object(gate.merge_base, 'with_main', return_value=('x', 'origin/main')), \
-                patch.object(gate, 'tidy_coverage', side_effect=coverage), \
+                patch.object(gate_checks, 'tidy_coverage', side_effect=coverage), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
-            status = gate.cmd_precheck(argparse.Namespace(component=component))
+            status = gate_checks.cmd_precheck(argparse.Namespace(component=component))
         return status, out.getvalue(), ran
 
     ALL = ['precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions', 'lint',
@@ -646,18 +647,18 @@ class Precheck(unittest.TestCase):
         tcp = 'libraries/net/tcp/'
         changed = [tcp + 'include/vtr/tcp/' + n for n in ('a.hpp', 'gone.hpp', 'detail/d.hpp')]
         changed += [tcp + 'tests/t.hpp', 'libraries/net/ip/include/vtr/ip/a.hpp']
-        with tempfile.TemporaryDirectory() as root, patch.object(gate, 'ROOT', root):
+        with tempfile.TemporaryDirectory() as root, patch.object(gate_checks, 'ROOT', root):
             for f in changed:
                 if 'gone' not in f:
                     Path(root, f).parent.mkdir(parents=True, exist_ok=True)
                     Path(root, f).write_text('')
             for answer, status in ((0, 0), (1, 1), (2, 0)):
-                with patch.object(gate.sweep, 'alone', return_value=answer) as alone:
+                with patch.object(gate_checks.sweep, 'alone', return_value=answer) as alone:
                     got, out, ran = self.precheck(changed=changed)
                 self.assertEqual((got, len(ran)), (status, len(self.ALL)))
                 self.assertEqual(alone.call_args.args[0], [changed[0]])
                 self.assertEqual('FAILED (headers alone)' in out, status == 1)
-            with patch.object(gate.sweep, 'alone') as alone:
+            with patch.object(gate_checks.sweep, 'alone') as alone:
                 self.precheck(changed=changed[1:])
             alone.assert_not_called()
 
@@ -686,11 +687,11 @@ class TidyCoverage(unittest.TestCase):
 
             def covered(*files):
                 self.out = io.StringIO()
-                with patch.object(gate, 'ROOT', root), \
+                with patch.object(gate_checks, 'ROOT', root), \
                         patch.object(check, 'ensure_configured', return_value=True), \
                         patch.object(check, 'build', return_value=True), \
                         contextlib.redirect_stdout(self.out):
-                    return gate.tidy_coverage(files)
+                    return gate_checks.tidy_coverage(files)
             self.assertTrue(covered('libraries/net/tcp/src/a.cpp', 'hal/cortex_m/src/b.cpp'))
             self.assertFalse(covered('libraries/net/tcp/src/a.cpp', 'libraries/net/tcp/src/c.cpp'))
             self.assertIn('    libraries/net/tcp/src/c.cpp: register it', self.out.getvalue())

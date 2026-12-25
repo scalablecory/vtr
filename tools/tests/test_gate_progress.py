@@ -71,7 +71,7 @@ class Gate(gate_fakes.Alone):
     # Its release check, as the 32-bit probes, is precheck's.
     TCP = ['build p1', 'tests p1', 'build p2', 'tests p2',
            'standalone configure tcp', 'standalone build tcp', 'standalone tests tcp']
-    LEFT = [p for p in gate.PROBE_PRESETS if p not in gate.PROBE_32_BIT]  # by precheck
+    LEFT = [p for p in gate.PROBE_PRESETS if p not in gate.gate_checks.PROBE_32_BIT]  # by precheck
     PROBES = ['build ' + p for p in LEFT]
 
     def test_a_passing_gate_runs_every_step_and_names_none_as_not_run(self):

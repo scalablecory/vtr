@@ -1275,7 +1275,8 @@ Done:
 Done:
 
 - [x] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
-  fail to compile, as the outer tier's tidy does (`contract_sources` in `tools/gate.py`).
+  fail to compile, as the outer tier's tidy does (`contract_sources` in
+  `tools/gate_checks.py`).
   (The Windows PC's tools batch 12, 2026-12-25; from the theme library's report and the arena
   self-review, 2026-12-24.)
   - [ ] `theme`'s CMake file still has an object target that is never built, only to satisfy

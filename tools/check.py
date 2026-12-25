@@ -1788,7 +1788,7 @@ def main():
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': gate.cmd_gate,
             'includers': lambda a: reach.cmd_includers(a, this),
             'affected-tests': lambda a: reach.cmd_affected_tests(a, this),
-            'precheck': gate.cmd_precheck, 'list': listing.cmd_list}[args.cmd](args)
+            'precheck': gate.gate_checks.cmd_precheck, 'list': listing.cmd_list}[args.cmd](args)
 
 
 if __name__ == '__main__':
