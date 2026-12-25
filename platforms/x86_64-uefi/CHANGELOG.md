@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
+  (decision 0257 item 20).
 - `print_trace()`: the calls that lead to it, also through an interrupt. A crash's trace
   names the function that failed and its callers, unless the image says
   `SHORT_CRASH_TRACE` (decision 0257 items 12 to 15).

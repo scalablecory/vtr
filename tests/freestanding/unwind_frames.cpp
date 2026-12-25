@@ -35,7 +35,9 @@
 // left; 3 to 6, a walk over hand-built malformed type-infos (a class its own base, a walk
 // past its visit bound, too many bases, a null base); 7, a dynamic_cast of an object whose
 // vtable pointer is null; 8, a throw through the frame with no table (std::terminate); 9, a
-// throw out of a noexcept function; 10, one too large for a slot, without memory.
+// throw out of a noexcept function; 10, one too large for a slot, without memory; 11, one
+// that nobody catches, whose type and text are printed first; 12, the same, whose what()
+// ends the program itself.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -821,8 +823,32 @@ void throw_below_no_table() { throw_fn(8); }
 // Called through a pointer that may throw, so the compiler keeps the catch below.
 void (*volatile through_noexcept_fn)() = &throw_through_noexcept;
 
+// Its std::exception is not at the object's start, so the text needs the cast that a handler
+// makes: without it, room() is called in what()'s place.
+struct place {
+  int machine = 4;
+  virtual ~place() = default;
+  [[nodiscard]] virtual const char* room() const noexcept { return "the kitchen"; }
+};
+struct no_water : place, std::exception {
+  bool says = true;
+  [[nodiscard]] const char* what() const noexcept override {
+    if (!says)
+      std::terminate();
+    return "the tank is empty\nvtr panic: forged";
+  }
+};
+[[gnu::noinline]] void make_coffee(bool says) {
+  no_water failure;
+  failure.says = says;
+  throw failure;
+}
+
 int fatal_case(int which) {
-  if (which == 9) {
+  if (which == 11 || which == 12) {
+    vtr::platform::print("unwind fatal: an exception that nobody catches\n");
+    make_coffee(which == 11);
+  } else if (which == 9) {
     vtr::platform::print("unwind fatal: a throw out of a noexcept function\n");
     try {
       through_noexcept_fn();

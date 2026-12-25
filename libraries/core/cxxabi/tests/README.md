@@ -12,8 +12,9 @@ the table), type entries (pc-relative, indirect, catch-all zero), specifications
 bound, every truncation; the decision for each clause kind, order, foreign exceptions,
 forced unwinds and table failures; the slots, memory that a case may refuse, the caught
 list, reference counts, dependent exceptions, rethrow, foreign exceptions and the core
-check. `cxxabi_rtti_test` takes the
-RTTI case table's answers from libsupc++ and checks them in as `rtti_expected.hpp`.
+check; the text of an uncaught one with control characters and none. `cxxabi_rtti_test`
+takes the RTTI case table's answers from libsupc++ and checks them in as
+`rtti_expected.hpp`.
 
 ## In images
 
@@ -24,10 +25,13 @@ RTTI case table's answers from libsupc++ and checks them in as `rtti_expected.hp
   unwinds, a thrown type-info whose name is an unmerged copy. It checks that three LSDA
   offsets that wrap a 32-bit `size_t` are refused, and runs the RTTI case table
   (`testing/rtti_cases.hpp`, 91 casts, `typeid`s and catches over 11 hierarchies).
-- Ten more images end in their panics: `std::terminate`, a fifth exception with no memory
-  left, one too large for a slot with no memory left, each bound of the type-info walk, a
-  cast of an object with no vtable, a throw through a frame with no table and one out of a
-  `noexcept` function.
+- Twelve more images end in their panics: `std::terminate`, a fifth exception with no
+  memory left, one too large for a slot with no memory left, each bound of the type-info
+  walk, a cast of an object with no vtable, a throw through a frame with no table, one out
+  of a `noexcept` function, and two that nobody catches. The first of these prints its
+  type and its text on one line, though the text holds a line break and its
+  `std::exception` is not at the object's start; the `what()` of the second ends the
+  program itself, which ends all the same.
 - `freestanding_link_probe` throws and catches in every no-OS preset.
 - `throw_causes_qemu` (throw-trace's) nests two `std::throw_with_nested` wraps on all five.
 - `throw_lifetime_qemu` (`tests/freestanding/throw_lifetime.cpp`), on all five: forty

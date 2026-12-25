@@ -678,8 +678,9 @@ Each batch of 12l appends its components' items under its own heading below.
         Cortex-M. Where a caller can be wrong, on Arm, the trace says so.
       - Holds 5: `vtr::platform::print_trace()`, for 30 lines and a function that a
         program declared by hand.
-  - [ ] hello-web's image prints a crash's callers too: take `SHORT_CRASH_TRACE` out of
-        `cmake/vtr-app.cmake`, once the Linux lead agrees.
+  - [ ] Every web application's image prints a crash's callers too, hello-web's among
+        them: take `SHORT_CRASH_TRACE` out of `vtr_app_uefi` (`cmake/vtr-app.cmake`),
+        which builds them all, once the Linux lead agrees.
   - [ ] A guide's example prints a trace from an interrupt. The HALs have no plain call
         for "interrupt me in 100 ms": the timer belongs to the idle source, and a program
         writes to its registers, as `tests/freestanding/interrupt_hook.cpp` does.
@@ -697,6 +698,14 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] An exception that is large, or thrown while others are kept, comes from memory,
         and slots are left for when there is none (decision 0257 item 18), in place of a
         setting for the slots and a build that refuses a large one.
+  - [x] An exception that nobody catches in an image is named with its text before the
+        panic (decision 0257 item 20; `unwind_frames_uncaught_qemu`). It costs
+        hello_minimal 282 bytes on x86-64 and 333 on 64-bit Arm.
+  - [ ] An exception of another runtime that its handler rethrows, and that a handler
+        inside the same one catches, is never deleted (`end_catch` in
+        `libraries/core/cxxabi/src/runtime.cpp`): the inner handler's end takes it off the
+        list as one in flight. No image has a second runtime. Count a foreign one's
+        handlers in its record, as a native one's are.
 - [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
       call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
       charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line
