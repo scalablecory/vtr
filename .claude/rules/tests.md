@@ -29,6 +29,9 @@ to 4). This file is how tests are written here.
 - A page test (`vtr_browser_test`) runs with what a person's browser has, scroll bars
   included. Its layout is checked over a grid of window sizes, and one case lets the
   content grow and compares the places of what must stay.
+- A stand-in for a system marks what its author assumed and no document says; the first run
+  in the real system checks these marks first. A comparison before and after is read as a
+  list at its first run, a count is for later ones.
 - After a change to a peer's timing in a lab (dnsmasq's ping, a delay, a poll), run the
   lab's test with the most protocols five times: a delay can hide a race in the product.
 - Image resource checks use the image's selected features independently of the probes
