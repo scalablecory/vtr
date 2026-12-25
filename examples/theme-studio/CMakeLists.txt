@@ -1,8 +1,8 @@
 # The theme studio: a static page that runs vtr::theme (README.md). On the preset `wasm` its
 # module, its files in one folder and its tests in a browser; on a host the tests of the same
 # code natively, and those that compile the C++ that the page writes.
-set(studio_sources studio/design.cpp studio/field.cpp studio/link.cpp studio/notes.cpp
-  studio/paste.cpp studio/snippet.cpp)
+set(studio_sources studio/color_text.cpp studio/design.cpp studio/field.cpp studio/link.cpp
+  studio/notes.cpp studio/paste.cpp studio/screens.cpp studio/snippet.cpp)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp studio/page_field.cpp studio/outline.cpp
@@ -51,7 +51,8 @@ if(VTR_BUILD_TESTS)
     set(written ${CMAKE_CURRENT_BINARY_DIR}/compiled_snippets_${n}.cpp)
     add_custom_command(OUTPUT ${written} DEPENDS ${shard} ${snippets} VERBATIM
       COMMAND ${Python3_EXECUTABLE} ${shard} write ${snippets} ${n}/6 ${written})
-    vtr_test(NAME studio_compiled_${n}_test SOURCES ${written} studio/design.cpp studio/link.cpp
+    vtr_test(NAME studio_compiled_${n}_test SOURCES ${written} studio/color_text.cpp
+        studio/design.cpp studio/link.cpp
       DEPS ${studio_deps})
     target_include_directories(studio_compiled_${n}_test PRIVATE tests)
   endforeach()
