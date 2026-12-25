@@ -46,6 +46,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/host.hpp>
+#include <vtr/usb/hub_watch.hpp>
 #include <vtr/usb/mass_storage.hpp>
 #include <vtr/usb/shared_bus.hpp>
 #include <vtr/usb/socket.hpp>
@@ -54,8 +55,11 @@
 namespace vtr::usb {
 
 // How long a request that failed waits to see whether the stick was pulled out: the hub that it
-// is on may take two of its looks (hub_poll_period) to say so.
-inline constexpr time::duration gone_limit = time::milliseconds(500);
+// is on may take two of its reads (interrupt_period) to say so, or of its looks
+// (hub_poll_period), and then a few requests.
+inline constexpr time::duration gone_limit = time::milliseconds(750);
+static_assert(gone_limit >=
+              interrupt_period(speed::high, 255) + interrupt_period(speed::high, 255));
 static_assert(gone_limit >= hub_poll_period + hub_poll_period);
 
 // The first stick will do.
@@ -85,8 +89,9 @@ public:
   // one that is. not_connected at once with none plugged in, and for a card reader without a
   // card. no_buffer_space while a request or another find_medium() runs. Otherwise the errors of
   // msc::disk's start() and find_medium(), after which the stick stays the one to be asked.
-  // Throws: what `wanted` threw, unless the stick was pulled out meanwhile: that stick is given
-  // up, and the next call asks the next one; `out_of_space` for a refused coroutine frame.
+  // Throws: what `wanted` threw, after which that stick is given up, and the next call asks the
+  // next one; `out_of_space` for a refused coroutine frame. Not thrown is an io_failure of a
+  // stick that was pulled out, or whose medium was: that is not_connected.
   task<io::result<void>> find_medium(io::cancel_token stop = {});
 
   // Lets go of the stick until it is pulled out, for another one. No request may be running

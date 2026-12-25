@@ -250,8 +250,9 @@ claimed.
   - **What `wanted` throws comes out of `find_medium()` at once**, and that stick is given
     up too. The accepted text kept it until every other stick was asked. That would hold
     an exception across suspensions, and a program whose own stick could not be read would
-    get another stick and no word about the first. The next call asks the next stick.
-  - **A request that fails waits up to `gone_limit` (0.5 s)** to learn whether the stick
+    get another stick and no word about the first. The next call asks the next stick. An
+    `io_failure` of a stick that was pulled out meanwhile is not thrown: `not_connected`.
+  - **A request that fails waits up to `gone_limit` (0.75 s)** to learn whether the stick
     was pulled out, and says `not_connected` then. A hub reports a pull a moment after the
     request has failed, and the program would read `io_failure` for a stick in its hand.
   - **What a program can know of the stick that it was started from.** Today only what is
@@ -304,9 +305,9 @@ claimed.
 | `board`, `card_slot.start`, `usb_port.start` | nothing | no | item 2; the firmware's |
 | `network.run` | as `lan95xx`'s start | one | nothing |
 
-A hub's frame will be large: `hub_watcher` alone has 1.3 KB (Clang) or 1.6 KB (GCC) while
-it waits. The limit to hold is 3 KB for a hub that waits, with the steps that are rare in
-`noinline` coroutines. That is an aim, not a measurement.
+The limit to hold is 3 KB for a hub that waits, with the steps that are rare in `noinline`
+coroutines. Measured on x86-64, by the sizes of the five frames that it holds: 1,680 bytes
+with Clang and 2,096 with GCC. `usb_sockets_frames` and `usb_sockets_test` hold it there.
 
 ### Side by side
 
@@ -400,7 +401,11 @@ with a mute device on a full hub is annoyed.
 
 ## Evidence
 
-Nothing is built, and nothing measured. No real PC, controller or Pi has run any of this:
+Steps 1 and 2 are built. One contract for `usb::sockets` and `usb::stick` holds over the
+models of `usb`, `xhci` and `dwc2`, with GCC, Clang and AddressSanitizer
+(`usb_sockets_test`, `xhci_sockets_test`, `dwc2_sockets_test`; the cases are in
+`libraries/platform/usb/tests/README.md`). Over `dwc2` a hub is broken at every third of
+its requests only. The rest is not built. No real PC, controller or Pi has run any of this:
 the interrupts of items 3 and 4 will have been seen on QEMU only, and `lan95xx` not even
 there. These numbers go here:
 

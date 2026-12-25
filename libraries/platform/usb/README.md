@@ -329,6 +329,16 @@ the hubs and root ports on it, and has no `reset_port`.
   `root_memory_period` (250 ms). The object is 640 bytes at most with `xhci::host` (255
   ports) and 128 with one port, on 64 bits; `run`'s frame is 192 bytes (Clang) or 248
   (GCC) while nothing happens.
+- Sockets: up to five hubs in a row (`most_sockets`), as many hubs as there are addresses;
+  a hub needs a buffer of the pool and its task's frames for as long as it is plugged in:
+  1,680 bytes in five frames with Clang while it waits, 2,096 with GCC. Takers are asked
+  for a wish every `look_period` (100 ms). A device behind a hub has the root watcher's two
+  tries, and the second does not give way to that hub's other sockets. A hub that is lost
+  and not seen as pulled out within `lost_hub_limit` (1 s) is told as failed. What waits
+  for memory is tried again every 250 to 500 ms.
+- Stick: a request that fails waits up to `gone_limit` (750 ms) to learn whether the stick
+  was pulled out. `find_medium()` waits up to `request_limit` for other sticks to be
+  offered after one was given up.
 - Mass storage: one command at a time, on logical unit 0; up to 64 KiB a request
   (`max_transfer_bytes`), in transfers of at most 512 packets; 30 s for a command that
   moves data or empties the cache (`data_limit`), 5 s for others (`command_limit`), 10 s
@@ -358,9 +368,10 @@ the hubs and root ports on it, and has no `reset_port`.
 
   On a `shared_bus` a hub's enumeration that waits for its turn holds 3,200 bytes with
   Clang. `tests/frames.json`, `tests/mass_storage_frames.json`,
-  `tests/shared_bus_frames.json` and `tests/root_watch_frames.json` hold the frames to
-  their sizes (`usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames`,
-  `usb_root_watch_frames`).
+  `tests/shared_bus_frames.json`, `tests/root_watch_frames.json` and
+  `tests/sockets_frames.json` hold the frames to their sizes (`usb_frames`,
+  `usb_mass_storage_frames`, `usb_shared_bus_frames`, `usb_root_watch_frames`,
+  `usb_sockets_frames`).
 
 ## Known hazards
 
@@ -402,7 +413,11 @@ the hubs and root ports on it, and has no `reset_port`.
 - `root_watcher` does not see a device that failed exchanged for another within
   `root_look_period`: the new one is not tried until it is pulled out.
 - A sink's `disconnected()` that never returns keeps its port dead, and holds up the
-  `run()` that called it.
+  `run()` that called it. So does a taker's of `usb::sockets`, for its hub.
+- `usb::sockets` has the controller to itself. It panics when a port was enabled before
+  `run()`, and does not notice somebody who enumerates or resets a port later.
+- `usb::stick` without a choice takes the first stick, which may be the one that the
+  machine was started from.
 - Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
   hub and every device behind it (simple and leaves no stale address, but slower than
   resetting one port).
@@ -470,7 +485,7 @@ over the register models, and QEMU's `usb-storage` over both controllers with FA
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (9 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (10 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. The examples of the usage guide run as tests, and
 `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`.
 The cases of each test, and which mutation spec is its, are in `tests/README.md`.

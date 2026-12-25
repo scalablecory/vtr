@@ -174,9 +174,9 @@ over the register models. The mutation entries are in `sockets_mutations.json`.
 
 Besides the contract: a hub of USB 3 and the sixth in a row, a port that somebody else has
 enabled, a second `run()` after a stop and one after the controller has started again, a
-stick exchanged during a write, the frames that a waiting hub holds, and the words for
-sockets and devices. On `xhci`'s model a
-hub of USB 3 has both its halves.
+stick exchanged during a write, a read that failed just before the pull, the frames that a
+waiting hub holds, and the words for sockets and devices. On `xhci`'s model a hub of USB 3
+has both its halves.
 
 ## Frames
 

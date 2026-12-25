@@ -1976,6 +1976,14 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
       - Holds 3: the same task runs on a board's controller and a simulated one.
       - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
+      - [x] A device in any socket, directly or behind hubs, comes to the program by itself
+            (`usb::sockets`), and a stick in any of them is one block device (`usb::stick`),
+            over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
+            `dwc2_sockets_test`).
+        - [ ] No real hub or stick has been used with them, no QEMU image runs them yet,
+              and no hub of USB 3 was tried but the model's.
+        - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
+              stay under a minute with AddressSanitizer.
   - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
         pulled out (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`). It kept
         them, and the first press of such a key was lost.
@@ -3052,9 +3060,9 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
           that left during its try nothing is told.
         - `usb::place` is {the hub's address, 0 for the controller itself; the port}, two
           bytes, comparable, so that one sink can serve a hub's ports as well.
-        - [ ] After the watcher, an item of its own: `hub_watcher` takes this sink too. It
-              then enumerates itself, at an address of the bus below. Until then a program
-              with a hub starts `hub_watcher` from `connected`, with that one's own sink.
+        - [x] The devices behind hubs come to one place too: `usb::sockets` (decision 0246)
+              enumerates them, at an address of the bus below, and offers them to its takers
+              with those of the root ports. `hub_watcher` keeps its own sink.
         - Address 0 and the addresses are kept by one object, `usb::shared_bus`: which
           device is at address 0 (hub and port), whether an enumeration holds it, a
           disable that a hub still owes, and 128 bits for the addresses in use. It passes

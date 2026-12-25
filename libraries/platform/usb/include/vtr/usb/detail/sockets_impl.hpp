@@ -320,9 +320,7 @@ task<io::result<void>> sockets<H, T, Takers...>::try_device(hub_node& hub, std::
     if (!read)
       r = std::unexpected(read.error());
   }
-  if (!r && r.error() == io::error::canceled && !stop.requested())
-    r = std::unexpected(io::error::timed_out);
-  co_return r;
+  co_return r; // canceled by `limit` too: the second try says what is wrong
 }
 
 template <watched_controller H, io::timer_service T, device_taker... Takers>

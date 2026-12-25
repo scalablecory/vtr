@@ -595,11 +595,10 @@ void pulled_while_asked(Case& x) {
   x.expect(!hook.done, "`wanted` reads");
   x.hub.unplug(1);
   x.go(3000);
-  // It may have failed before the hub told: then it is a failure of the stick.
-  const bool told = hook.why != nullptr;
+  x.expect(hook.done && failed && hook.why == nullptr &&
+               found.error_or(io::error{}) == io::error::not_connected,
+           "a stick that is pulled out meanwhile is no stick, though the read failed first");
   hook.why = nullptr;
-  x.expect(hook.done && failed && (told || found.error_or(io::error{}) == io::error::not_connected),
-           "a stick that is pulled out meanwhile is no stick");
   x.expect(!x.disk.plugged() && x.is(x.in(1), event::left), "and is gone");
 }
 

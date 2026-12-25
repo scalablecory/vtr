@@ -76,17 +76,28 @@ task<io::result<bool>> stick<H, T, W>::choose(io::cancel_token stop) {
     co_return std::unexpected(started.error());
   bool is_it = true;
   if constexpr (!std::same_as<W, any_stick>) {
+    std::optional<io::error> failed;
     try {
       task<bool> asked = wanted_(disk_, at_);
       is_it = co_await std::move(asked);
+    } catch (const vtr::io_failure& e) { // of the disk, perhaps before the pull is known
+      failed = e.code();
     } catch (...) {
       if (!leaving_) {
         give_up();
         throw;
       }
     }
-    if (leaving_)
+    if (failed) {
+      auto pulled = explain(*failed);
+      failed = co_await std::move(pulled);
+    }
+    if (leaving_ || failed == io::error::not_connected)
       co_return std::unexpected(io::error::not_connected);
+    if (failed) {
+      give_up();
+      vtr::raise<vtr::io_failure>(*failed);
+    }
   }
   if (is_it)
     now_ = state::open;
