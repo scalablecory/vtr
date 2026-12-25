@@ -1,7 +1,6 @@
 // A ticket machine that finds its own printer, and its test: an evening on which the office's
 // network does what networks do.
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net_config/leased_address.hpp>
@@ -88,8 +87,6 @@ int main() {
   after(60, "a minute after its plug is pulled");
   after(90, "after two and a half");
 
-  stop.request_cancel();
-  if (!office.run_to_the_end())
-    std::abort(); // a task still runs, and uses what the end of main would destroy
+  office.finish(stop);
 }
 // guide: end

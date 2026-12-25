@@ -12,5 +12,7 @@ vtr_example(NAME office_evening SOURCES examples/office_evening.cpp DEPS net-con
             OUTPUT examples/office_evening.out FOOTPRINT net-config-testing)
 vtr_example(NAME office_bad_days SOURCES examples/office_bad_days.cpp DEPS net-config-testing
             OUTPUT examples/office_bad_days.out)
+vtr_example(NAME office_unplugged SOURCES examples/office_unplugged.cpp DEPS net-config-testing
+            OUTPUT examples/office_unplugged.out)
 vtr_benchmark(NAME net_config_testing_bench SOURCES benchmarks/net_config_testing_bench.cpp
               DEPS net-config-testing)

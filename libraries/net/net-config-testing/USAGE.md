@@ -17,7 +17,6 @@ itself a name, and follows the printers as they come and go. `main` is the test.
 // A ticket machine that finds its own printer, and its test: an evening on which the office's
 // network does what networks do.
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net_config/leased_address.hpp>
@@ -101,9 +100,7 @@ int main() {
   after(60, "a minute after its plug is pulled");
   after(90, "after two and a half");
 
-  stop.request_cancel();
-  if (!office.run_to_the_end())
-    std::abort(); // a task still runs, and uses what the end of main would destroy
+  office.finish(stop);
 }
 ```
 
@@ -125,12 +122,12 @@ it would in an image. The address, the name and the browser are those of
 cannot say goodbye, and what it said of its address is good for two minutes, so for that
 time the machine sends its tickets to nobody. A test is a good place to find that out.
 
-The office is made first and the program's objects after it. At the end, also when a check
-fails halfway, the order is: ask your tasks to stop, then `run_to_the_end`. This test
-prints what it sees, and another program compares the print. With a test framework,
-compare `tickets.screen()` in its place. `laptop_finds` wants the whole name with
-`.local`, lets up to three seconds go by, and gives the address, or an empty
-`std::optional`.
+The office is made first and the program's objects after it. `office.finish(stop)` is the
+end of every test, also when a check fails halfway: it asks your tasks to stop and lets
+them, before the objects go that they use. This test prints what it sees, and another
+program compares the print. With a test framework, compare `tickets.screen()` in its
+place. `laptop_finds` wants the whole name with `.local`, lets up to three seconds go by,
+and gives the address, or an empty `std::optional`.
 
 Real servers in Linux's network namespaces, dnsmasq and avahi for two, are the other way
 to do this. They are the real thing, and they need the rights to make a network, minutes
@@ -159,7 +156,7 @@ struct day {
 const day days[] = {
     {"a good day", [](office&) {}},
     {"the cable loses a frame in ten", [](office& o) { o.network.seg.config().loss = 0.1; }},
-    {"somebody has 10.0.0.50 already", [](office& o) { o.network.add_host(50); }},
+    {"somebody has 10.0.0.50 already", [](office& o) { o.add_machine(50); }},
     {"the server refuses everybody", [](office& o) { o.dhcp.now = manner::refuses; }},
     {"it offers, and says no more", [](office& o) { o.dhcp.now = manner::stops_short; }},
 };
@@ -173,9 +170,7 @@ std::string evening_of(const day& today, unsigned seed) {
   office.run_for(vtr::time::seconds(120));
 
   const net::address_state now = address.now();
-  stop.request_cancel();
-  if (!office.run_to_the_end())
-    std::abort();
+  office.finish(stop);
   return now.address.is_any() ? describe(now.trouble) : vtr::io::text(now.address).c_str();
 }
 
@@ -228,22 +223,71 @@ A test that is not about addresses begins with `office.give_addresses()`. The ma
 10.0.0.2 then, and the servers are on 10.0.0.1.
 
 `add_neighbor` gives a machine with a name, from 10.0.0.10 on, thirty at most. For one
-that does more, such as a server for your client, `office.network.add_host(100).net` is a
-bare `net::stack` on 10.0.0.100. Take the numbers from 100 to 150: one that somebody has
-is not refused.
+that does more, such as a server for your client, `office.add_machine(100)` is a bare
+`net::stack` on 10.0.0.100. A number that somebody has is refused.
+
+## Pull your own cable
+
+Somebody sweeps the floor, and the ticket machine is off the network for a quarter of an
+hour. This office loses a frame in ten besides, and its DHCP server lends an address for
+ten minutes only. `ticket_machine` is a shorter one here, whose `screen` shows its address
+and the printers.
+
+<!-- example: examples/office_unplugged.cpp#cable -->
+```cpp
+int main() {
+  net::testing::office office;
+  office.network.seg.config().loss = 0.1;
+  office.dhcp.lease_seconds = 600;
+  office.add_neighbor("laser", {.instance = "Laser", .type = "_ipp._tcp", .port = 631});
+  ticket_machine tickets(office.machine, office.loop);
+  io::cancel_source stop;
+  office.loop.spawn(tickets.run(stop.token()));
+
+  const auto after = [&](int seconds, const char* what) {
+    office.run_for(vtr::time::seconds(seconds));
+    std::printf("%s: %s\n", what, tickets.screen().c_str());
+  };
+  after(60, "a minute after the start");
+  office.unplug();
+  after(60, "a minute without the cable");
+  after(240, "five minutes");
+  after(600, "a quarter of an hour");
+  office.plug_in();
+  after(60, "a minute after it is back");
+  office.finish(stop);
+}
+```
+
+<!-- output: examples/office_unplugged.out -->
+```text
+a minute after the start: 10.0.0.50, Laser
+a minute without the cable: 10.0.0.50, Laser
+five minutes: 10.0.0.50
+a quarter of an hour: no server answers
+a minute after it is back: 10.0.0.50, Laser
+```
+
+Nobody tells the program that its cable is out. It keeps its address for as long as it
+was lent, knows the printer until two minutes after the last word from it, and says that
+no server answers when the ten minutes are over. Once the cable is back, everything
+returns without a restart, and that is the line to test for in a program of your own. What
+the machine sends without its cable is lost, and so is what the others say meanwhile.
 
 ## When it goes wrong
 
-- **`run_to_the_end` gives false.** One of your tasks still runs, an hour of the office's
-  time after you asked. It was not given the stop token, or it waits for something without
-  one. End the program there, as the example does: that task uses objects which the end of
-  the test would destroy.
-- **The test never ends.** One of your tasks goes round without waiting: it tries again at
-  once after an error, for instance. The clock stands still as long as anybody has work,
-  so neither `run_for` nor `run_to_the_end` comes back. Give the test a time limit of its
-  own.
+- **"a task of the test still runs, an hour after its stop was requested".** It was not
+  given the stop token, or it waits for something without one. The program ends there,
+  since the task uses objects that the end of the test would destroy. For tasks that end
+  by themselves, `run_to_the_end` lets time go by until they have, and says whether.
+- **"a task goes round without waiting, so the clock stands still".** One of your tasks
+  tries again at once after an error, for instance. As long as anybody has work, no time
+  goes by, so the program ends here too, after a million turns.
+- **The test hangs.** A task computes for ever, or awaits only what is ready at once, and
+  gives nobody else a turn. Give the test a time limit of its own.
 - **Your task throws.** When nothing in it catches the exception, the program panics, as
-  an image would. `laptop_finds` panics, too, for a name without `.local`.
+  an image would.
+- **`laptop_finds` throws `invalid_argument`.** It wants the whole name, `tickets.local`.
 - **A neighbor is not found.** It needs about a second to claim its name. Let a few
   seconds go by with `run_for` first, and more when the cable loses frames.
 - **A neighbor that is switched off is still there.** On a bad cable its goodbye may be
@@ -252,7 +296,8 @@ is not refused.
   `pull_plug`, let a second go by.
 - **A neighbor is refused.** `add_neighbor` throws `invalid_argument` for a name that no
   machine can have, such as one with a dot or a blank, and for a service whose type is not
-  like `_ipp._tcp`. Begin again with a new office then.
+  like `_ipp._tcp`. After thirty it throws `out_of_space`. The office goes on as if you
+  had not asked. `add_machine` throws `state_conflict` for a number that somebody has.
 - **A text has changed.** The texts of a service are not copied, and neither are the names
   in `office.name_server.hosts`: text in quotes is right.
 
@@ -274,16 +319,12 @@ The page is about nothing else, so here is what such a test cannot tell you.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 This repository tests its own `net-config` with it. It is made for tests on a PC, takes
-its memory from the heap as it likes, and is in no image. The office is easy to make and
-to spoil. Its end is not, and one bad day is missing.
+its memory from the heap as it likes, and is in no image. The office is easy to make, to
+spoil and to end. The most common trouble of all is still hard to find.
+
+This is what we want to improve. What comes after "Wanted" does not exist yet.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::abort(); // a task still runs, and uses what the end of main would destroy` breaks
-  5: the obvious `return 1` would use destroyed objects. Wanted: `office.finish(stop);`,
-  which stops the tasks, waits, and ends the program with a reason when one stays.
 - `o.network.seg.config().loss = 0.1;` breaks 2: the first bad day that comes to mind goes
   through the simulator's inside. Wanted: `o.cable.loss = 0.1;`.
-- "pulling the program's own cable" breaks 4: the neighbors have `pull_plug`, and the
-  machine that is tested has nothing like it. Wanted: `office.unplug();` and
-  `office.plug_in();`.
