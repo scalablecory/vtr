@@ -90,11 +90,22 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   - [ ] A `git add` or `git commit` typed without `commit_checks.py` goes through and is
     told only when the run ends. To refuse it takes a hook on shell commands, which is the
     owner's to add; tools batch 14's report has the change.
-- [ ] **A71.** `mutate.py` leaves out the syntax pass (2.5 to 3 s of an entry's 3.5 s and
-  more) for an entry that has compiled before at the same quoted lines, and then runs
-  several mutants of a library of headers at once, each through an include directory of
-  its own put in front. All 216 entries of `gheap` take 15 to 44 minutes, nearly all of it
-  compiling. (The same self-review.)
+- [x] **A71.** `mutate.py` compiles each mutant once. The pass before the oracles was a
+  second full compile of each; it now runs the build's own command through the same
+  ccache, so the oracle's build and every later run at the same code take the object from
+  there, and four mutants compile at once (`-j N`), each shown to its own compiler at the
+  file's own path (`tools/mutate/shown.py`). The oracles still run one after another, on
+  the mutant written into the file. Forty entries of `gheap` in a built tree with an empty
+  cache: 4 min 32 s before, 1 min 55 s now. All 256 entries of `linalg` and `gheap`: 11
+  min 51 s, and 7 min 21 s when run again; the old tool took 21 min 34 s in a tree not yet
+  built, where it could compile only 66 of them ahead. The three runs gave each entry the
+  same verdict, the eight survivors included. (Load 4 to 8, on 32 threads; 2026-12-25. The
+  same self-review.)
+- [ ] **N-new.** `gheap`'s mutation entry 157 survives, with the old `mutate.py` too:
+  without `all.abandoned.lock()` in `before_fork`, `gheap_system_test` passes. Its thread
+  with no heap calls `collect()`, which asks for the store's lock first and so waits
+  either way. The case needs a call that takes the lock of the list of heaps alone. (Tools
+  batch 14, 2026-12-25.)
 - [ ] **A43.** After a CMakeLists edit, `mutate.py --since main` puts nearly every entry in
   build scope (482 of hello-web's, 100 minutes to 8.8 hours): limit the scope to the CMake
   targets whose lines changed. (From the 12g dashboard self-review, 2026-12-24.)
