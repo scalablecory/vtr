@@ -43,7 +43,7 @@ engine::inside::inside(HMODULE code, get_class factory, const GUID& whose)
   how.APOInit = {.cbSize = sizeof how, .clsid = id};
   how.pServiceProvider = &services;
   how.pDeviceCollection = &devices;
-  how.nSoftwareIoDeviceInCollection = fake_devices::output_place;
+  how.nSoftwareIoDeviceInCollection = fake_devices::software_place;
   check(apo->Initialize(sizeof how, reinterpret_cast<BYTE*>(&how)));
 
   // What it wants to hear of: the changes in its store.
