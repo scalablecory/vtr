@@ -2701,7 +2701,7 @@ Done:
   call of a list adds with both compilers at `-Os`, the first and each further one, for
   decision records.
 - [ ] **N75.** Twelve public headers of `platforms/web-host` do not compile as the first
-  of a source (`sweep.py --alone --all`), so a gate of a change to one of them fails on
+  of a source (`sweep.py --alone --all`), so the gate of a change to one of them fails on
   it: `sim/include/vtr/web/app.hpp` uses `web_host::ipv6_view` where it is only declared,
   and its `web_host/host_*.hpp` with it (`host_zoned_display.hpp` needs its option's
   header); `uefi/include/vtr/web_host/uefi_services.hpp` uses `web_host::reports_for`
