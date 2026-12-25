@@ -288,7 +288,8 @@ void write_frames(page& p, frame_list frames, std::size_t first, const naming& n
     p.raw(number(frames.at[i], 16, digits));
     p.raw(" ");
     write_name(p, frames.at[i], frames.awaited, mine, names);
-    p.raw("\n");
+    // The word that tools/symbolize/symbolize.py knows a destroy function by.
+    p.raw(frames.awaited ? " (awaited)\n" : "\n");
   }
 }
 
@@ -364,7 +365,12 @@ void write_as_above(page& p, std::string_view before, std::uintptr_t frame, bool
   std::uintptr_t offset = 0;
   p.raw("<p class=\"by\">");
   p.raw(before);
-  p.strong(names.function(frame + (awaited ? 1 : 0), awaited, std::span<char>(room), offset));
+  const std::uintptr_t pc = frame + (awaited ? 1 : 0);
+  if (names.marked && !names.application(pc)) { // its name is in a fold above, not in sight
+    p.raw("the platform, as above</p>\n");
+    return;
+  }
+  p.strong(names.function(pc, awaited, std::span<char>(room), offset));
   p.raw(", and from there as above</p>\n");
 }
 
@@ -616,8 +622,10 @@ void write_layout(page& p, const http::request_head& head, const chain& thrown,
       p.raw(" are not known (never thrown, or its record overwritten)</h3>\n");
       continue;
     }
-    p.raw(names.marked ? ", the latest first (shaded: the application's own code):</h3>\n"
-                       : ", the latest first:</h3>\n");
+    p.raw(", the latest first");
+    if (names.marked && i + 1 == thrown.count)
+      p.raw(" (shaded: the application's own code)");
+    p.raw(":</h3>\n");
     write_calls(p, *trace, i + 1 == thrown.count ? nullptr : thrown.trace(i + 1), names);
   }
   p.raw("<details class=\"raw\"><summary>All of it as text, with addresses, for a bug report"
