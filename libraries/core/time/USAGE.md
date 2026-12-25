@@ -75,9 +75,8 @@ is a duration. Both are a whole number of nanoseconds, which you find in `.ns`; 
 also has `count_ms()` and `count_us()`. To print seconds with their milliseconds, print
 `count_ms() / 1000` and `count_ms() % 1000`.
 
-**All of them take whole numbers, and cut a fraction off.** `seconds(0.5)` is no time at
-all, and so is `seconds(1) * 0.5`. GCC says nothing about it unless you compile with
-`-Wconversion`. Write `milliseconds(500)`, or `seconds(1) / 2`.
+All of them take whole numbers. `seconds(0.5)` and `seconds(1) * 0.5` do not compile:
+write `milliseconds(500)`, or `seconds(1) / 2`.
 
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
 them all. If your code uses vtr's Linux I/O, there is one ready, `uring::monotonic_clock`,
@@ -140,10 +139,10 @@ is `now` or earlier, or gives `nullptr`. A pot knows whether it is in the list,
 tell without taking it out.
 
 The list takes no memory, since the links lie in the pots. So adding one cannot fail, and
-there may be any number. It also means that **a pot must stay where it is while it is in
-the list**. A `std::vector` moves its elements when it grows or when one is erased, and a
-`std::deque` when one is erased from its middle. Keep the pots in a `std::list`, or in a
-vector of `std::unique_ptr`, and take each off the stove before you erase it.
+there may be any number. It also means that a pot must stay where it is, so it can be
+neither copied nor moved, and a `std::vector` that would have to grow does not compile.
+Keep the pots in a `std::list`, or in a vector of `std::unique_ptr`, and take each off the
+stove before you erase it.
 
 Adding one and asking for the next take the same short time for ten or a million. Taking
 one out is quick on average, but now and then one pays for many: after a million inserts,
@@ -278,10 +277,9 @@ an hour later it still is: yes
 The ends are 292 years away. What you do with `.ns` yourself is an ordinary integer, and
 does overflow.
 
-- **A pot is destroyed or moved while it is in the list.** The list then points to
-  nothing. Nothing reports it but AddressSanitizer, and what happens next is anybody's
-  guess. Take it out first: `if (rice.armed()) stove.erase(rice);`. A copy of a pot in the
-  list believes that it is in the list too: do not copy one.
+- **A pot is destroyed while it is in the list.** The list then points to nothing. Nothing
+  reports it but AddressSanitizer, and what happens next is anybody's guess. Take it out
+  first: `if (rice.armed()) stove.erase(rice);`.
 - **A pot is put in twice, or taken out when it is not in.** The program ends with
   `vtr panic: assertion failed`. If you take it out of a list that it is not in while it
   is in another, often nothing reports it, and both lists are then wrong.
