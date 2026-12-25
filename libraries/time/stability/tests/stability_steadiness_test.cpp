@@ -272,8 +272,8 @@ TEST_CASE("left_alone: a loss next to a hole is not tried, and every other one i
       ++tried;
     }
     CHECK_EQ(line.tried, tried);
-    CHECK(std::fabs(line.typical.ps() / static_cast<double>(std::sqrt(squares / tried)) - 1) <
-          1e-10);
+    const long double typical = std::sqrt(squares / static_cast<long double>(tried));
+    CHECK(std::fabs(line.typical.ps() / static_cast<double>(typical) - 1) < 1e-10);
     CHECK(std::fabs(line.worst.ps() / static_cast<double>(worst) - 1) < 1e-10);
   }
   CHECK_EQ(clock.count(), 1500u);
