@@ -4,14 +4,15 @@
 // A Raspberry Pi 3B wakes a PC over its network socket when somebody presses the space bar of a
 // keyboard in any of its USB sockets: the network chip is a device on the same hub. A start-up of
 // your own calls it, with the chip's registers mapped as device memory, the caches on and the
-// counter set up.
+// counter set up. The network and the keyboards at once are the record's last step, and come in a
+// batch of their own.
 #include <cstring>
 #include <utility>
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/ethernet/ethernet.hpp>
+#include <vtr/exec/on_line.hpp>
 #include <vtr/exec/run.hpp>
-#include <vtr/exec/serve.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -25,20 +26,22 @@ namespace hw = vtr::aarch64;
 namespace pi = vtr::raspberry_pi;
 
 // The frame that wakes a PC: to everybody, six bytes of 0xff and sixteen times its own address.
-void call(auto& network, vtr::buffer_pool& buffers, const vtr::io::mac_address& who) {
+// False: the frames before it are still waiting, and there is no room. True: it goes out. Whether
+// the PC then wakes, nobody says.
+[[nodiscard]] bool call(auto& network, vtr::buffer_pool& buffers, const vtr::io::mac_address& who) {
   namespace ethernet = vtr::ethernet;
   constexpr auto everybody = vtr::io::mac_address::broadcast();
   constexpr std::uint16_t wake_up = 0x0842;
   vtr::lease frame = buffers.try_acquire();
   if (frame.empty())
-    return;
+    return false;
   const auto bytes = frame.append(ethernet::header_size + 17 * 6);
   ethernet::write(bytes, {everybody, network.mac(), wake_up});
   std::byte* place = &bytes[ethernet::header_size];
   ethernet::store_mac(place, everybody);
   for (int i = 0; i < 16; ++i)
     ethernet::store_mac(place += 6, who);
-  (void)network.try_transmit(std::move(frame));
+  return network.try_transmit(std::move(frame)).has_value();
 }
 
 vtr::task<void> wake_on_space(auto& keys, auto& network, vtr::buffer_pool& buffers,
@@ -47,8 +50,10 @@ vtr::task<void> wake_on_space(auto& keys, auto& network, vtr::buffer_pool& buffe
     if (key->ascii != ' ')
       continue;
     try {
-      call(network, buffers, who);
-      hw::print("called\n");
+      if (call(network, buffers, who))
+        hw::print("called\n");
+      else
+        hw::print("not called: too many calls at once, press again\n");
     } catch (const vtr::failure& e) { // the chip is gone, or not up yet
       hw::print("not called: %s\n", e.what());
     }
@@ -72,9 +77,9 @@ void wake_from_pi(auto& time, auto& idle, auto& interrupts, vtr::io::mac_address
   }
   vtr::io::cancel_source stop;
   const auto until = stop.token();
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
   vtr::exec::run(time,
-                 vtr::exec::when_any(stop, vtr::exec::serve(interrupts, 0, usb, until),
-                                     sockets.run(until), network.run(until),
+                 vtr::exec::when_any(stop, sockets.run(until), network.run(until),
                                      wake_on_space(keys, network, buffers, who, until)),
-                 idle, interrupts, usb);
+                 idle, interrupts, usb_line);
 }

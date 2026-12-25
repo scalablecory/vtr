@@ -1,6 +1,7 @@
 # 0246: A device that starts in one call, and says why when it does not
 
-- Status: proposed
+- Status: proposed (accepted by the PC's lead on 2026-12-24, with amendments that are in
+  the text; the owner has not seen it)
 - Date: 2026-12-24
 - Phase: 12m (batch 15)
 - Governs: `hal/e1000/`, `hal/nvme/`, `hal/xhci/`, `hal/dwc2/`, `hal/sdhci/`,
@@ -104,11 +105,13 @@ claimed.
   MSI where there is no MSI-X. A device that can send neither is `unsupported`: a program
   that asked to sleep would sleep for good. Without the argument the program polls, as
   today. The loop needs nothing more, since it polls each device after any interrupt.
-- **4. `exec::serve(interrupts, line, device, stop)`**, a task in a header of its own, for
-  a line that the device holds until it is served, as all of a Pi's are. It waits for the
-  line and polls the device, and the wait opens the line again (decision 0237). The web
-  app on a Pi and each demo for a board have this loop today. It is one coroutine, for as
-  long as the program runs.
+- **4. `exec::on_line usb_line(interrupts, line, device)`**, in a header of its own, for a
+  line that the device holds until it is served, as all of a Pi's are. It is what
+  `exec::run` gets in the device's place: it polls the device, and after an interrupt it
+  opens the line again (decision 0237). The web app on a Pi and each demo for a board have
+  a coroutine for that today, beside the device in `run`'s list. The list cannot lose the
+  device, because a request that the program makes is only queued until the next poll. The
+  coroutine can go, so a program names its device once.
 
 ### A PC
 
@@ -126,6 +129,9 @@ claimed.
     first takes what has arrived. If the request is still out, the drive is switched off
     and its DMA ended at the PCI function, without the seconds that `shutdown()` may wait
     for it. Every request in flight ends with `timed_out`, the later ones with `closed`.
+    **So one slow request costs all of them**, also those that the drive would have
+    answered. The comment of `.time_limit` begins with that: a limit is for a drive that
+    is lost, and not for a request that is late.
   - While requests are out it also reads the status once a second, so a drive that was
     pulled out or reports a fatal error ends them after a second and not after 30.
 - **6. The drive does not start again by itself.** Only what is above knows what it had
@@ -134,6 +140,14 @@ claimed.
   line of its own. Writes that no flush had confirmed when it was switched off may be
   lost, and the next `flush()` fails once to say so, as `usb::msc::disk` does and decision
   0241 expects. What ends that promise: that flush, or the end of the object.
+  - **A mute drive is started again once.** Each start may wait CAP.TO, up to 127 s, and
+    the specification gives a drive that long, so the second start is not shorter. When it
+    ends with `timed_out` too, every later `find_medium()` says so at once, until the
+    program calls `start(place)` itself. A place whose registers read all ones answers at
+    once in any case, and is asked each time: a drive that was plugged in again is found.
+  - So `fat::drive.append` on a drive that goes mute takes the limit, 30 s, and then at
+    most CAP.TO for the start, once. Each later `append` fails at once with the same
+    words. The rest of the program runs on meanwhile.
 - **7. `e1000::card<Chip, Pc> card(pc, buffers)`** and
   `card.start(place, {.interrupt = line})`. It is no coroutine: the chip is reset within
   microseconds, by a clock instead of a count of reads, and a chip that is broken holds
@@ -150,35 +164,86 @@ claimed.
 ### USB as a person thinks of it
 
 - **9. `usb::sockets usb(host, time, buffers, takers...)`** and one task, `usb.run(stop)`.
-  It tells of every device in every socket of `host`, directly or behind hubs, on any
-  controller that `root_watcher` takes: `xhci` and `dwc2` alike.
+  It tells of every device in every socket of `host`, directly or behind hubs of USB 2, on
+  any controller that `root_watcher` takes: `xhci` and `dwc2` alike.
+  - **A place is a way, and not an address.** `usb::socket` has the sockets from the
+    controller on, at most six, since USB allows five hubs in a row. `usb::text(at)` makes
+    "socket 1 of the hub in socket 3" of it, and `usb::name_of(device, configuration)`
+    says "a keyboard". Two sockets can be compared, and one is the same after the hub was
+    pulled out and back. `usb::place`, a hub's address and a port, stays for
+    `root_watcher`.
+  - The numbers are the controller's. No PC prints them on its case, and a socket of USB 3
+    has two, one for each speed. On a Pi 3B every socket is one "of the hub in socket 1",
+    the hub on the board; which number is which hole is for phase 15 to look at.
 - **10. Each new device is offered to the takers in order**, and the first whose
-  `connected(place, device, configuration)` returns true has it. One that returns nothing
-  is only told. `disconnected(place)` ends when the taker uses the device no more, and
-  until then its address is given to nobody. `failed(place, why)` is optional. A program's
-  own class with these functions stands beside the library's.
+  `connected(socket, device, configuration)` returns true has it. One that returns nothing
+  is only told. `disconnected(socket)` ends when the taker uses the device no more, and
+  until then its address is given to nobody. `failed(socket, why)` is optional. A
+  program's own class with these functions stands beside the library's.
+  - **`wish()` is optional too**: `usb::sockets` asks for it ten times a second, and the
+    taker says what it wants done, once. There is one wish in the first version,
+    `usb::wish::offers`: offer me again what nobody has. Step 7 adds the second, a reset
+    of the socket whose device this taker has, which then goes and comes like one that was
+    pulled out. A taker without `wish()`, or one that never wishes for the new thing, does
+    not change by it. This is why a taker asks and is not given `usb::sockets` to call: it
+    is made before that object.
+  - **A device that nobody took keeps its address**, and is offered again when a taker has
+    let go of a device, and at each such wish. Those that are only told are not told
+    twice.
+  - **A whole device goes to one taker.** That was chosen: each class driver of ours sets
+    the configuration, which starts all parts of the device anew, so a second driver on it
+    would stop the first. A keyboard with storage in it goes to whoever comes first in the
+    program's list: with `keys` before `stick` it types, and its storage is out of reach.
+    An offer for each interface can be added later, as another optional function that gets
+    what is left of a device, and `connected` stays as it is. It needs class drivers that
+    leave the configuration alone.
 - **11. A hub that no taker wants is started by the library.** It has a task whose frame
   holds the hub, its watcher and its device, from the frame allocator, for as long as it
   is plugged in; there is no number of hubs to configure. A hub behind a hub is the same
   again. So `hub_watcher` gets the root watcher's kind of sink through an adapter that
   enumerates, which closes the open item under `usb::root_watcher`. The address is the
   highest free one of the shared bus.
+  - **A hub that does not start is told as `failed(socket, why)`**, and so is one that is
+    lost to an error while it is plugged in. What was behind it is told as gone first.
+  - **A hub of USB 3 is two hubs**, and ours is a driver for the one of USB 2. The other
+    half is told as `failed` with `unsupported`, at the number that its socket has for
+    USB 3. By the specification the devices behind it then connect at the speed of USB 2,
+    and work. No such hub has been tried, and QEMU has none.
 - **12. A device that is mute behind a hub** has the root's two tries: 1 s for all of the
   first, then USB's 5 s for each request. The second does not give way to other sockets of
   that hub, which wait for it; those of other hubs go on once it has let go of address 0.
   The numbers are to be measured before this is final (Evidence).
 - **13. `usb::keyboards keys(host, time, buffers)`** takes every keyboard, and
-  `co_await keys.pressed(stop)` gives the next key of any of them, with its place. Keys
-  wait in one queue of 32, and a full one drops the newest and counts it. Each keyboard's
-  report is read into a buffer of the pool, not into the object as `hid::keyboard` does
-  today: a controller that does not let go of it keeps a buffer and not somebody's freed
-  memory.
+  `co_await keys.pressed(stop)` gives the next key of any of them, with its socket. Keys
+  wait in one queue of 512, 2 KB in the object. A program that writes each line to a stick
+  may be away for 35 s: 30 s for one request that the stick does not answer, and 5 s for
+  the repair that fails then. A fast typist makes 15 keys a second, 525 in that time, and
+  a barcode is read into it 16 times. A full queue drops the newest and counts it. Each
+  keyboard's report is read into a buffer of the pool, not into the object as
+  `hid::keyboard` does today: a controller that does not let go of it keeps a buffer and
+  not somebody's freed memory.
 - **14. `usb::stick stick(host, time)`** is a block device that is whichever stick is
   plugged in: the first that comes, and when that one is gone, the next. A second object
   takes a second stick. `connected` only notes the device, and `find_medium()` starts it,
   so nothing is asked of a stick that nobody reads. With none plugged in `find_medium()`
   gives `not_connected` at once. Another stick is a new medium: requests fail until
   `find_medium()`. A request that runs when the stick goes ends with `not_connected`.
+  - **The program can say which stick it means**: `usb::stick stick(host, time, wanted)`,
+    where `wanted(disk, socket)` is a coroutine of the program's that may read the stick
+    and returns whether it is the one. `find_medium()` asks it once for each stick that
+    came. One that is not wanted, or that `wanted` threw on, is given up until it is
+    pulled out, and the next that waits is asked. When there is no other, `find_medium()`
+    gives what `wanted` threw, or `not_connected`. `give_up()` does the same at any time.
+    A stick that one object has given up is not offered to a second one.
+  - **What a program can know of the stick that it was started from.** Today only what is
+    on it: the start-up file `/EFI/BOOT/BOOTX64.EFI`. The diary leaves each stick with
+    that file alone, and so an installer that the person meant as well. The firmware of a
+    PC does know: it keeps the way to the device and the signature of the partition for
+    the program that it started (UEFI's Loaded Image and Device Path protocols). Our
+    start-up does not pass that on. When it does, `wanted` compares, and nothing else
+    changes. A Pi of ours starts from its card, so there the question does not come up.
+  - Without `wanted` it takes the first stick, and the guide says what that means on a PC
+    that was started from one.
 
 ### A Raspberry Pi
 
@@ -197,9 +262,12 @@ claimed.
 - **18. `pi::network_socket network(usb, board, time, buffers)`** is a taker of item 9 and
   a packet device: `lan95xx`'s driver with the address that the firmware has for this Pi.
   It starts the chip whenever it appears, and tries again each second when that fails.
-  After three failures in a row it asks `usb::sockets` to reset the port. So the network
-  and the keyboards share the hub. Today's `hub_path` has the hub to itself,
-  and stays for `web_app_rpi_3b_lan`, whose image does not change.
+  After three failures in a row it wishes for a reset of its socket (item 10). So the
+  network and the keyboards share the hub. Today's `hub_path` has the hub to itself, and
+  stays for `web_app_rpi_3b_lan`, whose image does not change. This is step 7, a batch of
+  its own. **Until then a program on a 3B has the keyboards or the network, and not
+  both.** The guides of `usb` and `raspberry-pi` say so where a reader chooses between
+  them.
 
 ### What each call costs
 
@@ -210,10 +278,10 @@ claimed.
 | `card.start` | 8 KB of pages, and 255 buffers of the pool | no | item 2; `no_buffer_space` |
 | `controller.start` | as `xhci`'s `init`: some pages, by what the controller asks | no | item 2 |
 | `io::link_change` | nothing | one, until the change | `canceled` returned; the card's failure thrown |
-| `exec::serve` | nothing | one, for good | nothing |
+| `exec::on_line` | nothing | no | nothing |
 | `usb.run` | one buffer while it runs; for each hub its frame and one buffer | one, and one for each hub | nothing; a taker's own throw comes out |
 | `keys.pressed` | nothing; for each keyboard its task's frame and one buffer | no | `canceled` returned |
-| `stick.find_medium` | nothing | one, over the disk's | `io::result`, as `usb::msc::disk` |
+| `stick.find_medium` | nothing | one, over the disk's and the program's `wanted` | `io::result`, as `usb::msc::disk`; what `wanted` threw |
 | `board`, `card_slot.start`, `usb_port.start` | nothing | no | item 2; the firmware's |
 | `network.run` | as `lan95xx`'s start | one | nothing |
 
@@ -225,7 +293,7 @@ it waits. The limit to hold is 3 KB for a hub that waits, with the steps that ar
 
 | | `nvme::drive` | `e1000::card` | `xhci::controller` | `usb::sockets` with its takers | `pi::card_slot` | `pi::network_socket` |
 |---|---|---|---|---|---|---|
-| nobody there | `start`: `not_connected` | the same | the same | nothing is told; `stick`: `not_connected` | the slot starts; the card's `init` says it | `try_transmit` throws `not_connected`; the task goes on looking |
+| nobody there | `start`: `not_connected` | the same | the same | nothing is told; `stick`: `not_connected` | the slot starts; the card says `not_connected`, "no card answers: is one in, and is it an SD card?", since an MMC card is as silent as none | `try_transmit` throws `not_connected`; the task goes on looking |
 | pulled out in the middle | requests end with `io_failure` within 1 s | `receive` waits until `link_change` or a send looks; then `io_failure` | transfers end with `closed`, and it stays `wedged()`: its buffers are not given back | requests end, then `disconnected`; the next stick is a new medium | the request fails, by the card's own limits | `receive` throws; it starts again when it is back |
 | a reset | `start` or `find_medium()`; a lost write is told by the next flush | `start`; what was in the rings is gone | `start`; every device is told as gone and met anew | a port that is reset is a device that goes and comes | `slot.start()`, then the card's `init` | as pulled out |
 | a limit that expires | switched off; `timed_out` | none on a receive | `closed` for all after 5 s without an answer to a command, as today | `timed_out` for that request; a mute device `failed` | the card's, as today | the start is tried again |
@@ -248,12 +316,15 @@ Each step is whole by itself, and the batch can end after any of them.
    configurations that the release check holds (`e1000`, `nvme`, `cadence`).
 2. `usb::sockets` with hubs, and `usb::stick`. This comes before the PC because the
    storage worker waits for it.
-3. `pci::host`, `nvme::drive` with its limit, `exec::serve`.
+3. `pci::host`, `nvme::drive` with its limit, `exec::on_line`.
 4. `e1000::card`, `io::link_change`, `xhci::controller`.
 5. `usb::keyboards`.
 6. `raspberry-pi` with the board, the card slot and the USB port.
-7. `pi::network_socket`. **If the batch is too full, this is the step to leave**: it needs
-   a port reset that a taker asks for, which nothing has today.
+7. `pi::network_socket`, **in a batch of its own after this one**: it needs a reset that a
+   taker wishes for, which nothing has today.
+
+`sd::card` answers an empty slot with `unsupported` today. The change to `not_connected`
+is the storage worker's (decision 0245), and the row above holds from then on.
 
 ### Not now
 
@@ -265,6 +336,9 @@ Each step is whole by itself, and the batch can end after any of them.
 | `cadence`: the wait for the cable with the transmit clock, the GEM without coherent memory, a line from a serial port | three things, of which only the first is like the others here | the lead |
 | a Pi 4 or 5 in `raspberry-pi` | their USB is behind PCI Express, their memory is not coherent for it | phase 15's |
 | a card reader that says when a card comes | decision 0245 looks at each call, and does without | the lead |
+| the speed of USB 3 behind a hub | the hub class of USB 3: another descriptor, other port states, and a model, since QEMU has no such hub | the lead |
+| the stick that a PC was started from, by the firmware's word | the start-up passes on where it was loaded from, and the numbers of the firmware are matched to the controller's | the lead, with the platform |
+| the other wishes of batch 15 | they stay open in 12m: `designware`, isochronous transfers, the frames that `e1000` drops uncounted, the sub-items of `lan95xx` | the lead |
 
 ### Wishes that were wrong
 
@@ -290,7 +364,12 @@ reach zero comes back to this record. The time that `nvme` keeps for each reques
 the type that has a limit, and `nvme::device` stays as it is.
 
 A `usb::sockets` has the controller to itself. A program that runs `hub_path` or
-enumerates beside it breaks both, and nothing notices. The headers will say so.
+enumerates beside it breaks both. A mark on the controller's side would be a field in
+`dwc2::host` and `xhci::host`, which images without `usb::sockets` have, so there is none.
+Instead `usb.run()` looks when it begins: a controller that has just started has no USB 2
+port enabled, so one that is enabled and not its own was enumerated by somebody else, and
+that panics with a sentence. It finds whoever came first. Somebody who comes later is not
+found, and the header says so.
 
 An xHCI card that is pulled out of a running PC keeps its buffers for good, as today: its
 registers read all ones, which proves nothing about its DMA. The `wedged()` driver says
@@ -312,8 +391,12 @@ there. These numbers go here:
   more;
 - `usb::sockets`, by one contract over the models of `usb`, `xhci` and `dwc2`: two hubs,
   one behind the other; a hub pulled out with a stick at work behind it; a mute device on
-  a hub and the time until its neighbour is told; a refused frame at each step; a stop at
-  each step; 127 addresses in use;
+  a hub and the time until its neighbour is told; a hub that does not start, at each of
+  its requests, and one of USB 3; a refused frame at each step; a stop at each step; 127
+  addresses in use; a port that somebody else had enabled;
+- `usb::stick`: a stick with a start-up file there at the start, and then a second one;
+  two sticks, the first pulled out; a `wanted` that throws, and a stick pulled out while
+  it reads; a stick given up, and plugged in again;
 - a stick that is exchanged for another during a write, and what `fat::drive` then does;
 - the frame of a hub that waits, and of each task here, with both compilers;
 - footprint: the three images above +0, and each target program against the guide's

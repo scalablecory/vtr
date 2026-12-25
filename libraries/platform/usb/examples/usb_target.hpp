@@ -2,8 +2,8 @@
 // and `usb::stick` do not exist yet.
 //
 // Whatever is typed on any keyboard, in any socket, directly or behind hubs, is a line of a diary
-// on whichever USB stick is plugged in. The same text runs on a PC's controller
-// (hal/xhci/examples/xhci_target.cpp) and on a Raspberry Pi's
+// on whichever USB stick is plugged in, but for one that starts a PC. The same text runs on a PC's
+// controller (hal/xhci/examples/xhci_target.cpp) and on a Raspberry Pi's
 // (hal/dwc2/examples/dwc2_target.cpp).
 #pragma once
 
@@ -26,12 +26,21 @@ template <class Print>
 struct doorman {
   Print print;
 
-  void connected(vtr::usb::place at, const vtr::usb::device& found, std::span<const std::byte>) {
-    print("hub %u, socket %u: %04x:%04x\n", at.hub, at.port, found.descriptor.vendor,
-          found.descriptor.product);
+  void connected(vtr::usb::socket at, const vtr::usb::device& found,
+                 std::span<const std::byte> configuration) {
+    print("%s in %s\n", vtr::usb::name_of(found, configuration), vtr::usb::text(at).c_str());
   }
-  void failed(vtr::usb::place at, vtr::io::error why) {
-    print("hub %u, socket %u: %s\n", at.hub, at.port, to_string(why).data());
+  void failed(vtr::usb::socket at, vtr::io::error why) {
+    print("%s: %s\n", vtr::usb::text(at).c_str(), to_string(why).data());
+  }
+};
+
+// Whether the diary may go on this stick. The one that the PC was started from is plugged in too,
+// and has this file; so has any other that a PC can start from.
+struct not_for_starting {
+  vtr::task<bool> operator()(auto& disk, vtr::usb::socket) const {
+    vtr::fat::drive drive(disk);
+    co_return !co_await drive.holds("/EFI/BOOT/BOOTX64.EFI");
   }
 };
 
@@ -61,7 +70,7 @@ struct diary {
   Print print;
   vtr::paged_buffer_pool<> buffers{2048};
   vtr::usb::keyboards<Host, Timers> keys;
-  vtr::usb::stick<Host, Timers> stick;
+  vtr::usb::stick<Host, Timers, not_for_starting> stick;
   doorman<Print> door{print};
   vtr::usb::sockets<Host, Timers, doorman<Print>, decltype(keys), decltype(stick)> usb;
 

@@ -8,9 +8,8 @@
 
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/exec/on_line.hpp>
 #include <vtr/exec/run.hpp>
-#include <vtr/exec/serve.hpp>
-#include <vtr/exec/when_any.hpp>
 #include <vtr/raspberry_pi/board.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
 
@@ -29,8 +28,6 @@ void keep_diary(auto& time, auto& idle, auto& interrupts) {
   }
   static diary book(usb, time, &hw::print);
   vtr::io::cancel_source stop; // nobody asks: it runs until the power goes
-  vtr::exec::run(
-      time,
-      vtr::exec::when_any(stop, vtr::exec::serve(interrupts, 0, usb, stop.token()), book.run(stop)),
-      idle, interrupts, usb);
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
+  vtr::exec::run(time, book.run(stop), idle, interrupts, usb_line);
 }

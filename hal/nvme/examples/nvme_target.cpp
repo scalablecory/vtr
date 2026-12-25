@@ -2,7 +2,8 @@
 // the simulated PC do not exist yet.
 //
 // Says what is on each NVMe drive of a PC. The processor sleeps while a drive works, and a drive
-// that stops answering costs half a minute and not the program.
+// that stops answering costs half a minute and not the program: it is switched off, which ends all
+// the requests that it had, and not only the slow one.
 #include "disk_report.hpp"
 
 #include <array>

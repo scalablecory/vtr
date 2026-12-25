@@ -37,11 +37,13 @@ int main() {
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
   static vtr::xhci::testing::sim_pc pc(world);
   static vtr::usb::testing::keyboard_model keyboard(vtr::usb::speed::low);
-  static vtr::usb::testing::storage_model stick; // with a FAT volume, from a shop
+  static vtr::usb::testing::storage_model started_from; // a FAT volume with /EFI/BOOT/BOOTX64.EFI
+  static vtr::usb::testing::storage_model stick;        // a FAT volume, from a shop
   static vtr::usb::testing::hub_model hub{4};
+  pc.chip.attach(2, &started_from);
   pc.chip.attach(3, &hub);
   hub.plug(1, &keyboard);
-  world.after(seconds(1), [&] { keyboard.type("hello\n"); });
+  world.after(seconds(1), [&] { keyboard.type("hello\n"); }); // not onto the PC's own stick
   world.after(seconds(2), [&] { hub.plug(4, &stick); });
   world.after(seconds(3), [&] { keyboard.type("\n"); }); // tries the same line again
   world.after(seconds(4), [&] { hub.unplug(4); });
@@ -50,9 +52,10 @@ int main() {
   world.after(seconds(6), [&] { stop.request_cancel(); });
   keep_diary(pc, time, pc.line(0), stop, &std::printf, world, pc);
 }
-// hub 0, socket 3: 0409:0055
-// hub 127, socket 1: 046d:c31c
+// a disk in socket 2
+// a hub in socket 3
+// a keyboard in socket 1 of the hub in socket 3
 // not saved: no card or disk answers: see that it is in its place
-// hub 127, socket 4: 0781:5567
+// a disk in socket 4 of the hub in socket 3
 // saved: hello
 // not saved: no card or disk answers: see that it is in its place

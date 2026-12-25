@@ -7,9 +7,8 @@
 #include <string>
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/exec/on_line.hpp>
 #include <vtr/exec/run.hpp>
-#include <vtr/exec/serve.hpp>
-#include <vtr/exec/when_any.hpp>
 #include <vtr/fat/drive.hpp> // decision 0245
 #include <vtr/gpio/button.hpp>
 #include <vtr/raspberry_pi/board.hpp>
@@ -41,9 +40,9 @@ void keep_door_log(auto& bell, auto& time, auto& idle, auto& interrupts) {
     hw::print("the card slot: %s\n", e.what());
     return;
   }
-  vtr::io::cancel_source stop;
-  vtr::exec::run(time,
-                 vtr::exec::when_any(stop, vtr::exec::serve(interrupts, 0, slot, stop.token()),
-                                     watch_door(bell, slot, time, stop.token())),
-                 idle, interrupts, slot);
+  vtr::io::cancel_source stop; // nobody asks: it runs until the power goes
+  vtr::exec::on_line slot_line(interrupts, 0, slot);
+  vtr::exec::run(time, watch_door(bell, slot, time, stop.token()), idle, interrupts, slot_line);
 }
+// With the card out, and somebody at the door:
+// ring 1 is not on the card: no card answers: is one in, and is it an SD card?
