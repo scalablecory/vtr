@@ -179,8 +179,12 @@ strangers.
 turn, in the hosts file and at the servers, then the name as it is. Only "no such name"
 leads on to the next. A name with a dot is whole (RFC 1535), unless the system's settings
 want more dots than it has (`ndots`, `search_order`). `resolver` and `net::resolver` never
-complete one. With a suffix under `.local`, as some companies' `corp.local`, only the
-hosts file is looked at, and no server hears of the name.
+complete one. A name under `.local` is asked of the servers only when it is under a suffix
+of the list that ends in `.local` itself, as `db.shop.svc.cluster.local` under
+`cluster.local` (`search_list::has_domain_of`). The suffix's own name is not, nor any name
+for the suffix `local`: a computer of the local network may be called so. RFC 6762 3 wants
+all of them asked by multicast. That is left on purpose, as it would tell the local
+network of a cluster's names and let anybody there answer (decision 0248 item 10).
 
 A truncated answer (TC set) is asked again over TCP when the resolver has a stream source
 (RFC 7766 5, RFC 1123 6.1.3.2), and is a failure of that server without one. The retry is
@@ -228,13 +232,13 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
 `name_not_found` (NXDOMAIN, no data, an answer with no address, a name that is not valid
-or one under `.local`), `resolver_timeout`, `resolver_failure` (SERVFAIL, REFUSED, a
-truncated answer without TCP, no servers), `no_resources` (no socket or buffer for the
-lookup), `connect_failed` (every address refused, unreachable or past its bound) or
-`canceled`. They are values because a server, or whoever answers for it, chooses how often
-they come. `timed_out` means that no usable answer came in time: also where answers came
-and were ignored, or no query could leave (an interface that is down). `bad_name` is also
-the answer for a record type other than `type_a` and `type_aaaa`.
+or one under `.local` that no server is asked for), `resolver_timeout`, `resolver_failure`
+(SERVFAIL, REFUSED, a truncated answer without TCP, no servers), `no_resources` (no socket
+or buffer for the lookup), `connect_failed` (every address refused, unreachable or past
+its bound) or `canceled`. They are values because a server, or whoever answers for it,
+chooses how often they come. `timed_out` means that no usable answer came in time: also
+where answers came and were ignored, or no query could leave (an interface that is down).
+`bad_name` is also the answer for a record type other than `type_a` and `type_aaaa`.
 
 The resolver's constructor throws `invalid_argument` with a `dns::config_error`, which
 names the field, for a config outside its ranges.
@@ -322,7 +326,7 @@ their types. `dns_failures_test` (14 cases) checks what is remembered of a failu
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
 `dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
-`dns_search_test` (10 cases) checks the search line, `ndots` and completed names,
+`dns_search_test` (12 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`

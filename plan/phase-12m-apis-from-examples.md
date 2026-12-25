@@ -2599,6 +2599,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         them, or encryption here too.
       - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
         network a test may change.
+      - [x] Names under a suffix that ends in `.local`, as a company's, are asked of the
+        servers (2026-12-25; `dns_windows_test`), as in `dns-linux` below.
       - [x] Numbers from a quiet machine, in the README: `dns_windows_bench` (2026-12-25).
       - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
         code.
@@ -2607,17 +2609,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
         names it.
       - Holds 3: other settings and another hosts file are an argument, and on Linux the
         object has the same calls.
-- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
-      cluster is found by its short name. New with batch 5 (0248 item 10).
-      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+- [x] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): graded shippable
+      (2026-12-25): a service of a Kubernetes cluster is found by its short name. New with
+      batch 5 (0248 item 10). Target example: `hal/linux/dns-linux/examples/host.cpp`, given
+      `db.shop` with the settings of a container in Kubernetes.
       - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
       - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
         `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
         network namespace).
       - [x] `options ndots`: a name with fewer dots goes through the search list first
-        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
-      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
-        cluster, so the target example fails there. Waits for the owner (0248 item 10).
+        (2026-12-24; `dns_linux_search_test`).
+      - [x] Names under a search domain that ends in `.local` are asked of the servers, so the
+        target example finds `db.shop` with a cluster's settings (2026-12-25; `host_runs`,
+        `dns_linux_search_test`, `dns_search_test`, `dns_windows_test`). It asks
+        them alone, a deviation from RFC 6762 3 that the owner accepted (0248 item 10).
+      - [ ] Not tested: a real Kubernetes cluster. A scripted server stands for one.
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
       - [x] A hosts file of 100,000 lines, as those that block advertisements have, kept

@@ -564,8 +564,8 @@ parts of the same area, each closed as a batch.
         stops the clock, that the tables are not those of an image, and what the servers do
         not check. It doubted the grade "shippable", rightly.
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
-        `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
-        from `dns-windows`' guide yet.
+        `dns-linux`, shippable since 2026-12-25, and `dns-windows`, an informed demo. No fresh
+        agent has written a program from `dns-windows`' guide yet.
   - [x] `ntp`: an informed demo. Today: chronyd or systemd-timesyncd for the machine, and
         `chronyd -Q`, which measured the guide's server in a line in 0.2 s and said "No
         suitable source" for a refusal, an unsynchronized server and silence alike, after

@@ -16,8 +16,9 @@
 // `printer` are never those of two machines. So does a failure: with a server that is silent,
 // `printer` would else be another domain's printer for as long.
 //
-// A name under .local is asked for on the local network and of no server (RFC 6762 22.1). So a
-// suffix under .local finds what the hosts file has, and is passed over otherwise.
+// A name under .local is asked for on the local network and of no server (RFC 6762 22.1), with
+// one exception: a name under a suffix of the machine's own list, as db.shop.svc.cluster.local
+// under `cluster.local`, whether written whole or completed (search_list::has_domain_of).
 #pragma once
 
 #include <array>
@@ -152,7 +153,7 @@ protected:
       }
       co_await self.timers().yield();
     }
-    if (const auto here = self.known(host, type, self.hosts_))
+    if (const auto here = self.known_without_servers(host, type))
       co_return system_result(*here, host);
     const search_order order = self.search_.order(host.view());
     system_result said; // the last "no such name": the first round or the last one sets it
@@ -164,14 +165,16 @@ protected:
       const host_text wanted = written ? host : self.search_.complete(host.view(), suffix);
       if (written || wanted.c_str()) { // not too long with this suffix
         result found;
-        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_);
+        // The name as written too: with another list it may be one that no server is to hear of.
+        const auto here =
+            i == 0 && written ? std::nullopt : self.known_without_servers(wanted, type);
         if (here)
           found = *here;
         else
           found = co_await self.ask(wanted, type, stop);
         if (found.code == status::no_such_name)
           said = system_result(found, wanted);
-        else if (found.code != status::local_name)
+        else if (written || found.code != status::local_name)
           co_return system_result(found, wanted);
       }
       if (last)
@@ -184,6 +187,15 @@ protected:
 
 private:
   static constexpr std::uint64_t hosts_purpose = 0x686f737473; // "hosts": this key's own
+
+  // The answer that no server is asked for, if there is one, with the list as it is now.
+  [[nodiscard]] std::optional<result> known_without_servers(const host_text& host,
+                                                            std::uint16_t type) const noexcept {
+    auto here = this->known(host, type, hosts_);
+    if (here && here->code == status::local_name && search_.has_domain_of(host.view()))
+      here.reset();
+    return here;
+  }
 
   // Which of the lookups that wait for a new hosts file does the steps: one alone, so that many
   // do not make a turn of the executor long. When it ends early, another goes on.

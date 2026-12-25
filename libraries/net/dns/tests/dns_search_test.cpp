@@ -109,6 +109,26 @@ TEST_CASE("dns search list: with ndots a name with fewer dots is short, and with
   CHECK(list.complete("db", 1).c_str() == nullptr); // there is no second suffix
 }
 
+TEST_CASE(
+    "dns search list: it has the domain of a name under one of its suffixes, by whole labels") {
+  const auto list = list_of({"office.example", "Cluster.local.", "corp.local"});
+  for (const char* in : {"db.shop.svc.cluster.local", "db.cluster.local", "DB.CLUSTER.LOCAL",
+                         "db.cluster.local.", "x.corp.local"})
+    CHECK(list.has_domain_of(in));
+  for (const char* out : {"evilcluster.local", "db.evilcluster.local", "grinder.local",
+                          "cluster.local", "cluster.local.", "corp.local", "local", "local.",
+                          ".cluster.local.example", "cluster.local.grinder.local", "", "."})
+    CHECK(!list.has_domain_of(out));
+  CHECK(!list_of({}).has_domain_of("db.cluster.local"));
+}
+
+TEST_CASE("dns search list: the suffix `local` has the domain of no name") {
+  const auto list = list_of({"local", "LOCAL.", "corp.local"});
+  CHECK(!list.has_domain_of("grinder.local"));
+  CHECK(!list.has_domain_of("db.cluster.local"));
+  CHECK(list.has_domain_of("db.corp.local"));
+}
+
 TEST_CASE("dns search list: a completed name is as long as a host's name may be, and no longer") {
   const std::string suffix(100, 's'); // no domain's name, so it is joined here by hand
   const std::string longest(153, 'n');

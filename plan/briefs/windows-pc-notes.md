@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The owner accepted one deviation on output** (2026-12-25, with the MUST of RFC 6762 3 in
+  the question; decision 0248 item 10 has both questions and answers): `system_resolver` on
+  Linux and Windows asks the machine's name servers alone for `.local` names under a domain
+  of the machine's own search list, such as `cluster.local`. `net::resolver` and hello-web
+  are as before. `plan/rules.md` item 6 still says "none on output", and that file is
+  yours: please name this one exception there, or a later session reads rows 31 and 35 of
+  `rfc1035.md` as work to fix.
 - **JSON, web addresses and header bytes** (decision 0255, landed): `json::read<T>(text)`
   fills texts, lists and maps of the standard library; `uri::resolve_same_origin` puts a
   stranger's link together and refuses one that leaves the site; `field-coding` has a
