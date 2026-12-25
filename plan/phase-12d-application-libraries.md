@@ -59,8 +59,9 @@ sessions and cross-origin rules as filters; HTTP caching last.
         item 8): Lemire's method before the decimal, Schubfach for the shortest digits, on
         one table of 840 bytes. All 685 powers and the old results are checked against
         exact arithmetic (`charconv_exact_oracle`).
-    - [ ] `charconv_bench` and `json_bench`'s body of "8e307" on a quiet machine, both
-          before and after: the README's numbers for doubles were taken at a load of 9.
+    - [x] `charconv_bench` and `json_bench`'s body of "8e307" on a quiet machine, both
+          before and after (2026-12-25, at a load of 1): 64 KiB of "8e307" went from 11.44
+          to 0.288 ms, and the doubles are in `charconv`'s README.
   - [x] The API: integers of every width to and from decimal text (range errors as
         values); text to double, correctly rounded; double to its shortest round-trip
         text; double to fixed precision (a given number of fraction digits, correctly

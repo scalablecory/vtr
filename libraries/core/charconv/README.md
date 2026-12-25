@@ -134,10 +134,10 @@ boundary.
 
 ## Known hazards
 
-- **A long text can be built to be slow to read.** Up to 19 significant digits take 8 to
-  50 ns, whatever the number. With 20 or more, a text that lies close to the middle
-  between two doubles takes the exact decimal: about 2.2 µs for one of 25 characters near
-  the least normal double, 6 to 17 µs for a tie in 799 digits (804 or 805 bytes), which is
+- **A long text can be built to be slow to read.** Up to 19 significant digits take 7 to
+  30 ns, whatever the number. With 20 or more, a text that lies close to the middle
+  between two doubles takes the exact decimal: about 2 µs for one of 25 characters near
+  the least normal double, 6 to 15 µs for a tie in 799 digits (804 or 805 bytes), which is
   read twice. Of random long texts about one in a thousand comes that close. So a peer's
   text costs at most about 90 ns per byte (see "Benchmarks" for the machine): a caller
   that reads doubles from a peer still bounds the text it accepts.
@@ -192,35 +192,32 @@ boundary.
 
 ## Benchmarks
 
-The doubles read, and written shortest: 2026-12-25, AMD Ryzen 9 5950X, linux-clang (clang
-20, optimized), not pinned and not under the measurement lock, with other work on the
-machine (1-minute load about 9): the first of three runs of `charconv_bench`, whose others
-were up to twice as slow. They only indicate.
+2026-12-25, AMD Ryzen 9 5950X (32 threads) under WSL2, linux-clang (clang 20, optimized),
+not pinned, under the measurement lock on a quiet machine (1-minute load about 1),
+`tools/bench/collect.py --runs 5 --ab` on `charconv_bench`. "Before" is the big decimal
+for every double, before the method of decision 0253, item 8. The one-call texts and the
+floats were not measured yet.
 
-| Input | charconv ns/op | hosted libstdc++ ns/op |
-|---|---|---|
-| `to_double` "12.25" (short path) / `from_chars` | 7.8 | 9.1 |
-| `to_double` "0.12345678901234567890" (20 digits) / `from_chars` | 32 | 30 |
-| `to_double` "2.2250738585072011e-308" (largest subnormal) / `from_chars` | 31 | 16 |
-| `to_double` "8e307" (near the top) / `from_chars` | 18 | 12 |
-| `to_double` "1e-323" (subnormal) | 15 | |
-| `to_double` 20 digits of the middle above the least normal (decimal) | 2,180 | |
-| `to_double` tie at the least normal, 805 bytes (read twice) / `from_chars` | 15,867 | 1,981 |
-| `format_double` 1234.0 (whole number) | 10 | |
-| `format_double` 12.25 | 41 | |
-| `format_double` 0.1 / `to_chars` | 38 | 43 |
-| `format_double` 1.7976931348623157e308 (largest) / `to_chars` | 51 | 27 |
-| `format_double` 4.9406564584124654e-324 (smallest) | 21 | |
-
-The others: 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang,
-not pinned, under the measurement lock on a quiet machine (1-minute load 0.97 to 1.00),
-`tools/bench/collect.py --runs 5 charconv_bench`, fastest median of five.
-
-| Input | charconv ns/op | hosted libstdc++ ns/op |
-|---|---|---|
-| `to_integer<int64_t>` "1234567" / `from_chars` | 14.3 | 9.8 |
-| `format_integer<int64_t>` -1234567 / `to_chars` | 21.3 | 9.8 |
-| `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 156.1 | 75.8 |
+| Input | charconv ns/op | before | hosted libstdc++ ns/op |
+|---|---|---|---|
+| `to_integer<int64_t>` "1234567" / `from_chars` | 5.4 | 5.4 | 3.3 |
+| `to_double` "12.25" (short path) / `from_chars` | 7.0 | 11.6 | 8.6 |
+| `to_double` "0.12345678901234567890" (20 digits) / `from_chars` | 29.9 | 193.1 | 27.3 |
+| `to_double` "2.2250738585072011e-308" (largest subnormal) / `from_chars` | 28.8 | 2,132.8 | 15.2 |
+| `to_double` "8e307" (near the top) / `from_chars` | 16.4 | 970.0 | 11.2 |
+| `to_double` "1e-323" (subnormal) | 14.3 | 2,040.3 | |
+| `to_double` 20 digits of the middle above the least normal (decimal) | 2,003.8 | | |
+| `to_double` tie at the least subnormal, 805 bytes (read twice) | 14,735 | 15,636 | |
+| `to_double` tie at the least normal, 805 bytes (read twice) / `from_chars` | 14,843 | 15,714 | 1,902 |
+| `to_double` tie below the largest, 804 bytes (read twice) | 5,936 | 6,804 | |
+| `format_double` 1234.0 (whole number) | 9.4 | 11.6 | |
+| `format_double` 12.25 | 37.1 | 58.1 | |
+| `format_double` 0.1 / `to_chars` | 35.5 | 270.1 | 38.0 |
+| `format_double` 1.7976931348623157e308 (largest) / `to_chars` | 47.1 | 11,849 | 24.9 |
+| `format_double` 4.9406564584124654e-324 (smallest) | 20.1 | 14,427 | |
+| `format_integer<int64_t>` -1234567 / `to_chars` | 9.4 | 9.4 | 4.3 |
+| `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 83.3 | 85.3 | 31.3 |
 
 `format_integer` takes 200 instructions to `to_chars`'s 105 (`tools/perf/insn.py
-charconv_bench --filter "int64_t> -1234567"`), which bears out its 21.3 ns.
+charconv_bench --filter "int64_t> -1234567"`), which bears out that it takes about twice
+as long.

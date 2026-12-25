@@ -224,10 +224,9 @@ never throw:
 A number too close to zero for its type, such as `1e-400`, is no error: it becomes 0.
 
 **Text from strangers:** limit how long a number may be. 32 characters are enough for
-every `double` in its shortest form. One of up to nineteen digits took 8 to 50 ns to read
-(a Ryzen 9 5950X with other work on it), however large or small the number is. With more
-digits, a few take longer, and a stranger can send only those: 2 µs for twenty digits, 16
-µs for 800 ([more numbers](README.md#known-hazards)).
+every `double` in its shortest form. One of up to nineteen digits took 7 to 29 ns to read
+(a Ryzen 9 5950X), however large or small the number is. With more digits, a few take
+longer, and a stranger can send only those: 2 µs for twenty digits, 15 µs for 800 ([more numbers](README.md#known-hazards)).
 
 `to_double` and `shortest` use less than 512 bytes of stack. `fixed`, and `to_double` for
 a text of more than nineteen digits, may use 1.3 KB. That matters on a microcontroller.
