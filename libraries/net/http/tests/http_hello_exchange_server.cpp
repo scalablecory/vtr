@@ -1,9 +1,8 @@
-// hello.cpp's server on decision 0054's stream contract: io_uring sockets that receive
-// through a provided-buffer ring (uring::tcp_exchange_stream), seen by the unchanged HTTP
-// server through io::stream_as_byte_stream (exchange_listener.hpp). The interop tests run
-// against both. Usage: http_hello_exchange [port] (0 or absent: ephemeral; the port is
-// printed on stdout).
-#include "exchange_listener.hpp"
+// http_hello_server.cpp's server on decision 0054's stream contract: io_uring sockets that receive
+// through a provided-buffer ring (uring::tcp_exchange_stream), seen by the unchanged HTTP server
+// through io::stream_as_byte_stream (http_exchange_listener.hpp). The interop tests run against
+// both. Usage: http_hello_exchange [port] (0 or absent: ephemeral; the port is printed on stdout).
+#include "http_exchange_listener.hpp"
 
 #include <cstdio>
 #include <cstdlib>

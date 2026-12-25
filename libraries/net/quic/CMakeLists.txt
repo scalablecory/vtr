@@ -15,6 +15,17 @@ vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
+# A peer's stream and flow-control frames, and lost control frames, one behaviour a case.
+vtr_test(NAME quic_streams_test SOURCES tests/quic_streams_test.cpp DEPS quic)
+# The handshake's edges: keys per level, early and late packets, Retry and Version
+# Negotiation, key updates, stateless resets, the anti-deadlock probe.
+vtr_test(NAME quic_handshake_test SOURCES tests/quic_handshake_test.cpp DEPS quic)
+# Paths: validation datagrams' sizes, what moves the connection, 9.3.3's check of the
+# previous path, NO_VIABLE_PATH.
+vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
+# Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
+# closing.
+vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
 # QUIC over the TLS library's handshake (tls_adapter.hpp, RFC 9001), with the TLS tests'
 # certificates.
 vtr_test(NAME quic_tls_test SOURCES tests/tls_test.cpp DEPS quic random TIMEOUT 900)

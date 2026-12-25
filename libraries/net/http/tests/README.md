@@ -1,0 +1,136 @@
+# http's tests
+
+What each test covers, the evidence behind the README's Verification.
+
+## Unit and contract tests
+
+- `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
+  ambiguities and malformed heads, chunked decoding, trailers, the date format, and the
+  server over simulated streams: pipelining, chunked uploads in 3-byte segments,
+  smuggling, slowloris 408, idle close, 100-continue, 413 and 431, trailers, Date only
+  with a wall clock, detach and forward against a budget, streamed uploads of 100 KB
+  through a 16 KiB buffer (length and chunked with trailers), streamed responses (chunked
+  with trailers, declared length, HTTP/1.0, HEAD), unread bodies drained, lazy
+  100-continue, one buffer held under a slow handler, zero-copy lease writes, and
+  pipelined responses held and sent together (not when the next request is incomplete).
+- `tests/http_scan_test.cpp` (`http_scan_test`): the scans against their portable versions
+  at every alignment, and the line count past the 255 blocks its SIMD counters hold.
+- `tests/http_request_parser_test.cpp` (`http_request_parser_test`, 14 cases):
+  `request_parser` against `head_parser` (`fuzz/request_oracle.hpp`) on well-formed heads,
+  each refusal, the order of refusals, the entries' room and the parser fuzz corpus, whole
+  and in every two-way split (three-way for the short ones) and a byte per buffer; and the
+  copies of tokens cut by seams, views of adjacent pieces, rebase, the entries' moves and
+  a growing buffer. `http_request_parser_fuzz` is the same comparison on fuzzed input.
+- `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
+  (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
+  `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
+- `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
+  only when the awaitable completes, its throw a 500 before the head, pipelining, no
+  response buffer (503), frames from the allocator given; the peer watch: a half-close or
+  a reset stops the handler, a request with a body is not watched, `detach()` refused
+  while watched.
+- `tests/http_mixed_test.cpp` (`http_mixed_test`, 11 cases): the mixed kind: requests
+  served by the kind `streams(head)` picks, pipelined in order; a held awaited response
+  sent before the close of the streamed request behind it that aborts (with nothing
+  buffered, a write buffered, or a status of 600) or finds no response buffer; a streamed
+  status outside 200 to 599 left unfinished answered 500, with and without a held response
+  in front and a buffered write, in the connection buffer when the response pool is empty,
+  and in place of a failed body's status, and ignored once the head went out; a streamed
+  request's `out.stop()` requested at the peer's half-close, its reset and the server's
+  stop; a streamed request with a body not watched.
+- `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
+  the connection buffer (length and chunked), a slow reader, an unread body drained and
+  the next request served, 413 mid-body and before the call, the peer closing mid-body,
+  408, and 100-continue sent only when the handler reads.
+- `tests/http_heads_test.cpp` (`http_heads_test`): a head type's image, and a head
+  prepared with its status line and Content-Type sent byte for byte as the head written
+  without it (with content and without).
+- `tests/http_always_fields_test.cpp` (`http_always_fields_test`): a handler's
+  `always_fields` on its head, an error answer's and the parser's refusal's, and the sets
+  a connection refuses.
+- `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
+  their entries, and the arenas: pages taken and given back per request, taken past the
+  connection, given back early (a HEAD's method read before the handler; on_failure, and a
+  streaming handler's failure_response, given an empty head after a take, also when the
+  handler allocated from the request's arena again, by a streaming take at once or at the
+  body's end, and only for the request that took), the memory refusing at each allocation
+  site (503; the client and pipelined client fail their receive), a pipelined head refused
+  behind a held response with the response pool empty (the held response, then the 503 in
+  the connection buffer), a memory that refuses everything (503), a head over `max_head`
+  still 431, given back only after a handler's catch, a streaming handler's take at the
+  body's end (none when the body fails or the handler leaves first); reads to the buffer's
+  end and a chunked body that fills it.
+- `tests/http_failure_test.cpp` (`http_failure_test`): the README's handler-failure table
+  over simulated streams, with and without `abort()`, and a streaming handler's
+  `failure_response` (before the head and not after; a HEAD; after a failed body; the
+  buffer its unsent response held, none free, and a forwarded answer: the bare 500
+  stands); the native stack and io_uring in `tests/integration/http_failure_test.cpp`, the
+  in-tree runtime on QEMU (five connections failing at once within the four-slot exception
+  pool) in `tests/freestanding/http_exceptions.cpp`. Its last cases refuse frames
+  (decision 0124): a connection's task (the 503, the next connection served), a request's
+  (closed, counted; Clang elides that frame into the connection's, so there it is served),
+  and a lingering rejection's (the 503 written by the accept loop).
+- `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
+  one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
+  chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its
+  HEAD and its `Connection: close` form, twenty added fields, a write the further buffers
+  refuse (failed whole), a long head with no buffer (503), a gathered body's memory refused
+  (503), `detach()` refused for a gathered body and `take_arena` keeping it.
+- `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
+  server and scripted responses, and each config's `valid()` with its refusal where the
+  config is used (the accept loop, a connection, `begin`).
+- `tests/http_pipeline_test.cpp` (`http_pipeline_test`): `pipelined_client` over a scripted
+  stream (`io::testing::scripted_stream`: each write completed, cut short or failed by
+  the test) and the simulator: batching, budgets, the second buffer, borrowed bodies in
+  place, backpressure (two buffers, one send), the flush reservation (and its canceled
+  wait), partial writes and their timing stamps, abandoned and cut-short responses,
+  Connection: close, eligibility after a non-idempotent request, MaxOutstanding,
+  Expect: 100-continue accepted once or twice, refused, never answered and late, an
+  early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
+  bytes, an invalid config refused, and a simulated twin against the vtr server.
+
+## Mutations
+
+`tests/pipeline_mutations.json` and `tests/mutations.json` (the configs' `valid()`, the
+head budget, the arenas' checks, the handler boundary; `tools/mutate.py --spec`). One
+boundary mutant survives, by design: the explicit close of a stream without `abort()`,
+which the stream's destruction right after repeats.
+
+## Fuzzing
+
+- `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
+  segments (no request left suspended, no spin, pools returned).
+- Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
+  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (the selected SIMD scans against
+  portable ones; NEON in the `linux-aarch64` preset's replay, whole against byte-at-a-time
+  parsing), `http_chunked_fuzz` (the decoder alone, the output independent of
+  segmentation).
+
+## Real peers
+
+- `tests/nginx_peer_test.py` (`http_nginx_peer`, seven fixture tests): owned inherited
+  listeners, delayed HTTP readiness, startup diagnostics, bounded non-readiness,
+  fragmented responses, terminate/kill/reap, client failure and simultaneous distinct
+  ports. The parent tracks every fixture process and cleans up even broken mutants. nginx
+  uses five temporary paths under its private prefix so nonroot distro installs cannot
+  inherit unwritable `/var/lib/nginx` paths. Readiness consumes a separate connection;
+  the pipeline client still owns its connection. Mutations: `tests/mutations.json`.
+- `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
+  `tests/http_pipeline_client.cpp` (eight coroutines, one io_uring connection, 60
+  requests, every fifth HEAD) against Python's http.server, nginx when installed, and the
+  vtr server; each response checked against its own request.
+- `tests/interop_test.py` (`http_interop`): `tests/http_hello_server.cpp` on io_uring
+  sockets against curl (chunked upload, connection reuse, HEAD), Python `http.client` and
+  raw pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU,
+  and check Date per composition. `http_interop_exchange` and
+  `http_pipeline_interop_exchange` run the same and the pipelined client's test against
+  `tests/http_hello_exchange_server.cpp`: the server unchanged on
+  `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
+  (`tests/http_exchange_listener.hpp`), which `http_uring_bench` uses too.
+
+## The usage guide's examples
+
+`http_first_runs`, `http_report_runs`, `http_fetch_runs` and `http_count_test_runs`
+compare each example's output with its `.out` file: the first three over io_uring's
+sockets with Python's `http.client` and `http.server` as the peer (`examples/*.py`), the
+last over simulated streams on virtual time.

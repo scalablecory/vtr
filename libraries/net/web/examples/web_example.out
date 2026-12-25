@@ -1,0 +1,9 @@
+GET / -> 200 Hello from vtr!
+GET /todos?limit=2 -> 200 serve
+GET /todos/3 -> 200 ship
+GET /todos/9 -> 404 Not Found
+GET /todos/x -> 404 Not Found
+DELETE /todos/1 -> 405 Method Not Allowed
+POST /counter/hit -> 200 hit
+GET /ping -> 200 pong
+ok
