@@ -28,8 +28,8 @@ API: `vtr/random/generator.hpp` (`generator`, `seed_from`), `vtr/random/entropy.
 
 Examples: `examples/random_example.cpp` (six throws of a die), `examples/random_cards.cpp`
 (a fair shuffle, two independent generators), `examples/random_cloakroom.cpp` (a code only
-the key's owner can check), `examples/random_no_chance.cpp` (a source that fails, a copied
-generator) and `examples/random_cards_test.cpp` (a repeatable test).
+the key's owner can check), `examples/random_no_chance.cpp` (a source that fails, a
+generator repeated by `copy()`) and `examples/random_cards_test.cpp` (a repeatable test).
 
 Untrusted input: none.
 Footprint gate: `random_footprint`.
@@ -45,8 +45,9 @@ Footprint gate: `random_footprint`.
   for domain-separated subkeys.
 - `include/vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode
   with fast key erasure every 2^16 outputs; `below()` and `between()` are unbiased,
-  the latter for every range of `int64_t`; `fill()`, `fork()`; `seed_from(entropy,
-  generator)`.
+  the latter for every range of `int64_t` and in the type of its ends; `fill()`, `fork()`,
+  `copy()`; a uniform random bit generator for the standard's algorithms and
+  distributions; `seed_from(entropy, generator)`.
 - `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
   policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
 - `include/vtr/random/predictable.hpp`: `predictable_source` (one that says so, as
@@ -60,8 +61,11 @@ Value types; nothing is shared or allocated. A generator is not thread-safe (sin
 
 ### Errors
 
-Nothing throws. A source's `fill`, `make_key` and `seed_from` return `false` when the
-source has nothing to give; the key or the generator is then unchanged.
+`make_key(source)` throws `io_failure` (`io_failure`) when the source has nothing to give.
+A source's `fill`, `make_key(source, out)` and `seed_from` return `false` then, and the
+key or the generator is unchanged. A source of your own does not throw: the last two are
+`noexcept`, and so is `entropy_ref`. Nothing else throws, and a program that calls only
+these links no throw.
 
 ## Limits and frames
 Hardware entropy, per 64-bit word: up to 128 RDSEED attempts, then up to 10 RDRAND
@@ -81,9 +85,11 @@ coroutines, no frames, no allocation.
   numbers: make a new key in the child.
 - **A range that is upside down is not refused.** `between(6, 1)` gives 6 and
   `below(0)` 0.
-- **Generators are values.** Copying one gives a second generator with the same future
-  output: two users of copies draw the same transaction IDs or delays. Pass generators
-  by reference; copy one only to replay it (tests).
+- **A generator that was moved from repeats the other's numbers.** It does not copy
+  without `copy()`, but a move leaves the old one as it was: do not draw from it again.
+- **What the standard makes of a generator differs.** `std::ranges::shuffle` and the
+  distributions give other results for one key on Linux and on Windows; `below` and
+  `between` give the same everywhere.
 
 ## Not supported
 A vetted DRBG for long-term keys (phase 10 crypto); entropy estimation; reseeding a
@@ -91,7 +97,8 @@ generator from the source during operation (compositions key once at start-up).
 
 ## Verification
 `tests/random_test.cpp`: SipHash-2-4 and SipHash-1-3 reference vectors, generator
-uniformity and rekeying, `between` over ranges up to all of `int64_t`, hardware-source
+uniformity and rekeying, `between` over ranges up to all of `int64_t` and in other types,
+copies that only `copy()` makes, a shuffle, `make_key`'s throw, hardware-source
 fallback, retries and health failures (scripted fake), the contract on the seeded source
 and rejection of a stuck source. The contract also runs against getrandom
 (`random_linux_test`), Windows (`random_windows_test`), the simulator

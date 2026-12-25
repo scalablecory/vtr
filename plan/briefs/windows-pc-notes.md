@@ -20,6 +20,19 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Memory and the core** (decision 0256, landed): `random` generators, `static_storage` and
+  the hooks of intrusive lists are not copied any more, and `append('x')` of one character
+  does not compile (it took the letter's number as a count). A lease or slice is empty
+  before its release function runs. `telemetry`'s gauges have a sign and it has a histogram
+  with fixed steps; `buffer` has `line_reader` for lines from strangers; `std::allocator`'s
+  place in a container can be taken by one that throws `std::bad_alloc`. Yours to use where
+  it helps: `web` for request times, and `http`'s heads that arrive in pieces.
+- **A search suffix `local`** no longer completes a name with a dot (RFC 6762 21, a MUST NOT
+  that no matrix row had): `dns::search_list`. Only where `ndots` is above 1.
+- **Checks that you will meet** (tools batch 13, landed): the gate compiles each changed
+  public header alone; `check.py test` prints a skip that is known on this machine as
+  `[SKIP]` and ends with 4; `commit_checks.py` finds a stale board page and white space at
+  a line's end; `sweep.py HEADER` says in a syntax check what a changed header breaks.
 - **The owner accepted one deviation on output** (2026-12-25, with the MUST of RFC 6762 3 in
   the question; decision 0248 item 10 has both questions and answers): `system_resolver` on
   Linux and Windows asks the machine's name servers alone for `.local` names under a domain

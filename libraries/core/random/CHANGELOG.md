@@ -4,6 +4,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0256): a `generator` is not copied by assignment or by value. Pass it by
+  reference, `fork()` it, or say `copy()` to repeat its numbers. No caller in the tree
+  copied one.
+- Changed: `between(1, 6)` with two ends of one type gives that type. Ends of `int64_t` or of
+  two types still give an `int64_t`. A caller that needs 64 bits from two `int`s, as for a
+  time, writes `std::int64_t{1}`.
+- Fixed: `between` with unsigned ends of 64 bits, which past 2^63 gave one end always or a
+  number outside, and `below(names.size())`, which cut a size to 32 bits. A fraction as an
+  end no longer compiles.
+- New: `const auto secret = random::make_key(chance);`, which throws `io_failure` when the
+  source has nothing to give. `make_key(chance, out)` with its `bool` stays.
+- New: a `generator` is a uniform random bit generator, for `std::ranges::shuffle` and the
+  standard's distributions.
+- Known hazards, in place of "Generators are values.":
+  "A generator that was moved from repeats the other's numbers."
+  "What the standard makes of a generator differs."
 - New: `predictable.hpp`. `seeded_source` says that it is predictable, and
   `refuse_predictable` stops a program that would make a key from it, unless a test wraps it
   in `predictable_on_purpose` (decision 0242).

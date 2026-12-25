@@ -12,8 +12,7 @@ int main() {
   std::array<int, 32> on_top{}; // how often each card came to lie first
   for (std::uint64_t seed = 0; seed < 10'000; ++seed) {
     random::generator luck(random::key{seed, 0});
-    pack cards = new_pack();
-    shuffle(cards, luck);
+    pack cards = shuffled_pack(luck);
     ++on_top[static_cast<std::size_t>(cards[0])];
 
     std::ranges::sort(cards);

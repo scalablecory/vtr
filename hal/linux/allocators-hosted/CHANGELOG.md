@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Any thread may call either provider: what they count is atomic. Two heaps over one, as a
+  heap with options of its own makes, raced on it.
+Usage guide unchanged: it shows one provider in one thread.
 - A usage guide (`USAGE.md`), and an example that gives memory back and keeps the addresses.
 - The system page source is the archive `vtr::system-pages`, which `vtr::allocators` links.
   The object library `vtr_allocators_hosted_pages` is gone: a program that linked it links

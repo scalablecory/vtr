@@ -203,6 +203,12 @@ public:
   {
     vtr::alloc::deallocate<Size, Align>(*a_, p);
   }
+  // Whether `block` is one of A's, where A can say so (first_of.hpp).
+  bool owns(const void* block) const noexcept
+    requires requires(const A& a) { a.owns(block); }
+  {
+    return a_->owns(block);
+  }
   [[nodiscard]] A& get() const noexcept { return *a_; }
   friend bool operator==(allocator_ref, allocator_ref) noexcept = default;
 

@@ -8,13 +8,16 @@
 // guide: camera
 class camera {
 public:
-  // The next picture, or an empty lease while all three are in use.
+  camera() = default;
+  camera(const camera&) = delete; // the pictures point into this one
+
+  // The next picture, or a lease without memory while all three are in use.
   vtr::lease take() {
     for (slot& s : slots_) {
       if (s.in_use)
         continue;
       s.in_use = true;
-      vtr::lease picture(s.pixels, sizeof s.pixels, &give_back, &s);
+      vtr::lease picture = vtr::lease::lend(s.pixels, s); // calls s.give_back() when it ends
       std::memset(picture.append(sizeof s.pixels).data(), ++taken_, sizeof s.pixels);
       return picture;
     }
@@ -25,9 +28,8 @@ private:
   struct slot {
     bool in_use = false;
     alignas(64) std::byte pixels[320 * 240];
+    void give_back() noexcept { in_use = false; }
   };
-  static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }
-
   slot slots_[3];
   int taken_ = 0;
 };

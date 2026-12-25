@@ -16,28 +16,21 @@ The notebook with the bug, on the heap that comes ready-made for Linux.
 ```cpp
 // A notebook with a bug: a note is deleted, and the autosave still writes to it.
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <vtr/gheap/linux.hpp>
 
 using heap = vtr::gheap::general_heap; // one for the whole program: there is no object to pass
 
-char* new_note(const char* text) {
-  void* const room = heap::allocate(std::strlen(text) + 1);
-  if (room == nullptr)
-    std::exit(1);
-  return std::strcpy(static_cast<char*>(room), text);
-}
-
 int main() {
-  char* const shopping = new_note("bread, milk, coffee");
+  auto* const shopping = static_cast<char*>(heap::allocate(40));
   char* const autosaved = shopping; // the autosave remembers which note it works on
+  std::strcpy(shopping, "milk, coffee");
 
   heap::deallocate(shopping);      // the user deletes the note
   std::strcpy(autosaved, "bread"); // the bug: the autosave has not heard of it
-  char* const call = new_note("call the plumber");
 
-  std::printf("the next note: %s\n", call);
+  auto* const call = static_cast<char*>(heap::allocate(40));
+  std::printf("the next note: %s\n", std::strcpy(call, "call the plumber"));
   heap::deallocate(call);
 }
 ```
@@ -48,7 +41,9 @@ vtr panic: gheap: a freed block was written to (page.hpp:...)
 ```
 
 The heap looked at the freed note when it was about to hand it out again, and somebody had
-written there. `malloc` would have handed it out. Link `vtr::gheap-linux`.
+written there. `malloc` would have handed it out. Link `vtr::gheap-linux`. On Windows
+include `<vtr/gheap/windows.hpp>` and link
+[`vtr::gheap-windows`](../../../hal/windows/gheap-windows/USAGE.md); the rest is the same.
 
 `heap` has only static functions, so any part of the program uses the same one. In place
 of `new` and `delete`, with `heap h;` there are `vtr::alloc::create<contact>(h, "Ann")`,
@@ -95,8 +90,8 @@ An interrupt handler cannot use it.
 
 When most blocks go and some stay, this heap keeps more memory than `malloc` does. Here is
 a photo viewer that throws out nine pictures of ten, each a `std::vector` on this heap.
-The memory it prints is `held - returned` of `heap::stats().store`, in bytes and for all
-threads: what came from the system, less what went back from between blocks.
+The memory it prints is `heap::footprint()`: the bytes that the heap has from the system
+at this moment, for all threads, with its own tables.
 
 <!-- example: examples/gheap_cache.cpp#cache -->
 ```cpp
@@ -132,12 +127,19 @@ The same program with `std::allocator`, seen from outside (MiB resident, same ma
 | this heap | 347 | 129, by itself | 54, by `give_back()` |
 | glibc's malloc | 296 | 83, by itself | 34, by `malloc_trim(0)` |
 
-glibc gives each large block memory of its own, which goes back when it is freed. This
-heap packs blocks into pieces of 2 MiB. A piece that is wholly free goes back by itself,
-about a second later, as the program goes on allocating. Of a piece with blocks left, the
-pages of 64 KiB on which every block is freed can go back too. The heap keeps about as
-many of those as it has in use, or 8 MiB, for the next allocations, and sends back the
-rest as you free. `give_back()` returns them all.
+glibc gives a large block memory of its own, which goes back when it is freed: at first
+one from 128 KiB up, and as such blocks are freed it moves that line. This heap packs
+blocks into pieces of 2 MiB. A piece that is wholly free goes back by itself, about a
+second later, as the program goes on allocating. Of a piece with blocks left, the pages of
+64 KiB on which every block is freed can go back too. Each thread keeps as many of those
+as it has in use, or 8 MiB if that is more, for its next allocations, and sends back the
+rest as it frees. `give_back()` returns them all.
+
+To keep a cache under a number of MiB, look at `footprint()` after an insertion. When it
+is over, throw out a tenth of the cache, not one picture, and call `give_back()` once:
+what is thrown out one by one leaves holes, and few whole pages. The heap can also give
+back sooner all the time, above a number that you set
+([`gheap-linux`](../../../hal/linux/gheap-linux/USAGE.md)); it refuses nothing by it.
 
 **Small blocks that stay cost more,** since one of them keeps its whole page. When one in
 a hundred of 200,000 blocks of 100 to 2,000 bytes stays, 2 MiB of the 228, this heap keeps
@@ -147,8 +149,9 @@ program.
 
 A program that empties and fills its cache again and again would pay for each page twice,
 so the heap learns to keep what is soon wanted again. The first rounds cost time all the
-same. And the heap acts only when you call it: a program that has gone idle keeps what it
-has until the next `collect()` or `give_back()`.
+same: twenty of them took a fifth to a quarter longer than with a heap that keeps
+everything, two hundred a twelfth. And the heap acts only when you call it: a program that
+has gone idle keeps what it has until the next `collect()` or `give_back()`.
 
 ## Free on another thread
 
@@ -201,56 +204,73 @@ until somebody allocates or frees.
 ## Give it memory of your own
 
 Without an operating system you say what the heap is made of: where memory comes from, and
-a random key for the checks.
+where the random key for the checks does. `heap_over`, from `<vtr/gheap/heap_over.hpp>`,
+makes a heap of the two. The simplest memory is an array, through `pages_in` from
+`<vtr/gheap/pages_in.hpp>`:
 
-<!-- example: examples/gheap_system.cpp#system -->
+<!-- example: examples/gheap_system.cpp#heap -->
 ```cpp
-struct board_system {
-  // Where the memory comes from: vtr's page heap, whose memory is mapped in pages of 4 KiB
-  // and 2 MiB.
-  using provider = vtr::alloc::mapped_provider<vtr::alloc::pages_provider,
-                                               vtr::alloc::page_size_set{4096, 2 << 20}>;
-  static provider& memory() noexcept {
-    static constinit vtr::alloc::pages_provider pages;
-    static constinit provider mapped(pages);
-    return mapped;
-  }
-
-  // The checks and the threading of this build: a heap for each thread, or for each CPU.
-  using policy = vtr::gheap::heap_policy<>;
-
-  // What the checks are keyed with. On a board, `source` is its random number generator.
-  static policy::hardening::seed keys() noexcept {
-    vtr::random::getrandom_source source;
-    policy::hardening::seed drawn(0, 0);
-    if (!vtr::random::make_key(source, drawn))
-      vtr::panic("no entropy for the heap");
-    return drawn;
-  }
-};
-using heap = vtr::gheap::system_heap<board_system>;
+// The memory that the heap may use, and where its key comes from. On a board that is its
+// random number generator; here it is Linux's.
+alignas(2 << 20) std::byte memory[400 << 20];
+using heap = vtr::gheap::heap_over<vtr::gheap::pages_in<memory>, vtr::random::system_source>;
 ```
+
+`heap` is then used as above. Here is the photo viewer's cache on it:
 
 <!-- output: examples/gheap_system.out -->
 ```text
-two blocks out, 2048 KiB from the pages
-both back, 0 KiB from the pages
+2,000 pictures:    344 MiB
+nine of ten gone:  322 MiB
+all gone:            0 MiB
 ```
 
-This is the whole difference; `heap` is then used as above. Link `vtr::gheap`; the board's
-own library brings the pages. On a board with several processors each has a heap, and on a
-single one the heap has no locks and no atomic instructions. An image with such a system,
-over the same two providers, makes 50,000 allocations of up to 4 MiB on x86-64 and on Arm,
-checks the bytes of each, and says:
+**It keeps 322 of 344 MiB, where the ready heap kept 127.** A piece of 2 MiB goes back to
+the array only when every block in it is freed, since there is nobody to hand out single
+pages. The next pictures use what is free.
+
+To choose the array's size, count in pieces of 2 MiB, one of them for the heap's own
+tables. Smaller blocks share them; a block of about 1 MiB or more takes one or several
+pieces whole, so 16 blocks of 1.1 MiB need 34 MiB. `footprint()` does not count what such
+a block leaves unused. Write `alignas(2 << 20)`: without it up to 2 MiB are lost at the
+array's ends, and an array that has no two whole pieces left ends the program at its first
+allocation.
+
+If something hands out memory already, write a type for it. The heap makes one object of
+that type itself, once, so what the type needs to know is static:
+
+- `std::expected<std::span<std::byte>, vtr::alloc::alloc_error> allocate(std::size_t bytes,
+  std::size_t align) noexcept`;
+- `void deallocate(std::span<std::byte> memory, std::size_t align) noexcept`;
+- `static constexpr std::size_t page_size() noexcept`, and no constructor or destructor
+  that has work to do.
+
+It must join neighbours that come back, or the heap is refused memory that is free. (Our
+own `alloc::span_provider` joins none.) Where single pages can go back while the ones
+beside them stay, there are three functions more, and the type is a `paging_provider`
+([`paging.hpp`](../allocators/include/vtr/allocators/paging.hpp)).
+
+The key's source has `bool fill(std::span<std::byte>)`, false when it has nothing, which
+ends the program ([`random`](../random/USAGE.md)). Take real entropy: with a key that is
+always the same, somebody who can write to a freed block can forge what the checks look
+for.
+
+Where there is an operating system, stay with the ready heap. A `heap_over` works there
+too, but it does not know three things that the ready one does. When the program forks
+while another thread allocates, the child may wait for ever at its first allocation. A
+thread that waits for the heap's lock spins, and does not let the one that holds it run.
+And free memory does not wait a second for its next use before it goes back.
+
+Link `vtr::gheap`. On a board with several processors, build with `VTR_ALLOC_MAX_CPUS` set
+to how many: each then has a heap, and `vtr_cpu_index()`, which the board provides, says
+which one is asking. Without it the heap is for one processor, and has no locks and no
+atomic instructions. An image with a heap over vtr's pages makes 50,000 allocations of up
+to 4 MiB on x86-64 and on Arm, checks the bytes of each, and says:
 
 <!-- expected: ../../../platforms/x86_64-uefi/CMakeLists.txt#gheap_qemu -->
 ```text
 gheap demo ok
 ```
-
-`memory()` returns an object that lives as long as the program. Draw the key from real
-entropy: with a constant one, somebody who can write to a freed block can forge what the
-checks look for.
 
 ## When it goes wrong
 
@@ -296,11 +316,12 @@ already has a new owner. These are checks for bugs, and no wall against an attac
 look for the rest, run your tests under AddressSanitizer with the default `malloc`.
 
 **There is no memory.** `allocate` and `reallocate` return `nullptr`, and a block that
-could not grow stays as it was. A container on `std_allocator` ends the program, with the
-message `std_allocator: out of memory`. But Linux usually promises more memory than it
-has, and then ends a program that uses it: you may never see the `nullptr`. Decide how
-much to keep where you know what it is for: how many pictures the cache holds, how many
-documents are open.
+could not grow stays as it was. A container on `std_allocator` throws `std::bad_alloc`, as
+the standard's do. But Linux usually promises more memory than it has, and then ends a
+program that uses it: you may never see either. Decide how much to keep where you know
+what it is for: how many pictures the cache holds, how many documents are open.
+`vtr::alloc::limited` ([allocators](../allocators/USAGE.md#give-strangers-a-limit)) puts a
+limit on what strangers send.
 
 ## Testing your program
 
@@ -361,19 +382,12 @@ default `malloc`. The last line is the same note on a heap that refuses:
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Ready for programs on Linux: Python, `git` and `g++` run on it, through
-`hal/linux/malloc-shim`, in that library's tests. Elsewhere you bring the memory.
+Ready for programs on Linux and Windows: on Linux, Python, `git` and `g++` run on it,
+through `hal/linux/malloc-shim`, in that library's tests. Elsewhere you bring the memory,
+in a line.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: what the program holds
-  now is a difference of two numbers, and `held` alone is too much after a `give_back()`
-  while blocks are out. Wanted: `heap::stats().in_use`.
-- `static provider& memory() noexcept {` breaks 3: a heap over memory of your own takes
-  twenty lines, most of them the same for everyone. Wanted:
-  `using heap = vtr::gheap::heap_over<my_pages, my_entropy>;`.
-- "A ready-made heap anywhere but on Linux" breaks 4: a Windows program writes those lines
-  first. Wanted: `vtr::gheap::general_heap` there too.
-- `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
-  breaks 2, a little: a refused allocation ends the program, where a reader of standard
-  C++ expects an exception. Wanted: the same line, and `std::bad_alloc`.
+- "Small blocks that stay cost more" breaks 4: 2 MiB of blocks can keep 198. Wanted: a
+  bound that sees the bytes in use, and not only the pages, and a `give_back()` that also
+  returns the 4 KiB pages on which nothing is left.

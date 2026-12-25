@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <vtr/telemetry/counters.hpp>
+#include <vtr/telemetry/histogram.hpp>
 
 // guide: parts
+namespace telemetry = vtr::telemetry;
+using telemetry::counter, telemetry::gauge, telemetry::peak;
+
 struct ticket_office {
-  std::uint64_t free_seats = 80;
-  std::uint64_t sold = 0;
-  std::uint64_t refused = 0;
+  std::uint64_t free_seats = 80, sold = 0, refused = 0;
 
   void sell(std::uint64_t tickets) {
     if (tickets > free_seats) {
@@ -20,22 +22,25 @@ struct ticket_office {
     free_seats -= tickets;
   }
   void report(auto& emit) const {
-    const vtr::telemetry::metric numbers[] = {
-        {"sold", sold}, {"refused", refused}, vtr::telemetry::gauge("free_seats", free_seats)};
-    emit("tickets", numbers);
+    emit("tickets", counter("sold", sold), counter("refused", refused),
+         gauge("free_seats", free_seats));
   }
 };
 
 struct popcorn_stand {
-  std::uint64_t queue = 0;
-  std::uint64_t longest_queue = 0;
+  std::uint64_t queue = 0, longest_queue = 0;
+  telemetry::histogram<3> waited{30, 60, 300}; // seconds
+  int freezer = -18;                           // degrees Celsius
 
   void arrive() { longest_queue = std::max(longest_queue, ++queue); }
-  void serve() { queue -= queue > 0 ? 1 : 0; }
+  void serve(std::uint64_t seconds) {
+    --queue;
+    waited.add(seconds);
+  }
   void report(auto& emit) const {
-    const vtr::telemetry::metric numbers[] = {vtr::telemetry::gauge("queue", queue),
-                                              vtr::telemetry::peak("longest_queue", longest_queue)};
-    emit("popcorn", numbers);
+    emit("popcorn", gauge("queue", queue), peak("longest_queue", longest_queue),
+         gauge("freezer_celsius", freezer));
+    waited.report(emit, "popcorn.waited_seconds");
   }
 };
 // guide: end

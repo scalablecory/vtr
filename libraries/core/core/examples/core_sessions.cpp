@@ -4,17 +4,11 @@
 #include <vtr/core/intrusive.hpp>
 
 // guide: session
-struct session : vtr::list_hook {
+struct session : vtr::auto_unlink_hook {
   const char* name;
   int heard = 0; // when, in seconds
 
   explicit session(const char* n) : name(n) {}
-  session(const session&) = delete; // a copy would have the links of the original
-  session& operator=(const session&) = delete;
-  ~session() {
-    if (linked())
-      vtr::intrusive_list<session>::erase(*this);
-  }
 };
 // guide: end
 
@@ -31,9 +25,10 @@ public:
     while (!quietest_first_.empty() && now - quietest_first_.front().heard >= 60)
       std::printf("%3d s: %s was quiet for a minute\n", now, quietest_first_.pop_front()->name);
   }
-  void show(int now) {
+  void show(int now) const {
     std::printf("%3d s:", now);
-    quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });
+    for (const session& s : quietest_first_)
+      std::printf(" %s", s.name);
     std::printf("\n");
   }
 

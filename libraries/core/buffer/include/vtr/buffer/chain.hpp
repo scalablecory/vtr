@@ -1,9 +1,10 @@
-// Bounded sequence of slices viewed as one logical byte string, with a cursor for parsing
-// across segment boundaries, and a bounded scatter/gather vector (decision 0012).
+// Bounded sequence of leases or slices read as one byte string: found in, copied from and
+// consumed across the places where it was cut (decision 0012).
 #pragma once
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -37,18 +38,30 @@ public:
   [[nodiscard]] std::size_t segments() const noexcept { return count_; }
   [[nodiscard]] std::size_t size() const noexcept { return bytes_; }
   [[nodiscard]] bool full() const noexcept { return count_ == N; }
-  [[nodiscard]] const Slice& segment(std::size_t i) const noexcept { return segs_[i]; }
+  // Piece `i` of segments(); past them it panics.
+  [[nodiscard]] const Slice& segment(std::size_t i) const noexcept {
+    VTR_ASSERT(i < count_);
+    return segs_[i];
+  }
 
-  // False when the chain is full; `s` is then released. A piece of no bytes needs no place:
-  // it is released and the answer is true, full or not.
-  [[nodiscard]] bool push_back(Slice s) noexcept {
-    if (s.size() == 0)
+  // False when the chain is full; the caller then still has `piece`. A piece of no bytes needs
+  // no place: it is released and the answer is true, full or not.
+  [[nodiscard]] bool push_back(Slice&& piece) noexcept {
+    if (piece.size() == 0) {
+      piece.reset();
       return true;
+    }
     if (count_ == N)
       return false;
-    bytes_ += s.size();
-    segs_[count_++] = std::move(s);
+    bytes_ += piece.size();
+    segs_[count_++] = std::move(piece);
     return true;
+  }
+  // A copy of `piece`, where slices can be copied.
+  [[nodiscard]] bool push_back(const Slice& piece) noexcept
+    requires std::copy_constructible<Slice>
+  {
+    return push_back(Slice(piece));
   }
 
   // Drops n bytes from the front, releasing segments that become empty.
@@ -73,6 +86,7 @@ public:
   }
 
   // Copies up to out.size() bytes starting at logical offset `from`; returns bytes copied.
+  // `out` is not in the chain's own storage.
   std::size_t copy_out(std::size_t from, std::span<std::byte> out) const noexcept {
     std::size_t done = 0;
     for (std::size_t i = 0; i < count_ && done < out.size(); ++i) {
@@ -121,30 +135,6 @@ private:
   std::array<Slice, N> segs_{};
   std::size_t count_ = 0;
   std::size_t bytes_ = 0;
-};
-
-// Bounded scatter/gather list of borrowed spans for vectored submission.
-template <std::size_t N>
-class io_vector {
-public:
-  [[nodiscard]] bool push_back(std::span<const std::byte> s) noexcept {
-    if (count_ == N)
-      return false;
-    v_[count_++] = s;
-    total_ += s.size();
-    return true;
-  }
-  [[nodiscard]] std::size_t count() const noexcept { return count_; }
-  [[nodiscard]] std::size_t total() const noexcept { return total_; }
-  [[nodiscard]] std::span<const std::span<const std::byte>> spans() const noexcept {
-    return {v_.data(), count_};
-  }
-  static constexpr std::size_t capacity = N;
-
-private:
-  std::array<std::span<const std::byte>, N> v_{};
-  std::size_t count_ = 0;
-  std::size_t total_ = 0;
 };
 
 } // namespace vtr

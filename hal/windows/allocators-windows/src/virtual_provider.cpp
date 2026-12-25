@@ -55,4 +55,22 @@ void virtual_provider::deallocate(std::span<std::byte> s, std::size_t) noexcept 
   release_if_empty(info.AllocationBase);
 }
 
+page_size_set virtual_provider::page_sizes() const noexcept { return {page_size()}; }
+
+std::expected<backed_run, alloc_error>
+virtual_provider::allocate_huge(std::size_t bytes, std::size_t align, std::size_t page) noexcept {
+  const std::size_t smallest = page_size();
+  if (const auto refused = huge_request_error(bytes, align, page, smallest))
+    return std::unexpected(*refused);
+  const auto run = allocate(bytes, align > page ? align : page);
+  if (!run)
+    return std::unexpected(run.error());
+  return backed_run{*run, smallest};
+}
+
+bool virtual_provider::decommit(std::span<std::byte> span) noexcept {
+  VTR_ASSERT(whole_pages(span, page_size()));
+  return ::DiscardVirtualMemory(span.data(), span.size()) == ERROR_SUCCESS;
+}
+
 } // namespace vtr::alloc

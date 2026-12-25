@@ -6,19 +6,23 @@
 //   hugetlb_provider  huge pages come from the kernel's reserved pool (MAP_HUGETLB) first.
 #pragma once
 
+#include <atomic>
+#include <cstddef>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
 
 namespace vtr::alloc {
 
-// Maps and unmaps each allocation. Not thread-safe: one owner.
+// Maps and unmaps each allocation. Any thread may call it, as two heaps over one do.
 class mmap_provider {
 public:
   std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t n,
                                                             std::size_t align) noexcept;
   void deallocate(std::span<std::byte> s, std::size_t align) noexcept;
   [[nodiscard]] std::size_t page_size() const noexcept;
-  [[nodiscard]] std::size_t mapped_bytes() const noexcept { return mapped_; }
+  [[nodiscard]] std::size_t mapped_bytes() const noexcept {
+    return mapped_.load(std::memory_order_relaxed);
+  }
 
   // The base page, and the transparent huge page's size unless the system has them off
   // (/sys/kernel/mm/transparent_hugepage/enabled is "never", or is not there). The first call
@@ -33,12 +37,13 @@ public:
   bool decommit(std::span<std::byte> span) noexcept;
 
 protected:
-  std::size_t mapped_ = 0; // bytes mapped and not yet unmapped
+  std::atomic<std::size_t> mapped_ = 0; // bytes mapped and not yet unmapped; a count alone
 
 private:
   [[nodiscard]] std::size_t transparent_page() const noexcept;
   static constexpr std::size_t unread = 1;
-  mutable std::size_t transparent_ = unread; // the transparent huge page's size, 0 for none
+  // The transparent huge page's size, 0 for none. Two threads may both read it: the same.
+  mutable std::atomic<std::size_t> transparent_ = unread;
 };
 
 // An mmap_provider whose huge requests take reserved huge pages (2 MiB or 1 GiB, set aside
