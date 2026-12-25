@@ -224,7 +224,7 @@ def main():
             if len(re.findall(r'GET /fetch HTTP/1.1 %d ' % status, lines)) != count:
                 raise RuntimeError('fetch status %d not logged exactly %d times' %
                                    (status, count))
-        # The upstream fetch is an operation under the request that made it (decision 0238:
+        # The upstream fetch is an operation under the request that made it (decision 0244:
         # the handler's web::cause): its start names the request's number as its parent.
         shown = plain(out)
         parents = set(re.findall(r'^\S+ I http > #(\d+) \S+ GET /fetch HTTP/1\.1$', shown, re.M))

@@ -5,7 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Added: an observer may have `probe_sent(round, rounds, hostname)`, told after each probe
-  of the name is sent, so a log shows a name's claim with its probes (decision 0238). An
+  of the name is sent, so a log shows a name's claim with its probes (decision 0244). An
   observer without it costs nothing.
 - Usage guide unchanged: its observer example shows the state changes, which stay the
   observer's main use.

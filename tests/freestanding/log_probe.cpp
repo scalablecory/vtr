@@ -2,7 +2,7 @@
 // operations and run-time levels (header templates no library source builds) on a logger
 // with level slots, so their code is compiled for every freestanding target, the 32-bit
 // ones (qemu-cortex-m, qemu-riscv32) included, and the token's size is checked at each
-// pointer width (decision 0238). Built, never run.
+// pointer width (decision 0244). Built, never run.
 #include <cstddef>
 #include <cstdint>
 #include <string_view>

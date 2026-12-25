@@ -83,7 +83,7 @@ options from the state.
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers through the host view | all |
 | `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
-| `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0238), and the carrier's changes (below) | all |
+| `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0244), and the carrier's changes (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
@@ -385,7 +385,7 @@ fetcher a `web::fetch_hook`, unset without the log, one test per get.
 `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
 display's entry.
 
-What takes time is a `log::operation` (decision 0238): a request (its start when its head
+What takes time is a `log::operation` (decision 0244): a request (its start when its head
 has come, its end with the status), the fetcher's get (under the request whose handler
 took a `web::cause`, a step when it connects), each DNS lookup, TLS handshake, NTP query,
 mDNS claim (probes and announcing as its steps; failed when the address goes, cancelled

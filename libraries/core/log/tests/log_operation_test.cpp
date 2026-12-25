@@ -1,4 +1,4 @@
-// Operations and run-time levels (decision 0238): the start, progress and end records and
+// Operations and run-time levels (decision 0244): the start, progress and end records and
 // what ties them (id, parent, start instant), the token's ends (its destructor, a move, an
 // assignment), a drop while an operation is open, levels changed while the program runs
 // (also in the middle of an operation), the compiled-out token, and the console's lines.

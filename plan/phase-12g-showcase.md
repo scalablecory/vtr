@@ -1890,7 +1890,7 @@ line), each part's absence still proven by a footprint gate.
 
     Claude's reading, the design the mockup shows (the lead, 2026-12-24); a decision
     record for the breadcrumb format comes first, a proposal until the owner accepts it:
-    - [x] (j1) Breadcrumbs in `libraries/core/log` (decision 0238, proposed): an operation
+    - [x] (j1) Breadcrumbs in `libraries/core/log` (decision 0244, proposed): an operation
           emits `start` (id, time, category, text, parent id), `progress` (id, a short
           state) and `end` (id, time, result) records into the log's stream; its token
           lives in the coroutine frame and allocates nothing, and its destructor writes

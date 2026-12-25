@@ -34,7 +34,7 @@ void refused() {
 #elif VTR_CASE == 7
   lg.info<log::cat::app, "one {a}">(1, 2);
 #elif VTR_CASE == 8
-  // An operation's message leaves the last field slot to its link (decision 0238 item 2).
+  // An operation's message leaves the last field slot to its link (decision 0244 item 2).
   auto op = lg.start<log::cat::app, "{a}{b}{c}{d}{e}{f}">(1, 2, 3, 4, 5, 6);
 #elif VTR_CASE == 9
   // With level slots, a category's id must have one.

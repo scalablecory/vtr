@@ -1,4 +1,4 @@
-// Operations (decision 0238): what a log line that evolves is made of. An operation is a
+// Operations (decision 0244): what a log line that evolves is made of. An operation is a
 // `start` record (its label), any number of `progress` records (its state now) and one end
 // (`done`, `failed` or `cancelled`: its result), tied by an id; every one of them also
 // carries the operation's parent's id and the instant it started (record::op_id, parent,
@@ -15,7 +15,7 @@
 // no line open. A closed token (ended, moved from, default-constructed, or started while
 // its category was off at run time) ignores every call.
 //
-// Filtering (decision 0238 items 5 and 7): the start's level and category decide. Compiled
+// Filtering (decision 0244 items 5 and 7): the start's level and category decide. Compiled
 // out, the token is an empty type and every call on it is nothing (no clock read, no copy);
 // off at run time, it is closed (one branch per call). The progress and end records of an
 // open operation are written whatever the level is by then, so an operation started while

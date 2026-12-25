@@ -1,4 +1,4 @@
-"""The event log's operation lines as the hello-web tests read them (decision 0238).
+"""The event log's operation lines as the hello-web tests read them (decision 0244).
 
 log::console_sink writes an operation's record with a mark and its number after the
 category, an end's time since the start in brackets, and a start's parent at the end:

@@ -267,7 +267,7 @@ private:
     if constexpr (reports_anything<Reports>)
       self->report(e);
   }
-  // An association event to the event log: a query's start and end (decision 0238), the
+  // An association event to the event log: a query's start and end (decision 0244), the
   // rest as lines of their own.
   void report(const ntp::association_event& e) noexcept
     requires reports_anything<Reports>

@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- Operations (decision 0238): `logger::start` returns an `operation` token
+- Operations (decision 0244): `logger::start` returns an `operation` token
   (`vtr/log/operation.hpp`) whose `progress`, `done`, `failed` and `cancel` write records
   of a new `kind` carrying the operation's id, its parent's and its start's instant; a
   token nothing ended writes `cancelled` when it goes; `release()` and `logger::resume`

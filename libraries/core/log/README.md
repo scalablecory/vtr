@@ -1,7 +1,7 @@
 # log
 
 Status: experimental (0.1.0). Decision 0108 (items 20 to 23); operations and run-time
-levels, decision 0238.
+levels, decision 0244.
 
 Names: target `vtr::log`, include `<vtr/log/...>`, namespace `vtr::log`.
 
@@ -23,7 +23,7 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
 - Groups: a caller that logs several records as one entry (a list a line each) asks
   `room()` first and refuses the group with `refuse(count)` when its ring cannot take it
   whole, so the entry is logged whole or not at all, its records counted as drops.
-- Operations (decision 0238): `start` returns a move-only token for something that takes
+- Operations (decision 0244): `start` returns a move-only token for something that takes
   time (a request, a lookup, a handshake); its `progress`, `done`, `failed` and
   `cancelled` records carry its id, its parent's and its start's instant, so a sink draws
   a line that evolves, with its elapsed time and the operations under it. A token nothing
@@ -205,7 +205,7 @@ the wait, and unregistered however the wait ends.
 - Changing which categories are compiled in at run time: a run-time level only raises a
   category's threshold above `min_level`, or turns it off and on.
 - An ambient current operation (a parent found without being passed): parents are passed
-  explicitly (decision 0238 item 12).
+  explicitly (decision 0244 item 12).
 
 ## Verification
 

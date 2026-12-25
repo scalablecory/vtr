@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A handler may take a `web::cause` (`vtr/web/cause.hpp`, decision 0238): the event log's
+- A handler may take a `web::cause` (`vtr/web/cause.hpp`, decision 0244): the event log's
   operation its request is, from a `web::cause_source` state the host binds when some
   route takes one (`binds_cause`), else id 0. `basic_fetcher::get` takes one as its last
   parameter, defaulted to none, and reports each get to a `fetch_hook` (`report_to`):

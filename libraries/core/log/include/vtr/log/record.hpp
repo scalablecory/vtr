@@ -84,7 +84,7 @@ struct text_span {
   bool truncated; // the caller's text was longer than the room left for it
 };
 
-// What a record of an operation carries besides its id (decision 0238 item 2), in its last
+// What a record of an operation carries besides its id (decision 0244 item 2), in its last
 // field slot: the instant the operation started and its parent's id (0: none). Trivial, as
 // a union member.
 struct operation_link {
@@ -111,7 +111,7 @@ struct name_span {
   std::uint8_t length = 0;
 };
 
-// What a record is (decision 0238 item 1): a one-shot event, or one of an operation's
+// What a record is (decision 0244 item 1): a one-shot event, or one of an operation's
 // records (vtr/log/operation.hpp), or the drain's drop warning. Static, in the site.
 enum class kind : std::uint8_t {
   event,     // a one-shot record (logger::info and the others)
@@ -175,7 +175,7 @@ struct record {
   [[nodiscard]] std::size_t field_count() const noexcept { return where->field_count; }
   [[nodiscard]] log::kind kind() const noexcept { return where->kind; }
 
-  // The field slot an operation record keeps its link in (decision 0238 item 2), past the
+  // The field slot an operation record keeps its link in (decision 0244 item 2), past the
   // at most `max_fields - 1` fields its message has.
   static constexpr std::size_t link_slot = max_fields - 1;
   // For a record of an operation (of_operation(kind())): its id, its parent's (0: none),

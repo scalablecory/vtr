@@ -1,4 +1,4 @@
-# 0238: The asynchronous log: operations as start, progress and end records, and run-time levels
+# 0244: The asynchronous log: operations as start, progress and end records, and run-time levels
 
 - Status: proposed
 - Date: 2026-12-24

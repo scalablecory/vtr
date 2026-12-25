@@ -1,4 +1,4 @@
-// The operation a handler's work belongs to (decision 0238 item 12): a handler that takes a
+// The operation a handler's work belongs to (decision 0244 item 12): a handler that takes a
 // `web::cause` parameter (by value) is given the id of the event log's operation that its
 // request is, and passes it on to the work it starts (web::basic_fetcher::get), so a log
 // draws that work under the request. Its id is 0 when there is none: a host without an event

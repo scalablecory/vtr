@@ -2,7 +2,7 @@
 // 0108 item 24): `logged_handler<Handler, Events>` is an http handler of the same kind as
 // `Handler` (buffered, awaited, or mixed: web::router's; a mixed handler's streamed
 // requests are reported when their stream ends), which tells `Events` what was asked and
-// by whom before it calls it, and what was answered after (decision 0238: a request is an
+// by whom before it calls it, and what was answered after (decision 0244: a request is an
 // operation, its start before the handler and its end after):
 //
 //   op = events.request_started(head, peer)    before the handler; `op` is what Events

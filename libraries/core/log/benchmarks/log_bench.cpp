@@ -121,7 +121,7 @@ BENCHMARK("log: the same console line through a text_target", n) {
   }
 }
 
-// Operations and run-time levels (decision 0238): a start and a done in each mode, and an
+// Operations and run-time levels (decision 0244): a start and a done in each mode, and an
 // ordinary record through a logger with level slots, kept and turned off.
 namespace {
 struct slotted : vtr::log::config {

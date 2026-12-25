@@ -3,7 +3,7 @@
 //   12:04:31.207 I dhcp lease 10.0.2.15 for 86400s
 //   +2.051 W log  dropped 3 records on core 0
 //
-// An operation's records (vtr/log/operation.hpp; decision 0238 item 10) are lines tied by
+// An operation's records (vtr/log/operation.hpp; decision 0244 item 10) are lines tied by
 // id: a mark, the id, an end's elapsed time, the message, and a start's parent:
 //
 //   +1.204 I http > #41 GET /now from 192.168.100.31
@@ -198,7 +198,7 @@ private:
 // Columns the console and the display pad a category's name to.
 inline constexpr std::size_t category_columns = 4;
 
-// The mark before an operation record's id (decision 0238 item 10): `>` a start, `~` a
+// The mark before an operation record's id (decision 0244 item 10): `>` a start, `~` a
 // progress, `<` a done or cancelled end, `x` a failed one. ASCII, so the serial console,
 // the display's font and tools/test-runner/screen_text.py all read it; change them together.
 constexpr std::string_view operation_marker(kind what) noexcept {

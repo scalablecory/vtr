@@ -3,7 +3,7 @@
 // message, and a console line is `console_columns` wide (the display's text grid at
 // 800x480, and a terminal's 100), so a request line's fields share `message_columns`. The
 // peer's address, the version, the status and the operation's mark, id and elapsed time
-// (decision 0238) are as long as they are; a peer's
+// (decision 0244) are as long as they are; a peer's
 // method over `method_columns`, then its target, is shortened to fit, its longest prefix
 // that fits followed by "...". A width is the escaped text's (vtr/log/text.hpp: a byte the
 // log escapes takes four columns, a UTF-8 character one), and a shortened text also fits

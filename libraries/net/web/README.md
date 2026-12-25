@@ -182,7 +182,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   fresh `http::client`; `fetch_hook`, where a host's event log hears each get start,
   connect and end, under the cause it was given.
 - `include/vtr/web/cause.hpp`: `cause`, the event log's operation a handler's work is
-  done for, and `cause_source`, the state a host binds to give it (decision 0238).
+  done for, and `cause_source`, the state a host binds to give it (decision 0244).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`.
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,

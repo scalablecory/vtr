@@ -85,7 +85,7 @@ struct fetch_stats {
   http::client_stats client{}; // every get's client, summed as each get ends
 };
 
-// A get's operation in the host's event log (decision 0238), as the fetcher's hook carries
+// A get's operation in the host's event log (decision 0244), as the fetcher's hook carries
 // it from the get's start to its end: the host's values (log::op_parts), opaque here.
 struct fetch_trace {
   std::uint32_t id = 0, parent = 0;

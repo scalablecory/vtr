@@ -451,7 +451,7 @@ def stop_problem(proc):
 
 
 # Requests made while nobody reads stderr: each logs two lines (its start and its end, an
-# operation: decision 0238) of 40 to 60 bytes, so far more than the one page the pipe is
+# operation: decision 0244) of 40 to 60 bytes, so far more than the one page the pipe is
 # cut to holds.
 STALLED_REQUESTS = 300
 STALLED_LINES = 2 * STALLED_REQUESTS

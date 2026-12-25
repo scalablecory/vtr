@@ -88,7 +88,7 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 
 hello.cpp also passes
 `web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)` (decision 0108
-items 23 to 28, decision 0238; `platforms/web-host/README.md`, "The event log"): the event
+items 23 to 28, decision 0244; `platforms/web-host/README.md`, "The event log"): the event
 log with a level per category that can change while it runs, NTP's debug lines (each slew)
 on from the start. What takes time is an operation, a line when it starts (`>`), its steps
 (`~`) and its end (`<`, or `x` when it failed), tied by its number and with the time it
