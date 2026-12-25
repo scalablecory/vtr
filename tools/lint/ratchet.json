@@ -890,6 +890,7 @@
   "libraries/media/audio-transition/tests/test.cpp": ["local `p` in `TEST_CASE(\"transition: nested dynamics readiness live equivalence and later-child alias rights\")`"],
   "libraries/media/color/include/vtr/color/convert.hpp": ["member `m` of `bradford`", "member `m` of `cat02`", "member `m` of `cat16`", "member `m` of `von_kries`", "member `m` of `xyz_scaling`", "parameter `c` of `convert`", "parameter `c` of `convert`"],
   "libraries/media/color/include/vtr/color/difference.hpp": ["parameter `k` of `delta_e_2000`", "parameter `k` of `delta_e_94`", "parameter `x` of `delta_e_2000`", "parameter `x` of `delta_e_76`", "parameter `x` of `delta_e_ok`", "parameter `y` of `delta_e_2000`", "parameter `y` of `delta_e_76`", "parameter `y` of `delta_e_ok`"],
+  "libraries/media/audio/include/vtr/audio/effects.hpp": ["member `q` of `filter`"],
   "libraries/media/color/include/vtr/color/format.hpp": ["parameter `c` of `encode`", "parameter `q` of `dequantize_unorm`", "parameter `v` of `quantize_unorm`", "parameter `w` of `decode_alpha`", "parameter `w` of `decode`", "parameter `w` of `store`"],
   "libraries/media/color/include/vtr/color/gamut.hpp": ["parameter `c` of `clip`", "parameter `c` of `in_gamut`"],
   "libraries/media/color/include/vtr/color/hdr.hpp": ["name `l` in `hlg_transfer::from_linear`", "name `l` in `to_linear`", "parameter `c` of `hlg_inverse_ootf`", "parameter `c` of `hlg_ootf`", "parameter `e` of `pq_eotf`", "parameter `v` of `hlg_transfer::to_linear`", "parameter `v` of `to_linear`"],
@@ -900,6 +901,7 @@
   "libraries/media/contour/include/vtr/contour/dynamics.hpp": ["parameter `n` of `dynamics_stage::alias_fault`", "parameter `n` of `dynamics_stage::aliases`", "parameter `n` of `dynamics_stage::conflicts_region`", "parameter `p` of `dynamics_stage::alias_fault`", "parameter `p` of `dynamics_stage::aliases`", "parameter `p` of `dynamics_stage::conflicts_region`"],
   "libraries/media/filter-design/include/vtr/filter_design/bands.hpp": ["parameter `q` of `normalized_bandpass`"],
   "libraries/media/filter-design/include/vtr/filter_design/design.hpp": ["parameter `a` of `bilinear`", "parameter `b` of `bilinear`", "parameter `q` of `peaking`", "parameter `u` of `factor_cubic`", "parameter `v` of `factor_cubic`", "parameter `w` of `factor_cubic`"],
+  "libraries/media/filter-design/include/vtr/filter_design/named.hpp": ["member `q` of `boost`", "member `q` of `cut`"],
   "libraries/media/gain-curve/include/vtr/gain_curve/compression.hpp": ["parameter `c` of `prepared_compression::prepare`", "parameter `c` of `reduction`", "parameter `c` of `valid`"],
   "libraries/media/signal-envelope/include/vtr/signal_envelope/envelope.hpp": ["parameter `c` of `evaluate`", "parameter `c` of `smooth`", "parameter `s` of `evaluate`"],
   "libraries/media/signal-filter/include/vtr/signal_filter/section.hpp": ["parameter `c` of `advance`", "parameter `c` of `evaluate`", "parameter `c` of `project_state`", "parameter `c` of `validate`", "parameter `h` of `project_state`", "parameter `h` of `record`", "parameter `r` of `finite`", "parameter `s` of `advance`", "parameter `s` of `evaluate`", "parameter `x` of `evaluate`"],
@@ -1336,6 +1338,7 @@
  },
  "heavy-include": {
   "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["include <memory>"],
+  "libraries/media/wav/include/vtr/wav/file.hpp": ["include <fstream>"],
   "tools/bench/include/vtr/bench/bench.hpp": ["include <chrono>", "include <fstream>", "include <thread>"]
  },
  "value-call": {

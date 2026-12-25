@@ -2,10 +2,17 @@
 
 You know what you want to hear: less rumble, more of the voice, that whistle gone. A
 filter wants five numbers. This library works them out, from a pitch, a width and a
-number of decibels, or from a textbook's formula, or from the parts of a circuit.
+number of decibels, or from a textbook's formula, or from the parts of a circuit. If you
+have a sound and want it changed, [`audio`](../audio/USAGE.md) does both steps at once;
+this is for a sensor, a motor, a curve on a screen, or a loop of your own.
 
 ![An equalizer curve: down at 100 Hz and 350 Hz, up at 3500
 Hz](examples/design_picture.svg)
+
+**In Python, look at [SciPy](https://docs.scipy.org/doc/scipy/reference/signal.html)
+first:** its `signal` module designs far more kinds, and draws them. What it cannot do is
+work inside your program. These functions do, when a knob turns or a sensor reports
+another rate, on a board without an operating system too: no allocation, nothing thrown.
 
 ## A first program
 
@@ -15,37 +22,25 @@ The equalizer above, for a dull recording of a voice.
 ```cpp
 // An equalizer for a dull recording of a voice, and what it does at each pitch.
 #include <array>
-#include <cmath>
-#include <complex>
 #include <cstdio>
-#include <numbers>
-#include <vtr/filter_design/design.hpp>
+#include <vtr/filter_design/named.hpp>
+#include <vtr/filter_design/response.hpp>
 
-using namespace vtr::filter_design;
-
-// How much louder a section makes a tone of `hz`, in dB.
-double response(const section& s, double rate, double hz) {
-  const auto z = std::polar(1.0, -2 * std::numbers::pi * hz / rate);
-  return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));
-}
+namespace design = vtr::filter_design;
 
 int main() {
   const double rate = 48000; // samples a second
-  const std::array bands{
-      peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band
-      peaking(rate, 350, 1.2, -4), // less mud
-      peaking(rate, 3500, 0.9, 5), // more consonants
-  };
-
-  for (const double hz : {50, 100, 200, 350, 700, 1400, 3500, 7000, 14000}) {
-    double db = 0;
-    for (const auto& band : bands) {
-      if (!band)
-        return 1;
-      db += response(*band, rate, hz);
-    }
-    std::printf("%5.0f Hz %+5.1f dB\n", hz, db);
+  const auto rumble = design::peaking(rate, {.hz = 100, .q = 0.7, .db = -6});
+  const auto mud = design::peaking(rate, {.hz = 350, .q = 1.2, .db = -4});
+  const auto consonants = design::peaking(rate, {.hz = 3500, .q = 0.9, .db = 5});
+  if (!rumble || !mud || !consonants) {
+    std::puts("a filter that this sample rate cannot have");
+    return 1;
   }
+
+  const std::array equalizer{*rumble, *mud, *consonants};
+  for (const double hz : {50, 100, 200, 350, 700, 1400, 3500, 7000, 14000})
+    std::printf("%5.0f Hz %+5.1f dB\n", hz, design::response_db(equalizer, rate, hz));
 }
 ```
 
@@ -62,16 +57,15 @@ int main() {
 14000 Hz  +0.2 dB
 ```
 
-`peaking` takes the samples a second, the pitch in the middle, how narrow the band is, and
-the decibels there. How narrow is Q, the pitch divided by the width: at 0.7 the band is
-about two octaves wide, at 1.4 one. It returns a `std::expected`: a `section`, which holds
-the five numbers, or an `error`. `response` belongs to this program: it asks a section
-what it does to a tone, and `#include <complex>` does the work. Link `vtr::filter-design`.
+`hz` is the pitch in the middle, `db` how much louder it gets there, and `q` how narrow
+the band is, the pitch divided by the width: at 0.7 it is about two octaves wide, at 1.4
+one. Each call returns a `std::expected`: a `section`, which holds the five numbers, or an
+`error`. `response_db` says what sections in a row do to a pitch. Link
+`vtr::filter-design`.
 
-To hear it, give the sections to [`audio-process`](../audio-process/USAGE.md), which runs
-them over a sound, or to [`signal-filter`](../signal-filter/USAGE.md), which runs one over
-any row of numbers. A knob that turns needs new sections, not a new library: work them out
-again when it has moved, not for each sample.
+To run them over any row of numbers, give the sections to
+[`signal-filter`](../signal-filter/USAGE.md). A knob that turns needs new sections, not a
+new library: work them out again when it has moved, not for each sample.
 
 (`examples/design_picture.cpp` draws the picture; the dashed lines are the three bands.)
 
@@ -79,60 +73,85 @@ again when it has moved, not for each sample.
 
 ## Cut the lows, the highs or one whistle
 
-For these three you write the formula, and `bilinear` makes the section: it takes a filter
-as textbooks have it, a fraction of two polynomials in `s`, the constant first. `design`
-is short for `vtr::filter_design`.
+The filters that people ask for by name, in `<vtr/filter_design/named.hpp>`. `design` is
+short for `vtr::filter_design`.
 
 <!-- example: examples/design_cut.cpp#shapes -->
 ```cpp
-using result = std::expected<design::section, design::error>;
-
-// `hz` as the textbook's w, bent so that it comes out of `bilinear` in the right place.
-double corner(double rate, double hz) { return 2 * rate * std::tan(std::numbers::pi * hz / rate); }
-
-// Butterworth, 12 dB an octave: 1 / (1 + 1.41 s/w + (s/w)^2), and (s/w)^2 over the same.
-result low_pass(double rate, double hz) {
-  const double w = corner(rate, hz);
-  return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);
-}
-result high_pass(double rate, double hz) {
-  const double w = corner(rate, hz);
-  return design::bilinear({0, 0, 1 / (w * w)}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);
-}
-// Takes out `hz` and little else; the larger `q`, the less.
-result notch(double rate, double hz, double q) {
-  const double w = corner(rate, hz);
-  return design::bilinear({1, 0, 1 / (w * w)}, {1, 1 / (q * w), 1 / (w * w)}, rate);
-}
+const auto low = design::low_pass(rate, {.hz = 1000});
+const auto high = design::high_pass(rate, {.hz = 1000});
+const auto whistle = design::notch(rate, {.hz = 1000, .q = 10});
+const auto band = design::band_pass(rate, {.hz = 1000, .q = 2});
+const auto bright = design::high_shelf(rate, {.hz = 1000, .db = 6});
+const auto steep = design::butterworth_low_pass<4>(rate, 1000); // two sections
 ```
 
-The three at 1 kHz, in dB; at -100 there is nothing left. The last column is a fourth,
-which keeps one band and has a function: `design::normalized_bandpass(rate, hz, q)`, in
-`<vtr/filter_design/bands.hpp>`.
+All six at 1 kHz, in dB; at -100 there is nothing left.
 
 <!-- output: examples/design_cut.out -->
 ```text
-            low    high   notch    band
-  125 Hz      0     -36       0     -24
-  250 Hz      0     -24       0     -18
-  500 Hz      0     -12       0     -10
-  900 Hz     -2      -4      -1      -1
- 1000 Hz     -3      -3    -100       0
- 1100 Hz     -4      -2      -1      -1
- 2000 Hz    -12       0       0     -10
- 4000 Hz    -24       0       0     -18
- 8000 Hz    -38       0       0     -25
+             low    high   notch    band   shelf   steep
+  125 Hz       0     -36       0     -24       0       0
+  250 Hz       0     -24       0     -18       0       0
+  500 Hz       0     -12       0     -10       0       0
+  900 Hz      -2      -4      -1      -1       2      -2
+ 1000 Hz      -3      -3    -100       0       3      -3
+ 1100 Hz      -4      -2      -1      -1       4      -5
+ 2000 Hz     -12       0       0     -10       6     -24
+ 4000 Hz     -24       0       0     -18       6     -49
+ 8000 Hz     -38       0       0     -25       6     -76
 ```
 
-A steeper cut is several of these in a row, and their decibels add up. For the well-known
-one that falls twice as fast (Butterworth, 24 dB an octave), run two low-passes, or two
-high-passes: the first with 1.848 where `sqrt2` stands, the second with 0.765.
+There is a `low_shelf` too, which changes what is below the pitch. Without a `q`, the
+low-pass and the high-pass are the flattest there are (Butterworth). A steeper one is
+several sections in a row: `butterworth_low_pass<4>` falls by 24 dB for each octave,
+`<8>` by 48. A narrower notch takes less with it, and needs longer until the whistle is
+gone. With these an equalizer is three lines and its curve a fourth:
+
+<!-- example: examples/design_equalizer.cpp -->
+```cpp
+// An equalizer of three filters that people ask for by name, and its curve.
+#include <array>
+#include <cstdio>
+#include <vtr/filter_design/named.hpp>
+#include <vtr/filter_design/response.hpp>
+
+namespace design = vtr::filter_design;
+
+int main() {
+  const double rate = 48000;
+  const auto rumble = design::high_pass(rate, {.hz = 40});
+  const auto warmth = design::low_shelf(rate, {.hz = 200, .db = 4});
+  const auto boom = design::peaking(rate, {.hz = 100, .q = 2, .db = -6});
+  if (!rumble || !warmth || !boom) {
+    std::puts("a filter that this sample rate cannot have");
+    return 1;
+  }
+  const std::array equalizer{*rumble, *warmth, *boom};
+  for (const double hz : {20, 40, 60, 100, 200, 400})
+    std::printf("%4.0f Hz %5.1f dB\n", hz, design::response_db(equalizer, rate, hz));
+}
+```
+
+<!-- output: examples/design_equalizer.out -->
+```text
+  20 Hz  -8.4 dB
+  40 Hz   0.6 dB
+  60 Hz   2.1 dB
+ 100 Hz  -2.4 dB
+ 200 Hz   1.4 dB
+ 400 Hz   0.1 dB
+```
+
+The pitch that you name is exact at each sample rate. Near half of the rate the curves get
+narrower than a circuit's, since there is nothing beyond.
 
 ## Copy a circuit
 
 A loudspeaker sends the high notes to its tweeter through two capacitors and a coil. This
-gives the same filter from the parts list. Three such parts make a polynomial of the third
-degree, and a section has room for two: `factor_cubic` splits it.
+gives the same filter from the parts list. `bilinear` takes a filter as textbooks have it,
+a fraction of two polynomials in `s`, the constant first. Three such parts make a
+polynomial of the third degree, and a section has room for two: `factor_cubic` splits it.
 
 <!-- example: examples/design_circuit.cpp#circuit -->
 ```cpp
@@ -169,14 +188,16 @@ circuits and by the copy:
 
 `factor_cubic` returns its three numbers in a struct, or an `error`. It wants `u`, `v` and
 `w` above 0, and `u * v` above `w`, as these parts give whatever their values. The `true`
-says that a section is of the first degree. Near half the sample rate a copy falls away
-from its circuit; here 96000 samples a second keep the two together, and `corner`, above,
-would move one pitch into place.
+says that a section is of the first degree.
+
+Near half the sample rate a copy falls away from its circuit; here 96000 samples a second
+keep the two together. At a lower rate, say which pitch must be right:
+`design::bilinear(over, under, rate, design::keep{3000})`, and there the two are the same.
 
 ## When it goes wrong
 
 `invalid_parameter` is a question without an answer: a pitch at or above half the samples
-a second, a Q of 0, more than 120 dB. `unrepresentable` is one whose answer is no usable
+a second, a `q` of 0, more than 120 dB. `unrepresentable` is one whose answer is no usable
 filter: it would grow louder without end, or its numbers do not fit a `double`. `describe`
 says it in words:
 
@@ -198,34 +219,21 @@ a circuit that oscillates:
 ```
 
 A section that you do get is stable. That holds for one that stays as it is; changing it
-while sound runs through is [another
+while a signal runs through is [another
 matter](../signal-filter/USAGE.md#change-the-filter-while-it-runs).
 
 ## Testing your program
 
-Ask for the response where it matters, as `response` does: in the middle of one `peaking`
-band it is the decibels you asked for, far from it 0. That needs no sound and no ear. The
-numbers can differ in the last digits between compilers and machines, so compare with a
-tolerance.
+Ask `response_db` where it matters: in the middle of a `peaking` band it is the decibels
+you asked for, far from it 0. That needs no sound and no ear. The numbers can differ in
+the last digits between compilers and machines, so compare with a tolerance.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-What it designs is right, and what it cannot design it says. But of the filters that an
-equalizer or a sensor asks for, two have a function.
+The named filters are tested against the analog filters they stand for, from 8000 to
+192000 samples a second. Chebyshev and elliptic filters, and those that keep the phase, are
+not in it.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);`
-  breaks 4: a low-pass is the first filter that people want, and here it is a page of a
-  textbook. Wanted: `low_pass(rate, 1000)`, and the high-pass, the notch and the shelves.
-- `return 2 * rate * std::tan(std::numbers::pi * hz / rate);` breaks 1: forget it, and the
-  filter sits at another pitch, with no error. Wanted: `bilinear` told the pitch to keep.
-- `return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));`
-  breaks 4: who designs a filter wants to see what it does. Wanted:
-  `response_db(section, rate, hz)`.
-- `peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band`
-  breaks 2: four numbers in a row, and which is which is to be learned by heart. Wanted:
-  `peaking(rate, {.hz = 100, .q = 0.7, .db = -6})`.
 - Held by the release check: `tests/test.cpp`.

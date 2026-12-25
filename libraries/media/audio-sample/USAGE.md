@@ -3,7 +3,8 @@
 A sound card, a pipe and a sound file all hand you bytes, in one of several formats: two
 bytes a sample, or three, or one that counts silence as 128. What you want is a `float`
 from -1 to 1. This library goes from the one to the other and back, for six formats, and
-rounds rather than cuts.
+rounds rather than cuts. For a WAV file, [`wav`](../wav/USAGE.md) does it for you; to
+change the sound in between, take [`audio`](../audio/USAGE.md).
 
 Going back is where sound gets lost. Here is a tone that fades out, and the same tone in
 8 bits:
@@ -23,6 +24,7 @@ difference.
 #include <cstdio>
 #include <vector>
 #include <vtr/audio_sample/convert.hpp>
+#include <vtr/audio_sample/name.hpp>
 
 using namespace vtr::audio_sample;
 
@@ -31,7 +33,6 @@ int main() {
   for (int i = 0; i < std::ssize(tone); ++i)
     tone[i] = float(0.1 * std::sin(0.0577 * i));
 
-  const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};
   for (const format f : {format::pcm_u8, format::pcm_s16, format::pcm_s24, format::pcm_s32,
                          format::float32, format::float64}) {
     std::vector<std::byte> stored(tone.size() * bytes_per_sample(f));
@@ -44,7 +45,7 @@ int main() {
       signal += double(tone[i]) * tone[i];
       noise += std::pow(double(back[i]) - tone[i], 2);
     }
-    std::printf("%s  %6zu bytes, ", names[int(f)], stored.size());
+    std::printf("%-12s  %6zu bytes, ", name(f), stored.size());
     if (noise > 0)
       std::printf("noise %.0f dB below the tone\n", 10 * std::log10(signal / noise));
     else
@@ -55,12 +56,12 @@ int main() {
 
 <!-- output: examples/sample_first.out -->
 ```text
-pcm_u8   48000 bytes, noise 30 dB below the tone
-pcm_s16   96000 bytes, noise 78 dB below the tone
-pcm_s24  144000 bytes, noise 126 dB below the tone
-pcm_s32  192000 bytes, noise 189 dB below the tone
-float32  192000 bytes, no noise
-float64  384000 bytes, no noise
+8 bits         48000 bytes, noise 30 dB below the tone
+16 bits        96000 bytes, noise 78 dB below the tone
+24 bits       144000 bytes, noise 126 dB below the tone
+32 bits       192000 bytes, noise 189 dB below the tone
+32-bit float  192000 bytes, no noise
+64-bit float  384000 bytes, no noise
 ```
 
 These six are the formats there are, each with its low byte first; 24 bits are three
@@ -109,39 +110,69 @@ cut at byte 3 0 200 -200 24000 32767 -32768
 one byte short: exit status 1
 ```
 
-`decode` takes whole samples only. `fread` sees to that here: until the sound ends it
-waits for a full block, wherever the pipe cuts. A socket hands over what has arrived, and
-then a part of a sample at the end is yours to keep for the next round.
-
 What you do between `decode` and `encode` is up to you; the bytes and the samples lie in
 arrays of your own, and nothing is allocated. Stereo comes as left, right, left, right,
-and goes through this program as it is. To shape the sound rather than its volume, put
-[`audio-process`](../audio-process/USAGE.md) in that place.
+and goes through this program as it is.
 
-## Keep a fade alive in 8 bits
+## Take pieces of any size, and go down to 8 bits
 
-Rounding turns a sound that is quieter than half a step into silence, and one that is a
-little louder into a buzz. The cure is old and odd: add a little noise first. Then the
-rounding goes up more often where the sound is up, and the ear finds the sound again under
-an even hiss.
+`decode` takes whole samples. A socket hands over what has arrived, and that ends where it
+likes. A `decoder` keeps the part of a sample until the rest of it comes.
 
-<!-- example: examples/sample_fade.cpp#dither -->
+And rounding to few bits turns a quiet passage into a buzz, and then into silence. The
+cure is old and odd: a little noise before the rounding. Then the rounding goes up more
+often where the sound is up, and the ear finds the sound again under an even hiss. That is
+`dither`. `samples` is short for `vtr::audio_sample`.
+
+<!-- example: examples/sample_pipe.cpp#pipe -->
 ```cpp
-// 8-bit sound in which a quiet passage stays audible: random noise of up to one step either
-// way, added before rounding.
-std::optional<std::vector<std::byte>> eight_bits(std::vector<float> sound) {
-  static std::minstd_rand random;
-  std::uniform_real_distribution<float> half_step(-0.5f / 128, 0.5f / 128);
-  for (float& sample : sound)
-    sample += half_step(random) + half_step(random);
-  std::vector<std::byte> bytes(sound.size());
-  if (!audio::encode(audio::format::pcm_u8, sound, bytes, audio::clipping::hard))
-    return std::nullopt;
-  return bytes;
+samples::decoder in(samples::format::pcm_s24); // keeps the part of a sample
+samples::dither noise;
+std::array<std::byte, 1000> piece; // 333 samples and a third
+std::array<float, 334> sound;
+std::array<std::byte, 334> small;
+while (const auto got = std::fread(piece.data(), 1, piece.size(), stdin)) {
+  const auto block = in.feed(std::span(piece).first(got), sound);
+  if (!block) {
+    std::fprintf(stderr, "%s\n", describe(block.error()));
+    return 1;
+  }
+  const auto done = encode(samples::format::pcm_u8, *block, small, noise);
+  if (!done || std::fwrite(small.data(), 1, done->bytes, stdout) != done->bytes)
+    return 1;
+}
+if (in.pending() > 0) {
+  std::fputs("the sound ended inside a sample\n", stderr);
+  return 1;
 }
 ```
 
-How loud a tone still is after storing it, plain and like this:
+A tone so quiet that 8 bits have no step for it goes in, in pieces of 1000 bytes. It
+comes out as loud as it was:
+
+<!-- output: examples/sample_pipe.out -->
+```text
+in   -54 dB in 24 bits
+out  -54 dB in 8 bits, 60000 samples, exit status 0
+one byte short: exit status 1, the sound ended inside a sample
+```
+
+One `decoder` and one `dither` belong to one sound, from its first piece to its last. No
+sample is refused here: one that is no number becomes silence, one that is too loud is
+held at the loudest, and `replaced()` and `clipped` count them. A 16-bit sound that nobody
+changed comes out with the bits it had: the noise begins with the first sample that does
+not fit.
+
+How loud a tone still is in 8 bits, without the noise and with it:
+
+<!-- example: examples/sample_fade.cpp#dither -->
+```cpp
+std::vector<std::byte> plain(tone.size()), dithered(tone.size());
+audio::dither noise; // one for each sound, from its first block to its last
+if (!encode(audio::format::pcm_u8, tone, plain) ||
+    !encode(audio::format::pcm_u8, tone, dithered, noise))
+  return 1;
+```
 
 <!-- output: examples/sample_fade.out -->
 ```text
@@ -152,13 +183,10 @@ How loud a tone still is after storing it, plain and like this:
 -60 dB   silence    -60 dB
 ```
 
-The same goes for 24-bit sound on its way to 16 bits, only 48 dB further down: write
-`32768` for `128` and `pcm_s16` for `pcm_u8`, and make two bytes a sample.
-
 ## When it goes wrong
 
-`encode` and `decode` look at the whole block first. Refused, they have written nothing,
-and return an error, which `describe` puts into words:
+`decode`, and `encode` without a `dither`, look at the whole block first. Refused, they
+have written nothing, and return an error, which `describe` puts into words:
 
 <!-- example: examples/sample_refused.cpp#why -->
 ```cpp
@@ -184,30 +212,21 @@ a sample of 0/0    a sample is infinite, or not a number
 A sample above 1 or below -1 is refused unless you say `clipping::hard`, so that a loud
 passage is not flattened behind your back. The two float formats store it as it is. A
 sample that is infinite or not a number is refused in all six, by `encode` and by
-`decode`: a file of floats can hold one.
+`decode`: a file of floats can hold one. A live sound cannot stop for that; for it there
+are `decoder` and `dither`, which go on and count.
 
 ## Testing your program
 
 There is no device in it: an array of bytes is a recording. Feed your loop the same bytes
-in pieces of other sizes, one byte too, and compare what comes out; that finds a cut
-sample that it loses (`examples/sample_louder.py` does it). To test against a real file,
-or to play what you made, [`wav`](../wav/USAGE.md) puts the header around these samples.
+in pieces of other sizes, one byte too, and compare what comes out
+(`examples/sample_louder.py` does it). To test against a real file, or to play what you
+made, [`wav`](../wav/USAGE.md) puts the header around these samples.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The conversions are ready to rely on. What a program wants around them, a stream that is
-cut anywhere and a gentle way down to fewer bits, it writes itself.
+It turns bytes into samples and back, whole or in pieces, and goes down to few bits as it
+should be done. Bytes with the high one first, and formats such as A-law, are not in it.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "a sample that is split between two calls" breaks 4: each program that reads a socket
-  keeps the odd byte itself. Wanted: a decoder that holds the part of a sample until the
-  rest comes, `decoder.feed(bytes)`.
-- `sample += half_step(random) + half_step(random);` breaks 4: each program that goes
-  down to 16 bits or 8 wants dither, and writes it itself. Wanted:
-  `encode(format, sound, bytes, dither)`.
-- `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
-  breaks 2: a format cannot say its name. Wanted: `name(f)`.
 - Held by the release check: `tests/test.cpp`.

@@ -4,9 +4,16 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## signal_filter_test
 
-`tests/section_test.cpp`, eight cases: an independent long-double direct recurrence,
+`tests/section_test.cpp`, nine cases: an independent long-double direct recurrence,
 stored-coefficient boundaries, errors, constexpr behaviour and history projection.
 GCC, optimized Clang, ASan and UBSan, and FMA-enabled probes pass.
+
+## signal_filter_chain_test
+
+`tests/signal_filter_chain_test.cpp`, 9 cases: `chain` against `evaluate` by hand, bit for
+bit; a change to the same sections; a change against `project_state`; samples that are no
+numbers and sums that overflow; sections that are not stable; the exact silence after a
+sound; `noexcept` for all of it.
 
 ## contour_model_test
 
@@ -20,7 +27,7 @@ tests, dependency and release checks and the selected example footprint gate.
 
 ## Mutations
 
-Fourteen cross-component mutations, each killed, are in `tests/audio-model/mutations.json`
+Those of `chain.hpp` are in `tests/mutations.json`. Fourteen cross-component mutations, each killed, are in `tests/audio-model/mutations.json`
 at the repository root (`tools/mutate.py --spec tests/audio-model/mutations.json`; 3
 entries mutate this library): the section recurrence, projection and exact
 stored-coefficient stability among them. The independent review and numerical

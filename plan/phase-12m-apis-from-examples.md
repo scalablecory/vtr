@@ -1985,9 +1985,9 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batches 11 and 12, audio, signals and pictures
 
-Decision 0247 (proposed) has the design for the eleven audio and signal components, a
-twelfth, `audio`, on top of them, the two parts it is built in, and which of the wishes
-below it does not follow. Not `color`, `theme` and `text-grid`.
+Decision 0247 has the design for the eleven audio and signal components, a twelfth,
+`audio`, on top of them, the two parts it is built in, and which of the wishes below it
+does not follow. Not `color`, `theme` and `text-grid`.
 
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
@@ -2058,6 +2058,19 @@ below it does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 3: a format is a value, and the storage is the caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
+- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
+      plays or a whole recording (0247 items 1, 12 and 13). Target example:
+      examples/audio_player.cpp (new, part two of 0247): two songs brought to one loudness,
+      and one faded into the other.
+      - "Loudness, a limiter and a fade between two recordings" breaks 4: wanted
+        `gain(-16_LUFS - *loudness(talk))` and `limiter{.ceiling = -1_dB}`. The loudness and
+        the fade are items 14 to 17 of 0247; the limiter is in no record yet.
+      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
+        `resampler`.
+      - Holds 1: an effect is a line, and nothing is bound or prepared.
+      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
+      - Holds 3: another effect is another argument, and one of the program's own a function.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength

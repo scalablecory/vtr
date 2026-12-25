@@ -3,12 +3,13 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12m (batches 11 and 12)
-- Governs: `libraries/media/audio-dynamics/`, `libraries/media/audio-meter/`,
+- Governs: `libraries/media/`, `libraries/media/audio/`,
+  `libraries/media/audio-dynamics/`, `libraries/media/audio-meter/`,
   `libraries/media/audio-process/`, `libraries/media/audio-sample/`,
   `libraries/media/audio-transition/`, `libraries/media/contour/`,
   `libraries/media/filter-design/`, `libraries/media/gain-curve/`,
   `libraries/media/signal-envelope/`, `libraries/media/signal-filter/`,
-  `libraries/media/wav/`, libraries/media/audio/ (new)
+  `libraries/media/wav/`
 
 ## Context
 
@@ -190,7 +191,10 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   `follow(block, channels)`, where the loudest channel counts, and `level_db()`, which
   stops at -120 dB unless the program names another floor. `.hold_seconds` keeps a peak.
 - **11. `gain-curve`: `gain(level_db)`** is the factor itself, with `.makeup_db` in it.
-  Minus infinity is a level like others, and is not cut. The other functions stay.
+  Minus infinity is a level like others, and is not cut. The other functions stay. It is a
+  type of its own, `leveler`, made by `leveler::prepare`. A make-up gain in `compression`
+  would be a field that `audio-dynamics`, which stores one for each band, has no use for: it
+  would grow every band, and be dropped there without a word.
 - **12. The effects:** `low_pass`, `high_pass`, `notch`, `band_pass`, `peak`, `low_shelf`,
   `high_shelf`, `gain` and `compressor`. `high_pass<4>(30_Hz)` is steeper: the order is in
   the type, so a filter has the memory that it needs and no more. A compressor's level is
@@ -198,6 +202,12 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   get the same gain, so the picture between the loudspeakers stays. Attack and release are
   the times to 63 % of the way. `.threshold` means the same everywhere in `audio`:
   `audio-dynamics` counts the same sine as -3 dB, and `hold_back` (item 19) converts.
+  - The peak is that of the last one to two spans of 12.5 ms, so that the gain does not
+    follow each wave of a bass, from 40 Hz up. The release begins that much later, 12.5 to
+    25 ms.
+  - While a setting changes, the results of the two curves are mixed for 20 ms, and not
+    their numbers: a threshold and a ratio that are both half way can cut more than either
+    setting does. A wish that comes meanwhile waits, as a filter's does.
 - **13. `audio::chain`** is made of a sound's form and the effects, which are descriptions
   without a state: `chain voice{stereo(48000), high_pass(80_Hz), gain(6_dB)}`. Everything
   that runs is inside the object. `process(block)` changes a block in place.
@@ -227,6 +237,8 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
     wish began the run anew, a knob that is turned without a pause would never be heard.
   - A gain, a threshold and `set_strength(0.5)`, which is the way between the sound as it
     came and as it goes out, need no run. They glide in 20 ms.
+  - Limits: a rate from 1 to 10,000,000, 32 effects, a q of at most 1000 and 120 dB either
+    way. With them, no sum in a chain can leave `double`, whatever comes in.
 
 ### Part two: loudness, and from one sound to another
 
