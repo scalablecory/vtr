@@ -47,6 +47,9 @@ wish for `pci`, and it is not built twice. The same branch adds
   old calls stay and mean what they meant; the new ones are beside them.
 - **Return vectors.** Short to write, but these libraries run before there is a heap.
   Ranges that look as they go need no memory.
+- **A mapping that owns its buffer** and frees it when it ends. This record had it first.
+  A driver whose wait runs out returns, and the buffer is in its pool again while the
+  disk may still write into it. A sentence in a README does not stop that.
 - **`usable_memory` without any memory of its own**, looking through all reservations for
   each piece. This record had it first. It ends, but on a hostile tree only in theory.
 
@@ -112,14 +115,16 @@ uart.clear(control::write_error);
 ```cpp
 for (unsigned id : pc.usable()) ...
 const topo::cpu_set work = ours - its_core;
-for (const topo::cpu_set& group : pc.groups(work, 3)) ... // who share an L3
+for (const topo::cpu_group group : pc.groups(work, 3)) ... // group.cpus, group.cache
 ```
 
 - **10. `cpu_set`** can be gone through in order, and has `|`, `-` and their `=` forms.
-- **11. `groups(workers, level)`** puts each worker into exactly one group. Where two
-  caches claim one worker, the first has it. Workers whose cache of that level is not
-  known are one group for each memory node: a machine that says nothing is then one
-  group, not as many as it has processors.
+  `one_per_core()` without a node is for the whole machine.
+- **11. `groups(workers, level)`** puts each worker into exactly one group, and a group
+  has its processors and its cache. Where two caches claim one worker, the first has it.
+  Workers whose cache of that level is not known come last, one group for each memory
+  node, with a null `cache`: that they share one is not known, and the group says so. A
+  machine that says nothing is then one group, not as many as it has processors.
 - **12. `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`** for tests and for
   kernels that know, and **`add_cpu`**, which refuses a double and counts what does not
   fit, as `add_cache` does.
@@ -203,30 +208,53 @@ if (const auto input = pc.interrupt_input(4)) ... // where the old COM1 arrives
 ### `machine`
 
 ```cpp
-auto mapped = machine::map_for_reading(memory, buffer, order{}); // takes the buffer
-if (!mapped)
-  return mapped.error(); // and the buffer is still the caller's
-mapped->give([&](vtr::dma_addr to) { device.read(to); });
-... // the device says that it is done
-buffer = mapped->received(512);
+machine::transfers<Memory, order, 4> transfers_; // a member of the driver
+
+auto transfer = transfers_.device_writes(buffer); // takes the buffer
+if (!transfer)
+  return std::unexpected(describe(transfer.error())); // and it is still the caller's
+transfer->give([&](vtr::dma_addr to) { disk_.read(to); });
+if (!wait_until_done())
+  return std::unexpected("the disk does not answer"); // the buffer stays in transfers_
+return transfer->received(512);
 ```
 
-- **26. A mapping that ends itself.** `map_for_reading` (the device writes) and
-  `map_for_writing` take the lease, and only when they succeed. `received(n)` and `take()`
-  end the mapping, then hand the buffer back. They work over every `dma_domain`; the
-  concept does not change, and neither do the drivers, which keep their own records of
-  what is in flight.
-- **27. `map_for_reading` refuses** a buffer that shares a cache line, with a new
-  `dma_error::shares_a_line`. The only `switch` over `machine::dma_error`, on main and on
-  `driver-apis`, is its own `describe`; the others are over `bcm2835`'s and `rp2350`'s
-  types of the same name.
+- **26. The driver has the buffers, not the operation.** `transfers<Domain, Order, N>` is
+  a member of the driver and holds up to `N` leases. `device_writes(buffer)` and
+  `device_reads(buffer)` map one, take it only when they succeed, and give a handle.
+  From `give` on, the device has the buffer: that begins before the callable runs, since
+  it may ring the doorbell and then throw. Only two things end it. One is the handle's
+  `received(n)` or `finished()`, the driver's word that the device is done: they unmap,
+  then give the lease back. The other is `transfers_.device_stopped()`, its word that the
+  device touches no memory any more, after a reset. A handle that ends in between, by a
+  return, an exception or a cancelled coroutine, leaves the buffer where it is.
+  `held_back()` counts those. A handle that ends before `give` unmaps, and the buffer
+  goes back to its pool. The concept `dma_domain` does not change.
+- **27. What follows from that:**
+  - After `N` transfers that were given up, the next gets `dma_error::exhausted`. A
+    driver that never resets its device runs out of transfers, not out of luck. A test
+    does this more often than there are places.
+  - `device_stopped()` while another handle is waiting: that buffer is the handle's
+    again, and `received` gives an empty lease, since nobody knows what arrived. When the
+    handle ends, the buffer goes back.
+  - If `transfers` itself ends while the device has buffers, they go back to nobody: the
+    memory is lost, not used twice. It does not panic, but a `buffer_pool` that ends after
+    it does, because it misses a buffer. So a driver stops its device in its destructor,
+    as the target program does.
+  - A lease that was only borrowed has no owner to keep it from: the memory behind it must
+    outlive the driver, as `lease::borrow` asks for static storage.
+  - `device_writes` refuses a buffer that shares a cache line, with a new
+    `dma_error::shares_a_line`. The only `switch` over `machine::dma_error`, on main and
+    on `driver-apis`, is its own `describe`; the others are over `bcm2835`'s and
+    `rp2350`'s types of the same name.
 - **28. The order of memory is the board's.** `give` and `received` put the two barriers
-  where they belong, and `order` is a type with `before_device()` and `after_device()`:
+  where they belong, and `Order` is a type with `before_device()` and `after_device()`:
   portable code names no barrier. It has no default, because a missing barrier shows on
   no PC.
-- **29. The hazard that stays:** the destructor frees the buffer. Before that the device
-  must have stopped, and no library can check it. A driver whose operation can be
-  cancelled needs more than this class; the README says so under Known hazards.
+- **29. The hazard that stays** is a wrong word: `device_stopped()` or `received()` while
+  the device still writes. No library can check it. It takes a false statement in the
+  driver, not a forgotten one. The drivers in `hal/` keep their own records of what is in
+  flight and do not change.
 - **30. `machine::console_on<Port>`**: `write` with the "characters lost" line, for one
   core, over the `Port` that `serial_line` has. The four HALs keep theirs, which also
   hold several cores apart.
@@ -259,7 +287,8 @@ Built on `pci::host` once batch 15 is on main, not before.
 2. `acpi`, `machine`.
 3. `pci`, after batch 15 has merged.
 
-Each target program is written first and is the library's example at the end. Parsers
+The six target programs are in `plan/adhoc/scratch-machine-targets.md`, written before the
+code, and each is its library's example at the end. Parsers
 that gain a walk (`devicetree`, `acpi`) gain it in their fuzz targets in the same commit.
 The gates run once for each of the two merges, 1 with 2, and 3.
 
@@ -271,10 +300,20 @@ The gates run once for each of the two merges, 1 with 2, and 3.
 | `hal/barrier` | a type `dma_order` with item 28's two functions | the board writes it, two lines |
 | `platforms/aarch64-uefi`, `aarch64-kernel` | items 14 to 18 in the place of their own loops | the differences in Context stay |
 
-The third changes what an image does and gets its own check on QEMU, after this batch.
+The third changes what an image does. It is an item of its own in phase 12m ("The AArch64
+platforms ask `devicetree` for memory, processors and console"), after this batch, with
+its own check on QEMU.
 
 ## Not now
 
+- **More than 256 processors in `topology`.** `max_cpus` is fixed when the library is
+  compiled, and `plan/rules.md` ("Between embedded and general purpose") wants sizes that
+  depend on the machine to be run-time values. The library counts what does not fit, so a
+  larger server is told, not served. It is not cheap to change: `cpu_set` is a value with
+  its bits inside, and a `machine` holds its lists inside too, so both need memory from
+  somewhere, in kernels before there is a heap. It is an item of its own in phase 12m.
+  Nothing here makes it harder: the new calls are ranges, and no program written with
+  them has a loop up to `max_cpus`.
 - A device tree's changes (overlays), and a writer.
 - The SLIT's distances, hot plug, AML.
 - Converting the drivers to fields as values.
