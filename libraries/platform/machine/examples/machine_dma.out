@@ -1,5 +1,8 @@
-buffer at 1024: sector 7
-buffer at 1032: shares a cache line with other data
-buffer at 4096: out of the disk's reach
-by hand at 2048: --------
-on the disk: xxxxxxxx
+a buffer: sector 7
+one at 3080: the buffer shares a cache line with other data
+one at 4096: the device cannot reach this memory
+a slow disk: the disk does not answer
+with the disk: 1; the pool has 1 of 2
+the other buffer: my notes
+after a reset: 0; the pool has 1 of 2
+on the disk: my notes

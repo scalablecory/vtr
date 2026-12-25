@@ -7,16 +7,10 @@
 #include <optional>
 #include <print>
 #include <span>
-#include <string_view>
 #include <vector>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
-
-std::string_view text(const dt::node& node, std::string_view name) {
-  const auto property = node.find(name);
-  return property ? property->string().value_or("?") : "?";
-}
 
 // guide: driver
 struct uart {
@@ -26,27 +20,22 @@ struct uart {
   std::uint64_t clock_hz;
 };
 
-// The first PL011 of the board that is in use and says all that the driver needs.
+// The first PL011 of the board that says all that the driver needs.
 std::optional<uart> find_uart(const dt::blob& tree) {
-  std::optional<uart> found;
-  tree.each_compatible("arm,pl011", [&](const dt::node& node) {
-    const auto status = text(node, "status");
-    if (status != "?" && status != "okay" && status != "ok")
-      return true; // disabled, or kept for somebody else: look at the next one
-    const auto registers = tree.cpu_reg(node, 0);
-    const auto interrupt = tree.interrupt(node, 0);
-    const auto clock = tree.clock_rate(node, 0);
+  for (const dt::node port : tree.compatible("arm,pl011")) {
+    const auto registers = tree.cpu_reg(port, 0);
+    const auto interrupt = tree.interrupt(port, 0);
+    const auto clock = tree.clock_rate(port, 0);
     if (registers && interrupt && clock)
-      found = uart{node, registers->address, *interrupt, *clock};
-    return !found;
-  });
-  return found;
+      return uart{port, registers->address, *interrupt, *clock};
+  }
+  return std::nullopt;
 }
 // guide: end
 
 // guide: show
 void show(const dt::blob& tree) {
-  std::println("{}", text(tree.root(), "model"));
+  std::println("{}", tree.root().text("model"));
   const auto port = find_uart(tree);
   if (!port) {
     std::println("  no PL011 here");
@@ -58,15 +47,15 @@ void show(const dt::blob& tree) {
   std::print("  interrupt");
   for (const auto cell : std::span(port->interrupt.cells).first(port->interrupt.count))
     std::print(" {}", cell);
-  std::println(" of {}", text(port->interrupt.provider, "compatible"));
+  std::println(" of {}", port->interrupt.provider.text("compatible"));
 
   std::println("  clock {} Hz", port->clock_hz);
 
-  for (const std::uint64_t buffer : {0x0010'0000, 0x5000'0000})
-    if (const auto bus = tree.dma_address(port->node, buffer))
-      std::println("  memory at {:#x}: DMA uses {:#x}", buffer, *bus);
+  for (const std::uint64_t buffer : {0x0010'0000, 0x3fff'f000})
+    if (const auto bus = tree.dma_address(port->node, buffer, 0x2000))
+      std::println("  8 KiB at {:#x}: DMA uses {:#x}", buffer, *bus);
     else
-      std::println("  memory at {:#x}: out of reach for DMA", buffer);
+      std::println("  8 KiB at {:#x}: out of reach for DMA", buffer);
 }
 // guide: end
 

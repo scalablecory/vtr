@@ -27,6 +27,8 @@ API: `vtr/barrier/dma.hpp` (`vtr::barrier`):
   store that hands back a slot or buffer the CPU has read.
 - `dma_mb()`: everything before everything. A store, then a load that decides what to do
   (whether the device needs a notification or a restart).
+- `dma_order`: the first two as a type, `before_device()` and `after_device()`, for
+  portable code that a board tells its barriers (`machine::transfers`).
 - With `VTR_BARRIER_TRACE`: `trace` (`wmb`, `rmb`, `mb` counts) and `doorbell_check`
   (`ordered()`: a `dma_wmb` or `dma_mb` ran since the previous call or construction).
 
@@ -74,8 +76,9 @@ None. Each barrier is one instruction (or none, on x86-64's `dma_wmb` and `dma_r
   power state): the machine code has its own (`hal/aarch64`'s `cpu.hpp`).
 
 ## Verification
-- `barrier_test`: each barrier counts once; `doorbell_check` accepts a `dma_wmb` or
-  `dma_mb` since the last doorbell and refuses `dma_rmb` or nothing.
+- `barrier_test`: each barrier counts once, and `dma_order` calls the right two;
+  `doorbell_check` accepts a `dma_wmb` or `dma_mb` since the last doorbell and refuses
+  `dma_rmb` or nothing.
 - `barrier_asm_check` (clang-20, -O2): the instruction of each barrier on AArch64,
   x86-64, RV32 and Armv8-M; the virtqueue's publish (`dmb oshld; dmb oshst`),
   notification check (`dmb osh`) and used-index read (`dmb oshld`) as compiled for

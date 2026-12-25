@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-regs VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME regs KIND portable HEADER_ONLY)
+vtr_library(NAME regs KIND portable HEADER_ONLY DEPS core)
 vtr_test(NAME regs_test SOURCES tests/regs_test.cpp DEPS regs)
+vtr_test(NAME regs_values_test SOURCES tests/regs_values_test.cpp DEPS regs)
 vtr_benchmark(NAME regs_bench SOURCES benchmarks/regs_bench.cpp DEPS regs)
 vtr_example(NAME regs_hello SOURCES examples/regs_hello.cpp DEPS regs
   OUTPUT examples/regs_hello.out FOOTPRINT regs)
@@ -15,7 +16,7 @@ vtr_example(NAME regs_model SOURCES examples/regs_model.cpp DEPS regs
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # An operation a register's access does not allow must not compile (case 0, every
   # allowed operation, must). The diagnostic is the compiler's: a missing overload.
-  foreach(n 0 1 2 3 4 5 6 7 8 9)
+  foreach(n RANGE 16)
     add_test(NAME regs_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/regs_refused.cpp)

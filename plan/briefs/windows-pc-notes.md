@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What machine this is, and buffers that a device still has** (decision 0250, landed
+  whole): `topology` knows a container's quota and a network card's node, `machine` has
+  `transfers` (a buffer stays with the device until the device is done, also when the wait
+  for it was given up), `console_on` and `board_check`. In `pci`, `register_window::most` is
+  the whole BAR by default; it was 0, which mapped nothing.
 - **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
   `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
   `rename()` it leaves no senseless name after a power cut: one flush more now and then, and

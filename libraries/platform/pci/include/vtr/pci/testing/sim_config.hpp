@@ -37,7 +37,8 @@ public:
     std::uint64_t ready_at = 0;          // answering retries until then
     std::uint64_t link_after_reset = 0;  // a downstream port: link back this long after
     std::uint64_t link_at = 0;
-    bool failed = false; // reads all ones, ignores writes (a function that died)
+    bool has_reset = false; // `reset` holds what a reset goes back to
+    bool failed = false;    // reads all ones, ignores writes (a function that died)
     // Answers every device number on its bus (it ignores the field), even below a
     // downstream port that would refuse the others.
     bool any_device = false;
@@ -74,6 +75,7 @@ public:
     put16(f.wmask, reg::command, 0x0547);
     put16(f.w1c, reg::status, status::errors);
     f.wmask[reg::interrupt_line] = 0xff;
+    untouched_ = true;
     if (header == 1) {
       for (unsigned b = reg::primary_bus; b <= reg::subordinate_bus; ++b)
         f.wmask[b] = 0xff;
@@ -221,10 +223,15 @@ public:
     return c;
   }
 
-  // Records every function's registers as its reset values (call once built).
+  // What a reset goes back to: the registers as they are when the program writes its first one.
+  // For a machine whose firmware has set something up, call this before you set that.
   void snapshot() {
     for (std::size_t i = 0; i < count_; ++i)
-      f_[i].reset = f_[i].cfg;
+      snapshot(i);
+  }
+  void snapshot(std::size_t index) {
+    f_[index].reset = f_[index].cfg;
+    f_[index].has_reset = true;
   }
 
   // Raw access for tests: registers, masks, and a function by index.
@@ -259,6 +266,10 @@ public:
   }
   void write32(address a, std::uint16_t off, std::uint32_t v) {
     ++writes;
+    for (std::size_t j = 0; untouched_ && j < count_; ++j)
+      if (!f_[j].has_reset)
+        snapshot(j);
+    untouched_ = false;
     bool retry = false;
     const std::size_t i = find(a, &retry);
     if (retry || i == none || off >= 4096)
@@ -278,6 +289,15 @@ public:
           release(i);
       }
   }
+  // A config_access that is a reference to this one, for a pci::host, which copies it.
+  struct reference {
+    sim_config* to;
+    std::uint32_t read32(address at, std::uint16_t offset) const { return to->read32(at, offset); }
+    void write32(address at, std::uint16_t offset, std::uint32_t value) const {
+      to->write32(at, offset, value);
+    }
+  };
+  [[nodiscard]] reference access() noexcept { return {this}; }
 
 private:
   static std::uint32_t get(const std::array<std::uint8_t, 4096>& a, unsigned off) {
@@ -390,6 +410,7 @@ public:
 private:
   std::array<function, N> f_{};
   std::size_t count_ = 0;
+  bool untouched_ = false; // functions were added since the program's last write
 };
 
 static_assert(config_access<sim_config<1>>);

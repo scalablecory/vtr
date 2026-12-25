@@ -126,6 +126,9 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `audio_player_fuzz` | 2026-12-24 | 120 | 328,097 | 211 / 1147 | 292 | clean (new target, same machine, 1 in parallel, as the next two; hand-written seeds kept) |
 | `audio_meter_fuzz` | 2026-12-24 | 120 | 18,284 | 247 / 953 | 135 | clean (new target; few runs: rates above 48 kHz pass a low-pass of hundreds of samples; hand-written seeds kept) |
 | `contour_enhancer_fuzz` | 2026-12-24 | 120 | 130,785 | 565 / 2494 | 362 | clean (new target; hand-written seeds kept) |
+| `devicetree_fuzz` | 2026-12-24 | 60 | 115,727 | 619 / 2339 | 320 | clean (Ryzen 9 5950X, 1 in parallel, as the next; memory, processors, console, usable memory and the walks added; hand-written seeds kept) |
+| `acpi_tables_fuzz` | 2026-12-24 | 60 | 2,935,056 | 288 / 828 | 162 | clean (the walks, nodes, interrupt inputs and the search added; new seed `q35_two_nodes.bin`, kept) |
+| `pci_topology_fuzz` | 2026-12-24 | 60 | 301,048 | 868 / 4093 | 520 | clean (Ryzen 9 5950X, 1 in parallel; `subtree_reset` and `reset_below` added; hand-written seeds kept) |
 | `audio_chain_fuzz` | 2026-12-24 | 120 | 127,226 | 859 / 4479 | 746 | clean (with `duck`; same machine, 1 in parallel, as the next three; hand-written seeds kept) |
 | `audio_player_fuzz` | 2026-12-24 | 120 | 3,799 | 342 / 1791 | 337 | clean (sounds of other rates added; few runs: each converted frame costs 224 weights) |
 | `audio_rate_fuzz` | 2026-12-24 | 120 | 1,887 | 578 / 2234 | 181 | clean (new target; few runs for the same reason; hand-written seeds kept) |

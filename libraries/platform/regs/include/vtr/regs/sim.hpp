@@ -9,6 +9,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <new>
+#include <type_traits>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::regs {
@@ -39,6 +41,39 @@ struct sim_fault {
   bool write = false;
 };
 
+// What the device does when a register is read or written, as a function object: see
+// sim_space::add. It is copied into the register's slot, so it is small: a lambda with one or
+// two captures, by reference or a pointer.
+template <class F>
+concept hook_function = std::is_trivially_copyable_v<F> && std::is_trivially_destructible_v<F> &&
+                        sizeof(F) <= 2 * sizeof(void*) && alignof(F) <= alignof(void*);
+
+// `f()` gives what a read of the register sees: a number, or a field of it as
+// `flags::fifo_full(true)`, the other bits 0.
+template <hook_function F>
+struct on_read {
+  explicit on_read(F call) noexcept : function(call) {}
+  F function;
+};
+// `f(written)` runs after a write, whose access semantics have been applied.
+template <hook_function F>
+struct on_write {
+  explicit on_write(F call) noexcept : function(call) {}
+  F function;
+};
+
+namespace detail {
+constexpr std::uint64_t bits_of(std::uint64_t bits) noexcept { return bits; }
+template <class F>
+constexpr std::uint64_t bits_of(field_value<F> v) noexcept {
+  return v.bits;
+}
+template <class R>
+constexpr std::uint64_t bits_of(value<R> v) noexcept {
+  return v.raw();
+}
+} // namespace detail
+
 template <std::size_t Slots>
 class sim_space {
 public:
@@ -55,26 +90,42 @@ public:
     read_hook on_read = nullptr;
     write_hook on_write = nullptr;
     void* ctx = nullptr;
-    // Bits of a read-write register that behave otherwise (its listed fields): a write
-    // leaves `keep` bits (ro, rc fields), clears `w1c` bits written as 1 and sets `set`
-    // bits (w1s, sc) written as 1; a read clears `rc` bits.
+    // Bits of a read-write register that behave otherwise (those that it names or lists): a
+    // write leaves `keep` bits (ro, rc fields), clears `w1c` bits written as 1 and sets
+    // `set` bits (w1s, sc) written as 1; a read clears `rc` bits.
     std::uint64_t keep = 0, w1c = 0, set = 0, rc = 0;
+    // The function objects of the add() that takes them, which on_read and on_write call.
+    alignas(void*) std::array<std::byte, 2 * sizeof(void*)> reader{}, writer{};
   };
 
-  // Declares register R, with the semantics of its listed fields (R::fields) when it is
-  // read-write; false if the space is full or the offset is taken.
+  // Declares register R, and what the device does when it is accessed:
+  //
+  //   chip.add(flags{}, on_read([&] { return flags::fifo_full(fifo.size() == 32); }));
+  //   chip.add(data{}, on_write([&](std::uint32_t c) { fifo.push_back(c); }));
+  //
+  // At most one of each. What the functions capture by reference outlives the space. They do
+  // not throw. False if the space is full or the offset is taken.
+  template <register_type R, class... Hooks>
+  bool add(R, Hooks... hooks) noexcept {
+    if (!add<R>())
+      return false;
+    (hang<R>(slots_[used_ - 1], hooks), ...);
+    return true;
+  }
+
+  // Declares register R, with the semantics of the bits that it names or lists (R::fields)
+  // when it is read-write; false if the space is full or the offset is taken.
   template <register_type R>
   bool add(std::uint64_t initial = 0, read_hook r = nullptr, write_hook w = nullptr,
            void* ctx = nullptr) noexcept {
     if (!add(R::offset, sizeof(typename R::type), R::mode, initial, r, w, ctx))
       return false;
-    if constexpr (R::mode == access::rw && requires { typename R::fields; }) {
-      using raw = typename R::type;
+    if constexpr (R::mode == access::rw) {
       slot& s = slots_[used_ - 1];
-      s.keep = R::fields::template bits<raw, access::ro, access::rc>();
-      s.w1c = R::fields::template bits<raw, access::w1c>();
-      s.set = R::fields::template bits<raw, access::w1s, access::sc>();
-      s.rc = R::fields::template bits<raw, access::rc>();
+      s.keep = detail::special_of<R, access::ro, access::rc>();
+      s.w1c = detail::special_of<R, access::w1c>();
+      s.set = detail::special_of<R, access::w1s, access::sc>();
+      s.rc = detail::special_of<R, access::rc>();
     }
     return true;
   }
@@ -82,7 +133,14 @@ public:
            read_hook r = nullptr, write_hook w = nullptr, void* ctx = nullptr) noexcept {
     if (used_ == Slots || find(offset) != nullptr)
       return false;
-    slots_[used_++] = {offset, size, mode, initial, r, w, ctx};
+    slot& s = slots_[used_++];
+    s.offset = offset;
+    s.size = size;
+    s.mode = mode;
+    s.value = initial;
+    s.on_read = r;
+    s.on_write = w;
+    s.ctx = ctx;
     return true;
   }
 
@@ -179,6 +237,24 @@ public:
   bus_type bus() noexcept { return bus_type(this); }
 
 private:
+  // The objects lie in the slot, not behind `ctx`, so a copy of the space has its own.
+  template <class R, class F>
+  static void hang(slot& s, const on_read<F>& hook) noexcept {
+    static_assert(readable(R::mode), "nothing reads this register");
+    ::new (static_cast<void*>(s.reader.data())) F(hook.function);
+    s.on_read = [](void*, slot& at) noexcept -> std::uint64_t {
+      return detail::bits_of((*std::launder(reinterpret_cast<F*>(at.reader.data())))());
+    };
+  }
+  template <class R, class F>
+  static void hang(slot& s, const on_write<F>& hook) noexcept {
+    static_assert(writable(R::mode), "nothing writes this register");
+    ::new (static_cast<void*>(s.writer.data())) F(hook.function);
+    s.on_write = [](void*, slot& at, std::uint64_t written) noexcept {
+      (*std::launder(reinterpret_cast<F*>(at.writer.data())))(
+          static_cast<typename R::type>(written));
+    };
+  }
   slot* find(std::uint32_t off) noexcept {
     for (std::size_t i = 0; i < used_; ++i)
       if (slots_[i].offset == off)

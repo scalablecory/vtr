@@ -74,7 +74,7 @@ public:
     } else if (facts.interrupts == interrupt_kind::msi) {
       added.capability = config_.msi(n, true, false);
     }
-    config_.at(n).reset = config_.at(n).cfg;
+    config_.snapshot(n);
     config_.set32(n, reg::bar0, static_cast<std::uint32_t>(home(n)) | 4);
     if (facts.table_bar != 0)
       config_.set32(n, reg::bar0 + 4u * facts.table_bar,

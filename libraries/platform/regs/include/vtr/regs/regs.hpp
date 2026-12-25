@@ -13,10 +13,25 @@
 //   sc   self-clearing          read, write; trigger<F>()     (set by a write, cleared by
 //                                                              the device)
 //
-// A read-write register may hold fields of other kinds (a status bit beside control bits).
-// Listing them (`using fields = field_list<...>`) lets modify() write them back as 0, so a
-// read-modify-write of the control bits neither clears a W1C status bit nor re-triggers a
-// self-clearing one; a register with an rc field cannot be modified at all.
+// A read-write register may hold bits of other kinds (a status bit beside control bits). The
+// register names them, and its fields are values:
+//
+//   struct control : reg<0x20, std::uint32_t, access::rw, w1c<29, 30>, sc<31>> {
+//     static constexpr bit<0> enable{};
+//     static constexpr bits<1, 2, speed> rate{};
+//     static constexpr bit<29> write_error{};
+//   };
+//   uart.set(control::enable(true), control::rate(speed::fast)); // one read, one write
+//   uart.clear(control::write_error);
+//
+// A read-modify-write of the control bits writes the W1C, W1S and self-clearing ones as 0, so
+// it neither clears a pending flag nor starts a reset again; a register with an rc bit
+// cannot be modified at all.
+//
+// The older form names the fields as types and lists the ones that are not plain
+// (`using fields = field_list<...>`); `block` has each operation for it as a template
+// (`uart.set<enable>(true)`). One register uses one form: a field that is a value does not
+// know of a `fields` list.
 //
 // Statically selected, a write is the volatile store and nothing else (tests/asm_check.py
 // checks the code generated for mmio_bus): no barrier. A driver that shares memory with
@@ -40,14 +55,69 @@ template <class T>
 concept word = std::same_as<T, std::uint8_t> || std::same_as<T, std::uint16_t> ||
                std::same_as<T, std::uint32_t> || std::same_as<T, std::uint64_t>;
 
+// Bits of a read-write register that have the access A.
+template <access A, unsigned... Bits>
+struct special_bits {
+  static_assert(((Bits < 64) && ...), "a register has at most 64 bits");
+  static constexpr access mode = A;
+  static constexpr std::uint64_t mask = ((std::uint64_t{1} << Bits) | ... | std::uint64_t{0});
+  template <access... which>
+  static constexpr std::uint64_t mask_if() noexcept {
+    return ((A == which) || ...) ? mask : 0;
+  }
+};
+template <unsigned... Bits>
+using ro = special_bits<access::ro, Bits...>;
+template <unsigned... Bits>
+using w1c = special_bits<access::w1c, Bits...>;
+template <unsigned... Bits>
+using w1s = special_bits<access::w1s, Bits...>;
+template <unsigned... Bits>
+using rc = special_bits<access::rc, Bits...>;
+template <unsigned... Bits>
+using sc = special_bits<access::sc, Bits...>;
+
+template <class R, unsigned Lsb, unsigned Width, access A = R::mode, class V = typename R::type>
+struct field;
+
 // A register: derive from it to name one (`struct ctrl : reg<0x10, std::uint32_t,
-// access::rw> {};`), so each register is its own type.
-template <std::uint32_t Offset, word T, access A>
+// access::rw> {};`), so each register is its own type. `Special` are the bits of a read-write
+// register whose access is another one.
+template <std::uint32_t Offset, word T, access A, class... Special>
 struct reg {
   using type = T;
   static constexpr std::uint32_t offset = Offset;
   static constexpr access mode = A;
   static_assert(Offset % sizeof(T) == 0, "a register is aligned to its width");
+  static_assert(sizeof...(Special) == 0 || A == access::rw,
+                "only a read-write register has bits of another access");
+  static_assert((((Special::mask >> (sizeof(T) * 8 - 1)) <= 1) && ...),
+                "a bit lies inside its register");
+
+  // The bits whose access is one of `which`.
+  template <access... which>
+  static constexpr T special() noexcept {
+    return static_cast<T>((Special::template mask_if<which...>() | ... | std::uint64_t{0}));
+  }
+  // The access of bits [Lsb, Lsb + Width). Does not compile if they are not all of one.
+  template <unsigned Lsb, unsigned Width>
+  static consteval access access_of() {
+    static_assert(Width >= 1 && Lsb + Width <= sizeof(T) * 8, "a field lies inside its register");
+    [[maybe_unused]] constexpr std::uint64_t mask = (~std::uint64_t{0} >> (64 - Width)) << Lsb;
+    static_assert((((Special::mask & mask) == 0 || (Special::mask & mask) == mask) && ...),
+                  "a field has bits of one access");
+    static_assert((((Special::mask & mask) != 0 ? 1 : 0) + ... + 0) <= 1, "a bit has one access");
+    access found = A;
+    ((found = (Special::mask & mask) != 0 ? Special::mode : found), ...);
+    return found;
+  }
+
+  // For the fields of the register that derives from this: `static constexpr bit<5> full{};`.
+  // They have the access of their bits.
+  template <unsigned Lsb, unsigned Width, class V = T>
+  using bits = field<reg, Lsb, Width, access_of<Lsb, Width>(), V>;
+  template <unsigned Lsb>
+  using bit = bits<Lsb, 1, bool>;
 };
 
 template <class R>
@@ -57,9 +127,16 @@ concept register_type = requires {
   { R::mode } -> std::convertible_to<access>;
 };
 
+// What field F is to become: `control::enable(true)`.
+template <class F>
+struct field_value {
+  using field_type = F;
+  typename F::raw bits; // in the field's place in the register, 0 elsewhere
+};
+
 // Bits [Lsb, Lsb + Width) of register R. V is the value type (an enum, bool or integer);
 // the field's access defaults to the register's.
-template <class R, unsigned Lsb, unsigned Width, access A = R::mode, class V = typename R::type>
+template <class R, unsigned Lsb, unsigned Width, access A, class V>
 struct field {
   using reg_type = R;
   using value_type = V;
@@ -73,6 +150,7 @@ struct field {
     return static_cast<raw>((static_cast<raw>(v) << Lsb) & mask);
   }
   static constexpr V decode(raw r) noexcept { return static_cast<V>((r & mask) >> Lsb); }
+  constexpr field_value<field> operator()(V v) const noexcept { return {encode(v)}; }
 };
 
 template <class... F>
@@ -93,20 +171,38 @@ private:
 };
 
 namespace detail {
+// The bits of R that it names or lists with an access that is one of `which`.
+template <class R, access... which>
+constexpr typename R::type special_of() noexcept {
+  typename R::type found = 0;
+  if constexpr (requires { R::template special<which...>(); })
+    found = R::template special<which...>();
+  if constexpr (requires { typename R::fields; })
+    found |= R::fields::template bits<typename R::type, which...>();
+  return found;
+}
 template <class R>
 constexpr typename R::type write_zero_bits() noexcept {
-  if constexpr (requires { typename R::fields; })
-    return R::fields::template bits<typename R::type, access::w1c, access::w1s, access::sc>();
-  else
-    return 0;
+  return special_of<R, access::w1c, access::w1s, access::sc>();
 }
 template <class R>
 constexpr bool has_read_clear() noexcept {
-  if constexpr (requires { typename R::fields; })
-    return R::fields::template bits<typename R::type, access::rc>() != 0;
-  else
-    return false;
+  return special_of<R, access::rc>() != 0;
 }
+// Whether a flag of a read-write register is one that the register knows of. If not, a `set` of
+// another field would clear it.
+template <class F>
+constexpr bool known() noexcept {
+  using R = typename F::reg_type;
+  if constexpr (R::mode == access::rw && F::mode != access::rw && F::mode != access::ro &&
+                F::mode != access::wo)
+    return (special_of<R, F::mode>() & F::mask) == F::mask;
+  else
+    return true;
+}
+template <class F, class R>
+concept field_of =
+    std::same_as<typename F::reg_type, R> || std::derived_from<R, typename F::reg_type>;
 } // namespace detail
 
 // A register's contents, typed: fields are read and changed by name.
@@ -119,26 +215,65 @@ public:
   [[nodiscard]] constexpr raw_type raw() const noexcept { return raw_; }
 
   template <class F>
-    requires std::same_as<typename F::reg_type, R>
+    requires detail::field_of<F, R>
   [[nodiscard]] constexpr typename F::value_type get() const noexcept {
     return F::decode(raw_);
   }
   template <class F>
-    requires std::same_as<typename F::reg_type, R>
+    requires detail::field_of<F, R>
   constexpr value& set(typename F::value_type v) noexcept {
     raw_ = static_cast<raw_type>((raw_ & ~F::mask) | F::encode(v));
     return *this;
   }
   template <class F>
-    requires std::same_as<typename F::reg_type, R>
+    requires detail::field_of<F, R>
   [[nodiscard]] constexpr value with(typename F::value_type v) const noexcept {
     value c = *this;
     return c.template set<F>(v);
+  }
+  // The same for fields that are values: `seen.get(flags::fifo_full)`.
+  template <class F>
+    requires detail::field_of<F, R>
+  [[nodiscard]] constexpr typename F::value_type get(F) const noexcept {
+    return F::decode(raw_);
+  }
+  template <class... F>
+    requires(sizeof...(F) > 0 && (detail::field_of<F, R> && ...))
+  constexpr value& set(field_value<F>... fields) noexcept {
+    ((raw_ = static_cast<raw_type>((raw_ & ~F::mask) | fields.bits)), ...);
+    return *this;
   }
   friend constexpr bool operator==(value, value) = default;
 
 private:
   raw_type raw_ = 0;
+};
+
+// What modify() gives to its function: a value that sets plain fields only. A flag that is set
+// here would be written as 1, and cleared or triggered. (A function that asks for a `value<R>&`
+// gets one that sets every field.)
+template <register_type R>
+class change : public value<R> {
+public:
+  using value<R>::value;
+  // Another value in its place, whole.
+  constexpr change& operator=(value<R> v) noexcept {
+    static_cast<value<R>&>(*this) = v;
+    return *this;
+  }
+  template <class F>
+    requires(detail::field_of<F, R> && (F::mode == access::rw || F::mode == access::wo))
+  constexpr change& set(typename F::value_type wanted) noexcept {
+    value<R>::template set<F>(wanted);
+    return *this;
+  }
+  template <class... F>
+    requires(sizeof...(F) > 0 && (detail::field_of<F, R> && ...) &&
+             ((F::mode == access::rw || F::mode == access::wo) && ...))
+  constexpr change& set(field_value<F>... fields) noexcept {
+    value<R>::set(fields...);
+    return *this;
+  }
 };
 
 // What a block reads and writes through: offsets are bytes from the block's base.
@@ -254,15 +389,27 @@ public:
   void write(typename R::type raw) noexcept {
     bus_.template write<typename R::type>(R::offset, raw);
   }
-  // Read, change, write back, for read-write registers only. Listed W1C, W1S and
-  // self-clearing fields are written back as 0 (no effect); a register with an rc field
-  // is refused (its read would consume an event).
+  // The same with the register as a value: `uart.read(flags{})`, `uart.write(data{}, c)`.
+  template <register_type R>
+    requires(readable(R::mode))
+  value<R> read(R) noexcept {
+    return read<R>();
+  }
+  template <register_type R>
+    requires(writable(R::mode))
+  void write(R, std::type_identity_t<typename R::type> raw) noexcept {
+    write<R>(raw);
+  }
+
+  // Read, change, write back, for read-write registers only. W1C, W1S and self-clearing
+  // fields that the register names or lists are written back as 0 (no effect); a register
+  // with an rc field is refused (its read would consume an event).
   template <register_type R, class F>
     requires(R::mode == access::rw && !detail::has_read_clear<R>() &&
-             std::is_invocable_v<F&, value<R>&>)
+             std::is_invocable_v<F&, change<R>&>)
   void modify(F&& f) noexcept {
-    value<R> v(static_cast<typename R::type>(bus_.template read<typename R::type>(R::offset) &
-                                             ~detail::write_zero_bits<R>()));
+    change<R> v(static_cast<typename R::type>(bus_.template read<typename R::type>(R::offset) &
+                                              ~detail::write_zero_bits<R>()));
     f(v);
     bus_.template write<typename R::type>(R::offset, v.raw());
   }
@@ -276,6 +423,7 @@ public:
              !detail::has_read_clear<typename Fd::reg_type>() && readable(Fd::mode) &&
              Fd::mode != access::rc)
   typename Fd::value_type get() noexcept {
+    static_assert(detail::known<Fd>(), "this flag is missing in its register's `fields`");
     return Fd::decode(bus_.template read<typename Fd::raw>(Fd::reg_type::offset));
   }
   template <class Fd>
@@ -301,9 +449,56 @@ public:
     pulse<Fd>();
   }
 
+  // The same for fields that are values: `uart.get(flags::fifo_full)`.
+  template <class Fd>
+    requires requires(block b) { b.template get<Fd>(); }
+  typename Fd::value_type get(Fd) noexcept {
+    return get<Fd>();
+  }
+  template <class Fd>
+    requires(Fd::mode == access::w1c)
+  void clear(Fd) noexcept {
+    pulse<Fd>();
+  }
+  template <class Fd>
+    requires(Fd::mode == access::w1s || Fd::mode == access::sc)
+  void trigger(Fd) noexcept {
+    pulse<Fd>();
+  }
+  // Sets fields of one register in one write: `uart.set(control::enable(true), ...)`. The other
+  // bits stay as they are, and flags are written as 0. In a write-only register, whose other
+  // bits nobody can know, they become 0.
+  template <class Fd, class... More>
+    requires((Fd::mode == access::rw || Fd::mode == access::wo) && ... &&
+             (More::mode == access::rw || More::mode == access::wo))
+  void set(field_value<Fd> first, field_value<More>... more) noexcept {
+    using R = typename Fd::reg_type;
+    using raw = typename Fd::raw;
+    static_assert((std::same_as<R, typename More::reg_type> && ...),
+                  "the fields of one set are in one register");
+    constexpr raw mask = static_cast<raw>((Fd::mask | ... | More::mask));
+    static_assert(__builtin_popcountll(Fd::mask) + (__builtin_popcountll(More::mask) + ... + 0) ==
+                      __builtin_popcountll(mask),
+                  "no bit is set twice");
+    raw bits = static_cast<raw>((first.bits | ... | more.bits));
+    if constexpr (R::mode != access::wo && mask != static_cast<raw>(~0ull)) {
+      static_assert(!detail::has_read_clear<R>(),
+                    "a register with a read-to-clear field cannot be read to keep its other bits");
+      bits |= static_cast<raw>(bus_.template read<raw>(R::offset) & ~detail::write_zero_bits<R>() &
+                               ~mask);
+    }
+    bus_.template write<raw>(R::offset, bits);
+  }
+  template <class Fd>
+    requires(Fd::mode == access::rw || Fd::mode == access::wo)
+  void set(Fd field, std::type_identity_t<typename Fd::value_type> wanted) noexcept {
+    set(field(wanted));
+  }
+
 private:
   template <class Fd>
   void pulse() noexcept {
+    static_assert(detail::known<Fd>(), "this flag is missing in its register's `fields`");
     using R = typename Fd::reg_type;
     using raw = typename Fd::raw;
     if constexpr (R::mode == access::rw && !detail::has_read_clear<R>()) {

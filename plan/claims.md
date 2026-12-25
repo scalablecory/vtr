@@ -100,14 +100,20 @@ Claude's reading, the protocol both leads follow:
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
     beside `bad_name`, `case dns::status::local_name:` (no resolver of the web host says
     it). Change them as you like.
+  - The PC lead (2026-12-24): two size checks of `hello_web` fail on kvm-x86_64 since the
+    zoned display (c52321343), also without our merges: `hello_web_footprint_event_log`
+    requires `text_grid::marked_log_sink::write`, which the image no longer has, and
+    `hello_web_trace_names_size` finds 75,140 bytes of 65,536. No tier before the last line
+    runs them. Both are yours; the PC changes neither limit. In `showcases/hello-web.md`
+    the measured image sizes are written again, as our merges made the code 48 bytes less.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
   `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
   far as hello-web's responder is concerned. With it `net-config`, `net-config-testing`,
-  `hal/linux/dns-linux` and `hal/windows/dns-windows`: decision 0248 has landed whole; what
-  stays is `net-config-testing`'s guide and later corrections. The hook in `netstack` has landed too
+  `hal/linux/dns-linux` and `hal/windows/dns-windows`: decision 0248 has landed whole, and
+  `net-config-testing`'s guide; what stays is later corrections. The hook in `netstack` has landed too
   (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
   servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
   `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
@@ -131,9 +137,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
-  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. With them
-  `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
-  `hal/barrier`.
+  `acpi`, `pci` and `topology`, and `hal/linux/topology-linux`: decision 0250 has landed
+  whole; what stays is later corrections.
 - **PC lead, 12m batch 1, `arena` and `pools` only** (2026-12-24, the owner's remark on the
   arena's guide): `libraries/core/arena`, `pools` and `buffer`'s `lease`: decision 0251 has
   landed whole; what stays is later corrections. `arena_memory`, the old name of
