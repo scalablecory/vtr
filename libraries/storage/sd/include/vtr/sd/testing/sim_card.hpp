@@ -79,7 +79,8 @@ public:
   // Blocks that the card's own correction cannot restore: it sends nothing for one and says
   // CARD_ECC_FAILED in its next status. A write to the block cures it.
   std::set<std::uint64_t> unreadable;
-  int busy_status_reads = 2; // CMD13s that see the programming state after a write
+  int removed_after_writes = 0; // the card is pulled out when it has got N more blocks; 0: not
+  int busy_status_reads = 2;    // CMD13s that see the programming state after a write
   bool answer_cmd8_wrongly = false;
   // An error the card finds while programming the next write (e.g. CC_ERROR): reported in
   // the first CMD13 sent in `prg` (or, `program_error_late`, in the one that shows the card

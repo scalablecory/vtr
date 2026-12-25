@@ -65,6 +65,7 @@ struct options {
   std::u16string_view partition{};
 };
 
+// How open() mounts the volume.
 struct open_options {
   bool read_only = false; // writes nothing, not even that the volume is in use
 };
@@ -125,9 +126,7 @@ public:
 
   // What the last repair changed, also one that a call made by itself, and only once: nothing
   // when there was none since the last question.
-  std::optional<report_type> last_repair() noexcept {
-    return std::exchange(report_, std::nullopt);
-  }
+  std::optional<report_type> last_repair() noexcept { return std::exchange(report_, std::nullopt); }
 
   // **Erases** the volume that open() would take, and makes a new, empty one there. When there is
   // none, the whole device is erased with all that is on it, partitions too; but not when two or
@@ -140,7 +139,8 @@ public:
 
   // Adds `bytes` at the end of a file, which it makes if there is none. They are safe when it
   // returns. When it throws, the file has what it had, and perhaps some or all of `bytes`, or is
-  // there and empty.
+  // there and empty. A power cut during a later append can cost them on a card that leaves half
+  // a sector written: the file's new length may come out too small (README, "Known hazards").
   task<void> append(std::string_view path, std::span<const std::byte> bytes);
   task<void> append(std::string_view path, std::string_view text) {
     return append(path, std::as_bytes(std::span(text)));
@@ -171,9 +171,9 @@ public:
   task<bool> holds(std::string_view path);
 
   // The volume of an open drive, for all that these calls do not do. Good until close(),
-  // forget(), or a call that throws a failure of the device. append() and keep() can mount it
-  // again after a failed flush: a file or a place in a directory from before then says
-  // invalid_argument, and is to be opened anew.
+  // forget(), or a call that throws a failure of the device. A call can mount it again after a
+  // failed flush, or when the one before it had no memory: a file or a place in a directory
+  // from before then says invalid_argument, and is to be opened anew.
   // Throws: `state_conflict` (closed) when the drive is not open.
   [[nodiscard]] volume_type& volume() {
     if (!open_)
@@ -209,11 +209,11 @@ private:
   // How a volume that needs a repair is taken.
   enum class repairs : std::uint8_t { ours, any };
 
-  static constexpr int tries = 5;                  // to get one change safe
-  static constexpr std::size_t work_bytes = 4096;  // after the volume's sectors:
-  static constexpr std::size_t name_bytes = 1024;  // the path of a file beside, then a buffer
-  static constexpr std::size_t suffix_bytes = 13;  // ".1A2B3C4D.new"
-  static constexpr std::size_t page_bytes = 4096;  // where alloc::pages' memory begins
+  static constexpr int tries = 5;                 // to get one change safe
+  static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
+  static constexpr std::size_t name_bytes = 1024; // the path of a file beside, then a buffer
+  static constexpr std::size_t suffix_bytes = 13; // ".1A2B3C4D.new"
+  static constexpr std::size_t page_bytes = 4096; // where alloc::pages' memory begins
   static constexpr std::uint32_t most_at_once = 1u << 30; // of bytes in one lease
 
   // open_impl.hpp
@@ -236,6 +236,7 @@ private:
   [[gnu::noinline]] task<cause> open_volume(bool read_only, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
+  [[gnu::noinline]] task<cause> settle();
   [[gnu::noinline]] task<cause> find_volume();
   [[gnu::noinline]] task<cause> find_medium();
   [[gnu::noinline]] task<step_result<bool>> begins_volume(const partition::partition_info& part);
@@ -254,6 +255,10 @@ private:
   [[gnu::noinline]] task<cause> tidy(std::string_view path, bool& there);
   [[gnu::noinline]] task<cause> write(typename System::file& file, std::uint64_t at,
                                       std::span<const std::byte> bytes);
+  [[gnu::noinline]] task<step_result<typename System::file>>
+  open_file(std::string_view path, typename System::open_mode how);
+  [[gnu::noinline]] task<cause> remove_file(std::string_view path);
+  [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
   [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>
   load_from(std::string_view path, std::span<std::byte> memory);
   [[gnu::noinline]] task<step_result<std::optional<std::uint64_t>>> size_of(std::string_view path);
@@ -270,6 +275,9 @@ private:
   std::optional<report_type> report_;
   bool open_ = false;
   bool busy_ = false; // a call runs
+  // A call that changes files did not come to its end, for a refused frame: on a drive that
+  // stays open, clusters may be lost, or a file have two names, until settle() has run.
+  bool broken_off_ = false;
 };
 
 } // namespace vtr::drive

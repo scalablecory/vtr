@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -66,8 +67,7 @@ constexpr std::optional<std::uint32_t> checksum_beside(std::string_view found,
 // --- the public calls ---
 
 template <io::block_device D, class System>
-task<void> basic_drive<D, System>::append(std::string_view path,
-                                          std::span<const std::byte> bytes) {
+task<void> basic_drive<D, System>::append(std::string_view path, std::span<const std::byte> bytes) {
   call now(*this);
   cause failed = co_await begin(now, false);
   if (!failed)
@@ -158,8 +158,7 @@ template <io::block_device D, class System>
 auto basic_drive<D, System>::write(typename System::file& file, std::uint64_t at,
                                    std::span<const std::byte> bytes) -> task<cause> {
   while (!bytes.empty()) {
-    const auto size =
-        static_cast<std::uint32_t>(std::min<std::size_t>(bytes.size(), most_at_once));
+    const auto size = static_cast<std::uint32_t>(std::min<std::size_t>(bytes.size(), most_at_once));
     // A lease is of bytes that may change; the volume and the device only read these.
     vtr::lease piece =
         vtr::lease::borrow({const_cast<std::byte*>(bytes.data()), std::size_t{size}});
@@ -180,6 +179,7 @@ auto basic_drive<D, System>::append_to(std::string_view path, std::span<const st
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
+  broken_off_ = true; // until end()
   std::optional<std::uint64_t> old_size;
   for (int left = tries;;) {
     failed = co_await append_once(path, bytes, old_size);
@@ -195,11 +195,21 @@ auto basic_drive<D, System>::append_to(std::string_view path, std::span<const st
 template <io::block_device D, class System>
 auto basic_drive<D, System>::append_once(std::string_view path, std::span<const std::byte> bytes,
                                          std::optional<std::uint64_t>& old_size) -> task<cause> {
-  auto file = co_await volume_.open(path, {.create = true});
-  if (!file)
-    co_return why(file.error());
-  if (file->is_dir())
-    co_return volume_error::is_dir;
+  step_result<typename System::file> file;
+  for (bool tidied = false;; tidied = true) {
+    file = co_await open_file(path, {.create = true});
+    if (!file)
+      co_return file.error();
+    if (file->is_dir())
+      co_return volume_error::is_dir;
+    if (file->size != 0 || old_size || tidied)
+      break;
+    // A keep() that was cut off may have left the file's bytes beside it.
+    bool there = false;
+    const cause failed = co_await tidy(path, there);
+    if (failed)
+      co_return failed;
+  }
   if (!old_size)
     old_size = file->size;
   if (file->size < *old_size)
@@ -222,6 +232,7 @@ auto basic_drive<D, System>::keep_as(std::string_view path, std::span<const std:
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
+  broken_off_ = true; // until end()
   const std::uint32_t checksum = crc32(bytes);
   for (int left = tries;;) {
     failed = co_await replace(path, bytes, checksum);
@@ -244,9 +255,9 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
   if (beside.empty())
     co_return volume_error::invalid_name;
   {
-    auto file = co_await volume_.open(beside, {.create = true, .truncate = true});
+    auto file = co_await open_file(beside, {.create = true, .truncate = true});
     if (!file)
-      co_return why(file.error());
+      co_return file.error();
     failed = co_await write(*file, 0, bytes);
   }
   if (!failed) {
@@ -256,16 +267,14 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
   }
   if (failed) {
     if (!may_try_again(failed) && failed.from == cause::origin::volume) // it is full
-      (void)co_await volume_.remove(beside);
+      (void)co_await remove_file(beside);
     co_return failed;
   }
-  if (there) {
-    const auto removed = co_await volume_.remove(path);
-    if (!removed)
-      co_return why(removed.error());
-  }
-  const auto renamed = co_await volume_.rename(beside, path);
-  co_return renamed ? cause{} : why(renamed.error());
+  if (there)
+    failed = co_await remove_file(path);
+  if (!failed)
+    failed = co_await rename_file(beside, path);
+  co_return failed;
 }
 
 // Ends what a cut left of an earlier keep(): with bytes at the path a file beside it is of no
@@ -292,17 +301,41 @@ auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<ca
         co_return whole.error();
       is_the_file = *whole;
     }
-    if (!is_the_file || there) { // of the two, the one that goes
-      const auto removed = co_await volume_.remove(is_the_file ? path : beside);
-      if (!removed)
-        co_return why(removed.error());
-    }
-    if (is_the_file) {
-      const auto renamed = co_await volume_.rename(beside, path);
-      if (!renamed)
-        co_return why(renamed.error());
-    }
+    cause failed;
+    if (!is_the_file || there) // of the two, the one that goes
+      failed = co_await remove_file(is_the_file ? path : beside);
+    if (!failed && is_the_file)
+      failed = co_await rename_file(beside, path);
+    if (failed)
+      co_return failed;
   }
+}
+
+// --- the volume's calls that look up a name ---
+
+// Clang puts a call that is awaited at once into its caller's frame, once for each place, and
+// these take 6 to 8 KB. Here each is there once, and only while it runs.
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::open_file(std::string_view path, typename System::open_mode how)
+    -> task<step_result<typename System::file>> {
+  const auto opened = co_await volume_.open(path, how);
+  if (!opened)
+    co_return std::unexpected(why(opened.error()));
+  co_return *opened;
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::remove_file(std::string_view path) -> task<cause> {
+  const auto removed = co_await volume_.remove(path);
+  co_return removed ? cause{} : why(removed.error());
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::rename_file(std::string_view from, std::string_view to)
+    -> task<cause> {
+  const auto renamed = co_await volume_.rename(from, to);
+  co_return renamed ? cause{} : why(renamed.error());
 }
 
 // --- reading ---
@@ -334,9 +367,9 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
         break;
     }
   }
-  auto file = co_await volume_.open(from, {.write = false});
+  auto file = co_await open_file(from, {.write = false});
   if (!file)
-    co_return std::unexpected(why(file.error()));
+    co_return std::unexpected(file.error());
   if (file->size > memory.size())
     co_return std::unexpected(cause(error::too_long));
   const auto length = static_cast<std::size_t>(file->size);
@@ -392,17 +425,18 @@ auto basic_drive<D, System>::find_beside(std::string_view path, unsigned number)
   const detail::split_path parts = detail::split(path);
   typename System::file directory = volume_.root();
   if (parts.directory.find_first_not_of('/') != std::string_view::npos) {
-    auto opened = co_await volume_.open(parts.directory, {.write = false});
+    const auto opened = co_await open_file(parts.directory, {.write = false});
     if (!opened) {
-      if (opened.error() == volume_error::not_found)
+      if (opened.error() == cause(volume_error::not_found))
         co_return std::optional<std::uint32_t>{};
-      co_return std::unexpected(why(opened.error()));
+      co_return std::unexpected(opened.error());
     }
     directory = *opened;
   }
   auto place = volume_.list(directory);
   for (;;) {
-    const auto entry = co_await volume_.next(place);
+    auto listing = volume_.next(place);
+    const auto entry = co_await std::move(listing);
     if (!entry) {
       if (entry.error() == volume_error::not_found)
         co_return std::optional<std::uint32_t>{};
@@ -420,9 +454,9 @@ auto basic_drive<D, System>::find_beside(std::string_view path, unsigned number)
 template <io::block_device D, class System>
 auto basic_drive<D, System>::is_whole(std::string_view beside, std::uint32_t checksum)
     -> task<step_result<bool>> {
-  auto file = co_await volume_.open(beside, {.write = false});
+  auto file = co_await open_file(beside, {.write = false});
   if (!file)
-    co_return std::unexpected(why(file.error()));
+    co_return std::unexpected(file.error());
   std::uint32_t state = crc32_init;
   for (std::uint64_t at = 0; at < file->size;) {
     auto reading = volume_.read(*file, at, vtr::lease::borrow(work().subspan(name_bytes)));

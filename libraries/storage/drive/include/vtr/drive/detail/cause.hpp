@@ -20,8 +20,7 @@ struct cause {
 
   constexpr cause() noexcept = default;
   // NOLINTBEGIN(google-explicit-constructor): a step returns the error as it is
-  constexpr cause(errc why) noexcept
-      : from(origin::device), code(static_cast<std::uint8_t>(why)) {}
+  constexpr cause(errc why) noexcept : from(origin::device), code(static_cast<std::uint8_t>(why)) {}
   constexpr cause(error why) noexcept : from(origin::drive), code(static_cast<std::uint8_t>(why)) {}
   constexpr cause(partition::error why) noexcept
       : from(origin::table), code(static_cast<std::uint8_t>(why)) {}

@@ -51,12 +51,8 @@ if(TEST fat_card_runs)
 endif()
 vtr_example(NAME fat_station SOURCES examples/fat_station.cpp DEPS fat block executor
   OUTPUT examples/fat_station.out FOOTPRINT drive)
-vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
+vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block executor
   OUTPUT examples/fat_log.out)
-vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
-  OUTPUT examples/fat_power.out)
-vtr_example(NAME fat_keep SOURCES examples/fat_keep.cpp DEPS fat block
-  OUTPUT examples/fat_keep.out)
 vtr_example(NAME fat_trouble SOURCES examples/fat_trouble.cpp DEPS fat block
   OUTPUT examples/fat_trouble.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.

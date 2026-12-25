@@ -1243,17 +1243,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
       and go, without knowing what a controller wants.
-      Target example: examples/sd_target.cpp (new): the weather station, which waits for a
-      card and writes to it, with one kind of error.
+      Target example: [`sd_log.cpp`](../libraries/storage/sd/examples/sd_log.cpp): the
+      weather station, which writes to whatever card is in the slot, with one kind of error.
+      - [x] A program that writes now and then needs no wait for a card and no memory of the
+            last one: a `fat::drive` looks at the card in each call (`find_medium()`, which
+            is `init()`).
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
       - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
         buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
         plain way to write it fails there only.
-      - `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1: wanted
-        `sd::card` under a file system; it goes with 13j's E9.
-      - `vtr::task<part_type> find_card(card_type& card) {` breaks 4: wanted
-        `co_await fat::first_of(card)`.
+      - [x] `sd::card` in its usual form is under a file system, and the partition is found by
+            the drive.
       - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
         4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
         true only from the second failure on, also for the same card when it could not be
@@ -1350,46 +1351,41 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 - [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
       or replace a file safely, in one line each, on a volume that needs nothing but its
       card.
-      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
-      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+      Target example: [`fat_station.cpp`](../libraries/storage/fat/examples/fat_station.cpp):
+      the station's log and its settings on a card, dated, repaired after a power cut, with
+      no buffer, lease or error switch.
+      - [x] `fat::drive` (library `drive`, decision 0245 items 7 to 18): `append`, `keep` and
+            `load`, which find, mount and repair the card by themselves, and say what stands
+            on a disk without FAT. A power cut leaves the old file or the new one, and no
+            line of an earlier call missing (`drive_files_test`).
+      - [ ] A drive has one of FAT's hazards still: on a card that tears a sector, the size of
+            the file that an `append` is changing can come out too small, and the lines of
+            earlier calls go with the repair. `last_repair()` counts it.
+      - [ ] A cut in the moment when `keep` makes the file beside can leave an empty file under
+            a short name (`STATIO~1.NEW`; 3 of 800 cuts), which nothing removes.
+      - [ ] A drive was run on devices in memory only: not on a real card, a stick or QEMU.
+      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
+        file by which a drive knows its card. Wanted: a drive that makes one itself.
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
-        breaks 1: wanted `co_await log.append(line);`.
+        breaks 1: wanted `co_await volume.write(file, file.size, line);`.
       - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2:
+      - `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2:
         wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
         is there, `fat::describe`).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
-      - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
-        `co_await volume.mount(fat::first_of(card))`.
-      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
-        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
-        whose `format` was cut short, or another file system.
-      - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat` too
-        (nothing of it is tried):
-        - When it returns, the file holds exactly these bytes and they are safe. It writes a
-          file beside it, syncs, renames and syncs, so a power cut leaves the old or the new.
-        - The caller holds the bytes, borrowed until it returns. So the volume needs no memory
-          for them, and their size has no limit but the free space.
-        - It syncs once before it writes. If that says `writes_lost`, the loss is somebody
-          else's: it throws that, and has changed nothing. It cannot bring back what it was
-          not given.
-        - If its own sync says `writes_lost`, it does what the guide's loop does: `abandon()`,
-          mount, repair, write again, five times at most, then it throws. The volume keeps the
-          arguments of its mount for that, and the repair's bitmap is memory given at the mount.
-        - Open files of others have ended with that mount: their next use says so, as after
-          each `abandon()` (decision 0241). So no other operation may run during it, and a
-          caller may not call `abandon()` meanwhile.
-        - A log that grows is not served by it: that wants an append with the same promise.
+      - [x] The volume of an ordinary card is found by the drive: `find_volume` with its three
+            objects is gone from the guide.
+      - [x] A card without FAT says what stands on it (`drive::error`).
+      - [x] The loop, the mount and the repair after a failed save are in the drive's
+            `append` and `keep`.
       - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
-      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
-        wanted `co_await volume.mount(card, {.repair = true})`.
-      - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
-        `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - [x] A volume that needs a repair gets it when the program's own file is on it
+            (`.ours`), and else when a person says so (`repair()`).
+      - [x] Settings are kept whole by `drive.keep`, without two files that take turns.
       - [x] `volume.rename(from, to)`: a power cut leaves one name or both, never neither
             (`fat_rename_test`; decision 0245 item 16). A directory keeps its place.
       - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.

@@ -1,0 +1,117 @@
+// drive: each call with each of its coroutine frames refused in turn, on a closed drive and on an
+// open one: it says so, and neither the card nor the drive is worse for it.
+#include "fixture.hpp"
+
+#include <array>
+#include <vtr/allocators/testing/refuse_nth.hpp>
+
+using namespace drive_tests;
+using refused_frames::refuse_nth;
+
+namespace {
+
+constexpr std::string_view ours = "/station-7.csv", settings = "/station-7.txt";
+using fat_drive = fat::drive<slot>;
+
+struct call {
+  const char* name;
+  task<void> (*work)(fat_drive&);
+};
+
+task<void> load(fat_drive& on) {
+  static std::array<char, 64> memory;
+  (void)co_await on.load(ours, memory);
+}
+task<void> holds(fat_drive& on) { (void)co_await on.holds(ours); }
+const call calls[] = {
+    {"open", [](fat_drive& on) { return on.open(); }},
+    {"append", [](fat_drive& on) { return on.append(ours, "two\n"); }},
+    {"keep", [](fat_drive& on) { return on.keep(settings, "21 degrees\n"); }},
+    {"load", load},
+    {"holds", holds},
+    {"repair", [](fat_drive& on) { return on.repair(); }},
+    {"close", [](fat_drive& on) { return on.close(); }},
+};
+
+// The call with its n-th frame refused; the frames of this one and its callers are there.
+task<void> refused_at(fat_drive& on, const call& of, std::size_t n, std::size_t count,
+                      bool& refused) {
+  const refuse_nth refusal(n, count);
+  struct note {
+    const refuse_nth& of;
+    bool& refused;
+    ~note() { refused = of.refused() != 0; }
+  } const at_the_end{refusal, refused};
+  co_await of.work(on);
+}
+
+const std::vector<std::byte>& prepared(bool marked) {
+  static const auto made = [] {
+    card one(4096);
+    slot in;
+    in.put(one);
+    fat_drive on(in, {.ours = ours});
+    REQUIRE(run(in, on.erase_and_format()).ok());
+    REQUIRE(run(in, on.keep(settings, "20 degrees\n")).ok());
+    REQUIRE(run(in, on.append(ours, "one\n")).ok());
+    const auto sound = one.bytes();
+    REQUIRE(run(in, on.open()).ok());
+    REQUIRE(run(in, on.append(ours, "")).ok());
+    REQUIRE(run(in, on.append("/other.txt", "other")).ok());
+    return std::array{sound, one.bytes()}; // the second was not unmounted
+  }();
+  return made[marked];
+}
+
+} // namespace
+
+TEST_CASE("a refused frame leaves the files as they were or changed, and the next call works") {
+  for (const call& each : calls)
+    for (const bool open : {false, true})
+      for (const bool marked : {false, true})
+        // `leave`: nothing more is written, and an open drive is closed at once.
+        for (const auto& [count, leave] :
+             {std::pair{std::size_t{1}, false}, std::pair{refuse_nth::every_later, false},
+              std::pair{refuse_nth::every_later, true}}) {
+          std::string trouble;
+          std::size_t frame = 1;
+          const auto check = [&](bool holds, const char* what) {
+            if (!holds && trouble.size() < 300)
+              trouble += "frame " + std::to_string(frame) + ": " + what + "; ";
+          };
+          for (;; ++frame) {
+            card one(prepared(marked));
+            slot in;
+            in.put(one);
+            fat_drive on(in, {.ours = ours});
+            if (open)
+              REQUIRE(run(in, on.open()).ok());
+            bool refused = false;
+            const auto got = run(in, refused_at(on, each, frame, count, refused));
+            if (!refused) {
+              check(got.ok(), "it failed without a refusal");
+              break;
+            }
+            // A drive that a call opened may have done its work before the refusal.
+            check(got.ok() || (got.kind == thrown::out_of_space), "another failure");
+            const std::string_view name = each.name;
+            // close()'s own frame is the first: without it, it did nothing.
+            const bool stays = open && (name != "close" || frame == 1);
+            check(on.is_open() == stays || (name == "open" && got.ok()), "open or closed");
+            if (!leave)
+              check(run(in, on.append(ours, "three\n")).ok(), "the next call fails");
+            check(run(in, on.close()).ok(), "it cannot be closed");
+            const std::string log = loaded<fat_kit>(one, ours),
+                              kept = loaded<fat_kit>(one, settings);
+            const std::string end = leave ? "" : "three\n";
+            check(log == "one\n" + end || log == "one\ntwo\n" + end, "the lines");
+            check(kept == "20 degrees\n" || kept == "21 degrees\n", "the settings");
+            fat_kit::volume v(one);
+            // A drive that the refusal closed leaves the volume marked, for the next one to repair.
+            if (stays || !leave)
+              check(v.mount(true) && v.faults() == 0, "the volume");
+          }
+          CHECK_EQ(std::string(each.name) + ": " + trouble, std::string(each.name) + ": ");
+          CHECK(frame > 1); // the call's own frame at least
+        }
+}

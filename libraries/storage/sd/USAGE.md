@@ -134,125 +134,98 @@ move words of 4 bytes, and the card refuses it otherwise. One from the heap does
 
 ## Write to a file that a PC can open
 
-A weather station adds a line every hour. Its owner takes the card out between two lines,
-reads it on his PC, and puts it back, or another one. The card is the station's own.
-[fat](../fat/USAGE.md) makes the file, and [partition](../partition/USAGE.md) finds where
-on the card the file system is:
+A weather station adds a line every hour. Its owner takes the card out when he likes,
+reads it on his PC, and puts it back, or another one. `fat::drive`, from
+[fat](../fat/USAGE.md#keep-files-on-a-card), is a card with the file system on it:
 
-<!-- example: examples/sd_log.cpp#add -->
+<!-- example: examples/sd_log.cpp#drive -->
 ```cpp
-using part_type = vtr::block::slice<card_type>;
-
-// Looks for the card that is in the slot now. Returns its first partition, which is where a
-// shop's card has its file system, or the whole card when it has no partitions.
-vtr::task<part_type> find_card(card_type& card) {
-  (co_await card.init({})).value();
-  std::vector<std::byte> memory(512);
-  vtr::lease buffer = vtr::lease::borrow(memory);
-  const auto table = (co_await vtr::partition::read_table(card, buffer)).value();
-  if (table.count == 0)
-    co_return part_type(card, 0, card.geometry().block_count);
-  co_return part_type(card, table.parts[0].first, table.parts[0].count);
-}
-
-vtr::task<std::expected<void, fat::error>> append(fat::volume<part_type>& volume,
-                                                  std::string& line) {
-  auto file = co_await volume.open("/weather.csv", {.create = true});
-  if (!file)
-    co_return std::unexpected(file.error());
-  vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
-  bytes.commit(static_cast<std::uint32_t>(line.size()));
-  const auto written = co_await volume.write(*file, file->size, std::move(bytes));
-  if (!written.first)
-    co_return std::unexpected(written.first.error());
-  co_return std::expected<void, fat::error>{};
-}
-
-// Adds a line to /weather.csv on that card. All is written before the end, and nothing is
-// remembered, so between two calls the card may be taken out. Throws
-// std::bad_expected_access when it did not work.
-vtr::task<void> add_line(card_type& card, std::string line) {
-  part_type part = co_await find_card(card);
-  std::vector<std::byte> sectors(8 * 512);
-  fat::volume<part_type> volume;
-  (co_await volume.mount(part, sectors)).value();
-  if (volume.needs_repair()) { // a write was broken off, ours or another's
-    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    fat::repair_report done;
-    (co_await fat::repair(volume, bitmap, &done)).value();
-    std::printf("repaired the card, %u files lost their end\n", done.tails);
-  }
-  const auto written = co_await append(volume, line);
-  const auto closed = co_await volume.unmount(); // always, or a good card stays marked
-  written.value();
-  closed.value();
-}
+vtr::sd::testing::sim_host slot(in_slot); // on a board, a driver from hal/
+vtr::sd::card card(slot, loop);
+// Looks for the card, its partition and its volume at each call. It repairs a card without
+// being told to only if this file is on it.
+vtr::fat::drive drive(card, {.ours = file});
 ```
-
-Three things make this work:
-
-- **It opens the card anew each time**, and closes it before the end. A card that was
-  changed on the PC meanwhile is read again, and nothing old is written over it.
-- **It never formats.** A card without a FAT file system may be full of something else.
-- **It always closes**, also when the card is full or the file cannot be opened. A volume
-  that was not closed is marked, and has to be repaired before the next write.
-
-**Do not repair a card that is not yours alone.** The mark may come from a camera or a PC
-that was cut off in the middle of a film. The repair makes the file system whole, and for
-that it gives away what belongs to no file yet: such as that film, which a PC might have
-saved. On a card that others use, say that it needs a PC, and write nothing. `repair` says
-in its report how many files lost an end, and with an option it [keeps
-those](../fat/USAGE.md#when-the-power-goes).
-
-When the card is pulled in the middle of a write, the lines from before are there. The new
-one may be lost, or be there although the station called it lost. The PC should check such
-a card before it writes to it.
-
-What did not work is reported, and the station goes on:
 
 <!-- example: examples/sd_log.cpp#hour -->
 ```cpp
-vtr::task<void> hour(card_type& card, std::string line) {
+// A name that no other program gives a file: by it the drive knows a card of this station.
+constexpr const char* file = "/cellar-weather.csv";
+
+// One hour. Between two of them nothing is remembered of the card.
+vtr::task<void> hour(auto& drive, std::string line) {
   try {
-    co_await add_line(card, line + "\n");
+    co_await drive.append(file, line + "\n");
     std::printf("%s written\n", line.c_str());
-  } catch (const std::bad_expected_access<vtr::errc>& e) {
-    std::printf("%s lost, no use of a card: %s\n", line.c_str(), vtr::errc_name(e.error()));
-  } catch (const std::bad_expected_access<fat::error>& e) {
-    std::printf("%s lost, %s\n", line.c_str(),
-                e.error() == fat::error::not_fat ? "the card has no FAT file system"
-                                                 : "the card fails, or is full");
-  } catch (const std::bad_expected_access<vtr::partition::error>& e) {
-    std::printf("%s lost, %s\n", line.c_str(), vtr::partition::describe(e.error()));
-  } catch (const std::exception& e) { // no memory
+  } catch (const vtr::failure& e) {
     std::printf("%s lost: %s\n", line.c_str(), e.what());
+  }
+  if (const auto repaired = drive.last_repair())
+    std::printf("repaired the card: %u files lost their end\n", repaired->tails);
+}
+```
+
+When `append` returns, the line is on the card, and the card may be taken out. Each call
+looks at the card anew, so what a PC changed meanwhile is read again, and nothing old is
+written over it. When the card is pulled in the middle of a line, the lines from before
+are there, with [one exception](../fat/USAGE.md#when-the-power-goes). The new one may be
+lost, or be there although the station called it lost.
+
+**Two things need a person,** so give them a button or a menu:
+
+<!-- example: examples/sd_log.cpp#person -->
+```cpp
+// Only when a person has said that the card is theirs. It erases nothing.
+vtr::task<void> it_is_mine(auto& drive) {
+  try {
+    co_await drive.repair();
+  } catch (const vtr::failure& e) {
+    std::printf("not repaired: %s\n", e.what());
+  }
+}
+
+// Only when a person has said that the card may be erased.
+vtr::task<void> make_new(auto& drive) {
+  try {
+    co_await drive.erase_and_format({.label = "WEATHER"});
+  } catch (const vtr::failure& e) {
+    std::printf("not formatted: %s\n", e.what());
   }
 }
 ```
 
-The owner takes the card out before ten, puts in an empty one before eleven, and brings
-the first one back before twelve:
+- **A card without a FAT file system is never formatted by itself.** It may be full of
+  something else. `what()` says what seems to be on it.
+- **A card that was pulled out in the middle of a write needs a repair.** The drive makes
+  it without a question when the file in `.ours` is on the card, because then the broken
+  write was the station's own. On any other card the write may have been a camera's film,
+  and a repair gives away what belongs to no file yet. So the drive writes nothing, and
+  asks.
+
+The first card is new, and is pulled during its first line. It is out at ten. The second
+one comes from a shop with a file system on it, and is pulled before the station's file
+was there:
 
 <!-- output: examples/sd_log.out -->
 ```text
-8:00,5 written
+7:00,4 lost: nothing known is on this disk: see that it is the right one
+8:00,5 lost: no card or disk answers: see that it is in its place
 9:00,6 written
-10:00,6 lost, no use of a card: not connected
-11:00,7 lost, the card has no FAT file system
-12:00,8 written
--- weather.csv
-8:00,5
-9:00,6
-12:00,8
+repaired the card: 0 files lost their end
+10:00,6 lost: no card or disk answers: see that it is in its place
+11:00,7 written
+12:00,8 lost: no card or disk answers: see that it is in its place
+13:00,9 lost: the card was pulled out while something was written, and nothing shows that it is this program's: if it is yours, repair() it
+14:00,9 written
+repaired the card: 0 files lost their end
 ```
 
-`card_type` is `sd::legacy::card`: fat and partition still want cards whose errors are
-returned and not thrown. A shop's card of 64 GB or more has exFAT: for that there is
+A shop's card of 64 GB or more has exFAT, and the drive says so: for that there is
 [exfat](../exfat/USAGE.md).
 
-Opening the card for each line costs a dozen commands, and a card may take up to a second
-to wake. When you write often, keep it open as long as nobody can reach the slot, and read
-on.
+Each line reads some blocks to find the file system again, and marks the card and clears
+the mark. When you write often, `drive.open()` and `drive.close()` around the lines leave
+that out, for as long as nobody can reach the slot.
 
 ## Keep a card in use
 
@@ -449,9 +422,9 @@ For a power cut in the middle of a write, test on [block](../block/USAGE.md)'s d
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The hard part is cards that come and go. The station above was pulled at each of the 33
-commands of a line, on a simulated card, and no older line was ever lost. No real card has
-been in a slot yet.
+The hard part is cards that come and go. A test pulls the card at each request of a line,
+from a simulated slot, and no older line was ever lost. No real card has been in a slot
+yet.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -459,10 +432,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   error, and the read below it throws. Wanted: `co_await card.init();`, which throws.
 - `struct alignas(4) sector {` breaks 1: the reader has to know what the controller wants.
   Wanted: a card that takes any memory, or a buffer from it.
-- `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1: a file
-  system needs the card of yesterday. Wanted: `sd::card`.
-- `vtr::task<part_type> find_card(card_type& card) {` breaks 4: finding the file system on
-  a card is ten lines in each program. Wanted: `co_await fat::first_of(card)`.
 - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks 4:
   a program asks after each failure. Wanted: `co_await card.changed()`, to wait for.
 - `struct never_idle {` breaks 4: each board without an interrupt writes this. Wanted: one

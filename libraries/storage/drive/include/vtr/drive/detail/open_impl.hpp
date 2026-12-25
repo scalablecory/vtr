@@ -81,8 +81,12 @@ task<void> basic_drive<D, System>::close() {
   if (!open_)
     co_return;
   now.opened = true; // closed also when a frame is refused
-  const auto closed = co_await volume_.unmount();
-  const cause failed = closed ? cause{} : why(closed.error());
+  cause failed = co_await settle();
+  if (!failed) {
+    const auto closed = co_await volume_.unmount();
+    if (!closed)
+      failed = why(closed.error());
+  }
   drop();
   if (failed)
     detail::raise_cause(failed);
@@ -124,10 +128,23 @@ auto basic_drive<D, System>::begin(call& now, bool read_only) -> task<cause> {
     now.opened = true;
     co_return co_await open_volume(read_only, repairs::ours);
   }
-  // Something broke off a change that this program made.
-  if (volume_.needs_repair())
-    co_return co_await mount_again();
-  co_return cause{};
+  co_return co_await settle();
+}
+
+// Repairs what a change of this program left on an open drive when it was broken off.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::settle() -> task<cause> {
+  if (!volume_.needs_repair()) {
+    if (!broken_off_)
+      co_return cause{};
+    // The program may have written more since then.
+    if (const cause failed = co_await sync_first())
+      co_return failed;
+  }
+  const cause failed = co_await mount_again();
+  if (!failed)
+    broken_off_ = false;
+  co_return failed;
 }
 
 // Takes a call to its end, whose work ended with `so_far`, and gives what is to be thrown.
@@ -142,6 +159,7 @@ auto basic_drive<D, System>::end(call& now, cause so_far) -> task<cause> {
     drop();
   }
   now.done = true;
+  broken_off_ = false;
   co_return so_far;
 }
 
@@ -149,6 +167,7 @@ template <io::block_device D, class System>
 void basic_drive<D, System>::drop() noexcept {
   volume_.abandon();
   open_ = false;
+  broken_off_ = false;
   if (!window_.may_hold_memory())
     memory_.release();
 }
@@ -371,9 +390,10 @@ auto basic_drive<D, System>::repair_volume() -> task<cause> {
 template <io::block_device D, class System>
 auto basic_drive<D, System>::format_volume(typename System::format_options how) -> task<cause> {
   if (const cause failed = co_await find_volume()) {
-    const bool none_there = failed == cause(error::other_partitions) ||
-                            (how_.partition.empty() && (failed == cause(error::first_copy_damaged) ||
-                                                        failed.from == cause::origin::table));
+    const bool none_there =
+        failed == cause(error::other_partitions) ||
+        (how_.partition.empty() &&
+         (failed == cause(error::first_copy_damaged) || failed.from == cause::origin::table));
     if (!none_there)
       co_return failed;
     window_.take_all();
@@ -381,8 +401,8 @@ auto basic_drive<D, System>::format_volume(typename System::format_options how) 
   {
     // One write of a block after another takes minutes on a large card.
     detail::page_memory large(16 * page_bytes);
-    auto formatting = System::format(
-        window_, large.bytes().empty() ? sectors() : large.bytes(), how);
+    auto formatting =
+        System::format(window_, large.bytes().empty() ? sectors() : large.bytes(), how);
     const auto formatted = co_await std::move(formatting);
     if (window_.may_hold_memory())
       large.leak();
@@ -393,9 +413,9 @@ auto basic_drive<D, System>::format_volume(typename System::format_options how) 
     co_return failed;
   if (how_.ours.empty())
     co_return cause{};
-  const auto made = co_await volume_.open(how_.ours, {.create = true});
+  const auto made = co_await open_file(how_.ours, {.create = true});
   if (!made)
-    co_return why(made.error());
+    co_return made.error();
   const auto synced = co_await volume_.sync();
   co_return synced ? cause{} : why(synced.error());
 }

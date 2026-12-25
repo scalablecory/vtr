@@ -1,6 +1,7 @@
-// The bodies of fat::volume's rename and of what only it uses (locate, set_first_byte,
-// second_entry). Their declarations and contracts are in `../fat.hpp`, which includes this file
-// at its end; included first, it includes fat.hpp, which then finishes this file's definitions.
+// The bodies of fat::volume's rename and of what it uses (locate, set_first_byte,
+// second_entry, and delete_entry, which is remove()'s too). Their declarations and contracts
+// are in `../fat.hpp`, which includes this file at its end; included first, it includes fat.hpp,
+// which then finishes this file's definitions.
 #pragma once
 
 #include <vtr/fat/fat.hpp> // IWYU pragma: keep
@@ -43,6 +44,30 @@ task<result<void>> volume<D, CacheSectors>::set_first_byte(slot_pos at, std::byt
     co_return std::unexpected(s.error());
   (*s)[at.offset] = value;
   co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::delete_entry(const entry_info& entry) {
+  // Its long name's parts come into the cache first, so that nothing can fail once it is gone.
+  const std::uint8_t last = entry.slot_count - 1;
+  for (std::uint8_t i = 0; i < last; ++i)
+    if (fast(entry.slots[i].lba, kind::dir, access::read) == nullptr)
+      if (auto r = co_await load(entry.slots[i].lba, kind::dir); !r)
+        co_return r;
+  if (auto r = co_await set_first_byte(entry.slots[last], std::byte{0xe5}); !r)
+    co_return r;
+  // The parts follow however the sync ends, a refused frame included: nobody finds them again,
+  // now that the entry is gone in the cache.
+  struct rest {
+    volume* of;
+    const entry_info& entry;
+    ~rest() {
+      for (std::uint8_t i = 0; i + 1 < entry.slot_count; ++i)
+        if (std::byte* s = of->fast(entry.slots[i].lba, kind::dir, access::write))
+          s[entry.slots[i].offset] = std::byte{0xe5};
+    }
+  } const parts{this, entry};
+  co_return co_await sync();
 }
 
 template <io::block_device D, std::size_t CacheSectors>
@@ -101,20 +126,9 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
       co_return r;
   }
 
-  // Before the parts of its long name: without them the old entry still counts, under its short
-  // name. They come into the cache first, so that nothing can fail once the old entry is gone.
-  for (std::uint8_t i = 0; i + 1 < old->slot_count; ++i)
-    if (fast(old->slots[i].lba, kind::dir, access::read) == nullptr)
-      if (auto r = co_await load(old->slots[i].lba, kind::dir); !r)
-        co_return r;
-  if (auto r = co_await set_first_byte(old_at, std::byte{0xe5}); !r)
-    co_return r;
-  if (auto r = co_await sync(); !r)
+  if (auto r = co_await delete_entry(*old); !r)
     co_return r;
   second.of = nullptr;
-  for (std::uint8_t i = 0; i + 1 < old->slot_count; ++i)
-    if (std::byte* s = fast(old->slots[i].lba, kind::dir, access::write))
-      s[old->slots[i].offset] = std::byte{0xe5};
   co_return result<void>{};
 }
 

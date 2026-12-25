@@ -27,6 +27,7 @@ struct drive_system {
   using volume = fat::volume<D, cache_sectors>;
   using error = fat::error;
   using file = fat::file;
+  using open_mode = fat::open_mode;
   using repair_report = fat::repair_report;
   using format_options = fat::format_options;
 
@@ -62,6 +63,7 @@ struct drive_system {
   }
 };
 
+// basic_drive with a FAT volume, and the date that FAT gives a file.
 template <io::block_device D>
 class drive : public vtr::drive::basic_drive<D, drive_system> {
 public:

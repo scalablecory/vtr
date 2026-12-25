@@ -15,8 +15,11 @@ use.
 - mkfs: the type by size or as asked, two FATs, an optional label; FAT32 with FSInfo and
   a backup boot sector.
 - A read-only consistency check as `fsck.fat -n` makes it, and a repair (below).
+- `fat::drive`, which finds, mounts and repairs the volume of a card by itself, for a
+  program that keeps a few files there. The library [`drive`](../drive/README.md) has its
+  contract.
 
-API: `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp`
+API: `vtr/fat/drive.hpp` (`fat::drive`), `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp`
 (`fat::format`), `vtr/fat/check.hpp` (`fat::check`, `fat::repair`), `vtr/fat/name.hpp`
 (UTF-8 and UTF-16, 8.3 and numeric-tail short names, the long-name checksum); each
 header's comments give the contracts.
@@ -38,7 +41,10 @@ Header-only.
   flag, the FAT and the chain walks.
 - `include/vtr/fat/detail/fat_dir_impl.hpp`: the bodies of the writes, directory
   entries and FSInfo.
-- `include/vtr/fat/detail/fat_rename_impl.hpp`: the body of `rename`.
+- `include/vtr/fat/detail/fat_rename_impl.hpp`: the bodies of `rename`, and of
+  `delete_entry`, which `remove` uses too.
+- `include/vtr/fat/drive.hpp`: `drive`, and `drive_system`, FAT as the library `drive`
+  wants a file system to be.
 - `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
   folding, validity, numeric-tail short names and the short-name checksum.
 - `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,
@@ -85,7 +91,8 @@ lost, torn or reordered):
    cache, or written there directly by `write`) is flushed before the next FAT write.
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
-   reused at once.
+   reused at once. `remove` deletes the entry in that sync, and the parts of its long name
+   after it: a cut leaves the file under its whole name or not at all.
 3. **What a completed `sync()` or `unmount()` wrote stays on the volume.** When the file
    is changed again and power fails during that change, a device that tears a sector can
    mix the bytes of its size. A size that comes out too small hides synced bytes:
@@ -316,8 +323,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
-- `fat_rename_test` (8 cases): point 11, with a cut at each write of five renames and the
-  sector torn.
+- `fat_rename_test` (9 cases): point 11, with a cut at each write of five renames and the
+  sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a

@@ -15,11 +15,12 @@
 using card_type = vtr::block::memory_device<>;
 using drive_type = vtr::fat::drive<card_type>;
 
-// Names that only this program gives: by the first the drive knows its card.
+// guide: station
+// Names that only this program gives. The drive has the first one in `.ours`: by it, it knows
+// the station's card.
 constexpr const char* settings = "/cellar-station.txt";
 constexpr const char* log = "/cellar-log.txt";
 
-// guide: station
 // The card stays open from here on, so that a call does not look for it again. `done` counts
 // the calls that have returned.
 vtr::task<void> work(drive_type& drive, std::string_view wanted, int& done) {
@@ -44,6 +45,7 @@ vtr::task<bool> try_work(drive_type& drive, std::string_view wanted, int& done) 
   co_return false;
 }
 
+// guide: test
 // What a call has written is there once the call has returned, and until then the old is.
 vtr::task<bool> right(drive_type& drive, std::string_view before, std::string_view wanted,
                       int done) {
@@ -62,6 +64,27 @@ vtr::task<void> prepare(drive_type& drive) {
   co_await drive.erase_and_format({.label = "STATION"});
   co_await drive.keep(settings, "20 degrees\n");
 }
+
+// `media`: a card, `cache`: what it shows, `waiting`: what it has not saved yet.
+void cut_the_power(std::span<std::byte> media, std::span<std::byte> cache,
+                   std::span<std::byte> waiting) {
+  int cuts = 0, wrong = 0;
+  bool finished = false;
+  for (unsigned write = 1; !finished; ++write)    // the power goes during this write
+    for (unsigned seed = 0; seed < 100; ++seed) { // and this decides what it leaves
+      card_type card({}, media, cache, waiting);
+      drive_type drive(card, {.ours = settings});
+      vtr::exec::run(prepare(drive), card);
+      card.cut_power_after_writes(write, {.seed = seed});
+      int done = 0;
+      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
+      card.power_on();
+      cuts += !finished;
+      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
+    }
+  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+}
+// guide: end
 
 // guide: volume
 // Lists the files with their sizes, shows the log piece by piece, whatever its length, and
@@ -89,22 +112,8 @@ vtr::task<void> make_room(drive_type& drive) {
 // guide: end
 
 int main() {
-  int cuts = 0, wrong = 0;
-  bool finished = false;
   std::vector<std::byte> media(4096 * 512), cache(4096 * 512), waiting(4096 * 512);
-  for (unsigned write = 1; !finished; ++write)
-    for (unsigned seed = 0; seed < 100; ++seed) {
-      card_type card({}, media, cache, waiting);
-      drive_type drive(card, {.ours = settings});
-      vtr::exec::run(prepare(drive), card);
-      card.cut_power_after_writes(write, {.seed = seed});
-      int done = 0;
-      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
-      card.power_on();
-      cuts += !finished;
-      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
-    }
-  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+  cut_the_power(media, cache, waiting);
 
   card_type card({}, media, cache, waiting); // as the last run left it
   drive_type drive(card, {.ours = settings});

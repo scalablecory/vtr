@@ -62,9 +62,9 @@
   "why": "unmount clears the dirty flag its mount set"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_impl.hpp",
-  "from": "  if (auto r = co_await sync(); !r)\n    co_return r;\n  if (e->first_cluster != 0)",
-  "to": "  if (e->first_cluster != 0)",
+  "file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp",
+  "from": "  co_return co_await sync();\n}",
+  "to": "  co_return result<void>{};\n}",
   "test": "fat_test",
   "why": "remove syncs the deleted entry before freeing its clusters (killed by the write-order tests)"
  },
@@ -211,8 +211,10 @@
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "    std::memcpy(was.data(), *s + old_at.offset, was.size());", "to": "    std::memcpy(was.data(), *s + old_at.offset, was.size());\n    was[22] = std::byte{};\n    was[23] = std::byte{};", "test": "fat_rename_test", "filter": "gives a file another name", "why": "the times go along"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  for (const bool counts : {false, true}) {", "to": "  for (const bool counts : {true}) {", "test": "fat_rename_test", "filter": "cut by power loss", "why": "what the new entry says is durable before the byte that makes it count"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "    auto r = co_await sync();\n    second.tried = counts;", "to": "    result<void> r{};\n    if (!counts)\n      r = co_await sync();\n    second.tried = counts;", "test": "fat_rename_test", "filter": "cut by power loss", "why": "the new entry counts on the disk before the old one goes"},
- {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  if (auto r = co_await sync(); !r)\n    co_return r;\n  second.of = nullptr;", "to": "  second.of = nullptr;", "test": "fat_rename_test", "filter": "makes three flushes", "why": "a rename that returned is durable, and the parts of the old long name go after the entry they name: without them it still counts, under its short name"},
- {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "      s[old->slots[i].offset] = std::byte{0xe5};", "to": "      (void)s;", "test": "fat_rename_test", "filter": "gives a file another name", "why": "the parts of the old long name go too"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  co_return co_await sync();\n}", "to": "  co_return result<void>{};\n}", "test": "fat_rename_test", "filter": "makes three flushes", "why": "a rename that returned is durable, and the parts of the old long name go after the entry they name: without them it still counts, under its short name"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "          s[entry.slots[i].offset] = std::byte{0xe5};", "to": "          (void)s;", "test": "fat_rename_test", "filter": "gives a file another name", "why": "the parts of the old long name go too"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  if (auto r = co_await set_first_byte(entry.slots[last], std::byte{0xe5}); !r)", "to": "  for (std::uint8_t i = 0; i < last; ++i)\n    if (std::byte* s = fast(entry.slots[i].lba, kind::dir, access::write))\n      s[entry.slots[i].offset] = std::byte{0xe5};\n  if (auto r = co_await set_first_byte(entry.slots[last], std::byte{0xe5}); !r)", "test": "fat_rename_test", "filter": "under its whole name", "why": "the entry goes before the parts of its long name: torn in one write, they can go alone and leave the file under its short name"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  } const parts{this, entry};\n  co_return co_await sync();", "to": "  };\n  auto synced = co_await sync();\n  const rest parts{this, entry};\n  co_return synced;", "test": "fat_step_test", "filter": "broken off at any step", "why": "the parts follow also when the sync's frame is refused"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  if (tried || (counts && !waits)) {", "to": "  if (false) {", "test": "fat_step_test", "filter": "broken off at any step", "why": "a second name that the disk may have asks for a repair"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "      s[slots[i].offset] = std::byte{0xe5};", "to": "      (void)s;", "test": "fat_step_test", "filter": "broken off at any step", "why": "a new entry that no sync wrote is taken back"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/fat_rename_impl.hpp", "from": "  if (tried || (counts && !waits)) {", "to": "  if (tried || counts) {", "test": "fat_step_test", "filter": "broken off at any step", "expect": "survives", "why": "both answers are safe: a second name that waits in the cache alone is taken back without a repair, and this mutant only asks for one more often"},

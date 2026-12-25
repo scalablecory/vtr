@@ -192,6 +192,31 @@ TEST_CASE("fat: a rename makes three flushes, and one more in a slot that names 
   CHECK_EQ(flushes("/to/B.TXT", "/C.TXT"), 4u); // into the slot that B.TXT left
 }
 
+// A file is found by its long name or not at all, and never as SETTIN~1.TXT.
+TEST_CASE("fat: a remove cut by power loss leaves the file under its whole name, or none") {
+  const auto start = image(small, long_name, false);
+  int there = 0, gone = 0, renamed = 0;
+  const int cuts = cut_each_write<disk>(
+      start, tear_shape::any, 300u,
+      [&](disk& d) {
+        fs f(d);
+        if (f.mount())
+          (void)f.remove(long_name);
+      },
+      [&](disk& d) {
+        fs f(d);
+        REQUIRE(f.mount());
+        for (const std::string& name : f.list("/"))
+          renamed += name != "to" && name != "keep" && "/" + name != long_name;
+        const auto found = f.get(long_name);
+        CHECK(!found || same(found, body));
+        ++(found ? there : gone);
+      });
+  std::printf("%d cuts in a remove: %d with the file, %d without\n", cuts, there, gone);
+  CHECK_EQ(renamed, 0);
+  CHECK(there > 0 && gone > 0);
+}
+
 // A cut at every write: the file has its bytes under the old name, the new one or both, and
 // after a repair under one of them alone. The program then goes on with whichever it is.
 TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neither") {

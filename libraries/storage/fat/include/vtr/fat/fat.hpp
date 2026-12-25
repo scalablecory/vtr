@@ -635,6 +635,9 @@ private:
                                                     std::string_view& leaf);
   // The first byte of a slot, which says whether it counts.
   task<result<void>> set_first_byte(slot_pos at, std::byte value);
+  // Deletes an entry, and syncs. Its short part goes first and alone: torn off without it, the
+  // parts of its long name would leave the file under its short name (NOTES~1.TXT).
+  [[gnu::noinline]] task<result<void>> delete_entry(const entry_info& entry);
   // The entry a rename() makes for a file that has one. Leaving its scope before the rename is
   // done (an error, a refused frame) takes it back while the device has nothing that counts.
   // After that needs_repair() is set: with two entries, removing one name would free the

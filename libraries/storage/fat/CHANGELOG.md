@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `fat::drive` (`vtr/fat/drive.hpp`), a card or a disk with its volume in one object:
+  `append`, `keep` and `load` find, mount and repair by themselves (library `drive`,
+  decision 0245). The guide's log and station use it, and `fat_keep.cpp` and
+  `fat_power.cpp`, which did the same by hand, are gone.
+- Changed: `remove()` deletes a file's short entry first, with a sync of its own, and the
+  parts of its long name after it. A power cut that tore the sector could delete the long
+  name and leave the file under its short one (`STATIO~1.TXT`).
+- Fixed: `format.hpp` did not compile for 32-bit targets under `-Werror=conversion`.
 - New: `volume::rename(from, to)`, for a file also into another directory. A power cut leaves
   the old name, the new one or both, and a repair then one file with the bytes and perhaps
   an empty one. A repair no longer refuses a file that has a name in each of two

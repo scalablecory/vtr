@@ -312,6 +312,8 @@ inline bool sim_card::write_block(std::span<const std::byte> in, bool& crc) {
   unreadable.erase(at_);
   ++at_;
   ++blocks_written;
+  if (removed_after_writes > 0 && --removed_after_writes == 0)
+    removed = true;
   if (!multi_) {
     state_ = card_state::prg;
     busy_left_ = busy_status_reads;
