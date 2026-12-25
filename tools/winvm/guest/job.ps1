@@ -139,7 +139,8 @@ function Do-state($step) {
 # The card as an extension INF must name it: its hardware identifiers and its interfaces.
 function Do-card($step) {
   $found = foreach ($card in Get-PnpDevice -Class MEDIA -PresentOnly) {
-    $ids = (Get-PnpDeviceProperty $card.InstanceId DEVPKEY_Device_HardwareIds).Data
+    $ids = (Get-PnpDeviceProperty -InstanceId $card.InstanceId `
+      -KeyName DEVPKEY_Device_HardwareIds).Data
     $key = "Registry::$($keys['interfaces'])\##?#$($card.InstanceId.Replace('\', '#'))" +
       '#{6994ad04-93ef-11d0-a3cc-00a0c9223196}'
     $names = @()
@@ -171,9 +172,12 @@ function Certificate {
   if ($made) { return $made[0] }
   $made = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject `
     -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256
-  Export-Certificate $made -FilePath "$env:TEMP\vtr.cer" | Out-Null
+  Export-Certificate -Cert $made -FilePath "$env:TEMP\vtr.cer" | Out-Null
+  # Not Import-Certificate: a new Windows has no store TrustedPublisher yet, for which that says
+  # "Access is denied". certutil makes the store.
   foreach ($store in 'Root', 'TrustedPublisher') {
-    Import-Certificate "$env:TEMP\vtr.cer" -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
+    Must 'install.txt' "$env:WINDIR\System32\certutil.exe" `
+      @('-f', '-addstore', $store, "$env:TEMP\vtr.cer")
   }
   $made
 }
@@ -200,6 +204,52 @@ function Do-remove($step) {
       if ($status -notin 0, 3010) { throw "pnputil: status $status, see remove.txt" }
     }
   }
+  # Windows leaves what the extension wrote into the keys of the card, and with it the output
+  # does not get Windows' own effects back. Only what is ours goes.
+  $id = $step.id
+  if ($id) {
+    $fx = '{D04E05A6-594B-4FB6-A80D-01AF5EED7D1D}'
+    $modes = '{D3993A3F-99C2-4402-B5EC-A92A0367664B}'
+    foreach ($card in Get-PnpDevice -Class MEDIA -PresentOnly) {
+      $key = "Registry::$($keys['interfaces'])\##?#$($card.InstanceId.Replace('\', '#'))" +
+        '#{6994ad04-93ef-11d0-a3cc-00a0c9223196}'
+      if (-not (Test-Path -LiteralPath $key)) { continue }
+      $cleaned = $false
+      foreach ($part in Get-ChildItem -LiteralPath $key) {
+        $place = "$($part.PSPath)\Device Parameters\FX\0"
+        if (-not (Test-Path -LiteralPath $place)) { continue }
+        $list = @((Get-Item -LiteralPath $place).GetValue("$fx,15"))
+        if ($list -notcontains $id) { continue }
+        $cleaned = $true
+        Remove-Item -LiteralPath "$place\$id" -Recurse -Force -ErrorAction SilentlyContinue
+        $others = @($list | Where-Object { $_ -and $_ -ne $id })
+        if ($others) {
+          Set-ItemProperty -LiteralPath $place -Name "$fx,15" -Value ([string[]]$others)
+          continue
+        }
+        Remove-ItemProperty -LiteralPath $place -Name "$fx,15"
+        # The card had no effects of its own if nothing but our other two lines is left.
+        $names = @((Get-Item -LiteralPath $place).GetValueNames() |
+          Where-Object { $_ -notin "$fx,0", "$modes,7" })
+        if (-not $names -and -not (Get-ChildItem -LiteralPath $place)) {
+          Remove-Item -LiteralPath "$($part.PSPath)\Device Parameters\FX" -Recurse -Force
+        }
+      }
+      if ($cleaned) { # so that Windows makes the output from the clean keys
+        Add-Content "$out\remove.txt" 'cleaned the keys of the card'
+        $status = Run 'remove.txt' "$env:WINDIR\System32\pnputil.exe" `
+          @('/restart-device', "`"$($card.InstanceId)`"")
+        if ($status -notin 0, 3010) { throw "pnputil: status $status, see remove.txt" }
+      }
+    }
+  }
+  # Deleting the package leaves the component as a device that is not there.
+  Get-PnpDevice -ErrorAction SilentlyContinue |
+    Where-Object { $_.InstanceId -like "*#VTR_$($step.effect)&*" } | ForEach-Object {
+      $status = Run 'remove.txt' "$env:WINDIR\System32\pnputil.exe" `
+        @('/remove-device', "`"$($_.InstanceId)`"")
+      if ($status -notin 0, 3010) { throw "pnputil: status $status, see remove.txt" }
+    }
 }
 function Do-install($step) {
   $folder = "$work\$($step.effect)"
@@ -253,7 +303,9 @@ function Do-report($step) {
       Set-Content "$out\$file"
   }
   Copy-Item "$env:WINDIR\INF\setupapi.dev.log" "$out\setupapi.txt" -ErrorAction SilentlyContinue
-  Run 'modules.txt' "$env:WINDIR\System32\tasklist.exe" @('/m', '*_effect.dll') | Out-Null
+  foreach ($dll in 'quieter', 'vendor', 'contour') {
+    Run 'modules.txt' "$env:WINDIR\System32\tasklist.exe" @('/m', "${dll}_effect*") | Out-Null
+  }
 }
 
 # A program of the user, without administrator rights, as a listener would start it.
@@ -275,19 +327,31 @@ function Do-as_user($step) {
   $said = ''
   for ($i = 0; $i -lt 60 -and $said -notmatch '(?m)^end'; $i++) {
     Start-Sleep 1
-    $said = Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue
+    # In quotes: without a file yet it is nothing, and "nothing -notmatch" is false.
+    $said = "$(Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue)"
   }
   Add-Content "$out\as-user.txt" $said
   Unregister-ScheduledTask 'vtr user' -Confirm:$false
 }
 
+# Turns knobs, as a listener, while a tone plays over and over.
+function Do-turn($step) {
+  $player = New-Object System.Media.SoundPlayer "$Stick\tones\$($step.tone)"
+  $player.Load()
+  $player.PlayLooping()
+  Start-Sleep 4
+  Do-as_user $step
+  Start-Sleep 5
+  $player.Stop()
+}
+
 function Do-wait($step) { Start-Sleep $step.seconds }
 
 # The page of the default output, where Windows offers the effects to choose from. The host
-# takes a picture each half minute.
+# takes a picture each half minute, and presses keys to go on in the page.
 function Do-settings($step) {
   Start-Process 'ms-settings:sound-defaultoutputproperties'
-  Start-Sleep 80
+  Start-Sleep 160
 }
 
 $job = Get-Content "$Stick\job.json" -Raw | ConvertFrom-Json

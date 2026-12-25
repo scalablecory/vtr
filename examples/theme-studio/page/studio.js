@@ -363,6 +363,19 @@ function drawChips(given) {
   });
 }
 
+// Beside the previews the snippet ends where the window does, with six lines at least, for which
+// the field gives up some of its height. What stands above them is as high as the letters of
+// this system make it, so it is measured.
+function fit() {
+  if (oneColumn.matches) return $("studio").removeAttribute("style");
+  const field = $("canvas").offsetHeight;
+  const above = $("output").getBoundingClientRect().top + scrollY - field, room = innerHeight - 1 - above;
+  const between = (least, value, most) => Math.min(most, Math.max(least, value));
+  const canvas = between(72, room - 122, 126);
+  $("studio").style.setProperty("--canvas-high", `${canvas}px`);
+  $("studio").style.setProperty("--output-high", `${between(122, room - canvas, 400)}px`);
+}
+
 // In one column the row of a part goes with the field, which stays in sight while the part is
 // changed.
 function placeRow() {
@@ -417,7 +430,7 @@ function drawRecipe() {
       paint(each, module.ask("partner", "", i));
     }
   });
-  $("about-harmony").textContent = harmonyWords[which];
+  [...$("about-harmony").children].forEach((each, i) => each.classList.toggle("now", i === which));
   choose("contrast", module.call("high_contrast"));
 }
 
@@ -683,8 +696,8 @@ async function copy() {
     area.remove();
     $("copy").focus();
   }
-  $("copy").textContent = copied ? "Copied" : "Select the text to copy it";
-  $("told").textContent = $("copy").textContent;
+  $("copy").textContent = copied ? "Copied" : "Failed"; // no word wider than "Copied" (studio.css)
+  $("told").textContent = copied ? "Copied" : "Not copied. Select the text to copy it.";
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
 }
 
@@ -949,9 +962,13 @@ function listen() {
   wantsDark.addEventListener("change", later);
   for (const each of [p3Screen, rec2020Screen]) each.addEventListener("change", () => {
     takeScreen();
+    fit(); // a line more or less stands over the snippet (.proof)
     later();
   });
-  addEventListener("resize", () => placeMarks(true));
+  addEventListener("resize", () => {
+    fit();
+    placeMarks(true);
+  });
   addEventListener("hashchange", () => {
     notice("");
     if (readAddress()) settle();
@@ -981,6 +998,7 @@ const roleNames = rows(module.ask("role_names"));
 words = new Map(roleNames);
 briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));
 for (let count = 2; count <= 8; ++count) $("members").append(make("option", { value: count }, String(count)));
+$("about-harmony").append(...harmonyWords.map((each) => make("span", {}, each)));
 $("notes-title").tabIndex = -1;
 forms = makePreviews($("shown"), words);
 // With this rule Edge shows wide colors on this page (vtr/theme/css.hpp).
@@ -995,6 +1013,8 @@ const linked = readAddress();
 $("stopped").hidden = true;
 $("studio").hidden = false;
 draw();
+fit();
+placeMarks(true);
 done.push(module.ask("link"));
 if (linked) history.replaceState(null, "", "#" + done[0]);
 drawUndo();

@@ -63,13 +63,6 @@
   "why": "a recording whose size was never written is silent"
  },
  {
-  "file": "tools/winvm/sound.py",
-  "from": "or frame not in (2 * channels, 4)",
-  "to": "or frame != 2 * channels",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
-  "why": "QEMU's header for six channels is refused"
- },
- {
   "file": "tools/winvm/answer.py",
   "from": "            'OOBE': {'HideEULAPage': 'true', 'HideOnlineAccountScreens': 'true',",
   "to": "            'OOBE': {'HideEULAPage': 'true', 'HideOnlineAccountScreens': 'false',",
@@ -152,5 +145,12 @@
   "to": "                at = 0",
   "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
   "why": "the list is read from the wrong part of a file in several parts"
- }
+ },
+ {"file": "tools/winvm/experiment.py", "from": "        text = OUTPUT.sub(named, text)", "to": "        OUTPUT.sub(named, text)", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "an output that Windows made anew counts as all its keys left behind"},
+ {"file": "tools/winvm/experiment.py", "from": "'same output': outputs(base['out']) == outputs(out),", "to": "'same output': outputs(out) == outputs(out),", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "nobody is told that the output is another"},
+ {"file": "tools/winvm/infs.py", "from": "        lines += [f'HKR,\"{context}\\\\{name}\",,{KEY_ONLY}' for name in STORES]", "to": "        lines += [f'HKR,\"{context}\\\\{name}\",,{KEY_ONLY}' for name in STORES[:1]]", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "Windows opens no store for the settings"},
+ {"file": "tools/winvm/sound.py", "from": "    return [whole[0], whole[-1]] if whole else None", "to": "    return [whole[0], whole[0]] if whole else None", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "a knob that turned is not seen"},
+ {"file": "tools/winvm/experiment.py", "from": "card = self.card(plain) if form == 'card' else None", "to": "card = self.card(plain) if form == '' else None", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "the USB card has no installation of its own"},
+ {"file": "tools/winvm/experiment.py", "from": "'quieter_effect.dll' in engine.split('\\n')[0]", "to": "'quieter_effect.dll' not in engine.split('\\n')[0]", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "an effect that is not loaded counts as loaded"},
+ {"file": "tools/winvm/experiment.py", "from": "re.search('&(DEV|PID)_', name)", "to": "'&DEV_' in name", "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py", "why": "a USB card has no name"}
 ]
