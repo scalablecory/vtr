@@ -3,9 +3,13 @@
 block, a C or C++ `//` comment block, or a Markdown paragraph or list item.
 
   tools/lint/rewrap.py FILE LINE [LINE...]   rewrap the paragraphs holding these lines
-  tools/lint/rewrap.py --check FILE...       list the paragraphs with a line over the
-                                             limit that a rewrap shortens (exit 1)
+  tools/lint/rewrap.py --check FILE...       list the paragraphs that the working tree
+                                             changed with a line over the limit that a
+                                             rewrap shortens (exit 1), and count the others
   tools/lint/rewrap.py --fix FILE...         rewrap every paragraph --check lists
+  --whole                                    with these two, the paragraphs that did not
+                                             change too; --fix refuses it under plan/,
+                                             whose files hold other sessions' items
   --width N                                  the limit instead of the file kind's
   tools/lint/rewrap.py --selftest-tree [ROOT]
       refill every paragraph of every tracked .py, .md, C and C++ file under ROOT (the
@@ -399,6 +403,26 @@ def git_files(root, args):
     return [f for f in p.stdout.split('\0') if f] if p.returncode == 0 else None
 
 
+HUNK = re.compile(r'@@ -\S+ \+(\d+)(?:,(\d+))? @@')
+
+
+def changed_lines(path):
+    """The 0-based lines of `path` that the working tree adds or changes against HEAD; None when
+    git does not have the file there: every line is new."""
+    where = {'cwd': os.path.dirname(os.path.abspath(path)), 'capture_output': True,
+             'text': True, 'errors': 'replace'}
+    name = os.path.basename(path)
+    if subprocess.run(['git', 'cat-file', '-e', 'HEAD:./' + name], **where).returncode:
+        return None
+    p = subprocess.run(['git', 'diff', '-U0', '--no-ext-diff', '--no-color', 'HEAD', '--', name],
+                       **where)
+    out = set()
+    for m in filter(None, map(HUNK.match, p.stdout.splitlines())):
+        start = int(m.group(1)) - 1
+        out.update(range(start, start + int(m.group(2) or 1)))
+    return out
+
+
 def changed_files(root):
     """The tracked files under `root` changed since the merge base of main and HEAD
     (committed, staged or not; deleted ones left out), or None with no such base."""
@@ -455,7 +479,10 @@ def main(argv=None, root=ROOT):
     ap.add_argument('--width', type=int)
     ap.add_argument('--selftest-tree', nargs='?', const=root, metavar='ROOT')
     ap.add_argument('--changed', action='store_true')
+    ap.add_argument('--whole', action='store_true')
     a = ap.parse_args(argv)
+    if a.whole and not (a.check or a.fix):
+        ap.error('--whole goes with --check or --fix')
     if a.changed and not a.selftest_tree:
         ap.error('--changed goes with --selftest-tree')
     if a.selftest_tree:
@@ -470,6 +497,10 @@ def main(argv=None, root=ROOT):
         files = a.args
         if any(w.isdigit() and not os.path.exists(w) for w in files):
             ap.error('--check and --fix take files; for one paragraph give FILE LINE alone')
+        plans = os.path.join(os.path.realpath(root), 'plan', '')
+        if a.fix and a.whole and any(os.path.realpath(f).startswith(plans) for f in files):
+            ap.error("--fix --whole rewraps other sessions' items under plan/: leave out "
+                     '--whole, or give FILE LINE')
     else:
         if len(a.args) < 2 or not all(w.isdigit() and int(w) > 0 for w in a.args[1:]):
             ap.error('give FILE LINE [LINE...] (lines from 1), or --check or --fix FILE...')
@@ -482,6 +513,13 @@ def main(argv=None, root=ROOT):
                 text = f.read()
             if a.check or a.fix:
                 found = overlong(path, text, width)
+                mine = None if a.whole else changed_lines(path)
+                if mine is not None:
+                    old = len(found)
+                    found = [p for p in found if mine & set(range(p.start, p.end + 1))]
+                    if old > len(found):
+                        print('[note] %s: %d paragraph(s) over %d characters that did not '
+                              'change are left alone (--whole)' % (path, old - len(found), width))
                 targets = [p.start for p in found]
             else:
                 targets = [n - 1 for n in a.lines]

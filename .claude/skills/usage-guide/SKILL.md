@@ -243,10 +243,10 @@ tools/usage/usage.py status NAME
 
 Every step says `ok`, and the component's `gate NAME --only release,lint` passes, after
 its own commit: a batch cut short then leaves its finished guides gated. Rewrap only with
-`rewrap.py FILE LINE` on the lines you wrote; `--fix` on a whole file rewraps other
-people's text. A worker takes three or four guides: each costs one or two context
-compactions. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent review
-(the `anti-monkeys-paw` skill) with the rubric and the owner's words,
+`rewrap.py --fix FILE` before the commit, which takes the paragraphs you changed;
+`--whole` rewraps other people's text. A worker takes three or four guides: each costs one
+or two context compactions. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the
+intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's words,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
 

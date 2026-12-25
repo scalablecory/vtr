@@ -2032,10 +2032,9 @@ Done:
   through stood though `collect.py` takes no `--cpu`. Check each cited option of an
   in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
   in deps). (From the PC tools lessons self-review, 2026-12-23.)
-- [ ] **G23.** `rewrap.py --check FILE` reports every overlong paragraph of a file, old
-  ones included, so a worker editing a shared file cannot tell its own lines from others':
-  a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
-  only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
+- [x] **G23.** `rewrap.py --check FILE` reports the paragraphs that the working tree
+  changed and counts the others, which `--whole` lists: a worker editing a shared file
+  tells its own lines from others'. (From the second PC lessons self-review, 2026-12-24.)
 - [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
   the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
@@ -2053,10 +2052,9 @@ Done:
   usage6, 2026-12-25.)
 - [x] **G28.** `commit_checks.py` checks only the mutation specs that a change may have made
   stale, in 0.3 s (N68); a change of documents alone checks none. (12l usage6, 2026-12-25.)
-- [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
-  whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
-  `Untrusted input:` line. (12l usage6, 2026-12-25.) A second worker met it: 1,760 lines
-  of 12m's file, with others' items. Refuse `--fix` on a whole file under `plan/`, too.
+- [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
+  `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
+  sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
 
 ## H. Perf, bench and the lock
 
