@@ -20,17 +20,18 @@ The evidence behind the Verification summary in `../README.md`.
   and the cross inside their box; every shape past every edge and far outside, and under
   a clip.
 - `canvas_zoned_test`: the layout's rows per zone by weight; a small surface and each
-  invalid config drawing nothing; a line live at its zone's foot, its progress, its end
-  and the served count; failed, cancelled and done lines; an event line and a category
-  with no lane; a live line pinned at the foot under twelve newer ones and unpinned at
-  its end; three live lines in a two-row zone (the newest keeps a row); forty operations
-  in a zone of 32 slots counted in flight, their ends bringing the count back with no
-  orphans; a ring's drop warning making the open line unknown and its later end ending
-  it; the check's and the cross's colours in the framebuffer, and the framebuffer equal
-  to the back buffer; a still screen painting nothing, a live line repainting its row
-  alone, the waterfall's last frame once its bars leave the window; the status bar's
-  text and counts; the paint task drawing a frame each interval while a line is live and
-  sleeping until the status when nothing moves.
+  invalid config drawing nothing; a boot's order (the lease live, two events, the claim
+  live) counting both in flight; a line live at its zone's foot, its progress, its end and
+  the served count; failed, cancelled and done lines; an event line and a category with no
+  lane; a live line pinned at the foot under twelve newer ones and unpinned at its end;
+  three live lines in a two-row zone (the newest keeps a row); forty operations in a zone
+  of 32 slots counted in flight, their ends bringing the count back with no orphans; a
+  ring's drop warning making the open line unknown and its later end ending it; the
+  check's and the cross's colours in the framebuffer, and the framebuffer equal to the
+  back buffer; a still screen painting nothing, a live line repainting its row alone, the
+  waterfall's last frame once its bars leave the window; the status bar's text and counts;
+  the paint task drawing a frame each interval while a line is live and sleeping until the
+  status when nothing moves.
 - `canvas_zoned_fuzz`: any sequence of starts, progress, ends, events, drop warnings and
   paints with texts cut from the input, on a 640 by 400 screen whose framebuffer has a
   spare pixel per line and a guard line: they stay untouched; then text at any place,

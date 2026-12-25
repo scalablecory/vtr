@@ -119,10 +119,10 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   clipped at every edge and at the integer limits, the clip, text pixels per font bit and
   scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
   untouched.
-- `canvas_zoned_test` (13 cases): records into lines (start, progress, done, failed,
-  cancelled, event, drops), an end's text without its start's repeated, pinning, slots
-  run out, counts, the marks' pixels, repaint only of what changed, and the paint task's
-  timing.
+- `canvas_zoned_test` (14 cases): records into lines (start, progress, done, failed,
+  cancelled, event, drops), operations live at once among events counted in flight, an
+  end's text without its start's repeated, pinning, slots run out, counts, the marks'
+  pixels, repaint only of what changed, and the paint task's timing.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding

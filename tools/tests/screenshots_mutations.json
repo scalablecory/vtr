@@ -1,7 +1,7 @@
 [
   {"file": "tools/screenshots/screenshots.py",
-   "from": "    kept = drive(TRAFFIC, request, secure.requests, quic.requests)",
-   "to": "    wait_for(out, r' ntp  ensemble refined: ', 180, plain)\n    kept = drive(TRAFFIC, request, secure.requests, quic.requests)",
+   "from": "    half = len(TRAFFIC) // 2\n",
+   "to": "    half = len(TRAFFIC) // 2\n    wait_for(out, r' ntp  ensemble refined: ', 180, plain)\n",
    "why": "HTTP is not delayed until NTP ensemble refinement",
    "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
   {"file": "tools/screenshots/screenshots.py",
@@ -278,7 +278,7 @@
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
 
   {"file": "tools/screenshots/gif.py", "why": "257 colors are taken",
-   "from": "                if len(colors) == 256:", "to": "                if len(colors) == 257:",
+   "from": "    LIMIT (None: no limit; encode then gives each frame a table of its own).\"\"\"\n    colors = {}", "to": "    LIMIT (None: no limit; encode then gives each frame a table of its own).\"\"\"\n    limit = limit and limit + 1\n    colors = {}",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
   {"file": "tools/screenshots/gif.py", "why": "the changed box's left edge is its first row's",
    "from": "left, right = min(left, xs[0]), max(right, xs[-1] + 1)", "to": "left, right = xs[0], max(right, xs[-1] + 1)",
@@ -321,7 +321,7 @@
    "from": "b'\\x21\\xff\\x0bNETSCAPE2.0\\x03\\x01\\x00\\x00\\x00'", "to": "b'\\x21\\xff\\x0bNETSCAPE2.0\\x03\\x01\\x01\\x00\\x00'",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
   {"file": "tools/screenshots/gif.py", "why": "the color table is one size too small",
-   "from": "    bits = max(1, (len(colors) - 1).bit_length())", "to": "    bits = max(1, (len(colors) - 1).bit_length() - 1)",
+   "from": "    bits = max(1, (min(len(colors), 256) - 1).bit_length())", "to": "    bits = max(1, (min(len(colors), 256) - 1).bit_length() - 1)",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
   {"file": "tools/screenshots/gif.py", "why": "the table is not padded",
    "from": ".ljust(3 << bits, b'\\x00')", "to": "",
@@ -458,7 +458,7 @@
    "from": "            \"({server: document.getElementById('m').textContent != %s, \"", "to": "            \"({server: %s || true, \"",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_dashboard.py"},
   {"file": "tools/screenshots/screenshots.py", "why": "the shot does not wait for the log to show the traffic: survives, as the fixture's log lines always arrive before the server panel's next refresh (5 s), which the run waits on too",
-   "from": "% (json.dumps(server), lines + len(DASHBOARD_TRAFFIC)), 20)", "to": "% (json.dumps(server), 0), 20)",
+   "from": "\" != %s})\" % (json.dumps(server), json.dumps(last)), 20)", "to": "\" != %s || true})\" % (json.dumps(server), json.dumps(last)), 20)",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots_dashboard.py", "expect": "survives"},
   {"file": "tools/screenshots/screenshots.py", "why": "no traffic is driven while the page is open",
    "from": "        drive(DASHBOARD_TRAFFIC, h1_request, None)", "to": "        drive([], h1_request, None)",
@@ -493,8 +493,14 @@
  {"file": "tools/screenshots/screenshots.py", "from": "            '--host-record=time.local,' + LOCAL_NTP_ADDR]", "to": "            ]", "why": "the fixture lab answers time.local", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.FixtureLabTest"},
  {"file": "tools/screenshots/screenshots.py", "from": "    skip = firmware_frames(pictures)", "to": "    skip = 0", "why": "the animation leaves out the leading firmware pictures", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
  {"file": "tools/screenshots/screenshots.py", "from": "        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) <= GRID_MAX_COLORS:", "to": "        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) < GRID_MAX_COLORS:", "why": "a picture of GRID_MAX_COLORS colors is the grid's", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
- {"file": "tools/screenshots/screenshots.py", "from": "    while skip + 1 < len(pictures):", "to": "    while skip < len(pictures):", "why": "the last picture is never left out", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
+ {"file": "tools/screenshots/screenshots.py", "from": "    while skip + 1 < len(pictures):", "to": "    while skip < len(pictures):", "why": "the last picture is never left out: survives, as the corner test ends the loop at the last picture anyway (its corner is its own), so the bound is a second guard", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out", "expect": "survives"},
  {"file": "tools/screenshots/screenshots.py", "why": "a refused stream is taken as held", "from": "        if status != 200:\n            self.conn.close()\n            raise RuntimeError('GET %s: %d' % (self.path, status))", "to": "        if status != 200 and False:\n            self.conn.close()\n            raise RuntimeError('GET %s: %d' % (self.path, status))", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
  {"file": "tools/screenshots/screenshots.py", "why": "the held stream is never closed, so its line never ends", "from": "    def __exit__(self, *exc):\n        self.conn.close()", "to": "    def __exit__(self, *exc):\n        (void := self.conn)", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
- {"file": "tools/screenshots/screenshots.py", "why": "the traffic runs without the stream held", "from": "    with HeldStream(addr, '/log'):\n        kept = drive(TRAFFIC, request, secure.requests, quic.requests)", "to": "    if True:\n        kept = drive(TRAFFIC, request, secure.requests, quic.requests)", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"}
+ {"file": "tools/screenshots/screenshots.py", "why": "the traffic runs without the stream held", "from": "    with HeldStream(addr, '/log'):\n        kept = drive(TRAFFIC[:half]", "to": "    if True:\n        kept = drive(TRAFFIC[:half]", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
+ {"file": "tools/screenshots/screenshots.py", "why": "the shot waits for the log panel's count to grow, which a full panel (log.js keeps 200 lines) never does", "from": "            \"(document.getElementById('l').lastElementChild || {}).textContent || '']\")\n        drive(DASHBOARD_TRAFFIC, h1_request, None)\n        page.wait_until(\n            \"({server: document.getElementById('m').textContent != %s, \"\n            \"log: ((document.getElementById('l').lastElementChild || {}).textContent || '')\"\n            \" != %s})\"", "to": "            \"document.getElementById('l').children.length]\")\n        drive(DASHBOARD_TRAFFIC, h1_request, None)\n        page.wait_until(\n            \"({server: document.getElementById('m').textContent != %s, \"\n            \"log: document.getElementById('l').children.length\"\n            \" > %s})\"", "cmd": "python3 -m unittest -q tools.tests.test_screenshots_dashboard.DashboardTest.test_a_full_log_panel_shows_the_traffic_by_its_last_line"},
+ {"file": "tools/screenshots/screenshots.py", "why": "the zoned display's pictures, in more colors than the grid's, are dropped as the firmware's", "from": "        if rgb[:3] == corner:", "to": "        if False:", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
+ {"file": "tools/screenshots/gif.py", "why": "past 256 colors a global table is written instead of local ones", "from": "    local = len(colors) > 256", "to": "    local = len(colors) > 256 and False", "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
+ {"file": "tools/screenshots/gif.py", "why": "a frame's local table is not flagged in its descriptor", "from": "                                             0x80 | (frame_bits - 1)))", "to": "                                             (frame_bits - 1)))", "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
+ {"file": "tools/screenshots/gif.py", "why": "a frame's table holds the global order, not its rectangle's colors", "from": "            out.append(b''.join(order[k] for k in used).ljust(3 << frame_bits, b'\\x00'))", "to": "            out.append(b''.join(order[:len(used)]).ljust(3 << frame_bits, b'\\x00'))", "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"},
+ {"file": "tools/screenshots/gif.py", "why": "a frame of more than 256 colors is written", "from": "            if len(used) > 256:", "to": "            if len(used) > 256 and False:", "cmd": "python3 -m unittest -q tools/tests/test_screenshots_gif.py"}
 ]

@@ -272,6 +272,13 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(width, 800)
         self.assertGreater(height, 600)  # as tall as the page, not the window
 
+    def test_a_full_log_panel_shows_the_traffic_by_its_last_line(self):
+        # More lines than log.js keeps (200): the panel's count stays, its last line moves.
+        image = Image(lines=['info boot %d' % n for n in range(230)])
+        data, _, said = self.shoot(image, 20)
+        self.assertIn('panels filled', said)
+        self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+
     def test_each_panel_left_empty_is_named(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: '
                                     r'clock, log, ntp, server, stability'):

@@ -136,7 +136,8 @@ LAST_FRAME_CS = 300  # the pause on the last frame before the animation loops, u
 IDLE_CAP_CS = 100
 MAX_GIF_BYTES = 1_000_000
 # The most colors one picture of the event log's text grid has (its palette is the
-# console's 16); firmware_frames drops leading pictures with more.
+# console's 16); firmware_frames drops leading pictures with more, unless their top-left
+# pixel is the last picture's (the zoned display's status bar, drawn anti-aliased in more).
 GRID_MAX_COLORS = 16
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
@@ -447,14 +448,16 @@ def shoot_dashboard(page, url, width, timeout, h1_request, log=print):
         page.wait_until(PANELS % LOG_LINES, timeout)
         log('screenshots: the dashboard\'s panels filled in %.1f s; driving its traffic' %
             (time.monotonic() - started))
-        server, lines = page.evaluate(
+        # The log panel keeps its last 200 lines (log.js), so a full one shows the traffic
+        # by its last line changing, not by its count.
+        server, last = page.evaluate(
             "[document.getElementById('m').textContent, "
-            "document.getElementById('l').children.length]")
+            "(document.getElementById('l').lastElementChild || {}).textContent || '']")
         drive(DASHBOARD_TRAFFIC, h1_request, None)
         page.wait_until(
             "({server: document.getElementById('m').textContent != %s, "
-            "log: document.getElementById('l').children.length >= %d})"
-            % (json.dumps(server), lines + len(DASHBOARD_TRAFFIC)), 20)
+            "log: ((document.getElementById('l').lastElementChild || {}).textContent || '')"
+            " != %s})" % (json.dumps(server), json.dumps(last)), 20)
     except RuntimeError as e:
         failure = 'the dashboard: %s; its panels: %s' % (e, page.evaluate(PANEL_TEXT))
     else:
@@ -579,10 +582,14 @@ def drive_before_ensemble(out, args, addr, secure, quic):
             first_response = time.monotonic()
         return response
 
-    # The live log's stream stays open through the traffic: one operation in flight the
-    # whole time beside the requests (on a zoned display, a live line pinned at the foot).
+    # The live log's stream stays open through the traffic, and a second one through its
+    # second half: operations in flight the whole time beside the requests (on a zoned
+    # display, live lines pinned at the foot, and their bars growing in the waterfall).
+    half = len(TRAFFIC) // 2
     with HeldStream(addr, '/log'):
-        kept = drive(TRAFFIC, request, secure.requests, quic.requests)
+        kept = drive(TRAFFIC[:half], request, secure.requests, quic.requests)
+        with HeldStream(addr, '/log'):
+            kept.update(drive(TRAFFIC[half:], request, secure.requests, quic.requests))
     traffic_end = time.monotonic()
     if args.live_ntp or args.lan_tap:
         wait_for(out, r' ntp  ensemble acquired: ', 120)
@@ -705,11 +712,16 @@ def firmware_frames(pictures):
     """How many leading pictures still show the firmware's screen: the console prints the
     display line before the screen is redrawn, so the first screendump can catch the boot
     logo. The grid draws from a palette of a handful of colors (GRID_MAX_COLORS); the
-    logo's picture has many more. Never the last picture."""
+    logo's picture has many more. The zoned display (web::zoned_display) blends its shapes
+    in more colors too, but its status bar's color fills the top-left pixel, which the
+    firmware's black screen does not have. Never the last picture."""
     skip = 0
+    corner = pictures[-1][2][:3]
     while skip + 1 < len(pictures):
         rgb = pictures[skip][2]
         if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) <= GRID_MAX_COLORS:
+            break
+        if rgb[:3] == corner:
             break
         skip += 1
     return skip

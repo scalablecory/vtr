@@ -9,15 +9,18 @@ the network driver, the coroutine runtime and the exception unwinder in it are a
 project's code, written from scratch; only the C++ standard library's headers come from
 the toolchain.
 
-![The event log on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](../examples/hello-web/docs/event-log.gif)
+![The event log's operations on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](../examples/hello-web/docs/event-log.gif)
 
-*The image's screen under QEMU, from boot: the lease, vtr.local advertising each of its
-addresses on a line of its own, time.local and pool.ntp.org resolving to the lab's NTP
-servers (one chronyd on the host, at two addresses), their queries, and the clock moving
-from the RTC's time to NTP's, the times turning to UTC. HTTP/1.1 requests follow,
-interleaved with HTTP/2 ones multiplexed on one TLS connection (one handshake line, then
-its requests) and HTTP/3 ones over QUIC, JSON posted and read, a 404, a 400 and the two
-failing routes in red. Each frame is a QMP screendump, exact to the pixel
+*The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
+and a line in its zone, a ring while it runs, then a check or a cross. The lease and
+vtr.local's claim run at once, the claim's probes and announcement shown as they go;
+time.local and pool.ntp.org resolve to the lab's NTP servers (one chronyd on the host, at
+two addresses), their queries follow, and the clock moves from the RTC's time to NTP's,
+the times turning to UTC. Then two live-log streams stay open, pinned live at the Web
+zone's foot, while HTTP/1.1 requests come in interleaved with HTTP/2 ones on one TLS
+connection (one handshake line, then its requests) and HTTP/3 ones over QUIC, JSON posted
+and read, a 404, a 400 and the two failing routes with a cross. Each frame is a QMP
+screendump, exact to the pixel
 ([still](../examples/hello-web/docs/event-log.png); the build is in
 [docs/README.md](../examples/hello-web/docs/README.md)).*
 

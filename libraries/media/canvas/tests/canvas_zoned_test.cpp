@@ -98,6 +98,24 @@ TEST_CASE("zoned: the layout gives each zone rows by its weight; a small surface
   CHECK(!refused.paint(time::instant{}));
 }
 
+TEST_CASE("zoned: operations live at once in one zone, events between them, all count in "
+          "flight") {
+  // A boot's order: the lease starts, an address and an advertisement are logged, the
+  // claim starts while the lease waits.
+  screen s;
+  auto lease = s.lg.start<log::cat::dhcp, "lease">();
+  s.lg.info<log::cat::net, "IPv6 address {a}">(std::string_view("fe80::1"));
+  s.lg.info<log::cat::mdns, "vtr.local advertises {a}">(std::string_view("fe80::1"));
+  auto claim = s.lg.start<log::cat::mdns, "claim vtr.local">();
+  claim.progress<"probe 1 of 3">();
+  s.paint();
+  CHECK_EQ(s.sink.in_flight(), 2u);
+  claim.done<"serving">();
+  s.paint();
+  CHECK_EQ(s.sink.in_flight(), 1u);
+  (void)lease;
+}
+
 TEST_CASE("zoned: an operation's line goes live at its zone's foot, takes its progress, and "
           "ends with its result") {
   screen s;

@@ -1987,6 +1987,19 @@ line), each part's absence still proven by a footprint gate.
             Claude's reading: the brief placed that check in the events QEMU test, but
             hello_web_events has no display; hello_web, which selects the zoned display,
             holds it.
+      - [x] The README's GIF and screenshots retaken by tools/screenshots/screenshots.py
+            (1280x800 now; the live log's stream held open through the traffic and a
+            second through its second half, so two lines are live beside the requests,
+            and the lease and the claim run at once at boot). The GIF encoder gives each
+            frame a table of its own past 256 colors (the zoned display's blending: 428
+            in all), still exact; the firmware's pictures are told from the zoned
+            display's by the status bar's corner; the dashboard run waits for the log
+            panel's last line to change (it keeps 200). showcases/hello-web.md and the
+            README describe the new screen.
+        - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
+              live lines; the next frames agree. The sink counts the boot's order right
+              (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
+              screendump taken mid-paint, is not found.
       - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
             193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
             something is live, about 0.4% of a core per live line.

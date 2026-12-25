@@ -85,8 +85,10 @@ class DriveTest(unittest.TestCase):
             kept, started, responded, finished, requested = shots.drive_before_ensemble(
                 None, args, '192.0.2.1', SimpleNamespace(requests=None),
                 SimpleNamespace(requests=None))
-        # The live log's stream is open through the traffic, closed before the waits.
-        self.assertEqual(events, ['open /log', 'http', 'close', 'ensemble', 'ensemble'])
+        # The live log's stream is open through the traffic, a second one through its
+        # second half, both closed before the waits.
+        self.assertEqual(events, ['open /log', 'http', 'open /log', 'http', 'close', 'close',
+                                  'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
         self.assertGreaterEqual(requested, started)
@@ -453,11 +455,14 @@ class AnimationTest(unittest.TestCase):
         self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
 
     def test_leading_firmware_pictures_are_left_out(self):
-        def picture(colors):  # a row of `colors` pixels, each a color of its own
-            return (colors, 1, b''.join(bytes([i, 0, 0]) for i in range(colors)))
-        logo = picture(shots.GRID_MAX_COLORS + 1)
+        def picture(colors, first=0):  # a row of `colors` pixels, each a color of its own
+            return (colors, 1, b''.join(bytes([first + i, 0, 0]) for i in range(colors)))
+        logo = picture(shots.GRID_MAX_COLORS + 1, first=100)  # a corner no other has
         text = picture(shots.GRID_MAX_COLORS)
-        self.assertEqual(shots.firmware_frames([logo, logo, text, logo]), 2)
+        self.assertEqual(shots.firmware_frames([logo, logo, text, text]), 2)
+        # The zoned display: many colors, its corner the last picture's.
+        zoned = picture(shots.GRID_MAX_COLORS + 40)
+        self.assertEqual(shots.firmware_frames([logo, zoned, zoned]), 1)
         self.assertEqual(shots.firmware_frames([text, logo]), 0)
         self.assertEqual(shots.firmware_frames([logo]), 0)  # never the last picture
         text_b = (text[0], 1, text[2][3:] + text[2][:3])  # the same colors, moved
