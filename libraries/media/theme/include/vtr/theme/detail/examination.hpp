@@ -234,7 +234,7 @@ private:
 
   // The colors meant by a name in what the rule of an addition asks of its member `member`.
   constexpr named_colors meant_by(const addition& each, const role& name,
-                                 int member) const noexcept {
+                                  int member) const noexcept {
     const bool own = each.set && each.how.how != rule::kind::categories;
     return colors_.meant(name, own ? member : role::single, own ? each.who.count : 0);
   }
