@@ -139,7 +139,8 @@ function Do-state($step) {
 # The card as an extension INF must name it: its hardware identifiers and its interfaces.
 function Do-card($step) {
   $found = foreach ($card in Get-PnpDevice -Class MEDIA -PresentOnly) {
-    $ids = (Get-PnpDeviceProperty $card.InstanceId DEVPKEY_Device_HardwareIds).Data
+    $ids = (Get-PnpDeviceProperty -InstanceId $card.InstanceId `
+      -KeyName DEVPKEY_Device_HardwareIds).Data
     $key = "Registry::$($keys['interfaces'])\##?#$($card.InstanceId.Replace('\', '#'))" +
       '#{6994ad04-93ef-11d0-a3cc-00a0c9223196}'
     $names = @()
@@ -171,9 +172,12 @@ function Certificate {
   if ($made) { return $made[0] }
   $made = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject `
     -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256
-  Export-Certificate $made -FilePath "$env:TEMP\vtr.cer" | Out-Null
+  Export-Certificate -Cert $made -FilePath "$env:TEMP\vtr.cer" | Out-Null
+  # Not Import-Certificate: a new Windows has no store TrustedPublisher yet, for which that says
+  # "Access is denied". certutil makes the store.
   foreach ($store in 'Root', 'TrustedPublisher') {
-    Import-Certificate "$env:TEMP\vtr.cer" -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
+    Must 'install.txt' "$env:WINDIR\System32\certutil.exe" `
+      @('-f', '-addstore', $store, "$env:TEMP\vtr.cer")
   }
   $made
 }
@@ -253,7 +257,9 @@ function Do-report($step) {
       Set-Content "$out\$file"
   }
   Copy-Item "$env:WINDIR\INF\setupapi.dev.log" "$out\setupapi.txt" -ErrorAction SilentlyContinue
-  Run 'modules.txt' "$env:WINDIR\System32\tasklist.exe" @('/m', '*_effect.dll') | Out-Null
+  foreach ($dll in 'quieter', 'vendor', 'contour') {
+    Run 'modules.txt' "$env:WINDIR\System32\tasklist.exe" @('/m', "${dll}_effect*") | Out-Null
+  }
 }
 
 # A program of the user, without administrator rights, as a listener would start it.
@@ -275,7 +281,8 @@ function Do-as_user($step) {
   $said = ''
   for ($i = 0; $i -lt 60 -and $said -notmatch '(?m)^end'; $i++) {
     Start-Sleep 1
-    $said = Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue
+    # In quotes: without a file yet it is nothing, and "nothing -notmatch" is false.
+    $said = "$(Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue)"
   }
   Add-Content "$out\as-user.txt" $said
   Unregister-ScheduledTask 'vtr user' -Confirm:$false
@@ -284,10 +291,10 @@ function Do-as_user($step) {
 function Do-wait($step) { Start-Sleep $step.seconds }
 
 # The page of the default output, where Windows offers the effects to choose from. The host
-# takes a picture each half minute.
+# takes a picture each half minute, and presses keys to go on in the page.
 function Do-settings($step) {
   Start-Process 'ms-settings:sound-defaultoutputproperties'
-  Start-Sleep 80
+  Start-Sleep 160
 }
 
 $job = Get-Content "$Stick\job.json" -Raw | ConvertFrom-Json

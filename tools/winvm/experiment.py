@@ -24,11 +24,17 @@ TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
          'soft-bass': (BASS, -12.0)}
 SURROUND = tuple(500 + 100 * channel for channel in range(6))  # one pitch for each loudspeaker
 NEAR = 0.5  # dB
+SCROLL = ('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
 SETUP_S, START_S = 90 * 60, 15 * 60
+# All that signtool's manifest names, or Windows does not start it.
 KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.dll.ini',
+       'appxsip.dll', 'appxpackaging.dll', 'opcservices.dll',
        'signtool.exe.manifest', 'makecat.exe.manifest',
        'Microsoft.Windows.Build.Signing.mssign32.dll.manifest',
-       'Microsoft.Windows.Build.Signing.wintrust.dll.manifest')
+       'Microsoft.Windows.Build.Signing.wintrust.dll.manifest',
+       'Microsoft.Windows.Build.Appx.AppxSip.dll.manifest',
+       'Microsoft.Windows.Build.Appx.AppxPackaging.dll.manifest',
+       'Microsoft.Windows.Build.Appx.OpcServices.dll.manifest')
 
 
 @dataclasses.dataclass(frozen=True)
@@ -139,8 +145,10 @@ class Experiment:
             (folder / 'Autounattend.xml').write_text(answer.text(), encoding='utf-8')
         return folder
 
-    def start(self, name, *steps, packages=None, iso=None, sound_as='card'):
-        """One start of the machine. Returns the folder of its results."""
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
+        """One start of the machine. Returns the folder of its results. `keys` are pressed after
+        each picture.
+        """
         stick.make(self.vm.stick, self._folder(steps, packages or {}, iso is not None))
         number = 1 + (len(list(self.vm.runs.iterdir())) if self.vm.runs.exists() else 0)
         run = self.vm.runs / f'{number:02}-{name}'
@@ -148,7 +156,7 @@ class Experiment:
             if iso:
                 self._watch_setup(running)
             else:
-                self._watch(running, START_S)
+                self._watch(running, START_S, keys)
         out = run / 'out'
         stick.results(self.vm.stick, out)
         if not (out / 'done.txt').exists():
@@ -167,7 +175,7 @@ class Experiment:
         Experiment._watch(running, SETUP_S)
 
     @staticmethod
-    def _watch(running, within):
+    def _watch(running, within, keys=()):
         """Waits for the end, with a picture each half minute for whoever looks for a reason."""
         began, taken = time.monotonic(), set()
 
@@ -177,6 +185,9 @@ class Experiment:
                 taken.add(half)
                 with contextlib.suppress(machine.Stopped, OSError):  # it may just be ending
                     running.picture(f'screen-{half:03}')
+                    for key in keys:
+                        running.key(key)
+                        time.sleep(0.3)
         running.until_off(within, look)
 
     @staticmethod
@@ -256,13 +267,12 @@ class Experiment:
                 out = self.start(f'{form}-play', play('soft', 'loud'), step('report'),
                                  step('state'))
                 drops[words] = self._drop(out)
-                if verdict(drops[words]) == 'ours alone':
-                    break
-            works = verdict(drops[words]) == 'ours alone'
-            if not works:
+            heard = [verdict(drop) == 'ours alone' for drop in drops.values()]
+            if not any(heard):
                 # It may be there and wait to be chosen, which only the pictures show.
-                out = self.start(f'{form}-settings', step('settings'))
-            return {'drops': drops, 'works': works, 'test_mode': test_mode, 'out': str(out)}
+                out = self.start(f'{form}-settings', step('settings'), keys=SCROLL)
+            return {'drops': drops, 'works': any(heard), 'test_mode': heard == [False, True],
+                    'out': str(out)}
 
         def removed():
             self._from_base(found['test_mode'])
@@ -287,7 +297,8 @@ class Experiment:
 
         found = self.part(f'{form}: alone', alone)
         self.part(f'{form}: removed', removed)
-        self.part(f'{form}: beside', beside)
+        if found['works']:
+            self.part(f'{form}: beside', beside)
         return found['works']
 
     # --- Step 8, with the form that works.

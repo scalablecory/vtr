@@ -287,7 +287,8 @@ class Running:
         return self._qemu.poll() is None
 
     def key(self, name):
-        self.qmp.ask('send-key', keys=[{'type': 'qcode', 'data': name}])
+        """Presses a key by QEMU's name of it, or several at once: 'meta_l+up'."""
+        self.qmp.ask('send-key', keys=[{'type': 'qcode', 'data': one} for one in name.split('+')])
 
     def picture(self, name):
         """The screen as a PNG file of the run's folder."""

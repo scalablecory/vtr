@@ -310,7 +310,7 @@ class FakeWindows(experiment.Experiment):
     def _packages(self, effect, form, outside=False):
         return {effect: form}
 
-    def start(self, name, *steps, packages=None, iso=None, sound_as='card'):
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
         self.starts.append(name)
         out = self.vm.home / f'{len(self.starts)}/out'
         out.mkdir(parents=True)
@@ -353,7 +353,9 @@ class Experiment(InFolder):
         fake, text = self.run_with(lambda form, test_mode: form != 'pack-efx')
         self.assertIn('pack-efx: not heard (as it is 0 dB down, in test mode 0 dB down)', text)
         self.assertIn('pack-efx-settings', fake.starts)
-        self.assertIn('pack-mfx: WORKS (as it is 6 dB down)', text)
+        self.assertIn('pack-mfx: WORKS (as it is 6 dB down, in test mode 6 dB down)', text)
+        self.assertFalse(fake.results['pack-mfx: alone']['test_mode'])
+        self.assertNotIn('pack-efx: beside', fake.results)
         self.assertIn("beside a vendor's effect: both (3 dB before, 9 dB with ours)", text)
         self.assertIn('after its removal 0 dB down, and 0 places differ', text)
         self.assertIn('contour-knob', fake.starts)
