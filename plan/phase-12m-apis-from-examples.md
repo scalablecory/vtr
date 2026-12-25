@@ -243,13 +243,13 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] A `line_reader` for lines from strangers. The same bytes get the same answer
         however they are cut; the limit is in bytes and exact; it holds the one lease it is
         made with, and never a packet; made without room it refuses every line and says so.
-        Every text of up to seven letters is tried cut in every way, and `line_reader_fuzz`
-        tries longer ones against the same plain reference.
+        Every text of up to seven letters is tried cut in every way, and
+        `buffer_line_reader_fuzz` tries longer ones against the same plain reference.
   - [ ] No library, driver or application uses `share`, `chain` or `line_reader`
         (`git grep`, 2026-12-25; `io_vector` had no user either and is gone): only
         `lease.hpp` is included outside `buffer`. Use them where a body is sent to many, a
         head arrives in pieces or a peer sends lines, or remove them. hello-web's log page
-        is no such place (decision 0256 item 30).
+        is no such place (decision 0256 item 34).
   - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
         (found by a reader, 2026-12-24, as a read past the array in `consume`).
   - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says

@@ -306,7 +306,7 @@ Readers of the built guide found three more ways to go wrong, and they are close
 - **`share()` of an empty lease is an empty slice,** since that is what a pool gives when
   it has none left.
 
-These lines are in every program that has a lease: `hello_web`'s code is 688 bytes smaller
+These lines are in every program that has a lease: `hello_web`'s code is 656 bytes smaller
 on kvm-x86_64 and 2,048 on qemu-aarch64, from what the compiler then inlines or leaves
 out.
 
