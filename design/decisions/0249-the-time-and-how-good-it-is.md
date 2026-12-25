@@ -275,18 +275,22 @@ does not grow by a byte.
 ### The HAT: `hatproto`, the firmware
 
 - **18. `hatproto`:** `frame->as<epoch>()` with an error that tells another kind from a
-  damaged record; `scaled_ns` becomes a type with `.ns()` and the same eight bytes on the
-  wire; `text_reader` for `$PVTRT`, `$PVTRS` and `$PVTRX`, with a fuzz target; and two
+  damaged record; the fields stay the wire's integers, and functions beside them say them
+  in units (`second->gnss_pulse()`, `good_to()`, `time()`), so that the firmware's integer
+  path does not change (built so; the proposal was a type in place of `scaled_ns`);
+  `text_reader` for `$PVTRT`, `$PVTRS`, `$PVTRX` and the board's answers, on `nmea`'s
+  framer, which takes only a line that is spelled as the board spells it; and two
   programs for the Pi, `hatproto_watch` and `hatproto_say`, that read standard input and
   write standard output, so that they need no code for a port. The wire has one standard
   deviation. The records' `good_to()` gives 19 times in 20, and the raw field gets "sigma"
   into its name. `hatproto_watch` prints what the owner asked for by name, "PPS was at your
   clock X" (`$PVTRX`), from a recorded file; its guide says that the firmware does not send
   that line yet.
-- **19. The firmware** keeps its two DACs, its converters and its integer path. It takes
-  `decode<T>`, the type of item 18 and `update(seen, set)`, and nothing that adds floating
-  point to the path of the sentences. `gpsdo::clock` is not for it: it is for one DAC and
-  one timer.
+- **19. The firmware** keeps its two DACs, its converters and its integer path. Of item 18
+  it takes the fields' names and no code: it writes records, and the Pi reads them.
+  `gpsdo::clock` is not for it: it is for one DAC and one timer. Its twin holds the
+  promise: the truth lies within the `good_to()` that the host reads 95 times in 100 or
+  more.
 
 ### What "good to" means
 

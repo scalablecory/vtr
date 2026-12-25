@@ -5,6 +5,9 @@ built, with its output checked by a test, and this file goes in the commit that 
 last of them. None of it compiles today. The outputs are what the program should look
 like; their numbers are made up until it runs.
 
+Sections 1, 2, 3, 6, 7, 9 and 10 are examples now, in the shape that their guides show.
+Sections 4 (`robust`), 5 (`stability`) and 8 (`estimation`, `oscillator`) are open.
+
 The order is the record's: the board first, then what it is made of, then the rest.
 
 ## 1. A clock on a board, and the same clock on a desk

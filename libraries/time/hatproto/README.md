@@ -18,30 +18,34 @@ frame; it does not parse the receiver's NMEA.
   the remaining length and every field against its range.
 - `config` frames as key, length, value lists; unknown keys are skipped.
 - `$PVTRT`, `$PVTRS`, `$PVTRX` formatters and the `$PVTRC` command formatter and parser,
-  with the NMEA checksum.
+  with the NMEA checksum; `text_reader` reads all four back from the serial line.
+- Values in units beside the wire's integers: `epoch::good_to()`, `gnss_pulse()`, `time()`.
 
 [USAGE.md](USAGE.md) shows it in use. Examples: `examples/hatproto_read.cpp` (a second's
-record from an SPI transfer), `hatproto_command.cpp` (a `$PVTRC` line, both ends) and
-`hatproto_noise.cpp` (ten thousand frames over a link that damages bytes).
+record from an SPI transfer), `hatproto_watch.cpp` and `hatproto_say.cpp` (programs for the
+Pi: what the serial line says, and a command for it), `hatproto_command.cpp` (a `$PVTRC`
+line, both ends) and `hatproto_noise.cpp` (ten thousand frames over a link that damages
+bytes).
 
-Untrusted input: frames from the SPI link (`hatproto_frame_fuzz`, the frame decoder and
-every payload decoder) and `$PVTRC` lines from the UART (`hatproto_command_fuzz`).
+Untrusted input: frames from the SPI link (`hatproto_frame_fuzz`), `$PVTRC` lines (`hatproto_command_fuzz`) and the UART as the Pi hears it (`hatproto_text_fuzz`).
 Footprint gate: `hatproto_footprint`.
 
-API: `vtr/hatproto/frame.hpp` (`encode_frame`, `seal_frame`, `frame_decoder`),
-`vtr/hatproto/payloads.hpp` (each payload type's `encode`, `decode` and `check`),
-`vtr/hatproto/config.hpp` (`config_frame`, `config_writer`, `config_values`, `apply`),
-`vtr/hatproto/text.hpp` (`format_sentence`, `format_command`, `parse_command`),
-`vtr/hatproto/crc32c.hpp`; errors are `hatproto::error` (`vtr/hatproto/error.hpp`) in
+API: `vtr/hatproto/frame.hpp` (`encode_frame`, `seal_frame`, `frame_decoder`,
+`frame_view::as`), `vtr/hatproto/payloads.hpp` (each payload type's `encode`, `decode` and
+`check`), `vtr/hatproto/config.hpp` (`config_frame`, `config_writer`, `config_values`,
+`apply`), `vtr/hatproto/text.hpp` (`format_sentence`, `format_command`, `parse_command`),
+`vtr/hatproto/text_reader.hpp` (`text_reader`), `vtr/hatproto/crc32c.hpp`; errors are `hatproto::error` (`vtr/hatproto/error.hpp`) in
 `std::expected`. Each header's comments give the contracts.
 
 ## Files
 - `include/vtr/hatproto/crc32c.hpp`: CRC-32C, slice-by-8 and byte at a time.
 - `include/vtr/hatproto/error.hpp`: the error codes and result types.
 - `include/vtr/hatproto/frame.hpp`: frame constants and types, the encoder, the decoder.
-- `include/vtr/hatproto/payloads.hpp`: units, the payload structures and their codecs.
+- `include/vtr/hatproto/payloads.hpp`: units, the payload structures and their codecs,
+  whose bodies are in `include/vtr/hatproto/detail/payloads_impl.hpp`.
 - `include/vtr/hatproto/config.hpp`: the `config` frame, its writer and the known keys.
 - `include/vtr/hatproto/text.hpp`: the `$PVTR` sentences and the `$PVTRC` parser.
+- `include/vtr/hatproto/text_reader.hpp`: `text_reader`, for the Pi's side of the UART.
 - `include/vtr/hatproto/detail/cursor.hpp`: bounded little-endian readers and writers.
 
 ## Ownership, cancellation, allocation
@@ -49,7 +53,8 @@ No allocation, exceptions or I/O; every function is `noexcept`. Encoders write i
 caller buffer and refuse one that is too small (`no_room`) without writing past it.
 `frame_view::payload`, `fw_chunk::data` after `decode`, `config_entry::value` and
 `command`'s views borrow the decoder's buffer, the payload or the line: valid until the
-next `next()` or `reset()`, or as long as the input.
+next `next()` or `reset()`, or as long as the input. What `text_reader::as()` points to
+lives in the reader until the next line begins.
 
 ## Limits and frames
 - A frame's payload is at most 1024 bytes (`max_payload`), a frame at most 1036
@@ -62,6 +67,7 @@ next `next()` or `reset()`, or as long as the input.
 - Decoder work: each call does work in proportion to the bytes it consumes, plus at most
   one buffer's rescan (1036 bytes) per refused candidate; every refused candidate
   removes at least one byte, so a call always ends.
+- `text_reader` takes a Pi clock's count of up to 18 digits.
 - No coroutines.
 
 ## Known hazards
@@ -77,9 +83,8 @@ next `next()` or `reset()`, or as long as the input.
 ## Not supported
 - Hardware CRC instructions (SSE 4.2 `crc32`, ARMv8 CRC32C); the table version is used
   everywhere.
-- Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences (the Pi reads the binary link);
-  parsing the receiver's NMEA (another library).
-- `$PVTRC` without a checksum (a terminal user needs a tool to append it).
+- Parsing the receiver's NMEA (`nmea` does; the sentences pass by `text_reader`).
+- `$PVTRC` without a checksum (`examples/hatproto_say.cpp` appends it).
 - The meaning of `$PVTRC` commands: the parser returns the name and arguments; the
   command set is in the protocol document.
 
@@ -89,10 +94,12 @@ next `next()` or `reset()`, or as long as the input.
   every single-bit corruption, at the length limits and with other versions; every
   payload type's round trip and every rejection; `config` writing, decoding and
   applying; the sentences and `$PVTRC` round trips and refusals.
+- `hatproto_words_test`: a record asked for by its kind, the units, and the serial line
+  read back: every value, and each way in which a line can be wrong.
 - `hatproto_frame_fuzz`: the decoder whole against chunked, and every payload decoder
-  canonical; `hatproto_command_fuzz`: parse, format and parse again.
-- Per-test evidence: `tests/README.md`; mutation specs, each killed by `hatproto_test`:
-  `tests/mutations.json`.
+  canonical; `hatproto_command_fuzz`: parse, format and parse again; `hatproto_text_fuzz`:
+  a line that is taken is, written again, the same line.
+- Per-test evidence: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
 

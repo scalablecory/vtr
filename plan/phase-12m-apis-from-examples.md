@@ -1655,20 +1655,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `vtr/gpsdo/discipline.hpp discipline_config`,
         `vtr/gpsdo/ensemble.hpp ensemble_config`, `vtr/gpsdo/pps.hpp pps_config`,
         `tests/capture_test.cpp`, `tests/clock_ensemble_test.cpp`.
-- [ ] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md)): records that say what
-      they are, times in units, and a program for the Pi.
-      Target example: examples/hatproto_target.cpp (new): the first program without a type
-      check by hand and without a scale factor.
-      - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
-        breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
-      - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
-        `second.time_uncertainty.ns()`.
-      - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
-        for each, for a Pi with only the serial line.
-      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
-        for the Pi.
-      - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md), decision 0249): records
+      that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
+      they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
+      and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
+      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
+        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
 
 ### Batch 9, platform, the machine
 
