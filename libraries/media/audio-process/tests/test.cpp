@@ -170,6 +170,19 @@ TEST_CASE("audio-process: bind rejection is atomic and memory sizes are checked"
   CHECK(filter.process({}, {}).detail.code == error::unbound);
 }
 
+TEST_CASE("audio-process: a workspace is as large as requirements says, and a lasting one binds") {
+  workspace<3, 2> memory;
+  const auto need = requirements(2, 3);
+  REQUIRE(need);
+  const workspace_view view = memory;
+  CHECK_EQ(view.states.size(), need->states);
+  CHECK_EQ(view.scratch.size(), need->scratch);
+  const std::array<section_coefficients, 3> co{};
+  cascade filter;
+  CHECK(filter.bind(co, 2, memory));
+  CHECK(!std::is_convertible_v<workspace<3, 2>, workspace_view>);
+}
+
 TEST_CASE("audio-process: zero strength bypass skips overflowing wet arithmetic") {
   std::array<section_coefficients, 1> co{{{std::numeric_limits<double>::max(), 0, 0, 0, 0}}};
   std::array<section_state, 1> state{};

@@ -3,6 +3,7 @@
 // allocates nothing; `requirements` gives the sizes (with checked arithmetic) and
 // `processor::bind` checks the spans against them.
 #pragma once
+#include <array>
 #include <span>
 #include <vtr/audio_dynamics/control.hpp>
 #include <vtr/core/memory.hpp>
@@ -31,6 +32,22 @@ struct workspace_view {
   std::span<group_state> controls;
   std::span<group_geometry> links;
   std::span<double> bands, energy;
+};
+// That storage itself, where the program knows both counts: give it to `bind`, and keep it for
+// as long as the processor is bound. A temporary one does not convert.
+template <std::size_t Channels, std::size_t Groups = 1>
+struct workspace {
+  static_assert(Groups >= 1 && Groups <= Channels);
+  std::array<signal_filter::section_state, Channels> band_states{};
+  std::array<group_state, Groups> controls{}; // `controls[0].gain_db`: how far it is down
+  std::array<group_geometry, Groups> links{};
+  std::array<double, Channels> bands{};
+  std::array<double, Groups> energy{};
+
+  constexpr operator workspace_view() & noexcept {
+    return {band_states, controls, links, bands, energy};
+  }
+  constexpr operator workspace_view() && = delete;
 };
 // The element counts `workspace_view`'s spans need, and their alignments.
 struct storage {

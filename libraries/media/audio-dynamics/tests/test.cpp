@@ -9,6 +9,23 @@ using namespace vtr::audio_dynamics;
 TEST_CASE("dynamics: each error has a text of its own") {
   CHECK_EQ(vtr::testing::error_text_fault(error::invalid_parameter, error::overflow), "");
 }
+TEST_CASE("dynamics: a workspace is as large as requirements says, and only a lasting one binds") {
+  workspace<3, 2> memory;
+  const auto need = requirements(3, 2);
+  REQUIRE(need);
+  const workspace_view view = memory;
+  CHECK_EQ(view.band_states.size(), need->band_states);
+  CHECK_EQ(view.controls.size(), need->groups);
+  CHECK_EQ(view.links.size(), need->link_groups);
+  CHECK_EQ(view.bands.size(), need->band_scratch);
+  CHECK_EQ(view.energy.size(), need->energy_scratch);
+  const auto plan = prepare(48000, {{.amount = 1}});
+  REQUIRE(plan);
+  const std::array<std::size_t, 3> map{0, 1, 0};
+  processor node;
+  CHECK(node.bind(*plan, {3, 2, map}, memory));
+  CHECK(!std::is_convertible_v<workspace<1>, workspace_view>);
+}
 
 struct fixture {
   std::array<vtr::signal_filter::section_state, 2> band{};

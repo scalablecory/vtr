@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `workspace<Sections, Channels>`: the states and the scratch in one object (decision 0247
+  item 19). `bind` takes it as it takes a `workspace_view`.
 - `describe(error)`: each error in words, for the person who runs the program.
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
   example that only called the API. The README has the common sections; its hazards are

@@ -19,13 +19,9 @@ int main() {
   // guide: end
 
   const auto plan = dynamics::prepare(48000);
-  std::array<vtr::signal_filter::section_state, 2> filter;
-  std::array<dynamics::group_state, 1> control;
-  std::array<dynamics::group_geometry, 1> link;
-  std::array<double, 2> bands;
-  std::array<double, 1> energy;
+  dynamics::workspace<2> memory; // stereo
   dynamics::processor band;
-  if (!plan || !band.bind(*plan, {.channels = 2}, {filter, control, link, bands, energy}))
+  if (!plan || !band.bind(*plan, {.channels = 2}, memory))
     return 1;
   // guide: frames
   for (std::array<double, 2> frame : {std::array{0.1, 0.2}, {0.1, NAN}, {0.3, 0.4}})

@@ -1,3 +1,12 @@
-the loud one   RMS  -4.9 dB, now -20.0 dB; peak now -17.0 dB
-the quiet one  RMS -29.0 dB, now -20.0 dB; peak now -17.0 dB
-with a click   RMS -29.0 dB, now -23.8 dB; peak now  -0.9 dB
+a loud one and a quiet one, before:
+  first.wav: -4.8 LUFS, peak -1.3 dB, changed by -11.2 dB
+  second.wav: -24.8 LUFS, peak -21.3 dB, changed by 8.8 dB
+a loud one and a quiet one, after:
+  first.wav: -16.0 LUFS, peak -12.6 dB, changed by 0.0 dB
+  second.wav: -16.0 LUFS, peak -12.6 dB, changed by 0.0 dB
+a quiet one with a clap, and one of 0.3 seconds, before:
+  first.wav: -30.4 LUFS, peak -4.1 dB, changed by 3.1 dB
+  second.wav: the sound is too quiet or too short to have a loudness
+a quiet one with a clap, and one of 0.3 seconds, after:
+  first.wav: -27.3 LUFS, peak -1.0 dB, changed by 0.0 dB
+  second.wav: the sound is too quiet or too short to have a loudness

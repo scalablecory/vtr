@@ -10,8 +10,17 @@ namespace vtr::audio {
 // `rate`: a sample rate that is not from 1 to 10,000,000; `channels`: none, or more than
 // the chain has room for; `pitch`: a filter at half of the sample rate or above;
 // `setting`: a number that an effect cannot have (its declaration says which it can);
-// `partial_frame`: a sound whose samples are not whole frames.
-enum class error : std::uint8_t { rate, channels, pitch, setting, partial_frame };
+// `partial_frame`: a sound whose samples are not whole frames; `other_rate` and
+// `other_channels`: a sound that a player for another form cannot play.
+enum class error : std::uint8_t {
+  rate,
+  channels,
+  pitch,
+  setting,
+  partial_frame,
+  other_rate,
+  other_channels
+};
 
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
   switch (why) {
@@ -25,6 +34,10 @@ enum class error : std::uint8_t { rate, channels, pitch, setting, partial_frame 
     return "a setting of an effect is out of its range";
   case error::partial_frame:
     return "the sound ends inside a frame: a channel has one sample less than another";
+  case error::other_rate:
+    return "this sound has another sample rate than the player";
+  case error::other_channels:
+    return "this sound has other channels than the player: it needs as many, or one";
   }
   return "unknown error";
 }

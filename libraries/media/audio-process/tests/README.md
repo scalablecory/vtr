@@ -4,9 +4,9 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## audio_process_test
 
-`tests/test.cpp`, eight cases: the static and optional-stage paths, a 17-section
+`tests/test.cpp`, ten cases: the static and optional-stage paths, a 17-section
 independent gain, partition invariance, frame-atomic failure, overflowing-wet bypass,
-alias rejection and caller canaries; and the pay-for-use assertions (the stage-free
+alias rejection and caller canaries, the sizes of a `workspace`; and the pay-for-use assertions (the stage-free
 cascade and its `progress` hold no stage fields).
 
 ## contour_dynamics_test
@@ -23,7 +23,8 @@ audio libraries' (each entry names its file and test):
 - `examples/contour-wav/api-mutations.json` (4 entries for this library),
 - `examples/contour-wav/dynamics-mutations.json` (3),
 - `examples/contour-wav/mutations.json` (2),
-- `tools/audio-artifacts/mutations.json` (3).
+- `tools/audio-artifacts/mutations.json` (3),
+- `libraries/media/audio-transition/tests/mutations.json` (2, for `workspace`).
 
 Run each with `tools/mutate.py --spec <file>`.
 

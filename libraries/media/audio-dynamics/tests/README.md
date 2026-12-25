@@ -6,7 +6,8 @@ The evidence behind the Verification summary in `../README.md`.
 
 `tests/test.cpp`: rates and controls, exhausted and aliased storage and map failures, an
 excited failed rebind, sustained analytic center gain, opposite-polarity stereo, onset
-relief, separate groups, silence and reset, and sticky, overflow and bypass faults.
+relief, separate groups, silence and reset, sticky, overflow and bypass faults, and that a
+`workspace` has the sizes that `requirements` asks for.
 
 ## dynamics_control_test
 
@@ -26,7 +27,8 @@ audio libraries' (each entry names its file and test):
 
 - `examples/contour-wav/dynamics-mutations.json` (10 entries for this library),
 - `examples/contour-wav/api-mutations.json` (8),
-- `tools/audio-artifacts/mutations.json` (1).
+- `tools/audio-artifacts/mutations.json` (1),
+- `libraries/media/audio-transition/tests/mutations.json` (1, for `workspace`).
 
 Run each with `tools/mutate.py --spec <file>`.
 

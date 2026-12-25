@@ -3,7 +3,9 @@
 ## Unreleased
 
 - `describe(error)`: each error in words, for the person who runs the program.
-- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
+- `workspace<Channels, Groups>`: the storage of a band in one object (decision 0247 item
+  19). `bind` takes it as it takes a `workspace_view`.
+- `USAGE.md`, the usage guide, with six examples whose output is tested; they replace the
   example that only called the API. The README has the common sections; its hazards are
   titled: a gain that moves distorts, a peak passes first, freezing has a price, `reset`
   can click.

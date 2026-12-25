@@ -170,7 +170,11 @@ The order is the close-out's ("Limitations and recommended order of further work
         to 1 kHz at 48 kHz, 0 gives 5.8 dB at 16 kHz and 1 gives 0.5 dB. `bass` has done
         most of its work by 0.1, and 0 is a cut of 12 dB at 60 Hz, not a flat response.
         Everything comes out 20 dB softer, which each caller makes up
-        (`libraries/media/contour/examples/contour_knobs.cpp` prints it; 12l, 2026-12-23).
+        (12l, 2026-12-23). `contour::enhancer` gives the same circuit knobs in decibels and
+        keeps the middle (decision 0247 item 20); `prepare` and `contour_wav` are unchanged.
+  - [ ] `enhancer`'s two knobs and its `hold` (a band at 60 Hz, q 0.7, 3 to 1 above -25 dB, 6
+        dB at most) are a first proposal, measured and not listened to.
+        `libraries/media/contour/examples/contour_listen.cpp` writes a file to hear.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.

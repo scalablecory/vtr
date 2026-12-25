@@ -8,7 +8,9 @@
 #include <new>
 #include <utility>
 #include <vector>
+#include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio/player.hpp>
 #include <vtr/audio_sample/sound.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -318,6 +320,25 @@ TEST_CASE("audio: nothing on the audio thread allocates, and none of it can thro
   CHECK(good && refused);
   // An effect of the program's that may throw is refused, by a sentence, when it is built.
   CHECK(!std::is_nothrow_invocable_v<may_throw&, double>);
+}
+
+TEST_CASE("audio: a player and a held band do not allocate on the audio thread either") {
+  audio::chain chain{audio::stereo(48000), audio::hold_back(100_Hz)};
+  audio::player player(audio::stereo(48000));
+  vtr::audio_sample::sound sound(audio::stereo(48000), 0.1);
+  auto block = noise(2 * 4800);
+  const unsigned before = allocations;
+  bool good = player.play(sound, {.again = true}).has_value();
+  player.fill(block);
+  good = good && player.fade_to(sound, audio::duration(0.1)) && player.playing();
+  player.fill(block);
+  player.stop();
+  player.fill(block);
+  chain.process(block);
+  good = good && chain.set(audio::hold_back(80_Hz, {.ratio = 8}));
+  chain.process(block);
+  CHECK_EQ(unsigned{allocations}, before);
+  CHECK(good);
 }
 
 TEST_CASE("audio: a sound that dies away ends in nothing, not in numbers that are slow") {
