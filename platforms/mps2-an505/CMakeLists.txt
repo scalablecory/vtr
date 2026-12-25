@@ -9,7 +9,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(VTR_MCU_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld CACHE INTERNAL "")
   vtr_library(NAME mps2-an505 KIND platform DEPS core time coro executor cortex_m
-    SOURCES src/startup.cpp src/runtime.cpp)
+      unwind
+    SOURCES src/startup.cpp src/runtime.cpp ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   # The memory functions must not be recognized as themselves (a loop turned into a call).
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
     "-fno-builtin;-fno-tree-loop-distribute-patterns")

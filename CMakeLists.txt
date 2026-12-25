@@ -185,13 +185,26 @@ if(VTR_FREESTANDING)
         "build-target:unwind_frames_${name}")
     endforeach()
     # An image's own code in an interrupt handler (each HAL's interrupt_hook.hpp): the hook
-    # runs on its timer interrupt and backtraces from there; the second image throws from
-    # the hook, which is noexcept, into std::terminate.
+    # runs on its timer interrupt and backtraces from there, and prints the trace that goes
+    # on into the code it interrupted; the second image throws from the hook, which is
+    # noexcept, into std::terminate.
     set(hook_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/interrupt_hook.cpp)
     vtr_image(NAME interrupt_hook SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    # On Arm the callers of interrupted code are marked as possibly wrong. On a Cortex-M,
+    # whose lr is not 0 at reset, the trace ends with the reset handler all the same.
+    set(hook_trace "#0 0x[0-9a-f]+ +.*on_interrupt\\(\\)"
+      "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\) +[a-z(]" "#[0-9]+ 0x[0-9a-f]+ .*wait_for_hook\\(\\)"
+      "#[0-9]+ 0x[0-9a-f]+ .*app_main\\(\\)")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm)$")
+      list(APPEND hook_trace "\\(interrupted\\).*\n.*\\(the next lines can be wrong: ")
+    endif()
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+      list(APPEND hook_trace "reset\\(\\).*\n.*the trace ends")
+    endif()
     vtr_qemu_test(NAME interrupt_hook_qemu IMAGE interrupt_hook TIMEOUT 60
       EXPECT "interrupt hook ok" "interrupt hook backtrace ok" "interrupt hook other line ok"
-             "interrupt hook done")
+             "interrupt hook done"
+      SYMBOLIZED ${hook_trace})
     set_property(TEST interrupt_hook_qemu APPEND PROPERTY LABELS "build-target:interrupt_hook")
     vtr_image(NAME interrupt_hook_throw SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
     target_compile_definitions(interrupt_hook_throw PRIVATE VTR_INTERRUPT_HOOK_THROW=1)
@@ -236,6 +249,10 @@ if(VTR_FREESTANDING)
     else()
       set(hook_aliases --alias vtr_cm_route_system=vtr_cm_unexpected
         --alias vtr_cm_route_irq=vtr_cm_irq)
+    endif()
+    # A board whose panic prints no trace links print_trace only for a caller of it.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(riscv32|arm)$")
+      list(APPEND hook_aliases --forbid "print_trace|vtr_interrupted_frames")
     endif()
     add_test(NAME interrupt_hook_unused_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:unwind_frames> ${hook_aliases})

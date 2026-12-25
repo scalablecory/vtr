@@ -120,6 +120,12 @@ class Symbolize(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertRegex(out, r'#4 0x[0-9a-f]+ \(awaited\)    route\(int\) at .*x\.cpp:4')
 
+    def test_interrupted_code_is_named_at_the_instruction_itself(self):
+        # The first instruction of route: one byte back is another function's.
+        status, out, _ = self.run_tool([self.elf], '  #4 0x%x (interrupted)\n' % self.route)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'#4 0x[0-9a-f]+ \(interrupted\)    route\(int\) at .*x\.cpp:4')
+
     def test_a_frame_in_another_file_stays_as_it_is(self):
         # Its address may well be one of this ELF's functions, when that has no image line.
         line = '  #5 0x%x (libc.so.6+0x2a1ca)\n' % self.returns

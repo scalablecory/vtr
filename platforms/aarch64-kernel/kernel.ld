@@ -51,7 +51,8 @@ SECTIONS {
   __image_end = .;
   __image_size = __image_end - __image_start;
   /* No name table is written into these images: the symbol names bytes that are none, so a
-     reader (throw-trace's src/image.cpp) finds no table there. */
-  PROVIDE(__trace_names = __image_start);
+     reader (throw-trace's src/image.cpp) finds no table there. Data, not code, whose symbols
+     unwind_check.py wants a table for. */
+  PROVIDE(__trace_names = __build_id_start);
   /DISCARD/ : { *(.comment) *(.note*) *(.interp) }
 }

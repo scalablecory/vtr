@@ -8,8 +8,9 @@ through llvm-symbolizer-20.
 
 A frame line is `#N 0xADDRESS ...` anywhere on a line (a page's ` #0 0x... fail()+0x1c`, a panic's
 ` #3 0x...`, QEMU's timestamped serial lines). Each address is a return address (a page's, a panic's
-and the throw capture's frames all are), looked up one byte back, at the call, except on a line
-marked `(awaited)`: a coroutine's destroy function, looked up at its start. A line that names
+and the throw capture's frames all are), looked up one byte back, at the call, except on two kinds
+of line: `(awaited)`, a coroutine's destroy function, looked up at its start, and `(interrupted)`,
+the instruction at which an interrupt or a fault came, looked up as it is. A line that names
 another file, `(libc.so.6+0x2a1ca)`, stays as it is. An `image: build ID at 0xSTART` line before the
 frames (the panic's, the page's) says where the image was loaded and which build it is: the
 addresses are moved from START to the ELF's `__image_start` (its first loaded byte when it has no
@@ -51,6 +52,8 @@ FRAME = re.compile(r'#(\d+) 0x([0-9a-fA-F]+)(?![0-9a-fA-F]| \([^()]+\+0x[0-9a-f]
 # Marks an awaited frame (a page's or an image's): a coroutine's destroy function, whose
 # start is the address (libraries/net/web/src/error_page.cpp prints it).
 AWAITED = '(awaited)'
+# Marks the code that an interrupt or a fault came in (platforms/uefi-common/src/trace.cpp).
+INTERRUPTED = '(interrupted)'
 IMAGE = re.compile(r'image: build ([0-9a-f]+|-) at 0x([0-9a-fA-F]+)')
 NT_GNU_BUILD_ID = 3
 PT_LOAD = 1
@@ -177,7 +180,7 @@ def symbolize(text, elf_path):
         if not frame:
             continue
         address = int(frame.group(2), 16)
-        if AWAITED not in line:
+        if AWAITED not in line and INTERRUPTED not in line:
             address = address - 1 if address else address
         # Before the image, or no 64-bit address (a damaged log): nothing to look up, and
         # llvm-symbolizer answers a negative number without the address.

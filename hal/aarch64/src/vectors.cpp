@@ -91,6 +91,8 @@ vtr_a64_entry:
   stp q28, q29, [x2, #448]
   stp q30, q31, [x2, #480]
   mov x0, sp
+  .globl vtr_a64_call
+vtr_a64_call:                 // interrupted_frames.cpp describes the stack at this call
   bl vtr_a64_route
   add x2, sp, #304
   ldp q0, q1, [x2, #0]

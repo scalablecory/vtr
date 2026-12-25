@@ -240,7 +240,7 @@ std::size_t vtr_image_line(char* out, std::size_t size) noexcept {
 }
 
 namespace {
-// The panic's trace: each frame's return address, the panic handler's caller first.
+// The panic's trace: each frame's return address, that in the panic handler first.
 constexpr int urc_no_reason = 0;
 constexpr int urc_end_of_stack = 5;
 constexpr unsigned panic_frames = 24;
@@ -260,7 +260,10 @@ int panic_step(_Unwind_Context* frame, void* argument) {
 bool panicking = false;
 } // namespace
 
-[[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
+// Weak: trace.cpp has one whose trace goes on through an interrupt, for the images that link
+// it. Mirrored there: change both.
+[[noreturn, gnu::weak]] void vtr_panic_handler(const char* message, const char* file,
+                                               unsigned line) noexcept {
   vtr::platform::disable_interrupts();
   vtr::platform::console_try_again();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);

@@ -178,6 +178,20 @@ class Blocks(Tree):
         self.one('names a .out file', GUIDE.replace('output: examples/first.out',
                                                     'output: examples/first.cpp'))
 
+    def test_an_images_program_on_a_platform_may_be_shown(self):
+        self.write('platforms/p/demo/first.cpp', FIRST)
+        self.write('platforms/p/src/first.cpp', FIRST)
+        self.write('lib/examples/first.out', '3 things\n')
+        shown = GUIDE.replace('example: examples/first.cpp', 'example: ../platforms/p/%s')
+        lib = self.d / 'lib'
+        self.assertEqual([p for p in ug.block_problems(lib, shown % 'demo/first.cpp')
+                          if 'first.cpp' in p], [])
+        self.write('platforms/p/demo/first.cpp', FIRST + '// more\n')
+        self.assertEqual(len([p for p in ug.block_problems(lib, shown % 'demo/first.cpp')
+                              if 'first.cpp' in p]), 1)
+        self.assertTrue(any('not under examples/' in p for p in
+                            ug.block_problems(lib, shown % 'src/first.cpp')))
+
     def test_code_no_marker_can_name_is_refused(self):
         self.one('indented code', GUIDE.replace('It counts.\n', 'It counts.\n\n    count();\n'))
         self.one('<pre>', GUIDE.replace('It counts.\n', '<pre>count();</pre>\n'))
@@ -423,6 +437,17 @@ class Examples(Tree):
         got = self.problems([board, dict(boot, test='boot_other')], guide)
         self.assertEqual(len(got), 1)
         self.assertIn('no tier runs the test boot,', got[0])
+
+    def test_a_platforms_program_needs_what_a_test_of_that_platform_expects(self):
+        shown = '\n<!-- example: ../platforms/p/demo/x.cpp -->\n```cpp\nx\n```\n'
+        says = '<!-- expected: ../platforms/%s/CMakeLists.txt#boot -->\n```text\nup\n```\n'
+        for f in list((self.d / 'examples').iterdir()):
+            f.unlink()
+        boot = {'test': 'boot', 'expected': None, 'files': []}
+        self.assertEqual(self.problems([boot], says % 'p' + shown), [])
+        got = self.problems([boot], says % 'other' + shown)
+        self.assertEqual(len(got), 1)
+        self.assertIn('nothing that a test of its platform expects', got[0])
 
     def test_a_tier_runs_what_its_selection_takes(self):
         it = types.SimpleNamespace(tests=['a', 'b', 'c', 'off'], disabled={'off'},

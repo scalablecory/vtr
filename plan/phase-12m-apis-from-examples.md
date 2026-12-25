@@ -667,20 +667,22 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] A coroutine without parameters is `bill()` in GCC's builds as in Clang's: GCC's
         clone takes the frame's pointer, and `trace_names.py` names the coroutine itself.
 
-- [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
-      handler reaches the code that was interrupted, on every target. Target example:
-      examples/unwind_target.cpp (new): an image whose timer interrupt prints which
-      function the program was in.
-      - "the interrupted code is not reported" breaks 4: wanted the interrupted code on
-        x86-64, 64-bit Arm and RISC-V too, as on Cortex-M.
-      - "may report wrong callers" breaks 4: wanted a walk that knows, in a function's
-        first and last instructions, where the return address is.
-      - `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;`
-        breaks 5: wanted `vtr::platform::print_trace()`, for the 30 lines of
-        `unwind_image.cpp`.
+- [x] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
+      handler reaches the code that was interrupted, on every target (decision 0257 items
+      12 to 15). Target example: `platforms/x86_64-uefi/demo/guides_panic_demo.cpp`, which
+      prints a trace and crashes; `interrupt_hook_qemu` prints one from an interrupt.
       - Holds 1: an image has it without a line of code.
       - Holds 2: there is no call that anybody could forget or get wrong.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
+      - Holds 4: the interrupted code on x86-64, 64-bit Arm and RISC-V too, as on
+        Cortex-M. Where a caller can be wrong, on Arm, the trace says so.
+      - Holds 5: `vtr::platform::print_trace()`, for 30 lines and a function that a
+        program declared by hand.
+  - [ ] hello-web's image prints a crash's callers too: take `SHORT_CRASH_TRACE` out of
+        `cmake/vtr-app.cmake`, once the Linux lead agrees.
+  - [ ] A guide's example prints a trace from an interrupt. The HALs have no plain call
+        for "interrupt me in 100 ms": the timer belongs to the idle source, and a program
+        writes to its registers, as `tests/freestanding/interrupt_hook.cpp` does.
   - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
         `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
 - [x] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
@@ -2903,11 +2905,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       report says `watch` and the line of the bug.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `vtr::platform::run(watch(sensor));`, the same on every platform.
-      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
-        a `print` that knows its arguments, as `log` does.
-      - "naming the place of a fault" breaks 2: wanted the function and the line, from the
-        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
-        line with ELR as it reads the trace.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer - before;` breaks
+        1: wanted a `print` that knows its arguments, as `log` does.
       - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
       - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
@@ -2915,9 +2914,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
         Design (Claude's, 2026-12-24; nothing is built):
         - One name, `vtr::platform::after_crash()`, `[[noreturn]]` and `noexcept`. It is
-          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in place
-          of `finish(1)`. The platform's own is a weak symbol that calls `finish(1)`, so a
-          program that says nothing keeps today's end, at the cost of one jump.
+          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp` and
+          `trace.cpp` beside it) calls in place of `finish(1)`. The platform's own is a
+          weak symbol that calls `finish(1)`, so a program that says nothing keeps today's
+          end, at the cost of one jump.
         - A program chooses by defining it: `reset()`, then `finish(1)` in case the reset
           does not come. That is a choice at link time, so no flag is read in a crash.
         - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a fault
@@ -2946,9 +2946,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
         sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
+      - Holds 2: in this guide's own programs, whose crash says the function and its line;
+        the two calls of `arm`'s guide above are open.
       - Holds 3: another serial port, another interrupt controller and more cores are
         fields or one call.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] A crash names its function and its line through `tools/symbolize/symbolize.py`,
+        and its callers (decision 0257 item 15; `kernel_guides_virt_qemu`).
 - [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
       Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted

@@ -74,6 +74,8 @@ tests. The example, `examples/x86_64_strobe.cpp`, is booted by `guides_qemu`.
 - `src/isr.cpp`: the interrupt and exception entry stubs, compiled with
   `-mgeneral-regs-only`; `src/isr_dispatch.hpp`: what they do with an interrupt, over the
   way it is ended.
+- `src/interrupted_frames.cpp`: the stub's unwind table, through which a backtrace goes on
+  into the interrupted code; linked only by an image that asks (decision 0257 item 13).
 - `src/xapic.cpp`, `src/isr_xapic.cpp`, `src/xapic.hpp`: the memory-mapped local APIC, and
   the interrupt entry and IPIs that work with either APIC; linked only by an image that
   calls `setup_local_apic_without_timer`.

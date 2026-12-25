@@ -8,8 +8,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(VTR_MCU_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld CACHE INTERNAL "")
-  vtr_library(NAME riscv32-virt KIND platform DEPS core time coro executor riscv
-    SOURCES src/startup.cpp src/runtime.cpp)
+  vtr_library(NAME riscv32-virt KIND platform DEPS core time coro executor riscv unwind
+    SOURCES src/startup.cpp src/runtime.cpp ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   # The memory functions must not be recognized as themselves (a loop turned into a call).
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
     "-fno-builtin;-fno-tree-loop-distribute-patterns")

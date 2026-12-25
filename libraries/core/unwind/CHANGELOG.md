@@ -4,7 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A usage guide (`USAGE.md`), with a panic that an image prints by function
+- A backtrace from an interrupt or a fault goes on into the interrupted code on x86-64,
+  AArch64 and RV32 too, in an image that calls `vtr::platform::print_trace()`, new, or
+  whose crash prints its callers (decision 0257 items 12 to 15). Hazard: the callers of
+  interrupted code can be wrong on AArch64, as on Cortex-M; the trace marks them.
+- A usage guide (`USAGE.md`), with a program that prints a trace and crashes
   (`guides_panic_qemu`).
 - The EHABI backtrace crosses an EXC_RETURN into the interrupted code
   (`ehabi_exception.hpp`; `engine::locate` answers a `position`, `backtrace` takes an

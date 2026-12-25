@@ -1,14 +1,17 @@
 # 0257: What a program says when it fails
 
-- Status: proposed (2026-12-25; the PC's lead agreed to build it, with changes to items 7,
-  9 and 14 and another design for 18 and 19; items 1 to 8, 10, 11 and 16 to 19 are built)
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25, but for
+  item 9, which is not built; the PC's lead changed items 7, 9 and 14 and asked for
+  another design of 18 and 19)
 - Date: 2026-12-25
 - Phase: 12m
 - Governs: `libraries/core/throw-trace/`, `libraries/core/unwind/`,
   `libraries/core/cxxabi/`, `libraries/core/coro/`, `hal/linux/throw-trace-linux/`,
   `hal/windows/throw-trace-windows/`, `tools/image-builder/trace_names.py`, `cmake/`,
-  `CMakeLists.txt`, `tests/freestanding/`, `platforms/uefi-common/src/runtime.cpp`,
-  `platforms/riscv32-virt/src/runtime.cpp`, `platforms/mps2-an505/src/runtime.cpp`,
+  `CMakeLists.txt`, `tests/freestanding/`, `platforms/uefi-common/src/`,
+  `platforms/x86_64-uefi/`, `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`,
+  `platforms/riscv32-virt/`, `platforms/mps2-an505/`, `hal/x86_64/`, `hal/aarch64/`,
+  `hal/riscv/`, `tools/footprint/unwind_exempt.json`,
   `libraries/core/core/`
 
 ## Context
@@ -31,51 +34,50 @@ so.
 
 ### The target programs
 
-Five, written first, in a commit of their own that stays off main until they compile:
-throw_trace_target.cpp (the bakery), interpose_target.cpp (four threads and an own C++
-library), throw_trace_windows_target.cpp (a trace into the program's log),
-unwind_target.cpp (an interrupt says where the program was) and cxxabi_target.cpp (a
-coffee machine). Each is in its component's `examples/`.
+Five were written before the API, and kept off main until they compiled. They are now the
+usage guides' programs: `throw_trace_example.cpp` (the bakery), `interpose_example.cpp`
+(an own C++ library), `throw_trace_windows_first.cpp`, `guides_panic_demo.cpp` (the coffee
+machine's empty tank, which crashes: the target asked for a timer's interrupt, and the HAL
+has no call for "in 100 ms") and `cxxabi_image.cpp` (a coffee machine's failures).
 
 ## What the reader sees
 
-`throw_trace_target.cpp`, optimized, Clang 20 on Linux. The compiler made one function of
-several; the lines name them all. These are real frames, printed by a stand-in and named
-afterwards. The shared library's offsets are examples.
+`throw_trace_example`, optimized, Clang 20 on Linux. The compiler made one function of
+several; the lines name them all.
 
 ```
-6.00 euros
 std::invalid_argument: stod
-  #0 0x7ffff7ca9277 (libstdc++.so.6+0xa9277)
-  #1 __gnu_cxx::__stoa(...) at string_conversions.h:85
-  #2 std::stod(...) at basic_string.h:4200
-  #3 add_up(...) at throw_trace_target.cpp:10
-  #4 main at throw_trace_target.cpp:18
-  #5 0x7ffff782a1ca (libc.so.6+0x2a1ca)
-  #6 0x7ffff782a28b (libc.so.6+0x2a28b)
+  #0 0x7af7f58a9277 (libstdc++.so.6+0xa9277)
+  #1 __gnu_cxx::__stoa<...>(...) at string_conversions.h:85
+  #2 std::__cxx11::stod(...) at basic_string.h:4200
+  #3 add_up(...) at throw_trace_example.cpp:10
+  #4 main at throw_trace_example.cpp:17
+  #5 0x7af7f542a1ca (libc.so.6+0x2a1ca)
+  #6 0x7af7f542a28b (libc.so.6+0x2a28b)
   #7 _start
-terminate, with this exception:
-std::invalid_argument: stod
-  ...
-  #3 add_up(...) at throw_trace_target.cpp:10
-  #4 main at throw_trace_target.cpp:22
-  ...
-terminate called after throwing an instance of 'std::invalid_argument'
-  what():  stod
 ```
 
 The same from tasks: after the machine's frames, the tasks that waited, by name.
 
 ```
-std::invalid_argument: stod
-  ...
-  #3 price_of(...) at bakery.cpp:20
-  #4 std::coroutine_handle::resume() at coroutine:137
-  #5 main at bakery.cpp:42
+  #3 price_of(...) at throw_trace_awaited.cpp:22
+  #4 std::__n4861::coroutine_handle<...>::resume() const at coroutine:137
+  #5 main at throw_trace_awaited.cpp:45
   ...
   task price_of(...)
   task bill()
   task order_page()
+```
+
+A crash in an image prints addresses and the image's build id, as before. `symbolize.py`
+names them; the callers of the function that failed are new (item 15).
+
+```
+  #4 0xe881309    vtr_isr_call
+  #5 0xe87502e (interrupted)    make_coffee(tank const*) at .../guides_panic_demo.cpp:18;
+       inlined into vtr::platform::app_main() at .../guides_panic_demo.cpp:28
+  #6 0xe8787f9    (anonymous namespace)::run_on_main_stack(...) at .../entry.cpp:162
+  #7 0xe877f6c    efi_main at .../entry.cpp:229
 ```
 
 | Case | What is printed |
@@ -152,9 +154,11 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    now, then further blocks from the system (16 KiB, Windows 64 KiB), never given back, on
    Linux found without a lock. A refusal is counted as today. That is 0124's "resources
    grow", instead of a number for the user to choose.
-9. **A static C++ runtime on Linux** (`-static-libstdc++`, `-static`): the target
-   `vtr::throw-trace-capture-static`, which wraps the throw at link time as an image does.
-   Linked with a shared runtime by mistake, it says so and ends when the program starts.
+9. **A static C++ runtime on Linux** (`-static-libstdc++`, `-static`) **is not built.**
+   Nothing in the tree links that way, so the work went to the other items; it is open in
+   phase 12m. The design is a target `vtr::throw-trace-capture-static`, which wraps the
+   throw at link time as an image does and, linked with a shared runtime by mistake, says
+   so when the program starts.
 10. **`print` compares an address with the program's start and end** before it asks a
     table, so an address in a shared library never gets a function of the program's.
     `name_table` keeps its offsets: a second call for addresses would have no caller but
@@ -166,28 +170,35 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 ### unwind
 
 12. **`vtr::platform::print_trace()`** prints the calls that lead to it, in an image, from
-    ordinary code or an interrupt handler, in the form of a panic's trace. It replaces the
-    30 lines of `unwind_image.cpp`.
+    ordinary code or an interrupt handler, in the form of a panic's trace, on all five
+    no-OS boards. It replaces the 30 lines that `unwind`'s guide had for it, and the walk
+    is one file for all of them, `platforms/uefi-common/src/trace.cpp`.
 13. **Through an interrupt.** The three HALs' entry stubs get an unwind table that marks
     an interrupted frame; `cursor` already looks such a frame up at its own address. The
-    tables stand in an object of their own, which `print_trace()` links, so an image
-    without it has none. On RISC-V the stack switch keeps the interrupted address in a
-    word of its frame that is free today: two instructions for an interrupt with a hook,
-    none for others. The object of its own was tried on x86-64; on the other two the
-    table stood in the stub's file.
+    tables stand in an object of their own (`interrupted_frames.cpp`), which
+    `print_trace()` links, so an image without it has none. They say where the interrupted
+    stack pointer and address are, and on 64-bit Arm and RISC-V the return register; the
+    registers that a function keeps for its caller the stubs do not change. On RISC-V the
+    stack switch keeps the interrupted address in a word of its frame that was free: two
+    instructions for an interrupt with a hook, none for others. On 64-bit Arm a fault
+    inside a handler ends the trace at the function that failed, and it says so: the entry
+    does not keep that stack pointer.
 14. **The first and last instructions.** On x86-64 and RISC-V the tables the images have
     are exact in compiled code, but for four instructions of the x86-64 start-up. On
     64-bit Arm they are not: Clang describes the stack only after the prologue.
     `-fasynchronous-unwind-tables` makes them exact and costs 48,372 bytes in hello_web.
     Without it the interrupted function is always named, and a caller can be missing or
     wrong when the interrupt hits a prologue or an epilogue: 37 of 6,219 instructions in
-    the probe. The output therefore marks the frame after an interrupted function as one
-    that may be wrong, wherever the tables are not exact: a wrong line that looks right is
-    worse than none.
-15. **An image that crashes gains by it.** A page fault's report ends at the entry stub
-    today. With item 13's object linked it names the function that failed and its callers.
-    The platforms link it only with `print_trace()`; whether every image gets it is the
-    leads' choice (Open questions).
+    the probe. The output therefore says after an interrupted function that the next lines
+    can be wrong, wherever the tables are not exact (both kinds of Arm): a wrong line that
+    looks right is worse than none. There is no build option for the exact tables. Nobody
+    asks for them, and an image that wants them adds the compiler's own flag.
+15. **A crash's report names the function that failed and its callers** on the 64-bit
+    boards, where it ended at the entry stub before. `vtr_uefi_image` and
+    `vtr_kernel_image` link item 13's object and the panic that walks through it;
+    `SHORT_CRASH_TRACE` leaves both out. `vtr_app` says so for hello-web's image, which
+    stays byte for byte as it was until the Linux lead agrees (Open questions). The 32-bit
+    boards' panic prints no trace, as before.
 
 ### cxxabi
 
@@ -240,8 +251,7 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | `print_uncaught`, a detached task's trace | `throw_trace_uncaught.cpp`; any program with `start_detached` |
 | lines for inlined functions | `print`; the examples need `noinline` today |
 | `find(exception_ptr)` | `print`, for `catch (...)` |
-| `print_trace`, the stubs' tables | `unwind_image.cpp`, `interrupt_hook.cpp`; a crash report, if chosen |
-| `capture-static` | outside: a program shipped for many Linux versions |
+| `print_trace`, the stubs' tables | `guides_panic_demo.cpp`, `interrupt_hook.cpp`; every image's crash report but hello-web's |
 | the table that grows | outside: 32 threads that throw at once lose one trace in six today |
 | `<stdexcept>` | `cxxabi_image.cpp`, which `guides_qemu` boots; outside: an image's application code |
 | exceptions from memory | every image; `coro_exceptions` keeps twenty failures of its tasks |
@@ -250,11 +260,12 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 
 | | Who does not use it | Who does |
 |---|---|---|
-| `print` with lines | 0 | 6.0 KB (Arm) to 10.1 KB (x86-64) of code as prototyped; the name reader's 1.7 KB is there already |
+| `print` with lines | 0 | capture, readers and printing together: 15.4 KB of code on x86-64, 19.6 KB on 64-bit Arm, 5.2 KB on RISC-V, 5.5 KB on Cortex-M |
 | line table | 0 | 1.2 to 4.3 KB for the examples; 178 KB for hello_web (its name table: 76 KB) |
 | a throw | 0 | as today: 1.2 to 2.0 µs more on Linux, 0.8 on Windows; `print` adds nothing to it |
 | detached task | 0 on Linux and in images; Windows: 8 bytes and a test | the printer |
-| interrupted frames | 0 | x86-64: 120 bytes of table |
+| interrupted frames | 0 | a table of 56 bytes on x86-64, 72 on 64-bit Arm, 116 on RISC-V |
+| a crash's callers | 0 with `SHORT_CRASH_TRACE` | hello_web on x86-64: 144 bytes of code and 64 of data; on 64-bit Arm 160 of data, the code in padding |
 | exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
 | exceptions from memory | every image has it: hello_minimal's symbols grow by 865 bytes on x86-64 and 672 on 64-bit Arm | hello_web, with the capture: 2,063 and 1,672 bytes |
 | `<stdexcept>` | 0 | 2.4 KB of an x86-64 image for all nine classes; 24 bytes an object |
@@ -300,9 +311,9 @@ The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
 
 For the leads, not the owner:
 
-- Whether every image's crash report goes through the interrupt (item 15), for 120 bytes
-  on x86-64. hello-web's image is the Linux lead's; Claude would say yes.
-- `escaped_detached` is in coro, which this work changes in one place.
+- Whether hello-web's image takes the longer crash report too (item 15; its cost is in the
+  table above). The image is the Linux lead's; Claude would say yes. It is the one word
+  `SHORT_CRASH_TRACE` in `cmake/vtr-app.cmake`.
 
 ## Evidence
 
@@ -340,5 +351,21 @@ Probes of 2026-12-25; none is in the tree.
 - **A fresh reader** had the header alone and was asked to break it: 15 findings. Items 2
   (a callable without `noexcept`), 3, 4 (heading, a later handler, Windows threads), 19
   and the rows for a copy, a null pointer and hostile text come from it.
-- **Not tried**: the table that grows, `print` on Windows, and the whole of `print`
-  running in an image.
+
+### What shows it now
+
+Each has mutation entries in the `tests/mutations.json` of its component.
+
+- Items 1 to 6, 8 and 10: `throw_trace_print_test`, `throw_trace_linux_test`,
+  `throw_trace_windows_test`, and in the five no-OS images `throw_print_detached_qemu` and
+  `throw_print_terminate_qemu`.
+- Items 7 and 11: `tools/tests/test_trace_names.py` and the fuzz target
+  `throw_trace_lines_fuzz`.
+- Items 12 and 13: `interrupt_hook_qemu` on the five boards. It holds known values in the
+  kept registers when the interrupt comes and finds them again by the walk.
+- Item 15: `guides_panic_qemu` and `kernel_guides_virt_qemu`, whose addresses
+  `symbolize.py` names in the test.
+- Items 16 and 17: `std_errors_qemu`. Item 18: `throw_lifetime_qemu` and
+  `cxxabi_runtime_test`.
+- Not shown: a crash on hello-web's image with the longer report, which waits for the
+  open question.

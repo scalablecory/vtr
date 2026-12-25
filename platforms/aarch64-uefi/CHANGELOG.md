@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print_trace()`, and a crash's trace with the function that failed and its callers, as
+  on `x86_64-uefi` (decision 0257 items 12 to 15). The trace says where a caller can be
+  wrong.
 - `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
 - `mapped_page_sizes`, as on `x86_64-uefi`; `a64_paging_qemu` checks it against the page
   tables.
