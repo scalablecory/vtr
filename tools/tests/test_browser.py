@@ -1,0 +1,308 @@
+"""tools/browser/: the server of a test page and what is made of its report (run_page.py), with
+a visitor that asks as a browser does; and how a browser is found, started and ended
+(browser.py), with scripts that stand in for one. Mutations: browser_mutations.json."""
+import contextlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+import urllib.error
+import urllib.request
+
+_DIR = Path(__file__).resolve().parents[1] / 'browser'
+with mock.patch.object(sys, 'path', [str(_DIR), *sys.path]):
+    browser = importlib.import_module('browser')
+    run_page = importlib.import_module('run_page')
+
+
+def get(url):
+    """(status, type, text) of a GET."""
+    try:
+        with urllib.request.urlopen(url, timeout=10) as answer:
+            return answer.status, answer.headers['Content-Type'], answer.read().decode()
+    except urllib.error.HTTPError as e:
+        with e:
+            return e.code, e.headers['Content-Type'], ''
+
+
+def post(url, value):
+    body = value if isinstance(value, bytes) else json.dumps(value).encode()
+    with contextlib.suppress(urllib.error.HTTPError):
+        urllib.request.urlopen(url, body, timeout=10).close()
+
+
+class Tree(unittest.TestCase):
+    """A folder with files, deleted after the test."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.dir = os.path.realpath(holder.name)
+
+    def file(self, name, text='', mode=0o644):
+        path = os.path.join(self.dir, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Path(path).write_text(text, encoding='utf-8')
+        os.chmod(path, mode)
+        return path
+
+
+class ServerTest(Tree):
+    def run_with(self, visit, mounts=None, **more):
+        """run() with a visitor that is given the server's address."""
+        self.visits = 0
+
+        def visitor(url, _seconds):
+            self.visits += 1
+            visit(url.removesuffix('/_test/frame'))
+        return run_page.run(mounts or [('/', self.dir)], 'a.html', 5, visitor, **more)
+
+    def seen(self, paths, mounts=None):
+        """What a visitor gets for each of the paths, and those that were missing."""
+        got = []
+
+        def visit(site):
+            get(site + '/_test/frame')
+            got.extend(get(site + path) for path in paths)
+            post(site + '/_test/report', {'passed': True, 'text': ''})
+        return got, self.run_with(visit, mounts)[1]
+
+    def test_the_page_is_in_a_frame_and_its_report_is_the_result(self):
+        self.file('a.html', '<p>')
+
+        def visit(site):
+            self.assertIn('<iframe src="/a.html">', get(site + '/_test/frame')[2])
+            post(site + '/_test/report', {'passed': True, 'text': 'é'})
+        self.assertEqual(self.run_with(visit), ({'passed': True, 'text': 'é'}, []))
+
+    def test_files_have_the_types_that_a_browser_needs(self):
+        for name in ('a.html', 'a.js', 'a.wasm', 'a.bin'):
+            self.file(name, name)
+        got, missing = self.seen(['/a.html', '/a.js', '/a.wasm', '/a.bin?x=1'])
+        self.assertEqual(got, [
+            (200, 'text/html; charset=utf-8', 'a.html'),
+            (200, 'text/javascript; charset=utf-8', 'a.js'),
+            (200, 'application/wasm', 'a.wasm'), (200, 'application/octet-stream', 'a.bin')])
+        self.assertEqual(missing, [])
+
+    def test_a_mount_is_a_folder_or_one_file_and_the_longest_wins(self):
+        self.file('page/a.js', 'page')
+        self.file('page/lib/a.js', 'hidden')
+        self.file('lib/a.js', 'lib')
+        one = self.file('elsewhere/b.js', 'one')
+        got, missing = self.seen(
+            ['/a.js', '/lib/a.js', '/module.js', '/module.js/x', '/library'],
+            [('/', self.dir + '/page'), ('/lib', self.dir + '/lib'), ('/module.js', one)])
+        self.assertEqual([text for _, _, text in got], ['page', 'lib', 'one', '', ''])
+        self.assertEqual(missing, ['/module.js/x', '/library'])
+
+    def test_nothing_outside_a_mount_is_served(self):
+        self.file('secret.txt', 'secret')
+        self.file('site-2/secret.txt', 'secret')
+        self.file('site/a.html')
+        os.symlink(self.dir + '/secret.txt', self.dir + '/site/link.txt')
+        paths = ['/%2e%2e/secret.txt', '/%2e%2e/site-2/secret.txt', '/link.txt',
+                 '/' + self.dir + '/secret.txt']
+        got, _ = self.seen(paths, [('/', self.dir + '/site')])
+        self.assertEqual([status for status, _, _ in got], [404] * len(paths))
+
+    def test_what_a_page_asks_for_in_vain_is_named_but_for_the_browsers_own_icon(self):
+        self.assertEqual(self.seen(['/none.wasm', '/favicon.ico'])[1], ['/none.wasm'])
+
+    def test_the_first_report_counts(self):
+        def visit(site):
+            get(site + '/_test/frame')
+            post(site + '/_test/report', {'passed': False, 'text': 'first'})
+            post(site + '/_test/report', {'passed': True, 'text': 'second'})
+        self.assertEqual(self.run_with(visit)[0], {'passed': False, 'text': 'first'})
+
+    def test_a_report_has_one_address_and_a_size(self):
+        def visit(site):
+            get(site + '/_test/frame')
+            post(site + '/elsewhere', {'passed': True, 'text': ''})
+            with mock.patch.object(run_page, 'MOST_REPORT', 5):
+                post(site + '/_test/report', {'passed': True, 'text': ''})
+        self.assertIsNone(self.run_with(visit)[0])
+
+    def test_the_frame_has_not_loaded_before_the_report(self):
+        order = []
+
+        def visit(site):
+            get(site + '/_test/frame')
+            asked = threading.Thread(target=lambda: order.append(get(site + '/_test/hold')[0]))
+            asked.start()
+            asked.join(0.2)
+            order.append('report')
+            post(site + '/_test/report', {'passed': True, 'text': ''})
+            asked.join(10)
+        self.run_with(visit)
+        self.assertEqual(order, ['report', 204])
+
+    def test_a_browser_that_did_not_find_the_server_tries_again(self):
+        def visit(site):
+            if self.visits == 3:
+                get(site + '/_test/frame')
+                post(site + '/_test/report', {'passed': True, 'text': ''})
+        self.assertEqual(self.run_with(visit), ({'passed': True, 'text': ''}, []))
+        self.assertEqual(self.visits, 3)
+
+    def test_a_page_that_was_opened_and_said_nothing_is_not_opened_again(self):
+        self.assertEqual(self.run_with(lambda site: get(site + '/_test/frame')), (None, []))
+        self.assertEqual(self.visits, 1)
+
+    def test_the_attempts_end(self):
+        report, missing = self.run_with(lambda site: None, attempts=2)
+        self.assertEqual((report, missing), (None, ['the server itself, in 2 attempts']))
+        self.assertEqual(self.visits, 2)
+
+
+class JudgeTest(unittest.TestCase):
+    def judge(self, report, expected=None, missing=()):
+        status, lines = run_page.judge(report, list(missing), expected)
+        return status, '\n'.join(lines)
+
+    def test_no_report_fails(self):
+        self.assertEqual(self.judge(None), (1, 'no report from the page'))
+        self.assertEqual(self.judge(None, missing=['/x']),
+                         (1, 'no report from the page\nnot found: /x'))
+
+    def test_a_page_fails_unless_it_says_that_it_passed(self):
+        for passed in (False, None, 'yes', 1):
+            self.assertEqual(self.judge({'passed': passed, 'text': 'why'}, 'why'),
+                             (1, 'the page reports a failure:\nwhy'))
+        self.assertEqual(self.judge({})[0], 1)
+
+    def test_a_page_that_passed_shows_its_text(self):
+        self.assertEqual(self.judge({'passed': True, 'text': 'text'}), (0, 'text'))
+
+    def test_an_expected_text_is_compared_whole(self):
+        self.assertEqual(self.judge({'passed': True, 'text': 'a\nb\n'}, 'a\nb\n'), (0, ''))
+        for text in ('a\nb', 'a\nc\n', 'a\nb\n\n', ''):
+            status, says = self.judge({'passed': True, 'text': text}, 'a\nb\n')
+            self.assertEqual(status, 1, text)
+            self.assertIn('the page gives another text:', says)
+        self.assertIn('-b\n+c', self.judge({'passed': True, 'text': 'a\nc\n'}, 'a\nb\n')[1])
+
+
+class BrowserTest(Tree):
+    def stand_in(self, script):
+        """A program that takes a browser's options and runs SCRIPT, a line of a shell."""
+        return self.file('browser', '#!/bin/sh\nfor a in "$@"; do case $a in\n'
+                         '--screenshot=*) shot=${a#*=};;\n--user-data-dir=*) own=${a#*=};;\n'
+                         'esac; done\n' + script + '\n', stat.S_IRWXU)
+
+    def test_never_a_window_and_never_a_profile_that_a_person_has(self):
+        for name, inside in (('edge', 'C:\\t\\run'), ('/x/shell', '/tmp/run')):
+            for shot in (None, 'a.png'):
+                words = browser.command(name, inside, 'http://x/', shot, (10, 20))
+                self.assertIn('--headless=new', words)
+                own = [w for w in words if w.startswith('--user-data-dir=')]
+                self.assertEqual(own, ['--user-data-dir=' + inside + inside[2 if name == 'edge'
+                                                                           else 0] + 'profile'])
+                self.assertIn('--window-size=10,20', words)
+                self.assertEqual(words[-1], 'http://x/')
+
+    def test_a_visit_ends_with_the_browser_and_leaves_no_folder(self):
+        said = os.path.join(self.dir, 'said')
+        name = self.stand_in('mkdir "$own"; echo "$own" > ' + said)
+        self.assertTrue(browser.visit(name, 'http://x/', 20))
+        own = Path(said).read_text(encoding='utf-8').strip()
+        self.assertTrue(own.endswith('/profile'))
+        self.assertFalse(os.path.exists(os.path.dirname(own)))
+
+    def test_a_picture_is_kept(self):
+        out = os.path.join(self.dir, 'out.png')
+        self.assertTrue(browser.visit(self.stand_in('echo picture > "$shot"'), 'http://x/', 20,
+                                      out))
+        self.assertEqual(Path(out).read_text(encoding='utf-8'), 'picture\n')
+
+    def test_a_browser_that_does_not_end_is_ended(self):
+        said = os.path.join(self.dir, 'said')
+        name = self.stand_in('echo $$ > ' + said + '; exec sleep 20')
+        self.assertFalse(browser.visit(name, 'http://x/', 0.5))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(Path(said).read_text(encoding='utf-8')), 0)
+
+    def edge(self, script, seconds):
+        """visit() with a stand-in for Edge: its result, and the names it ended on Windows."""
+        os.mkdir(self.dir + '/temp')
+        with mock.patch.object(browser, 'EDGE', self.stand_in(script)), \
+                mock.patch.object(browser, 'said_by', lambda argv, cwd=None: argv[-1]), \
+                mock.patch.object(browser, 'windows_temp', lambda: self.dir + '/temp'), \
+                mock.patch.object(browser, 'end_windows') as ended:
+            result = browser.visit('edge', 'http://x/', seconds)
+        return result, [call.args[0] for call in ended.call_args_list]
+
+    def test_only_the_processes_of_this_visit_are_ended_on_windows(self):
+        result, ended = self.edge('exec sleep 20', 0.5)
+        self.assertFalse(result)
+        self.assertEqual(len(ended), 1)
+        self.assertRegex(ended[0], r'^vtr-browser-\w+$')
+
+    def test_nothing_is_ended_on_windows_after_a_visit_that_ended(self):
+        self.assertEqual(self.edge('exit 0', 20), (True, []))
+
+    def test_a_folder_that_is_held_for_a_moment_is_deleted_later(self):
+        folder = os.path.join(self.dir, 'held')
+        os.mkdir(folder)
+        tries = []
+
+        def rmtree(path, ignore_errors):
+            tries.append(ignore_errors)
+            if len(tries) == 3:
+                os.rmdir(path)
+        with mock.patch.object(browser.shutil, 'rmtree', rmtree):
+            self.assertTrue(browser.remove(folder, pause=0))
+            self.assertEqual(tries, [True] * 3)
+            os.mkdir(folder)
+            self.assertFalse(browser.remove(folder, attempts=2, pause=0))
+
+    def test_edge_first_then_the_newest_shell_then_nothing(self):
+        shells = [self.file('chromium_headless_shell-%d/l/chrome-headless-shell' % n)
+                  for n in (1100, 1200)]
+        pattern = self.dir + '/chromium_headless_shell-*/*/chrome-headless-shell'
+        there, none = self.file('msedge.exe'), self.dir + '/none'
+        for edge, wsl, glob, expected in (
+                (there, '/bin/wslpath', pattern, 'edge'), (there, None, pattern, shells[1]),
+                (none, '/bin/wslpath', pattern, shells[1]), (none, None, none, None)):
+            with mock.patch.object(browser, 'EDGE', edge), \
+                    mock.patch.object(browser, 'SHELLS', glob), \
+                    mock.patch.object(browser.shutil, 'which', lambda _name, w=wsl: w):
+                self.assertEqual(browser.find(), expected)
+
+
+class MainTest(Tree):
+    def main(self, found, report, *options):
+        def visit(_browser, url, _seconds, _shot, _size):
+            get(url)
+            post(url.replace('frame', 'report'), report)
+        out = io.StringIO()
+        with mock.patch.object(browser, 'find', lambda: found), \
+                mock.patch.object(browser, 'visit', visit), contextlib.redirect_stdout(out):
+            status = run_page.main(['--mount', '/', self.dir, *options, 'a.html'])
+        return status, out.getvalue()
+
+    def test_no_browser_is_a_skip_that_says_so(self):
+        status, says = self.main(None, {})
+        self.assertEqual(status, 77)
+        self.assertTrue(says.startswith('SKIP: no headless browser here'))
+
+    def test_the_exit_status_is_the_pages(self):
+        expected = self.file('a.txt', 'é\n')
+        good = {'passed': True, 'text': 'é\n'}
+        self.assertEqual(self.main('x', good, '--expect', expected)[0], 0)
+        self.assertEqual(self.main('x', {**good, 'text': 'e\n'}, '--expect', expected)[0], 1)
+        status, says = self.main('x', {**good, 'passed': False})
+        self.assertEqual(status, 1)
+        self.assertIn('a.html: FAILED', says)
+
+
+if __name__ == '__main__':
+    unittest.main()

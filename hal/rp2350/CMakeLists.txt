@@ -6,9 +6,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # logic, tested on any host against register models written from the datasheet. QEMU has
 # no RP2350, so nothing here boots yet; the composition root is platforms/rp2350-gpsdo-hat
 # (item F3).
-vtr_library(NAME rp2350 KIND driver HEADER_ONLY DEPS regs serial-bus arm designware)
+vtr_library(NAME rp2350 KIND driver HEADER_ONLY
+  DEPS core regs serial-bus arm designware time gpio async-io)
 vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
+vtr_test(NAME rp2350_tasks_test SOURCES tests/rp2350_tasks_test.cpp
+  DEPS rp2350 regs coro executor pools i2c spi serial-bus)
 vtr_test(NAME rp2350_pio_test SOURCES tests/pio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_spi_test SOURCES tests/spi_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_i2c_test SOURCES tests/i2c_test.cpp DEPS rp2350 regs)
@@ -23,6 +26,11 @@ vtr_example(NAME rp2350_tank_pico2 SOURCES examples/rp2350_tank_pico2.cpp
   examples/rp2350_tank.hpp DEPS rp2350 regs BOARD arm)
 vtr_example(NAME rp2350_gate SOURCES examples/rp2350_gate.cpp
   DEPS rp2350 regs OUTPUT examples/rp2350_gate.out)
+vtr_example(NAME rp2350_house SOURCES examples/rp2350_house.cpp examples/rp2350_house.hpp
+  DEPS rp2350 regs i2c gpio coro executor pools time core OUTPUT examples/rp2350_house.out)
+vtr_example(NAME rp2350_house_pico2 SOURCES examples/rp2350_house_pico2.cpp
+  examples/rp2350_house.hpp DEPS rp2350 regs i2c gpio coro executor pools time core
+  BOARD arm)
 
 # The Cortex-M33 build: every driver instantiated over the chip's fixed addresses and
 # compiled by the constrained profile's compiler (32-bit rules), linked into nothing.

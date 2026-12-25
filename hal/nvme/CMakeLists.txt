@@ -3,8 +3,8 @@ project(vtr-nvme VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 vtr_library(NAME nvme KIND driver HEADER_ONLY DEPS core buffer async-io pci machine barrier)
-# The simulated controller (tests/sim_controller.hpp) serves the tests, the fuzz target,
-# the benchmark and the example.
+# The simulated controller (include/vtr/nvme/testing/sim_controller.hpp) serves the tests,
+# the fuzz target, the benchmark and the examples.
 vtr_test(NAME nvme_test SOURCES tests/nvme_test.cpp DEPS nvme pools coro)
 if(TARGET nvme_test) # the model checks a dma_wmb before each submission doorbell (0095)
   target_compile_definitions(nvme_test PRIVATE VTR_BARRIER_TRACE)
@@ -27,8 +27,3 @@ vtr_example(NAME nvme_faults SOURCES examples/nvme_faults.cpp examples/disk_guar
 # Booted by guides_nvme_qemu (platforms/x86_64-uefi).
 vtr_example(NAME nvme_pc SOURCES examples/nvme_pc.cpp examples/disk_guard.hpp
   examples/disk_report.hpp DEPS nvme executor partition pci x86_64 BOARD x86_64)
-foreach(t nvme_fuzz nvme_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::sockets` (`vtr/usb/sockets.hpp`): every device in every socket of a controller,
+  directly or behind hubs in a row, offered to the program's takers. Hubs are served by
+  the library. `usb::stick` (`vtr/usb/stick.hpp`) is a taker and a block device, whichever
+  stick is plugged in. `usb::socket`, `usb::text` and `usb::name_of`
+  (`vtr/usb/socket.hpp`) say where a device is and what it is, in words (decision 0246).
+  Hazards: `usb::sockets` has the controller to itself; `usb::stick` without a choice takes
+  the first stick.
+- `hub_watcher`: a port that gets no memory no longer holds up the hub's other ports.
 - Fixed: `msc::disk` repeated a flush after the stick had reported a reset, and called
   writes saved that the reset may have taken from its cache. The next flush, or `fua`
   write, fails once (`io_failure`, `writes_lost`) when a write had completed since the last

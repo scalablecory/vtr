@@ -45,7 +45,9 @@ Footprint gate: `ti_footprint`.
   `valid()`, reading decoder and driver.
 - `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`:
   the register models, for the tests of programs that use the parts.
-- `tests/mutations.json`: the mutations `ti_test` kills.
+- `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`: the drivers over the models; the models
+  under a program's own tasks.
+- `tests/mutations.json`: the mutations the tests kill.
 
 ### Where it lives, and why
 `hal/ti`, a driver component named for the vendor, as `hal/arm` (Arm IP blocks) and
@@ -118,6 +120,8 @@ wait at once (no retry). No coroutines.
   [tests/README.md](tests/README.md).
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
+- `ti_tasks_test`: a task of the program reads the TMP117's model, sees it unplugged and
+  sets the DAC8830's, through `i2c::immediate` and `spi::immediate`.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `ti_test`.
 
 ## Benchmarks

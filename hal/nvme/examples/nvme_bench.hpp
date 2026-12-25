@@ -2,8 +2,6 @@
 // number.
 #pragma once
 
-#include "../tests/sim_controller.hpp" // the model: only a bench needs it
-
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -11,6 +9,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/nvme/legacy.hpp>
 #include <vtr/nvme/nvme.hpp>
+#include <vtr/nvme/testing/sim_controller.hpp> // the model: only a bench needs it
 
 namespace nvme = vtr::nvme;
 using drive = nvme::testing::sim_controller;

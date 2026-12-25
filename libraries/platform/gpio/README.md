@@ -7,9 +7,9 @@ Names: target `vtr::gpio`, include `<vtr/gpio/...>`, namespace `vtr::gpio`.
 GPIO as drivers and applications see it: pins named by a compile-time or run-time index,
 digital input, output and toggle as separate concepts, edge interrupts as an awaitable,
 and pin mux and pads as concepts of their own. It is not a controller driver: the
-controller drivers in `hal/` (`hal/bcm2835`, `hal/rp1`) implement these concepts, with
-this library's register arithmetic and contract suite. [USAGE.md](USAGE.md) shows it in
-use.
+controller drivers in `hal/` (`hal/bcm2835`, `hal/rp1`, `hal/rp2350`) implement these
+concepts, with this library's register arithmetic and contract suite.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `static_index<N>` and `dynamic_index`: a static pin is an empty type whose offsets are
   constants; a run-time one is a `uint32_t` and pays for its index.
@@ -103,8 +103,9 @@ own a call.
   with a rest of 20 ms that is not adjustable.
 - Of a button: a long press, a double press, or a repeat while it is held.
 - More than one task waiting on one pin's edges, or on its level.
-- A Linux GPIO character device implementation. The no-OS ones are `hal/bcm2835`'s and
-  `hal/rp1`'s banks (decision 0088), which pass `testing/contract.hpp` on their models.
+- A Linux GPIO character device implementation. The no-OS ones are the banks of
+  `hal/bcm2835`, `hal/rp1` and `hal/rp2350` (decision 0088), which pass
+  `testing/contract.hpp` on their models.
 
 ## Verification
 - `gpio_test`: the simulated bank passes the contract suite with static and run-time pins

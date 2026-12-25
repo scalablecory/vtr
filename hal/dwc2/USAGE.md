@@ -211,7 +211,7 @@ bool list_usb_of_pi() {
   static dma memory(dma::window{vtr::phys_addr{0}, vtr::dma_addr{ram_on_the_bus}, 1u << 30});
   static usb_host host;
   if (const auto started = host.init(registers(0x3f98'0000), memory); !started) {
-    vtr::aarch64::print("USB: %s\n", why(started.error()));
+    vtr::aarch64::print("USB: %s\n", describe(started.error()));
     return false;
   }
 
@@ -430,28 +430,8 @@ met.
 
 ## When it goes wrong
 
-`init` says why the controller does not start:
-
-<!-- example: examples/why.hpp#why -->
-```cpp
-inline const char* why(vtr::dwc2::init_error error) {
-  switch (error) {
-  case vtr::dwc2::init_error::no_device:
-    return "no controller that this driver knows is at this address, or it has no power";
-  case vtr::dwc2::init_error::unsupported:
-    return "a controller that cannot fetch data from memory";
-  case vtr::dwc2::init_error::reset_timeout:
-    return "it does not come out of its reset";
-  case vtr::dwc2::init_error::mode_timeout:
-    return "it does not become a host";
-  case vtr::dwc2::init_error::no_memory:
-    return "it cannot reach the driver's memory";
-  }
-  return "";
-}
-```
-
-This has memory that the controller cannot reach, then a stick that says "not yet" to
+`init` returns why the controller does not start, as a value of `dwc2::init_error`, and
+`describe` says it in words for the person who runs the program. This has memory that the controller cannot reach, then a stick that says "not yet" to
 everything, one whose answers do not arrive, and at last a hub that is lost, first while
 the program looks at its sockets, and then before it starts:
 
@@ -459,7 +439,7 @@ the program looks at its sockets, and then before it starts:
 ```cpp
 const auto start = [] {
   const auto started = on.start();
-  std::puts(started ? "started" : why(started.error()));
+  std::puts(started ? "started" : describe(started.error()));
 };
 on.memory_access.capacity = 0; // memory that it cannot reach
 start();
@@ -484,7 +464,7 @@ on.run(look(on));
 
 <!-- output: examples/dwc2_faults.out -->
 ```text
-it cannot reach the driver's memory
+the USB controller cannot reach the driver's memory
 started
 socket 2: timed out
 socket 3: I/O failure
@@ -556,8 +536,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `pi::usb_port port(clock)`.
 - `struct no_sleep { // the loop asks again and again` breaks 4: the controller's
   interrupt is the program's to carry to `poll`. Wanted: the interrupt in `init`.
-- `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the driver's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/dwc2/testing/sim_dwc2.hpp>`.
 - "Isochronous transfers, high-bandwidth endpoints" breaks 4: headsets and cameras do not
   work. Wanted: isochronous transfers.

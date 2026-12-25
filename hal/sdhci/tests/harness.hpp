@@ -5,9 +5,6 @@
 // would refuse, and that no rule of the controller, the card or the DMA domain was broken.
 #pragma once
 
-#include "bounce_dma.hpp"
-#include "sim_sdhci.hpp"
-
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +17,8 @@
 #include <vtr/sd/card.hpp>
 #include <vtr/sd/high_speed.hpp>
 #include <vtr/sdhci/adma2.hpp>
+#include <vtr/sdhci/testing/bounce_dma.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 

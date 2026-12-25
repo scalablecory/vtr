@@ -136,6 +136,32 @@ enum class init_error : std::uint8_t {
   control_timeout, // the device did not answer the pair-count command (several pairs)
   bad_queue        // start() of a pair the device does not have, or started twice
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::no_version_1:
+    return "the card is of a kind from before virtio 1.0";
+  case init_error::features_rejected:
+    return "the card refuses what it offered itself";
+  case init_error::queue_unavailable:
+    return "the card has no queue for packets, or too few";
+  case init_error::no_memory:
+    return "there is too little memory for the rings, or none that the card can reach";
+  case init_error::no_buffers:
+    return "there are no buffers to receive into";
+  case init_error::vector_rejected:
+    return "the card does not take an interrupt";
+  case init_error::reset_timeout:
+    return "the card does not answer";
+  case init_error::config_unstable:
+    return "the card's description keeps changing while its address is read";
+  case init_error::control_timeout:
+    return "the card does not say whether it takes several queues";
+  case init_error::bad_queue:
+    return "the card has no such queue, or it is started already";
+  }
+  return "unknown error";
+}
 
 // `Dma` is the device's DMA domain (decision 0039): leases are mapped per transfer
 // (to_device to send, from_device to receive) and unmapped when the device is done with

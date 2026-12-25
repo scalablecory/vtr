@@ -408,7 +408,7 @@ def cmd_gate(args):
 
 # The presets a gate falls back on, for a component with no test on its usual ones.
 OTHER_PRESETS = ('qemu-aarch64-kernel', 'kvm-x86_64', 'qemu-aarch64', 'qemu-cortex-m',
-                 'qemu-riscv32', 'windows-clang')
+                 'qemu-riscv32', 'windows-clang', 'wasm')
 
 
 @functools.lru_cache
@@ -451,6 +451,8 @@ def component_steps(name, cdir, presets, steps):
                        'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
+            if cdir == 'hal/wasm':  # its host tests are the small part
+                presets += ',wasm'
         presets = testing_presets(cdir, presets)
     out = [('tests', p) for p in presets.split(',') if p]
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README

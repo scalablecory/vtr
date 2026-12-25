@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `bsc` takes the bus's two wires as an optional last argument (`bus_lines`, in
+  `bsc_lines.hpp`): it looks at them before each START and after each STOP, and one that
+  stays low is `bus_stuck` (decision 0243). A program that gives none is unchanged. Known
+  hazard: a BSC without its lines reads zeros from a short.
+- The BSC's registers are in `bsc_regs.hpp`, which `bsc.hpp` includes.
 - `describe` for `mailbox_error`, `property_error`, `firmware_refusal`, `firmware_error`,
   `fb_error`, `fb_failure`, `clock_error`, `thermal_error` and `dma_error`: each error in
   words, for the person who runs the program.

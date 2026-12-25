@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/spi/immediate.hpp`: `immediate` makes a controller for tasks out of a driver that
+  waits for its bus, such as the RP2350's or `serial-bus`'s simulated one (decision 0243).
 - `vtr/spi/chip.hpp`: `chip_at` gives a chip that takes its buffers from a pool, `command`
   sends a command and reads its answer or sends its data in one line, and `silent` tells an
   answer that no chip sent (decision 0243).

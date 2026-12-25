@@ -32,8 +32,9 @@ here.
         (P13BU-11), which so far ran only in the twins;
       - the 3B's LAN9514 build booted;
       - I²C with SDA held low, and with SCL held low: that GPLEV shows the level of a pin
-        that is routed to the BSC, and that the driver answers `bus_stuck` (decision 0243,
-        item 15, once it is built);
+        that is routed to the BSC, that both lines are high at most one clock after DONE,
+        and that the driver answers `bus_stuck` (decision 0243, item 15;
+        `libraries/platform/i2c/examples/i2c_pi.cpp` with `on_qemu` false);
       - the coherent-memory test (`kernel_coherence_*_qemu`) under weak ordering, which
         TCG does not show.
 - [ ] The 13b review's findings only a board can show, on the 3B

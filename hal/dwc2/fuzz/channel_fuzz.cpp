@@ -7,11 +7,10 @@
 // read: wLength), or keep a mapping after shutdown. An input of whole nine-byte steps drives a
 // host without split transactions; one with a byte after them, a host whose devices are behind
 // a high-speed hub.
-#include "sim_dwc2.hpp"
-
 #include <cstdlib>
 #include <vtr/coro/detached.hpp>
 #include <vtr/dwc2/splits.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/usb/hub.hpp>
 

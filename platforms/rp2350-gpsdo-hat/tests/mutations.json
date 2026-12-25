@@ -12,7 +12,7 @@
   "from": "write_dacs(r.codes);\n    b_->clear_windows();",
   "to": "write_dacs(r.codes);",
   "test": "gpsdo_hat_twin_test",
-  "filter": "acquires and locks",
+  "filter": "a stuck or empty converter",
   "why": "the coarse windows are cleared each second"
  },
  {
@@ -46,5 +46,45 @@
   "test": "gpsdo_hat_byte_ring_test",
   "filter": "in order through a full transmit FIFO",
   "why": "a byte the full FIFO refuses stays first in line"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "      const auto there = tdc_[i].check();",
+  "to": "      const serial_bus::result<void> there{};",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "lost its settings",
+  "why": "a converter that lost its supply stays silent until the image starts again"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "      indexed_ = false;\n      start();",
+  "to": "      start();",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "lost its settings",
+  "why": "the converter that was started again counts from an index 0 of its own"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "lost = lost || restarted;",
+  "to": "lost = lost || restarted || true;",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "does not answer is counted",
+  "why": "a converter that does not answer makes the other one lose its index 0"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "if (!w || !indexed_) {",
+  "to": "if (!w) {",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "before the common index 0",
+  "why": "a result from before the common index 0 is measured"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "      service_converters(); // what",
+  "to": "      (void)0; // what",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "before the common index 0",
+  "why": "a result that waited in a FIFO is taken for one after the common index 0"
  }
 ]

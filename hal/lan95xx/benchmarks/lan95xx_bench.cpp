@@ -1,11 +1,10 @@
 // The driver's cost per frame over the simulated host and function model: a 1514-byte
 // frame out (command words in the headroom) and one in (status word and FCS trimmed). The
 // model's own work is part of the time: a ceiling for the driver, not a board's number.
-#include "sim_lan95xx.hpp"
-
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/usb/enumerate.hpp>

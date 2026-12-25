@@ -9,6 +9,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/blk.hpp>
 #include <vtr/virtio/pci_transport.hpp>
@@ -140,6 +141,13 @@ io::result<std::size_t> read_sync(fixture& f, std::uint64_t lba,
 }
 
 } // namespace
+
+TEST_CASE("virtio-blk: each error of init has words") {
+  using virtio::blk_init_error;
+  CHECK_EQ(
+      vtr::testing::error_text_fault(blk_init_error::reset_timeout, blk_init_error::bad_geometry),
+      "");
+}
 
 TEST_CASE("virtio-blk: initializes, negotiates what it uses, and reports the geometry") {
   fixture f;

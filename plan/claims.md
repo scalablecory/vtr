@@ -60,7 +60,7 @@ Claude's reading, the protocol both leads follow:
     go-ahead (a push other than main). Part 1 of the asynchronous log has merged (decision
     0244).
   - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
-    to 0248 for records that are not on main yet; the next free one is 0249.
+    to 0249 for records that are not on main yet; the next free one is 0250.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -87,13 +87,11 @@ Claude's reading, the protocol both leads follow:
   in `hal/`, for a Pi's card slot and USB port: the calls that their guides ask for (a card
   that starts in one call, a keyboard in any socket), decision 0246. One new header each in
   `libraries/io/executor` (`serve.hpp`) and `libraries/io/async-io` (`link_change.hpp`). Nothing in `platforms/web-host/` or in hello-web's image changes with it.
-- **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
-  `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
-  `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
-  reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
-  `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
-  `platforms/rp2350-gpsdo-hat`. The calls have landed; what stays is decision 0243's items 13
-  to 15: the RP2350's pins, buses and converter as objects, and its programs.
+- **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
+  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
+  calls that their guides ask for (from a sentence to a position in one call, objects that
+  own their memory), decision 0249 first; with it `platforms/rp2350-gpsdo-hat` as far as
+  those calls reach. Batch 10, the buses, has landed whole (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
   calls that the guides ask for (a place on a disk that a program owns, a note that is kept
   whatever fails, a line at the end of a file), decision 0245 first. The defects and decision

@@ -76,6 +76,8 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The `init` errors of `e1000`, `nvme`, `virtio`, `xhci`, `dwc2`, `sdhci` and
+            `cadence` have it, and their guides' own `why()` functions are gone.
       - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
         `rp2350`, `arm` and `rp1` have it too. `clocksim`'s `converter_fault` has none: it
         is a setting of the simulation, not an error.
@@ -90,6 +92,8 @@ stack) go together.
       rule for a model that a second component uses (`.claude/rules/drivers.md`).
       - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
         `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
+      - [x] The models of `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci`, `cadence` and `lan95xx`
+            are there too.
       - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
         `.claude/rules/drivers.md` names that path as its example. Its sentence should name
         `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
@@ -1885,15 +1889,31 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
       can sleep, and panics when a simulation can go no further. The guides of those five
       and of `gpio` are written with it.
-- [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
-      13 to 15).
-      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
-            one.
-      - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
-            timer as a clock; with them a program for a Pico 2 that does what the guides
-            do.
-      - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
-            answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
+- [x] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
+      13 to 15), on register models. The boards are in 15b and 15d.
+      - [x] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
+            one (`i2c_immediate_test`, `spi_immediate_test`). The chip models of `hal/ti`
+            serve a program's own tasks under them (`ti_tasks_test`).
+      - [x] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
+            timer as a clock (`rp2350_tasks_test`); with them a program for a Pico 2 that
+            does what the guides do (`hal/rp2350/examples/rp2350_house.cpp` on the models,
+            `rp2350_house_pico2.cpp` for the chip).
+      - [x] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
+            answers `bus_stuck` (`bcm2835_bsc_lines_test`), for a program that gives it the
+            lines. Without them a Pi 3 whose SDA is held low reads zeros.
+      - [ ] There is no `rp2350::board`, as 0246's `raspberry-pi` has for a Pi. A person
+            with both boards meets these differences: 1. a Pico 2 program begins with some
+            25 lines of addresses, reset bits and clocks; 2. a start that fails is `false`
+            or an error there, and an exception on a Pi; 3. nothing says that the image is
+            on the wrong board; 4. a loop polls at full speed there, and has no named
+            interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
+            a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
+            waited for, and the Pico's never does.
+      - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
+            while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
+            survived there.
+      - [ ] 63 of the entries in `hal/rp2350/tests/mutations.json` were not run since they
+            were moved; three of the 31 that were run had proved nothing before.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
@@ -1902,10 +1922,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       written with them. A program that polls too seldom is told `late`.
       - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
             breaks 5: wanted the wrong order refused by the compiler.
-      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
+      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true};` breaks 3:
             wanted the field in the chip's own configuration, not for the whole bus.
       - [ ] `read_register` costs 174 instructions more than the same `transfer` (943 to
             1117, Clang 20; 1600 to 1929, GCC 14: `i2c_bench` under `tools/perf/insn.py`).
+            The transfer itself takes 0.12 ms at 400 kHz, and the guide says so.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
@@ -1997,6 +2018,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
       - Holds 3: the same task runs on a board's controller and a simulated one.
       - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
+      - [x] A device in any socket, directly or behind hubs, comes to the program by itself
+            (`usb::sockets`), and a stick in any of them is one block device (`usb::stick`),
+            over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
+            `dwc2_sockets_test`).
+        - [ ] No real hub or stick has been used with them, no QEMU image runs them yet,
+              and no hub of USB 3 was tried but the model's.
+        - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
+              stay under a minute with AddressSanitizer.
   - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
         pulled out (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`). It kept
         them, and the first press of such a key was lost.
@@ -2493,8 +2522,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
         `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
       - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
         `virtio::is_disk(device)`. The web host and the storage demo write the same line.
-      - `return "the device breaks the virtio rules";` breaks 2: wanted
-        `describe(started.error())`, as in the shared item above.
+      - [x] `describe(started.error())` says why a disk or a card does not start.
       - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
         an MSI-X entry for the configuration change, as `net_config::config_vector` is.
         Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
@@ -2740,6 +2768,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
 
 ### Batch 15, device drivers
 
+Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
+`lan95xx`, the order of the steps, and which of the wishes below were wrong.
+
 - [ ] `designware` ([guide](../hal/designware/USAGE.md)): a block that the chip's library
       hands out ready, and a bus that serves itself.
       Target example: examples/designware_target.cpp (new): the freezer on a Pico 2, with
@@ -2771,8 +2802,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `sciosense_test`, `examples/sciosense_faults.cpp`).
       - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
             Before, each `drain` gave 68 edges at period 0.
-      - [ ] The GPSDO HAT's firmware never calls `check()`: a converter that lost its
-            supply alone stays silent there until the image starts again.
+      - [x] The GPSDO HAT's firmware calls `check()` for a converter that gave no result in
+            a whole second, and starts one that lost its settings again
+            (`gpsdo_hat_twin_test`). It stayed silent until the image started again.
       - Holds 2: what the driver can see of a missing, restarted or held chip is an error
         with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
@@ -2822,15 +2854,14 @@ does not follow. Not `color`, `theme` and `text-grid`.
       cable that a program can wait for.
       Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
       the model, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
-        shared items above.
+      - [x] `describe(started.error())` says why the card does not start, the model is
+            `<vtr/e1000/testing/sim_nic.hpp>` for a program's own tests, and `nic_config`
+            has `valid()` for its rings (the vectors depend on the chip: `init` checks them).
       - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
         each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
         library, with the memory in its object.
       - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
         wanted `co_await card.link_change(stop)`, for every packet device.
-      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
       - A frame that the card drops because no buffer waits is counted by the card and
         read by nobody: wanted it in `nic_stats`.
       - Holds 3: the same `check_socket` runs on the model and on both chips.
@@ -2840,9 +2871,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
       limit, and lets the processor sleep.
       Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
       the loading of a picture, without the guard, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
-        5: the shared items above.
+      - [x] `describe(started.error())` says why the drive does not start, the model is
+            `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and `config`
+            has `valid()`.
       - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
         `drive.start(device, bridge, map, dma)`, with its memory in the object.
       - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
@@ -2860,7 +2891,6 @@ does not follow. Not `color`, `theme` and `text-grid`.
         gone when `fat` takes a converted device (13j's E9).
       - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
         breaks 1: wanted `block::load(disk, first, into)`, for every block device.
-      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
       - Holds 3: the same functions run on the model and on a PC.
 - [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
       the card in one type.
@@ -2880,8 +2910,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         breaks 4: gone when `fat` takes a converted device (13j's E9).
       - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
         wanted `co_await log.append(line)`, in `fat`.
-      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe` of an `sdhci::init_error` says why the slot does not start, and the
+            model is `<vtr/sdhci/testing/sim_sdhci.hpp>` for a program's own tests.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
 - [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
       lines.
@@ -2897,8 +2927,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         `pi::usb_port port(clock)`, in `bcm2835`.
       - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
         in `init`, as `virtio` has it.
-      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -2913,14 +2943,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
         wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
         transmit clock.
-      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
-        errors.
+      - [x] `describe(started.error())` says why the controller does not start, the model is
+            `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
+            has `valid()`.
       - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
         `co_await port.read_line(line)`, for every serial port.
-      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
-        shared item on models.
-      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
-        has not the component's name.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -2936,8 +2963,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
       - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
         `dwc2`'s item.
-      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
       - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
             during an attempt, does not hold `no_buffer_space` when the pool had no scratch
             buffer, and is never cleared after a start that succeeded.
@@ -2956,10 +2982,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
       ports, its pause or its addresses, on public headers.
-      - `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item above, wanted `#include <vtr/xhci/testing/sim_xhci.hpp>`.
-      - `return "no xHCI controller at this address";` breaks 2: the shared item above,
-        wanted `describe(started.error())`.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/xhci/testing/sim_xhci.hpp>` for a program's own tests.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
       - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
@@ -3075,9 +3099,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
           that left during its try nothing is told.
         - `usb::place` is {the hub's address, 0 for the controller itself; the port}, two
           bytes, comparable, so that one sink can serve a hub's ports as well.
-        - [ ] After the watcher, an item of its own: `hub_watcher` takes this sink too. It
-              then enumerates itself, at an address of the bus below. Until then a program
-              with a hub starts `hub_watcher` from `connected`, with that one's own sink.
+        - [x] The devices behind hubs come to one place too: `usb::sockets` (decision 0246)
+              enumerates them, at an address of the bus below, and offers them to its takers
+              with those of the root ports. `hub_watcher` keeps its own sink.
         - Address 0 and the addresses are kept by one object, `usb::shared_bus`: which
           device is at address 0 (hub and port), whether an enumeration holds it, a
           disable that a hub still owes, and 128 bits for the addresses in use. It passes

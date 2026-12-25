@@ -5,9 +5,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## nvme_test
 
-`tests/nvme_test.cpp` against the simulated controller (`tests/sim_controller.hpp`),
-which checks the driver's own rules (queue and PRP alignment, entry sizes in CC, doorbell
-values, transfers within MDTS and the namespace) and reports any it breaks:
+`tests/nvme_test.cpp` against the simulated controller
+(`vtr/nvme/testing/sim_controller.hpp`), which checks the driver's own rules (queue and
+PRP alignment, entry sizes in CC, doorbell values, transfers within MDTS and the
+namespace) and reports any it breaks:
 
 - the geometry and initialization;
 - the block contract with a volatile cache, without one (no Flush sent), with 4 KiB

@@ -2,7 +2,6 @@
 // board's hub, and a PC that sleeps at the other end of the cable. Time is simulated.
 #pragma once
 
-#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it
 #include "wake.hpp"
 
 #include <algorithm>
@@ -17,6 +16,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp> // the model: only a bench needs it
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/usb/testing/sim_host.hpp>

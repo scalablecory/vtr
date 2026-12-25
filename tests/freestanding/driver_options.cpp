@@ -15,6 +15,8 @@
 #include <vtr/usb/mass_storage.hpp>
 #include <vtr/usb/root_watch.hpp>
 #include <vtr/usb/shared_bus.hpp>
+#include <vtr/usb/sockets.hpp>
+#include <vtr/usb/stick.hpp>
 
 // (Not an unnamed namespace: the instantiations would be local, and unused functions.)
 namespace driver_options {
@@ -76,3 +78,16 @@ vtr::usb::enumerate_root(vtr::usb::shared_bus<driver_options::usb_host>&, driver
                          vtr::io::cancel_token, vtr::time::duration);
 template class vtr::usb::root_watcher<driver_options::usb_host, vtr::exec::executor,
                                       driver_options::ports_sink>;
+
+namespace driver_options {
+struct told {
+  void connected(vtr::usb::socket, const vtr::usb::device&, std::span<const std::byte>) {}
+  void disconnected(vtr::usb::socket) {}
+  void failed(vtr::usb::socket, vtr::io::error) {}
+};
+using usb_stick = vtr::usb::stick<usb_host, vtr::exec::executor>;
+} // namespace driver_options
+
+template class vtr::usb::stick<driver_options::usb_host, vtr::exec::executor>;
+template class vtr::usb::sockets<driver_options::usb_host, vtr::exec::executor,
+                                 driver_options::told, driver_options::usb_stick>;

@@ -3,12 +3,12 @@
 // what a domain that is not coherent asks of a read's buffer (line_dma.hpp), for the stick and
 // for transfers made here on a network function's pipes.
 #include "line_dma.hpp"
-#include "sim_dwc2.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/dwc2/dwc2.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/sim/world.hpp>
