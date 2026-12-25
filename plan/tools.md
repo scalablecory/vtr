@@ -1154,7 +1154,10 @@ Done:
   others. (From the F-outer self-review, 2026-12-23.)
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
-  which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+  which the working rules allow. (From the F-outer self-review, 2026-12-23.) It misses `cp`
+  and `mv` onto a source file, by which a patch script's result got in, and refuses a
+  redirect to a scratch folder that starts with a shell variable. (From the blue-edge
+  self-review, 2026-12-24.)
 - [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
   with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
   time ("Unable to find build dependency", then "Failed test dependencies"), and the same
@@ -2467,6 +2470,9 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
+  PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
+  2026-12-24.)
 - [ ] **N63.** Who switches over an enumeration: from a type to the files that name its
   values, with those marked that `plan/claims.md` gives to somebody else. A new enumerator
   held up a finished merge, since it forced a line in two claimed files.

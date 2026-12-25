@@ -89,6 +89,9 @@ Claude's reading:
     beyond p3 these days. the colorblind selector should change the colorpicker gradients
     too, basically the entire page's colors to be a live preview."
 
+  - of the hues around blue, which had been given more width to soften an edge there: "i
+    actually don't think i like the stretched hue as a fix. it makes blue have way too much
+    representation on the gradient."
   - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
     rather than RGB-snapped colors."
 
