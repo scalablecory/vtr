@@ -1,0 +1,8 @@
+; mai
+  nameserver 192.168.1.1
+:1
+  nameserver 192.168.1.1
+nameserm
+nameserver	10.0.0.1 # # first examplecom
+nameserver	11.0.0.1 # first
+nameserver <1:b 

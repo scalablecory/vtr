@@ -86,5 +86,109 @@
   "test": "gpsdo_hat_twin_test",
   "filter": "before the common index 0",
   "why": "a result that waited in a FIFO is taken for one after the common index 0"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "*since_index + index_zero_;",
+  "to": "*since_index;",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "lost its settings",
+  "why": "reference time goes on through a second index 0"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "        pi_.doubt();",
+  "to": "        (void)0;",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "another frequency",
+  "why": "an edge that came later than the clock's period is no edge of it"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/pi_clock.hpp",
+  "from": "      doubt();\n      return;",
+  "to": "      return;",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "another frequency",
+  "why": "an edge that fits by chance among others that do not is not counted"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/pi_clock.hpp",
+  "from": "- (x - last_x_);",
+  "to": "- 0 * (x - last_x_);",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "to a nanosecond",
+  "why": "the line through the edges takes the noise of the last one away"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/pi_clock.hpp",
+  "from": "      segment_ = p.segment;\n      clear();",
+  "to": "      segment_ = p.segment;",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "a stop just before the second",
+  "why": "no line goes through the edges of two counts"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "const double periods = phase * static_cast<double>(c_.reference_hz);",
+  "to": "const double periods = 0 * phase * static_cast<double>(c_.reference_hz);",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "to a nanosecond",
+  "why": "the count is the one in ensemble time, not at the OCXO's second"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "    disc_.zero_moved(change);",
+  "to": "    disc_.zero_moved(0 * change);",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "a new delay moves",
+  "why": "the loop does not take a new delay for a receiver's jump"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "    ens_.zero_moved(change);",
+  "to": "    ens_.zero_moved(0 * change);",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "a new delay moves",
+  "why": "the ensemble does not take a new delay for a receiver's jump"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "    ended_readbacks_ = readbacks_;",
+  "to": "    ended_readbacks_ = 0 * readbacks_;",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "the controller gets the read-backs",
+  "why": "the outputs' controller sees the edges of its second"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "    if (is_answer(*c))\n      return;",
+  "to": "    if (is_answer(*c) && false)\n      return;",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "what is no command",
+  "why": "an answer that comes back is not answered for ever"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "*ps < 0 || *ps > 100'000'000",
+  "to": "*ps < 0 || *ps > 100'000'001",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "each is answered",
+  "why": "a delay has an end"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/host.hpp",
+  "from": "    if (send_status_ && (",
+  "to": "    if ((",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "turned off stays off",
+  "why": "a sentence turned off is not sent on a change either"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/commands.hpp",
+  "from": "      if (c == '$') {",
+  "to": "      if (c == '$' && !in_line_) {",
+  "test": "gpsdo_hat_pi_test",
+  "filter": "what is no command",
+  "why": "a line cut short does not spoil the next one"
  }
 ]

@@ -13,24 +13,35 @@ message addresses, mappings and interrupt maps come from the platform (decisions
 
 - Enumeration with assignment: buses numbered depth first through bridges and root
   ports, BARs and bridge windows sized, placed from the host's apertures and programmed.
-- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after
-  reset.
+- A topology in memory of the caller's: parents, BARs, windows, the INTx swizzle, restore
+  after reset.
+- What a function is, by name: `pci::kind::nvme`, `ethernet`, `storage`, ...
+- A device's start in one object: find it, map its registers, send its interrupts.
 - Capability walks, standard and extended.
 - MSI (32/64-bit, multiple messages, per-vector masks) and MSI-X.
 - The PCI Express capability: port type, link capabilities and status.
 - Error reporting: status, PCIe Device Status and AER; enable, read, clear.
 - Secondary bus reset of a bridge, and the restore of all that is below it a level at a
-  time, with every wait bounded, as steppers or blocking.
+  time, from a topology or from what the functions held before, with every wait bounded,
+  as steppers or blocking.
 - A simulated configuration space for host tests (`vtr/pci/testing/sim_config.hpp`).
 
-API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
+API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`, `vtr/pci/host.hpp`,
+`vtr/pci/reset.hpp`.
 
-- `enumerate(access, f)`: a hierarchy that firmware has numbered, read only.
+- `enumerate(access, visit)`, `enumerate(access, first_bus, visit)`: a hierarchy that
+  firmware has numbered, read only.
 - `assign(access, resources, topology)`, `resources_of(host_bridge, first_bus, last_bus)`;
-  `topology_view::find`, `intx`, `program`, `restore`; `subtree_restore`,
-  `restore_subtree`.
-- `device`: `read_bar`, `find_capability`, `find_ext_capability`, `read_msi` and
-  `enable_msi`, `read_msix` and `enable_msix`, `set_command`; `write_msix_entry`.
+  `topology<N>`, or `topology_view` over a span of `node`: `find`, `intx`, `program`,
+  `restore`; `subtree_restore`, `restore_subtree`.
+- `device`: `kind`, `is`, `bridge`, `msi`, `msix`, `read_bar`, `find_capability`,
+  `find_ext_capability`, `read_msi` and `enable_msi`, `read_msix` and `enable_msix`,
+  `set_command`; `write_msix_entry`.
+- `host`: `all`, `first`, `function`, `open`, `send_interrupts`; `opened`: `read`,
+  `write`, `start_dma`, `stop_dma`. `describe` gives a text for a kind, an
+  `interrupt_kind`, a `reset_state` and an `open_error`.
+- `port_above(device)`, `reset_below(port, storage, now, sleep)`; `subtree_reset` and
+  `saved_functions`, the same in steps.
 - `read_link`, `read_errors`, `clear_errors`, `enable_error_reporting`,
   `secondary_reset`, `reset_secondary_bus`.
 - A BAR's base is a `bus_addr`; `host_bridge` (up to four windows, each I/O, 32- or 64-bit
@@ -39,7 +50,8 @@ API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
 
 Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers
 of a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses
-for every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
+for every device), `examples/pci_start.cpp` (a disk started, and started again after a
+reset), `examples/pci_reset.cpp` (devices that do and do not come back),
 `examples/pci_image.cpp` (through a mapped window; booted by
 `kernel_guides_virt_qemu`).
 
@@ -53,11 +65,14 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 
 - `include/vtr/pci/pci.hpp`: addresses, `config_access`, `device` (registers, BARs,
   capability walks, MSI, MSI-X), `host_bridge`, `ecam_access`, the read-only `enumerate`.
-- `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`,
-  `subtree_restore`.
+- `include/vtr/pci/kind.hpp`: `kind`, a class code by name.
+- `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `topology_view`,
+  `assign`, `subtree_restore`.
 - `include/vtr/pci/detail/topology_impl.hpp`: their member functions.
 - `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
   secondary bus reset.
+- `include/vtr/pci/reset.hpp`: `reset_below`, `subtree_reset`, `saved_functions`,
+  `port_above`; `include/vtr/pci/detail/reset_impl.hpp` has their bodies.
 - `include/vtr/pci/host.hpp`: `host`, a machine's PCI as one object for the drivers that
   start in one call, `opened` and `open_error`; `include/vtr/pci/detail/host_impl.hpp`
   has its bodies.
@@ -71,13 +86,16 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 
 A `device<C>` is a value (an accessor pointer and an address); it owns nothing. A
 `topology<N>` holds N nodes (about 260 bytes each) and is not copyable; `assign` fills it
-and nothing else keeps state. BAR sizing writes all-ones with decoding disabled and
-restores the BAR and command register. `secondary_reset` holds a device value and its
-saved registers; abandoning it mid-reset leaves Secondary Bus Reset as it was at the last
-poll (set while asserting), so a caller that gives up polls it to the end or clears the
-bit. `subtree_restore` refers to the access and the topology, which must outlive it.
-Nothing allocates, blocks (except `reset_secondary_bus` and `restore_subtree`, through the
-caller's sleep) or is cancellable.
+and nothing else keeps state. A `topology_view` over a span, and `saved_functions` (about
+112 bytes for each function), refer to the caller's memory, which outlives them. BAR
+sizing writes all-ones with decoding disabled and restores the BAR and command register.
+`secondary_reset` holds a device value and its saved registers; abandoning it mid-reset
+leaves Secondary Bus Reset as it was at the last poll (set while asserting), so a caller
+that gives up polls it to the end or clears the bit; `subtree_reset` is the same until its
+first step is over. `subtree_restore` refers to the access and the topology,
+`subtree_reset` to the access and the `saved_functions`, which must outlive it. Nothing
+allocates, blocks (except `reset_secondary_bus`, `restore_subtree` and `reset_below`,
+through the caller's sleep) or is cancellable.
 
 A `host` holds copies of the access, the bridge, the mapper and the DMA domain, does not
 move, and outlives each `opened` that it gave. An `opened` owns nothing: its driver ends
@@ -103,6 +121,8 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
   depth, each bus once, in the order of their numbers.
 - Reset waits (defaults, `reset_timing`): assert 2 ms, link 1 s, settle 100 ms (1 s
   below a conventional bridge), ready 1 s, polls 1 ms apart.
+- `reset_below`: as many functions as the caller's storage has places, less one for the
+  port. With too few it resets nothing (`reset_state::no_room`).
 
 ## Known hazards
 
@@ -121,16 +141,26 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
   the reason to give each device a share.
 - **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch a device
   may need longer. `topology_view::restore` does not wait: it leaves out what does not
-  answer, and returns how many that are. `subtree_restore` waits for each level.
+  answer, and returns how many that are. `subtree_restore` and `reset_below` wait for each
+  level.
+- **`reset_below` resets all that is behind the port**, other cards and other functions
+  too, while their drivers may be at work, and turns their DMA on again as it was. Stop
+  every driver there first.
+- **After `reset_below` an MSI-X table is empty.** The control register is back and each
+  vector is masked: a driver that does not send its interrupts again gets none.
+  `reset_report::empty_tables` counts them.
+- **What did not answer before a reset is not restored by it.** `reset_below` cannot read
+  a function that is silent already, and does not count it: `functions` and `missing` are
+  of those that answered. Save such a device while it is well (`saved_functions`).
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot. `host::open` and
   `host::send_interrupts` do it, so no driver may run on that function.
 - **A card that was pulled out gets two BARs back at most.** `register_window::before`
   restores the driver's own registers and the MSI-X table; firmware's other addresses on
   that function are lost.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
-  bridge), and `restore_subtree` as long again for each level of links below; a
-  cooperative caller at run time drives `secondary_reset` and `subtree_restore` from its
-  timer.
+  bridge), and `restore_subtree` as long again for each level of links below;
+  `reset_below` for both. A cooperative caller at run time drives `subtree_reset`, or
+  `secondary_reset` and `subtree_restore`, from its timer.
 
 ## Not supported
 
@@ -138,6 +168,11 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
 - ARI, SR-IOV, expansion ROM BARs, Enhanced Allocation.
 - 32-bit I/O space above 64 KiB; a host bridge whose bus numbers do not start where its
   ECAM window does (the kernel platform refuses one not starting at 0).
+- `host::all` and `first` beyond what is reached from bus 0. (`enumerate` and `port_above`
+  take the first bus.)
+- `reset_below` for extended capabilities (from 0x100 on), such as the masks of error
+  reporting and latency tolerance: they are at their reset values after it. Resets of one
+  function alone (FLR).
 - An IOMMU: every function shares the host bridge's DMA domain (decision 0090).
 
 ## Verification
@@ -146,13 +181,16 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
   (`tests/topology_test.cpp`); extended capabilities, MSI, MSI-X, link state, AER and
   every outcome of the reset stepper (`tests/pcie_test.cpp`); ECAM addressing, the
   read-only scan, BAR sizing and host bridge windows (`tests/pci_test.cpp`); `host`'s
-  loops, opening and interrupts (`tests/pci_host_test.cpp`). The cases
-  each source covers are listed in `tests/README.md`.
+  loops, opening and interrupts (`tests/pci_host_test.cpp`); names and optionals
+  (`tests/pci_kind_test.cpp`); each register behind a port before and after `reset_below`,
+  and what does not come back (`tests/pci_reset_test.cpp`). `tests/README.md` lists the
+  cases.
 - `pci_config_fuzz`, `pci_topology_fuzz` (corpora in `fuzz/corpus/`,
   `fuzz/topology_corpus/`, replayed by `*_fuzz_replay`).
 - QEMU 11.1.4 `virt` (platforms/aarch64-kernel): `kernel_pci_virt_qemu`,
   `kernel_pci_aer_virt_qemu`, `kernel_validate_virt_qemu`; under UEFI and on q35 the
-  virtio, e1000 and NVMe compositions use the read-only path.
+  virtio, e1000 and NVMe compositions use the read-only path. `reset_below` has run on
+  the simulated space only.
 - Mutations: `tests/mutations.json`; `tests/README.md` says what they do not cover.
 
 ## Benchmarks

@@ -9,7 +9,8 @@ namespace vtr::wav {
 // `not_found`: there is no such file; `cannot_read`, `cannot_write`: the system refused, or
 // a disk is full; `same_file`: a file that would be written while it is read; `form`: a
 // sample rate or a number of channels that a WAV file has no room for; `partial_frame`: a
-// sound whose samples are not whole frames; `short_block`: no room for one frame.
+// sound whose samples are not whole frames; `short_block`: no room for one frame;
+// `rate`: a sound that cannot be loaded at the rate that was asked for.
 enum class file_error : std::uint8_t {
   not_found,
   cannot_read,
@@ -17,7 +18,8 @@ enum class file_error : std::uint8_t {
   same_file,
   form,
   partial_frame,
-  short_block
+  short_block,
+  rate
 };
 [[nodiscard]] constexpr const char* describe(file_error why) noexcept {
   switch (why) {
@@ -35,6 +37,9 @@ enum class file_error : std::uint8_t {
     return "the sound ends inside a frame: a channel has one sample less than another";
   case file_error::short_block:
     return "there is no room for a sample of each channel";
+  case file_error::rate:
+    return "the sound cannot be made into one of the sample rate that the program asks for: "
+           "this one is more than 256 times the other, or no rate";
   }
   return "unknown error";
 }

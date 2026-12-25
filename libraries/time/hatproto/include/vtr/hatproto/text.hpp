@@ -104,7 +104,7 @@ struct pvtrs {
 // $PVTRX: once a second while the Pi clock is measured.
 struct pvtrx {
   utc_time time;  // the second (only hour, minute and second are written)
-  pi_count count; // the Pi-clock count at the ensemble PPS edge
+  pi_count count; // the Pi-clock count when that second began in ensemble time
 };
 
 // A $PVTRC line: a command name and its arguments. The views point into the parsed line.

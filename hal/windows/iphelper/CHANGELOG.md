@@ -13,6 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   interface under the VPN.
 - `default_interface6`, the same for IPv6, and `change_watch` also calls for a change of the
   IPv6 routes.
+- `read_name_settings` gives the name servers and the suffixes for short names together, by
+  the rules that `name_servers` has: for `dns-windows`.
 - Known hazards (README): Destroying a watch inside its own call never ends. A read holds up
   its thread for milliseconds. Under a VPN that takes all traffic, the default interface is
   the VPN's.

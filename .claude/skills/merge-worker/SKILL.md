@@ -292,7 +292,9 @@ must preserve the production operation and completion rules it claims to model.
   suffices while independent authorized work continues; missing metadata alone does
   not create an automatic replay or final-handoff hold.
 - An allocator or pool brief points at the HAL README's memory and DMA paragraphs
-  (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA).
+  (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA). It asks for a table of request size
+  against the state of the source before the code: that shows what an oversize request gets
+  from an empty pool. "Not slower" names the paths that count, fast or slow.
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,
   and only the self-review is cherry-picked to main. After reviewing its complete
   report and bringing it up to checked main, give the same worker an explicit off-main

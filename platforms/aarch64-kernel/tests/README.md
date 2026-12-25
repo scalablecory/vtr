@@ -72,7 +72,15 @@ are written); other mutation runs were not recorded.
   `kernel_guides_no_sd_qemu` (`sdhci`, with a card and without), `kernel_guides_usb_qemu`
   (`dwc2`) and `kernel_guides_desk_qemu` (`raspberry-pi`: the card in the slot, and a line
   typed on a keyboard behind a hub). `kernel_guides_cadence_qemu` is `cadence`'s, on the
-  ZCU102.
+  ZCU102. Two keep files with `fat::drive`, on a medium that carries the owner's mark and
+  gets a file system first: `kernel_guides_card_log_qemu` (`sdhci`, two starts counted on
+  one card) and `kernel_guides_note_qemu` (`usb`, a typed note kept on a stick behind a
+  hub and read again, after a first start of the port that made the file system).
+  `kernel_guides_strange_card_qemu`: a card without the mark is as before, every byte.
+  `kernel_guides_library_qemu` (`raspberry-pi`): `pi::network_socket` with QEMU's
+  `usb-net` adapter, not the chip of a real Pi, beside a keyboard on one hub. QEMU's DHCP
+  server gives an address, and `tests/library_server.py` answers two web requests for the
+  numbers that the test types: one page that it knows, and one that it does not.
 
 ## Footprint gates
 

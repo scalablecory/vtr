@@ -24,6 +24,8 @@
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/arena/arena_from.hpp>
+#include <vtr/arena/arena_vector.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
@@ -86,6 +88,16 @@ int bytes_fed() {
   }
   return bytes;
 }
+
+// Lists in arenas over a pool and over the default heap.
+int listed(vtr::buffer_pool& pool) {
+  auto in_pool = vtr::alloc::arena_from(pool, vtr::alloc::only);
+  auto in_heap = vtr::alloc::arena_from(vtr::alloc::default_heap);
+  vtr::alloc::arena_vector<int> numbers(in_pool);
+  vtr::alloc::arena_vector<char> text(in_heap);
+  const bool added = numbers.push_back(1) && text.append("one");
+  return added ? static_cast<int>(numbers.size() + text.size()) : 0;
+}
 } // namespace
 
 extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
@@ -115,5 +127,5 @@ extern "C" int vtr_freestanding_probe() {
   auto from_slab = paged.try_acquire();
   auto object = objects.acquire(2);
   return static_cast<int>(s.size()) + out + (object ? *object : 0) +
-         static_cast<int>(from_slab.capacity()) + bytes_fed();
+         static_cast<int>(from_slab.capacity()) + bytes_fed() + listed(pool);
 }

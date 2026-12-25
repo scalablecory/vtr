@@ -56,7 +56,9 @@ allocates or waits. What you do not set is made for a whole mix: 4 to 1, and nev
 than 24 dB down. Both loudspeakers are turned down alike, so the stereo picture does not
 lean.
 
-The same with a pitch of 6 kHz and a `q` of 1 takes the hiss out of an "s".
+Two kinds of trouble have a name, with numbers to begin with. `audio::holding::hiss()`, at
+6 kHz, takes the hiss out of an "s"; `audio::holding::bass_notes()` catches single notes of a
+bass line. Listen, and change what you like.
 
 Link `vtr::audio`, which brings this library with it. (`examples/band_picture.cpp` draws
 the picture.)
@@ -65,22 +67,14 @@ the picture.)
 
 ## Take the band by itself
 
-A program that has no chain, that works one frame at a time, or that must catch faster
-notes than a chain's band does, takes the band from this library. Here is the bass line of
-the picture. `dynamics` is short for `vtr::audio_dynamics`, and `rate` for the samples a
-second:
+A program that has no chain, or that works one frame at a time, takes the band from this
+library. Here is the bass line of the picture. `dynamics` is short for
+`vtr::audio_dynamics`, and `rate` for the samples a second:
 
 <!-- example: examples/band_notes.cpp#band -->
 ```cpp
-dynamics::config settings;
-settings.frequency_hz = 73; // the D
-settings.q = 1.5;
-settings.amount = 1; // all of what the next line asks for
-settings.curve = {.threshold_db = -24, .ratio = 10, .range_db = 18};
-settings.fast_seconds = 0.01; // notice a note, and let go of it, sooner than usual
-settings.body_seconds = 0.03;
-settings.engage_seconds = 0.005;
-settings.recover_seconds = 0.05;
+auto settings = dynamics::config::bass_notes(73); // the D
+settings.curve.threshold_db = -24;                // from here on, ten decibels become one
 const auto plan = dynamics::prepare(rate, settings);
 if (!plan)
   return 1;
@@ -108,11 +102,14 @@ E -24.1 dB, now -24.1 dB
 The two notes that stood out by 12 dB stand out by 5. The E beside them, close in pitch,
 loses 2 dB, the others less than 1.
 
-`curve` says how much to turn down: above -24 dB, each 10 dB more come out as 1 more, and
-it is never more than 18 dB in all. ([`gain-curve`](../gain-curve/USAGE.md) draws such
-curves.) The four times are how fast it notices, first a note and then how loud it stays,
-how fast it turns down and how fast it lets go. Without them you get slower ones, made for
-a whole mix. `amount` is 0 unless you set it, and then nothing changes.
+`bass_notes` fills in a `config` that catches single notes, and `hiss` one for the "s" of a
+voice. Each field can be changed after that. `curve` says how much to turn down: above
+-24 dB, each 10 dB more come out as 1 more, and it is never more than 18 dB in all.
+([`gain-curve`](../gain-curve/USAGE.md) draws such curves.) Four times say how fast the band
+notices, first a note (`fast_seconds`) and then how loud it stays (`body_seconds`), how fast
+it turns down (`engage_seconds`) and how fast it lets go (`recover_seconds`). A `config`
+without a name has slower ones, made for a whole mix, and its `amount` is 0 until you set it:
+then nothing changes.
 
 The threshold is a power in the band here: a sine as loud as full scale, in the middle of
 the band, is at -3 dB. In a chain the same sine is at 0 dB, and `hold_back` converts.
@@ -159,31 +156,18 @@ starts turned down. There is nothing here to make a blow *louder* than it was.
 
 ## Turn the music down under a voice
 
-One sound can also control another. `controller` is the part that decides, without the
-filter: give it the power of what it should listen to, once for each frame, and use its
-`gain_db` on whatever you like. That is 0 or less, and `amount` is already in it: half the
-amount is half the dB.
+One sound can also control another. `duck` is an effect of [`audio`](../audio/USAGE.md) that
+listens to a second sound, which `process` gets beside the first. `mix` is given 10 ms of
+both, the music in stereo and the voice from one microphone, and leaves in `block` what the
+loudspeakers get:
 
 <!-- example: examples/band_duck.cpp#duck -->
 ```cpp
-// Listens to the voice. The music goes down by up to 12 dB in a moment, and comes back slowly.
-dynamics::controller_config settings;
-settings.curve = {.threshold_db = -40, .ratio = 10, .range_db = 12};
-settings.engage_seconds = 0.05;
-settings.recover_seconds = 0.4;
-const auto plan = dynamics::control_plan::prepare(rate, settings);
-if (!plan)
-  return 1;
-
-dynamics::group_state state; // what it remembers
-const auto duck = [&](double music, double voice) {
-  const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,
-                                                   {.amount = 1, .punch_preserve = 0});
-  if (next)
-    state = *next;
-  else
-    voice = 0; // it was no number: leave it out, and the music as low as it was
-  return music * std::pow(10, state.gain_db / 20) + voice;
+audio::chain music{audio::stereo(48000), audio::duck{.by = 12_dB}};
+const auto mix = [&](std::array<float, 960>& block, const std::array<float, 480>& voice) {
+  music.process(block, voice); // the music, and what it makes room for
+  for (std::size_t i = 0; i < block.size(); ++i)
+    block[i] += voice[i / 2];
 };
 ```
 
@@ -191,22 +175,27 @@ Someone speaks from second 1 to second 3:
 
 <!-- output: examples/band_duck.out -->
 ```text
-0.25 s  music   0.0 dB
-0.75 s  music   0.0 dB
+0.25 s  music  -0.0 dB
+0.75 s  music  -0.0 dB
 1.25 s  music -11.9 dB  voice
 1.75 s  music -12.0 dB  voice
 2.25 s  music -12.0 dB  voice
 2.75 s  music -12.0 dB  voice
-3.25 s  music -12.0 dB
-3.75 s  music  -6.2 dB
-4.25 s  music  -1.8 dB
-4.75 s  music  -0.5 dB
-5.25 s  music  -0.1 dB
+3.25 s  music  -6.5 dB
+3.75 s  music  -1.9 dB
+4.25 s  music  -0.5 dB
+4.75 s  music  -0.2 dB
+5.25 s  music  -0.0 dB
 5.75 s  music  -0.0 dB
 ```
 
-It includes `<vtr/audio_dynamics/control.hpp>` alone. The voice and the music share the
-output here: leave room for both.
+`by` is how much less music there is once the voice is well above the `threshold`, -40 dB
+unless you say another. `attack` and `release` are how fast it goes, 50 and 400 ms. The voice
+itself stays as it is. It and the music share the output here: leave room for both.
+
+For anything else that should follow a level, a light or a fan, `controller` in
+`<vtr/audio_dynamics/control.hpp>` is the part that decides, without a filter: it takes the
+power of what it listens to, once for each frame, and has a `gain_db`.
 
 ## When it goes wrong
 
@@ -259,16 +248,10 @@ went in. With the band by itself, `memory.controls[0].gain_db` says how far it i
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 What it does to a bass is what an engineer would do by hand, the punch is a fine control,
-and in a chain it is one line. The finer it gets, the more the program must know.
+and in a chain it is one line. By itself it is strict with a broken sample.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `settings.body_seconds = 0.03;` breaks 3: a chain's band cannot be told to notice a fast
-  bass sooner, and here it takes four times to know. Wanted: a name for what it should
-  catch, as `dynamics::config::bass()`.
-- `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,` breaks 1:
-  music that makes room for a voice is a common wish, and a dozen lines. Wanted: `duck` as
-  an effect in a chain, which is given the voice.
 - `band.reset(); // else each later frame is refused too` breaks 5: with the band by itself
   one bad sample silences the effect for good. Wanted: the frame refused, and the next one
   welcome.

@@ -28,6 +28,10 @@
 //   ranks higher is of a finished save, and what load() gives is older. A new copy ranks above
 //   it: with the same rank the same value would be the same bytes, and the old mark would
 //   speak for a copy that is not on the medium yet.
+// - In flash the marks behind such a copy say the same. A cut leaves none that ranks higher: a
+//   copy is whole before its first mark is written, and an area is erased only when the copy in
+//   force outranks the marks in it. The copy's size may be wrong now, so they are looked for at
+//   each place where a mark can begin.
 #pragma once
 
 #include <algorithm>
@@ -79,7 +83,7 @@ struct sight {
   head it;
   std::uint64_t rank = 0;      // of the copy, or of its highest mark
   std::uint32_t last_mark = 0; // flash: the last place for a mark that is not blank, from 1
-  std::uint64_t left_mark = 0; // blocks, when not whole: the rank of the mark behind it, or 0
+  std::uint64_t left_mark = 0; // when not whole: the highest rank of a mark behind it, or 0
   bool finished = false;       // when not whole: its save may have returned, if it was the newest
 };
 // Both areas.
@@ -210,6 +214,8 @@ private:
   task<bool> can_read(unsigned area, std::uint64_t from, std::uint64_t bytes, lease& into);
   task<void> look(unsigned area, std::span<const std::byte> wanted, lease& memory, sight& out);
   task<void> look_at_marks(unsigned area, lease& memory, sight& out);
+  // The marks behind a copy that is not whole, whose size nothing says.
+  [[gnu::noinline]] task<void> look_for_left_marks(unsigned area, lease& memory, sight& out);
   task<bool> is_blank(lease& memory);
   // Both areas, compared with `wanted`.
   task<void> look_at_both(std::span<const std::byte> wanted, lease& memory, view& seen);
@@ -277,6 +283,30 @@ task<void> place<Medium>::look_at_marks(unsigned area, lease& memory, sight& out
 }
 
 template <class Medium>
+task<void> place<Medium>::look_for_left_marks(unsigned area, lease& memory, sight& out) {
+  std::uint64_t at = 0, end = medium_.area_bytes();
+  std::uint32_t step = mark_size();
+  if constexpr (Medium::is_flash) {
+    step = mark_step();
+  } else { // there is one, and its place is fixed
+    at = medium_.copy_bytes();
+    end = at + step;
+  }
+  // As many whole steps at once as the memory has.
+  const std::uint64_t piece = memory.capacity() / step * step;
+  for (; at < end; at += piece) {
+    const bool readable = co_await can_read(area, at, std::min(piece, end - at), memory);
+    if (!readable) {
+      out.finished = true;
+      continue;
+    }
+    const std::span<const std::byte> seen = memory.bytes();
+    for (std::size_t from = 0; from + mark_bytes <= seen.size(); from += step)
+      out.left_mark = std::max(out.left_mark, parse_mark(seen.subspan(from)).value_or(mark{}).rank);
+  }
+}
+
+template <class Medium>
 task<void> place<Medium>::look(unsigned area, std::span<const std::byte> wanted, lease& memory,
                                sight& out) {
   const std::uint64_t first = head_bytes + wanted.size();
@@ -339,14 +369,8 @@ task<void> place<Medium>::look_at_both(std::span<const std::byte> wanted, lease&
   for (unsigned area = 0; area < 2; ++area) {
     sight& copy = seen.area[area];
     co_await look(area, wanted, memory, copy);
-    if constexpr (Medium::is_flash) {
-      copy.finished = copy.unreadable; // its marks are not found without its size
-    } else if (!copy.whole) {
-      const bool readable = co_await can_read(area, medium_.copy_bytes(), mark_size(), memory);
-      copy.finished = !readable;
-      if (readable)
-        copy.left_mark = parse_mark(memory.bytes()).value_or(mark{}).rank;
-    }
+    if (!copy.whole)
+      co_await look_for_left_marks(area, memory, copy);
   }
 }
 

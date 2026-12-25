@@ -13,15 +13,34 @@
 // Ownership: the caller's memory must outlive the pool, and every lease must be released
 // before the pool is destroyed (the destructor asserts no live bytes). A release of a buffer
 // that is not leased panics.
+//
+// What a buffer holds when it is lent is not defined: its last user's bytes, and the free
+// list's words, which are addresses. Write what you send. With VTR_DEBUG_FILL (a Debug build,
+// CMakeLists.txt) a buffer that comes back is overwritten with returned_byte, so that
+// a late or an early read shows; without it no code does this. It changes no layout.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#ifdef VTR_DEBUG_FILL
+#include <cstring>
+#endif
 #include <span>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 
 namespace vtr {
+
+// What memory that went back to a pool, or to one of vtr::arena's arenas, holds in a Debug
+// build.
+inline constexpr unsigned char returned_byte = 0xdd;
+// Overwrites `bytes` bytes at `first` with it under VTR_DEBUG_FILL; else nothing.
+inline void fill_returned([[maybe_unused]] void* first,
+                          [[maybe_unused]] std::size_t bytes) noexcept {
+#ifdef VTR_DEBUG_FILL
+  std::memset(first, returned_byte, bytes);
+#endif
+}
 
 // A buffer_pool's accounting, in bytes of usable buffer (buffer_size each, not the stride).
 struct pool_stats {
@@ -46,14 +65,14 @@ public:
     return round(buffer_size) * count + count + alignment;
   }
 
-  // Carves `count` buffers of `buffer_size` bytes out of `memory`, which must hold at least
-  // memory_required(buffer_size, count) bytes (asserted) and outlive the pool. Out of line:
-  // one copy serves every pool, not one in each static initializer.
+  // Carves `count` buffers of `buffer_size` bytes (above 0) out of `memory`, which must hold at
+  // least memory_required(buffer_size, count) bytes (both asserted) and outlive the pool. Out of
+  // line: one copy serves every pool, not one in each static initializer.
   [[gnu::noinline]] buffer_pool(std::span<std::byte> memory, std::uint32_t buffer_size,
                                 std::uint32_t count) noexcept
       : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(count),
         release_(&release_thunk) {
-    VTR_ASSERT(memory.size() >= memory_required(buffer_size, count));
+    VTR_ASSERT(buffer_size > 0 && memory.size() >= memory_required(buffer_size, count));
     auto base = reinterpret_cast<std::uintptr_t>(memory.data());
     auto aligned = (base + alignment - 1) & ~std::uintptr_t{alignment - 1};
     buffers_ = memory.data() + (aligned - base);
@@ -85,6 +104,7 @@ public:
     if (stats_.live_bytes > stats_.high_water_live)
       stats_.high_water_live = stats_.live_bytes;
     lease lent(reinterpret_cast<std::byte*>(n), size_, release_, n->ctx);
+    fill_returned(n, sizeof(node)); // a stride holds a node, however small size_ is
     lent.clear(headroom);
     return lent;
   }
@@ -95,6 +115,10 @@ public:
   [[nodiscard]] std::uint32_t count() const noexcept { return count_; }
   [[nodiscard]] std::uint32_t available() const noexcept {
     return static_cast<std::uint32_t>(stats_.cached_bytes / size_);
+  }
+  // Buffers lent now: 0 when all have come back.
+  [[nodiscard]] std::uint32_t in_use() const noexcept {
+    return static_cast<std::uint32_t>(stats_.live_bytes / size_);
   }
   [[nodiscard]] const pool_stats& stats() const noexcept { return stats_; }
   // Whether `p` points into the buffer area of a pool over caller memory (any byte of any
@@ -173,6 +197,7 @@ private:
     self->state_[i] = free_state;
     self->stats_.live_bytes -= self->size_;
     self->stats_.cached_bytes += self->size_;
+    fill_returned(storage, self->size_);
     self->push(storage, &self->state_[i], self);
   }
 
@@ -187,6 +212,8 @@ private:
 // A buffer pool with inline storage: Count buffers of Size bytes inside the object.
 template <std::uint32_t Size, std::uint32_t Count>
 class fixed_buffer_pool : public buffer_pool {
+  static_assert(Size > 0, "a buffer has at least one byte");
+
 public:
   fixed_buffer_pool() noexcept : buffer_pool(std::span<std::byte>(memory_), Size, Count) {}
 

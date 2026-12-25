@@ -1,9 +1,9 @@
-# raspberry-pi: the keyboards and the card of a Pi 3, without Linux
+# raspberry-pi: the keyboards, the card and the network of a Pi 3, without Linux
 
-You have a program that runs on a Raspberry Pi 3 by itself. It wants a keyboard, and the
-card in the slot. On the way to each there is a list that no manual has in one place: ask
-the firmware for power, take the pins away from another controller, find out how fast a
-clock is, give addresses to devices in a form that they understand, wait between two
+You have a program that runs on a Raspberry Pi 3 by itself. It wants a keyboard, the card
+in the slot, or the network. On the way to each is a list that no manual has in one place:
+ask the firmware for power, take the pins away from another controller, find out how fast
+a clock is, give addresses to devices in a form that they understand, wait between two
 writes because this chip forgets the second one. Here that list is one call, `start()`,
 and when it cannot be done, you are told what was missing.
 
@@ -20,8 +20,11 @@ Where it works today:
 | your board | |
 | --- | --- |
 | our models of the Pi | yes: that is where it was written and tested |
-| QEMU's Raspberry Pi 3B | yes: a test boots the second program on this page there |
+| QEMU's Raspberry Pi 3B | yes: tests boot the second and the third program on this page there |
 | a real Raspberry Pi 3 A+, B or B+, a Zero 2 W, a Compute Module 3, or a 2B v1.2 | not tried; nothing of it has met a real Pi |
+| its network, by the chip of a 3B or a 2B v1.2 | on our model of the chip only. QEMU has no such chip, so its test says nothing about it |
+| its network, by a USB adapter with CDC-ECM | on QEMU's adapter and on our model of one; no real one was tried |
+| its network, by the chip of a 3B+ | no: it is another one, a LAN7800 |
 | a Raspberry Pi 1, Zero, Zero W or a first 2B | no: a program for their processors is another one. `start()` says which board it found |
 | a Raspberry Pi 4 or 5 | no: their devices are others |
 
@@ -246,9 +249,174 @@ start-up, and [calls it](../../platforms/aarch64-kernel/demo/guides_desk_demo.cp
 `board` by themselves, and a variable that ends too early is memory that somebody else has
 by then.
 
-A Pi 3B has its network chip on the same hub as its four sockets. `usb::sockets` leaves it
-alone, and the driver for it, [`lan95xx`](../lan95xx/USAGE.md), wants the hub to itself.
-So a program on a 3B has keyboards and sticks, or the network, and not both.
+## Get on the network
+
+The network socket of a Pi 3B is a USB device, on the same hub as the four sockets. So
+`pi::network_socket` is given to `usb::sockets`, beside the keyboards. From then on it is
+a network card like any other, and a network stack can use it.
+
+Here a Pi stands at a desk in a library. Somebody types the number of a book, and the Pi
+asks the library's server where it stands. The Pi and its parts first:
+
+<!-- example: examples/raspberry_pi_library_pi.cpp#library -->
+```cpp
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
+
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
+};
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
+
+// QEMU's Pi has a USB network adapter in the place of the chip. A real Pi 3B: pi::own_chip.
+using network_chip = pi::ecm_adapter;
+
+// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`. The two secrets come from the
+// board's source of random numbers.
+bool pi_in_library(vtr::time::clock_ref clock, vtr::exec::executor& time, hw::idle_source& idle,
+                   interrupt_source& interrupts, vtr::random::key stack_secret,
+                   vtr::random::key address_secret, vtr::io::ipv4_endpoint server) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  static pi::usb_port usb(board);
+  static vtr::paged_buffer_pool<> buffers{2048};
+  static vtr::paged_buffer_pool<> streams{net::default_tcp_buffer};
+  static pi::network_socket network(usb, board, time, buffers, network_chip{});
+  static vtr::usb::keyboards keys(usb, time, buffers);
+  static vtr::usb::sockets sockets(usb, time, buffers, network, keys);
+  static net::protocol_stack<> machine({.secret = stack_secret}, {.connections = 4}, clock, buffers,
+                                       {streams, streams});
+  try {
+    usb.start();
+    network.start(); // the Pi's own chip has its address from the firmware
+  } catch (const vtr::failure& e) {
+    hw::print("the Pi: %s\n", e.what());
+    return false;
+  }
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
+  vtr::exec::run(
+      time,
+      run_desk(sockets, network, keys, machine, time, buffers, address_secret, server, &hw::print),
+      idle, interrupts, usb_line, machine);
+  usb.shutdown(); // or it goes on writing into the buffers
+  return true;
+}
+```
+
+And the desk, which is the same with any keyboards and any network card:
+
+<!-- example: examples/library_desk.hpp#desk -->
+```cpp
+// Takes the numbers of books, until somebody presses Enter alone.
+vtr::task<void> serve_readers(auto& keys, net::stack& machine, net::leased_address& address,
+                              vtr::exec::executor& time, auto& buffers,
+                              vtr::io::ipv4_endpoint server, print_function print,
+                              vtr::io::cancel_token stop) {
+  const auto mine = co_await address.wait_for_address(stop);
+  if (!mine)
+    co_return;
+  print("the desk is open, at %s\n", vtr::io::text(*mine).c_str());
+  constexpr std::string_view shelf = "/books/";
+  std::array<char, 32> page{};
+  shelf.copy(page.data(), shelf.size());
+  std::size_t end = shelf.size();
+  while (const auto key = co_await keys.pressed(stop)) {
+    if (key->ascii >= '0' && key->ascii <= '9' && end + 1 < page.size()) {
+      page[end++] = key->ascii;
+      page[end] = 0;
+    } else if (key->ascii == '\n') {
+      if (end == shelf.size())
+        co_return;
+      co_await ask(machine, time, buffers, server, page.data(), print);
+      end = shelf.size();
+    }
+  }
+}
+
+// A cable that is put back may lead to another network: the address is asked for again.
+vtr::task<void> watch_cable(auto& network, net::leased_address& address, vtr::exec::executor& time,
+                            vtr::io::cancel_token stop) {
+  while (const auto in = co_await vtr::io::link_change(network, time, stop))
+    if (*in)
+      address.cable_in();
+}
+
+vtr::task<void> open_desk(auto& keys, auto& network, net::stack& machine, vtr::exec::executor& time,
+                          auto& buffers, vtr::random::key secret, vtr::io::ipv4_endpoint server,
+                          print_function print, vtr::io::cancel_token stop) {
+  const bool runs = co_await network.started(stop);
+  if (!runs)
+    co_return;
+  machine.set_mac(network.mac());
+  net::attach_device(machine, network); // what the stack sends goes there
+
+  net::leased_address address(machine, time, {.seed = secret, .hostname = "library-desk"});
+  vtr::io::linked_cancel_source closed(stop); // or when one of these ends
+  const auto until = closed.token();
+  co_await vtr::exec::when_any(
+      closed.source(), net::receive_loop(machine, network, buffers, until), address.run(until),
+      watch_cable(network, address, time, until),
+      serve_readers(keys, machine, address, time, buffers, server, print, until));
+}
+
+// The Pi's USB, with its network socket and every keyboard on it, and the desk beside them.
+vtr::task<void> run_desk(auto& sockets, auto& network, auto& keys, net::stack& machine,
+                         vtr::exec::executor& time, auto& buffers, vtr::random::key secret,
+                         vtr::io::ipv4_endpoint server, print_function print) {
+  vtr::io::cancel_source closed; // the first task that ends stops the others
+  const auto until = closed.token();
+  co_await vtr::exec::when_any(
+      closed, sockets.run(until), network.run(until),
+      open_desk(keys, network, machine, time, buffers, secret, server, print, until));
+  co_await keys.close(); // every keyboard has a task of its own
+}
+```
+
+`ask` is one web request with [`http`](../../libraries/net/http/README.md)'s client; it is
+at the start of [the same file](examples/library_desk.hpp).
+
+A test boots this on QEMU's Pi. QEMU's DHCP server gives it an address, and the test types
+12, 13 and an empty line:
+
+<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_library_qemu -->
+```text
+the desk is open, at 10.0.2.15
+The Odyssey: in the hall, shelf 3
+the server knows nothing of /books/13
+```
+
+The same desk runs [on models](examples/raspberry_pi_library.cpp) of the Pi and of the
+library's network. There the chip is a real Pi's, and the cable is out for three seconds:
+
+<!-- output: examples/raspberry_pi_library.out -->
+```text
+the desk is open, at 10.0.0.50
+The Odyssey: in the hall, shelf 3
+the server knows nothing of /books/13
+Fahrenheit 451: lent until Monday
+```
+
+- **`network_chip` says what is behind the socket.** `pi::own_chip` is the one on a 3B's
+  board, and you get it when you name none. `pi::ecm_adapter` is a USB network adapter
+  that speaks CDC-ECM, in any socket: QEMU has no other, and it is also how a board
+  without a network socket gets one.
+- **`network.start()` asks the firmware for the Pi's address.** The chip does not know it.
+  An adapter has one of its own.
+- **`network.run` starts the chip, and starts it again** when it fails or was pulled out.
+  A start that fails is tried again after a second. After three in a row the chip's place
+  on the hub is reset. The keyboards do not notice.
+- **`network.started()` waits until the chip runs.** Before that an adapter has no address
+  that the stack could use.
+- **While there is no chip, sending and receiving throw.** `net::receive_loop` waits then,
+  and tries again. Your own loop has to do the same.
+- **`network.running()` says whether the chip runs,** `last_failure()` why it does not,
+  and `link_up()` whether the cable is in.
+- **To send or receive allocates nothing.** While all is quiet `network.run` holds about a
+  kilobyte of the heap for its tasks, and one of `buffers`. While the chip starts it needs
+  up to 4.4 KB more, and one more buffer.
+- **Before your program ends,** it stops `run`, closes the keyboards, and shuts the USB
+  port down, as here.
+
+Link `vtr::netstack`, `vtr::net-config` and `vtr::http` too.
 
 ## When it goes wrong
 
@@ -283,6 +451,8 @@ slot with a card, and a USB port for the models of `usb`. It can also be broken:
 - `chip.mailbox` is the way to it, which can be silent.
 - `chip.slot`, `chip.card` and `chip.usb` are the models of the three, with faults of
   their own.
+- The network chip is a model of [`lan95xx`](../lan95xx/USAGE.md#testing-your-program)
+  that you plug into the hub's first socket. Pull its cable, or the chip itself.
 - `chip.usb.violations` and the others list what a driver did that the chip forbids.
 
 The models come from one reading of the manuals, as the drivers do. Where that was wrong,
@@ -292,14 +462,14 @@ both are.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-Two parts of the board, and both on models and QEMU only. The first keyboard on a real Pi
-is what is missing most.
+Three parts of the board, and all on models and QEMU only. The first keyboard on a real Pi
+is what is missing most, and then the first frame from its network chip.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
   breaks 1: each program repeats three lines about interrupts, and binds the numbers.
   Wanted: `pi::interrupts` that does both.
-- `static pi::usb_port usb(board);` breaks 4: a 3B has its network on the same hub, and a
-  program cannot have both. Wanted: `pi::network_socket network(usb, time, buffers);`
-  beside the keyboards.
+- `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the network
+  socket, the receive loop and the address beside its own work, a task each. Wanted: one
+  `run` for the board and one for the network.

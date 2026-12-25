@@ -4,7 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- The example for a board sleeps between the controller's interrupts.
+- The example for a board sleeps between the controller's interrupts. It gives the
+  controller to `exec::on_line` as it is, which calls `acknowledge()`.
 - `describe(gem_init_error)`: why the controller does not start, in words for the person who
   runs the program. `gem_config::valid()`: whether the rings and the clock are possible.
 - The register model is public, for a program's own tests:

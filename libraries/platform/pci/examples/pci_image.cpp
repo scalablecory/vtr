@@ -13,7 +13,7 @@ std::optional<pci::address> find_network_card(volatile std::uint32_t* window, un
   pci::ecam_access access{window, buses};
   std::optional<pci::address> card;
   pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {
-    if (!card && device.class_code() == 0x02)
+    if (!card && device.is(pci::kind::network))
       card = device.addr();
   });
   return card;

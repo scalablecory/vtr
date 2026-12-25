@@ -48,6 +48,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
@@ -119,6 +120,38 @@ concept hub_sink = requires(S& s, std::uint8_t port, io::cancel_token stop) {
   { s.disconnected(port) } -> std::same_as<task<void>>;
 };
 
+// A sink that says `static constexpr bool may_wish_looks = true;`: its watcher has look_at().
+template <class S>
+concept looks_wished = requires { requires S::may_wish_looks; };
+
+namespace detail {
+// What look_at() ends: a read that a controller which does not report NAKs would keep.
+struct read_wake {
+  io::linked_cancel_source* reading = nullptr; // while there is one
+};
+struct no_read_wake {};
+// The token of a read, which look_at() may cancel too, and one that it does not.
+class woken_read {
+public:
+  woken_read(read_wake& wake, io::cancel_token stop) noexcept : wake_(&wake), source_(stop) {
+    wake.reading = &source_;
+  }
+  woken_read(const woken_read&) = delete;
+  woken_read& operator=(const woken_read&) = delete;
+  ~woken_read() { wake_->reading = nullptr; }
+  io::cancel_token token() noexcept { return source_.token(); }
+
+private:
+  read_wake* wake_;
+  io::linked_cancel_source source_;
+};
+struct plain_read {
+  plain_read(no_read_wake&, io::cancel_token stop) noexcept : stop_(stop) {}
+  io::cancel_token token() const noexcept { return stop_; }
+  io::cancel_token stop_;
+};
+} // namespace detail
+
 // What a hub_watcher saw.
 struct hub_watch_stats {
   std::uint64_t reports = 0;       // status-change reports read
@@ -148,6 +181,17 @@ public:
   // hub_poll_period until `stop`, and taken() then has those it was not told of). One run at a
   // time.
   task<io::error> run(io::cancel_token stop);
+
+  // Looks at port `port` soon, though the hub reports nothing of it. For one that was turned off
+  // (disable_port): its device is told as gone, and then met anew. A pass that is just looking at
+  // that port may miss it.
+  void look_at(std::uint8_t port) noexcept
+    requires looks_wished<Sink>
+  {
+    pending_ |= static_cast<std::uint16_t>(1u << port);
+    if (wake_.reading != nullptr)
+      wake_.reading->source().request_cancel();
+  }
 
   [[nodiscard]] const hub_watch_stats& stats() const noexcept { return stats_; }
   // The status-change endpoint is not used: the ports are looked at one by one.
@@ -188,6 +232,9 @@ private:
   int failed_looks_ = 0;            // passes over pending_ in a row with a failed port
   bool polling_ = false;
   hub_watch_stats stats_{};
+  using wake_type = std::conditional_t<looks_wished<Sink>, detail::read_wake, detail::no_read_wake>;
+  using read_type = std::conditional_t<looks_wished<Sink>, detail::woken_read, detail::plain_read>;
+  [[no_unique_address]] wake_type wake_{};
 };
 
 } // namespace vtr::usb

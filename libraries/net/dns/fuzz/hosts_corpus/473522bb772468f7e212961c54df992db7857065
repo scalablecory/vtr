@@ -1,0 +1,12 @@
+ads.example
+1.0..2 0.2.3
+	 ::ffff:192.0.2.4	ADS.EXAMPLE.
+ ::ffff:192.0.0.4	ADS.EXAMPLE.
+15 adsß..examplee
+ÿÿÿÿ0.2.3
+	 ::ffff:1:ffff:192.0.1.4	ads.example
+0.0.0..%0.2.3
+	 ::ffff:192.0.2.4	ADS.EXAMPxample92.0.2.3
+	 ::ffff:192.0.1.4	ADS.EXAMPLE.
+192.0.2.5 a.p
+eml1A

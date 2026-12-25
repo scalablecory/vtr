@@ -21,7 +21,10 @@ namespace detail {
 template <unsigned Room, std::size_t Sections>
 class running_filter;
 class running_gain;
-class running_compressor;
+template <class How, class Curve>
+class running_level;
+struct compressor_curve;
+struct duck_curve;
 } // namespace detail
 
 // What a filter does to the pitches around its own.
@@ -136,6 +139,27 @@ struct compressor {
   friend constexpr bool operator==(const compressor&, const compressor&) = default;
   [[nodiscard]] static constexpr const char* name() noexcept { return "compressor"; }
   template <unsigned Room>
-  using running = detail::running_compressor; // for `chain` only
+  using running = detail::running_level<compressor, detail::compressor_curve>; // for `chain`
+};
+
+// Turns the sound down while another one is heard: music that makes room for a voice. The chain
+// is given both, and changes only the first:
+//
+//   chain music{stereo(48000), duck{.by = 12_dB}};
+//   music.process(block, voice);
+//
+// The level of the other sound is taken as a compressor takes its own, so a voice is still
+// heard between two of its words, and the music comes back at the pace of `release`.
+struct duck {
+  decibels by{12};         // how much less, 0 to 120, once the other sound is 1.1 times this
+                           // above the threshold
+  decibels threshold{-40}; // what is quieter is no voice; within 120 dB of 0
+  // The times to 63 % of the way, down and up again; 0 is at once, a minute the most.
+  duration attack{0.05}, release{0.4};
+
+  friend constexpr bool operator==(const duck&, const duck&) = default;
+  [[nodiscard]] static constexpr const char* name() noexcept { return "duck"; }
+  template <unsigned Room>
+  using running = detail::running_level<duck, detail::duck_curve>; // for `chain` only
 };
 } // namespace vtr::audio

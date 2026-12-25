@@ -1,7 +1,7 @@
 [
  {
   "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
-  "from": "return R::fields::template bits<typename R::type, access::w1c, access::w1s, access::sc>();",
+  "from": "return special_of<R, access::w1c, access::w1s, access::sc>();",
   "to": "return 0;",
   "test": "regs_test",
   "why": "modify writes listed W1C, W1S and self-clearing fields back as 0"
@@ -62,5 +62,14 @@
   "test": "regs_refused_2",
   "why": "a read of a write-only register does not compile"
  },
+ {"file": "libraries/platform/regs/include/vtr/regs/regs.hpp", "from": "return (special_of<R, F::mode>() & F::mask) == F::mask;", "to": "return true;", "test": "regs_refused_10", "why": "the clear of a flag that its register does not list does not compile"},
+ {"file": "libraries/platform/regs/include/vtr/regs/regs.hpp", "from": "    requires(detail::field_of<F, R> && (F::mode == access::rw || F::mode == access::wo))\n  constexpr change& set(typename", "to": "    requires(detail::field_of<F, R>)\n  constexpr change& set(typename", "test": "regs_values_test", "filter": "not flags or read-only ones", "why": "inside modify a flag cannot be set by its name"},
+ {"file": "libraries/platform/regs/include/vtr/regs/regs.hpp", "from": "(((Special::mask & mask) == 0 || (Special::mask & mask) == mask) && ...)", "to": "((true || (Special::mask & mask) == mask) && ...)", "test": "regs_refused_11", "why": "a field that covers a flag and a plain bit does not compile"},
+ {"file": "libraries/platform/regs/include/vtr/regs/regs.hpp", "from": "bus_.template read<raw>(R::offset) & ~detail::write_zero_bits<R>() &\n                               ~mask);", "to": "bus_.template read<raw>(R::offset) & ~mask);", "test": "regs_values_test", "filter": "one read and one write", "why": "a set of several fields writes the flags as 0"},
+ {"file": "libraries/platform/regs/include/vtr/regs/regs.hpp", "from": "if constexpr (R::mode != access::wo && mask != static_cast<raw>(~0ull)) {", "to": "if constexpr (R::mode != access::wo) {", "test": "regs_values_test", "filter": "nothing to keep", "why": "a set of the whole register does not read it"},
+ {"file": "libraries/platform/regs/include/vtr/regs/wait.hpp", "from": "    if (late)\n      return false;", "to": "    if (late || clock.now() - start >= limit)\n      return false;", "test": "regs_values_test", "filter": "at its limit", "why": "the look after the limit takes place"},
+ {"file": "libraries/platform/regs/include/vtr/regs/wait.hpp", "from": "    if (device.get(field) == wanted)\n      return true;\n    if (late)\n      return false;", "to": "    if (late)\n      return false;\n    if (device.get(field) == wanted)\n      return true;", "test": "regs_values_test", "filter": "once more after the limit", "why": "a device that is ready when the limit has passed is not refused"},
+ {"file": "libraries/platform/regs/include/vtr/regs/array.hpp", "from": "if (index >= Count)", "to": "if (index > Count)", "test": "regs_values_test", "filter": "no ninth of eight", "why": "a group past the end panics"},
+ {"file": "libraries/platform/regs/include/vtr/regs/array.hpp", "from": "First + Stride * index", "to": "First + 4 * index", "test": "regs_values_test", "filter": "no ninth of eight", "why": "the groups are a stride apart"},
  {"file": "libraries/platform/regs/include/vtr/regs/sim.hpp", "from": "\"there is no register at this offset\"", "to": "\"no error\"", "test": "regs_test", "filter": "each kind of fault", "why": "two values have the same text"}
 ]

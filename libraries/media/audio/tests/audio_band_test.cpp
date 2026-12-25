@@ -10,6 +10,7 @@
 #include <vector>
 #include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio_dynamics/band.hpp>
 #include <vtr/audio_sample/sound.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -286,6 +287,46 @@ TEST_CASE("hold_back: sounds beyond all bounds stay finite, and do not stay") {
   runs.process(silence);
   CHECK(std::ranges::all_of(silence, [](float x) { return std::isfinite(x); }));
 }
+TEST_CASE("hold_back: a short notice catches a note that a long one lets pass") {
+  const auto after = [](audio::duration notice) {
+    const auto heard =
+        through(tone(80, 0.6, 4800), audio::hold_back(80_Hz, {.q = 1.5,
+                                                              .ratio = 10,
+                                                              .punch = 0,
+                                                              .attack = audio::duration(0.005),
+                                                              .notice = notice}));
+    return db(height(heard, 80, 1200) / 0.6); // from 75 to 100 ms after it began
+  };
+  CHECK(after(audio::duration(0.03)) < -14);
+  CHECK(after(audio::duration(0.5)) > after(audio::duration(0.03)) + 2);
+}
+TEST_CASE("hold_back: the named beginnings are those of audio-dynamics") {
+  namespace dynamics = vtr::audio_dynamics;
+  const auto same = [](double hz, audio::holding how, const dynamics::config& there) {
+    // Two notes and a pause, in the band and beside it.
+    auto sound = tone(hz, 0.7, 9600);
+    std::ranges::copy(tone(hz * 1.5, 0.4, 9600), std::back_inserter(sound));
+    sound.resize(24000);
+    std::ranges::copy(tone(hz, 0.5, 9600), std::back_inserter(sound));
+    const auto heard = through(sound, audio::hold_back(audio::hertz(hz), how));
+    const auto plan = dynamics::prepare(rate, there);
+    REQUIRE(plan);
+    dynamics::workspace<1> memory;
+    dynamics::processor band;
+    REQUIRE(band.bind(*plan, {.channels = 1}, memory));
+    double most = 0, changed = 0;
+    for (std::size_t i = 0; i < sound.size(); ++i) {
+      double sample = static_cast<double>(sound[i]);
+      REQUIRE(band.process(std::span(&sample, 1)));
+      most = std::max(most, std::fabs(sample - static_cast<double>(heard[i])));
+      changed = std::max(changed, std::fabs(sample - static_cast<double>(sound[i])));
+    }
+    CHECK(changed > 0.2); // it does hold something back
+    CHECK(most < 0.0015); // the two thresholds are 0.01 dB apart
+  };
+  same(73, audio::holding::bass_notes(), dynamics::config::bass_notes(73));
+  same(6000, audio::holding::hiss(), dynamics::config::hiss());
+}
 TEST_CASE("hold_back: a setting that cannot be is refused by name, and the old one stays") {
   using audio::error;
   audio::chain room{audio::mono(8000), audio::hold_back(100_Hz)};
@@ -312,6 +353,7 @@ TEST_CASE("hold_back: a setting that cannot be is refused by name, and the old o
   CHECK_EQ(set(100_Hz, {.punch = 1.1}), setting);
   CHECK_EQ(set(100_Hz, {.attack = audio::duration(0)}), setting);
   CHECK_EQ(set(100_Hz, {.release = audio::duration(61)}), setting);
+  CHECK_EQ(set(100_Hz, {.notice = audio::duration(0)}), setting);
 
   const auto no =
       audio::chain_for(vtr::audio_sample::sound(audio::mono(8000), 1), audio::hold_back(5_kHz));

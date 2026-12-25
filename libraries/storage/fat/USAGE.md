@@ -206,7 +206,7 @@ the power once more ([below](#when-the-power-goes)):
 
 <!-- output: examples/fat_station.out -->
 ```text
-2300 power cuts, something lost 0 times
+2500 power cuts, something lost 0 times
       11 cellar-station.txt
       25 cellar-log.txt
 started
@@ -215,7 +215,7 @@ the power went while something was written, and the card is repaired
 ```
 
 While it is open, a drive holds 8 KB of memory for a card with blocks of 512 bytes. An
-`append` to an open drive is two writes and two flushes, and a `keep` is eleven flushes.
+`append` to an open drive is two writes and two flushes, and a `keep` is twelve flushes.
 A card takes a moment for each, and wears a little: keep settings when they change, not
 every second.
 
@@ -368,7 +368,7 @@ station two hundred times on a card that is too small for that:
 ```text
 nothing known is on this disk: see that it is the right one
 To erase it and use it for the log, press the button for ten seconds.
-300 power cuts: lines were missing after 0
+340 power cuts: lines were missing after 0
 a card of 64 KB after 200 starts: files 119 to 200, the last of 2026-12-24 with 351 bytes
 ```
 
@@ -545,6 +545,9 @@ void tell(drive_type& drive) {
     std::printf("files that may have lost their last lines: %u\n", repaired->tails);
 }
 ```
+
+It counts a file that lost whole clusters. A smaller loss leaves no trace, so 0 does not
+prove that every line is there.
 
 To keep such lines, mount the card yourself, as the first program does, and call
 `fat::repair` with `{.keep_tails = true}` before a drive writes to it. The file then goes

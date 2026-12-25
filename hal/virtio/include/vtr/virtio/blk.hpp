@@ -22,7 +22,8 @@
 // shorter than the data and status a read needs (or the status alone) is io_failure.
 // Cancellation is not forwarded: a virtio-blk request cannot be withdrawn, so a canceled
 // operation completes when the device answers. A device that stops answering is recovered
-// with shutdown() (reset, then every operation fails with error::closed); one that sets
+// with shutdown() (reset, then every operation fails with error::closed), which
+// virtio::timed_disk (timed_disk.hpp) does by itself after a time; one that sets
 // DEVICE_NEEDS_RESET is found by check_device() (call it on a configuration-change
 // interrupt or a timer), which does the same with io_failure.
 //
@@ -139,10 +140,19 @@ enum class blk_init_error : std::uint8_t {
 
 inline constexpr unsigned blk_config_read_attempts = 100;
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth = 32>
+// A device that nobody watches: it has no code or state for the time of each request, which
+// virtio::timed_disk (timed_disk.hpp) adds.
+struct unwatched {
+  static constexpr bool watches = false;
+  using owner = unwatched; // who may call the private functions
+};
+
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth = 32,
+          class Watch = unwatched>
 class blk_device {
   static_assert(Dma::coherent, "virtio::blk_device needs a cache-coherent DMA domain");
   static_assert(QueueDepth >= 1 && QueueDepth <= blk_max_queue / 3);
+  friend typename Watch::owner;
 
   enum class kind : std::uint8_t { read, write, flush };
   struct payload {
@@ -276,6 +286,7 @@ private:
   bool in_use_[QueueDepth]{};
   table_type table_;
   blk_stats stats_{};
+  [[no_unique_address]] Watch watch_;
 };
 
 } // namespace vtr::virtio

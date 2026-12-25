@@ -1,6 +1,6 @@
 // drive: each call with each of its coroutine frames refused in turn, on a closed drive and on an
 // open one: it says so, and neither the card nor the drive is worse for it.
-#include "fixture.hpp"
+#include "kit.hpp"
 
 #include <array>
 #include <vtr/allocators/testing/refuse_nth.hpp>
@@ -11,30 +11,29 @@ using refused_frames::refuse_nth;
 namespace {
 
 constexpr std::string_view ours = "/station-7.csv", settings = "/station-7.txt";
-using fat_drive = fat::drive<slot>;
 
 struct call {
   const char* name;
-  task<void> (*work)(fat_drive&);
+  task<void> (*work)(test_drive&);
 };
 
-task<void> load(fat_drive& on) {
+task<void> load(test_drive& on) {
   static std::array<char, 64> memory;
   (void)co_await on.load(ours, memory);
 }
-task<void> holds(fat_drive& on) { (void)co_await on.holds(ours); }
+task<void> holds(test_drive& on) { (void)co_await on.holds(ours); }
 const call calls[] = {
-    {"open", [](fat_drive& on) { return on.open(); }},
-    {"append", [](fat_drive& on) { return on.append(ours, "two\n"); }},
-    {"keep", [](fat_drive& on) { return on.keep(settings, "21 degrees\n"); }},
+    {"open", [](test_drive& on) { return on.open(); }},
+    {"append", [](test_drive& on) { return on.append(ours, "two\n"); }},
+    {"keep", [](test_drive& on) { return on.keep(settings, "21 degrees\n"); }},
     {"load", load},
     {"holds", holds},
-    {"repair", [](fat_drive& on) { return on.repair(); }},
-    {"close", [](fat_drive& on) { return on.close(); }},
+    {"repair", [](test_drive& on) { return on.repair(); }},
+    {"close", [](test_drive& on) { return on.close(); }},
 };
 
 // The call with its n-th frame refused; the frames of this one and its callers are there.
-task<void> refused_at(fat_drive& on, const call& of, std::size_t n, std::size_t count,
+task<void> refused_at(test_drive& on, const call& of, std::size_t n, std::size_t count,
                       bool& refused) {
   const refuse_nth refusal(n, count);
   struct note {
@@ -50,8 +49,9 @@ const std::vector<std::byte>& prepared(bool marked) {
     card one(4096);
     slot in;
     in.put(one);
-    fat_drive on(in, {.ours = ours});
-    REQUIRE(run(in, on.erase_and_format()).ok());
+    test_drive on(in, {.ours = ours});
+    // Few clusters: exFAT's repair has a frame for each.
+    REQUIRE(run(in, on.erase_and_format({.sectors_per_cluster = kit::is_exfat ? 64u : 0u})).ok());
     REQUIRE(run(in, on.keep(settings, "20 degrees\n")).ok());
     REQUIRE(run(in, on.append(ours, "one\n")).ok());
     const auto sound = one.bytes();
@@ -72,7 +72,7 @@ TEST_CASE("a refused frame does not make a drive write that was opened for readi
       card one(prepared(true));
       slot in;
       in.put(one);
-      fat_drive on(in, {.ours = "/another.txt"});
+      test_drive on(in, {.ours = "/another.txt"});
       REQUIRE(run(in, on.open({.read_only = true})).ok());
       bool refused = false;
       (void)run(in, refused_at(on, each, frame, refuse_nth::every_later, refused));
@@ -102,7 +102,7 @@ TEST_CASE("a refused frame leaves the files as they were or changed, and the nex
             card one(prepared(marked));
             slot in;
             in.put(one);
-            fat_drive on(in, {.ours = ours});
+            test_drive on(in, {.ours = ours});
             if (open)
               REQUIRE(run(in, on.open()).ok());
             bool refused = false;
@@ -120,12 +120,11 @@ TEST_CASE("a refused frame leaves the files as they were or changed, and the nex
             if (!leave)
               check(run(in, on.append(ours, "three\n")).ok(), "the next call fails");
             check(run(in, on.close()).ok(), "it cannot be closed");
-            const std::string log = loaded<fat_kit>(one, ours),
-                              kept = loaded<fat_kit>(one, settings);
+            const std::string log = loaded(one, ours), kept = loaded(one, settings);
             const std::string end = leave ? "" : "three\n";
             check(log == "one\n" + end || log == "one\ntwo\n" + end, "the lines");
             check(kept == "20 degrees\n" || kept == "21 degrees\n", "the settings");
-            fat_kit::volume v(one);
+            bare_volume v(one);
             // A drive that the refusal closed leaves the volume marked, for the next one to repair.
             if (stays || !leave)
               check(v.mount(true) && v.faults() == 0, "the volume");

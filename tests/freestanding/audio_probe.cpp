@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <span>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio/limiter.hpp>
 #include <vtr/audio/loudness.hpp>
 #include <vtr/audio/player.hpp>
+#include <vtr/audio/rate.hpp>
 #include <vtr/audio_sample/decoder.hpp>
 #include <vtr/audio_sample/dither.hpp>
 #include <vtr/audio_transition/switcher.hpp>
@@ -74,6 +76,12 @@ bool audio_probe(std::span<const std::byte> file, std::span<float> room, double 
   good = good && bell.play(sound, {.again = true}) && bell.fade_to(sound, audio::duration(1)) &&
          bell.fill(room) == 0 && box.process(room) == 0 &&
          box.set(vtr::contour::enhancer{.treble_db = 4}).has_value();
+
+  audio::player<2, audio::same_rate> small(audio::stereo(48000));
+  audio::chain call{audio::stereo(8000), audio::to_rate(48_kHz), audio::limiter{}};
+  const auto step = call.process(*block, room);
+  good = good && small.play(sound) && small.fill(room) == 0 && step.taken <= block->size() &&
+         call.end(room) + call.needed(480) > 0;
 
   const auto hum = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
   const auto curve = vtr::gain_curve::leveler::prepare({.makeup_db = 6});

@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/json/bind.hpp>
 
 namespace json = vtr::json;
@@ -18,8 +18,7 @@ struct settings {
 };
 
 void start(std::string_view text) {
-  std::byte room[256];
-  vtr::alloc::arena notes(room);
+  auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const auto wanted = json::read<settings>(text, notes);
   if (!wanted) {
     const std::string_view where = wanted.error().pointer;

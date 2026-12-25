@@ -20,6 +20,36 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What machine this is, and buffers that a device still has** (decision 0250, landed
+  whole): `topology` knows a container's quota and a network card's node, `machine` has
+  `transfers` (a buffer stays with the device until the device is done, also when the wait
+  for it was given up), `console_on` and `board_check`. In `pci`, `register_window::most` is
+  the whole BAR by default; it was 0, which mapped nothing.
+- **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
+  `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
+  `rename()` it leaves no senseless name after a power cut: one flush more now and then, and
+  about 400 bytes in an image that makes files. `sd::high_speed_card` has `find_medium()`;
+  without it a drive said "no card" with the card in its slot.
+- **An arena says where its memory comes from** (decision 0251, landed whole):
+  `alloc::arena_from(buffers, alloc::then_heap)`, `alloc::only`, `arena_vector`,
+  `arena_array`, and `lease::append(text)`. `arena_memory` is `page_supply` now, with the old
+  name as an alias. When a pool is empty, the heap gives a page of a buffer's size, not a
+  block for each piece. A Debug build overwrites memory that is given back with 0xdd in
+  arenas and pools: 722 tests of the dependents, yours included, read none of it.
+  `hello_web`: -16 bytes on kvm-x86_64. When you write the guides of `http` and `http3`,
+  their examples `pipeline_client.cpp` and `hello.cpp` are the first that the new names help.
+- **A sound at another sample rate** (decision 0247, landed whole): the new library
+  `signal-resample`, and in `audio` a limiter, `duck` and a `player` that converts.
+- **Names from the machine's own settings** (12m batch 5, decision 0248, landed whole): the
+  new `dns-linux` and `dns-windows` look a host up as the machine is configured to. `dns` has
+  two more enumerators, `connect_status::no_resources` and `status::local_name`; a `switch`
+  without a `default` over either needs a line, which your two have (`plan/claims.md`, "M5's
+  path"). `local_name` means that a `.local` name is asked by mDNS, not of a name server.
+- **The clock board tells the Pi "PPS was at your clock X"** and obeys the Pi's commands
+  (12m batch 8, decision 0249, landed whole). `gpsdo` says "cannot tell" when two receivers
+  drift apart too slowly for its quartz to judge. `robust`, `stability`, `estimation` and
+  `oscillator` have a call for each task of their guides. Nothing of `ntp` or `hello_web`
+  changes (+0 bytes).
 - **Twelve usage guides are yours to take; the PC does not write them** (the owner's word,
   2026-12-24): `http`, `http2`, `http3`, `web`, `qpack`, `quic`, `netstack`, `ntp`, `tls`,
   `tls-stream`, `async-io` and `uring`. `plan/claims.md`, "Free to take", says what a guide
@@ -35,9 +65,10 @@ Since a596484f9:
   `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
-  driver's `testing/` now, so the web app's twins include them from there. The network driver
-  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
-  The images of `hello_web` and of the Pi's web app: +0 bytes.
+  driver's `testing/` now, so the web app's twins include them from there. With step 7
+  a Pi 3B has the sockets and its network at once: `pi::network_socket` (tried on QEMU with a
+  USB adapter, and with the Pi's own chip on models only). `virtio::timed_disk` ends each
+  request of a disk that has given up. The images of `hello_web` and of the Pi's web app: +0 bytes.
 - **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
   `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
   answer in a browser as they do natively, to the bit. No tier runs the preset, and

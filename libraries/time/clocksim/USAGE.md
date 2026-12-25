@@ -250,7 +250,8 @@ Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubr
 This project's network time client, its GPS-disciplined oscillator and the libraries
 beside them are tested against it. How the oscillator's jitter grows with time is compared
 with the formula. No model was compared with a real oscillator yet. `hat.hpp` is the
-simulation of one board, the GPSDO HAT, and of no use without it.
+simulation of one board, the GPSDO HAT, with the clock that a Raspberry Pi gives it, and of
+no use without that board.
 
 - Held by the release check: `tests/hat_loop_test.cpp`.
 - Held by the release check: `tests/hat_test.cpp`.

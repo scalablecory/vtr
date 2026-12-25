@@ -6,6 +6,10 @@ unlicensed (decision 0001).
 
 ## Unreleased
 
+- `lease::append` takes a text or bytes and copies them: `letter.append("Dear Anna,")`. A
+  text that does not fit panics, as `append(n)` does. Of a literal it takes all but the 0
+  that ends it; an array of `char` that can be written to does not compile, because
+  nothing says how much of it is text (decision 0251).
 - Fix: a `chain` that was moved from is empty. It kept its size without its pieces, and
   `consume` on it read past the array.
 - Changed behaviour: a piece of no bytes takes no place in a `chain`: `push_back` lets it

@@ -7,6 +7,7 @@
   source or a sink of the program's, without the heap (decision 0247 item 6). `problem` says
   why something was not read or written. New hazards: saving over a song loses its title, a
   recording that was stopped is `.part`.
+- `load(path, {.rate = 48000})`: the sound at the rate that the program has (item 27).
 - `reader` takes two kinds of file that it refused: a length of 0xFFFFFFFF, which is read to
   the end of the bytes (`open_ended` tells), and a last pad byte that is missing.
 - The examples use the new calls. The component depends on `audio-sample`.

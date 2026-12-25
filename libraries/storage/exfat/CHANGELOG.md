@@ -6,8 +6,14 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `exfat::drive` (`vtr/exfat/drive.hpp`), a card or a disk with its volume in one
+  object: `append`, `keep` and `load` find, mount and repair by themselves (library
+  `drive`, decision 0245). The guide has `exfat_drive.cpp` in place of `exfat_keep.cpp`,
+  which did a part of it by hand.
+- Fixed: a writable mount that asks for a repair, because the bitmap calls a cluster of the
+  bitmap, the up-case table or the root free, wrote VolumeDirty all the same. It writes
+  nothing now, and `repair()` writes the mark.
 - New: `domain_of` and `to_errc`, for a caller that throws an `error`.
-  Usage guide unchanged: its programs get errors as values.
 - Fixed: a `sync()` after a failed one could report success for lost data. What the volume
   still has is now written again; when it no longer has all of it, changes, `sync()` and
   `unmount()` fail with the new `error::writes_lost` until another mount

@@ -1,0 +1,133 @@
+// What the resolvers that take their name servers from the machine have in common:
+// net::resolver from its addresses, and the system_resolvers of dns-linux and dns-windows from
+// the system's settings. A base for these three, not a resolver for a program: for servers of
+// its own a program has dns::resolver.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/allocators/allocator.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/dns/host_text.hpp>
+#include <vtr/dns/hosts.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/dns/server_order.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/within.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/random/siphash.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::dns {
+
+// The sockets, the buffers, the list of servers and the calls. Who derives from it has
+// `look_up(host_text, type, stop)`, a task of a dns::result or of a type derived from it, and
+// makes this its friend.
+template <class Sockets, class Streams, io::timer_service Timers>
+class machine_resolver {
+  using resolver_type = resolver<Sockets, Timers, 8, alloc::default_pool, Streams, silent_last>;
+
+public:
+  using endpoint = typename resolver_type::endpoint;
+
+  machine_resolver(const machine_resolver&) = delete;
+  machine_resolver& operator=(const machine_resolver&) = delete;
+
+  // The addresses of `host`, whose text is copied here. How it ended is `code`, and a failure
+  // to find an address is no exception. Throws: out_of_space for a frame.
+  template <class Self>
+  auto resolve(this Self& self, std::string_view host, family kind, io::cancel_token stop = {}) {
+    return self.look_up(host_text(host), record_type(kind), stop);
+  }
+  // At most `limit` long: `timed_out` then, and `canceled` when `stop` came first. Awaited at
+  // once.
+  template <class Self>
+  auto resolve(this Self& self, std::string_view host, family kind, time::duration limit,
+               io::cancel_token stop = {}) {
+    return io::within(*self.timers_, limit, stop,
+                      [&](io::cancel_token either) { return self.resolve(host, kind, either); });
+  }
+  // The form that dns::connector calls, with type_a or type_aaaa.
+  template <class Self>
+  auto resolve(this Self& self, const char* host, std::uint16_t type, io::cancel_token stop) {
+    return self.look_up(host_text(host ? std::string_view(host) : std::string_view()), type, stop);
+  }
+
+  // Forgets what the servers said, and which of them were silent: for a network that is back.
+  void flush() noexcept { resolver_.flush(); }
+  // The servers in the order that they are asked in, a silent one aside.
+  [[nodiscard]] std::span<const endpoint> servers() const noexcept {
+    return std::span(servers_).first(server_count_);
+  }
+  [[nodiscard]] const resolver_stats& stats() const noexcept { return resolver_.stats(); }
+
+protected:
+  static constexpr std::size_t max_servers = resolver_type::max_servers;
+  using server_list = std::array<endpoint, max_servers>;
+
+  // Counts a lookup while it is under way, whichever way it ends.
+  class counted {
+  public:
+    explicit counted(machine_resolver& of) noexcept : count_(of.lookups_) { ++count_; }
+    counted(const counted&) = delete;
+    counted& operator=(const counted&) = delete;
+    ~counted() { --count_; }
+
+  private:
+    unsigned& count_;
+  };
+
+  // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it
+  // is 512 at most.
+  machine_resolver(Timers& timers, Sockets sockets, Streams streams, const random::key& seed,
+                   std::uint32_t buffer_size)
+      : timers_(&timers), sockets_(std::move(sockets)), streams_(std::move(streams)),
+        buffers_(buffer_size), resolver_(sockets_, streams_, timers, buffers_, {.seed = seed}) {}
+  // Its lookups have ended before.
+  ~machine_resolver() { VTR_ASSERT(lookups_ == 0); }
+
+  [[nodiscard]] time::instant now() const noexcept { return timers_->now(); }
+  [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_; }
+
+  // Servers other than those that it has are asked from now on, and what the old ones said is
+  // forgotten; the same ones change nothing.
+  void take_servers(std::span<const endpoint> now) noexcept {
+    if (std::ranges::equal(now, servers()))
+      return;
+    std::ranges::copy(now, servers_.begin());
+    server_count_ = now.size();
+    resolver_.set_servers(servers());
+  }
+
+  // What is known of `host` without a server (known_here), for a type that is an address's.
+  [[nodiscard]] std::optional<result> known(const host_text& host, std::uint16_t type,
+                                            std::string_view hosts) const noexcept {
+    if (!host.c_str() || (type != type_a && type != type_aaaa))
+      return std::nullopt;
+    return known_here(host.view(), type == type_a ? family::ipv4 : family::ipv6, hosts, now());
+  }
+  // Asks the servers. `host` stays until the task has begun.
+  vtr::task<result> ask(const host_text& host, std::uint16_t type, io::cancel_token stop) {
+    return resolver_.resolve(host.c_str(), type, stop);
+  }
+
+private:
+  Timers* timers_;
+  server_list servers_{};
+  std::size_t server_count_ = 0;
+  unsigned lookups_ = 0; // under way
+  Sockets sockets_;
+  Streams streams_;
+  paged_buffer_pool<> buffers_;
+  resolver_type resolver_;
+};
+
+} // namespace vtr::dns

@@ -81,4 +81,7 @@ certificate whose purposes Windows does not tell is not trusted.
 
 ## Benchmarks
 
-None: it runs once, when a program starts.
+`x509_windows_bench`: reading the user's list of authorities takes 2.8 ms, once, when a
+program starts (2026-12-25, AMD Ryzen 9 5950X, windows-clang,
+`tools/bench/collect.py --runs 5 --preset windows-clang`, under the measurement lock,
+1-minute load 0.90 to 0.98 in WSL2, which does not count the programs of Windows itself).

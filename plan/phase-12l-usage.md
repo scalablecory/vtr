@@ -531,8 +531,21 @@ parts of the same area, each closed as a batch.
         `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
         later piece of the same packet starts a new one, which its IPv6 half no longer
         does (RFC 5722).
-- [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+- [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
+      `net-config`, `net-config-testing`.
   - [ ] `ntp`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to take").
+  - [x] `net-config-testing` (2026-12-24): an informed demo. `today:` network namespaces with
+        dnsmasq and avahi: not measured, since they run in real time. A fresh agent wrote a
+        wall display that counts scanners, on a cable that loses frames. It did not compile
+        as written: the guide had not said that `laptop_finds` gives a `std::optional`. With
+        that corrected it gave the right numbers for three seeds. The second reader read the
+        guide against the code and corrected: what each of the two seeds changes, which
+        server knows which manner, when a new manner shows, that a task which never waits
+        stops the clock, that the tables are not those of an image, and what the servers do
+        not check. It doubted the grade "shippable", rightly.
+  - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
+        `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
+        from `dns-windows`' guide yet.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:
@@ -608,8 +621,8 @@ parts of the same area, each closed as a batch.
         what keeps the security libraries from "shippable" (the alternative: grade the
         interface alone, and state the review beside it).
 - [x] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
-      `spi-nor`.
-  - [x] Grades: all eight are informed demos, each with a 12m item.
+      `spi-nor`, and later `kept` and `drive`.
+  - [x] Grades: all ten are informed demos, each with a 12m item.
   - [x] Alternatives today, for the last six. `block`: a file with `fsync` and `rename`, or
         SQLite, and for testing `kill -9`, which was measured: 200 kills of a program that
         never flushes lost nothing, where the disk in memory lost the score in 423 of 1000

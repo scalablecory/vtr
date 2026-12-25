@@ -3,6 +3,9 @@ project(vtr-pools VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME pools KIND portable HEADER_ONLY DEPS core buffer allocators)
+# A Debug build overwrites the memory that goes back to a pool or an arena (buffer_pool.hpp).
+# On the interface: the pools are headers, so whoever includes them needs the same answer.
+target_compile_definitions(vtr_pools INTERFACE $<$<CONFIG:Debug>:VTR_DEBUG_FILL>)
 vtr_test(NAME pools_test SOURCES tests/pools_test.cpp DEPS pools)
 vtr_test(NAME pools_paged_test SOURCES tests/pools_paged_test.cpp DEPS pools)
 vtr_test(NAME pools_object_test SOURCES tests/pools_object_test.cpp DEPS pools)

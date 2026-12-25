@@ -5,14 +5,15 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 each killed.
 
 - `contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with chunked
-  deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints), packet,
-  clock, memory-provider and entropy contracts, every fixture converted (the thrown kinds
-  and the leases back in the pool); `stream::abort()` read by the peer before and after
-  the reset arrived; a port unreachable (`refuse_unbound`) a value on the next receive,
-  once; `faulty_provider` against the paging contract, its huge pages granted and refused,
-  and its refused decommit; `faulty_allocator`'s refusals after a count, beyond its page
-  limit and by a seeded probability, its recovery, and a `paged_buffer_pool` over it
-  refused a slab and growing after.
+  deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints), packet, clock
+  (standing still, and moving at each reading), memory-provider and entropy contracts,
+  every fixture converted (the thrown kinds and the leases back in the pool);
+  `stream::abort()` read by the peer before and after the reset arrived; a port
+  unreachable (`refuse_unbound`) a value on the next receive, once; `faulty_provider`
+  against the paging contract, its huge pages granted and refused, and its refused
+  decommit; `faulty_allocator`'s refusals after a count, beyond its page limit and by a
+  seeded probability, its recovery, and a `paged_buffer_pool` over it refused a slab and
+  growing after.
 - `lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

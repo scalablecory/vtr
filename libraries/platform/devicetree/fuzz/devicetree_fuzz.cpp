@@ -1,11 +1,64 @@
 // Fuzzes the flattened device tree reader: parse, then every accessor over every node
 // (paths, compatibles, phandles, reg with the parent's cells, strings), which must stay in
 // bounds and terminate on whatever parse accepted.
+// The questions about the whole board must agree with each other too.
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
+
+namespace {
+
+// `walked` nodes were given by each_node, which stops at 4096.
+void ask_board(const dt::blob& tree, std::size_t walked) {
+  std::size_t all = 0, used = 0;
+  for (const dt::node each : tree.nodes(dt::every)) {
+    ++all;
+    (void)each.text("model");
+  }
+  for (const dt::node each : tree.nodes())
+    used += each.in_use();
+  if (used > all || (walked < 4096 && walked != all))
+    __builtin_trap();
+  for (const dt::node each : tree.compatible("arm,pl011"))
+    if (!each.compatible("arm,pl011"))
+      __builtin_trap();
+
+  std::array<dt::cpu, 4> room;
+  const auto cpus = tree.cpus(room);
+  for (std::size_t i = 1; i < cpus.listed.size(); ++i)
+    if (cpus.listed[i].id == cpus.listed[i - 1].id)
+      __builtin_trap();
+  if (const auto console = tree.console())
+    (void)tree.dma_address(console->node, 0x1000, 0x1000);
+
+  // Free memory is in order, its pieces apart, and none of it is reserved.
+  const dt::memory own[] = {{0x4000'0000, 0x20'0000}, tree.where()};
+  const auto free = tree.usable_memory<8>(own);
+  if (!free)
+    return;
+  const dt::memory* before = nullptr;
+  for (const dt::memory& piece : *free) {
+    if (piece.size == 0 || piece.end() < piece.address)
+      __builtin_trap();
+    if (before && before->end() >= piece.address)
+      __builtin_trap();
+    before = &piece;
+    if (piece.address < own[0].end() && own[0].address < piece.end())
+      __builtin_trap();
+    for (std::size_t i = 0; i < 64; ++i) {
+      const auto kept = tree.reservation(i);
+      if (!kept)
+        break;
+      if (piece.address <= kept->address && kept->address < piece.end() && kept->size != 0)
+        __builtin_trap();
+    }
+  }
+}
+
+} // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   const auto b =
@@ -63,5 +116,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (const auto p = chosen->find("stdout-path"))
       if (const auto s = p->string())
         (void)b->resolve(*s);
+  ask_board(*b, nodes);
   return 0;
 }

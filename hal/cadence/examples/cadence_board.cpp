@@ -25,14 +25,6 @@ struct board_lines { // your start-up's: opens a line that its interrupt handler
 };
 using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-struct served { // the controller holds its interrupt until acknowledge()
-  controller& card;
-  bool poll() {
-    const bool told = card.acknowledge() != 0;
-    return card.poll() || told;
-  }
-};
-
 vtr::task<void> look_around(controller& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop,
                             vtr::io::ipv4_address network, unsigned& machines) {
   const print_function print = &vtr::aarch64::print;
@@ -64,8 +56,7 @@ unsigned scan_network(vtr::exec::executor& loop, vtr::aarch64::idle_source& idle
     vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;
   }
-  served device{card};
-  vtr::exec::on_line card_line(interrupts, 0, device);
+  vtr::exec::on_line card_line(interrupts, 0, card);
   unsigned machines = 0;
   vtr::exec::run(loop, look_around(card, buffers, loop, network, machines), idle, interrupts,
                  card_line);

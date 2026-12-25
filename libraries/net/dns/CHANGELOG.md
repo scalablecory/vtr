@@ -4,15 +4,40 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Short names (decision 0248): `search_list`, `parse_search_line`, `parse_ndots` and
+  `system_result`, whose `full_name()` says which name was found. `system_resolver`
+  completes a name without a dot, or with fewer than the system's `ndots`; `resolver` and
+  `net::resolver` still do not.
+- `either_family_sockets` and `either_family_streams`: IPv4 sockets where a machine has no
+  IPv6 ones.
+- `machine_resolver` and `searching_resolver`, what `net::resolver` and the two
+  `system_resolver`s share. `files_error` and `system_files_stats` came here from
+  `dns-linux`.
+- With `silent_last` a server that no query can be sent to costs a lookup no time. It took
+  2 s of each lookup, an IPv6 server on a machine without IPv6 for one.
+- `resolve(name, family, limit, stop)` (decision 0248): the name is a `std::string_view`
+  copied at the call, `family` is `ipv4` or `ipv6`, and `limit` or `stop` or both may be
+  left out. An empty name, one with a NUL and one that is too long are `bad_name` there.
+- `describe` for `status` and `connect_status`.
+- `silent_last`, a sixth template parameter of `resolver` (`Order`, `as_given` by
+  default): a server that is silent twice in a row is asked last for five minutes.
+- `hosts.hpp`: `find_in_hosts`, the addresses of a name in a hosts(5) text (new fuzz
+  target `dns_hosts_fuzz`), and `known_here`, the names that no server is asked for:
+  `localhost`, `.local`, `.invalid`, `.onion`. `names_a_server` in `resolv_conf.hpp`.
+- `testing::server_script::negative_ttl`: how long the scripted server's "there is no such
+  name" may be remembered.
+- **Changed**: new values at the end of two enumerations, which a `switch` without a
+  `default` has to name: `status::local_name`, which only `known_here` gives, and
+  `connect_status::no_resources`, which was `resolver_failure`.
 - **Changed**: a failed lookup (`server_failure`, `timed_out`) is remembered (RFC 9520,
   decision 0236): for `config::failure_ttl` (1 s), doubling to `config::max_failure_ttl`
   (30 s) while it goes on failing. Until `result::expires` the same lookup gives the same
   failure with `from_cache` true, and asks no server; `resolver_stats::failure_hits`
   counts them. `set_servers` and `flush` forget them. New hazard: "A failure is
   remembered".
-- **Changed**: `config::attempts` is 1 to 3 (RFC 9520 3.1), and a server given twice is one
-  server. The constructor throws `invalid_argument` (`config_error`) for a config outside
-  its ranges.
+- **Changed**: `config::attempts` is 1 to 3 (RFC 9520 3.1), and a server given twice is
+  one server. The constructor throws `invalid_argument` (`config_error`) for a config
+  outside its ranges.
 - Fix: the doubled wait stops at the longest duration and does not overflow.
 - A lookup that finds no socket or no buffer, at any step, ends at once with
   `no_resources` (decision 0124 item 3). It waited out every attempt, 6 s by default. A
@@ -36,8 +61,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fix: a racing connect whose second lookup's or an attempt's frame was refused panicked,
   as it left while its other children ran. It cancels them, waits for their end and then
   throws `out_of_space`.
-- The IPv4 `connector` has a `coroutine_frame_allocator()` too: the default pool, where its
-  frames came from already.
+- The IPv4 `connector` has a `coroutine_frame_allocator()` too: the default pool, where
+  its frames came from already.
 - The racing connect's children carry no async frame header (decision 0107 item 1): each
   child's promise holds its group's address plus `async_end_tag`, and what its body lets
   escape goes straight into the group. A program without throw-trace's capture gets their
@@ -81,9 +106,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; a
   lookup no longer ends `no_resources` for want of a timer.
 - TCP retry of a truncated answer (RFC 7766 5; review P9A-17, `rfc1035.md` row 22): a
-  fifth template parameter `Streams` (a `stream_source`; `no_streams` by default, with none
-  of its code or fields) and a constructor taking it. One connection per retry, two-byte
-  length framing, bounded by the attempt's wait and the pool's lease;
+  fifth template parameter `Streams` (a `stream_source`; `no_streams` by default, with
+  none of its code or fields) and a constructor taking it. One connection per retry,
+  two-byte length framing, bounded by the attempt's wait and the pool's lease;
   `resolver::tcp_stats()` (`resolver_tcp_stats`). The judging of an answer moved into
   `judge` (shared by both transports).
 
@@ -98,9 +123,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   attempt (`no_resources`) instead of waiting with no bound; an empty NOERROR without an
   SOA from a server that does not recurse, or with NS records (a referral), moves to the
   next server (`resolver_stats::referrals`; `response::referral`,
-  `response::recursion_available`); a canceled lookup ends with `status::canceled`, and its
-  send takes the token; `named_endpoint` over IPv6 falls back to the A record, mapped, when
-  the name has no AAAA. Query ports are random per query on the native stack (netstack
-  draws a peerless port with RFC 6056 algorithm 1), and `uring::udp_socket_source` gives
-  kernel sockets; both pass the socket source contract
+  `response::recursion_available`); a canceled lookup ends with `status::canceled`, and
+  its send takes the token; `named_endpoint` over IPv6 falls back to the A record, mapped,
+  when the name has no AAAA. Query ports are random per query on the native stack
+  (netstack draws a peerless port with RFC 6056 algorithm 1), and
+  `uring::udp_socket_source` gives kernel sockets; both pass the socket source contract
   (`vtr/io/testing/socket_source_contract.hpp`).

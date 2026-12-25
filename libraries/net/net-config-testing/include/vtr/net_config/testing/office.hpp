@@ -9,8 +9,9 @@
 //   stop.request_cancel();
 //   const bool ended = office.run_to_the_end();
 //
-// One cable with a machine that has no address yet, a DHCP server and a DHCPv6 server on 10.0.0.1,
-// and a router's advertisements. Neighbors with names come with add_neighbor. Not for images.
+// One cable with a machine that has no address yet, a DHCP server, a DHCPv6 server and a name
+// server on 10.0.0.1, and a router's advertisements. Neighbors with names come with add_neighbor.
+// Not for images.
 #pragma once
 
 #include <cstddef>
@@ -23,6 +24,8 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/dns/testing/server.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
@@ -59,6 +62,13 @@ public:
   // A test may change these at any time.
   dhcp_server dhcp;
   dhcp6_server dhcp6;
+  // The name server, at the servers' addresses: 10.0.0.1, 2001:db8::53 (which the DHCPv6 server
+  // tells of) and 2001:db8:0:1::53 (the router). It knows www.example.com, and what a test
+  // writes into the other seven places of `hosts`; `mode` is its manner.
+  dns::testing::server_script name_server{
+      .hosts = {{{.name = "www.example.com",
+                  .address = io::ipv4_address::from_octets(192, 0, 2, 10),
+                  .address6 = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 2, 0, 0, 0, 0x10)}}}};
   router router6 = router::none;
   // How many name servers the router tells of, from 2001:db8:0:1::53 on (3 at most), and for
   // how many seconds.
@@ -72,6 +82,9 @@ public:
     stack& servers = network.add_host(1).net;
     loop.spawn(dhcp.run(servers, close_.token()));
     loop.spawn(dhcp6.run(servers, close_.token()));
+    (void)servers.add_ipv6_address(name_server_address(0, 0));
+    (void)servers.add_ipv6_address(name_server_address(1, 0));
+    loop.spawn(answer_names(servers, close_.token()));
     loop.spawn(advertise(close_.token()));
     own_tasks_ = loop.stats().live_tasks;
   }
@@ -144,6 +157,13 @@ private:
     over = true;
   }
 
+  // For both families, over one socket.
+  task<void> answer_names(stack& servers, io::cancel_token stop) {
+    fixed_buffer_pool<2048, 4> buffers;
+    auto socket = servers.udp6_bind(dns::server_port);
+    co_await dns::testing::serve(socket, buffers, name_server, stop);
+  }
+
   task<void> wake_at(time::instant when, bool& over) {
     (void)co_await loop.sleep_until(when);
     over = true;
@@ -161,29 +181,35 @@ private:
     namespace v6 = ip::v6;
     const auto from = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x99);
     const auto to = io::ipv6_address::all_nodes();
-    std::byte space[16 + 32 + 8 + 3 * 16]{};
+    std::byte space[16 + 2 * 32 + 8 + 3 * 16]{};
     std::size_t size = 16;
     space[0] = std::byte{icmp6::type::router_advertisement};
-    if (router6 == router::managed || router6 == router::both)
-      space[5] = std::byte{0x80};
-    if (router6 == router::prefix || router6 == router::both) {
+    // A network of 64 bits; with `own`, a machine makes itself an address in it.
+    const auto tell_of = [&](std::uint16_t number, bool own) {
       std::byte* const option = space + size;
       option[0] = std::byte{icmp6::nd::option::prefix_information};
       option[1] = std::byte{4};
-      option[2] = std::byte{64};   // bits
-      option[3] = std::byte{0xc0}; // on this link, to make addresses from
+      option[2] = std::byte{64};
+      option[3] = std::byte{own ? std::uint8_t{0xc0} : std::uint8_t{0x80}}; // on this link
       store_be32(option + 4, 86'400);
       store_be32(option + 8, 86'400);
-      v6::write_address(option + 16, own_network(0));
+      v6::write_address(option + 16,
+                        io::ipv6_address::from_groups(0x2001, 0xdb8, 0, number, 0, 0, 0, 0));
       size += 32;
+    };
+    if (router6 == router::managed || router6 == router::both) {
+      space[5] = std::byte{0x80};
+      tell_of(0, false);
     }
+    if (router6 == router::prefix || router6 == router::both)
+      tell_of(1, true);
     if (router_name_servers != 0) {
       std::byte* const option = space + size;
       option[0] = std::byte{icmp6::nd::option::rdns_servers};
       option[1] = std::byte(static_cast<std::uint8_t>(1 + 2 * router_name_servers));
       store_be32(option + 4, name_server_seconds);
       for (std::uint8_t i = 0; i < router_name_servers; ++i)
-        v6::write_address(option + 8 + 16 * i, own_network(static_cast<std::uint16_t>(0x53 + i)));
+        v6::write_address(option + 8 + 16 * i, name_server_address(1, i));
       size += 8 + std::size_t{16} * router_name_servers;
     }
     const auto message = std::span(space).first(size);
@@ -204,8 +230,11 @@ private:
                 message.size());
     (void)router_.try_transmit(std::move(packet));
   }
-  static constexpr io::ipv6_address own_network(std::uint16_t last) {
-    return io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 0, 0, 0, last);
+  // The `i`-th that is told of in a network; only the first of each is there.
+  static constexpr io::ipv6_address name_server_address(std::uint16_t network_number,
+                                                        std::uint8_t i) {
+    return io::ipv6_address::from_groups(0x2001, 0xdb8, 0, network_number, 0, 0, 0,
+                                         static_cast<std::uint16_t>(0x53 + i));
   }
 
   fixed_buffer_pool<2048, 4> buffers_;

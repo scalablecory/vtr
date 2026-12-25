@@ -33,6 +33,7 @@ struct firmware_model {
   // --- state ------------------------------------------------------------------------------
   std::uint32_t revision = 0xa02082; // Pi 3B, 1 GB, Sony UK, BCM2837
   std::uint64_t serial = 0x00000000c0ffee42ull;
+  std::array<std::uint8_t, 6> network_address{0xb8, 0x27, 0xeb, 0xff, 0xee, 0x42};
   // A power domain.
   struct power {
     bool on = false;
@@ -118,6 +119,11 @@ private:
       v[0] = static_cast<std::uint32_t>(serial);
       v[1] = static_cast<std::uint32_t>(serial >> 32);
       return 8;
+    case tag::mac_address: // in network order, the rest of the two words 0
+      v[0] = v[1] = 0;
+      for (unsigned i = 0; i < network_address.size(); ++i)
+        v[i / 4] |= std::uint32_t{network_address[i]} << (8 * (i % 4));
+      return 6;
     case tag::customer_otp: {
       const std::uint32_t first = v[0], count = v[1];
       for (std::uint32_t i = 0; i < count && first + i < otp.size() && 2 + i < room; ++i)

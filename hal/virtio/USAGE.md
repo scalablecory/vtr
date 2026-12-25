@@ -190,12 +190,14 @@ namespace virtio = vtr::virtio;
 
 // One disk of the machine, and all that its driver works with.
 struct vm_disk {
-  using driver = virtio::blk_device<virtio::pci_transport, hw::identity_dma>;
+  using driver = virtio::timed_disk<virtio::pci_transport, hw::identity_dma, vtr::exec::executor>;
 
   virtio::pci_transport registers;
   hw::identity_dma dma; // how the device sees memory
   alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
   driver disk; // the last member, so that it stops the device before the others go
+
+  explicit vm_disk(vtr::exec::executor& time) : disk(time) {}
 
   // `interrupt` is what the device sends when it has an answer.
   bool start(pci_device& device, const vm_machine& m, vtr::machine::msi_message interrupt) {
@@ -212,10 +214,9 @@ program looks at every disk that it finds, until one has the mark:
 
 <!-- example: examples/virtio_disk.cpp#count -->
 ```cpp
-vtr::task<void> count_on(vm_disk& vm, vtr::exec::executor& loop, vtr::lease buffer,
-                         unsigned& starts) {
+vtr::task<void> count_on(vm_disk& vm, vtr::lease buffer, unsigned& starts) {
   try {
-    co_await careful_count(vm.disk, loop, std::move(buffer), starts); // 30 seconds at most
+    starts = co_await count_start(vm.disk, std::move(buffer));
   } catch (const vtr::failure&) {
     // This disk is broken, or does not answer. There may be another.
   }
@@ -232,9 +233,9 @@ unsigned count_start_of(vm_machine& m, vtr::machine::msi_message interrupt) {
                           device.device_id() == virtio::pci_device_blk_transitional);
     if (!is_disk || starts != 0)
       return;
-    vm_disk vm;
+    vm_disk vm(m.loop);
     if (vm.start(device, m, interrupt))
-      vtr::exec::run(m.loop, count_on(vm, m.loop, vtr::lease::borrow(storage), starts), m.idle,
+      vtr::exec::run(m.loop, count_on(vm, vtr::lease::borrow(storage), starts), m.idle,
                      m.interrupts, vm.disk);
   });
   return starts;
@@ -247,9 +248,9 @@ interrupt wakes it. The interrupt only wakes the processor. It is the `vm.disk` 
 of the call that then picks up the answer. Every device that you use belongs there, after
 `m.interrupts`.
 
-**`careful_count` is `count_start` with a time limit.** The driver has none, and one disk
-that hangs would keep the machine from the others.
-["When it goes wrong"](#when-it-goes-wrong) shows it.
+**`timed_disk` is `blk_device` with a time limit** for each request, 30 seconds here, so
+that one disk that hangs does not keep the machine from the others.
+["When it goes wrong"](#when-it-goes-wrong) shows it. It takes the loop, for the time.
 
 To try it, make a disk of 1 MiB whose first bytes are `starts: `, and give it to QEMU with
 `-drive if=none,id=d0,format=raw,file=disk.img -device virtio-blk-pci,drive=d0`. This is
@@ -437,7 +438,7 @@ person who runs the program:
 
 <!-- example: examples/virtio_faults.cpp#why -->
 ```cpp
-if (const auto started = disk.init(device, dma, rings, {}); !started) {
+if (const auto started = disk.init(device, dma, rings, {.vector = 0}); !started) {
   std::printf("no disk: %s\n", describe(started.error()));
   return;
 }
@@ -448,50 +449,30 @@ It works in the same way for the card, whose `init` has errors of its own, in
 
 Later, a failed read, write or flush throws a `vtr::failure`. After a failed write or
 flush, write again what you wrote since the last flush that succeeded. Reading the block
-proves nothing, because it may come from a memory that a power cut empties. The driver
-keeps no clock. A device that never answers is waited for until somebody ends it, and one
-that has given up says so only when asked. So let someone ask:
+proves nothing, because it may come from a memory that a power cut empties.
 
-<!-- example: examples/disk_guard.hpp#guard -->
+A disk may also never answer. With `timed_disk` a request that was out for 30 seconds
+fails with `timed out`, and the disk is switched off:
+
+<!-- example: examples/virtio_faults.cpp#timed -->
 ```cpp
-// Beside a program that waits for the disk. Once a second it asks the device whether it has given
-// up. A disk that has work and finishes none of it for `limit` is switched off, so that nobody
-// waits for it any longer.
-template <class Disk>
-vtr::task<void> guard(Disk& disk, vtr::exec::executor& loop, vtr::time::duration limit,
-                      vtr::io::cancel_token stop) {
-  auto well = loop.now(); // when the disk last finished something, or had nothing to do
-  std::size_t finished = disk.table_stats().completed;
-  while (!disk.check_device() && loop.now() - well < limit) {
-    if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
-      co_return; // the program is done
-    if (disk.in_flight() == 0 || disk.table_stats().completed != finished)
-      well = loop.now();
-    finished = disk.table_stats().completed;
-  }
-  disk.shutdown();
-}
+using driver = virtio::timed_disk<hardware, virtio::testing::host_dma, vtr::exec::executor>;
 ```
 
-`check_device` is true when the disk has given up, and then its requests have failed
-already. After `shutdown`, whoever waits for the disk gets the failure `closed`. The
-program runs beside its guard, and the first to finish asks the other to stop. `when_any`
-returns, or throws, when both have ended:
+So the program needs no more than a `catch`:
 
-<!-- example: examples/disk_guard.hpp#careful -->
+<!-- example: examples/virtio_faults.cpp#life -->
 ```cpp
-template <class Disk>
-vtr::task<void> count(Disk& disk, vtr::lease buffer, unsigned& starts) {
-  starts = co_await count_start(disk, std::move(buffer));
-}
-
-// As count_start, but throws after 30 seconds without a word from the disk.
-template <class Disk>
-vtr::task<void> careful_count(Disk& disk, vtr::exec::executor& loop, vtr::lease buffer,
-                              unsigned& starts) {
-  vtr::io::cancel_source stop;
-  co_await vtr::exec::when_any(stop, count(disk, std::move(buffer), starts),
-                               guard(disk, loop, vtr::time::seconds(30), stop.token()));
+vtr::task<void> life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
+  try {
+    const unsigned starts = co_await count_start(disk, std::move(buffer));
+    if (starts != 0)
+      std::printf("start number %u\n", starts);
+    else
+      std::puts("somebody else's disk, left alone");
+  } catch (const vtr::failure& failed) {
+    std::printf("%s, after %d s\n", failed.what(), static_cast<int>(loop.now().ns / 1'000'000'000));
+  }
 }
 ```
 
@@ -503,20 +484,25 @@ good:        start number 1
 another's:   somebody else's disk, left alone
 worn:        I/O failure, after 0 s
 read-only:   read-only, after 0 s
-silent:      closed, after 30 s
+silent:      timed out, after 30 s
 dead:        no disk: the disk does not answer
 ```
 
 The read of the worn disk failed, and the disk serves the next request. The silent one is
-off, and stays off until you call `init` again. Choose the limit with care: a busy host
-can keep a healthy disk waiting for seconds. A program with two disks needs one guard that
-asks both, because the first guard to finish would stop the second.
+off, and stays off until you call `init` again.
 
-One case ends in a panic, not in a failure. If the device does not even stop when it is
-told to, it may still write into your buffers, and nobody can say when they are free.
+- **The limit is for a disk that is lost,** not for one that is slow: one request that is
+  late ends all that are out. A busy host can keep a healthy disk waiting for seconds, so
+  choose it with care. `init` takes another one than 30 seconds as its last argument.
+- **A disk may also say that it has given up.** `timed_disk` asks it once a second while
+  it has work, and its requests end with `I/O failure`. A disk without work is not asked.
+- **`blk_device` has no clock.** With it your program waits for as long as the disk does,
+  and has to call `check_device()` and `shutdown()` by itself.
+- **One case ends in a panic, not in a failure.** If the device does not even stop when it
+  is told to, it may still write into your buffers, and nobody can say when they are free.
 
-A card has the same two questions, and `watch_cable` above asks them. A card that sends
-nothing is no fault, so it has no time limit.
+A card can give up too, and `watch_cable` above asks it. A card that sends nothing is no
+fault, so it has no time limit.
 
 ## Testing your program
 
@@ -590,9 +576,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   in the object.
 - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: each program lists
   the numbers of the devices that this library knows. Wanted: `virtio::is_disk(device)`.
-- `disk.shutdown();` breaks 4: a request has no time limit, and a disk that has given up
-  tells nobody, so each program needs a guard like this one. Wanted:
-  `{.vector = 0, .time_limit = seconds(30)}`, and an interrupt for the device's trouble.
 - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: the models are
   in the library's own tests, where a program outside this repository cannot include them.
   Wanted: `#include <vtr/virtio/testing/sim_blk_device.hpp>`.

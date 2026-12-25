@@ -1,37 +1,29 @@
 // Says how far a clock drifts when its reference is lost, from a record made while it had
-// one: how far it was off, in nanoseconds, a line each second.
-#include <array>
+// one: how far it was ahead, in nanoseconds, a line each second, "-" where one is missing.
 #include <cstdio>
-#include <vtr/stability/holdover.hpp>
+#include <cstdlib>
+#include <vtr/stability/left_alone.hpp>
 
-namespace stability = vtr::stability;
+using namespace vtr;
 
 int main() {
-  // guide: holdover
+  // guide: alone
   // Loses the reference at every second of the record. Each time the clock keeps the rate it
   // showed over the last hour, and is looked at 1 minute, 10 minutes, 1 hour and 4 hours on.
-  stability::holdover<4> loss(3600, {60, 600, 3600, 14400});
-
-  using history = stability::history<loss.moments>;
-  static std::array<history::entry, 32768> storage;
-  history recent(storage);
-  for (long long off; std::scanf("%lld", &off) == 1;) {
-    recent.push(off);
-    loss.update(recent);
-  }
-  // guide: end
-
-  std::puts("alone for   typically off by   at worst   tried");
-  for (std::size_t i = 0; i < 4; ++i) {
-    // guide: result
-    const auto mean_square = loss.mean_square(i);
-    const auto worst = loss.worst(i);
-    if (mean_square && worst)
-      std::printf("%4d min    %8.2f us     %8.2f us   %d times\n", int(loss.horizon(i) / 60),
-                  mean_square->sqrt_to_double() / 1000, worst->to_double() / 1000,
-                  int(loss.trials(i)));
-    // guide: end
+  static stability::left_alone<14'400, 3600> clock(
+      {.sample_every = timebase::s(1),
+       .after = {timebase::s(60), timebase::s(600), timebase::s(3600), timebase::s(14'400)}});
+  for (char line[64]; std::scanf("%63s", line) == 1;) {
+    char* end;
+    const double ns = std::strtod(line, &end);
+    if (end == line)
+      clock.skip();
     else
-      std::printf("%4d min    the record is too short\n", int(loss.horizon(i) / 60));
+      clock.add(timebase::ahead(timebase::ns(ns)));
   }
+  std::puts("alone for   typically off by   at worst   tried");
+  for (const auto& after : clock.table())
+    std::printf("%4.0f min    %8.2f us     %8.2f us   %d times\n", after.span.seconds() / 60,
+                after.typical.us(), after.worst.us(), int(after.tried));
+  // guide: end
 }

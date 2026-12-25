@@ -2,7 +2,10 @@
 // scripted server (vtr/dns/testing/server.hpp) and connected to, each way a connect by
 // name can end, and the order and bound of its attempts; and the scripted server's
 // rotating pool.
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vtr/dns/connect.hpp>
@@ -65,6 +68,11 @@ struct lab {
   resolver_type resolver{sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{7, 7}}};
   connector_type connector{resolver, streams, sim.ex};
 };
+
+task<void> status_of(auto& connector, const char* host, std::optional<dns::connect_status>* out) {
+  const auto made = co_await connector.connect(host, 80, {});
+  *out = made.status;
+}
 
 } // namespace
 
@@ -134,6 +142,33 @@ TEST_CASE("dns connect: a resolver with no server is resolver_failure") {
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::resolver_failure);
   CHECK_EQ(t.script.queries, 0u);
+}
+
+TEST_CASE("dns connect: a lookup that finds no buffer is no_resources, not a failure of the "
+          "servers") {
+  lab t;
+  std::array<lease, 8> taken;
+  for (lease& each : taken)
+    each = t.resolver_pool.try_acquire();
+  CHECK(t.connect("web.test").status == dns::connect_status::no_resources);
+  CHECK_EQ(t.script.queries, 0u);
+}
+
+TEST_CASE("dns connect: a resolver that refuses .local has not found the name") {
+  struct refusing_resolver {
+    task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token) {
+      dns::result refused;
+      refused.code = dns::status::local_name;
+      refused.type = type;
+      co_return refused;
+    }
+  };
+  lab t;
+  refusing_resolver refusing;
+  dns::connector connector(refusing, t.streams, t.sim.ex);
+  std::optional<dns::connect_status> ended;
+  REQUIRE(t.sim.run(status_of(connector, "grinder.local", &ended), seconds(1)));
+  CHECK(ended == dns::connect_status::name_not_found);
 }
 
 TEST_CASE("dns connect: an address that refuses is connect_failed") {

@@ -7,10 +7,11 @@ none, in a field, a boat or a tunnel, a thermometer will do: the crystal does ne
 same thing each time that it is as cold.
 
 This library learns what that is while a better clock is there, and tells you the rate
-from then on. For a machine with a GPS receiver and more than one oscillator, it also
-watches how steady each one is and says which to use now.
+from then on, and how sure it is. For a machine with a GPS receiver and more than one
+oscillator, it also watches how steady each one is and says which to use now.
 
-![A week alone: 4 seconds off at last week's rate, 24 ms when corrected for the temperature](examples/oscillator_alone.svg)
+![A week alone: 4 seconds off at last week's rate, 24 ms when corrected for the
+temperature](examples/oscillator_alone.svg)
 
 ## A first program
 
@@ -20,56 +21,61 @@ noted how far off it was, and the temperature.
 <!-- example: examples/oscillator_first.cpp -->
 ```cpp
 // Learns how a clock's rate follows the temperature. Reads a line for each comparison with a
-// better clock: seconds since the start, how far the clock was off (s), and the temperature.
+// better clock: seconds since the start, how far ahead the clock was (s), and the temperature.
 #include <cstdio>
-#include <vtr/oscillator/model.hpp>
+#include <vtr/oscillator/crystal.hpp>
 
-namespace oscillator = vtr::oscillator;
+using namespace vtr;
 
 int main() {
-  oscillator::model clock;
+  oscillator::crystal clock(
+      {.kind = oscillator::watch_crystal, .compared_to = timebase::ms(1)}); // how well you compare
 
   double now, off, celsius;
   while (std::scanf("%lf %lf %lf", &now, &off, &celsius) == 3)
-    clock.pulse(now, off, celsius);
+    clock.compare(
+        {.at = timebase::s(now), .offset = timebase::ahead(timebase::s(off)), .celsius = celsius});
 
+  const auto day = timebase::s(86'400);
   std::puts("at       gains in a day");
-  for (const int degrees : {0, 5, 10, 15, 20, 25})
-    std::printf("%2d C     %+.2f s\n", degrees, clock.frequency(now, degrees) * 86400);
+  for (const int degrees : {0, 5, 10, 15, 20, 25}) {
+    const auto then = clock.predict(timebase::s(now), degrees);
+    std::printf("%2d C     %+.3f s, give or take %.3f%s\n", degrees,
+                then.rate.gained_in(day).ahead().seconds(), then.within.of(day).seconds(),
+                then.seen ? "" : "  (it was never like that)");
+  }
 }
 ```
 
 <!-- output: examples/oscillator_first.out -->
 ```text
 at       gains in a day
- 0 C     -1.20 s
- 5 C     -0.52 s
-10 C     +0.01 s
-15 C     +0.39 s
-20 C     +0.62 s
-25 C     +0.69 s
+ 0 C     -1.196 s, give or take 0.010  (it was never like that)
+ 5 C     -0.515 s, give or take 0.005  (it was never like that)
+10 C     +0.014 s, give or take 0.002
+15 C     +0.392 s, give or take 0.001
+20 C     +0.619 s, give or take 0.001
+25 C     +0.695 s, give or take 0.002
 ```
 
 At 25 C it gains two thirds of a second in a day, near 10 C it happens to be right, and
-below that it loses. The week was between 9 and 25 C: the lines for 0 and 5 C are
-calculated from the curve, and nobody measured them.
+below that it loses. The week was between 9 and 25 C: nobody measured the lines for 0 and
+5 C, which are calculated from the curve and say so.
 
-`off` is positive when the clock is ahead, and `frequency` when it gains: seconds in each
-second, so 1e-6 is 1 ppm. The temperature that goes with a comparison is that of the time
-since the one before. If you have measured rates and not offsets, add them up: `off` grows
-by the rate times the seconds.
+"Give or take" held 19 times in 20 when we counted, with 1800 made-up crystals in warm and
+cold places. They follow the model's curve, a parabola. A real 32 kHz crystal follows it
+closely, not exactly, so give more trust to temperatures that it has seen than to others.
 
-`model` has settings for how large each effect may be and how well you compare. Leave them
-alone: in our trials with watch crystals the defaults did as well as true values or
-better. `phase_noise`, how well you compare, made the model hold on to its first guess for
-weeks when it was the only one that was set.
+`.compared_to` is by how much one comparison is typically off. With comparisons good to 1
+ms, the rate at 5 C came out right to 0.005 s a day after a week for 19 of 20 crystals,
+and with 50 ms to 0.08 s. The temperature that goes with a comparison is that of the time
+since the one before. `.thermometer` is how much your thermometer jitters, 0.1 K if you
+say nothing; that it always shows two degrees too much does no harm, if you ask with the
+same one.
 
-How well you compare matters itself: with comparisons good to 1 ms, the rate at 5 C came
-out right to 0.01 s a day after a week for 19 of 20 made-up crystals, and with 50 ms to
-0.35 s. `frequency` wants
-the time as well as the temperature, because crystals age, and the model goes on with the
-ageing that it saw. A week shows little of it, so do not ask for a date months ahead. Link
-`vtr::oscillator`.
+`predict` wants the time as well as the temperature, because crystals age, and it goes on
+with the ageing that it saw. If you have measured rates and not offsets, add them up: the
+offset grows by the rate times the seconds. Link `vtr::oscillator`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -80,19 +86,22 @@ temperature of each ten minutes, and you know how far it is off by now:
 
 <!-- example: examples/oscillator_alone.cpp#alone -->
 ```cpp
-oscillator::model clock;
+oscillator::crystal clock({.kind = oscillator::watch_crystal, .compared_to = timebase::ms(1)});
 double start = 0, rate = 0;                 // the first week's average
-double last = 0, by_rate = 0, by_model = 0; // how far off we take the clock to be
+double last = 0, by_rate = 0, by_model = 0; // how far ahead we take the clock to be, in s
 
 for (double now, off, celsius; std::scanf("%lf %lf %lf", &now, &off, &celsius) == 3;) {
   if (now <= 7 * day) {
-    clock.pulse(now, off, celsius);
+    clock.compare({.at = timebase::s(now),
+                   .offset = timebase::ahead(timebase::s(off)),
+                   .celsius = celsius});
     start = now == 0 ? off : start;
     rate = now > 0 ? (off - start) / now : 0;
     by_rate = by_model = off;
   } else { // the better clock is gone; `off` is only for the picture
+    const auto runs = clock.predict(timebase::s(now), celsius).rate;
     by_rate += rate * (now - last);
-    by_model += clock.frequency(now, celsius) * (now - last);
+    by_model += runs.gained_in(timebase::s(now - last)).ahead().seconds();
     steady.add(now, off - by_rate);
     corrected.add(now, off - by_model);
     at_last = off - by_model;
@@ -102,15 +111,13 @@ for (double now, off, celsius; std::scanf("%lf %lf %lf", &now, &off, &celsius) =
 ```
 
 The second week was up to 9 degrees colder. The average rate of the first week was no
-longer true, and the clock lost four seconds. Corrected, it was 24 ms off. Of 300 such
-made-up crystals half were within 13 ms, and the worst was 60 ms off. What is left is what
-no thermometer sees, as a crystal wanders by itself. It takes good comparisons, to 10 us
-here; with some that are only good to 50 ms, half a second is usual.
+longer true, and the clock lost four seconds. Corrected, it was 24 ms off. What is left is
+mostly what no thermometer sees, as a crystal wanders by itself, and it grows with the
+weeks.
 
-They were made to follow the model's curve, a parabola. A real 32 kHz crystal follows it
-closely, not exactly, so let the week of learning have some cold in it too. The crystals
-of some megahertz that drive a processor follow another curve, which this one fits only
-over a small range.
+The crystals of some megahertz that drive a processor follow another curve, which this one
+fits only over a small range. `oscillator::crystal_kind` has the five numbers and the
+wander that `watch_crystal` is made of, for a kind of your own.
 
 ## Use the better of two oscillators
 
@@ -119,29 +126,24 @@ than either, and ask which is the steadier now, over the time that you care abou
 
 <!-- example: examples/oscillator_choose.cpp#choose -->
 ```cpp
-// How steady each was over the last 1024 seconds, looked at over 1, 2, 4, ... 64 seconds.
-using steadiness = oscillator::pps_statistics<7, 1024>;
-static steadiness first, second;
-const std::array<const steadiness*, 2> both{&first, &second};
-oscillator::selector best; // changes its mind for one that is 1.2 times better
-constexpr std::size_t over_16_s = 4;
+static oscillator::steadiest<2> best({.over = timebase::s(16)});
+std::optional<std::size_t> before;
 
 char line[64];
 for (int now = 0; std::fgets(line, sizeof line, stdin); ++now) {
-  long long a, b;
-  if (std::sscanf(line, "%lld %lld", &a, &b) == 2) {
-    first.push(a);
-    second.push(b);
-  } else { // no pulse: what comes after it does not continue what was before
-    first.gap();
-    second.gap();
+  std::optional<timebase::offset> first, second; // nothing without a pulse
+  double a, b;
+  if (std::sscanf(line, "%lf %lf", &a, &b) == 2) {
+    first = timebase::ahead(timebase::ps(a));
+    second = timebase::ahead(timebase::ps(b));
   }
-  const int before = best.current();
-  if (const int now_best = best.choose(both, over_16_s); now_best != before)
+  const auto use = best.add({first, second});
+  if (use != before)
     std::printf("second %4d: %s\n", now,
-                now_best < 0    ? "cannot tell"
-                : now_best == 0 ? "the first"
-                                : "the second");
+                !use        ? "cannot tell"
+                : *use == 0 ? "the first"
+                            : "the second");
+  before = use;
 }
 ```
 
@@ -153,98 +155,103 @@ second 6000: cannot tell
 second 6062: the second
 ```
 
-The first began to fail at second 3000, and was dropped 28 seconds later. `choose` stays
-with what it has unless another is clearly better, so two that are equally good seldom
-take turns.
+The first began to fail at second 3000, and was dropped 28 seconds later. `add` stays with
+what it has unless another is 1.2 times better (`.margin`), so two that are equally good
+seldom take turns. It judges by the last 1024 seconds, and takes 16 KB for each
+oscillator, hence the `static`.
 
 The reference here is perfect. The pulse of a GPS receiver jitters by some nanoseconds,
 the same for both, and hides what is smaller. In twenty simulated runs, a failure like
 this was usually noticed within a minute with a perfect reference, after nine minutes with
 jitter of 1 ns, and with 5 ns mostly not at all in the 50 minutes that were left. The
-jitter counts for less over longer times, which `pps_statistics` takes as its two numbers,
-and a receiver that reports a correction for each pulse helps too. Each `steadiness` here
-takes 67 KB, hence the `static`, and longer times take more.
+jitter counts for less over longer times (`.over`, up to 511 seconds), and a receiver that
+reports a correction for each pulse helps too.
 
-At second 6000 a pulse is missing. It answers "cannot tell" for a minute and
-then goes on, instead of taking a hole for a jump. With a pulse lost every few minutes,
-the longer times never get an answer; `adev(i)` is the number behind the choice, for each
-time.
+At second 6000 a pulse is missing. It answers "cannot tell" for a minute and then goes on,
+instead of taking a hole for a jump: it needs twice the time asked for, and 30 seconds
+more. With a pulse lost every few minutes, the longer times never get an answer.
+
+`vtr/oscillator/statistics.hpp` has the layer below, with more than one time and more
+statistics for each oscillator (`pps_statistics`, `selector`).
 
 ## When it goes wrong
 
-The model always answers, also when it has not learned anything. The same program, for a
+**It is very unsure, and the temperature was never like that.** The same program, for a
 week in a cellar at 12 C:
 
 <!-- output: examples/oscillator_cellar.out -->
 ```text
 at       gains in a day
- 0 C     +0.53 s
- 5 C     +0.30 s
-10 C     +0.19 s
-15 C     +0.20 s
-20 C     +0.34 s
-25 C     +0.58 s
+ 0 C     -0.554 s, give or take 1.939  (it was never like that)
+ 5 C     -0.160 s, give or take 1.128  (it was never like that)
+10 C     +0.110 s, give or take 0.321  (it was never like that)
+15 C     +0.258 s, give or take 0.482  (it was never like that)
+20 C     +0.282 s, give or take 1.284  (it was never like that)
+25 C     +0.184 s, give or take 2.088  (it was never like that)
 ```
 
-It is right near 12 C and wrong elsewhere, and does not say so: a crystal that has never
-been warm has not shown what it does then. Keep the lowest and the highest temperature
-that you gave it, and do not trust an answer far outside. The same goes for a temperature
-that moves only with the time of day while something else does too, such as the load on
-the power supply: the model puts it all down to the temperature.
+A crystal that has never been warm has not shown what it does then. This is little more
+than what the data sheet of any watch crystal says. Let the week of learning have some
+cold and some warmth in it.
 
-A NaN as a reading spoils the model for good, so check what comes from a sensor first. If
-you have no thermometer, leave the temperature out of both calls, `pulse(now, off)` and
-`frequency(now)`: you get the rate and the ageing.
+**It is sure and wrong.** The temperature moved only with the time of day while something
+else did too, such as the load on the power supply: the model puts it all down to the
+temperature. Or somebody set the clock while it learned. Such a jump looks like a
+different crystal, and nothing here takes it out: from then on, add what was changed to
+the offset. For single readings that cannot be, there is `outliers` in
+[robust](../robust/USAGE.md).
+
+**`compare` returns false.** The comparison had a value that is no number, or a time that
+is not after the last one's. It is left out, and `left_out()` counts them.
+
+**The program stops at once.** `.compared_to` was zero, or `.over` was not a whole number
+of seconds from 1 to 511. `valid()` of the configuration says it beforehand.
+
+If you have no thermometer, leave the temperature out of both calls. You get the rate and
+the ageing, and "give or take" is then for a clock that stays as warm as it is.
 
 ## Testing your program
 
-Make up crystals, and see whether it finds what you made up:
+Make up crystals for which you know the answer. Do not only look whether it is close;
+count how often it is within what was promised:
 
 <!-- example: examples/oscillator_known.cpp#known -->
 ```cpp
-double worst = 0;
-for (int i = 0; i < 100; ++i) {
+clocksim::normal_source noise(1);
+int within = 0;
+for (int i = 0; i < 1000; ++i) {
   const auto rate = [&](double celsius) { // from -20 to +20 ppm, a curve about 20 to 30 C
-    return (i - 49.5) * 0.4e-6 - 0.035e-6 * std::pow(celsius - 20 - i % 11, 2);
+    return (i - 499.5) * 0.04e-6 - 0.035e-6 * std::pow(celsius - 20 - i % 11, 2);
   };
-  oscillator::model clock;
-  double off = 0, celsius = 0;
+  oscillator::crystal clock({.kind = oscillator::watch_crystal, .compared_to = timebase::ms(1)});
+  double off = 0, celsius = 17;
   for (int minute = 0; minute <= 7 * 24 * 60; minute += 10) { // a week, day and night
-    off += rate(celsius) * 600;
-    clock.pulse(minute * 60, off, celsius);
+    clock.compare({.at = timebase::s(minute * 60),
+                   .offset = timebase::ahead(timebase::s(off) + timebase::ms(noise.normal())),
+                   .celsius = celsius});
     celsius = 17 + 6 * std::sin(minute * 6.283 / (24 * 60));
+    off += rate(celsius) * 600;
   }
-  worst = std::max(worst, std::fabs(clock.frequency(7 * 86400, 5) - rate(5)));
+  const auto cold = clock.predict(timebase::s(7 * 86'400), 5);
+  within += std::fabs(cold.rate.fast().fraction() - rate(5)) <= cold.within.fraction();
 }
-std::puts(worst < 1e-9 ? "100 crystals: right to 0.001 ppm at 5 C" : "learned wrong");
+std::printf("%d of 1000 crystals ran at 5 C as it said\n", within);
 ```
 
 <!-- output: examples/oscillator_known.out -->
 ```text
-100 crystals: right to 0.001 ppm at 5 C
+971 of 1000 crystals ran at 5 C as it said
 ```
 
-This is without noise, on purpose: what is wrong here is wrong in the program. For the
-noise of real oscillators there is `vtr::clocksim`.
+`vtr::clocksim` has oscillators that wander and age like real ones.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The model does in three calls what people do with a spreadsheet and a refrigerator. It has
-been tried on simulated oscillators only, and nothing in this project uses it yet. What is
-missing is an answer to "how sure are you", without which the cellar looks as good as the
-living room.
+The model does in three calls what people do with a spreadsheet and a refrigerator. It is
+compared with an independent implementation in 50 digits. It has been tried on simulated
+oscillators only, and nothing in this project uses it yet.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `clock.frequency(now, degrees) * 86400` breaks 4: a bare number, whether it was learned
-  or made up. Wanted: `clock.predict(now, degrees)` with an uncertainty.
-- `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: pointers to
-  look after, and the choice is an index into them. Wanted: `best.choose(first, second)`.
-- `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67 KB for each
-  oscillator, too much for many a board, because it keeps four statistics and the choice
-  reads one. Wanted: only what `choose` needs.
-- `constexpr std::size_t over_16_s = 4;` breaks 2: the time is asked for by its place in
-  the row 1, 2, 4, 8, 16. Wanted: the seconds as the argument.
-- Held by the release check: `vtr/oscillator/model.hpp model_config`.
+`oscillator::model` in `vtr/oscillator/model.hpp` is an older way to the same, without an
+uncertainty; `crystal` is the one to take.

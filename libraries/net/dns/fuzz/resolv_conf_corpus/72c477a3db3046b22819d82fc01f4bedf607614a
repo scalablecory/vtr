@@ -1,0 +1,5 @@
+; at
+nameserver 0234:db8:24:db8:2001:db8::1
+  0.0.1 # fir0st
+nameserver 0234:db8:24:db8:2001:db6::1
+ vex

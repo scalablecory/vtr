@@ -10,8 +10,8 @@ calls you when it is time to look again.
 **You may not need it.**
 
 - **To look up a host name,** call `getaddrinfo`, or `DnsQueryEx` when you cannot wait.
-  Windows then asks the right server for you. Take the name servers only for a resolver of
-  your own, such as [vtr's](../../../libraries/net/dns/USAGE.md).
+  Windows then asks the right server for you. vtr's resolver for a program on an event loop,
+  [`dns-windows`](../dns-windows/USAGE.md), takes the name servers from here by itself.
 - **For your own address alone,** `connect` a UDP socket to an address outside, and ask
   `getsockname`. Nothing is sent. It is the address that Windows would use for that way, a
   VPN included.
@@ -91,6 +91,8 @@ connected:   yes
 - **`name_servers` fills your array,** and says how many it wrote, so never more than fit.
   They are those of all connections that are up, in the order in which Windows prefers the
   connections, and each comes once.
+- **For a resolver of your own, `read_name_settings`** gives all servers, IPv6 ones too, and
+  the suffixes that make `printer.office.example` of a `printer`, as two `std::vector`s.
 - **`default_interface` is the connection by which your IPv4 packets to the Internet
   leave,** as a number. While a VPN takes them, it is the VPN
   ([below](#when-it-goes-wrong)). Whether they arrive is not tested. `default_interface6`

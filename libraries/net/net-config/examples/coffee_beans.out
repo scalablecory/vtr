@@ -1,0 +1,16 @@
+both servers:
+  10.0.0.50
+  2001:db8::50
+  the shop: 192.0.2.10
+addresses of one's own:
+  10.0.0.50
+  2001:db8:0:1:...
+  the shop: 192.0.2.10
+a server without addresses:
+  10.0.0.50
+  a server answers, but has no address for us
+  the shop: 192.0.2.10
+no IPv6, and a shop that has closed:
+  10.0.0.50
+  no router tells of an address
+  the shop: there is no such name

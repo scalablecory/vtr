@@ -1,0 +1,33 @@
+; a comment
+domain.0.2
+nameserv
+nameserver 18.0.2
+nameserver 18.0.9.9.9
+nameserver 18.0.9.9.9
+nameserver 10..2
+nameserver 18...00.2
+n2
+nameserver 18.08r 18.1.0.3
+na9.9.9
+nameserver 09.0.0.2
+nameserver 1.0.2
+nameserver 18..2
+nameserver 18.0.2
+nameserver 18.0.9.9.9
+nameserver 18.0.9.9.9
+nameserver 10..2
+nameserver 18..2
+n0.0.2
+nameserver 18.0.0.3
+na9.9.9
+nameserver 09.0.0.2
+nameserver 1.0/2
+nameserver 18..2
+nameserver 18.0.2
+nameserver 18.0.9.9.9
+nameserver 10.0.0ser0.2
+nameserver 18.0.9.9.9
+naÿmeserver 10.0.0.2
+nameserver 18.0.8.3
+na9.9.9
+nameserver 10.0.0.

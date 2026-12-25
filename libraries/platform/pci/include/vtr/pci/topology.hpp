@@ -9,9 +9,11 @@
 // levels. Decision 0090.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/pcie.hpp>
 
@@ -124,10 +126,15 @@ void set_buses(device<C>& f, unsigned primary, unsigned secondary, unsigned subo
 template <config_access C>
 class assigner;
 
-// The functions enumeration found, parents before their children. A view over storage
-// that `topology<N>` holds.
+// The functions enumeration found, parents before their children. A view over the caller's
+// storage, or over that of a `topology<N>`.
 class topology_view {
 public:
+  // Room for as many functions as `storage` has nodes (65534 at most), which must outlive the
+  // view.
+  explicit topology_view(std::span<node> storage) noexcept
+      : topology_view(storage.data(),
+                      storage.size() < node::none ? storage.size() : std::size_t{node::none} - 1) {}
   topology_view(const topology_view&) = delete;
   topology_view& operator=(const topology_view&) = delete;
 
@@ -185,7 +192,6 @@ public:
 
 protected:
   topology_view(node* storage, std::size_t capacity) noexcept : nodes_(storage), cap_(capacity) {}
-  ~topology_view() = default;
 
 private:
   template <config_access C>
@@ -207,19 +213,15 @@ private:
   node storage_[N]{};
 };
 
-// Programs a bridge and everything below it again after its secondary bus reset has said
-// `done`, a level at a time: each level's bridges first, then the waits that 6.6.1 asks
-// for below them (the link of each port that reports one, the settle time), then until
-// every function of the next level that the topology holds answers, at most ready_us.
-// Each wait has its bound, and what does not answer costs the bound once: nothing waits
-// for what lies behind it. Drive it as secondary_reset: `poll` says when to call again.
-// While it runs, retries are visible at the root port (retry_visibility). `found` and the
-// configuration access must outlive it; `bridge` is an index into `found`.
-template <config_access C>
-class subtree_restore {
+namespace detail {
+// subtree_restore (below), over any list of functions that has the parents before their
+// children, an `addr` and a `parent` for each, and a `program(access, i)` that may say with a
+// false that the function is not the one of the list. `root` is the root port above `bridge`.
+template <config_access C, class List>
+class level_restore {
 public:
-  subtree_restore(C& access, const topology_view& found, std::size_t bridge, std::uint64_t now_us,
-                  reset_timing timing = {}) noexcept;
+  level_restore(C& access, const List& found, std::size_t bridge, address root,
+                std::uint64_t now_us, reset_timing timing) noexcept;
 
   // Goes on at `now_us`; returns when to call again, or nothing once finished.
   std::optional<std::uint64_t> poll(std::uint64_t now_us) noexcept;
@@ -236,9 +238,18 @@ private:
   // f(i) for every function `level_` bridges below the one restored; whether there is any.
   template <class F>
   bool each_here(F&& f) const noexcept;
+  // Whether function i is what the list says, and is programmed.
+  bool program(std::size_t i) noexcept {
+    if constexpr (std::same_as<decltype(found_.program(c_, i)), bool>) {
+      return found_.program(c_, i);
+    } else {
+      found_.program(c_, i);
+      return true;
+    }
+  }
 
   C& c_;
-  const topology_view& found_;
+  const List& found_;
   std::size_t bridge_;
   reset_timing timing_;
   retry_visibility<C> retries_;
@@ -246,6 +257,33 @@ private:
   unsigned level_ = 0;
   unsigned missing_ = 0;
   phase phase_ = phase::ready;
+};
+
+// The root bus function that bridge i lies behind (i itself on the root bus).
+inline address root_of(const topology_view& found, std::size_t i) noexcept {
+  while (found[i].parent != node::none)
+    i = found[i].parent;
+  return found[i].addr;
+}
+} // namespace detail
+
+// Programs a bridge and everything below it again after its secondary bus reset has said
+// `done`, a level at a time: each level's bridges first, then the waits that 6.6.1 asks
+// for below them (the link of each port that reports one, the settle time), then until
+// every function of the next level that the topology holds answers, at most ready_us.
+// Each wait has its bound, and what does not answer costs the bound once: nothing waits
+// for what lies behind it. Drive it as secondary_reset: `poll` says when to call again.
+// While it runs, retries are visible at the root port (retry_visibility). `found` and the
+// configuration access must outlive it; `bridge` is an index into `found`. Its functions are
+// level_restore's, above. For a machine whose firmware gave the addresses there is no
+// topology: subtree_reset (reset.hpp) remembers what was there.
+template <config_access C>
+class subtree_restore : public detail::level_restore<C, topology_view> {
+public:
+  subtree_restore(C& access, const topology_view& found, std::size_t bridge, std::uint64_t now_us,
+                  reset_timing timing = {}) noexcept
+      : detail::level_restore<C, topology_view>(access, found, bridge,
+                                                detail::root_of(found, bridge), now_us, timing) {}
 };
 
 // The blocking form, with `now` and `sleep` as reset_secondary_bus takes them. Returns

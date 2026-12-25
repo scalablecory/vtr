@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `virtual_clock::move_at_each_reading(step)`: each reading is `step` later than the time that
+  passed, as a real clock is, for a test of code that reads the time twice; `readings()`
+  counts them, so a loop that spins shows. Off unless called.
+- Known hazards (README): The clock stands still while code runs.
 - `USAGE.md`, a guide with four programs that ctest runs; `simulation_example` is gone,
   and `simulation_pizza` takes its place in the footprint gate.
 - `exec::run` over a world in which nothing can happen any more panics, where it ran for

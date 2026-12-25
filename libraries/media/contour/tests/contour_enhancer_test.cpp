@@ -119,6 +119,19 @@ TEST_CASE("enhancer: a knob beyond its range stands at its stop") {
       CHECK(treble(knob) <= ends->treble_db.most + 1e-4);
   }
 }
+TEST_CASE("enhancer: the formula for a level is what prepare's filters do") {
+  for (const double rate : rates)
+    for (const double bass : {0.0, 0.003, 0.1, 1.0})
+      for (const double treble : {0.0, 0.02, 0.5, 1.0})
+        for (const double hz : {contour::bass_hz, 4000.0, contour::treble_hz(rate)}) {
+          const auto made = contour::prepare(rate, {bass, treble});
+          REQUIRE(made);
+          const std::span<const vtr::signal_filter::section_coefficients> all(*made);
+          const double wanted = vtr::filter_design::response_db(all, rate, hz) -
+                                vtr::filter_design::response_db(all, rate, contour::middle_hz);
+          CHECK(near(contour::detail::over_middle(rate, {bass, treble}, hz), wanted, 1e-8));
+        }
+}
 TEST_CASE("enhancer: it is the four filters of prepare, and only louder") {
   const double rate = 48000;
   const auto knobs = contour::knobs_for(rate, 5, 4);

@@ -1,0 +1,8 @@
+$ knock printer 631
+somebody listens at ::ffff:127.0.0.7
+$ knock shop.example.com 80
+somebody listens at ::ffff:127.0.0.8
+$ knock printer 80
+nothing at the name's addresses took the connection
+$ knock nowhere.example.com 80
+no address was found for the name

@@ -85,6 +85,7 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
   *state = free_state;
   self.stats_.live_bytes -= self.size_;
   self.stats_.cached_bytes += self.size_;
+  fill_returned(storage, self.size_);
   const std::size_t slab_worth = std::size_t{self.size_} * self.per_slab_;
   if (home == self.current_) {
     self.push(storage, state, home);

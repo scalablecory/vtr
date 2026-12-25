@@ -50,13 +50,13 @@ dirty ones with a load for each, and five from a cache of 4 never. What a flush'
 makes of a cache's sectors (`flush_state.hpp`): after a failure those that were sent are
 dirty again, and writes are lost when file data had left the cache.
 
-## block_scores_test
+## block_image_test
 
-`tests/block_scores_test.cpp`: the guide's score (`examples/scores.hpp`) after a flush that
-failed, saved again on 4000 disks with a power cut at each write. With `make_sure` before
-the next save the last good score is never lost; without it, sometimes. On a disk full of
-other bytes `save` and `make_sure` write nothing; `prepare` makes two blocks the game's, and
-they are after a power cut too.
+`tests/block_image_test.cpp`: the guide's writer (`examples/write_image.hpp`). When it
+returns, the image is on the disk after a power cut. Before that a start finds the old
+system, the new one or none, and never a part of one. After a failed flush, a second flush
+that succeeds does not bring the lost writes back, and a second `write_image` does. An
+image that does not fit, or ends within a block, writes nothing.
 
 ## block_run_test
 

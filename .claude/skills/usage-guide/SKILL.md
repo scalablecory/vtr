@@ -128,7 +128,7 @@ the one that a real caller has over the one that shows a feature.
 
 Use the rubric's five points and grade the API as it is. "Informed demo" is the
 expected grade for most and no fault of the guide; "shippable" is a claim that a second
-reader checks.
+reader checks, who gives a grade of their own and is not told yours before.
 
 A friction is the example's line and the point it breaks, never an opinion alone:
 

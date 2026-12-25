@@ -201,16 +201,18 @@ makes the new name count on; before that the new entry is taken back, and nothin
 
 ## fat_rename_test
 
-`tests/fat_rename_test.cpp`. The sweep cuts the power at each write of five renames, 300
+`tests/fat_rename_test.cpp`. The sweep cuts the power at each write of six renames, 300
 times each (12 on FAT32, whose disk is large), and leaves the sector torn in the two shapes
-of `fat_torn_test`. Of 12,720 cuts, 5 times two in the table, none left the file without a
-name or with other bytes, and after each repair one name had them all:
+of `fat_torn_test`. Of 18,120 cuts, 6 times two in the table, none left the file without a
+name or with other bytes, or a part of a name as a file, and after each repair one name had
+them all:
 
 | From | To | Cuts | Both names, `any` | `new_prefix` |
 |---|---|---|---|---|
 | long | short | 1200 | 291 | 350 |
 | short | long | 1500 | 310 | 341 |
-| long | long, in a directory that has to grow | 2100 | 295 | 357 |
+| short | 255 characters | 2100 | 301 | 269 |
+| long | long, in a directory that has to grow | 2700 | 298 | 353 |
 | long | the same in capitals (a lookup finds one of the two) | 1500 | | |
 | long | short, in another directory, FAT32 | 60 | 14 | 15 |
 

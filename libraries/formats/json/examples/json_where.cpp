@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/json/bind.hpp>
 
 namespace json = vtr::json;
@@ -52,8 +52,7 @@ void complain(const char* file, std::string_view text, const json::read_failure&
 }
 
 bool use(const char* file, std::string_view text) {
-  std::byte room[1024];
-  vtr::alloc::arena notes(room);
+  auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const auto wanted = json::read<settings>(text, notes);
   if (wanted)
     print(*wanted);

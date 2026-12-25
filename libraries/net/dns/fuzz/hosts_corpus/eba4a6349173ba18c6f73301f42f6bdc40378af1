@@ -1,0 +1,13 @@
+ads.example
+1.0..2 a.example#0L.2E
+0.1..5 adsß..examplee
+ÿÿÿÿ0.2.3
+	 ::ffff:193.0.0.4	ADS.EXAMPLE.
+15 adsß..examplee
+ÿÿÿÿ0.2.3
+	 ::ffff:1:ffff:192.0.1.4	ads.example
+0.0.0..%0.3
+	 ::ffff:1:ffff:192.0.1.6	ads.example
+0.0.0..%0.2.3
+	 ::ffff:192.0.2.4	ADS.E ads.ex.0.0.0 ads.example
+fe80::1%eP…LXAMPL

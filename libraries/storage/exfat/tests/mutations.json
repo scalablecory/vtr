@@ -151,6 +151,14 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp",
+  "from": "  if (!ro_ && !needs_repair_) {",
+  "to": "  if (!ro_ && !was_dirty_) {",
+  "test": "exfat_check_test",
+  "filter": "a system cluster the bitmap calls free",
+  "why": "a mount that asks for a repair writes its mark on the volume"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp",
   "from": "    if (set_dirty_flag_)\n      if (auto r =",
   "to": "    if (false)\n      if (auto r =",
   "test": "exfat_test",

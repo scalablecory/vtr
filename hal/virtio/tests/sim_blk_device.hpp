@@ -137,6 +137,8 @@ public:
     hold = false;
     answer_held();
   }
+  // Those that are held are never answered; the ones after them are.
+  void forget_held() noexcept { held.clear(); }
   // Publishes a used entry with any id and length.
   void inject_used(std::uint16_t id, std::uint32_t len) noexcept { push_used(id, len); }
   void enter_needs_reset() noexcept { status_ |= status::needs_reset; }

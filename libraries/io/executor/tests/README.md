@@ -44,7 +44,8 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   whose line is raised again and again with nothing for its device to do panics too.
 - `executor_on_line_test.cpp`: `on_line` opens its line at first and after each poll that
   followed an interrupt, not before the poll; a device with work left interrupts again;
-  without an interrupt the line stays as it is; the device's deadline is passed on.
+  without an interrupt the line stays as it is; a device that has to be told of each
+  interrupt is told, once and before its poll; the device's deadline is passed on.
 - `timer_owner_test.cpp`, built with `VTR_DEBUG_CHECKS` in a binary of its own: disarming
   another executor's timer panics, root or not; arming a timer another executor holds
   panics; the owner's own disarm of the same shapes passes.
