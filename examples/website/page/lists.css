@@ -17,17 +17,18 @@
 .area details > p { margin: 0.5rem 0; }
 .area details > :last-child { margin-bottom: 1.5rem; }
 
-.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.75rem 2rem; margin: 0 0 2rem; font-size: 0.9375rem; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem 2rem; margin: 0 0 2rem; font-size: 0.9375rem; }
 .levels dt { margin: 0; font-weight: 600; }
 .levels dd { margin: 0; color: var(--text-soft); }
 .board summary { display: grid; grid-template-columns: 18rem 1fr; gap: 0.25rem 1.5rem; align-items: center; font-weight: 400; }
+.board summary::before { margin-top: 0; }
 .board summary b { font-size: 1.0625rem; }
 .board summary span { color: var(--text-soft); font-size: 0.9375rem; }
-.board summary svg { display: block; width: 100%; }
-.dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.5em; vertical-align: -0.05em; text-indent: 0; }
+.board summary span span { display: flex; flex-wrap: wrap; gap: 3px; }
+.square, .dot { display: inline-block; background: var(--level); border: 2px solid var(--edge); }
+.square { width: 1.15rem; height: 1.15rem; }
+.dot { width: 0.8em; height: 0.8em; margin-right: 0.5em; vertical-align: -0.05em; }
 /* Shown to run, from the board itself down to a library's own tests; then what is not shown. */
-.dot { background: var(--level); border: 2px solid var(--edge); }
-.board rect { fill: var(--level); stroke: var(--edge); stroke-width: 1.2; }
 .tested { --level: var(--text); --edge: var(--text); }
 .emulated { --level: var(--accent); --edge: var(--accent); }
 .modeled { --level: var(--accent-tint); --edge: var(--accent); }
@@ -36,11 +37,15 @@
 .unstarted { --level: transparent; --edge: var(--outline); }
 .board > p { max-width: 50rem; }
 .board ul { list-style: none; margin: 0 0 1rem; padding: 0; columns: 24rem; column-gap: 2.5rem; font-size: 0.9375rem; }
-.board li { padding: 0.25rem 0 0.25rem 1.4rem; text-indent: -1.4rem; break-inside: avoid; }
+.board li { padding: 0.25rem 0 0.25rem 1.3em; break-inside: avoid; } /* the dot and its space */
+.board li .dot { margin-left: -1.3em; }
 .board li span { color: var(--text-soft); }
 
 @media (max-width: 40rem) {
   .area summary { grid-template-columns: 1fr auto; }
   .area summary span { grid-column: 1 / -1; grid-row: 2; color: var(--text-soft); }
+  .area details, .board { padding-left: 1.1rem; } /* the mark's place */
   .board summary { grid-template-columns: 1fr; }
+  .board summary::before { align-self: start; margin-top: 0.5rem; }
+  .square { width: 1rem; height: 1rem; }
 }

@@ -12,6 +12,8 @@ LEVELS = ('tested', 'emulated', 'modeled', 'host-tested', 'unfinished', 'unstart
 # A guide's grade is about programming with the library. "Shippable" would promise a stranger
 # more than that, so the site has words of its own.
 GRADES = {'shippable': 'polished', 'informed demo': 'rough edges'}
+NOTES = {'hal': '<p>Code for one operating system, processor or device. The page of '
+                '<a href="boards.html">the boards</a> says what has run where.</p>\n'}
 
 
 def first_program(guide):
@@ -25,12 +27,15 @@ def first_program(guide):
 def library(name, path, says, grade, read):
     """A library's line on the page, which opens to its first program."""
     out = ['<details><summary><b>%s</b> <span>%s</span> <i%s>%s</i></summary>' % (
-        name, tree.prose(says), ' class="ready"' if grade == 'shippable' else '', GRADES[grade])]
+        name, tree.prose(says).replace('?.', '?'),
+        ' class="ready"' if grade == 'shippable' else '', GRADES[grade])]
     program = first_program(read(path))
     if program:
         out.append('<p>%s</p>\n<pre><code>%s</code></pre>' % (
             tree.prose(program[0].split('\n\n')[0]), html.escape(program[1], quote=False)))
-    out.append('<p>%s</p></details>' % tree.link(path, 'The guide of ' + name))
+    out.append('<p>%s%s</p></details>' % (
+        '' if program else 'Its guide has no first program. ',
+        tree.link(path, 'The guide of ' + name)))
     return '\n'.join(out)
 
 
@@ -55,8 +60,8 @@ def libraries(read=tree.read):
     return {
         'count': str(sum(grades.values())), 'polished': str(grades['shippable']),
         'areas': ' '.join('<a href="#%s">%s</a>' % (title, title) for title, _ in areas),
-        'libraries': '\n'.join('<section class="area" id="%s"><h2>%s</h2>\n%s\n</section>'
-                               % (title, title, lines) for title, lines in areas),
+        'libraries': '\n'.join('<section class="area" id="%s"><h2>%s</h2>\n%s%s\n</section>' % (
+            title, title, NOTES.get(title, ''), lines) for title, lines in areas),
     }
 
 
@@ -77,17 +82,17 @@ def board(name, path, counts, page):
     if [have[level] for level in LEVELS] != counts or sum(counts) != len(rows):
         raise tree.Stale('%s has other functions than the table of boards says' % path)
     about, = tree.one(r'\n\n([^\n|#*<][^\n|]*)\n\nSee \[', page, 'what %s is' % name)
-    squares = [level for level in LEVELS for _ in range(have[level])]
-    bar = ''.join('<rect class="%s" x="%d" width="8" height="8"/>' % (level, i * 10)
-                  for i, level in enumerate(squares))
-    listed = ''.join('<li><i class="dot %s"></i>%s <span>%s</span></li>' % (
+    squares = ''.join('<i class="square %s"></i>' % level * have[level] for level in LEVELS)
+    listed = ''.join('<li><i class="dot %s"></i>%s: <span>%s</span></li>' % (
         level, tree.prose(what), level + ', its code changed since' * changed)
         for what, level, changed in sorted(rows, key=lambda row: LEVELS.index(row[1])))
-    return ('<details class="board"><summary><b>%s</b> <span>%s%s</span></summary>\n<p>%s</p>\n'
-            '<ul>%s</ul>\n<p>%s</p></details>' % (
-                html.escape(name), '<svg viewBox="-1 -1 420 10" aria-hidden="true">%s</svg>' % bar,
-                ', '.join('%d %s' % (have[level], level) for level in LEVELS if have[level]),
-                tree.prose(about), listed,
+    said = ', '.join('%d %s' % (have[level], level) for level in LEVELS if have[level])
+    later = sum(changed for _, _, changed in rows)
+    if later:
+        said += '; of those tested, %d changed since' % later
+    return ('<details class="board"><summary><b>%s</b> <span><span aria-hidden="true">%s</span> '
+            '%s</span></summary>\n<p>%s</p>\n<ul>%s</ul>\n<p>%s</p></details>' % (
+                html.escape(name), squares, said, tree.prose(about), listed,
                 tree.link(path, 'The tests, and what is left to do')))
 
 
@@ -104,8 +109,9 @@ def boards(read=tree.read):
     ran = [name for name, _, counts in known if counts[0]]
     return {
         'count': str(len(known)),
-        'hardware': 'Recorded runs on the thing itself: %s.' % (
-            ', '.join(ran) + ', and no other yet' if ran else 'none yet'),
+        'hardware': '%s recorded runs on the real thing.' % (
+            'Only the %s has' % ran[0] if len(ran) == 1 else
+            '%s have' % ', '.join(ran) if ran else 'None has'),
         'levels': '\n'.join('<div><dt><i class="dot %s"></i>%s</dt><dd>%s</dd></div>' % (
             level, level, tree.prose(levels[level])) for level in used),
         'boards': '\n'.join(board(name, path, counts, read(path)) for name, path, counts in known),

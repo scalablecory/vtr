@@ -21,7 +21,7 @@ the libraries:
 the boards:
   at first: some: true, other squares or functions than it says: none
   the levels: each that is used is explained: true, and no other: true, all look different: true
-  every square is inside its picture: true
+  the squares of a board: in one line, to be compared: true
   the way to the others: here is: Boards, broken: none
   text in light: enough looked at: true, too faint: none
   text in dark: enough looked at: true, too faint: none

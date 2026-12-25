@@ -141,8 +141,8 @@ input[type="range"]::-moz-range-thumb {
 /* The groups' lines and the rows under them have the same three columns. */
 .sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%; gap: 0 1.5rem; align-items: baseline; font-size: 0.9375rem; }
 .sizes summary { padding: 0.7rem 0; font-weight: 400; }
-.sizes summary::before { content: ""; position: absolute; margin: 0.55rem 0 0 -1.1rem; border: 0.3rem solid transparent; border-left: 0.45rem solid var(--text-soft); }
-.sizes details[open] summary::before { transform: translate(-0.1rem, 0.1rem) rotate(90deg); }
+.sizes summary::before, .area summary::before, .board summary::before { content: ""; position: absolute; margin: 0.55rem 0 0 -1.1rem; border: 0.3rem solid transparent; border-left: 0.45rem solid var(--text-soft); }
+.sizes [open] summary::before, .area [open] summary::before, .board[open] summary::before { transform: translate(-0.1rem, 0.1rem) rotate(90deg); }
 .sizes b { font-size: 1.0625rem; }
 .sizes small, .sizes td:not(:last-child) { font-size: inherit; color: var(--text-soft); }
 .sizes span { display: flex; align-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }

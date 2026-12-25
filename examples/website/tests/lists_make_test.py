@@ -139,6 +139,11 @@ class Libraries(unittest.TestCase):
                       page['libraries'])
         self.assertIn('before &lt;the&gt; system.', page['libraries'])
         self.assertIn('/blob/main/hal/uefi/USAGE.md">The guide of uefi</a>', page['libraries'])
+        # The sentence of an area is below its own heading, and "?." of the index is a "?".
+        self.assertRegex(page['libraries'], r'<h2>hal</h2>\n<p>.*boards\.html.*</p>\n<details>')
+        self.assertIn('<h2>core</h2>\n<details>', page['libraries'])
+        asks = lists.library('phy', 'a', 'is the cable in?.', 'shippable', lambda path: GUIDE)
+        self.assertIn('is the cable in?</span>', asks)
 
     def test_a_first_program_and_the_words_before_it(self):
         arena = lists.library('arena', 'a', '', 'shippable', lambda path: GUIDE)
@@ -151,7 +156,7 @@ class Libraries(unittest.TestCase):
         self.assertIsNone(lists.first_program(guide))
         out = lists.library('arena', 'a', '', 'shippable', lambda path: guide)
         self.assertNotIn('<pre>', out)
-        self.assertIn('The guide of arena', out)
+        self.assertRegex(out, r'<p>Its guide has no first program\. <a .*The guide of arena')
         # Only the part with that name is looked at.
         self.assertIsNone(lists.first_program(GUIDE.replace('```cpp\nint main', '```sh\nint main')))
 
@@ -168,16 +173,18 @@ class Boards(unittest.TestCase):
     def test_the_words_of_the_page(self):
         page = lists.boards(reader())
         self.assertEqual((page['count'], page['hardware']),
-                         ('2', 'Recorded runs on the thing itself: One (x), and no other yet.'))
+                         ('2', 'Only the One (x) has recorded runs on the real thing.'))
         self.assertIn('<b>One (x)</b>', page['boards'])
-        self.assertIn('</svg>1 tested, 1 modeled</span>', page['boards'])
+        self.assertIn('</span> 1 tested, 1 modeled; of those tested, 1 changed since</span>',
+                      page['boards'])
+        self.assertIn('</span> 1 unstarted</span>', page['boards'])
         self.assertIn('<p>A small board &amp; more.</p>', page['boards'])
-        self.assertEqual(re.findall(r'<li><i class="dot (.*?)"></i>(.*?) <span>(.*?)</span>',
+        self.assertEqual(re.findall(r'<li><i class="dot (.*?)"></i>(.*?): <span>(.*?)</span>',
                                     page['boards']),
                          [('tested', 'Start', 'tested, its code changed since'),
                           ('modeled', 'Clock', 'modeled'), ('unstarted', 'Clock', 'unstarted')])
-        self.assertEqual(re.findall(r'<rect class="(.*?)" x="(\d+)"', page['boards']),
-                         [('tested', '0'), ('modeled', '10'), ('unstarted', '0')])
+        self.assertEqual(re.findall(r'<i class="square (.*?)">', page['boards']),
+                         ['tested', 'modeled', 'unstarted'])
 
     def test_the_levels_that_are_used_are_explained_by_a_sentence(self):
         levels = lists.boards(reader())['levels']
@@ -189,7 +196,11 @@ class Boards(unittest.TestCase):
         support = SUPPORT.replace('| 1 | 0 | 1 |', '| 0 | 1 | 1 |')
         page = lists.boards(reader(support=support, one=ONE.replace(
             'tested at dd95dec6d, changed since', 'emulated')))
-        self.assertEqual(page['hardware'], 'Recorded runs on the thing itself: none yet.')
+        self.assertEqual(page['hardware'], 'None has recorded runs on the real thing.')
+        self.assertNotIn('changed since', page['boards'])
+        two = lists.boards(reader(support=SUPPORT.replace('| 0 | 0 | 0 | 0 | 0 | 1 |',
+                                                          '| 1 | 0 | 1 | 0 | 0 | 0 |'), two=ONE))
+        self.assertEqual(two['hardware'], 'One (x), Two have recorded runs on the real thing.')
 
     def test_a_page_that_says_other_than_the_table(self):
         for one in (ONE.replace('| Clock | **modeled**', '| Clock | **emulated**'),

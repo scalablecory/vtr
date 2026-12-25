@@ -114,16 +114,16 @@ lines.push("the boards:");
 const boards = all(".board");
 const wrong = boards.filter((each) => {
   const said = [...each.querySelector("summary").textContent.matchAll(/(\d+) (tested|emulated|modeled|host-tested|unfinished|unstarted)/g)];
-  return !said.length || !said.every(([, count, level]) => [".board rect", ".dot"].every((what) => each.querySelectorAll(`${what}.${level}`).length === Number(count)));
+  return !said.length || !said.every(([, count, level]) => [".square", ".dot"].every((what) => each.querySelectorAll(`${what}.${level}`).length === Number(count)));
 });
 say("  at first", `some: ${boards.length > 5}, other squares or functions than it says: ${wrong.map((each) => each.querySelector("b").textContent)}`);
-const kinds = new Set(all(".board rect, .board .dot").map((each) => each.getAttribute("class").replace("dot ", "")));
-const explained = all(".levels .dot").map((each) => each.className.replace("dot ", ""));
+const kinds = new Set(all(".board .square, .board .dot").map((each) => each.classList[1]));
+const explained = all(".levels .dot").map((each) => each.classList[1]);
 say("  the levels", `each that is used is explained: ${[...kinds].every((each) => explained.includes(each))}, and no other: ${explained.length === kinds.size}, all look different: ${new Set(all(".levels .dot").map((each) => `${page.getComputedStyle(each).backgroundColor} ${page.getComputedStyle(each).borderColor}`)).size === kinds.size}`);
 frame.style.width = "1280px";
 await drawn();
-const beyond = all(".board svg").filter((each) => [...each.querySelectorAll("rect")].some((piece) => piece.getBoundingClientRect().right > each.getBoundingClientRect().right));
-say("  every square is inside its picture", beyond.length === 0);
+const heights = new Set(boards.map((each) => each.querySelector("summary span span").getBoundingClientRect().height));
+say("  the squares of a board", `in one line, to be compared: ${heights.size === 1}`);
 await way();
 await looksAndWidths();
 
