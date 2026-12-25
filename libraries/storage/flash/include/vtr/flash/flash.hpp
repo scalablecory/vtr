@@ -42,10 +42,15 @@ struct geometry {
   std::uint64_t bytes = 0;        // a multiple of erase_unit
   std::uint32_t program_unit = 1; // bytes, a power of two that divides erase_unit
   std::uint32_t erase_unit = 0;   // bytes, a power of two
+  // The page of the part, a power of two: a power cut during a program can damage all of the
+  // page that it was writing in. 0: the device does not know it, or no more than the program's
+  // own range is damaged.
+  std::uint32_t page = 0;
 
   [[nodiscard]] constexpr bool valid() const noexcept {
     return std::has_single_bit(program_unit) && std::has_single_bit(erase_unit) &&
-           program_unit <= erase_unit && bytes != 0 && bytes % erase_unit == 0;
+           program_unit <= erase_unit && bytes != 0 && bytes % erase_unit == 0 &&
+           (page == 0 || (std::has_single_bit(page) && page <= erase_unit));
   }
   friend bool operator==(const geometry&, const geometry&) = default;
 };

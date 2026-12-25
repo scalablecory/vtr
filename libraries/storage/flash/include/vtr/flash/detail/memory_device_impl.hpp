@@ -107,6 +107,26 @@ inline std::byte memory_device::settled(std::uint64_t offset) const noexcept {
   }
 }
 
+inline bool memory_device::unreadable(std::uint64_t offset, std::uint32_t bytes) noexcept {
+  if (!config_.unspecified_fails)
+    return false;
+  const std::uint64_t last = (offset + bytes - 1) / config_.program_unit;
+  for (std::uint64_t unit = offset / config_.program_unit; unit <= last; ++unit) {
+    if (units_[static_cast<std::size_t>(unit)] != unit_state::unspecified)
+      continue;
+    std::uint64_t choice = 0;
+    if (config_.unspecified == unspecified_reads::settle_at_start) {
+      const std::uint64_t which[2] = {unit, ~std::uint64_t{0}}; // settled() uses the others
+      choice = random::siphash24_words({config_.seed, starts_}, which);
+    } else {
+      (void)noise_.fill(std::as_writable_bytes(std::span(&choice, 1)));
+    }
+    if (choice % 2 == 0)
+      return true;
+  }
+  return false;
+}
+
 inline void memory_device::copy_out(std::uint64_t offset, std::span<std::byte> out) noexcept {
   while (!out.empty()) {
     const std::size_t into_unit = static_cast<std::size_t>(offset % config_.program_unit);
@@ -149,6 +169,8 @@ inline task<io::completion<std::size_t>> memory_device::read(std::uint64_t offse
   co_await ex_->sleep_for(stuck_ ? config_.busy_limit : config_.read_time);
   if (auto why = piece_end(false))
     co_return io::block_failed(*why, std::move(into));
+  if (unreadable(offset, bytes))
+    co_return io::block_failed(io::error::io_failure, std::move(into));
   copy_out(offset, into.append(bytes));
   ++stats_.reads;
   co_return io::completion<std::size_t>{std::size_t{bytes}, std::move(into)};

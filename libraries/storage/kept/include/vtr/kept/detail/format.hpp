@@ -17,7 +17,7 @@
 namespace vtr::kept::detail {
 
 inline constexpr std::size_t head_bytes = 64; // the value's bytes follow
-inline constexpr std::size_t mark_bytes = 32; // on flash, each in pages of its own
+inline constexpr std::size_t mark_bytes = 32; // each in pages, or a sector, of its own
 inline constexpr std::size_t name_bytes = 32; // the rest of a shorter name is zero
 using name_field = std::array<std::byte, name_bytes>;
 
@@ -29,8 +29,8 @@ constexpr std::array<std::byte, 8> signature(const char (&text)[8], std::uint8_t
   return bytes;
 }
 // The last byte is the format's number.
-inline constexpr std::array<std::byte, 8> head_signature = signature("vtrkept", 1);
-inline constexpr std::array<std::byte, 8> mark_signature = signature("vtrmark", 1);
+inline constexpr std::array<std::byte, 8> head_signature = signature("vtrkept", 2);
+inline constexpr std::array<std::byte, 8> mark_signature = signature("vtrmark", 2);
 
 // A rank past this is no rank: it leaves room to count on.
 inline constexpr std::uint64_t highest_rank = std::uint64_t{1} << 62;
@@ -44,9 +44,9 @@ struct head {
   bool empty = false; // claimed, and nothing was saved yet
 };
 
-// Whose bytes stand where a copy may be. `other`: a program's with another name. `newer`: this
-// program's, in a later format.
-enum class owner : std::uint8_t { stranger, other, newer, us };
+// Whose bytes stand where a copy may be. `other`: a program's with another name. `other_format`:
+// this program's, written by a `kept` with another format than this one.
+enum class owner : std::uint8_t { stranger, other, other_format, us };
 
 struct read_head {
   owner whose = owner::stranger;
@@ -70,7 +70,7 @@ constexpr read_head parse_head(std::span<const std::byte> bytes, const name_fiel
   if (!std::ranges::equal(bytes.subspan(32, name_bytes), name))
     found.whose = owner::other;
   else if (bytes[7] != head_signature[7])
-    found.whose = owner::newer;
+    found.whose = owner::other_format;
   found.sound = found.it.rank != 0 && found.it.rank <= highest_rank && load_le32(p + 28) <= 1 &&
                 found.it.empty == (found.it.size == 0);
   return found;
@@ -78,7 +78,7 @@ constexpr read_head parse_head(std::span<const std::byte> bytes, const name_fiel
 
 // The CRC-32 of a copy, from its first piece (the head and what follows it); further pieces of
 // the value go through crc32_update, and the last result through crc32_final. The format's
-// number is in it, so that a broken copy does not pass for one of a later format.
+// number is in it, so that a broken copy does not pass for one of another format.
 constexpr std::uint32_t start_check(std::span<const std::byte> first) noexcept {
   return crc32_update(crc32_update(crc32_init, first.subspan(7, 1)), first.subspan(12));
 }
@@ -100,10 +100,11 @@ constexpr std::uint32_t write_copy(std::span<std::byte> out, head what, const na
   return check;
 }
 
-// On flash: "the copy whose check this is was complete when I was written".
+// "The copy whose check this is was there to stay when I was written". An area's older mark
+// does not count for its new copy: the rank is in the check, and each new copy has a higher one.
 struct mark {
   std::uint32_t check = 0; // the copy's
-  std::uint64_t rank = 0;
+  std::uint64_t rank = 0;  // the copy's; in flash a mark that confirms it has a higher one
 };
 
 // `bytes`: at least mark_bytes.

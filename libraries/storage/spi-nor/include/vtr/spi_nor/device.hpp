@@ -119,7 +119,8 @@ public:
   // between two pieces of, never having written elsewhere than it was asked to: a prefix of a
   // program's bytes or of an erase's sectors is done, and which is not known.
   [[nodiscard]] flash::geometry geometry() const noexcept {
-    return {part_.bytes, config_.program_unit, part_.erases[0].bytes};
+    return {part_.bytes, config_.program_unit, part_.erases[0].bytes,
+            std::min(part_.page, part_.erases[0].bytes)};
   }
   task<io::completion<std::size_t>> read(std::uint64_t offset, std::uint32_t bytes, vtr::lease into,
                                          io::cancel_token token = {});
