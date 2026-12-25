@@ -7,12 +7,12 @@ idle.
 description of the machine. This library asks Linux for that description, and puts a
 thread in its place. If nobody but you starts the program, `taskset` and a number in its
 settings do as well. The library `hwloc` does the same for more systems and devices; this
-one is three calls.
+one is five calls.
 
 ## What you get
 
 Link `vtr::topology-linux`, and include `<vtr/topology/linux.hpp>`. In
-`vtr::topology::linux_sysfs` there are three calls:
+`vtr::topology::linux_sysfs` there are five calls:
 
 - **`discover(pc)`** fills a `topology::machine`: processors, cores, caches and banks of
   memory (NUMA nodes), and which of them this program may use, by `taskset` or by a
@@ -24,10 +24,15 @@ Link `vtr::topology-linux`, and include `<vtr/topology/linux.hpp>`. In
 - **`pin_this_thread(cpu)`** keeps the thread that calls it on one processor. `false`
   means that Linux refused, and the thread runs on, wherever Linux puts it.
 - **`this_process_affinity()`** is the set of processors that the calling thread may use.
+- **`cpu_time()`** is the time that the program may use, in processors: 1.5 under `docker
+  run --cpus 1.5`. Nothing means that there is no limit.
+- **`node_of_interface("eth0")`** is the bank of memory that a network card is plugged in
+  next to. A thread that serves the card belongs on that node. Nothing means that Linux
+  does not know, which is usual on a machine with one node.
 
-**It does not see a limit on time.** `docker run --cpus 2` leaves the program all
-processors, for two processors' worth of time in all. It then starts far too many workers.
-Use `--cpuset-cpus` instead, or read `/sys/fs/cgroup/cpu.max`.
+**A limit on time is not a limit on processors.** `docker run --cpus 2` leaves the program
+all of them, for two processors' worth of time in all. A program that asks only for its
+processors starts far too many workers there. So ask for both, as below.
 
 **Pin only on a machine of your own.** Linux moves a thread away from a processor that is
 busy with another program. It cannot move a pinned one.
@@ -39,7 +44,8 @@ this library.
 
 <!-- example: examples/discover.cpp -->
 ```cpp
-// Starts one worker on each core that this program may use, and keeps it there.
+// Starts one worker on each core that this program may use, and no more than it has time for,
+// and keeps each in its place.
 #include <atomic>
 #include <cstdio>
 #include <thread>
@@ -51,18 +57,20 @@ namespace topo = vtr::topology;
 int main() {
   topo::machine pc;
   topo::linux_sysfs::discover(pc); // asks Linux, once, at the start
+  const topo::cpu_set cores = pc.one_per_core();
+  // A container may be held to the time of 1.5 processors, say. Then two workers use it up.
+  const double time = topo::linux_sysfs::cpu_time().value_or(cores.count());
 
   std::vector<std::jthread> workers;
   std::atomic<unsigned> in_place = 0;
-  for (unsigned node = 0; node < pc.node_count; ++node) {
-    const topo::cpu_set chosen = pc.one_per_core(node);
-    for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)
-      if (chosen.contains(cpu))
-        workers.emplace_back([cpu, &in_place] {
-          if (topo::linux_sysfs::pin_this_thread(cpu))
-            ++in_place;
-          // ... and serves requests from here on
-        });
+  for (const unsigned cpu : cores) {
+    if (static_cast<double>(workers.size()) >= time)
+      break;
+    workers.emplace_back([cpu, &in_place] {
+      if (topo::linux_sysfs::pin_this_thread(cpu))
+        ++in_place;
+      // ... and serves requests from here on
+    });
   }
   const std::size_t started = workers.size();
   workers.clear(); // waits for them
@@ -88,15 +96,11 @@ not have, see [`topology`'s guide](../../../libraries/platform/topology/USAGE.md
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It finds the machine and places the threads. The loop between the two is yours.
+It finds the machine and places the threads; the loop between the two is a few lines. The
+limit on time and the node of a card are read as the kernel documents them, and tested on
+files in that shape, not yet in a container or on a machine with two sockets. A machine
+with more than 256 processors is used in part, and `pc.cpus_ignored` says so.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)` breaks 1: a set of processors
-  cannot be walked through. Wanted: `for (unsigned cpu : pc.one_per_core(node))`.
-- "A limit on CPU time" breaks 4: in a container with `--cpus 2` the program starts a
-  worker for each core of the machine. Wanted: `pc.time_limit`, the processors' worth of
-  time that the program has.
 - Held by the release check: `tests/linux_test.cpp`.

@@ -1,6 +1,7 @@
 #include <vtr/topology/linux.hpp>
 
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <dirent.h>
 #include <fcntl.h>
@@ -269,6 +270,122 @@ cpu_set this_process_affinity() noexcept {
     if (CPU_ISSET(id, &set))
       allowed.add(id);
   return allowed;
+}
+
+namespace {
+// A whole number, with blanks around it allowed; signed, for the -1 of "no limit".
+std::optional<std::int64_t> whole(std::string_view s) noexcept {
+  while (!s.empty() && (s.back() == '\n' || s.back() == ' '))
+    s.remove_suffix(1);
+  std::int64_t v = 0;
+  const auto [end, failed] = std::from_chars(s.data(), s.data() + s.size(), v);
+  if (failed != std::errc() || end != s.data() + s.size())
+    return std::nullopt;
+  return v;
+}
+
+// The limit of one group, in processors; nothing if it has none. `dir` is its directory.
+std::optional<double> limit_of(const path& dir, bool version2, file_text& f) noexcept {
+  const char* at = dir.c_str();
+  if (!at)
+    return std::nullopt;
+  discovery_stats unused;
+  std::optional<std::int64_t> quota, period;
+  if (version2) { // "150000 100000", or "max 100000"
+    read_file(path(at).put("/cpu.max"), f, unused);
+    const auto blank = f.text.find(' ');
+    if (!f.ok || blank == std::string_view::npos)
+      return std::nullopt;
+    quota = whole(f.text.substr(0, blank));
+    period = whole(f.text.substr(blank + 1));
+  } else {
+    read_file(path(at).put("/cpu.cfs_quota_us"), f, unused);
+    if (f.ok)
+      quota = whole(f.text); // -1: no limit
+    read_file(path(at).put("/cpu.cfs_period_us"), f, unused);
+    if (f.ok)
+      period = whole(f.text);
+  }
+  if (!quota || !period || *quota <= 0 || *period <= 0)
+    return std::nullopt;
+  return static_cast<double>(*quota) / static_cast<double>(*period);
+}
+
+// Whether the comma-separated `list` has `cpu`: "cpu,cpuacct" does, "cpuset" does not.
+bool names_cpu(std::string_view list) noexcept {
+  for (;;) {
+    const auto comma = list.find(',');
+    if (list.substr(0, comma) == "cpu")
+      return true;
+    if (comma == std::string_view::npos)
+      return false;
+    list.remove_prefix(comma + 1);
+  }
+}
+
+// A group outside of what this process sees is told as "/../name": it cannot be looked up.
+bool goes_up(std::string_view group) noexcept {
+  return group.find("/../") != std::string_view::npos || group.ends_with("/..");
+}
+} // namespace
+
+std::optional<double> cpu_time(std::string_view own, std::string_view root) noexcept {
+  file_text groups, f;
+  discovery_stats unused;
+  read_file(path(own), groups, unused);
+  std::optional<double> least;
+  for (std::string_view rest = groups.text; !rest.empty();) { // "0::/a/b", "4:cpu,cpuacct:/a"
+    const std::string_view line = rest.substr(0, rest.find('\n'));
+    rest.remove_prefix(line.size() < rest.size() ? line.size() + 1 : line.size());
+    const auto first = line.find(':');
+    const auto second = first == std::string_view::npos ? first : line.find(':', first + 1);
+    if (second == std::string_view::npos)
+      continue;
+    const std::string_view controllers = line.substr(first + 1, second - first - 1);
+    std::string_view group = line.substr(second + 1);
+    const bool version2 = controllers.empty();
+    if (!version2 && !names_cpu(controllers))
+      continue;
+    if (goes_up(group))
+      group = {};
+    for (;;) { // the group, the one around it, and so on to the root
+      while (group.ends_with('/'))
+        group.remove_suffix(1);
+      const auto limit = limit_of(path(root).put(version2 ? "" : "/cpu").put(group), version2, f);
+      if (limit && (!least || *limit < *least))
+        least = limit;
+      if (group.empty())
+        break;
+      const auto slash = group.rfind('/');
+      group = group.substr(0, slash == std::string_view::npos ? 0 : slash);
+    }
+  }
+  return least;
+}
+
+std::optional<unsigned> node_of_interface(std::string_view name, std::string_view root) noexcept {
+  if (name.empty() || name.starts_with('.') || name.find('/') != std::string_view::npos)
+    return std::nullopt; // no interface's name: it would lead elsewhere
+  // The device can lie on a bus of its own (virtio, USB) below the one whose place the kernel
+  // knows: `device` is a link, and ".." from there is what the device is plugged into.
+  path at = path(root).put("/").put(name).put("/device");
+  for (int up = 0; up < 8; ++up) {
+    const char* dir = at.c_str();
+    if (!dir || ::access(dir, F_OK) != 0)
+      return std::nullopt;
+    const path file = path(dir).put("/numa_node");
+    if (file.c_str() && ::access(file.c_str(), F_OK) == 0) {
+      file_text f;
+      discovery_stats unused;
+      read_file(file, f, unused);
+      const auto node = f.ok ? whole(f.text) : std::nullopt;
+      if (!node || *node < 0 || *node >= 0xffff) // -1: the kernel does not know
+        return std::nullopt;
+      return static_cast<unsigned>(*node);
+    }
+    at.put("/..");
+  }
+  return std::nullopt;
 }
 
 bool pin_this_thread(unsigned cpu) noexcept {

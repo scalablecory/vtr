@@ -10,25 +10,25 @@ namespace {
 // guide: partner
 // One processor on another core than `id` that shares its level 3 cache and is ours to use.
 std::optional<unsigned> partner_of(const topo::machine& m, unsigned id) {
-  const topo::cpu* self = m.find(id);
   const topo::cache* cache = m.cache_of(id, 3);
-  if (!self || !cache)
-    return std::nullopt; // no such processor, or its cache is not known
-  const topo::cpu_set others = m.one_per_core(self->node) & cache->shared;
-  for (unsigned other = 0; other < topo::max_cpus; ++other)
-    if (others.contains(other) && !m.smt_siblings(id).contains(other))
-      return other;
-  return std::nullopt;
+  if (!cache)
+    return std::nullopt; // not known
+  const topo::cpu_set others = (cache->shared & m.usable()) - m.smt_siblings(id);
+  if (others.empty())
+    return std::nullopt;
+  return others.first();
 }
 // guide: end
 } // namespace
 
 int main() {
-  topo::machine m; // six cores of two threads, neighbours; a cache for each three cores
+  // guide: neighbours
+  topo::machine m; // six cores of two threads, whose numbers are neighbours
   for (std::uint16_t id = 0; id < 12; ++id)
-    m.cpus[m.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id / 2)};
+    m.add_cpu({.id = id, .core = static_cast<std::uint16_t>(id / 2)});
   for (const auto* cpus : {"0-5", "6-11"})
     m.add_cache({.level = 3, .size = 16 << 20, .shared = *topo::parse_cpu_list(cpus)});
+  // guide: end
 
   // guide: use
   m.allowed = *topo::parse_cpu_list("0-3,5-7");

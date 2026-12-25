@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `cpu_set` can be gone through (`for (unsigned id : set)`), and has `|`, `-`, `&=`, `|=`
+  and `-=` (decision 0250).
+- `machine::groups(workers, level)`: the workers in groups that share a cache, each worker
+  in one, and those of which no cache is known by memory node. `one_per_core()` for the
+  whole machine.
+- `machine::uniform({.packages, .cores, .threads})`, and `add_cpu`, which counts what does
+  not fit and refuses an id that is there.
+- Fixed: `single_node` of more than 65791 processors counted too few of them as ignored.
 - `USAGE.md`, the usage guide, with four examples in the place of the old one. The README
   has the common sections and names the hazards "an empty `allowed` means every CPU",
   "`node_cpus` and `smt_siblings` answer for the whole machine" and "a machine larger than

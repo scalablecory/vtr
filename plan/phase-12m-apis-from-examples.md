@@ -1835,23 +1835,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
   - [x] Fixed: `secondary_reset` waits for a device whose vendor reads 0000, and
         `subtree_restore` waits for the devices behind a switch, a level at a time;
         `restore` says how many functions did not answer.
-- [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
-      through, and the groups that share a cache in one call. Target example:
-      examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
-      `examples/topology_nodes.cpp` with no loop up to `max_cpus`.
-      - `for (unsigned id = 0; id < topo::max_cpus; ++id)` breaks 1: wanted
-        `for (unsigned id : workers)`.
-      - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: wanted
-        `const cpu_set work = ours - its_core;`.
-      - `if (cache.level == 3 && !(workers & cache.shared).empty()) {` breaks 4: wanted
-        `for (cpu_set group : pc.groups(workers, 3))`, each worker in one.
-      - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
-        breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`,
-        and an `add_cpu` that counts as `add_cache` does.
-      - "a limit on CPU time (a container's quota)" breaks 4: wanted `m.cpu_time`, in
-        processors.
-      - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
-        wanted `m.node_of(device)`.
+- [x] `topology` ([guide](../libraries/platform/topology/USAGE.md)): graded shippable
+      (2026-12-24): sets that can be gone through, and the groups that share a cache in one
+      call (decision 0250). Target examples: `examples/topology_workers.cpp` and
+      `examples/topology_nodes.cpp`, with no loop up to `max_cpus`.
+      - [x] `for (unsigned id : workers)`, and `ours - its_core`.
+      - [x] `for (cpu_group group : pc.groups(workers, 3))`, each worker in one group, which
+        says whether its cache is known.
+      - [x] `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`, and an
+        `add_cpu` that counts as `add_cache` does.
+      - [x] `topology-linux` answers for a container's limit on time, `cpu_time()`, and for
+        the node of a network card, `node_of_interface("eth0")`.
+        - [ ] Both are tested on files in the kernel's shape only, not in a container that
+          has a limit, nor on a machine with two nodes.
+      - [ ] `examples/multicore-http/main.cpp` still goes through its sets with loops up to
+        `max_cpus`, and does not ask for a limit on time.
       - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
       - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
       - Holds 5: what does not fit is counted, and a guess says that it is one.
@@ -2445,13 +2443,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a program that cannot have it does not link, or says so when it ends.
       - Holds 4: every throw is traced, those of the C++ library too.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `topology-linux` ([guide](../hal/linux/topology-linux/USAGE.md)): the machine as this
-      program may use it, a limit on time included.
-      Target example: examples/discover_target.cpp (new): the workers, with a loop over a
-      set of processors, and no more of them than the container has time for.
-      - `for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)` breaks 1: wanted
-        `for (unsigned cpu : pc.one_per_core(node))`. In `topology`.
-      - "A limit on CPU time" breaks 4: wanted `pc.time_limit`, in processors.
+- [x] `topology-linux` ([guide](../hal/linux/topology-linux/USAGE.md)): graded shippable
+      (2026-12-24): the machine as this program may use it, a limit on time included
+      (decision 0250). Target example: `examples/discover.cpp`: the workers, with a loop
+      over a set of processors, and no more of them than the container has time for.
+      - [x] `for (unsigned cpu : pc.one_per_core())`, in `topology`.
+      - [x] `cpu_time()`, in processors.
       - Held by the release check: `tests/linux_test.cpp`.
       - Holds 2: what Linux does not say is counted, and a refusal to pin is `false`.
       - Holds 3: a machine that you do not have takes the same calls, from a description or
