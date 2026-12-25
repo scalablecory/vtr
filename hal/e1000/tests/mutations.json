@@ -178,6 +178,6 @@
  {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "  const auto started = dev_.init(", "to": "  function.start_dma();\n  const auto started = dev_.init(", "test": "e1000_card_test", "why": "a card reaches memory only after its reset"},
  {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "  if (place != place_)\n    before_ = {};", "to": "  (void)0;", "test": "e1000_card_test", "why": "another card does not get the address of the last one"},
  {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "  alloc::pages::deallocate(rings_", "to": "  if (false)\n    alloc::pages::deallocate(rings_", "test": "e1000_card_test", "why": "a shutdown gives the rings back", "preset": "linux-asan"},
- {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "    dev_.around_.end_dma(); // it was reset", "to": "    (void)0; // it was reset", "test": "e1000_card_test", "filter": "nobody asked for", "why": "a card that somebody else has reset loses the bus before its memory is given back"},
- {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "|| dev_.waiter_->canceled_))", "to": "|| false))", "test": "e1000_card_test", "why": "a canceled receive ends at once", "filter": "cancel"}
+ {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "    dev_.around_.end_dma(); // it was reset", "to": "    (void)0; // it was reset", "test": "e1000_card_test", "why": "a card that somebody else has reset loses the bus before its memory is given back"},
+ {"file": "hal/e1000/include/vtr/e1000/detail/card_impl.hpp", "from": "|| dev_.waiter_->canceled_))", "to": "|| false))", "test": "e1000_card_test", "why": "a canceled receive ends at once"}
 ]
