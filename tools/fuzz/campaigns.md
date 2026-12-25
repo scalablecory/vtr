@@ -45,6 +45,9 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 | `mdns_browse_fuzz` | messages and time steps into the table of a service browser | `mdns` |
 | `audio_chain_fuzz` | any form, settings and samples, in any pieces, through a chain of effects | `audio` |
+| `audio_player_fuzz` | sounds of any form and samples, and presses at any time, against a player that is asked in other pieces | `audio` |
+| `audio_meter_fuzz` | any form and samples through the loudness, the peak and the meter, in two ways of cutting | `audio-meter` |
+| `contour_enhancer_fuzz` | any rate, knobs, presses and samples through Contour and a held band | `contour` |
 | `wav_fuzz` | a WAV file, whole and in pieces, read, and written again | `wav` |
 | `audio_sample_fuzz` | bytes of any format in any pieces to samples and back | `audio-sample` |
 | `exfat_repair_fuzz`, `fat_repair_fuzz` | damage to a volume with known files, then a repair: files it did not touch survive | `exfat`, `fat` |
@@ -110,6 +113,9 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `audio_sample_fuzz` | 2026-12-24 | 120 | 6,630,929 | 187 / 987 | 194 | clean (`decoder` and `dither` added; hand-written seeds kept) |
 | `audio_chain_fuzz` | 2026-12-24 | 120 | 118,673 | 697 / 2961 | - | FAILED (new target): a filter with a q of 1e-9 never settles, and its time came out as minus infinity; fixed, kept as the seed `widest_band_pass` |
 | `audio_chain_fuzz` | 2026-12-24 | 180 | 540,319 | 708 / 3518 | 691 | clean (after the fix; hand-written seeds kept) |
+| `audio_player_fuzz` | 2026-12-24 | 120 | 328,097 | 211 / 1147 | 292 | clean (new target, same machine, 1 in parallel, as the next two; hand-written seeds kept) |
+| `audio_meter_fuzz` | 2026-12-24 | 120 | 18,284 | 247 / 953 | 135 | clean (new target; few runs: rates above 48 kHz pass a low-pass of hundreds of samples; hand-written seeds kept) |
+| `contour_enhancer_fuzz` | 2026-12-24 | 120 | 130,785 | 565 / 2494 | 362 | clean (new target; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

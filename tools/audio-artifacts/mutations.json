@@ -81,8 +81,8 @@
   },
   {
     "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
-    "from": "(1 - weight) * work_.source[c] + weight * work_.target[c]",
-    "to": "(1 - weight) * static_cast<float>(work_.source[c]) + weight * static_cast<float>(work_.target[c])",
+    "from": "old * work_.source[c] + fresh * work_.target[c]",
+    "to": "old * static_cast<float>(work_.source[c]) + fresh * static_cast<float>(work_.target[c])",
     "test": "audio_transition_test",
     "filter": "finite double headroom",
     "why": "Finite double banks must cancel before float32 conversion"

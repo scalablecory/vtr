@@ -890,6 +890,7 @@
   "libraries/media/audio-transition/tests/test.cpp": ["local `p` in `TEST_CASE(\"transition: nested dynamics readiness live equivalence and later-child alias rights\")`"],
   "libraries/media/color/include/vtr/color/convert.hpp": ["member `m` of `bradford`", "member `m` of `cat02`", "member `m` of `cat16`", "member `m` of `von_kries`", "member `m` of `xyz_scaling`", "parameter `c` of `convert`", "parameter `c` of `convert`"],
   "libraries/media/color/include/vtr/color/difference.hpp": ["parameter `k` of `delta_e_2000`", "parameter `k` of `delta_e_94`", "parameter `x` of `delta_e_2000`", "parameter `x` of `delta_e_76`", "parameter `x` of `delta_e_ok`", "parameter `y` of `delta_e_2000`", "parameter `y` of `delta_e_76`", "parameter `y` of `delta_e_ok`"],
+  "libraries/media/audio/include/vtr/audio/band.hpp": ["member `q` of `holding`"],
   "libraries/media/audio/include/vtr/audio/effects.hpp": ["member `q` of `filter`"],
   "libraries/media/color/include/vtr/color/format.hpp": ["parameter `c` of `encode`", "parameter `q` of `dequantize_unorm`", "parameter `v` of `quantize_unorm`", "parameter `w` of `decode_alpha`", "parameter `w` of `decode`", "parameter `w` of `store`"],
   "libraries/media/color/include/vtr/color/gamut.hpp": ["parameter `c` of `clip`", "parameter `c` of `in_gamut`"],

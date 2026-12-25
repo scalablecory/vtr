@@ -10,69 +10,90 @@ the band was turned down](examples/band_picture.svg)
 
 ## A first program
 
-That bass line, note by note.
+The note that booms, held back in a chain of [`audio`](../audio/USAGE.md), as a sound card
+would call it.
 
 <!-- example: examples/band_first.cpp -->
 ```cpp
-// A bass line in a room that booms: each D comes out four times too loud. Holds those notes
-// back, and leaves the others nearly alone.
+// Holds back the one note that a room makes too loud, in stereo.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <numbers>
-#include <span>
-#include <vtr/audio_dynamics/band.hpp>
+#include <vtr/audio/band.hpp>
+#include <vtr/audio/chain.hpp>
 
-namespace dynamics = vtr::audio_dynamics;
+namespace audio = vtr::audio;
+using namespace vtr::audio::literals;
 
 int main() {
-  const int rate = 48000; // samples a second
-
-  dynamics::config settings;
-  settings.frequency_hz = 73; // the D
-  settings.q = 1.5;
-  settings.amount = 1; // all of what the next line asks for
-  settings.curve = {.threshold_db = -24, .ratio = 10, .range_db = 18};
-  settings.fast_seconds = 0.01; // notice a note, and let go of it, sooner than usual
-  settings.body_seconds = 0.03;
-  settings.engage_seconds = 0.005;
-  settings.recover_seconds = 0.05;
-  const auto plan = dynamics::prepare(rate, settings);
-  if (!plan)
-    return 1;
-
-  // What it works with, for one channel.
-  std::array<vtr::signal_filter::section_state, 1> filter;
-  std::array<dynamics::group_state, 1> control;
-  std::array<dynamics::group_geometry, 1> link;
-  std::array<double, 1> bands, energy;
-  dynamics::processor band;
-  if (!band.bind(*plan, {.channels = 1}, {filter, control, link, bands, energy}))
-    return 1;
-
-  const struct {
-    const char* name;
-    double hz, loudness;
-  } notes[]{{"A", 55, 0.15},  {"D", 73.4, 0.6}, {"E", 82.4, 0.15}, {"G", 98, 0.15},
-            {"D", 73.4, 0.6}, {"A", 55, 0.15},  {"G", 98, 0.15},   {"E", 41.2, 0.15}};
-  for (const auto& note : notes) {
-    double before = 0, after = 0;
-    for (int i = 0; i < rate / 2; ++i) {
-      const double turn = 2 * std::numbers::pi * note.hz * i / rate;
-      const double pluck = note.loudness * (std::sin(turn) + 0.3 * std::sin(2 * turn));
-      double sample = pluck * std::exp(-3.0 * i / rate);
-      before += sample * sample;
-      if (!band.process(std::span(&sample, 1)))
-        return 1;
-      after += sample * sample;
-    }
-    std::printf("%s %5.1f dB, now %5.1f dB\n", note.name, 10 * std::log10(before / (rate / 2)),
-                10 * std::log10(after / (rate / 2)));
+  // The D of the bass, 73 Hz: of what is louder than -24 dB, a tenth stays.
+  audio::chain room{audio::stereo(48000),
+                    audio::hold_back(73_Hz, {.q = 1.5, .threshold = -24_dB, .ratio = 10})};
+  std::array<float, 2 * 480> block;
+  double loudest = 0;
+  for (int n = 0; n < 200; ++n) {
+    for (std::size_t i = 0; i < block.size(); ++i)
+      block[i] = float(0.6 * std::sin(6.2832 * 73 * double(n * 480 + i / 2) / 48000));
+    room.process(block);
+    if (n > 100)
+      for (const float sample : block)
+        loudest = std::max(loudest, std::fabs(double{sample}));
   }
+  std::printf("0.60 before, %.2f after\n", loudest);
 }
 ```
 
 <!-- output: examples/band_first.out -->
+```text
+0.60 before, 0.08 after
+```
+
+`q` says how narrow the band is: at 1.5 it is about an octave wide. From the threshold on, `ratio` says how little is left: of each 10 dB more, one. A
+`hold_back` is an effect like the others of `audio`: any number of them stand in one chain,
+`set` turns them while the sound plays, a broken sample stops nothing, and nothing
+allocates or waits. What you do not set is made for a whole mix: 4 to 1, and never more
+than 24 dB down. Both loudspeakers are turned down alike, so the stereo picture does not
+lean.
+
+The same with a pitch of 6 kHz and a `q` of 1 takes the hiss out of an "s".
+
+Link `vtr::audio`, which brings this library with it. (`examples/band_picture.cpp` draws
+the picture.)
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Take the band by itself
+
+A program that has no chain, that works one frame at a time, or that must catch faster
+notes than a chain's band does, takes the band from this library. Here is the bass line of
+the picture. `dynamics` is short for `vtr::audio_dynamics`, and `rate` for the samples a
+second:
+
+<!-- example: examples/band_notes.cpp#band -->
+```cpp
+dynamics::config settings;
+settings.frequency_hz = 73; // the D
+settings.q = 1.5;
+settings.amount = 1; // all of what the next line asks for
+settings.curve = {.threshold_db = -24, .ratio = 10, .range_db = 18};
+settings.fast_seconds = 0.01; // notice a note, and let go of it, sooner than usual
+settings.body_seconds = 0.03;
+settings.engage_seconds = 0.005;
+settings.recover_seconds = 0.05;
+const auto plan = dynamics::prepare(rate, settings);
+if (!plan)
+  return 1;
+
+dynamics::workspace<1> memory; // what it works with, for one channel
+dynamics::processor band;
+if (!band.bind(*plan, {.channels = 1}, memory))
+  return 1;
+```
+
+Note by note:
+
+<!-- output: examples/band_notes.out -->
 ```text
 A -24.1 dB, now -24.4 dB
 D -12.1 dB, now -19.0 dB
@@ -93,27 +114,24 @@ curves.) The four times are how fast it notices, first a note and then how loud 
 how fast it turns down and how fast it lets go. Without them you get slower ones, made for
 a whole mix. `amount` is 0 unless you set it, and then nothing changes.
 
-The threshold is a power in the band: a sine as loud as full scale, in the middle of the
-band, is at -3 dB.
+The threshold is a power in the band here: a sine as loud as full scale, in the middle of
+the band, is at -3 dB. In a chain the same sine is at 0 dB, and `hold_back` converts.
 
-`bind` takes the plan, the number of channels and five arrays to work in: an entry for
-each channel in `filter` and `bands`, one in `control`, `link` and `energy`. With one
-there, all the channels are turned down together, so a stereo picture does not lean. It
-only refers to all of these, so they must live as long as the band. `process` takes one
-frame, a `double` for each channel, and changes it in place. It costs 0.28 microseconds in
-stereo ([measured](README.md#benchmarks) on a 2.8 GHz Haswell processor).
-
-Link `vtr::audio-dynamics`. (`examples/band_picture.cpp` draws the picture.)
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+`workspace<1>` is all that the band works with, for one channel; the band only refers to it
+and to the plan, so both must live as long as it does. (For a number of channels that is
+known only when the program runs, `requirements` says how large five arrays of your own must
+be.) `process` takes one frame, a `double` for each channel, and changes it in place. It
+costs 0.28 microseconds in stereo ([measured](README.md#benchmarks) on a 2.8 GHz Haswell
+processor).
 
 ## Keep the punch of a drum
 
 The blow of a drum is what you want to hear, the boom after it is not. `punch_preserve`
 gives back a part of what was taken, from 0 to 1, for as long as the sound rises. It and
 `amount` are knobs: turn them while the sound plays, and they glide there in 10
-milliseconds. Set both each time: left out, `punch_preserve` is 0.75, in the first program
-too. `play` runs two seconds of drum through the band and measures the last blow.
+milliseconds. Set both each time: left out, `punch_preserve` is 0.75, and so is the
+`punch` of a chain's `hold_back`. `play` runs two seconds of drum through the band and
+measures the last blow.
 
 <!-- example: examples/band_punch.cpp#controls -->
 ```cpp
@@ -187,15 +205,17 @@ Someone speaks from second 1 to second 3:
 5.75 s  music  -0.0 dB
 ```
 
-It includes `<vtr/audio_dynamics/control.hpp>` alone, and `dynamics` is short for
-`vtr::audio_dynamics`. The voice and the music share the output here: leave room for both.
+It includes `<vtr/audio_dynamics/control.hpp>` alone. The voice and the music share the
+output here: leave room for both.
 
 ## When it goes wrong
 
-`prepare` refuses settings, `bind` arrays that are too short or that overlap, and
-`process` a frame. A refused frame is as it was, and the band stops there: each later
-frame gets the same answer until `reset`, which also forgets the sound before it and puts
-the two knobs back to the settings. `describe` has the reason in words.
+In a chain, a setting that cannot be is refused with a sentence, as `audio`'s guide shows,
+and a broken sample is silence. The band by itself is stricter: `prepare` refuses settings,
+`bind` memory that is too short or that overlaps, and `process` a frame. A refused frame is
+as it was, and the band stops there: each later frame gets the same answer until `reset`,
+which also forgets the sound before it and puts the two knobs back to the settings.
+`describe` has the reason in words.
 
 <!-- example: examples/band_refused.cpp#settings -->
 ```cpp
@@ -229,31 +249,27 @@ This is no protection for a loudspeaker: a peak can pass before the band has tur
 
 ## Testing your program
 
-With `amount` at 0 the sound comes out exactly as it went in: test that first, then a
-steady tone in the middle of the band, long enough for the gain to settle. `control` is
-the array that you bound, so a test can read `control[0].gain_db` and see what the
-band is doing.
+Send a steady tone in the middle of the band, long enough for the gain to settle, and work
+out what the threshold and the ratio leave of it: the first program's 0.6 is 19.6 dB above
+-24 dB, and a tenth of that is left. A tone three octaves away should come out almost as it
+went in. With the band by itself, `memory.controls[0].gain_db` says how far it is down.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-What it does to a bass is what an engineer would do by hand, and the punch is a fine
-control. It takes a third of the program to set it up.
+What it does to a bass is what an engineer would do by hand, the punch is a fine control,
+and in a chain it is one line. The finer it gets, the more the program must know.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::array<dynamics::group_geometry, 1> link;` breaks 1: five arrays of four types,
-  none of which the program reads. Wanted: `dynamics::workspace<1> memory;`.
-- `settings.amount = 1; // all of what the next line asks for` breaks 2: the default is a
-  band that does nothing, and a program without this line looks broken. Wanted: a default
-  of 1.
-- `settings.body_seconds = 0.03;` breaks 3: four times to know before a fast bass is
-  caught, and two more settings before a drum keeps its punch. Wanted:
-  `dynamics::config::bass()`, and settings that are named for what they catch.
-- `if (!band.process(std::span(&sample, 1)))` breaks 1: sound comes as blocks of `float`,
-  and the band takes a frame of `double`. Wanted: `band.process(block)`.
-- `band.reset(); // else each later frame is refused too` breaks 5: one bad sample
-  silences the effect for good. Wanted: the frame refused, and the next one welcome, as in
-  `audio-meter`.
+- `settings.body_seconds = 0.03;` breaks 3: a chain's band cannot be told to notice a fast
+  bass sooner, and here it takes four times to know. Wanted: a name for what it should
+  catch, as `dynamics::config::bass()`.
+- `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,` breaks 1:
+  music that makes room for a voice is a common wish, and a dozen lines. Wanted: `duck` as
+  an effect in a chain, which is given the voice.
+- `band.reset(); // else each later frame is refused too` breaks 5: with the band by itself
+  one bad sample silences the effect for good. Wanted: the frame refused, and the next one
+  welcome.
 - Held by the release check: `tests/control.cpp`, `tests/test.cpp`.

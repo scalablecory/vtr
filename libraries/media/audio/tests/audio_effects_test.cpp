@@ -219,6 +219,6 @@ TEST_CASE("audio: a refusal names the effect, its pitch and the sound's rate") {
 }
 
 TEST_CASE("audio: each error has a text of its own") {
-  CHECK_EQ(vtr::testing::error_text_fault(audio::error::rate, audio::error::partial_frame), "");
+  CHECK_EQ(vtr::testing::error_text_fault(audio::error::rate, audio::error::other_channels), "");
   CHECK_EQ(std::string(domain_of(audio::error::pitch).name), "audio");
 }

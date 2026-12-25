@@ -2,10 +2,19 @@
 
 ## Unreleased
 
+- `loudness`: ITU-R BS.1770-6 in LUFS while a sound plays, at 8 to 192 kHz, with
+  `surround_5_1` and `surround_7_1` for more channels than two.
+- `true_peak`: the peak between the samples.
+- `meter<N>`: the measurements of `processor` in an object that holds its memory and takes
+  whole blocks; `reading` has `peak_db()` and `rms_db()`, which end at -120.
+- `error` is in `error.hpp`, which `meter.hpp` includes, has four more values and an error
+  domain, and takes one byte.
+- The hazard "a peak between samples is missed" is now "a sample peak is not the highest
+  place", since `true_peak` finds it.
 - `describe(error)`: each error in words, for the person who runs the program.
-- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
-  example that only called the API. The README has the common sections; its hazards are
-  titled: a peak between samples is missed, RMS is not loudness, a forged state can pass.
+- `USAGE.md`, the usage guide, with six examples whose output is tested; they replace the
+  example that only called the API. The README has the common sections, and its hazards are
+  titled: RMS is not loudness, a forged state can pass.
 
 ## 0.1.0 — 2026-12-12
 

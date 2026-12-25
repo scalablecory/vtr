@@ -8,6 +8,11 @@ and does the same to a file as to a live sound.
 ![A guitar, wide from bass to treble, and beside it the same tune through a telephone: a
 narrow band](examples/process_picture.svg)
 
+**Look at [`audio`](../audio/USAGE.md) first:** a chain there takes filters by name, holds
+its own memory, and turns its knobs while it plays. This library is what is left when a
+program brings its own filters and its own memory: small, exact about every frame, and
+stopped by a broken one.
+
 ## A first program
 
 A guitar, and the same guitar over the telephone, in a file to play.
@@ -15,16 +20,13 @@ A guitar, and the same guitar over the telephone, in a file to play.
 <!-- example: examples/process_first.cpp -->
 ```cpp
 // Writes telephone.wav: a guitar plays a tune, and plays it again through a telephone.
-#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <random>
-#include <span>
 #include <vector>
 #include <vtr/audio_process/cascade.hpp>
-#include <vtr/audio_sample/convert.hpp>
 #include <vtr/filter_design/bands.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace audio = vtr::audio_process;
 
@@ -48,19 +50,6 @@ std::vector<float> guitar() {
   return sound;
 }
 
-bool save(const char* name, std::span<const float> sound) {
-  const vtr::wav::description format{.channels = 1, .sample_rate = rate};
-  const auto header = vtr::wav::header_bytes(format);
-  std::vector<std::byte> bytes(header + sound.size() * format.frame_bytes());
-  if (!vtr::wav::write_header(format, sound.size(), bytes) ||
-      !vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header),
-                                 vtr::audio_sample::clipping::hard))
-    return false;
-  std::FILE* file = std::fopen(name, "wb");
-  const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-  return file && std::fclose(file) == 0 && written;
-}
-
 int main() {
   // A telephone passes the middle of what we hear. Twice the same filter cuts more steeply.
   const auto band = vtr::filter_design::normalized_bandpass(rate, 1200, 0.8);
@@ -69,17 +58,19 @@ int main() {
   const std::array telephone{*band, *band};
 
   audio::cascade effect;
-  std::array<audio::section_state, 2> states;                // one for each filter and channel
-  std::array<double, 1> scratch;                             // one for each channel
-  if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud
+  audio::workspace<2, 1> memory;                  // two filters, one channel
+  if (!effect.bind(telephone, 1, memory, 1, 2.5)) // all of it, 2.5 times as loud
     return 1;
 
   auto tune = guitar();
   std::vector<float> called(tune.size());
   if (effect.process(tune, called).why == audio::reason::failed)
     return 1;
-  tune.insert(tune.end(), called.begin(), called.end());
-  if (!save("telephone.wav", tune))
+
+  vtr::wav::sound file; // mono, 48000 samples a second
+  file.samples = tune;
+  file.samples.insert(file.samples.end(), called.begin(), called.end());
+  if (!vtr::wav::save("telephone.wav", file))
     return 1;
   std::puts("telephone.wav: 4 seconds, the last 2 through the telephone");
 }
@@ -93,13 +84,13 @@ telephone.wav: 4 seconds, the last 2 through the telephone
 Play it: everyone knows that sound. `bind` takes the filters, the number of channels
 and the memory to work in, and then two numbers with a default of 1: how much of the
 effect, from 0 to 1, and the volume. The filters come from
-[`filter-design`](../filter-design/USAGE.md). `cascade` only refers to them and to the two
-arrays, so all three must live as long as it does. `process` reads one span and writes
+[`filter-design`](../filter-design/USAGE.md). `cascade` only refers to them and to `memory`,
+so both must live as long as it does. `process` reads one span and writes
 another, or the same one. It returns what it did and `why` it stopped. With the
 peaks of `filter-design` instead, the same box is an equalizer.
 
-Link `vtr::audio-process`, and for the filters and the file `vtr::filter-design`,
-`vtr::audio-sample` and `vtr::wav`. (`examples/process_picture.cpp` draws the picture.)
+Link `vtr::audio-process`, and for the filters and the file `vtr::filter-design` and
+`vtr::wav`. (`examples/process_picture.cpp` draws the picture.)
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -138,8 +129,9 @@ for (int block = 0; block < 100; ++block) {
 208 packets sent, 160 frames wait for the next
 ```
 
-A stereo effect binds a `section_state` for each filter *and* channel, here four, and a
-`double` for each channel. Nothing allocates, throws or waits, so this may run where the
+The memory of a stereo effect is a `workspace<2, 2>`: two filters, two channels. (Where the
+counts are known only when the program runs, `requirements` says how large two arrays of
+your own must be.) Nothing allocates, throws or waits, so this may run where the
 sound card calls. A third argument to `process` limits the frames of one call, for a
 program with other things to do meanwhile.
 
@@ -179,8 +171,9 @@ whether the bytes in question are memory that it uses. It goes in at `bind`:
 <!-- example: examples/process_fuzz.cpp#bind -->
 ```cpp
 audio::basic_cascade<fuzz> box;
+audio::workspace<1, 1> memory;
 const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was
-if (!box.bind({&*middle, 1}, 1, {states, scratch}, mix, volume, fuzz{.drive = 8}))
+if (!box.bind({&*middle, 1}, 1, memory, mix, volume, fuzz{.drive = 8}))
   return 1;
 ```
 
@@ -246,22 +239,17 @@ of your own. Silence in is silence out, unless your stage makes sound.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It does what a box for effects should, for one channel or many, live or from a file. What
-it asks for in return shows on the outside: arrays, counts, and the order of six
-arguments.
+it asks for in return shows on the outside: counts, and the order of six arguments.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud`
+- `if (!effect.bind(telephone, 1, memory, 1, 2.5)) // all of it, 2.5 times as loud`
   breaks 2: two bare numbers that the reader needs a comment for. Wanted:
   `bind(telephone, {.channels = 1, .strength = 1, .gain = 2.5}, memory)`.
-- `std::array<audio::section_state, sections.size() * channels> states;` breaks 1: the
-  library knows this product, and the program works it out. Wanted:
-  `audio::workspace<sections.size(), channels> memory;`.
 - `bool aliases(const void*, std::size_t) const noexcept { return false; } // and borrows nothing`
   breaks 1: most effects borrow nothing, and must say so. Wanted: a stage that is only
   `process`, or only a function.
 - `const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was` breaks 4:
   the two knobs that are turned most are fixed at `bind`. Wanted:
-  `box.set_strength(0.5)`, which glides there, as
-  [`audio-dynamics`](../audio-dynamics/USAGE.md) does with its own.
+  `box.set_strength(0.5)`, which glides there, as a chain of `audio` does.
 - Held by the release check: `tests/test.cpp`.

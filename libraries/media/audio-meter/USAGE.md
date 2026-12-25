@@ -1,12 +1,20 @@
 # audio-meter: is this sound any good?
 
-A recording plays, and something is off: too quiet, distorted, a channel that is dead.
-Four numbers say what, before anyone listens: the highest peak, the average level, an
-offset that should not be there, and how many samples went over the top. This library
-takes them as the sound goes by, one frame at a time.
+A recording plays, and something is off: too quiet, distorted, a channel that is dead. Or
+two songs follow each other, and the second one makes everybody reach for the volume. This
+library says in numbers what is wrong before anyone listens: the peak, also between the
+samples, the average level, an offset that should not be there, and the loudness in LUFS,
+which is what broadcasters and streaming services go by.
 
 ![A waveform as an audio editor draws it: the peaks light, the RMS level
 dark](examples/meter_picture.svg)
+
+**For a file on your desk, look at [FFmpeg](https://ffmpeg.org) first:** its `ebur128`
+filter prints the loudness and `loudnorm` corrects it, for MP3 and all the others too. For a
+program in C, [libebur128](https://github.com/jiixyj/libebur128) is small, and older than
+this library by many years; it has the loudness range, which is not here. What you get from
+this one: headers alone and no heap, so it runs in a sound card's callback and on a board
+without an operating system; and sample rates from 8 kHz on that read the same as 48 kHz.
 
 ## A first program
 
@@ -15,12 +23,12 @@ Two channels, each with a fault.
 <!-- example: examples/meter_first.cpp -->
 ```cpp
 // Is this recording any good? Measures both channels of one that is not.
-#include <array>
 #include <cmath>
 #include <cstdio>
-#include <span>
 #include <vector>
 #include <vtr/audio_meter/meter.hpp>
+
+namespace meters = vtr::audio_meter;
 
 // Two seconds of stereo: the left microphone was too close, the right one's cable is bad.
 std::vector<float> recording() {
@@ -34,22 +42,14 @@ std::vector<float> recording() {
 }
 
 int main() {
-  const auto sound = recording();
-  std::array<vtr::audio_meter::channel_state, 2> channels;
-  vtr::audio_meter::processor meter;
-  if (!meter.bind(channels.size(), channels))
-    return 1;
-  for (std::size_t i = 0; i < sound.size(); i += 2)
-    if (!meter.process(std::span(sound).subspan(i, 2)))
-      return 1;
+  meters::meter level(meters::stereo(48000));
+  level.process(recording());
 
   for (const int channel : {0, 1}) {
-    const auto r = meter.read(channel);
-    if (!r)
-      return 1;
+    const auto r = level.read(channel);
     std::printf("%-5s  peak %5.1f dB  RMS %5.1f dB  offset %+.2f  above full scale %4.1f %%\n",
-                channel ? "right" : "left", 20 * std::log10(r->sample_peak),
-                20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));
+                channel ? "right" : "left", r.peak_db(), r.rms_db(), r.dc,
+                100.0 * double(r.over_unity) / double(r.count));
   }
 }
 ```
@@ -65,34 +65,101 @@ no room for. The right one is quiet, and rides 0.12 above the middle, as a bad c
 it.
 
 A decibel here is measured from full scale, a sample of 1. RMS is the average level: the
-root of the mean of the squares, which `rms` holds as a `double`, as `sample_peak` and
-`dc` (the offset) are. `count` is the samples so far and `over_unity` those beyond 1 or
--1; at 1 is still fine. `read` returns a `std::expected`, and refuses a channel that is
-not there. The array holds what the meter keeps, one entry for each channel, and `bind`
-tells the meter to use it: keep it alive as long as the meter. Nothing is allocated, and a
-stereo frame takes about 46 ns ([measured](README.md#benchmarks) on a 2.8 GHz Haswell
-processor). Link `vtr::audio-meter`.
+root of the mean of the squares. `stereo(48000)` says how the samples lie: 48000 a second,
+left and right side by side. `process` takes blocks of any length, as they come, and
+`read(0)` is the first channel. The meter holds what it needs, so nothing is allocated.
+Link `vtr::audio-meter`.
 
 (`examples/meter_picture.cpp` draws the picture: a reading for each column.)
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Make two songs equally loud
+
+RMS counts a deep bass as much as a voice, and an ear does not. LUFS counts as an ear does,
+and leaves the pauses out: -16 is usual for music and podcasts on the web, -23 on European
+television. With [`audio`](../audio/USAGE.md), a sound in memory is measured in one call,
+and the difference of two loudnesses is what to turn it by.
+
+<!-- example: examples/meter_match.cpp#match -->
+```cpp
+const auto loudness = audio::loudness_of(*song);
+if (!loudness) { // it is too short, for example
+  std::printf("%s: %s\n", from, describe(loudness.error()));
+  continue;
+}
+const audio::decibels peak = audio::true_peak_of(*song);
+const audio::decibels change = std::min(-16_LUFS - *loudness, -1_dB - peak);
+```
+
+The second limit is for the peaks: what a loudspeaker makes of the samples can swing above
+the highest of them, and `true_peak_of` finds that. A song with one loud clap stays softer
+than the others, and the clap is not cut off.
+
+<!-- output: examples/meter_match.out -->
+```text
+a loud one and a quiet one, before:
+  first.wav: -4.8 LUFS, peak -1.3 dB, changed by -11.2 dB
+  second.wav: -24.8 LUFS, peak -21.3 dB, changed by 8.8 dB
+a loud one and a quiet one, after:
+  first.wav: -16.0 LUFS, peak -12.6 dB, changed by 0.0 dB
+  second.wav: -16.0 LUFS, peak -12.6 dB, changed by 0.0 dB
+a quiet one with a clap, and one of 0.3 seconds, before:
+  first.wav: -30.4 LUFS, peak -4.1 dB, changed by 3.1 dB
+  second.wav: the sound is too quiet or too short to have a loudness
+a quiet one with a clap, and one of 0.3 seconds, after:
+  first.wav: -27.3 LUFS, peak -1.0 dB, changed by 0.0 dB
+  second.wav: the sound is too quiet or too short to have a loudness
+```
+
+`after` is the program run on its own results: there is nothing left to do.
+
+## Watch it while it plays
+
+The same two meters take a sound card's blocks. `momentary` is the last 0.4 seconds, for a
+needle that jumps; `short_term` the last 3 seconds; `integrated` all since the start. Each
+gives nothing until there was enough sound.
+
+<!-- example: examples/meter_live.cpp#watch -->
+```cpp
+loudness.process(block);
+peak.process(block);
+if (n % 200 != 199)
+  continue;
+const auto now = loudness.momentary(), whole = loudness.integrated();
+if (now && whole)
+  std::printf("%2d s: now %6.1f LUFS, all of it %5.1f LUFS, peak %4.1f dB\n", (n + 1) / 100,
+              now->value, whole->value, peak.read().value);
+```
+
+<!-- output: examples/meter_live.out -->
+```text
+ 2 s: now  -13.9 LUFS, all of it  -7.0 LUFS, peak -5.2 dB
+ 4 s: now   -5.4 LUFS, all of it  -7.8 LUFS, peak -5.2 dB
+ 6 s: now  -19.7 LUFS, all of it  -7.9 LUFS, peak -5.2 dB
+ 8 s: now -120.0 LUFS, all of it  -7.9 LUFS, peak -5.2 dB
+10 s: now   -6.6 LUFS, all of it  -8.7 LUFS, peak -5.2 dB
+```
+
+The pause from second 6 to 8 is -120 in the first column, the least that is ever shown, and
+does not count in the second. A `loudness` takes 26 KB of memory, and 18 KB as
+`loudness<2, 48000>`, which takes no higher rates; `true_peak` is under a kilobyte. All of
+these calls are made for the audio thread: no allocation, no lock, and the same amount of
+work for each sample.
+
 ## Show a level that moves
 
-A meter on a screen shows the last moment, not the whole evening. So read it twenty times
-a second, and let it start again; `reset` clears the numbers and nothing else. For the
-evening as well, feed a second meter. `audio` is short for `vtr::audio_meter`.
+For a bar on a screen, read twenty times a second and let the meter start again: `reset`
+clears the numbers and nothing else. `audio` is short for `vtr::audio_meter`.
 
 <!-- example: examples/meter_bars.cpp#loop -->
 ```cpp
-for (int i = 0; i < std::ssize(sound); ++i) {
-  if (!meter.process(std::span(sound).subspan(i, 1)))
-    return 1;
-  if ((i + 1) % (rate / 20) == 0) {
-    if (const auto r = meter.read(0))
-      std::printf("%.2f s %s\n", double(i + 1) / rate, bar(*r).c_str());
-    meter.reset(); // the next bar starts from nothing
-  }
+audio::meter level(audio::mono(rate));
+const int block = rate / 20;
+for (int at = 0; at < std::ssize(sound); at += block) {
+  level.process(std::span(sound).subspan(at, block));
+  std::printf("%.2f s %s\n", double(at + block) / rate, bar(level.read(0)).c_str());
+  level.reset(); // the next bar starts from nothing
 }
 ```
 
@@ -102,11 +169,9 @@ The bar is a string:
 ```cpp
 // -48 to 0 dB in 48 characters: `=` up to the RMS level, `|` at the peak.
 std::string bar(const audio::reading& r) {
-  const auto place = [](double level) {
-    return std::clamp(int(48 + 20 * std::log10(level + 1e-9)), 0, 48);
-  };
-  std::string text(place(r.rms), '=');
-  text.resize(place(r.sample_peak), ' ');
+  const auto place = [](double db) { return std::clamp(int(48 + db), 0, 48); };
+  std::string text(place(r.rms_db()), '=');
+  text.resize(place(r.peak_db()), ' ');
   return text + '|';
 }
 ```
@@ -127,104 +192,62 @@ A drum, struck once and dying away:
 0.50 s |
 ```
 
-## Make recordings equally loud
-
-Measure, work out a factor, multiply. A recording that is quiet but for one click cannot
-be made as loud as the others without cutting the click off, so the factor stops there.
-
-<!-- example: examples/meter_match.cpp#match -->
-```cpp
-// What a mono recording measures from its first sample to its last.
-std::optional<audio::reading> measure(std::span<const float> sound) {
-  audio::channel_state state;
-  audio::processor meter;
-  if (!meter.bind(1, std::span(&state, 1)))
-    return std::nullopt;
-  for (std::size_t i = 0; i < sound.size(); ++i)
-    if (!meter.process(sound.subspan(i, 1)))
-      return std::nullopt; // a sample that is infinite or not a number
-  return *meter.read(0);
-}
-
-// The factor that brings a recording to an RMS level, or as near as a peak of 0.9 allows.
-double factor(const audio::reading& r, double level) {
-  if (r.sample_peak == 0)
-    return 1; // silence stays silence
-  return std::min(level / r.rms, 0.9 / r.sample_peak);
-}
-```
-
-Three recordings, brought to -20 dB:
-
-<!-- output: examples/meter_match.out -->
-```text
-the loud one   RMS  -4.9 dB, now -20.0 dB; peak now -17.0 dB
-the quiet one  RMS -29.0 dB, now -20.0 dB; peak now -17.0 dB
-with a click   RMS -29.0 dB, now -23.8 dB; peak now  -0.9 dB
-```
-
-RMS is not quite what an ear hears: it counts a deep bass as much as a voice. Broadcasters
-and streaming services measure LUFS, which this library does not. A peak of 0.9 leaves
-some room, since a player's output can swing higher between two samples than either. To
-even out loud and quiet within one recording, go on to
-[`gain-curve`](../gain-curve/USAGE.md).
-
 ## When it goes wrong
 
-A frame, one sample for each channel, is taken whole or not at all. `process` says why,
-and in which channel, and `describe` puts the reason into words. The readings are as they
-were, and the next frame is welcome.
+Not every sound has a loudness, and `loudness_of` says why, in words for the person who
+runs the program. A film's channels have to be named, since the standard counts the
+loudspeakers at the sides more and the one for the bass not at all.
 
 <!-- example: examples/meter_refused.cpp#refused -->
 ```cpp
-const std::array<std::array<float, 2>, 3> frames{
-    {{0.5f, 0.25f}, {0.5f, std::nanf("")}, {-0.5f, -0.25f}}};
-int number = 0;
-for (const auto& frame : frames) {
-  ++number;
-  const auto taken = meter.process(frame);
-  if (!taken)
-    std::printf("frame %d left out, channel %zu: %s\n", number, taken.error().channel,
-                describe(taken.error().code));
-}
+for (const auto& [name, song] : songs)
+  if (const auto heard = audio::loudness_of(song); !heard)
+    std::printf("%s: %s\n", name, describe(heard.error()));
+
+if (const auto film = audio::loudness_of(songs[2].song, audio::surround_5_1(48000)))
+  std::printf("the film: %.1f LUFS\n", film->value);
+```
+
+A sample that is no number is taken for silence, and counted, so one of them does not spoil
+the reading of an hour:
+
+<!-- example: examples/meter_refused.cpp#broken -->
+```cpp
+auto broken = tone(2, 48000, 1);
+broken.samples[1001] = std::nanf("");
+audio::loudness loudness(audio::stereo(48000));
+const std::size_t silenced = loudness.process(broken.samples);
+std::printf("%zu sample was no number, and is silence\n", silenced);
 ```
 
 <!-- output: examples/meter_refused.out -->
 ```text
-frame 2 left out, channel 1: a sample is infinite, or not a number
-measured: 2 frames, peak 0.50
+a click: the sound is too quiet or too short to have a loudness
+silence: the sound is too quiet or too short to have a loudness
+a film: with more than two channels, it has to be said which loudspeaker each is for
+a toy: this meter does not measure sounds of this sample rate
+the film: -15.4 LUFS
+1 sample was no number, and is silence
 ```
 
-`malformed_frame` means that the frame has more or fewer samples than there are channels,
-and `unbound` that no `bind` has succeeded. Before the first sample, and in silence, the
-peak and the RMS are 0, and the logarithm of 0 is minus infinity: add a little, as `bar`
-does.
+A meter whose form your program writes itself throws `invalid_argument` for one that cannot
+be, as `stereo(0)`. A program that must not lose such a frame unseen, or that counts its
+channels only when it runs, takes `processor`, the part underneath: its memory is an array
+of yours, and it refuses a broken frame and names the channel.
 
 ## Testing your program
 
-Give it sounds whose numbers you know. A second of a low sine of height 1 has a peak of 0
-dB and an RMS level of -3.0 dB, a square wave has both at 0 dB, and silence is 0 in all of
-them. The result does not depend on how the sound was cut into pieces, because the meter
-sees one frame at a time.
+Give it sounds whose numbers you know. A sine of 1000 Hz that touches full scale in both
+channels has a peak of 0 dB, an RMS level of -3 dB and a loudness of 0 LUFS; in one channel
+alone the loudness is -3. The numbers do not depend on how the sound was cut into blocks.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The numbers can be trusted: the sums keep what rounding would lose over a long recording,
-and tests compare them with a more precise calculation. The way to them has more steps
-than it should, and loudness as broadcasters mean it is not there.
+The loudness is that of ITU-R BS.1770-6 (December 2026), and it reads right on 21 of the 23
+test signals of the EBU, at two sample rates where they have one. The two that are left are
+recordings to be fetched, and were not tried. The loudness range (LRA) is not in it, nor
+what a true-peak limiter would do about a peak.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `for (std::size_t i = 0; i < sound.size(); i += 2)` breaks 1: sound comes in blocks, and
-  the meter takes a frame. Wanted: `meter.process(sound)`.
-- `std::array<vtr::audio_meter::channel_state, 2> channels;` breaks 1: an array that only
-  the meter looks at, and a `bind` to go with it. Wanted: `meter<2> meter;`, with the
-  array kept for channels counted at run time.
-- `20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));`
-  breaks 2: whoever reads a level wants decibels, and writes this line, which prints
-  `-inf` for a silent channel. Wanted: `r->rms_db()`, with a floor.
-- "Loudness weighting, BS.1770 conformance, true-peak interpolation" breaks 4: matching
-  songs, the task above, is done in LUFS by those who do it for a living.
 - Held by the release check: `tests/test.cpp`.

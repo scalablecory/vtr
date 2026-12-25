@@ -1,7 +1,7 @@
 # 0247: A sound, and what is done to it, in the words of a musician
 
-- Status: auto-accepted (items 1 to 13 implemented before the owner could accept them,
-  2026-12-24; items 14 to 20 are part two, and not built)
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24; how
+  Contour's two knobs and its `hold` should sound stays open, for the owner's ears)
 - Date: 2026-12-24
 - Phase: 12m (batches 11 and 12)
 - Governs: `libraries/media/`, `libraries/media/audio/`,
@@ -245,21 +245,31 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
 
 ### Part two: loudness, and from one sound to another
 
-- **14. `audio-meter`: `loudness`** is that of ITU-R BS.1770: `momentary()` (0.4 s),
-  `short_term()` (3 s), `integrated()` (all of it, with both gates). There is no answer
-  before there is enough sound, or when all of it is under -70 LUFS. The filters for other
-  rates come from the standard's own at 48 kHz, taken back to the analog circuit and
-  forward again. Steps are of 10 ms, since the EBU's test 14 starts its tones at any
-  multiple of 20 ms, and the usual 100 ms would read 0.6 dB too little there. All blocks
-  of a program would be a memory without end, so they are summed in 1,000 classes of 0.1
-  LU. Each class keeps its exact power, so only the blocks in the one class where the
-  relative gate falls can be counted wrongly. The standard weighs the loudspeakers at the
-  sides by 1.41 and leaves out the one for effects in the bass. So one channel and two are
-  taken as they are, and more only with a layout that says which is which
-  (`surround_5_1(48000)`).
+- **14. `audio-meter`: `loudness`** is that of ITU-R BS.1770-6 (December 2026), the edition
+  in force: `momentary()` (0.4 s), `short_term()` (3 s), `integrated()` (all of it, with
+  both gates). There is no answer before there is enough sound, or when all of it is under
+  -70 LUFS.
+  - The filters for other rates are fitted, so that each pitch weighs what it does at 48
+    kHz: within 0.014 dB at 8 kHz, and 0.0005 dB from 22,050 Hz on. The usual way, back to
+    the analog circuit and forward again, was tried and is 0.2 dB off at 8 kHz.
+  - Above 48 kHz the edition's Attachment 2 asks for a low-pass before all else, which the
+    editions before it did not have. Its table 6, for 96 kHz, has a formula, which serves
+    every rate: 301 samples long at 96 kHz, and it costs more than the rest together. A
+    program that never meets such rates writes `loudness<2, 48000>` and is without it.
+  - The readings step 10 ms, since the EBU's test 14 starts its tones at any multiple of 20
+    ms, and the usual 100 ms would read 0.6 dB too little there. The blocks of `integrated`
+    step 100 ms, as the standard says.
+  - All blocks of a program would be a memory without end, so they are summed in 1,000
+    classes of 0.1 LU. Each class keeps its exact power, so only the blocks in the one
+    class where the relative gate falls can be counted wrongly.
+  - The standard weighs the loudspeakers at the sides by 1.41 and leaves out the one for
+    effects in the bass. So one channel and two are taken as they are, and more only with a
+    layout that says which is which (`surround_5_1(48000)`).
 - **15. `true_peak`** looks between the samples, as Annex 2 says, with a filter of our
   own. `meter<N>` holds its memory, takes blocks, and has `rms_db()` and `peak_db()`.
-- **16. `loudness_of(sound)` and `true_peak_of(sound)`.**
+- **16. `loudness_of(sound)` and `true_peak_of(sound)`.** The first is a loudness or the
+  reason why there is none, as a sentence: silence, half a second that is too short, a
+  file's rate, six channels that nobody named.
 - **17. `audio::player`:** `play(sound)`, `fade_to(other, 2s)`, `stop(1s)`, `fill(block)`.
   It acts when it is told.
   - A sound that begins in silence begins as it was recorded: no fade takes the attack
@@ -276,20 +286,33 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   - The player reads the program's sounds, which must stay until they are no longer
     played. A temporary one does not compile.
 - **18. `audio-transition`: `switcher<sections, channels>`** holds both effects inside:
-  `play(filters)`. It is for whoever uses this library without `audio`.
-- **19. `hold_back(73_Hz, {...})`** is the band of `audio-dynamics` as an effect.
-  `workspace<channels>` there, and `workspace<sections, channels>` in `audio-process`,
-  replace the arrays for programs that stay below.
+  `play(filters)`, and a wish during a change waits, the last one winning. It is for whoever
+  uses this library without `audio`.
+  - The shape of the fade is a type parameter, `shape::linear` or `shape::equal_power`, of
+    the switcher and of the `processor` below it. As a field of the `options` it would put a
+    sine and a branch into every program that only fades straight.
+- **19. `hold_back(73_Hz, {...})`** is the band of `audio-dynamics` as an effect. Its
+  threshold counts a full-scale sine as 0 dB, as the compressor's does, and `.most` is the
+  most that it turns down. `workspace<channels>` there, and `workspace<sections, channels>`
+  in `audio-process`, replace the arrays for programs that stay below. A temporary one does
+  not bind.
 - **20. `contour::enhancer`** is the same four filters as `prepare`. Only the scale of the
   knobs and the level change: `{.bass_db = 5, .treble_db = 4, .hold = true}`, relative to
   1 kHz, which stays as loud as it was. It goes into a chain. `controls` stays. The sound
   itself is phase 13d's, for the owner's ears.
   - `bass_db` is what 60 Hz gets: -11.7 to +5.5 dB at every rate.
   - `treble_db` is what 16 kHz gets where the rate is above 32 kHz, and otherwise two
-    fifths of the rate. The circuit gives less the higher the rate is: +0.5 to +2.5 dB at
-    10 kHz (measured at 4 kHz), +6.4 at 48 kHz and +4.1 at 192 kHz.
+    fifths of the rate, but 16 kHz at most: just above 32 kHz, 16 kHz is next to half of
+    the rate, where a digital filter has nothing left (-8 dB). The circuit gives less the
+    higher the rate is: +0.5 to +2.5 dB at 10 kHz (measured at 4 kHz), +6.4 at 48 kHz and
+    +4.1 at 192 kHz.
   - A knob beyond its range stands at its stop, as a real one does, since the rate may be a
     file's. `range(rate)` gives the two ranges for a program that draws the knobs.
+  - `hold` is a band at 60 Hz with a q of 0.7, 3 to 1 above -25 dB, 6 dB at most. It is a
+    first proposal for the owner's ears, and off unless it is asked for.
+  - `contour_wav` keeps `prepare`. Its settings files hold the two resistances, a limit for
+    each time constant of the band, and any number of bands behind the filters; the chain
+    has none of them, so its output could not stay the same bit for bit.
 
 ### The audio thread
 
@@ -298,7 +321,7 @@ A sound card asks for a block and waits for no one. What may be called there:
 | | on the audio thread | allocates | throws | work |
 |---|---|---|---|---|
 | `chain.process`, `player.fill`, `loudness.process`, `true_peak.process`, `follow` | yes | no | no | a fixed amount for each frame, and twice a filter's while it is changed |
-| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design |
+| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design; for `contour::enhancer` up to 144 designs of its four filters, about 0.1 ms on a desktop computer |
 | `loudness.momentary`, `integrated` | yes | no | no | up to 300, and 1,000 additions |
 | making a chain, a player or a meter | before | no | `invalid_argument` | one design for each filter |
 | `chain_for` | before | no | no, a value | the same |
@@ -322,7 +345,7 @@ where none may cost much more than the noise.
 
 | | memory | without the heap |
 |---|---|---|
-| filters, effects, chains, players, meters | inside the object, and `sizeof` tells how much. A `loudness` is about 19 KB | the same |
+| filters, effects, chains, players, meters | inside the object, and `sizeof` tells how much. A `loudness` is 26 KB, and 18 KB without the rates above 48 kHz | the same |
 | a chain made by `chain_for` | room for 8 channels | `mono(rate)`, `stereo(rate)`, `layout<N>`: room for so many |
 | `load`, `sound`, `to_bytes` | a `std::vector`, which grows with what was read and not with what the header claims | `wav::input<Source>`, with a block of the program's |
 | `player` | the program's sounds | the same |
@@ -416,17 +439,25 @@ Items 1 to 13 are built, with these tests (2026-12-24):
   the tail is that of the noise too, on a loaded machine; a number for the README waits for
   a quiet one.
 
-Before an item of part two counts as built:
+Items 14 to 20 are built, with these (2026-12-24):
 
 - **Loudness:** signals 1 to 6 and 9 to 14 of EBU Tech 3341 (November 2023), within 0.1
   LUFS, and 15 to 23 for the peak, within +0.2 and -0.4 dB. All are made by the test, and
   one of them at 44.1 kHz too. 7 and 8 are recordings that have to be fetched, and are left
-  out, which the README says. The filters at 48 kHz against the tables of BS.1770-4. The
-  text of BS.1770-5, the current one, could not be fetched. What it changed is to be looked
-  up before item 14, and the README names the edition that was used.
+  out, which the README says. The filters at 48 kHz against the tables of BS.1770-6. The
+  recordings of ITU-R BS.2217, which test a meter for conformance, were not tried.
 - **The player:** the largest step between two samples during `fade_to`, against that of
-  the sound itself, with the presses at every place of a fade.
-- **`contour_wav`:** the same output, bit for bit, before it turns to the new calls.
+  the sound itself, with the presses at every place of a fade; and the powers of two unlike
+  sounds, which add up.
+- **`switcher`:** a wish at every place of a change, in blocks of any size, and the squares
+  of the two weights, which add up to 1.
+- **`hold_back`:** its threshold on a full-scale sine against the compressor's, the same bits
+  for blocks of any size, and a change at any place of the sound.
+- **`enhancer`:** tones of 60 Hz, 1 kHz and the treble's pitch against what the knobs say,
+  over both ranges at ten rates from 10 to 192 kHz.
+- **Any input:** three more fuzz targets, two minutes each, clean.
+- **Size:** `hello_web` does not change by a byte, and `contour_wav` has 32 bytes of code
+  less (linux-clang). The calls compile without a heap on the two 32-bit presets.
 
 How a changed filter settles was measured before item 13 was fixed (2026-12-24, 48 kHz, a
 fade of 20 ms, the worst of 24 moments). The number is the difference from the same filter
@@ -447,8 +478,10 @@ The unit types were tried before this was written: as plain structs they took
 `gain{0.5}` for half a decibel, on both compilers. With `explicit` constructors neither
 takes it, nor one unit for another.
 
-Sources, read on 2026-12-24: ITU-R BS.1770-4 (October 2015); EBU Tech 3341 (November
-2023); the documents of [JUCE](https://juce.com/tutorials/tutorial_dsp_introduction),
+Sources, read on 2026-12-24: ITU-R BS.1770-6 (December 2026), and its predecessors -5
+(November 2023) and -4 (October 2015), whose filters and gates are the same; EBU Tech 3341
+(November 2023); the documents of
+[JUCE](https://juce.com/tutorials/tutorial_dsp_introduction),
 [miniaudio](https://miniaud.io/docs/manual/index.html),
 [libsndfile](https://libsndfile.github.io/libsndfile/api.html) with its
 [commands](https://libsndfile.github.io/libsndfile/command.html),

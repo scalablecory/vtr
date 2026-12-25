@@ -1,14 +1,11 @@
 // Writes telephone.wav: a guitar plays a tune, and plays it again through a telephone.
-#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <random>
-#include <span>
 #include <vector>
 #include <vtr/audio_process/cascade.hpp>
-#include <vtr/audio_sample/convert.hpp>
 #include <vtr/filter_design/bands.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace audio = vtr::audio_process;
 
@@ -32,19 +29,6 @@ std::vector<float> guitar() {
   return sound;
 }
 
-bool save(const char* name, std::span<const float> sound) {
-  const vtr::wav::description format{.channels = 1, .sample_rate = rate};
-  const auto header = vtr::wav::header_bytes(format);
-  std::vector<std::byte> bytes(header + sound.size() * format.frame_bytes());
-  if (!vtr::wav::write_header(format, sound.size(), bytes) ||
-      !vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header),
-                                 vtr::audio_sample::clipping::hard))
-    return false;
-  std::FILE* file = std::fopen(name, "wb");
-  const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-  return file && std::fclose(file) == 0 && written;
-}
-
 int main() {
   // A telephone passes the middle of what we hear. Twice the same filter cuts more steeply.
   const auto band = vtr::filter_design::normalized_bandpass(rate, 1200, 0.8);
@@ -53,17 +37,19 @@ int main() {
   const std::array telephone{*band, *band};
 
   audio::cascade effect;
-  std::array<audio::section_state, 2> states;                // one for each filter and channel
-  std::array<double, 1> scratch;                             // one for each channel
-  if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud
+  audio::workspace<2, 1> memory;                  // two filters, one channel
+  if (!effect.bind(telephone, 1, memory, 1, 2.5)) // all of it, 2.5 times as loud
     return 1;
 
   auto tune = guitar();
   std::vector<float> called(tune.size());
   if (effect.process(tune, called).why == audio::reason::failed)
     return 1;
-  tune.insert(tune.end(), called.begin(), called.end());
-  if (!save("telephone.wav", tune))
+
+  vtr::wav::sound file; // mono, 48000 samples a second
+  file.samples = tune;
+  file.samples.insert(file.samples.end(), called.begin(), called.end());
+  if (!vtr::wav::save("telephone.wav", file))
     return 1;
   std::puts("telephone.wav: 4 seconds, the last 2 through the telephone");
 }

@@ -47,7 +47,7 @@
     "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "color", "coro", "core", "crypto", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "theme", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide",
-                "audio", "audio-sample", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "wav",
+                "audio", "audio-dynamics", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "wav",
                 "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto", "x509-windows"]
   },
   "windows_unported_tests": {

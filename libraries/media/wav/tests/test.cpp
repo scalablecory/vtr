@@ -57,27 +57,27 @@ TEST_CASE("wav: truncation chunk overflow and invalid formats are rejected") {
   auto bad = b;
   bad[0] = std::byte{'X'};
   reader r;
-  CHECK(r.feed(bad).error() == error::signature);
+  CHECK(r.feed(bad) == std::unexpected(error::signature));
   bad = b;
   vtr::store_le32(bad.data() + 40, 0xffffffffu);
   r = {};
-  CHECK(r.feed(bad).error() == error::chunk_bounds);
+  CHECK(r.feed(bad) == std::unexpected(error::chunk_bounds));
   bad = b;
   vtr::store_le16(bad.data() + 32, 1);
   r = {};
-  CHECK(r.feed(bad).error() == error::malformed_format);
+  CHECK(r.feed(bad) == std::unexpected(error::malformed_format));
   bad = b;
   vtr::store_le16(bad.data() + 20, 6);
   r = {};
-  CHECK(r.feed(bad).error() == error::unsupported);
+  CHECK(r.feed(bad) == std::unexpected(error::unsupported));
   bad = b;
   vtr::store_le32(bad.data() + 40, 3);
   r = {};
-  CHECK(r.feed(bad).error() == error::malformed_data);
+  CHECK(r.feed(bad) == std::unexpected(error::malformed_data));
   r = {};
   put_id(bad.data() + 12, "data");
   vtr::store_le32(bad.data() + 16, 0);
-  CHECK(r.feed(bad).error() == error::missing_format);
+  CHECK(r.feed(bad) == std::unexpected(error::missing_format));
   CHECK(!validate({format::pcm_s16, 0, 48000}));
   CHECK(!validate({format::pcm_s16, 2, 0}));
   CHECK(!write_header({format::float64, 2, 48000}, 0xffffffffu, b));
@@ -93,11 +93,11 @@ TEST_CASE("wav: extensible GUID valid bits mask and empty unknown chunks are bou
   bad = b;
   vtr::store_le16(bad.data() + 38, 20);
   r = {};
-  CHECK(r.feed(bad).error() == error::unsupported);
+  CHECK(r.feed(bad) == std::unexpected(error::unsupported));
   bad = b;
   vtr::store_le32(bad.data() + 40, 1);
   r = {};
-  CHECK(r.feed(bad).error() == error::malformed_format);
+  CHECK(r.feed(bad) == std::unexpected(error::malformed_format));
   std::array<std::byte, 20> no_format{};
   put_id(no_format.data(), "RIFF");
   vtr::store_le32(no_format.data() + 4, 12);
@@ -142,13 +142,13 @@ TEST_CASE("wav: payload handoff validates trailer bounds padding and duplicates"
   r = {};
   REQUIRE(r.feed(std::span(bad).first(44)));
   REQUIRE(r.resume_after_data());
-  CHECK(r.feed(std::span(bad).subspan(46)).error() == error::malformed_data);
+  CHECK(r.feed(std::span(bad).subspan(46)) == std::unexpected(error::malformed_data));
   bad = bytes;
   vtr::store_le32(bad.data() + 50, 0xffffffffu);
   r = {};
   REQUIRE(r.feed(std::span(bad).first(44)));
   REQUIRE(r.resume_after_data());
-  CHECK(r.feed(std::span(bad).subspan(46)).error() == error::chunk_bounds);
+  CHECK(r.feed(std::span(bad).subspan(46)) == std::unexpected(error::chunk_bounds));
 }
 
 TEST_CASE("wav: independent trailer search covers 2160 split and chunk cases") {

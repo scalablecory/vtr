@@ -21,6 +21,7 @@
 // exceptions, no global state; single-threaded.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -145,6 +146,16 @@ inline std::expected<storage, error> requirements(std::size_t channels,
 struct workspace_view {
   std::span<section_state> states;
   std::span<double> scratch;
+};
+// That storage itself, where the program knows both counts: give it to `bind`, and keep it for
+// as long as the cascade is bound. A temporary one does not convert.
+template <std::size_t Sections, std::size_t Channels>
+struct workspace {
+  std::array<section_state, Sections * Channels> states{};
+  std::array<double, Channels> scratch{};
+
+  // Not for a temporary one, which would be gone while the cascade refers to it.
+  constexpr operator workspace_view() & noexcept { return {states, scratch}; }
 };
 // Why `process` returned: all input consumed, output full, the frame budget spent, or a
 // failure (the progress carries it).
