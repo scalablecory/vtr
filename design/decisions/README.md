@@ -171,7 +171,7 @@ record needs only its file; the record holds the full status.
 | [0220](0220-h3spec.md) | h3spec as the QUIC and HTTP/3 server conformance suite | auto-accepted |
 | [0221](0221-quic-interop-runner.md) | the QUIC interop runner, with a vtr server image | auto-accepted |
 | [0222](0222-curl-over-http3.md) | curl with ngtcp2 and nghttp3 as an HTTP/3 peer | auto-accepted |
-| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds | auto-accepted |
+| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds, and their counters | auto-accepted |
 | [0230](0230-throw-traces-on-windows.md) | Throw traces on Windows | auto-accepted |
 | [0231](0231-dwc2-split-transactions.md) | Split transactions on the DWC2 | auto-accepted |
 | [0232](0232-usb-mass-storage.md) | USB mass storage as a block device | auto-accepted |
