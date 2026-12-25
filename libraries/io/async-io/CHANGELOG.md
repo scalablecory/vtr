@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `make_legacy_block_op`, the old form of one block request, for a device that is
+  only referred to (`legacy_block_device` derives from its).
 - Added (decision 0248): `io::text(address)`, the text of an address, endpoint or MAC
   address as an object, with `c_str()` and a `std::string_view`; nothing is allocated.
 - Added: `format` of a `mac_address`, six pairs of lower-case digits with colons.

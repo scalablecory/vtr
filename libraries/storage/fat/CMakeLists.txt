@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-fat VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME fat KIND portable HEADER_ONLY DEPS core buffer coro async-io block charconv)
+# `partition` and `drive` are for <vtr/fat/drive.hpp> alone.
+vtr_library(NAME fat KIND portable HEADER_ONLY
+  DEPS core buffer coro async-io block charconv partition drive)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
 vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
 vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
@@ -47,6 +49,8 @@ if(TEST fat_card_runs)
   set_tests_properties(fat_first_runs PROPERTIES FIXTURES_SETUP fat_card_image)
   set_tests_properties(fat_card_runs PROPERTIES FIXTURES_REQUIRED fat_card_image)
 endif()
+vtr_example(NAME fat_station SOURCES examples/fat_station.cpp DEPS fat block executor
+  OUTPUT examples/fat_station.out FOOTPRINT drive)
 vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
   OUTPUT examples/fat_log.out)
 vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
