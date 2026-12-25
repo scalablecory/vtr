@@ -67,6 +67,8 @@ enum class device_error : std::uint8_t {
   out_of_range,  // an argument outside what the device accepts; nothing was sent
   sequence,      // called out of the order the device needs (a register list before the
                  // preamble); nothing was sent
+  restarted,     // the device has started anew since the driver set it up (its power was
+                 // gone): its settings are lost, and it has to be started again
 };
 // `why` in words for the person who runs the program; a bus error's as above.
 [[nodiscard]] constexpr const char* describe(device_error why) noexcept {
@@ -93,6 +95,8 @@ enum class device_error : std::uint8_t {
     return "the device does not accept this value";
   case device_error::sequence:
     return "the device needs another step before this one";
+  case device_error::restarted:
+    return "the device lost its settings: start it again";
   }
   return "unknown error";
 }
@@ -142,7 +146,8 @@ template <spi_controller C>
 class spi_device {
 public:
   constexpr spi_device(C& c, spi_config cfg) noexcept : c_(&c), cfg_(cfg) {}
-  bus_result<void> transfer(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> transfer(std::span<const std::uint8_t> w,
+                                          std::span<std::uint8_t> r) noexcept {
     return c_->transfer(cfg_, w, r);
   }
   [[nodiscard]] constexpr const spi_config& config() const noexcept { return cfg_; }
@@ -177,13 +182,16 @@ class i2c_device {
 public:
   // `address` is the 7-bit address (0x08 to 0x77; the reserved ones are the caller's).
   constexpr i2c_device(C& c, std::uint8_t address) noexcept : c_(&c), addr_(address) {}
-  bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> write_read(std::span<const std::uint8_t> w,
+                                            std::span<std::uint8_t> r) noexcept {
     return c_->write_read(addr_, w, r);
   }
-  bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
+  [[nodiscard]] bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
     return c_->write_read(addr_, w, {});
   }
-  bus_result<void> read(std::span<std::uint8_t> r) noexcept { return c_->write_read(addr_, {}, r); }
+  [[nodiscard]] bus_result<void> read(std::span<std::uint8_t> r) noexcept {
+    return c_->write_read(addr_, {}, r);
+  }
   [[nodiscard]] constexpr std::uint8_t address() const noexcept { return addr_; }
 
 private:

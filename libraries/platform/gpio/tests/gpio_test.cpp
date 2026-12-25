@@ -504,5 +504,5 @@ TEST_CASE("gpio: bank_bit's arithmetic, constant for static pins") {
 }
 
 TEST_CASE("gpio: each error has a text of its own") {
-  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::timed_out), "");
 }

@@ -65,13 +65,13 @@ int main() {
   report("25 ns earlier:", slide(*output, clock, 25e-9));
   report("40 ns later:", slide(*output, clock, -40e-9));
 
-  // The bus fails when the slide is to end, three times.
-  controller.inject({.transaction = controller.transactions() + 2,
+  // The bus fails when the slide is to end, three times. Its start takes 8 transfers.
+  controller.inject({.transaction = controller.transactions() + 8,
                      .error = vtr::serial_bus::bus_error::arbitration,
                      .count = 3});
   report("15 ns earlier:", slide(*output, clock, 15e-9));
 
-  controller.inject({.transaction = controller.transactions() + 2,
+  controller.inject({.transaction = controller.transactions() + 8,
                      .error = vtr::serial_bus::bus_error::timeout,
                      .count = 0}); // and now for good
   report("a dead bus:", slide(*output, clock, 25e-9));

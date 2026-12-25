@@ -8,19 +8,24 @@ X.509 certificates and certification path validation for the project's TLS 1.3 s
 a strict DER reader, the RFC 5280 certificate profile, chain building to a caller's
 trust anchors, server identity checks (RFC 9525), and a DER writer that issues one kind
 of certificate: the self-signed TLS server leaf a host makes at boot (decision 0108
-items 18 and 19). Portable, freestanding, no allocation; parsing is zero-copy over the
-caller's DER bytes and reports errors as values, the writer throws (decision 0096; see
-Errors). Signatures are checked through a verifier the caller supplies and made by a
+items 18 and 19). Where there is a hosted standard library, it also reads PEM files
+(decision 0242). Portable, freestanding, and without allocation but for PEM; parsing is
+zero-copy over the caller's DER bytes and reports errors as values, the writer throws
+(decision 0096; see Errors). Signatures are checked through a verifier the caller supplies and made by a
 signer the caller supplies, so x509 names no crypto algorithm and links none (decision
 0045's pay-for-use). [USAGE.md](USAGE.md) says for whom it is, and shows it in use.
 
 Each header opens with its contract; `## Files` says which holds what. The entry points:
 
 - `vtr/x509/path.hpp`: `verify_chain<MaxPeerCerts>`, path validation against a trust
-  store at a caller's time, returning a `verified_path` or the deepest attempt's error;
-  its bounds are `verify_options`.
+  store at a caller's time, returning a `verified_path` or the deepest attempt's error, and
+  on request which certificate that is about; its bounds are `verify_options`.
+  `x509_crypto::verify_chain_for` asks it for a name, now, in one call.
 - `vtr/x509/certificate.hpp`: `parse` and `parse_trust_anchor` into a `certificate` of
-  views, and the `signature_verifier` concept a verifier meets.
+  views, with its `dns_names()`, and the `signature_verifier` concept a verifier meets.
+- `vtr/x509/pem.hpp`: `read_pem`, the certificates of a PEM text in a `certificate_list`
+  that owns them, or a `pem_error` with the line and a sentence. `x509-linux` and
+  `x509-windows` have `system_anchors()`, which gives the system's list in the same type.
 - `vtr/x509/hostname.hpp`: `reference_identity`, the name or address a client expects.
 - `vtr/x509/error.hpp`: one `error` enum for DER, profile and path errors, and
   `to_alert`, its TLS alert.
@@ -37,11 +42,12 @@ Each header opens with its contract; `## Files` says which holds what. The entry
 
 Examples: `examples/x509_first.cpp` (the names and dates of a certificate file),
 `examples/x509_server.cpp` (a server's chain checked, with `x509-crypto`),
-`examples/x509_device.cpp` (a device's own certificate, recognised by its fingerprint).
+`examples/x509_device.cpp` (a device's own certificate, kept and recognised, with
+`x509-crypto`).
 The verifier on `vtr::crypto` is the separate library `x509-crypto`
 (`x509_crypto::verifier`), so x509 links no crypto.
 
-Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
+Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); PEM files, fuzzed by `x509_pem_fuzz`; `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
 Footprint gate: `x509_footprint`
 
 ## Files
@@ -50,6 +56,10 @@ Footprint gate: `x509_footprint`
   strings, OIDs, times), zero-copy over the caller's bytes.
 - `include/vtr/x509/certificate.hpp`: `certificate`, `parse` and `parse_trust_anchor`, the
   signature and key algorithms, `general_name` and the `signature_verifier` concept.
+- `include/vtr/x509/pem.hpp`: `certificate_list`, `read_pem`, `read_pem_bundle` for a
+  system's list, `pem_error` and its sentences.
+- `include/vtr/x509/anchors_error.hpp`: `anchors_error`, what `system_anchors` of
+  `x509-linux` and `x509-windows` throws.
 - `include/vtr/x509/path.hpp`: `verify_chain` (depth-first path building and RFC 5280
   6.1 validation), `verify_options`, `verified_path` and `check_name_constraints`.
 - `include/vtr/x509/hostname.hpp`: `reference_identity` and `match_host`, RFC 9525
@@ -68,10 +78,15 @@ Footprint gate: `x509_footprint`
 - `src/path.cpp`: name comparison (RFC 4518 preparation), name constraints and chain
   search.
 - `src/hostname.cpp`: DNS name validity and matching, IP literal parsing.
+- `src/pem.cpp`: the blocks of a PEM text, base64, and the list.
 
 ## Ownership, cancellation, allocation
 
-Nothing allocates or blocks; there are no coroutines. A `certificate` holds views into
+Nothing blocks, and there are no coroutines. Only `pem.hpp` allocates, from the heap: a
+`certificate_list` owns the DER bytes and the `certificate`s that look into them. A move
+takes both along, and the views stay good. `read_pem` keeps nothing of the text.
+
+Everything else allocates nothing. A `certificate` holds views into
 the DER it was parsed from (the caller keeps those bytes alive as long as the
 certificate, as `verify_chain`'s `peer_chain` and `anchors` must be for the call).
 `verify_chain` parses the peer's certificates into a `std::array<certificate,
@@ -89,7 +104,9 @@ in front: no second buffer.
 ### Errors
 
 The reader, the parser and path validation return `x509::error` values (a peer sends
-them; E9 of decision 0096's conversion has not reached x509). The writer and `issue`
+them; E9 of decision 0096's conversion has not reached x509). `read_pem` returns a
+`pem_error`, since the file is somebody's input, and nothing of a text in which one
+certificate is damaged; it throws `std::bad_alloc` only. The writer and `issue`
 throw (decision 0096), each a failure of the caller's own input:
 
 - `der::writer`: `vtr::out_of_space` (`errc::no_space`) for a write past the buffer, or
@@ -184,6 +201,8 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   budget, 256 names under six CAs of 64 subtrees each took 11.9 ms of comparisons).
 - `verify_chain<MaxPeerCerts>` (8 by default, at most 255): more certificates from the
   peer is `too_many_certificates`.
+- `read_pem`: `max_pem_text` (4 MiB) and `max_pem_certificates` (1,024). Over either
+  nothing is read.
 - DER lengths: at most four length octets (4 GiB); nothing in a certificate needs more.
 - No coroutines.
 
@@ -213,8 +232,9 @@ critical); revocation; RFC 4518 name comparison beyond ASCII values, and in chai
 at all; name constraints on rfc822Name, URI, otherName and the other GeneralName types
 (see the profile); client identities by email; RSASSA-PSS public keys (id-RSASSA-PSS
 SubjectPublicKeyInfo), compressed EC points, explicit curves, P-521, DSA, SHA-1 and MD5
-signatures; the public suffix list; the subject common name as a host name; reading PEM
-files (only DER); BER, high tag numbers, version 2 certificates.
+signatures; the public suffix list; the subject common name as a host name; PEM without a
+hosted standard library, and PEM blocks other than CERTIFICATE (keys and requests are
+passed over, or named in the error); BER, high tag numbers, version 2 certificates.
 
 ## Verification
 
@@ -229,6 +249,9 @@ files (only DER); BER, high tag numbers, version 2 certificates.
 - Other implementations' tests (`research/protocols/compliance/surveys/x509.md`), each
   covered by a test of ours or out of scope by decision; the RFC 5280 matrix is
   `research/protocols/compliance/rfc5280.md`.
+- `x509_pem_test` (16 cases): files as people have them, each refusal with its line, the
+  limits, and `dns_names()`; `x509_pem_fuzz` reads any text, and writes DER as PEM and
+  reads it back.
 - `x509_parse_fuzz`, `x509_path_fuzz`, seeded with real certificates and chains.
 - `x509_der_writer_test`: every element type, the length forms at each boundary (127,
   128, 255, 256, 65535, 65536), UTCTime and GeneralizedTime around 1950, 2050 and
@@ -238,9 +261,9 @@ files (only DER); BER, high tag numbers, version 2 certificates.
   every refusal, every short buffer, and `leaf_bound` against the largest profiles.
 - `x509_write_fuzz`: fuzzed profiles written and parsed back (round trip).
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far. The writer's
-and `issue`'s mutations are kept in `tests/mutations.json` (rerun with `tools/mutate.py
---spec`).
+Per-test evidence is in `tests/README.md`, with the mutations run so far. Those of the
+writer, `issue`, PEM and the certificate that an error is about are in
+`tests/mutations.json` (rerun with `tools/mutate.py --spec`).
 
 ## Benchmarks
 

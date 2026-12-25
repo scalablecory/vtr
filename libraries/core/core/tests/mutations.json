@@ -111,5 +111,27 @@
   "filter": "core: a panic asks its hook whether to print, and aborts either way",
   "preset": "windows-clang",
   "why": "a panic loses its message on a console that works"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/bytes.hpp",
+  "from": "  return Order == std::endian::native ? number : std::byteswap(number);",
+  "to": "  return Order == std::endian::native ? number : number;",
+  "test": "core_bytes_test",
+  "filter": "bytes: the first byte is the most significant one",
+  "why": "from_be puts the first byte highest"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/bytes.hpp",
+  "from": "  static_assert(N == sizeof(T),",
+  "to": "  static_assert(N == sizeof(T) || N != 0,",
+  "test": "core_bytes_refused_1",
+  "why": "bytes of another length than the number's do not compile"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/bytes.hpp",
+  "from": "concept wire_integer = std::integral<T> && !std::same_as<std::remove_cv_t<T>, bool>;",
+  "to": "concept wire_integer = std::integral<T>;",
+  "test": "core_bytes_refused_2",
+  "why": "a bool is not a number on the wire"
  }
 ]

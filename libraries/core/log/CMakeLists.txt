@@ -8,6 +8,7 @@ vtr_test(NAME log_text_test SOURCES tests/log_text_test.cpp DEPS log)
 vtr_test(NAME log_drain_test SOURCES tests/log_drain_test.cpp DEPS log executor)
 vtr_test(NAME log_paced_test SOURCES tests/log_paced_test.cpp DEPS log executor)
 vtr_test(NAME log_cores_test SOURCES tests/log_cores_test.cpp DEPS log)
+vtr_test(NAME log_operation_test SOURCES tests/log_operation_test.cpp DEPS log)
 vtr_test(NAME log_gnu_test SOURCES tests/log_gnu_test.cpp DEPS log)
 if(TARGET log_gnu_test)
   set_target_properties(log_gnu_test PROPERTIES CXX_EXTENSIONS ON)
@@ -20,7 +21,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   foreach(d core/log core/core core/time core/coro core/allocators io/async-io core/buffer core/charconv)
     list(APPEND log_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
-  foreach(n 0 1 2 3 4 5 6 7)
+  foreach(n 0 1 2 3 4 5 6 7 8 9)
     add_test(NAME log_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${log_refused_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/log_refused.cpp)
     set_property(TEST log_refused_${n} APPEND PROPERTY LABELS
@@ -30,6 +31,9 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     if(n EQUAL 7)
       set_tests_properties(log_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "one argument per \\{placeholder\\}")
+    elseif(n EQUAL 9)
+      set_tests_properties(log_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "below Config::level_slots")
     elseif(NOT n EQUAL 0)
       set_tests_properties(log_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "malformed_message_template")
@@ -49,7 +53,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:log_footprint_probe>
     --no-larger "probe_level_compiled_out" "probe_empty"
     --no-larger "probe_category_compiled_out" "probe_empty"
-    --no-larger "probe_no_sink" "probe_empty")
+    --no-larger "probe_no_sink" "probe_empty"
+    --no-larger "probe_operation_compiled_out" "probe_empty")
   set_tests_properties(log_call_site_footprint PROPERTIES
     LABELS "footprint;build-target:log_footprint_probe" TIMEOUT 60)
 endif()
@@ -67,3 +72,5 @@ vtr_example(NAME log_visitors SOURCES examples/log_visitors.cpp DEPS log
   OUTPUT examples/log_visitors.out)
 vtr_example(NAME log_greenhouse_test SOURCES examples/log_greenhouse_test.cpp DEPS log
   OUTPUT examples/log_greenhouse_test.out)
+vtr_example(NAME log_watering SOURCES examples/log_watering.cpp DEPS log
+  OUTPUT examples/log_watering.out)

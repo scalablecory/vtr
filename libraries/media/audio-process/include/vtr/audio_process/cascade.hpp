@@ -55,6 +55,35 @@ enum class error {
   output_overflow,
   stage_failure
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::unbound:
+    return "the effect is not set up yet";
+  case error::invalid_parameter:
+    return "a setting of the effect is out of its range";
+  case error::size_overflow:
+    return "too many channels or filters, or too long a block";
+  case error::short_storage:
+    return "the memory given for the effect is too small";
+  case error::alias:
+    return "two pieces of memory overlap by a part";
+  case error::invalid_coefficients:
+    return "a filter would grow louder without end, or its numbers are not finite";
+  case error::malformed_view:
+    return "a block does not hold whole frames";
+  case error::nonfinite_input:
+    return "a sample is infinite, or not a number";
+  case error::arithmetic_overflow:
+    return "the sound has grown out of all bounds inside the effect";
+  case error::output_overflow:
+    return "the sound is too loud for the kind of sample that comes out";
+  case error::stage_failure:
+    return "a stage of the effect failed";
+  }
+  return "unknown error";
+}
 // A failure and where: the channel and section concerned (0 when not tied to one).
 struct fault {
   error code;

@@ -120,6 +120,34 @@ class Libraries(unittest.TestCase):
         read.assert_called_once_with('windows-clang')
 
 
+class Includes(unittest.TestCase):
+    """certs is portable; the Linux and the Windows part have the same header each."""
+    HEADER = '#include <vtr/certs/system.hpp>\n'
+
+    def errors(self, extra, deps=()):
+        files = {'l/include/vtr/certs/system.hpp': '', 'w/include/vtr/certs/system.hpp': '',
+                 'c/include/vtr/certs/certs.hpp': '', 'app/src/a.cpp': '', **extra}
+        with tree(files) as root:
+            libs = {n: {'dir': os.path.join(root, n)} for n in ('c', 'l', 'w', 'app')}
+            closures = {'c': set(), 'l': {'c'}, 'w': {'c'}, 'app': set(deps)}
+            return check_deps.include_errors(libs, closures, root)
+
+    def test_each_part_may_include_its_own_header_of_the_shared_name(self):
+        self.assertEqual(self.errors({'l/src/a.cpp': self.HEADER, 'w/src/a.cpp': self.HEADER}),
+                         [])
+
+    def test_either_part_as_a_dependency_is_enough(self):
+        for part in 'lw':
+            with self.subTest(part):
+                self.assertEqual(self.errors({'app/src/a.cpp': self.HEADER}, part), [])
+
+    def test_a_library_that_depends_on_neither_is_named(self):
+        got = self.errors({'app/src/a.cpp': '\n' + self.HEADER}, 'c')
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith('app/src/a.cpp:2: app includes <vtr/certs/system.hpp>'),
+                        got)
+
+
 class SystemPages(unittest.TestCase):
     ENTRY = {'library': 'memory', 'linux': 'memory-linux', 'windows': 'memory-windows'}
     MAKERS = ['hal/linux/memory-linux', 'hal/windows/memory-windows']

@@ -153,6 +153,10 @@ started_machine<Host> finish_start(net::stack& st, io::mac_address mac) noexcept
 // The image's call names one; the linker drops the other.
 template started_machine<console_dhcp_host> finish_start(net::stack&, io::mac_address) noexcept;
 template started_machine<link_local_dhcp_host> finish_start(net::stack&, io::mac_address) noexcept;
+template started_machine<reported_dhcp_host<console_dhcp_host>>
+finish_start(net::stack&, io::mac_address) noexcept;
+template started_machine<reported_dhcp_host<link_local_dhcp_host>>
+finish_start(net::stack&, io::mac_address) noexcept;
 
 buffer_pool& rx_buffers() noexcept { return rx_pool; }
 

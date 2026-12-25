@@ -24,6 +24,17 @@ enum class absent : std::uint8_t {
   stopped,   // RTCStart is clear: the counter is not running, its value means nothing
 };
 
+// What happened, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(absent why) noexcept {
+  switch (why) {
+  case absent::not_pl031:
+    return "there is no clock of this kind at this address";
+  case absent::stopped:
+    return "the clock is not running: nobody has set it";
+  }
+  return "unknown error";
+}
+
 // The counter now, from the PL031 at `rtc` (a regs::block).
 template <class Block>
 std::expected<std::uint32_t, absent> read_seconds(Block& rtc) noexcept {

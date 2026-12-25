@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `describe` for `error` and `fault`: each in words, for the person who runs the program. It
+  replaces `to_string(error)`, which nothing used. `fault` is declared in `error.hpp`, which
+  `payloads.hpp` includes.
 - A usage guide, `USAGE.md`, and its examples: a record read on the Pi, a command, and
   records over a bad wire. They replace `round_trip.cpp`.
 - A text sentence's integers are written with `charconv::format_integer`: `hatproto`

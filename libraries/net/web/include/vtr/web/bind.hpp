@@ -6,6 +6,8 @@
 //   - `const http::request&`, `http::response&`: the request and the response themselves;
 //   - `io::cancel_token` (by value): the server's stop for the connection
 //     (`http::request::stop()`), for what a coroutine handler awaits;
+//   - `web::cause` (by value; cause.hpp): the event log's operation the request is, from
+//     the router's web::cause_source state when it has one, else none (id 0);
 //   - path captures, in the pattern's order: an unsigned or signed integer, `bool`,
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;
@@ -46,6 +48,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/arena/arena.hpp>
+#include <vtr/web/cause.hpp>
 #include <vtr/web/detail/pattern.hpp>
 
 namespace vtr::web {

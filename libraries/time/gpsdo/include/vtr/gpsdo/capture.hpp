@@ -91,6 +91,29 @@ enum class capture_error : std::uint8_t {
   ambiguous,       // frequency unwrap: more than one whole number of input periods fits
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(capture_error why) noexcept {
+  switch (why) {
+  case capture_error::none:
+    return "no error";
+  case capture_error::empty:
+    return "the time converter had no measurement: does the input have a signal?";
+  case capture_error::stop_range:
+    return "the time converter gave a fraction that it cannot have: check its settings and wires";
+  case capture_error::refid_range:
+    return "the time converter counts further than it is set to: check its settings and wires";
+  case capture_error::bad_window:
+    return "the coarse time around the pulse is backwards or too long";
+  case capture_error::coarse_mismatch:
+    return "the coarse and the fine time of the pulse do not agree";
+  case capture_error::out_of_bound:
+    return "the input is further from its frequency than it may be: is it the right signal?";
+  case capture_error::ambiguous:
+    return "too much time between two measurements to tell how many periods passed";
+  }
+  return "unknown error";
+}
+
 // One stop result as read: the reference index and the stop time in LSBs.
 struct tdc_raw {
   std::uint32_t refid = 0;

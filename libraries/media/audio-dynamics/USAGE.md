@@ -195,41 +195,25 @@ It includes `<vtr/audio_dynamics/control.hpp>` alone, and `dynamics` is short fo
 `prepare` refuses settings, `bind` arrays that are too short or that overlap, and
 `process` a frame. A refused frame is as it was, and the band stops there: each later
 frame gets the same answer until `reset`, which also forgets the sound before it and puts
-the two knobs back to the settings.
-
-<!-- example: examples/band_refused.cpp#why -->
-```cpp
-const char* why(dynamics::error e) {
-  switch (e) {
-  case dynamics::error::invalid_parameter:
-    return "a setting is out of its range";
-  case dynamics::error::design:
-    return "no such band at this sample rate";
-  case dynamics::error::nonfinite_input:
-    return "a sample is infinite, or not a number";
-  default:
-    return "the program uses the band wrongly";
-  }
-}
-```
+the two knobs back to the settings. `describe` has the reason in words.
 
 <!-- example: examples/band_refused.cpp#settings -->
 ```cpp
 dynamics::config settings;
 settings.amount = 50; // percent? no: 0 to 1
 if (const auto plan = dynamics::prepare(48000, settings); !plan)
-  std::printf("amount 50: %s\n", why(plan.error()));
+  std::printf("amount 50: %s\n", describe(plan.error()));
 settings.amount = 0.5;
 settings.frequency_hz = 5000;
 if (const auto plan = dynamics::prepare(8000, settings); !plan)
-  std::printf("5 kHz at 8000 samples a second: %s\n", why(plan.error()));
+  std::printf("5 kHz at 8000 samples a second: %s\n", describe(plan.error()));
 ```
 
 <!-- example: examples/band_refused.cpp#frames -->
 ```cpp
 for (std::array<double, 2> frame : {std::array{0.1, 0.2}, {0.1, NAN}, {0.3, 0.4}})
   if (const auto done = band.process(frame); !done) {
-    std::printf("channel %zu: %s\n", done.error().channel, why(done.error().code));
+    std::printf("channel %zu: %s\n", done.error().channel, describe(done.error().code));
     band.reset(); // else each later frame is refused too
   }
 ```

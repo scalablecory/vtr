@@ -40,6 +40,35 @@ enum class error {
   invalid_state,
   overflow
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_parameter:
+    return "a setting is out of its range";
+  case error::design:
+    return "no such band at this sample rate";
+  case error::size_overflow:
+    return "too many channels or groups";
+  case error::storage:
+    return "the memory given for the band is too small";
+  case error::invalid_groups:
+    return "the list of which channels go together is wrong";
+  case error::alias:
+    return "two pieces of the memory given for the band overlap";
+  case error::unbound:
+    return "the band is not set up yet";
+  case error::malformed_frame:
+    return "a frame has not one sample for each channel";
+  case error::nonfinite_input:
+    return "a sample is infinite, or not a number";
+  case error::invalid_state:
+    return "what the band remembers of the sound is damaged: reset it";
+  case error::overflow:
+    return "the sound has grown out of all bounds";
+  }
+  return "unknown error";
+}
 // A refusal and where it happened: the channel and link group concerned (0 when the
 // failure is not tied to one).
 struct fault {

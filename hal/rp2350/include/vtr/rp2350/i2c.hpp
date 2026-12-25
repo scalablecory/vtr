@@ -109,8 +109,8 @@ public:
 
   // serial_bus::i2c_controller. fault: an address past 0x7f, both spans empty (the block
   // cannot send an address alone), or the block not opened.
-  bus_result<void> write_read(std::uint8_t addr, std::span<const std::uint8_t> w,
-                              std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> write_read(std::uint8_t addr, std::span<const std::uint8_t> w,
+                                            std::span<std::uint8_t> r) noexcept {
     using namespace i2c_regs;
     if (addr > 0x7f || (w.empty() && r.empty()) || !timing_.ok)
       return std::unexpected(bus_error::fault);

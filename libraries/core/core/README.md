@@ -14,13 +14,14 @@ Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
   library's own codes beside it; `vtr::raise` throws them.
 - An intrusive list, and a first-in, first-out queue that can say whether an object is in
   it.
-- Big- and little-endian loads and stores on unaligned bytes, usable at compile time.
+- Big- and little-endian loads and stores on unaligned bytes, usable at compile time, and
+  numbers of arrays of bytes with the length checked by the compiler.
 - Physical, bus and DMA addresses as types that do not convert into one another.
 - A printf subset for consoles without a C library, and a test for overlapping memory.
 
 API: `vtr/core/failure.hpp`, `vtr/core/panic.hpp`, `vtr/core/endian.hpp`,
 `vtr/core/intrusive.hpp`, `vtr/core/address.hpp`, `vtr/core/printf.hpp`,
-`vtr/core/memory.hpp`. Each header's comments are the reference.
+`vtr/core/memory.hpp`, `vtr/core/bytes.hpp`. Each header's comments are the reference.
 
 Examples: `examples/core_example.cpp` (the size of a PNG picture),
 `examples/core_codes.cpp` (errors with names of their own), `examples/core_sessions.cpp`
@@ -47,6 +48,8 @@ Footprint gate: `core_footprint`.
   overlaps nothing).
 - `include/vtr/core/endian.hpp`: `load_be16/32`, `store_be16/32`, `load_le16/32/64`
   and `store_le16/32/64`, constexpr (no 64-bit big-endian form).
+- `include/vtr/core/bytes.hpp`: `from_be`, `from_le`, `to_be` and `to_le` between an
+  integer and an array of its bytes, or a span of fixed length (decision 0243).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
   any char sink, and `buffer_sink`; its tests are `x86_64_console_test`.
 - `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr`, `checked_end`, and
@@ -112,6 +115,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
   windows, `memory_overlaps`, and that a misused list panics.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
   text, and `is()` between two libraries.
+- `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and
+  back, in each size and order, and what does not compile.
 - `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's
   flags.
 - The examples' output, compared line for line.

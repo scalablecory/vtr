@@ -19,8 +19,9 @@ This plays a tone of 440 Hz for a second, and counts what arrives at the other e
 
 #include <array>
 #include <cstdio>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/i2s/sim.hpp>
+#include <vtr/sim/world.hpp>
 
 namespace i2s = vtr::i2s;
 
@@ -37,6 +38,9 @@ struct listener final : i2s::sim::sink {
 int main() {
   std::array<std::byte, 480 * 4> one, two; // 10 ms each; they outlive what reads them
   listener ear;
+  vtr::sim::world world; // simulated time
+  vtr::sim::virtual_clock clock(world);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
   i2s::sim::controller<> controller;
   controller.connect(&ear, nullptr);
   auto port = controller.open({.frame_rate = 48'000, .channels = 2, .sample_bits = 16});
@@ -44,28 +48,22 @@ int main() {
     return 1;
 
   tone a440(440, port->frame_rate());
-  i2s::error end_one{}, end_two{};
-  vtr::start_detached(play(*port, a440, one, end_one));
-  vtr::start_detached(play(*port, a440, two, end_two));
-
-  const auto second = vtr::time::instant{} + vtr::time::seconds(1);
-  for (; controller.next_due() <= second; controller.poll())
-    controller.advance_to(controller.next_due()); // simulated time
-  port->stop();
-  controller.poll(); // both tasks end, with the error `stopped`
+  world.after(vtr::time::milliseconds(1001), [&] { port->stop(); }); // after the hundredth buffer
+  const i2s::error end = vtr::exec::run(time, play(*port, a440, one, two), world, controller);
   std::printf("%d frames, %d periods, %u gaps\n", ear.frames, ear.periods, a440.gaps);
-  std::puts(end_one == i2s::error::stopped && end_two == i2s::error::stopped ? "stopped" : "?");
+  std::puts(describe(end));
 }
 ```
 
 <!-- output: examples/i2s_first.out -->
 ```text
 48000 frames, 440 periods, 0 gaps
-stopped
+the sound was stopped
 ```
 
-`play` is a task that fills a buffer, hands it over and waits. The tone stays in tune over
-the seams between the buffers:
+`play` is a task that ends when the port is stopped. `exec::run` runs it, keeps the port's
+clock in step with the simulated one, and gives back what `play` returned. The tone stays
+in tune over the seams between the buffers:
 
 <!-- example: examples/i2s_tone.hpp#tone -->
 ```cpp
@@ -82,11 +80,10 @@ struct tone {
   std::uint32_t gaps = 0; // times that the listener heard silence in between
 };
 
-// Plays `sound` from `memory`, again and again, until the port is stopped or fails. Start two
-// of these with memory of their own: while one buffer plays, the other waits behind it. One that
-// fails stops the port, so the other ends too.
-vtr::task<void> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte> memory,
-                     vtr::i2s::error& out_end) {
+// Plays `sound` from `memory`, again and again, until the port is stopped or fails. One that
+// fails stops the port, so that the other one below ends too.
+vtr::task<void> play_from(std::span<std::byte> memory, vtr::i2s::port auto& port, tone& sound,
+                          vtr::i2s::error& out_end) {
   const auto form = port.config();
   const auto frames = static_cast<std::uint32_t>(memory.size() / vtr::i2s::frame_bytes(form));
   for (;;) {
@@ -107,19 +104,30 @@ vtr::task<void> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte
     sound.gaps += played.discontinuity ? 1 : 0;
   }
 }
+
+// Plays from two memories in turn: while one buffer plays, the other waits behind it. Returns
+// why it ended.
+vtr::task<vtr::i2s::error> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte> one,
+                                std::span<std::byte> two) {
+  vtr::i2s::error end_one{}, end_two{};
+  co_await vtr::when_all(play_from(one, port, sound, end_one),
+                         play_from(two, port, sound, end_two));
+  co_return end_one == vtr::i2s::error::stopped ? end_two : end_one;
+}
 ```
 
-`write` returns when its last sample has been played, so with one buffer there would be a
-hole after each. **Keep two on the way.** Here two tasks take turns, and share the tone. A
-frame is one sample for each side, and a buffer holds whole frames. The memory must
-outlive the controller that reads it.
+`play_from` fills a buffer, hands it over and waits. `write` returns when its last sample
+has been played, so with one buffer there would be a hole after each. **Keep two on the
+way.** Here two tasks take turns, and share the tone. A frame is one sample for each side,
+and a buffer holds whole frames. The memory must outlive the controller that reads it.
 
 What is on the way is also the delay: these two buffers are 20 ms. A sound that ends does
 so by itself: stop writing, and the last `write` returns when its last sample has been
 played. The last buffer may be shorter.
 
-Nothing is allocated for a buffer. Each `play` has one frame from the heap, for as long as
-it plays. Link `vtr::i2s`.
+Nothing is allocated for a buffer. `play` and the two tasks in it have a frame each from
+the heap, for as long as it plays. Link `vtr::i2s` and `vtr::executor`, and for the
+simulated time `vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -134,9 +142,8 @@ makes a number of them, with its sign:
 constexpr std::uint32_t frames = 4800; // 100 ms at 48 kHz
 using sound_memory = std::array<std::byte, frames * 2 * 4>;
 
-// Shows the loudest sample of either side. Run two of these, so that one buffer waits while the
-// other is looked at.
-vtr::task<void> watch(i2s::port auto& port, sound_memory& memory) {
+// Shows the loudest sample of either side, until the port is stopped or fails.
+vtr::task<void> watch_into(sound_memory& memory, i2s::port auto& port) {
   const std::uint8_t bits = port.config().sample_bits;
   const std::uint32_t samples = frames * port.config().channels;
   for (;;) {
@@ -151,6 +158,11 @@ vtr::task<void> watch(i2s::port auto& port, sound_memory& memory) {
     std::printf("%3d %%%s\n", static_cast<int>(peak * 100 >> (bits - 1)),
                 got.discontinuity ? ", after a gap" : "");
   }
+}
+
+// With two memories in turn: one waits for sound while the other is looked at.
+vtr::task<void> watch(i2s::port auto& port, sound_memory& one, sound_memory& two) {
+  co_await vtr::when_all(watch_into(one, port), watch_into(two, port));
 }
 ```
 
@@ -188,13 +200,7 @@ vtr::i2s::error tone_on_pi() try {
 
   tone a440(440, port->frame_rate());
   static std::array<std::byte, 480 * 4> one, two; // 10 ms each
-  auto end_one = vtr::i2s::error::fault, end_two = end_one;
-  if (!vtr::start_detached(play(*port, a440, one, end_one)) ||
-      !vtr::start_detached(play(*port, a440, two, end_two)))
-    port->stop(); // no memory for a task
-  while (controller.in_flight() != 0)
-    controller.poll(); // again within controller.service_slack(), or there is a gap
-  return end_one == vtr::i2s::error::stopped ? end_two : end_one;
+  return vtr::exec::run(play(*port, a440, one, two), controller);
 } catch (const vtr::failure&) { // something else uses the clock
   return vtr::i2s::error::in_use;
 }
@@ -209,8 +215,8 @@ The Pi's I2S holds 1.3 ms of this sound, and the loop has to refill it, at most
 `controller.service_slack()` after `next_due()`: 0.98 ms here, and 0.48 ms for samples of
 more than 16 bits. Filling a buffer is part of that time. A program that is busy for
 longer needs a controller that takes the samples from memory by itself, and this driver
-does not. To do something else beside the sound, give the controller to `exec::run`, as
-[the gpio guide](../gpio/USAGE.md) does with its pins.
+does not. To do something else beside the sound, give `exec::run` an executor and the
+other controllers too, as [the gpio guide](../gpio/USAGE.md) does with its pins.
 
 The start-up maps the memory from 0x3f00'0000 on as device memory. Link `vtr::bcm2835`
 too. A microphone's data goes to pin 38 of the header (GPIO 20), which needs `alt0` like
@@ -264,40 +270,35 @@ struct microphone final : i2s::sim::source {
 ```cpp
 sound_memory one, two; // outlive the controller that writes to them
 microphone mic;
+vtr::sim::world world;
+vtr::sim::virtual_clock clock(world);
+vtr::exec::executor time{vtr::time::clock_ref(clock)};
 i2s::sim::controller<> controller;
 controller.connect(nullptr, &mic);
 auto port = controller.open({.sample_bits = 24, .slot_bits = 32});
 if (!port)
   return 1;
-vtr::start_detached(watch(*port, one));
-vtr::start_detached(watch(*port, two));
-controller.poll(); // the first read begins
-for (const int percent : {1, 40, 90}) {
-  mic.level = percent * (1 << 23) / 100 + 1;
-  controller.advance_to(controller.next_due());
-  controller.poll();
+// The microphone is asked when 100 ms are full, so each level is set before that.
+for (int at = 50; const int percent : {1, 40, 90}) {
+  world.after(milliseconds(at), [&mic, percent] { mic.level = percent * (1 << 23) / 100 + 1; });
+  at += 100;
 }
 ```
 
-Then the loop sleeps too long, the port is stopped, and at last no clock comes:
+Then the program comes too late once, the port is stopped, and at last no clock comes:
 
 <!-- example: examples/i2s_meter.cpp#faults -->
 ```cpp
-controller.advance_to(controller.now() + vtr::time::milliseconds(250)); // the loop slept
-controller.poll();
-controller.advance_to(controller.next_due());
-controller.poll();
-port->stop();
-controller.poll();
+world.after(milliseconds(310), [&] { // as if the program had slept for 250 ms
+  controller.advance_to(controller.now() + milliseconds(250));
+});
+world.after(milliseconds(700), [&] { port->stop(); });
+vtr::exec::run(time, watch(*port, one, two), world, controller);
 
 port = {}; // closes it
 controller.no_clock = true;
 port = controller.open({.sample_bits = 24, .slot_bits = 32, .role = i2s::role::target});
-vtr::start_detached(watch(*port, one));
-while (controller.next_due() != vtr::time::instant::max()) {
-  controller.advance_to(controller.next_due());
-  controller.poll();
-}
+vtr::exec::run(time, watch(*port, one, two), world, controller);
 ```
 
 <!-- output: examples/i2s_meter.out -->
@@ -311,14 +312,11 @@ while (controller.next_due() != vtr::time::instant::max()) {
 the sound was stopped
 the sound was stopped
 the sound does not move on in time: does the other end give a clock?
+the sound does not move on in time: does the other end give a clock?
 ```
 
 After the pause two buffers come at once, and they are fine: they were waiting. The gap is
-in front of the third.
-
-The loop moves the port's own clock. A program that also uses an executor must tie the two
-clocks together, or it hangs: [the adc guide](../adc/USAGE.md) shows how, under "Testing
-your program".
+in front of the third. Each of the two tasks says why it ended.
 
 ## Where it stands
 
@@ -329,8 +327,8 @@ to know why two buffers, and to arrange them itself.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: two tasks take turns
-  so that one buffer is always behind the other. Wanted:
+- `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: two tasks take
+  turns so that one buffer is always behind the other. Wanted:
   `co_await i2s::stream(port, memory, fill)`, which keeps them on the way.
 - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
   breaks 1: samples go into bytes one by one, and the program counts out their places.
@@ -338,6 +336,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
   breaks 1: the same on the way in. Wanted:
   `for (const auto [left, right] : got.frames())`.
-- `controller.advance_to(controller.next_due()); // simulated time` breaks 4: each program
-  writes the loop that drives the controller. Wanted: `controller.run_for(1s)`.
 - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.

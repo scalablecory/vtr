@@ -76,6 +76,9 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
+        `rp2350`, `arm` and `rp1` have it too. `clocksim`'s `converter_fault` has none: it
+        is a setting of the simulation, not an error.
       - [ ] The other libraries with an error enumeration and no text have none yet:
         `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's
@@ -1051,8 +1054,8 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
-      of chance are nobody's choice. The target is met: examples/crypto_backup.cpp and
-      examples/crypto_webhook.cpp are the programs that it asked for.
+      of chance are nobody's choice. Target example: examples/crypto_backup.cpp, and
+      examples/crypto_webhook.cpp: both are the programs that this item asked for.
       - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
@@ -1072,7 +1075,10 @@ and is not changed, so nothing that is new here is used by an image yet.
             `random::system_source`, by `vtr::random-system` (0242 item 8).
       - "Not independently reviewed" breaks 4: wanted a review by people outside the
         project. It is not work for a session: the owner decides when to ask for one.
+      - Holds 1: a file is locked, and a message checked, in one line each.
       - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.
+      - Holds 3: the source, the room for the result and the cipher below are a type away.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/crypto/hmac_drbg.hpp hmac_drbg_config`, and the
         names of `tests/aead_test.cpp`, `tests/aes_gcm_test.cpp`, `tests/ct_test.cpp`,
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
@@ -1083,45 +1089,51 @@ and is not changed, so nothing that is new here is used by an image yet.
             (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
-      one call. Target example: examples/x509_target.cpp (new): the first program for a
-      PEM file, without a cast, and `own_certificate.hpp` gone.
-      - "reading PEM files (only DER)" breaks 4: wanted `x509::read_pem(text)`, and
-        `x509::system_anchors()` in a component of `hal/`. First, because nearly every
-        certificate on a disk is PEM.
+      one call. Target example: examples/x509_first.cpp, and examples/x509_device.cpp: both
+      are the programs that this item asked for.
+      - [x] "reading PEM files (only DER)" broke 4: `x509::read_pem(text)`, and
+            `x509::system_anchors()` in the new `x509-linux` and `x509-windows` (0242 items
+            14 and 15).
       - "A revoked certificate validates until it expires" breaks 4: wanted a decision
         first: decision 0046 leaves revocation out.
-      - `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
-        breaks 1: wanted `for (std::string_view name : cert->dns_names())`.
-      - `std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));`
-        breaks 2: wanted which certificate of the chain it is, and its date.
-      - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
-        breaks 1: wanted one call that makes the key and the certificate, in
-        `x509-crypto`, as `x509` knows no algorithm.
+      - [x] `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
+            broke 1: `for (std::string_view name : cert.dns_names())` (0242 item 16).
+      - [x] `std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));`
+            broke 2: `verify_chain_for` says at which certificate (0242 item 9). Its date is
+            the caller's to print, since the caller has the certificate.
+      - [x] `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
+            broke 1: `x509_crypto::own_certificate(name, key, chance)` (0242 item 11).
       - [x] `bool is_signed = true;` broke 5: a signer can say no to `issue` now, which
             throws (0242 item 12).
       - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 1: a file, a server's chain and a device's certificate are one call each.
+      - Holds 2: a refusal names the line of the file, or the certificate of the chain.
       - Holds 3: the verifier, the signer, the clock and the trusted ones are the
         program's.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the names of `tests/certificate_test.cpp`,
         `tests/der_test.cpp`, `tests/hostname_test.cpp`, `tests/limbo_test.cpp`,
         `tests/path_test.cpp`.
 - [ ] `x509-crypto` ([guide](../libraries/security/x509-crypto/USAGE.md)): whether a
       certificate's holder signed a text, asked in one line. Target example:
-      examples/x509_crypto_target.cpp (new): today's bill, with no algorithm named.
-      - `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
-        breaks 5: wanted `x509_crypto::signed_by(certificate, text, signature)`, with one
-        algorithm fixed for each kind of key (an elliptic key goes with two that x509
-        knows, an RSA key with six), and a look at keyUsage. First, because today only the
-        caller's care stands between a key and a use that its certificate forbids.
-      - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
-        breaks 1: wanted functions that take text as it is, with `crypto`'s.
-      - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
-        `x509_crypto::verify_chain`, which takes no verifier. `x509::verify_chain` takes a
-        `const` one now (0242 item 13).
+      examples/x509_crypto_document.cpp: it is the program that this item asked for.
+      - [x] `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
+            broke 5: `x509_crypto::signed_by(certificate, text, signature)`, with one
+            algorithm for each kind of key and a look at keyUsage and extKeyUsage (0242
+            item 10).
+      - [x] `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
+            broke 1: `signed_by` takes text as it is (0242 item 5).
+      - [x] `vtr::x509_crypto::verifier signatures;` broke 1:
+            `x509_crypto::verify_chain_for` takes no verifier (0242 item 9), and
+            `x509::verify_chain` a `const` one (item 13).
+      - "It does not ask whether a certificate was withdrawn, either" breaks 4: as for
+        `x509`.
       - "Not independently reviewed" breaks 4: as for `crypto`.
-      - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
-        draws a warning.
+      - Holds 1: each question is one call, without a verifier or an algorithm.
+      - Holds 2: a wrong signature, a certificate that is not for signing and a key that
+        cannot be checked are told apart, and a dropped answer draws a warning.
       - Holds 3: a program links only the algorithms that it names.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
 
 ### Batch 7, storage
@@ -1821,9 +1833,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
         `return done;`.
       - [x] Its two error types have a text for each value.
-      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
-        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
-        transfers too.
+      - [x] A transfer whose result is dropped is a compiler warning.
       - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
         `bus_.write(address_bytes, data)`, one transaction from two spans.
       - `for (int ms = 0;; ++ms) {` breaks 4: wanted
@@ -1844,113 +1854,103 @@ and is not changed, so nothing that is new here is used by an image yet.
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
         says only that the controller issues the STOP and flushes its FIFO, not that the
         lines are free. A device that still held SDA made the next transaction fail.
-- [ ] Shared: a bus's operation without a program around it. Every guide of the
-      asynchronous buses writes the loop that drives the controller, and a task that only
-      stores what another one returned. Wanted: one `run(task)` that takes the task, the
-      event sources and, where there is one, the executor, and gives back the task's
-      result. `exec::run` has the loop and drops the result. The simulated controllers of
-      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
-      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
-      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
-      settle it before their own APIs.
-- [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
-      Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
-      with no buffer in sight, and the memory's wait for its chip in one call.
-      - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
-        breaks 1: wanted `co_await sensor.read_register<2>(0x00)`.
-      - `const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |`
-        breaks 1: wanted `load_be<std::int16_t>(bytes)`.
-      - `std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it`
-        breaks 5: wanted a small buffer inside the operation, for a few bytes.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_room(kitchen))`, the
-        shared item above.
-      - `if (done.status || done.status.error() != i2c::error::nack_address || tries == 0)`
-        breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
-      - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
-        shared item above.
+- [x] Shared: a bus's operation has no program around it (decision 0243, rule 2;
+      `vtr/exec/run.hpp`). `exec::run` takes the task, the event sources and, where there
+      is one, the executor, and gives back the task's result. It moves the time of the
+      simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
+      can sleep, and panics when a simulation can go no further. The guides of those five
+      and of `gpio` are written with it.
+- [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
+      13 to 15).
+      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
+            one.
+      - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
+            timer as a clock; with them a program for a Pico 2 that does what the guides
+            do.
+      - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
+            answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
+- [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
+      `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
+      `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
+      buffers, `when_ready` is the memory's wait for its chip, `vtr::from_be` makes the
+      number, and `exec::run` gives back the task's result. The guide's programs are
+      written with them. A program that polls too seldom is told `late`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5: wanted the wrong order refused by the compiler.
+      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
+            wanted the field in the chip's own configuration, not for the whole bus.
+      - [ ] `read_register` costs 174 instructions more than the same `transfer` (943 to
+            1117, Clang 20; 1600 to 1929, GCC 14: `i2c_bench` under `tools/perf/insn.py`).
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
-  - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
+  - [x] The Pi's BSC says `late` when `poll()` came too late for a repeated START
         (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`), and `missed_restarts()` tells it from
         other faults. It was a success, with another register's bytes from a chip that
         forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
         that do not mind; QEMU needs it. A read that ended before any poll saw how it began
-        is `fault` too, since nothing shows whether a STOP came before it.
-- [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
-      line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
-      display's command with a picture behind it, with no buffer sized by hand.
-      - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer`
-        breaks 1: wanted `co_await chip.command<3>(0x9f)`.
-      - `std::array<std::byte, 3> storage; // outlives the bus that writes to it` breaks 5:
-        wanted a small buffer inside the operation, for a few bytes.
-      - `auto converter = bus.attach({.chip_select = 0, .max_hz = 1'000'000});` breaks 2:
-        wanted a compiler error for a missing `max_hz`.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_knob(converter, 0))`,
-        the shared item above.
-      - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
-        shared item above.
+        is `late` too, since nothing shows whether a STOP came before it.
+- [x] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer are one
+      line, `co_await spi::command<3>(flash, 0x9f)`, and a command with its data another
+      (decision 0243; `vtr/spi/chip.hpp`). `chip_at` binds a chip to the bus and to a pool
+      that has its buffers, and `silent` tells an answer that no chip sent. The guide's
+      programs are written with them.
+      - [ ] A display's command with a picture behind it, larger than one buffer: "a chip
+            select held across transactions" breaks 4: wanted `chip.hold()`.
+      - [ ] `auto converter = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});`
+            breaks 2: wanted a compiler error for a missing `max_hz`.
+      - [ ] A command of several bytes, as a flash chip's reading wants: only `transfer`
+            sends one. Wanted `spi::command<64>(flash, std::array{...})`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5, as in `i2c` above.
       - [x] Its errors have a text each.
-      - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
 - [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
       Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
       function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: wanted
+      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
         `co_await i2s::stream(port, memory, fill)`.
       - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
         breaks 1: wanted `frame = {sample, sample};`.
       - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
         breaks 1: wanted `for (const auto [left, right] : got.frames())`.
-      - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
-        shared item above.
+      - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
+            of their own.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.
       - Holds 5: a gap is reported in both directions.
-- [ ] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button. Target example:
-      examples/gpio_target.cpp (new): `examples/gpio_lamp.hpp` as three lines, with
-      `co_await button.pressed()`, and a wait with a limit in one.
-      - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
-        breaks 4: wanted `gpio::button button(pin, time);`.
-      - `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1:
-        wanted `co_await line.wait_level(false, 100ms)`.
-      - `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
-        breaks 1: the shared item above.
-      - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
-        without it.
+- [x] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button is
+      `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
+      `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
+      guide's programs are written with them and with `exec::run`.
+      - [ ] A long press, a double press and a repeat while a button is held: wanted
+            `co_await button.released(stop)`, from which a program makes all three.
+      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
-- [ ] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform said as people say it.
-      Target example: examples/pwm_target.cpp (new): the servo in degrees and milliseconds
-      and the fan in hertz and percent, with no nanosecond computed.
-      - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
-        breaks 1: wanted `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.
-      - `return {.period_ns = period, .duty_ns = period / 100 * std::min(percent, 100u), .enabled = true};`
-        breaks 1: wanted `pwm::duty(25_kHz, 0.30)`.
-      - `vtr::task<void> hold(pwm::channel auto& fan, pwm::waveform wanted,`
-        breaks 1: the shared item above.
-      - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
-        shared item above.
+- [x] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform is said as people
+      say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
+      `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
+      are written with them and with `exec::run`.
+      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
+            breaks 1: how the wire is connected is said for every pulse. Wanted
+            `timer.attach(0, pwm::polarity::inverted)`.
       - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
-- [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
-      example: examples/adc_target.cpp (new): the battery and the mean without a code or a
-      byte in sight.
-      - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
-        breaks 1: wanted `co_await input.read_microvolts()`.
-      - `sum += adc::to_microvolts(std::to_integer<std::uint32_t>(bytes[i]) |` breaks 1:
-        wanted `for (const auto uv : got.microvolts(input))`.
-      - `co_return std::unexpected(adc::error::fault);` breaks 2: wanted
-        `adc::error::samples_lost`, for callers who want all or nothing.
-      - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
-        item above.
-      - `struct in_step {` breaks 4: the shared item above; wanted
-        `exec::run(time, task, world, converter)`.
+- [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,
+      `co_await adc::read_volts(input)`, and so is a series, `adc::measure(input, memory,
+      1000)`, which is whole or `samples_lost` (decision 0243; `vtr/adc/volts.hpp`). The
+      guide's programs are written with them and with `exec::run`, without an adapter for
+      the simulated converter's time.
+      - [ ] `adc::samples<100> memory; // before the converter, which writes to it` breaks
+            5, as in `i2c` above.
+      - [ ] What is in front of the pin is undone at each use. Wanted
+            `adc::read_volts(input, adc::divided_by(2))`.
       - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.
@@ -2347,6 +2347,17 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x509-linux` ([guide](../hal/linux/x509-linux/USAGE.md)): an authority that is only
+      partly trusted counts in part. New with batch 6 (0242 item 15).
+      Target example: examples/x509_linux_first.cpp as it is; only its answer gets truer.
+      - "An authority that is only partly trusted counts in full" breaks 4: wanted
+        Mozilla's dates, from p11-kit's files where a system has them
+        (`/usr/share/pki/ca-trust-source`), since the PEM file has no place for them.
+      - "Not reviewed for production use" breaks 4: as for `crypto`.
+      - Holds 1: one call without options.
+      - Holds 2: its failure is an exception with a sentence, and never an empty list.
+      - Holds 3: another file is an argument, and Windows a word in CMake.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `throw-trace-linux` ([guide](../hal/linux/throw-trace-linux/USAGE.md)): a trace
       printed by one call.
       Target example: examples/interpose_target.cpp (new): the bakery, without a function
@@ -2397,6 +2408,19 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
+      the authority that is missing. New with batch 6 (0242 item 15).
+      Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.
+      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
+        an authority that it trusts and does not have yet. A decision first: it asks
+        Microsoft's server, so it blocks, and tells it something.
+      - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
+        wanted that date beside the certificate, and `verify_chain` that heeds it.
+      - "Not reviewed for production use" breaks 4: as for `crypto`.
+      - Holds 1: one call without options.
+      - Holds 2: its failure is an exception with a sentence, and never an empty list.
+      - Holds 3: Linux is a word in CMake away.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `allocators-windows` ([guide](../hal/windows/allocators-windows/USAGE.md)): a region
       that gives itself back, and large pages.
@@ -2752,17 +2776,20 @@ and is not changed, so nothing that is new here is used by an image yet.
             (`designware_i2c_test`).
 - [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
       number, and a chip that says whether it is still there.
-      Target example: examples/sciosense_target.cpp (new): the rangefinder and the gauge,
-      with no arithmetic on periods and no guess by the time.
+      Target example: the rangefinder and the gauge, with no arithmetic on periods.
       - `return periods * 100'000 + to.stop - from.stop;` breaks 1: wanted
         `tdc.picoseconds(from, to)`.
       - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
         breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
-      - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
-        settings back.
-      - "Six zero bytes are a valid result" breaks 2: a data line that is held low gives
-        edges at period 0. Wanted an error from `drain` when every channel, enabled or not,
-        reads zeros.
+      - [x] A converter says whether it still has its settings: `tdc.check()` reads them
+            back, and gives `restarted` when they are gone (decision 0243, item 12;
+            `sciosense_test`, `examples/sciosense_faults.cpp`).
+      - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
+            Before, each `drain` gave 68 edges at period 0.
+      - [ ] The GPSDO HAT's firmware never calls `check()`: a converter that lost its
+            supply alone stays silent there until the image starts again.
+      - Holds 2: what the driver can see of a missing, restarted or held chip is an error
+        with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
       - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
         on the model and on a board.
@@ -2784,17 +2811,16 @@ and is not changed, so nothing that is new here is used by an image yet.
         steps (the preamble's registers read back before the plan).
       - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
         `output->slide(25e-9)`.
-      - "A chip that lost its power answers as before" breaks 2: wanted an error from
-        `set_offset`, the open item below.
+      - Holds 2: a chip that lost its power is an error of the next step.
       - Holds 3: the bus and the delay are types that the caller gives, and the same steps
         run at once or from a loop.
       - Holds 5: no half-written divider is made active, whatever the bus does.
-  - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
-        success, and because the driver believes page 3 where the chip is on page 0, its
-        bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has
-        it as a hazard, and `skyworks_test` ("a chip that lost its power after a DCO step")
-        shows today's behaviour. A fix to weigh: the page written with each step, and the
-        numerator read back before its update.
+  - [x] A chip that lost its power is noticed by the next DCO step, which gives `restarted`
+        and writes no numerator (decision 0243, item 11). Before, the step reported success
+        and its bytes went to other registers. The look is DEVICE_READY and the sticky
+        SYSINCAL, which makes a step 8 transactions instead of 2 (`skyworks_test`,
+        `examples/skyworks_power.cpp`). That a real chip's start leaves the flag up is
+        phase 15b's to see.
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.

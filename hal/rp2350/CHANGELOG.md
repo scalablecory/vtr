@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `spi_master::transfer` and `i2c_master::write_read` are `[[nodiscard]]`.
+- `describe` for `pio_error`, `pio::asm_error`, `dma_error`, `clock_error` and `pll_fault`:
+  each error in words, for the person who runs the program.
 - The register models are public, for a program's own tests: the headers of
   `vtr/rp2350/testing/`, in namespace `vtr::rp2350::testing`.
 - Breaking: `spi_master::open` returns whether it opened, `[[nodiscard]]`. It is false, and

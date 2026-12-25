@@ -30,6 +30,21 @@ namespace vtr::gpsdo {
 enum class source_state : std::uint8_t { healthy, quarantined };
 enum class fault : std::uint8_t { none, outlier, step, noisy };
 
+// What happened, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(fault why) noexcept {
+  switch (why) {
+  case fault::none:
+    return "no error";
+  case fault::outlier:
+    return "one measurement is far from the others";
+  case fault::step:
+    return "the source has jumped in time, and stays there";
+  case fault::noisy:
+    return "the source varies more than it should";
+  }
+  return "unknown error";
+}
+
 // The bounds of monitor_config::recover: a line needs three points, and the window of
 // residuals a quarantined source keeps holds max_recover.
 inline constexpr int min_recover = 3, max_recover = 128;

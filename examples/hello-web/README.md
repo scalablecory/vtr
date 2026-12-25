@@ -86,20 +86,24 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 
 ### The event log
 
-hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
-`platforms/web-host/README.md`, "The event log"): every request with its status and time,
-each DNS answer of the NTP pool's lookups, the pool's sources added and replaced, their
-kisses and selection, the clock's step, and on the image the time from the RTC and the
-move from it to NTP's (by how much), the lease and the carrier, at info and above. On
-Linux they go to stderr, coloured on a terminal and plain otherwise (or with `NO_COLOR`);
-on the image to the serial console in colour, and when the firmware has a display, to the
-screen too: the same lines in the same colours under a status line (the address, the time,
-requests served, and "ntp not synchronized" or the clock's offset after the last
-adjustment, with the stratum, its age and the server it was made from, or "past holdover";
-then a kiss-o'-death, while not synchronized or for ten minutes after it came, as the
-display's columns allow). On the image the clock
-starts at the firmware's RTC and gives its time at once: `/now` answers it with
-`"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
+hello.cpp also passes
+`web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)` (decision 0108
+items 23 to 28, decision 0244; `platforms/web-host/README.md`, "The event log"): the event
+log with a level per category that can change while it runs, NTP's debug lines (each slew)
+on from the start. What takes time is an operation, a line when it starts (`>`), its steps
+(`~`) and its end (`<`, or `x` when it failed), tied by its number and with the time it
+took: every request with its status, each DNS answer of the NTP pool's lookups, the pool's
+sources added and replaced, their kisses and selection, the clock's step, and on the image
+the time from the RTC and the move from it to NTP's (by how much), the lease and the
+carrier, at info and above (NTP's from debug). On Linux they go to stderr, coloured on a
+terminal and plain otherwise (or with `NO_COLOR`); on the image to the serial console in
+colour, and when the firmware has a display, to the screen too: the same lines in the same
+colours under a status line (the address, the time, requests served, and "ntp not
+synchronized" or the clock's offset after the last adjustment, with the stratum, its age
+and the server it was made from, or "past holdover"; then a kiss-o'-death, while not
+synchronized or for ten minutes after it came, as the display's columns allow). On the
+image the clock starts at the firmware's RTC and gives its time at once: `/now` answers it
+with `"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
 NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
 uptime `+S.mmm` only on a host with neither). With `web::https` each TLS handshake is a
 line too (its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an

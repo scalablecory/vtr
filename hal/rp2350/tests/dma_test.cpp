@@ -9,9 +9,15 @@
 #include <vtr/rp2350/testing/dma_model.hpp>
 #include <vtr/rp2350/testing/pio_model.hpp>
 #include <vtr/rp2350/testing/spi_model.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
+
+TEST_CASE("rp2350 dma: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(dma_error::bad_config, dma_error::overrun), "");
+}
+
 using testing::dma_model;
 using dbus = dma_model::sp::bus_type;
 using dma_t = dma<dbus>;

@@ -152,9 +152,10 @@ if(NOT TARGET vtr_warnings)
 endif()
 
 # A name in DEPS that stands for the component of the system that is built for: random-system
-# is random-linux or random-windows, which have <vtr/random/system.hpp> each (decision 0242
-# item 8). vtr::random-system is its target. A build without a system has none.
-set(VTR_SYSTEM_COMPONENTS random)
+# is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
+# is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
+# and 15). vtr::random-system is the target. A build without a system has none.
+set(VTR_SYSTEM_COMPONENTS random x509)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
   foreach(c IN LISTS VTR_SYSTEM_COMPONENTS)
@@ -586,8 +587,18 @@ function(vtr_example)
     set(command ${A_NAME})
     if(A_OUTPUT)
       set(driver "")
+      set(program ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
       if(A_DRIVER)
         set(driver ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${A_DRIVER})
+        if(CMAKE_CROSSCOMPILING_EMULATOR)
+          # One word that runs the program, so that no driver has to tell where the
+          # emulator's words end and its own arguments begin.
+          set(program ${CMAKE_CURRENT_BINARY_DIR}/emulated/${A_NAME})
+          list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "' '" emulator)
+          file(GENERATE OUTPUT ${program}
+            CONTENT "#!/bin/sh\nexec '${emulator}' '$<TARGET_FILE:${A_NAME}>' \"$@\"\n"
+            FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        endif()
       endif()
       set(status "")
       if(DEFINED A_STATUS)
@@ -595,8 +606,7 @@ function(vtr_example)
       endif()
       # ctest puts the emulator only before a command that is itself a target.
       set(command ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/usage/run_example.py ${status}
-        ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver}
-        ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
+        ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver} ${program})
     endif()
     add_test(NAME ${A_NAME}_runs COMMAND ${command} ${A_ARGS})
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)

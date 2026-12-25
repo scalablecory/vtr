@@ -306,9 +306,9 @@ struct late_run {
     CHECK_EQ(bed.m.violations, 0u);
     CHECK_EQ(bed.m.aborts, 0u);
   }
-  void check_fault(std::uint32_t moved) {
+  void check_late(std::uint32_t moved) {
     REQUIRE(!got.status.has_value());
-    CHECK_EQ(got.status.error(), error::fault);
+    CHECK_EQ(got.status.error(), error::late);
     CHECK_EQ(got.transferred, moved);
     CHECK_EQ(ctl.missed_restarts(), 1u);
   }
@@ -320,12 +320,12 @@ struct late_run {
 };
 } // namespace
 
-TEST_CASE("bsc: a repeated START that comes too late is fault, counted, and nothing is read") {
+TEST_CASE("bsc: a repeated START that comes too late is `late`, counted, and nothing is read") {
   late_run<bsc_t> r(board, message::write_read(1, 1), 2);
   r.nobody_polls();
   CHECK_EQ(r.bed.m.stops, 1u); // the write ended with STOP
   r.finish();
-  r.check_fault(1);
+  r.check_late(1);
   CHECK_EQ(r.bed.m.transfers, 1u); // the read was not sent
   CHECK_EQ(r.bed.t50.read_starts, 0u);
   // The next one, polled in time, is whole.
@@ -347,11 +347,11 @@ TEST_CASE("bsc: where STOP and START will do, a late repeated START goes on, cou
   CHECK_EQ(r.bed.m.stops, 2u);
 }
 
-TEST_CASE("bsc: a START queued while the STOP goes out ends on the bus, and is fault") {
+TEST_CASE("bsc: a START queued while the STOP goes out ends on the bus, and is `late`") {
   late_run<bsc_t> r(board, message::write_read(1, 1), 2);
   r.poll_in_the_stop(1);
   r.finish();
-  r.check_fault(1);
+  r.check_late(1);
   CHECK_EQ(r.bed.m.transfers, 2u); // not started a third time
   CHECK_EQ(r.bed.m.stops, 2u);     // nor stopped in the middle
 }
@@ -362,7 +362,7 @@ TEST_CASE("bsc: a segment sent after a STOP is the last of its transaction") {
   late_run<bsc_t> r(board, m, 4);
   r.poll_in_the_stop(1);
   r.finish();
-  r.check_fault(1);
+  r.check_late(1);
   CHECK_EQ(r.bed.m.transfers, 2u);
   CHECK_EQ(r.bed.m.stops, 2u);
   CHECK_EQ(r.bed.t50.read_starts, 0u);
@@ -379,20 +379,20 @@ TEST_CASE("bsc: where STOP and START will do, a START queued in the STOP is take
   CHECK_EQ(r.bed.m.stops, 2u);
 }
 
-TEST_CASE("bsc: a read that ended before any poll saw how it began is fault") {
+TEST_CASE("bsc: a read that ended before any poll saw how it began is `late`") {
   // The START went out behind a STOP, and by the next poll nothing shows it.
   late_run<bsc_t> r(board, message::write_read(1, 1), 2);
   r.poll_in_the_stop(1);
   r.nobody_polls();
   CHECK_EQ(r.bed.m.stops, 2u);
   r.finish();
-  r.check_fault(1);
+  r.check_late(1);
   // The same with interrupts, the START queued after the look that was due.
   late_run<irq_bsc_t> i(board, message::write_read(1, 1), 2);
   i.poll_in_the_stop(1);
   i.nobody_polls();
   i.finish();
-  i.check_fault(1);
+  i.check_late(1);
 }
 
 TEST_CASE("bsc: interrupt-driven, a START queued in time needs no poll before the end") {

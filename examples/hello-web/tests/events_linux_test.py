@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import run_dir  # noqa: E402
 from hello_linux_test import date_problem, get  # noqa: E402
@@ -49,11 +50,13 @@ LIMIT = 8  # events_app.cpp's web::connection_limit: change both
 # The event log's lines on stderr (plain: a pipe), as hello_linux_test.py's PLAIN_LINES.
 LOG_LINES = [
     r'^\+\d+\.\d{3} I http 127\.0\.0\.1 GET / HTTP/1\.1 200 ',
-    r'^\+\d+\.\d{3} I tls  handshake, ALPN \(none\)$',
+    r'^\+\d+\.\d{3} I tls  handshake, ALPN \(none\) ' + log_lines.ELAPSED + '$',
     r'^\+\d+\.\d{3} I http 127\.0\.0\.1 GET /fetch HTTP/1\.1 200 ',
+    # The fetch, an operation under the request whose handler gave its web::cause.
+    r'^\+\d+\.\d{3} I http > #\d+ GET upstream\.test/ \(in #\d+\)$',
 ]
 # The fetch's lookup: the A record's address, or with --ipv6 the AAAA record's.
-LOOKUP_LINE = r'^\+\d+\.\d{3} I dns  upstream\.test → %s$'
+LOOKUP_LINE = r'^\+\d+\.\d{3} I dns  upstream\.test → %s ' + log_lines.ELAPSED + '$'
 
 
 class Upstream:
@@ -256,7 +259,10 @@ def main():
         code = proc.wait(timeout=10)
         if code != 0:
             raise RuntimeError('exit status %d after SIGTERM, wanted 0' % code)
-        lines = proc.stderr.read().splitlines()
+        logged = proc.stderr.read()
+        # Each line as it was and undecorated (log_lines.py): the fetch's start is matched
+        # with its number and parent, the rest as the lines they were before operations.
+        lines = logged.splitlines() + log_lines.undecorated(logged).splitlines()
         for want in LOG_LINES + [LOOKUP_LINE % re.escape('::1' if ipv6 else '127.0.0.1')]:
             if not any(re.match(want, line) for line in lines):
                 raise RuntimeError('no log line matching %r in %r' % (want, lines[-20:]))

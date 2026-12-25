@@ -18,6 +18,21 @@ enum class error : std::uint8_t {
   history_too_small, // the history cannot hold the span this estimator reads
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::too_few_samples:
+    return "too few measurements yet for an average over this time";
+  case error::invalid_m:
+    return "this average cannot be taken over so many measurements";
+  case error::overflow:
+    return "the measurements are too many or too large to add up exactly";
+  case error::history_too_small:
+    return "too few measurements are kept for an average over this time";
+  }
+  return "unknown error";
+}
+
 template <class T>
 using result = std::expected<T, error>;
 

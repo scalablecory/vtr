@@ -7,8 +7,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # controller with faults, and the contract suite.
 vtr_library(NAME pwm KIND portable HEADER_ONLY DEPS core coro time async-io)
 vtr_test(NAME pwm_test SOURCES tests/pwm_test.cpp DEPS pwm)
+vtr_test(NAME pwm_say_test SOURCES tests/pwm_say_test.cpp DEPS pwm)
 vtr_benchmark(NAME pwm_bench SOURCES benchmarks/pwm_bench.cpp DEPS pwm)
-vtr_example(NAME pwm_servo SOURCES examples/pwm_servo.cpp DEPS pwm
+vtr_example(NAME pwm_servo SOURCES examples/pwm_servo.cpp DEPS pwm executor
   OUTPUT examples/pwm_servo.out FOOTPRINT pwm)
-vtr_example(NAME pwm_fan SOURCES examples/pwm_fan.cpp DEPS pwm OUTPUT examples/pwm_fan.out)
-vtr_example(NAME pwm_pi SOURCES examples/pwm_pi.cpp DEPS pwm bcm2835 BOARD aarch64)
+vtr_example(NAME pwm_fan SOURCES examples/pwm_fan.cpp DEPS pwm executor
+  OUTPUT examples/pwm_fan.out)
+vtr_example(NAME pwm_pi SOURCES examples/pwm_pi.cpp DEPS pwm executor bcm2835
+  BOARD aarch64)

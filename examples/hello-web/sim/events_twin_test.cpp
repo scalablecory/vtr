@@ -54,6 +54,71 @@ TEST_CASE("hello-web events twin: an awaited route's answer is logged once, with
   CHECK(t.lines("E http ").empty()); // not also as a throw
 }
 
+TEST_CASE("hello-web events twin: a request is an operation, and its upstream fetch and the "
+          "fetch's lookup are operations of their own, the fetch under the request") {
+  twin t;
+  CHECK_EQ(t.request("/fetch").code, 200);
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  // The record of `what` whose line starts with `line` (an end's has its time after it).
+  const auto find = [&](log::kind what, std::string_view line) -> const hello_twin::logged_op* {
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == what && op.line.starts_with(line))
+        return &op;
+    return nullptr;
+  };
+  const auto* request = find(log::kind::start, "I http > 10.0.0.4 GET /fetch HTTP/1.1");
+  const auto* fetch = find(log::kind::start, "I http > GET upstream.test/");
+  const auto* lookup = find(log::kind::start, "I dns > A upstream.test");
+  const auto* connected = find(log::kind::progress, "I http ~ connected");
+  const auto* fetched = find(log::kind::done, "I http 200 ");
+  const auto* found = find(log::kind::done, "I dns upstream.test → 10.0.0.3 ");
+  const auto* answered = find(log::kind::done, "I http 10.0.0.4 GET /fetch HTTP/1.1 200 ");
+  REQUIRE(request != nullptr);
+  REQUIRE(fetch != nullptr);
+  REQUIRE(lookup != nullptr);
+  REQUIRE(connected != nullptr);
+  REQUIRE(fetched != nullptr);
+  REQUIRE(found != nullptr);
+  REQUIRE(answered != nullptr);
+  CHECK(request->id != 0);
+  CHECK_EQ(request->parent, 0u);
+  CHECK_EQ(fetch->parent, request->id); // the handler's web::cause
+  CHECK(fetch->id != request->id);
+  CHECK(lookup->id != fetch->id);
+  CHECK(lookup->id != request->id);
+  CHECK_EQ(connected->id, fetch->id);
+  CHECK_EQ(fetched->id, fetch->id);
+  CHECK_EQ(fetched->parent, request->id);
+  CHECK_EQ(found->id, lookup->id);
+  CHECK_EQ(answered->id, request->id);
+  // The fetch ends inside the request: its end before the request's.
+  CHECK(fetched < answered);
+  CHECK(request < fetch);
+}
+
+TEST_CASE("hello-web events twin: the event log's ring drops nothing while fetching requests "
+          "come at once") {
+  for (const std::size_t at_once : {1u, 4u, 8u}) {
+    twin t;
+    REQUIRE(t.env.log_peak != nullptr);
+    std::vector<reply> got(at_once);
+    for (reply& out : got)
+      t.sim.ex.spawn(get(t.sim.hosts[3]->net, t.client_pool, "/fetch", &out));
+    REQUIRE(t.sim.run_until(
+        [&] { return std::ranges::all_of(got, [](const reply& r) { return r.code != 0; }); },
+        seconds(120)));
+    // A fetch the fetcher has no room for is a 503 at once (eight at once: two).
+    for (const reply& r : got)
+      CHECK((r.code == 200 || r.code == 503));
+    (void)t.logged();
+    CHECK_EQ(t.env.log_dropped(t.env.log_part), 0u);
+    // Half the ring stays free: a burst twice the largest seen (18 records, eight at once)
+    // still fits.
+    CHECK(*t.env.log_peak <= log::config::ring_records / 2);
+  }
+}
+
 TEST_CASE("hello-web events twin: an awaited route that throws is logged once, as an error") {
   twin t;
   CHECK_EQ(t.request("/fetch/fail").code, 500);
@@ -89,9 +154,10 @@ TEST_CASE("hello-web events twin: an events route streams through the logged han
 TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the address it found") {
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);
-  const auto found = t.lines("I dns ");
+  CHECK_EQ(t.lines("I dns > A upstream.test").size(), 1u);
+  const auto found = t.lines("I dns upstream.test");
   REQUIRE(found.size() == 1u);
-  CHECK_EQ(found[0], "I dns upstream.test → 10.0.0.3"sv);
+  CHECK(found[0].starts_with("I dns upstream.test → 10.0.0.3 "));
 }
 
 TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS server") {
@@ -114,9 +180,10 @@ TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   const auto secure = t.request_secure("/");
   CHECK(secure.handshake);
   CHECK_EQ(secure.code, 200);
-  const auto shaken = t.lines("I tls ");
+  CHECK_EQ(t.lines("I tls > handshake from 10.0.0.4").size(), 1u);
+  const auto shaken = t.lines("I tls handshake,");
   REQUIRE(shaken.size() == 1u);
-  CHECK_EQ(shaken[0], "I tls handshake, ALPN (none)"sv);
+  CHECK(shaken[0].starts_with("I tls handshake, ALPN (none) "));
   CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 200 ").size(), 1u);
 }
 
@@ -131,7 +198,7 @@ TEST_CASE("hello-web events twin: a handshake the client refuses is logged as a 
   const auto failed = t.lines("W tls ");
   REQUIRE(failed.size() == 1u);
   CHECK(failed[0].starts_with("W tls handshake failed: the client's alert "));
-  CHECK(t.lines("I tls ").empty());
+  CHECK(t.lines("I tls handshake,").empty());
 }
 
 // --- the mDNS address line, on host_events of its own ---------------------------------------
