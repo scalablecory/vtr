@@ -92,6 +92,118 @@ simulated port `vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Any socket, and hubs
+
+`meet` sees one device in the controller's own port. `usb::sockets` sees every device in
+every socket, also behind hubs, as they come and go. It offers each one to the objects
+that you give it. This one only wants to be told, since its `connected` returns nothing:
+
+<!-- example: examples/usb_sockets.hpp#doorman -->
+```cpp
+struct doorman {
+  void connected(vtr::usb::socket at, const vtr::usb::device& found,
+                 std::span<const std::byte> configuration) {
+    std::printf("%s in %s\n", vtr::usb::name_of(found, configuration), vtr::usb::text(at).c_str());
+  }
+  void disconnected(vtr::usb::socket at) {
+    std::printf("nothing in %s\n", vtr::usb::text(at).c_str());
+  }
+  void failed(vtr::usb::socket at, vtr::io::error) {
+    std::printf("the device in %s does not work\n", vtr::usb::text(at).c_str());
+  }
+};
+```
+
+`usb::stick` takes the first stick that comes, and the next when that one is gone:
+
+<!-- example: examples/usb_sockets.hpp#together -->
+```cpp
+// The controller writes into these: make a `static` one.
+template <class Host>
+struct everything {
+  vtr::paged_buffer_pool<> buffers{2048};
+  doorman door;
+  vtr::usb::stick<Host, vtr::exec::executor> stick;
+  vtr::usb::sockets<Host, vtr::exec::executor, doorman, decltype(stick)> usb;
+
+  everything(Host& host, vtr::exec::executor& time)
+      : stick(host, time), usb(host, time, buffers, door, stick) {}
+
+  vtr::task<void> run(vtr::exec::executor& time, vtr::io::cancel_source& stop) {
+    co_await vtr::exec::when_any(stop, usb.run(stop.token()),
+                                 keep_reading(stick, time, stop.token()));
+  }
+};
+```
+
+It is a block device like the one in [Read a stick](#read-a-stick). Each stick is a new
+medium, so ask for it with `find_medium()` before the first request and after a failure:
+
+<!-- example: examples/usb_sockets.hpp#reading -->
+```cpp
+// Reads whichever stick is plugged in, once a second.
+template <class Stick>
+vtr::task<void> keep_reading(Stick& stick, vtr::exec::executor& time, vtr::io::cancel_token stop) {
+  alignas(64) static std::array<std::byte, 4096> memory;
+  bool ready = false;
+  while (co_await time.sleep_for(vtr::time::milliseconds(1000), stop)) {
+    if (!ready) {
+      const auto found = co_await stick.find_medium(stop);
+      ready = found.has_value();
+      if (ready)
+        std::printf("reading the stick in %s\n", vtr::usb::text(stick.at()).c_str());
+      continue;
+    }
+    try {
+      const auto got = co_await stick.read_blocks(0, 1, vtr::lease::borrow(memory), stop);
+      // got.buffer has the block, if got.status says so.
+    } catch (const vtr::io_failure& failed) {
+      std::printf("the stick: %s\n", failed.what());
+      ready = false;
+    }
+  }
+}
+```
+
+Here a hub has a keyboard and a stick, and after five seconds the stick is pulled out:
+
+<!-- example: examples/usb_sockets.cpp#bench -->
+```cpp
+usb::testing::hub_model hub(4);
+usb::testing::keyboard_model keyboard;
+usb::testing::storage_model stick({.blocks = 65536});
+hub.plug(1, &keyboard);
+hub.plug(3, &stick);
+port.attach(&hub);
+vtr::io::cancel_source stop;
+world.after(milliseconds(5000), [&] { hub.unplug(3); });
+world.after(milliseconds(8000), [&] { stop.request_cancel(); });
+vtr::exec::run(executor, all.run(executor, stop), world, port);
+```
+
+<!-- output: examples/usb_sockets.out -->
+```text
+a hub in socket 1
+a keyboard in socket 1 of the hub in socket 1
+a USB stick or disk in socket 3 of the hub in socket 1
+reading the stick in socket 3 of the hub in socket 1
+the stick: not connected
+nothing in socket 3 of the hub in socket 1
+```
+
+**The first stick may be the wrong one**, for example the one that the PC was started
+from. A third argument of `usb::stick` is a coroutine of yours that may read the stick and
+says whether you meant it. `vtr/usb/stick.hpp` shows one.
+
+- The numbers of the sockets are the controller's and the hubs'. No case has them printed
+  on it, and a socket of USB 3 has two.
+- `usb::sockets` has the controller to itself. Nothing else may call `meet` on it.
+- A `usb::sockets` runs once. After a stop, make a new one.
+- Each hub takes about 2 KB of coroutine frames and one buffer while it is plugged in.
+- On a Raspberry Pi 3B the network is behind the same hub as the sockets, and our driver
+  for it wants that hub to itself. So a program there has the sockets or the network, and
+  not both.
+
 ## Read a keyboard that comes and goes
 
 <!-- example: examples/usb_typing.hpp#typing -->
@@ -285,8 +397,9 @@ demo](../../../platforms/aarch64-kernel/demo/guides_pi_demo.cpp) does. Link `vtr
 These two boards have one port with nothing in between. On the Zero 2 W it is the small
 socket marked USB, and the keyboard needs an adapter (OTG). A Pi 3B has a hub on the
 board, and so does many a keyboard. Then the port has a hub on it, and `typing` returns
-`unsupported`. The way behind one is `usb::hub_device`, and on this controller a slow
-device there also needs `vtr/dwc2/splits.hpp`. [A
+`unsupported`. The way behind one is [`usb::sockets`](#any-socket-and-hubs), or
+`usb::hub_device` by hand, and on this controller a slow device there also needs
+`vtr/dwc2/splits.hpp`. [A
 demo](../../../platforms/aarch64-kernel/demo/usb_demo.cpp) for the Pi 3B does both.
 
 Other controllers are [hal/dwc2](../../../hal/dwc2/README.md)'s, on other chips, and

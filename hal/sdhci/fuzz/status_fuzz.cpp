@@ -8,10 +8,9 @@
 // `disturb`). Whatever the controller says, the driver may not append more than a lease holds,
 // must complete every request (the run is bounded), must not touch the registers with anything
 // but 32-bit accesses, and ends every DMA mapping but those of a lease that it keeps.
-#include "bounce_dma.hpp"
-#include "sim_sdhci.hpp"
-
 #include <vtr/sdhci/adma2.hpp>
+#include <vtr/sdhci/testing/bounce_dma.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 #include <vtr/sdio/protocol.hpp>
 #include <vtr/sdio/testing/sim_io_card.hpp>
 

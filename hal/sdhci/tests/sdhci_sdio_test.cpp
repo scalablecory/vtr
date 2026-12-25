@@ -4,8 +4,6 @@
 // card's interrupt before, during and after a wait. What the bus itself does is tested in
 // libraries/storage/sdio. Every fixture checks on destruction that no rule of the
 // controller or of the card was broken.
-#include "sim_sdhci.hpp"
-
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -13,6 +11,7 @@
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 #include <vtr/sdio/bus.hpp>
 #include <vtr/sdio/testing/sim_io_card.hpp>
 #include <vtr/sim/world.hpp>

@@ -10,29 +10,6 @@
 
 namespace {
 
-// guide: why
-const char* why(nvme::init_error e) {
-  using enum nvme::init_error;
-  switch (e) {
-  case absent:
-    return "nobody answers at its registers";
-  case disable_timeout:
-  case ready_timeout:
-  case admin_timeout:
-    return "it does not answer in time";
-  case controller_fatal:
-  case admin_failed:
-    return "it reports a failure of its own";
-  case no_namespace:
-    return "there is no storage on it, or not under this number";
-  case no_memory:
-    return "the memory is too small, not on a multiple of 4096, or out of the drive's reach";
-  default:
-    return "this driver does not know how to work with it";
-  }
-}
-// guide: end
-
 // guide: life
 // It writes without a look at what is there, because these drives are the bench's own.
 vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
@@ -49,10 +26,12 @@ vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
 void try_on(const char* name, drive& chip, void (*trouble)(drive&) = [](drive&) {}) {
   std::printf("%-12s ", name);
   bench<> on{.chip = chip};
+  // guide: why
   if (const auto started = on.start(); !started) {
-    std::printf("does not start: %s\n", why(started.error()));
+    std::printf("does not start: %s\n", describe(started.error()));
     return;
   }
+  // guide: end
   trouble(chip);
   alignas(4) std::array<std::byte, 512> storage{};
   on.run(life(on, storage));

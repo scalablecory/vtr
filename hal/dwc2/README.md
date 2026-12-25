@@ -34,17 +34,20 @@ Footprint gate: `dwc2_footprint`
 ## Files
 
 - `include/vtr/dwc2/dwc2.hpp`: register offsets and bits, `host`, `host_stats`,
-  `init_error`, declared with their contracts.
+  `init_error` with its words (`describe`), declared with their contracts.
 - `include/vtr/dwc2/detail/dwc2_impl.hpp`: the bodies of `host`'s member functions.
 - `include/vtr/dwc2/splits.hpp`: `splits`, the bus type that selects split transactions,
   what a host then keeps, and how it goes about them.
 - `include/vtr/dwc2/detail/splits_impl.hpp`: the bodies of their member functions.
-- `tests/sim_dwc2.hpp`: the register model (host mode, buffer DMA) over
-  `regs::sim_space` with `usb::testing` functions on its port, and `host_dma`, a DMA
-  domain with 32-bit bus addresses that checks every device access against live mappings.
+- `include/vtr/dwc2/testing/sim_dwc2.hpp`, for this library's tests and a program's own
+  (bodies in `include/vtr/dwc2/testing/detail/sim_dwc2_impl.hpp`): the register model
+  (host mode, buffer DMA) over `regs::sim_space` with `usb::testing` functions on its
+  port, and `host_dma`, a DMA domain with 32-bit bus addresses that checks every device
+  access against live mappings.
+- `include/vtr/dwc2/testing/sim_tt.hpp`: its model of a high-speed hub's transaction
+  translator.
 - `tests/line_dma.hpp`: `host_dma` as a domain that is not coherent, which loses what the
   device writes into a cache line shared with a neighbour.
-- `tests/sim_tt.hpp`: the model of a high-speed hub's transaction translator.
 - `tests/dwc2_test.cpp`, `tests/dwc2_split_test.cpp`: the driver without and with splits.
 
 ## Ownership, cancellation, allocation
@@ -137,6 +140,8 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
 - `dwc2_next_port_test` (the same presets): an enumeration behind a hub that ends early in
   every way, then the next port's.
 - `dwc2_root_watch_test` (the same presets), 2 cases: `usb::root_watcher` on the root port.
+- `dwc2_sockets_test` (the same presets), 1 case: the contract of `usb::sockets` and
+  `usb::stick`.
 - `dwc2_storage_test` (the same presets), 8 cases: a USB stick (`usb::msc::disk`): the block
   contract, requests of more than one channel program, a stick pulled out, a lost status;
   and reads into shared and whole cache lines without coherence.

@@ -59,18 +59,20 @@ Footprint gate: `kernel_xhci_footprint`.
 
 - `include/vtr/xhci/spec.hpp`: register offsets and bits, TRB types and fields,
   completion codes, slot and endpoint context fields, the event parser.
-- `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `host_stats`, `init_error`, declared
-  with their contracts.
+- `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `host_stats`, `init_error` with its
+  words (`describe`), declared with their contracts.
 - `include/vtr/xhci/detail/xhci_impl.hpp`: the bodies of `host`'s bring-up, port, ring,
   slot, command and TD functions.
 - `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
   event handlers and the teardown.
-- `tests/sim_xhci.hpp`: the register model over host memory with `usb::testing`
-  functions on its ports and behind `hub_model`s.
-- `tests/host_dma.hpp`: its coherent DMA domain, which gives each mapping a bus address of
-  its own and checks every controller access against live mappings.
-- `tests/late_start.hpp`: its fault of an endpoint that starts later than its doorbell,
-  written from Linux's description.
+- `include/vtr/xhci/testing/sim_xhci.hpp`, for this library's tests and a program's own
+  (bodies in `include/vtr/xhci/testing/detail/sim_xhci_impl.hpp`): the register model over
+  host memory with `usb::testing` functions on its ports and behind `hub_model`s.
+- `include/vtr/xhci/testing/host_dma.hpp`: its coherent DMA domain, which gives each
+  mapping a bus address of its own and checks every controller access against live
+  mappings.
+- `include/vtr/xhci/testing/late_start.hpp`: its fault of an endpoint that starts later
+  than its doorbell, written from Linux's description.
 - `tests/caps_model.hpp`: a register window whose layout the test or the fuzzer writes,
   counting accesses outside it.
 
@@ -199,13 +201,15 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 118 cases, 109 of them over the register model `tests/sim_xhci.hpp`, which
-  records every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
+- `xhci_test`: 119 cases, 109 of them over the register model `sim_xhci`, which records
+  every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
   cancellation races, forged events, refused pages and a controller that does not halt.
 - `xhci_next_port_test`: 13 cases of an enumeration that ends early, in every way, and
   what the next port gives: root ports, a hub's, and one after the other.
 - `xhci_shared_bus_test`: 4 cases of two hubs and a root port on one `usb::shared_bus`.
 - `xhci_root_watch_test`: 6 cases of `usb::root_watcher` on three ports, two of them a pair.
+- `xhci_sockets_test`: 2 cases of `usb::sockets` and `usb::stick`: their contract, and a hub
+  of USB 3.
 - `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model.
 - `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
 - QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`

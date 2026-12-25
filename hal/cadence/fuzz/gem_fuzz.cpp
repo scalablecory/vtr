@@ -14,9 +14,8 @@
 // driver deliver a frame after the program (liveness; unless forged used bits broke the
 // device's rules), and after shutdown every buffer is back in its pool and every mapping
 // given back.
-#include "sim_gem.hpp"
-
 #include <cstdint>
+#include <vtr/cadence/testing/sim_gem.hpp>
 #include <vtr/coro/detached.hpp>
 
 using namespace vtr;

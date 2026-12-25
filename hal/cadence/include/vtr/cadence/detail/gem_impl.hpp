@@ -77,8 +77,7 @@ gem_device<B, Dma>::init(B bus, Dma& dma, std::span<std::byte> mem, buffer_pool&
                          const gem_config& cfg) noexcept {
   shutdown();
   failed_ = false;
-  if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring) ||
-      (cfg.pclk_hz != 0 && gem_mdc_divider(cfg.pclk_hz) < 0))
+  if (!cfg.valid())
     return std::unexpected(gem_init_error::bad_config);
   if (mem.size() < memory_needed(cfg.rx_ring, cfg.tx_ring) ||
       reinterpret_cast<std::uintptr_t>(mem.data()) % gem_ring_align != 0)

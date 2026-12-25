@@ -99,4 +99,4 @@ What a canceled transfer does with a packet the TT has:
   11.24.2.3.
 - S3: QEMU 11.1.4 `hw/usb/hcd-dwc2.c` (HCSPLT is stored, never read) and
   `hw/usb/dev-hub.c`.
-- `hal/dwc2/tests/dwc2_split_test.cpp` over `hal/dwc2/tests/sim_tt.hpp`.
+- `hal/dwc2/tests/dwc2_split_test.cpp` over `vtr/dwc2/testing/sim_tt.hpp`.

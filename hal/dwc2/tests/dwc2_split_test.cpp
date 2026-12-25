@@ -5,10 +5,9 @@
 // late, stalls, cancellation and port loss at each point of a split. One turn of the loop is
 // one microframe of virtual time. Every fixture checks on destruction that the model saw no
 // broken rule and that every mapping was given back.
-#include "sim_dwc2.hpp"
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/dwc2/splits.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>

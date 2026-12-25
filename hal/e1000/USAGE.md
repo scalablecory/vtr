@@ -347,32 +347,14 @@ repository boots on both chips so.
 
 ## When it goes wrong
 
-`init` returns what is wrong. To a person, that comes down to this:
+`init` returns what is wrong, as a value of `e1000::init_error`, and `describe` says it in
+words for the person who runs the program:
 
 <!-- example: examples/e1000_faults.cpp#why -->
 ```cpp
-const char* why(e1000::init_error e) {
-  using enum e1000::init_error;
-  switch (e) {
-  case reset_timeout:
-  case phy_timeout:
-  case queue_timeout:
-    return "it does not answer in time";
-  case no_mac:
-    return "it has no address of its own";
-  case no_buffers:
-    return "there are too few buffers, or they are smaller than 2048 bytes";
-  case no_memory:
-    return "the rings are too small, not on a multiple of 128, or out of the card's reach";
-  case bad_config:
-    return "a ring's size or a vector is not possible";
-  }
-  return "?";
-}
+if (const auto started = dead.start(); !started)
+  std::printf("does not start: %s\n", describe(started.error()));
 ```
-
-`phy_timeout` can also mean that the part of the chip that drives the cable refuses, and
-`no_mac` that the driver looked too early.
 
 After that, the thing that happens every day is a cable that somebody pulls out:
 
@@ -407,7 +389,7 @@ else, and at last a card that never starts:
  7 s: the cable is in
 12 s: the card is gone
 the card fails after 255 frames: I/O failure
-does not start: it does not answer in time
+does not start: the card does not come out of its reset
 ```
 
 - **Frames wait for you, up to 255,** and on a real card a few more in its own memory.
@@ -453,12 +435,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` puts together by hand what
   every program needs, and the same again for each kind of card. Wanted: one `start` in
   the library, with the memory in its object.
-- `return "it does not answer in time";` breaks 2: the errors of `init` have names and no
-  text. Wanted: `describe(started.error())`.
 - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1: a
   program asks again and again whether the cable is in. Wanted:
   `co_await card.link_change(stop)`, which the card's interrupt ends.
-- `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/e1000/testing/sim_nic.hpp>`.
-- Held by the release check: `vtr/e1000/nic.hpp nic_config`.

@@ -116,7 +116,7 @@ elseif(NOT VTR_FREESTANDING)
   vtr_test(NAME rpi_3b_sd_sim SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sim_sd.cpp LABELS "sim"
     DEPS sdhci bcm2835 sd executor simulation pools)
   if(TARGET rpi_3b_sd_sim)
-    target_include_directories(rpi_3b_sd_sim PRIVATE ${VTR_ROOT}/hal/sdhci/tests
+    target_include_directories(rpi_3b_sd_sim PRIVATE
       ${VTR_ROOT}/platforms/aarch64-kernel/demo)
   endif()
 endif()

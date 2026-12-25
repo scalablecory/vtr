@@ -1,7 +1,7 @@
 // The twin's host for the Raspberry Pi kernel images (rpi.cpp; platforms/rpi-3b and
 // platforms/rpi-zero-2w): the image's composition (rpi_app.hpp: its pools, the CDC-ECM
 // device, the supervisor on rpi_usb.hpp's path, the stack, DHCP, the app and the link
-// watch) over the DWC2 host driver on its register model (hal/dwc2/tests/sim_dwc2.hpp),
+// watch) over the DWC2 host driver on its register model (vtr/dwc2/testing/sim_dwc2.hpp),
 // with the simulated ECM function (usb::testing::ecm_model, shaped like QEMU's usb-net:
 // full speed, 64-byte bulk packets). Built with VTR_WEB_APP_BOARD_RPI_3B, the function sits
 // on port 3 of a simulated hub (usb::testing::hub_model) on the root port and the image's
@@ -11,7 +11,7 @@
 // function is on the root port, no hub linked. With VTR_WEB_APP_NIC_LAN95XX (the 3B's
 // LAN9514 build) the function is hal/lan95xx's model on the hub's port 1. The 3B twins
 // also hold the SD slot: the image's boot read (rpi_sd.hpp) over the SDHCI register model
-// (hal/sdhci/tests/sim_sdhci.hpp) and the card model; not the image's pin routing or
+// (vtr/sdhci/testing/sim_sdhci.hpp) and the card model; not the image's pin routing or
 // interrupt binding.
 //
 // What differs from the image: the controller is serviced on every pass (the image polls
@@ -24,14 +24,15 @@
 #pragma once
 
 #include "../rpi_app.hpp"
-#include "sim_dwc2.hpp"
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 #include "../rpi_sd.hpp"
-#include "sim_lan95xx.hpp"
-#include "sim_sdhci.hpp"
+
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 #endif
 
 #include <vtr/dwc2/dwc2.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/usb/testing/sim_host.hpp>
 
 namespace m1_sim {

@@ -117,12 +117,13 @@ What every item here shares:
   `submit`, `poll`, `card_present`, `set_clock` and `set_bus_width`. Timing modes, SDIO's
   R4 and R5 responses and card interrupts all change that concept, `sd::testing::sim_host`
   and both controllers: one worker at a time.
-- The register model to mirror is `hal/sdhci/tests/sim_sdhci.hpp`: a `regs::sim_space<20>`
-  of 32-bit words with an `sd::testing::sim_card` in its slot. Side effects happen on the
-  Command write and on `step()`. Every rule the driver breaks is pushed to `violations`
-  (a command while inhibited, a data-port access without buffer-ready, a narrow access, a
-  response type that does not fit the command). Fault knobs are fields: `reset_sticks`,
-  `clock_never_stable`, `inhibit_sticks`, `end_transfer_after`.
+- The register model to mirror is `vtr/sdhci/testing/sim_sdhci.hpp`: a
+  `regs::sim_space<20>` of 32-bit words with an `sd::testing::sim_card` in its slot. Side
+  effects happen on the Command write and on `step()`. Every rule the driver breaks is
+  pushed to `violations` (a command while inhibited, a data-port access without
+  buffer-ready, a narrow access, a response type that does not fit the command). Fault
+  knobs are fields: `reset_sticks`, `clock_never_stable`, `inhibit_sticks`,
+  `end_transfer_after`.
 
 ### SDHOST, the BCM2835's other SD controller
 
@@ -561,9 +562,9 @@ never needs split transactions, and nothing on QEMU exercises them.
   `dwc2_handle_packet` (223-404), which delivers each packet straight to the addressed
   device through any hub (`usb_find_device`, 192). QEMU checks only that split-free paths
   still work.
-- **Register model** (`hal/dwc2/tests/sim_dwc2.hpp`, which already records a wrong LSPDDEV,
-  390-392): add a high-speed hub with a TT to `usb::testing` (`sim_host.hpp`'s `hub_model`
-  is full speed, 381); route a packet to a FS/LS device behind it only through
+- **Register model** (`vtr/dwc2/testing/sim_dwc2.hpp`, which already records a wrong
+  LSPDDEV, 390-392): add a high-speed hub with a TT to `usb::testing` (`sim_host.hpp`'s
+  `hub_model` is full speed, 381); route a packet to a FS/LS device behind it only through
   SSPLIT/CSPLIT with the right HUBADDR/PRTADDR; answer SSPLIT with ACK (or NAK when the TT
   buffer is busy), CSPLIT with NYET a scripted number of times, then data; record a FS/LS
   packet without SPLTENA, a CSPLIT without an ACKed SSPLIT, a periodic SSPLIT outside the
@@ -1154,11 +1155,11 @@ CMD_SYNC. Each queue is a ring: decision 0095 applies in full (STE and CD bodies
 QEMU's SMMU is coherent; a stage 1 walk would use `hal/aarch64`'s `page_tables.hpp`
 format.
 
-**What QEMU models.** SMMUv3 stage 1 and 2, two-level stream tables, no stalls, ATS or PRI;
-native hot plug on `pcie-root-port` (`device_add`/`device_del`, Slot Status presence and
-attention events); ARI and SR-IOV on igb and nvme; ROMs through `romfile`. The model to
-extend is `pci::testing::sim_config`; an SMMU model would follow `hal/xhci/tests/sim_xhci.hpp`
-(a ring device whose doorbell checks the barrier count).
+**What QEMU models.** SMMUv3 stage 1 and 2, two-level stream tables, no stalls, ATS or
+PRI; native hot plug on `pcie-root-port` (`device_add`/`device_del`, Slot Status presence
+and attention events); ARI and SR-IOV on igb and nvme; ROMs through `romfile`. The model
+to extend is `pci::testing::sim_config`; an SMMU model would follow
+`vtr/xhci/testing/sim_xhci.hpp` (a ring device whose doorbell checks the barrier count).
 
 **Builds on.** `libraries/platform/pci`, `machine`'s DMA domains, `devicetree`
 (`iommu-map`), `hal/barrier`. The IOMMU implements the `machine` DMA-domain concept per

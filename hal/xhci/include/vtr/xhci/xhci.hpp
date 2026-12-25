@@ -189,6 +189,22 @@ enum class init_error : std::uint8_t {
   no_memory,     // no pages for the rings, contexts and scratchpads, the domain could not
                  // map them, or it maps them above 4 GiB for a controller without AC64
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::no_device:
+    return "no USB controller of this kind is at this address, or it is switched off";
+  case init_error::unsupported:
+    return "the USB controller cannot work with memory in pages of 4096 bytes";
+  case init_error::reset_timeout:
+    return "the USB controller does not come out of its reset";
+  case init_error::halt_timeout:
+    return "the USB controller does not stop, or does not start: try again later";
+  case init_error::no_memory:
+    return "there is too little memory for the USB controller, or none that it can reach";
+  }
+  return "unknown error";
+}
 
 struct host_stats {
   std::uint64_t transfers = 0, tds = 0, commands = 0;

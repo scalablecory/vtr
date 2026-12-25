@@ -1,12 +1,11 @@
-// e1000 driver costs per frame against the register models (tests/sim_nic.hpp, transmitted
+// e1000 driver costs per frame against the register models (testing/sim_nic.hpp, transmitted
 // frames not recorded): receive (the model fills the buffer at RDH and writes the
 // descriptor back, the driver completes the receive, posts the fresh lease and writes RDT,
 // and on the 82574L re-arms the interrupt mask) and transmit (post, TDT, the model sends
 // and writes DD back, reclaim on the next poll). The model's own work (its register
 // lookups, the memcpy into the receive buffer, the mapping checks) is included.
-#include "sim_nic.hpp"
-
 #include <vtr/bench/bench.hpp>
+#include <vtr/e1000/testing/sim_nic.hpp>
 
 using namespace vtr;
 

@@ -9,7 +9,7 @@ and re-arms the deadline (destroying the stale one) before the next submit.
 ## lan95xx_test
 
 `tests/lan95xx_test.cpp` (linux-gcc, linux-clang, linux-asan) over the simulated host and
-the function model (`tests/sim_lan95xx.hpp`):
+the function model (`vtr/lan95xx/testing/sim_lan95xx.hpp`):
 
 - finding the function, bring-up and the registers it leaves, the MAC address given or
   from the EEPROM or neither, a reset and an MII access that never finish, short register

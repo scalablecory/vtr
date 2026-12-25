@@ -3,4 +3,4 @@ another's:   somebody else's disk, left alone
 worn:        I/O failure, after 0 s
 read-only:   read-only, after 0 s
 silent:      closed, after 30 s
-dead:        no disk: the device does not answer
+dead:        no disk: the disk does not answer

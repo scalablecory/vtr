@@ -20,6 +20,16 @@ converted.
 Untrusted input: what the controller writes (completion entries, identify data, register values), fuzzed by `nvme_fuzz`
 Footprint gate: `nvme_footprint`, `m1_footprint_uefi`
 
+## Files
+
+- `include/vtr/nvme/nvme.hpp`: `device`, its configuration and errors, `pci_registers`,
+  and the parsers of what the controller writes; `include/vtr/nvme/detail/nvme_impl.hpp`
+  has the driver's bodies.
+- `include/vtr/nvme/legacy.hpp`: `legacy::device`, with its failures as codes.
+- `include/vtr/nvme/testing/sim_controller.hpp`: the register model of a controller, for
+  this library's tests and a program's own;
+  `include/vtr/nvme/testing/detail/sim_controller_impl.hpp` has its bodies.
+
 ## Ownership, cancellation, allocation
 
 The DMA memory given to init (`memory_needed` bytes, 4 KiB aligned: the four queues, an
@@ -131,10 +141,10 @@ host memory buffers, namespace management, firmware update, and the asynchronous
 request (a namespace or controller change is noticed only by `check_device()`).
 
 ## Verification
-- `nvme_test` against the simulated controller (`tests/sim_controller.hpp`), which
-  reports any rule of the driver's it breaks (alignment, entry sizes, doorbell values,
-  transfers within MDTS and the namespace): initialization and its every failure, the
-  block contract in several geometries and with completions reordered, PRP lists, FUA
+- `nvme_test` against the simulated controller (`vtr/nvme/testing/sim_controller.hpp`),
+  which reports any rule of the driver's it breaks (alignment, entry sizes, doorbell
+  values, transfers within MDTS and the namespace): initialization and its every failure,
+  the block contract in several geometries and with completions reordered, PRP lists, FUA
   and Flush, failure statuses, forged completions, a full queue, DMA refusals, shutdown
   with a request in flight, and controllers that never disable, never become ready, are
   fatal, absent or left enabled by firmware.
