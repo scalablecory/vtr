@@ -2680,10 +2680,11 @@ Done:
   reads the added lines (`git diff --check`) and runs `tools/boards.py check` when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
   file's end came as far as the lead's merge. `check.py test` prints a skip known on this
-  machine as `[SKIP]` with its reason, and ends with 4 where nothing failed. Left:
-  `mutate.py --since` selects no old entry when a `CMakeLists.txt` only gains a target (it
-  took all 283 of a component, 114 of them as "build"). `sessions/stats.py --waits FILE`: each wait of over a minute, and
-  the command it was for. `check.py gate` says, on a machine with the windows-clang
+  machine as `[SKIP]` with its reason, and ends with 4 where nothing failed.
+  `mutate.py --since` selects no old entry when a `CMakeLists.txt` only gains tests or
+  targets, the `if` and `foreach` around them included (it took all 283 of a component, 114
+  of them as "build"). Left: `sessions/stats.py --waits FILE`: each wait of over a minute,
+  and the command it was for. `check.py gate` says, on a machine with the windows-clang
   toolchain, when a component that preset builds has not passed there at this code.
 - [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
   (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
