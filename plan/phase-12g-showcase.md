@@ -2966,13 +2966,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         reassembly timeout, its later fragments dropped. Probe: `netstack_ipv4_test`
         "overlapping fragments discard the datagram" sends no fragment after the overlap; a
         case that sends the rest of the datagram after it shows the new reassembly.
-  - [ ] An IPv6 connect to an on-link address nobody has waits the connect's whole
-        timeout too: ND's failure reaches TCP as a soft error, and only the timeout throws
+  - [ ] An IPv6 connect to an on-link address nobody has waits the connect's whole timeout
+        too: ND's failure reaches TCP as a soft error, and only the timeout throws
         `host_unreachable` (the guide's reader against the code; the README's hazard).
-        Expected: the connect ends with `host_unreachable` once ND gives up, as Linux
-        does (which RFC text allows it, RFC 1122 4.2.3.9 or RFC 5461's SYN-SENT case, is
-        checked before the change). Probe: `netstack_trouble`'s IPv6 variant of "nobody has the address". (Filed by
-        the lead.)
+        Expected: the connect ends with `host_unreachable` once ND gives up, as Linux does
+        (which RFC text allows it, RFC 1122 4.2.3.9 or RFC 5461's SYN-SENT case, is
+        checked before the change). Probe: `netstack_trouble`'s IPv6 variant of "nobody
+        has the address". (Filed by the lead.)
 
 ## M5 validation
 
