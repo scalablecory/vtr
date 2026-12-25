@@ -110,7 +110,7 @@ inline std::byte memory_device::settled(std::uint64_t offset) const noexcept {
 inline void memory_device::copy_out(std::uint64_t offset, std::span<std::byte> out) noexcept {
   while (!out.empty()) {
     const std::size_t into_unit = static_cast<std::size_t>(offset % config_.program_unit);
-    const std::size_t n = std::min(out.size(), config_.program_unit - into_unit);
+    const std::size_t n = std::min<std::size_t>(out.size(), config_.program_unit - into_unit);
     const std::span<std::byte> part = out.first(n);
     std::ranges::copy(media_.subspan(static_cast<std::size_t>(offset), n), part.begin());
     if (state_of(offset) != unit_state::unspecified) {

@@ -1,8 +1,6 @@
-// Target program (decision 0245, proposed): it is not built, and `vtr::kept` does not exist yet.
-//
-// Keeps a game's best score in a file or a disk image, on its blocks 100 and 101:
-//   block_target game.img --new     makes the two blocks the game's, whatever is on them
-//   block_target game.img 700       saves a score, and shows the one before
+// Keeps a game's best score in a file or a disk image, on its blocks 100 to 115:
+//   kept_score game.img --new     makes these blocks the game's, whatever is on them
+//   kept_score game.img 700       saves a score, and shows the one before
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -28,10 +26,10 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
     score now;
     const auto read = std::from_chars(what.data(), what.data() + what.size(), now.points);
     if (what.empty() || read.ec != std::errc{} || read.ptr != what.data() + what.size()) {
-      std::puts("usage: block_target FILE POINTS\n       block_target FILE --new");
+      std::puts("usage: kept_score FILE POINTS\n       kept_score FILE --new");
       co_return 2;
     }
-    const score before = (co_await best.load()).value_or(score{});
+    const score before = co_await best.load_or(score{});
     co_await best.save(now);
     std::printf("the score was %u\n", before.points);
     co_return 0;
@@ -44,7 +42,7 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
 int main(int argc, char** argv) try {
   vtr::uring::ring ring;
   if (argc != 3 || !ring.init()) {
-    std::puts("usage: block_target FILE POINTS, on a Linux with io_uring");
+    std::puts("usage: kept_score FILE POINTS, on a Linux with io_uring");
     return 2;
   }
   vtr::uring::monotonic_clock clock;
@@ -55,7 +53,3 @@ int main(int argc, char** argv) try {
   std::printf("%s: %s\n", argv[1], e.what());
   return 1;
 }
-// $ block_target photo.raw 700
-// not saved: something else is kept in this place: nothing was changed
-// $ block_target small.img 5
-// not saved: this place does not fit on the disk

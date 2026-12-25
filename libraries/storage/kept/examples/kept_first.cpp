@@ -1,5 +1,3 @@
-// Target program (decision 0245, proposed): it is not built, and `vtr::kept` does not exist yet.
-//
 // A thermostat keeps its settings in raw flash. The power goes during a save, and then the
 // thermostat starts again.
 #include <cstdint>
@@ -20,7 +18,7 @@ struct settings {
 vtr::task<void> thermostat(vtr::flash::device auto& chip, std::int32_t wanted) {
   auto kept = vtr::kept::value<settings>(chip, {.name = "thermostat"});
   try {
-    settings now = (co_await kept.load()).value_or(settings{});
+    settings now = co_await kept.load_or(settings{});
     std::printf("it was set to %d degrees\n", now.celsius);
     now.celsius = wanted;
     co_await kept.save(now); // when it returns, a power cut cannot take them away
@@ -39,7 +37,7 @@ int main() {
   vtr::flash::memory_device chip(loop, cells, states);
 
   vtr::exec::run(loop, thermostat(chip, 19), world);
-  chip.cut_at(1);
+  chip.cut_at(4); // while it writes the new settings
   vtr::exec::run(loop, thermostat(chip, 21), world);
   chip.power_on();
   vtr::exec::run(loop, thermostat(chip, 22), world);
@@ -48,10 +46,3 @@ int main() {
   states.assign(states.size(), vtr::flash::unit_state::programmed);
   vtr::exec::run(loop, thermostat(chip, 23), world);
 }
-// it was set to 20 degrees
-// saved: 19 degrees
-// it was set to 19 degrees
-// not saved: not connected
-// it was set to 19 degrees
-// saved: 22 degrees
-// not saved: something else is kept in this place: nothing was changed

@@ -1,0 +1,16 @@
+$ kept_score game.img 700
+not saved: something else is kept in this place: nothing was changed
+changed by that: False
+$ kept_score game.img --new
+ready for a score
+$ kept_score game.img 700
+the score was 0
+$ kept_score game.img 900
+the score was 700
+$ kept_score game.img 1200
+the score was 900
+$ kept_score small.img 5
+not saved: this place does not fit on the device, or the device is not open
+$ kept_score nowhere.img 5
+nowhere.img: I/O failure
+blocks of game.img that changed: 100 108
