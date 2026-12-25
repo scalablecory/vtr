@@ -115,8 +115,8 @@ Claude's reading, the protocol both leads follow:
   `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
   `hal/barrier`.
 - **PC lead, 12m batch 1, `arena` and `pools` only** (2026-12-24, the owner's remark on the
-  arena's guide): `libraries/core/arena`, `libraries/core/pools`, and the lines that make an
-  arena in the guides of `json`, `uri` and `web-json`; decision 0251 first. `arena_memory` is
+  arena's guide): `libraries/core/arena`, `libraries/core/pools`, `libraries/core/buffer`'s
+  `lease` (one new call, `append(text)`), and the lines that make an arena in the guides of `json`, `uri` and `web-json`; decision 0251 first. `arena_memory` is
   used in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's twin, which are yours:
   the old name stays valid there, and nothing of them changes. The next free decision number
   is 0252.
