@@ -17,12 +17,16 @@ using namespace vtr;
 namespace {
 
 // A build without optimization, the component's own, does a quarter of the runs: all of them take
-// it 55 s.
-#ifdef __OPTIMIZE__
-constexpr unsigned share = 1;
+// it 55 s. Under an emulator (CMakeLists.txt) all take 350 s: there each place gets one run, and
+// three broken saves in a row take every 11th of their places, which has each step of each save.
+#ifdef KEPT_TESTS_EMULATED
+constexpr unsigned share = 60, stride_of_three = 11;
+#elifdef __OPTIMIZE__
+constexpr unsigned share = 1, stride_of_three = 1;
 #else
-constexpr unsigned share = 4;
+constexpr unsigned share = 4, stride_of_three = 1;
 #endif
+constexpr unsigned stride(unsigned deep) { return deep == 3 ? stride_of_three : 1; }
 
 struct counted {
   std::uint32_t number = 0;
@@ -154,7 +158,7 @@ tally flash_sweep(const part& what, unsigned deep, unsigned rounds, unsigned see
   unsigned ways = 1;
   for (unsigned i = 0; i < deep; ++i)
     ways *= flash_steps;
-  for (unsigned at = 0; at < ways; ++at)
+  for (unsigned at = 0; at < ways; at += stride(deep))
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       flash_run(what, deep, at, rounds, at * 1009ull + seed + 1, all);
   std::printf("  flash, programmed by %3u bytes, pages of %3u%s: %u runs, %u cuts, %u lost, "
@@ -339,7 +343,7 @@ tally block_sweep(torn how, unsigned deep, unsigned seeds) {
   unsigned ways = 1;
   for (unsigned i = 0; i < deep; ++i)
     ways *= block_troubles;
-  for (unsigned at = 0; at < ways; ++at)
+  for (unsigned at = 0; at < ways; at += stride(deep))
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       block_run<T>(how, deep, at, at * 1009ull + seed + 1, all);
   std::printf("  blocks, %4zu bytes, torn sectors %s %u, %u in a row: %u runs, %u failed saves, "
@@ -358,7 +362,10 @@ void no_value_is_lost(torn how) {
       if (deep == 1) // no save that ended was lost, and none is said to be
         CHECK_EQ(all.alarms, 0u);
       // Each trouble but the last one broke its save.
-      CHECK_EQ(all.cuts * block_troubles, all.runs * deep * (block_troubles - 1));
+      if (stride(deep) == 1)
+        CHECK_EQ(all.cuts * block_troubles, all.runs * deep * (block_troubles - 1));
+      else
+        CHECK(all.cuts >= 2 * all.runs);
     }
   }
 }

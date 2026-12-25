@@ -4,6 +4,7 @@
 #include "fixture.hpp"
 
 #include <vtr/fat/check.hpp>
+#include <vtr/fat/drive.hpp>
 #include <vtr/fat/fat.hpp>
 #include <vtr/fat/format.hpp>
 #include <vtr/sd/high_speed.hpp>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 using namespace vtr;
@@ -238,6 +240,30 @@ TEST_CASE("sd: a FAT volume on the card keeps a file over a remount") {
 }
 TEST_CASE("sd high speed: a FAT volume on the card keeps a file over a remount") {
   file_survives_a_remount<fast_card>();
+}
+
+// A drive over a card that nobody has looked at yet: it has to look by itself.
+template <class Card>
+task<void> keep_a_line(Card& card, std::array<char, 32>& memory, std::string_view& found) {
+  fat::drive drive(card);
+  co_await drive.erase_and_format();
+  co_await drive.append("/log.txt", "7:00,4\n");
+  const std::optional<std::string_view> all = co_await drive.load("/log.txt", memory);
+  found = all.value_or("");
+}
+template <class Card>
+void a_drive_finds_the_card() {
+  card_fixture<Card> on({.blocks = 8192}, false);
+  std::array<char, 32> memory;
+  std::string_view found;
+  REQUIRE(on.run(keep_a_line(on.card, memory, found)));
+  CHECK(found == "7:00,4\n");
+}
+TEST_CASE("sd: a drive looks for the card by itself") {
+  a_drive_finds_the_card<sd::card<sd::testing::sim_host, exec::executor>>();
+}
+TEST_CASE("sd high speed: a drive looks for the card by itself") {
+  a_drive_finds_the_card<sd::high_speed_card<sd::testing::sim_host, exec::executor>>();
 }
 
 TEST_CASE("sd: a FAT volume whose card is gone fails as io, and again after it") {

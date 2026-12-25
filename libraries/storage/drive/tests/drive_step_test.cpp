@@ -120,8 +120,7 @@ TEST_CASE("a refused frame leaves the files as they were or changed, and the nex
             if (!leave)
               check(run(in, on.append(ours, "three\n")).ok(), "the next call fails");
             check(run(in, on.close()).ok(), "it cannot be closed");
-            const std::string log = loaded(one, ours),
-                              kept = loaded(one, settings);
+            const std::string log = loaded(one, ours), kept = loaded(one, settings);
             const std::string end = leave ? "" : "three\n";
             check(log == "one\n" + end || log == "one\ntwo\n" + end, "the lines");
             check(kept == "20 degrees\n" || kept == "21 degrees\n", "the settings");

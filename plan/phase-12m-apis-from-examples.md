@@ -1160,12 +1160,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             it, and `may_be_older()` is true when that can be an older value than the last
             finished save's (`kept_unreadable_test.cpp`, `kept_power_test`; decision 0245
             items 3 and 4). It took a new format on blocks, with a mark behind each copy.
-      - [ ] In flash a copy whose bytes went bad later, and can be read, gives the older value
-            with no word: its marks are found by its size, which is then not to be trusted.
-      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
-            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
-            first programs need another task: the log, and a power cut in a reader's own code.
-            The score's `make_sure` loses a score on a disk that cannot read a torn sector.
+      - [x] In flash a copy whose bytes went bad later, and can be read, makes
+            `may_be_older()` true as well: its marks are looked for without its size. The sweep
+            over power cuts has no false alarm (`kept_unreadable_test.cpp`, `kept_power_test`).
+      - [ ] A copy whose marks went bad with it looks like a save that was cut, on both media:
+            the older value comes with no word.
+      - [x] The guides of `flash` and `block` teach no store of their own: `flash` compares
+            writing over the settings with `kept`, `block` writes a system image that never
+            starts by half (`block_image_test`).
       - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
             machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
@@ -1176,28 +1178,22 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the game's score, kept through every
+      Target example: examples/block_target.cpp (new): the system image, written through every
       cut of a run, with no buffer, lease, loop or count of writes.
-      - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted
-        `co_await disk.write(block, next);`.
-      - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 16});`.
+      - `vtr::lease data = vtr::lease::borrow(bytes);` breaks 1: wanted
+        `co_await disk.write(block, bytes);`.
+      - `std::vector<std::byte> media = old_one, cache(8 * 512), log(16 * 512);` breaks 1:
+        wanted `block::simulated_disk disk({.blocks = 8});`.
       - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
         no compile-time size that load can reach, and no wait for room), and a result that
         the compiler does not let a program drop.
-      - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
-        breaks 4: wanted `disk.run(play(disk))`.
-      - `for (unsigned write = 1; write <= 10; ++write)` breaks 4: wanted
-        `block::at_every_cut(play, look)`, which counts the writes, checks that there was a
-        cut and that the task ended, and refuses a log that ran full.
-      - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
-        `block::slice::of(file, 100, 2)`, which throws.
-      - `throw std::runtime_error("no score of this game is here, and something else may be");`
-        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns its two
-        blocks. `best.save(next)` refuses blocks without its name, `best.claim()` takes them,
-        for a person to ask for. The name, the number and the checksum are the library's. The
-        guide's 12 bytes have a checksum and no name, so another program with the same layout
-        would pass for the game.
+      - [x] The loop that runs the disk is `vtr::exec::run(task, disk)`.
+      - `for (unsigned number = 1; number <= 10; ++number, ++cuts) { // it writes 9 times`
+        breaks 4: wanted `block::at_every_cut(write, look)`, which counts the writes, checks
+        that there was a cut and that the task ended, and refuses a log that ran full.
+      - `if (file.is_device() || first > blocks || count > blocks - first || count == 0) {`
+        breaks 2: wanted `block::slice::of(file, first, count)`, which throws.
+      - [x] A place on a disk that knows its owner by name is `vtr::kept`'s.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
@@ -1293,33 +1289,30 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         answer in time and one that refused apart.
       - Holds 3: how a chip's frames look is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep settings and a log in raw
-      flash through any power cut, in one line each.
+- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep a log in raw flash through
+      any power cut, beside the settings, in one line.
       Target example: examples/flash_target.cpp (new): the thermostat's settings and the
       lift's log on one chip, with no checksum, padding or erase in sight.
-      - `vtr::task<settings> look(Flash& flash, std::uint64_t offset) {` breaks 4: wanted
-        `flash::settings<thermostat> kept(flash); co_await kept.save(next);`. The page of code
-        in the guide was wrong or too weak in five places that three readers and sweeps
-        found; most programs will copy it all the same.
-      - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
-      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings` and
-        `flash::log` own their erase units: they take blank ones, refuse others by an error
-        that says so, and have a `claim()` for a person to ask for. It is 12 lines in each of
-        the two examples, and it cannot tell a program of somebody else from a first save that
-        the power broke off: that needs a name in a unit of its own, written before the rest.
-      - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
+      - [x] Settings are `vtr::kept`'s: the guide has no store of its own any more.
+      - `class black_box {` breaks 4: wanted `kept::log<entry> box(flash, {.name = "rides"});`.
+      - `vtr::task<bool> blank() {` breaks 4: wanted that `kept::log` owns its erase units, by
+        a name, as `kept::value` does. The log takes the whole chip today, and cannot tell
+        somebody else's data from a first entry that the power broke off.
+      - `std::vector<std::byte> memory(step());` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
-      - `programmed.status.value();` breaks 2: wanted a result that the compiler does
+      - `written.status.value();` breaks 2: wanted a result that the compiler does
         not let a program drop. A request without memory stays a value (decision 0124).
-      - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
-        `flash::simulated_chip chip({.units = 2});`.
+      - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
+        breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
+      - `break; // it has no step of this number` breaks 4: wanted
+        `flash::at_every_cut(save, look)`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
       - [x] `memory_device` draws the value of a half written cell anew at each reading, which
             is the easiest case for a store that reads several times. Wanted: cells that keep
             their value until the next start (`unspecified_reads::settle_at_start`).
-      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
-            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The settings
+            that the guide had before lost 126 of 4800 double cuts there.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
@@ -1348,12 +1341,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             the program leaves the bit out of `protection_bits`: no other sheet was read.
       - Holds 3: the bus, the board and the place on the chip are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
-      or replace a file safely, in one line each, on a volume that needs nothing but its
-      card.
-      Target example: [`fat_station.cpp`](../libraries/storage/fat/examples/fat_station.cpp):
-      the station's log and its settings on a card, dated, repaired after a power cut, with
-      no buffer, lease or error switch.
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a
+      file, or replace a file safely, in one line each, on a volume that needs nothing but
+      its card. Target example: examples/fat_station.cpp (it is there): the station's log
+      and its settings on a card, dated, repaired after a power cut, with no buffer, lease
+      or error switch.
       - [x] `fat::drive` (library `drive`, decision 0245 items 7 to 18): `append`, `keep` and
             `load`, which find, mount and repair the card by themselves, and say what stands
             on a disk without FAT. A power cut leaves the old file or the new one, and no
@@ -1361,9 +1353,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] A drive has one of FAT's hazards still: on a card that tears a sector, the size of
             the file that an `append` is changing can come out too small, and the lines of
             earlier calls go with the repair. `last_repair()` counts it.
-      - [ ] A cut in the moment when `keep` makes the file beside can leave an empty file under
-            a short name (`STATIO~1.NEW`; 3 of 800 cuts), which nothing removes.
-      - [ ] A drive was run on devices in memory only: not on a real card, a stick or QEMU.
+      - [x] No cut leaves an empty file under a short name (`STATIO~1.NEW`): `keep` makes the
+            file beside by `volume.create(path)`, whose entry is whole before it counts, for
+            one flush more (`fat_rename_test`, `drive_files_test`).
+      - [ ] `open()` with `.create` can still leave one: 3 of 800 cuts.
+      - [x] A drive runs on a card of QEMU's (`sdhci-pci`, aarch64 `virt`), over FAT and
+            over exFAT: 220 boots each, ended by killing QEMU at a random moment of
+            `append` and `keep` in turn, and each next boot found every line and setting
+            of a call that had returned. The kill loses no write that QEMU had answered,
+            so it is weaker than `drive_files_test`'s cuts. It found that
+            `sd::high_speed_card` had no `find_medium()`, so a drive never looked for that
+            card (`sd_volume_test`). No image keeps the trial.
+      - [ ] A drive was not run on a real card or a stick.
       - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
         file by which a drive knows its card. Wanted: a drive that makes one itself.
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
@@ -1441,10 +1442,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
       night on one card, dated, repaired after a power cut, with no buffer, lease, table of
       letters, record format or error switch.
-      - [ ] A writable mount that finds the bitmap, the table of letters or the root not
-            allocated asks for a repair, and has written its dirty mark all the same
-            (`detail/exfat_impl.hpp`, `system_clusters_allocated`). Before an `exfat::drive`:
-            it must be able to say `needs_repair` with nothing written. `fat` had the same.
+      - [x] `exfat::drive`: `append`, `keep` and `load` as `fat::drive`'s, with the same tests.
+            A cut that tears a directory sector hides the file until the repair that the next
+            call makes, and the repair can leave bytes behind the last safe line that are not
+            the file's (the `drive` README's hazard); `last_repair()` says so.
+      - [x] A writable mount that asks for a repair has written nothing, also when the bitmap,
+            the table of letters or the root is not allocated.
       - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
         breaks 1: wanted `exfat::volume volume(card);`.
       - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
@@ -1454,21 +1457,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a thrown
         `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
         `exfat::describe`).
-      - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The hazard
-        of a rename that was broken off (the README's) has to be answered first.
+      - [x] A file is replaced whole by `drive.keep`, without the loop after a lost write, and
+            a rename that was broken off is finished by the next call.
       - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
-      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
-        `co_await volume.mount(exfat::first_of(card))`.
-      - `if (volume.needs_repair()) {` breaks 1: wanted
-        `co_await volume.mount(card, {.repair = true})`.
+      - [x] The volume on an ordinary card is found, and repaired when it is the program's, by
+            the drive.
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
         record.
       - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
-      - "rename replacing an existing name" breaks 4: wanted
-        `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.

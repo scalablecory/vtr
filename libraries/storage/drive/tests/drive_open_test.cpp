@@ -572,6 +572,49 @@ TEST_CASE("a card with blocks of 4096 bytes works, and buffers start where it wa
 }
 
 #if defined(DRIVE_TESTS_EXFAT)
+namespace {
+
+// The volume's bytes, not unmounted, with a wrong time in the entry of `path`: so its checksum is
+// wrong too, as after a torn write of it.
+std::vector<std::byte> with_torn_entry(bare_volume& v, std::string_view path) {
+  const auto entry = run(v.dev, v.vol.stat(path));
+  REQUIRE(entry.value->has_value());
+  const auto at = (*entry.value)->slots[0];
+  std::vector<std::byte> bytes = v.bytes;
+  bytes[at.lba * 512 + at.offset + 12] ^= std::byte{1};
+  return bytes;
+}
+
+} // namespace
+
+TEST_CASE(
+    "a file whose entry is torn is read from a whole one beside it, else said to be corrupt") {
+  card one = made();
+  bare_volume v(one);
+  REQUIRE(v.mount());
+  v.put("/a.txt", "123456789");
+  v.put("/a.txt.CBF43926.new", "123456789"); // the CRC-32's check value
+  v.put("/b.txt", "old");
+  v.put("/b.txt.CBF43926.new", "12345"); // not whole
+  card first(with_torn_entry(v, "/a.txt"));
+  CHECK(loaded(first, "/a.txt") == "123456789");
+  card second(with_torn_entry(v, "/b.txt"));
+  CHECK(loaded(second, "/b.txt") == describe(exfat::error::corrupt));
+}
+
+TEST_CASE("our file in a directory whose entry is torn does not show whose the volume is") {
+  card one = made();
+  bare_volume v(one);
+  REQUIRE(v.mount());
+  REQUIRE(run(v.dev, v.vol.mkdir("/logs")).value->has_value());
+  v.put("/logs/ours.txt", "1\n");
+  card torn(with_torn_entry(v, "/logs"));
+  const auto before = torn.bytes();
+  rig r(&torn, {.ours = "/logs/ours.txt"});
+  CHECK(r.append("2\n").is(exfat::error::corrupt));
+  CHECK(torn.bytes() == before);
+}
+
 TEST_CASE("our file shows whose the volume is also when its own entry is torn") {
   card one = made();
   std::vector<std::byte> bytes;
@@ -579,10 +622,7 @@ TEST_CASE("our file shows whose the volume is also when its own entry is torn") 
     bare_volume v(one);
     REQUIRE(v.mount());
     v.put(ours, "1\n");
-    const auto entry = run(v.dev, v.vol.stat(ours));
-    const auto at = (*entry.value)->slots[0];
-    bytes = v.bytes; // not unmounted
-    bytes[at.lba * 512 + at.offset + 12] ^= std::byte{1}; // its time: the checksum is wrong
+    bytes = with_torn_entry(v, ours);
   }
   card torn(bytes);
   rig r(&torn);

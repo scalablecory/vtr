@@ -81,7 +81,7 @@ task<result<void>> volume<D, CacheSectors>::create(std::string_view path) {
     co_return std::unexpected(error::exists);
   if (there.error() != error::not_found || leaf.empty()) // empty: no such directory
     co_return std::unexpected(there.error());
-  const auto made = co_await create_entry(dir, leaf, attr::archive, 0);
+  const auto made = co_await create_entry(dir, leaf, attr::archive, 0, true);
   if (!made)
     co_return std::unexpected(made.error());
   // As in rename(): complete on the disk while it does not count, and then its first byte.
@@ -132,7 +132,7 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
       co_return std::unexpected(s.error());
     std::memcpy(was.data(), *s + old_at.offset, was.size());
   }
-  auto made = co_await create_entry(to_dir, leaf, old->attributes, 0);
+  auto made = co_await create_entry(to_dir, leaf, old->attributes, 0, true);
   if (!made)
     co_return std::unexpected(made.error());
   second_entry second{this, *made};

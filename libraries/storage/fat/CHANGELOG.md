@@ -9,7 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   decision 0245). The guide's log and station use it, and `fat_keep.cpp` and
   `fat_power.cpp`, which did the same by hand, are gone.
 - New: `volume::create(path)`, an empty file that a power cut leaves with its whole name or
-  not at all. One that `open` creates can be left under its short name.
+  not at all. One that `open` creates can be left under its short name or a senseless one.
+- Fixed: a power cut in a `rename()` to a long name could leave an empty file with a
+  senseless name, when it tore the sector in a directory slot that was never used before
+  or that a short name had.
 - Changed: `remove()` deletes a file's short entry first, with a sync of its own, and the
   parts of its long name after it. A power cut that tore the sector could delete the long
   name and leave the file under its short one (`STATIO~1.TXT`).

@@ -178,7 +178,7 @@ TEST_CASE("fat: a rename into a root directory without room leaves the old name"
   expect_clean(f.check());
 }
 
-TEST_CASE("fat: a rename makes three flushes, and one more in a slot that names a cluster") {
+TEST_CASE("fat: a rename makes three flushes, and one more to prepare the slots it takes") {
   disk d(image(small, "/A.TXT", false));
   fs f(d);
   REQUIRE(f.mount());
@@ -189,7 +189,12 @@ TEST_CASE("fat: a rename makes three flushes, and one more in a slot that names 
   };
   CHECK_EQ(flushes("/A.TXT", "/B.TXT"), 3u);
   CHECK_EQ(flushes("/B.TXT", "/to/B.TXT"), 3u);
-  CHECK_EQ(flushes("/to/B.TXT", "/C.TXT"), 4u); // into the slot that B.TXT left
+  CHECK_EQ(flushes("/to/B.TXT", "/C.TXT"), 4u);            // B.TXT's slot names its cluster
+  CHECK_EQ(flushes("/C.TXT", "/to/in two slots.txt"), 4u); // the first had no part of a name yet
+  REQUIRE(f.create("/an empty file.txt"));
+  REQUIRE(f.sync());
+  CHECK_EQ(flushes("/an empty file.txt", "/other slots.txt"), 4u);
+  CHECK_EQ(flushes("/other slots.txt", "/and back again.txt"), 3u); // they have been such parts
 }
 
 // A file is found by its long name or not at all, and never as SETTIN~1.TXT.
@@ -236,10 +241,13 @@ TEST_CASE("fat: create() makes an empty file, and refuses a name that is taken o
   expect_clean(f.check());
 }
 
-// open() can leave the short part of its entry alone, a file called ANEWNA~1.TXT.
+// open() can leave the short part of its entry alone, a file called ANEWNA~1.TXT, or a torn part
+// of the long name that is read as a short one. The longest name has 21 slots for that.
 TEST_CASE("fat: a file that create() makes has its whole name after a power cut, or is not there") {
   const auto start = image(small, "/A.TXT", false);
-  for (const char* name : {"/a new name of three slots.txt", "/NEW.TXT"}) {
+  const std::string longest = "/" + std::string(255, 'n');
+  for (const std::string& name :
+       {std::string("/a new name of three slots.txt"), longest, std::string("/NEW.TXT")}) {
     int there = 0, gone = 0, renamed = 0;
     const int cuts = cut_each_write<disk>(
         start, tear_shape::any, 300u,
@@ -259,7 +267,7 @@ TEST_CASE("fat: a file that create() makes has its whole name after a power cut,
           }
           ++(found ? there : gone);
         });
-    std::printf("%s: %d cuts: %d with the file, %d without\n", name, cuts, there, gone);
+    std::printf("%.30s: %d cuts: %d with the file, %d without\n", name.c_str(), cuts, there, gone);
     CHECK_EQ(renamed, 0);
     CHECK(there > 0 && gone > 0);
   }
@@ -273,10 +281,12 @@ TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neithe
     std::size_t blocks;
     bool full = false, one_place = false; // one_place: a lookup finds one of the two for both
   };
+  const std::string longest = "/" + std::string(255, 'n');
   const move moves[] = {{long_name, "/settings.txt", small},
                         {"/A.TXT", long_name, small},
                         {long_name, "/to/another long name for it.txt", small, true},
                         {long_name, "/SETTINGS of the station.txt", small, false, true},
+                        {"/A.TXT", longest.c_str(), small},
                         {long_name, "/to/B.TXT", fat32_blocks}};
   for (const move& m : moves) {
     const auto start = image(m.blocks, m.from, m.full);
@@ -300,6 +310,10 @@ TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neithe
             const auto was = f.get(m.from), is = f.get(m.to);
             if ((was && !same(was, body)) || (is && !same(is, body)) || (!was && !is))
               wrong("not the file's bytes");
+            for (const char* directory : {"/", "/to"})
+              for (const std::string& each : f.list(directory)) // SETTIN~1.TXT, or no name at all
+                if (std::ranges::any_of(each, [](char c) { return c == '~' || c < ' '; }))
+                  wrong("a part of a name");
             both += was && is;
             only_new += !was;
             const auto found = f.check();

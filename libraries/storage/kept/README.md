@@ -224,7 +224,7 @@ erase unit, and a type with pointers.
 - `kept_power_test` (6 cases): the sweeps of "What a broken save leaves", on blocks with
   torn sectors that read as a mixture and as a failure, in flash with program units of 1,
   16 and 256 bytes and cells that settle at a start; a quarter of the runs without
-  optimization.
+  optimization, and fewer under an emulator (linux-aarch64), with each step cut still.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
 - `kept_refused_test`: no memory for a call.

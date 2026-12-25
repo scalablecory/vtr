@@ -167,13 +167,15 @@ Read on 2026-12-24; nothing is copied.
     the newest; then every cut on an ordinary disk ended in `claim()`, which threw away
     the good copy.
   - **It is told apart from a finished save whose sector went bad later**, for which the
-    value is the one before. On blocks the mark behind the lost copy says which it was. A
-    cut tears a copy before its mark is written, so there the area still has an older mark
-    or none: the value is right, and nobody is alarmed. A mark that ranks above the copy
-    in force belongs to a save that had got its copy onto the disk. After that load
-    `may_be_older()` is true. It is true as well when that mark cannot be read either, and
-    in flash, where nothing can tell. A copy that reads but whose CRC is wrong goes by the
-    same rule.
+    value is the one before. The marks behind the lost copy say which it was. A cut tears
+    a copy before its first mark is written, so there the area still has older marks or
+    none: the value is right, and nobody is alarmed. A mark that ranks above the copy in
+    force belongs to a save that had got its copy onto the medium. After that load
+    `may_be_older()` is true. It is true as well when a mark cannot be read either, and
+    for a copy in flash that the chip says it cannot read. A copy that reads but whose CRC
+    is wrong goes by the same rule. In flash its size may be the part that is wrong, so
+    marks are looked for wherever one can begin; that costs a read of the whole unit, in
+    each load while one of the two copies is not whole.
   - A new copy ranks also above such a mark of the area that it goes to. Else the same
     value saved again could have the very bytes of the lost copy, and the old mark would
     speak for it before it is on the disk.
@@ -226,7 +228,10 @@ Read on 2026-12-24; nothing is copied.
 - **7. `fat::drive drive(card, options)`** in `<vtr/fat/drive.hpp>`, and `exfat::drive`
   alike. It takes the whole disk, in the form that throws (decision 0096), and gives the
   volume underneath the old form that it still wants, so no program names `legacy` again.
-  The shared part is a component `drive`, which names neither file system.
+  The shared part is a component `drive`, which names neither file system. It asks a file
+  system one thing more than its calls: whether a torn write can make a file's lookup say
+  `corrupt` until a repair. In `exfat` it can, since a file is a set of entries under one
+  checksum, and `append` and `keep` then repair first and try again.
 - **8. A call on a drive that is not open opens it, does its work and closes it.** So
   between two calls the card may be another one, and nothing is remembered. `open()` keeps
   it open until `close()`, for a program that writes often. After a failure of the device
@@ -352,6 +357,15 @@ Read on 2026-12-24; nothing is copied.
   has to look for both names, as the README says (point 11).
   - A directory keeps its place: in another one its `..` would have to change, and could
     be torn. `rename` refuses that with `unsupported`; nothing here needs it.
+  - **The new file of `keep` is made in the same way**, by `fat::volume::create()`: its
+    entry is whole on the disk before one byte makes it count. `open()` with `.create`
+    writes the long name's entries first, and 3 of 800 cuts left an empty file with a
+    short name only, `STATIO~1.NEW`. A later call could not have taken that away: nothing
+    in such an entry says whose it is. So none is made, for one flush more in each `keep`.
+    A torn part of a long name can be read as a file as well, with a senseless name, where
+    the directory had no long name before. `create()` and `rename()` first mark such slots
+    as parts of a name, for one more flush there. A test with a name of 124 characters
+    found that one; `rename` had it since item 16 was built.
 - **17. The next `keep` tidies up.** When the path has bytes, a file beside it goes; when
   it has not, the rename is finished first. A person who changes the file on a PC wins,
   because the path comes first. The exception: somebody who empties it there, after a cut
@@ -442,8 +456,8 @@ torn loses a directory with it, which neither file system can help: item 4's pro
 ## Consequences
 
 The weather station goes from 46 lines around its card to one call, and the settings from
-a page to three lines. Fat's examples that did it by hand are gone; `exfat_keep.cpp`,
-`settings.hpp` and `scores.hpp` go; the guides explain the hazards that are left.
+a page to three lines. The examples of `fat`, `exfat`, `flash` and `block` that did it by
+hand are gone; the guides explain the hazards that are left.
 
 The order of the work, each step whole by itself: `kept` on blocks and flash; `identify`
 and the domains; `fat::rename`; `drive` with `append`, `load` and `keep`, for `fat` and
@@ -452,9 +466,9 @@ then for `exfat`. The batch can end after any of them.
 Costs accepted: on blocks two writes and two flushes for each save, against one of each,
 and 16 KiB for a place; in flash two small programs more at the first save after a start,
 and nine pages of each erase unit for marks; on both, at that first save, a whole copy
-even for an equal value; for a `keep` on FAT 11 flushes of the device, against 2 for an
-`append`, 3 more for opening and closing, and the file's room twice (counted by
-`drive_files_test`). `keep` is for settings and not for films.
+even for an equal value; for a `keep` 12 flushes of the device on FAT and 7 on exFAT,
+against 2 for an `append`, 3 and 2 more for opening and closing, and the file's room twice
+(counted by `drive_files_test`). `keep` is for settings and not for films.
 
 The `drive` component depends on `partition`, and `fat` and `exfat` on it, for a header
 that a program includes only when it wants it. The CRC-32 was `partition`'s; `kept` cannot
@@ -466,7 +480,7 @@ often.
 
 ## Evidence
 
-`kept` is built, and `drive` for FAT; `drive` for exFAT is not. `kept_power_test` cuts it
+`kept` is built, and `drive` for FAT and for exFAT. `kept_power_test` cuts `kept`
 at each step, on devices in memory whose cells keep a half written value until the next
 start:
 
@@ -492,19 +506,22 @@ Before that, sketches outside the tree tried the flash half of item 3:
   240,000 of three, 4 of 360,000 of four. With one mark and no ranks: 0 of 19,200 of two
   cuts, 178 of 230,400 of three.
 
-`drive` over FAT, on devices in memory (`libraries/storage/drive/README.md`,
-"Verification"):
+`drive` on devices in memory (`libraries/storage/drive/README.md`, "Verification"):
 
-- `keep` and `append` with a cut at each write, in two shapes of a torn sector, and a
-  second cut in the next try: in none of 1,600 did a file have other bytes than the old or
-  the new, or a returned call lose any. In a quarter only the file beside was there. The
-  first form of this found that `fat::remove` could leave a file under its short name;
+- `keep` and `append` with a cut at each write, in two shapes of a torn sector, 840 of each
+  over FAT and 520 over exFAT, and a second cut in the next try: in none did a file have
+  other bytes than the old or the new, or a returned call lose any. Over FAT only the file
+  beside was there in a quarter. The first form of this found that `fat::remove` could
+  leave a file under its short name;
 - each request that fails, each frame that is refused, a full card, a card that is pulled
   or exchanged, disks of other systems, and a PC's with its start-up partition.
 
+`drive` on a card of QEMU's, over FAT and over exFAT, with QEMU killed at a random moment
+and started again, 220 starts each: no line and no setting of a call that had returned was
+missing (`libraries/storage/drive/tests/README.md`, which says what this does not show).
+
 These come next:
 
-- the same for exFAT;
 - footprint: `storage_demo_uefi` (kvm-x86_64) and `kernel_sd_pci_demo`
   (qemu-aarch64-kernel) +0, and the bytes and frames of the target programs against the
   programs that they replace, with both compilers.

@@ -7,6 +7,7 @@
 //  - the same after erase_and_format(), which then has to work.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <span>

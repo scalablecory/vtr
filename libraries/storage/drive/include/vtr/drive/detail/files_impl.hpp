@@ -6,7 +6,9 @@
 // one gets its name; each step is safe before the next. So whatever a cut leaves is read by one
 // rule: **the file at the path when it has bytes, else the one beside it when its bytes have the
 // checksum of its name.** That is also right after a rename that was broken off and repaired,
-// which may leave either name with the file and the other one empty.
+// which may leave either name with the file and the other one empty. exFAT adds a case
+// (System::may_hide_files): a cut can tear the entry of the file at the path, which is `corrupt`
+// until a repair. load() then takes the one beside it, if that is whole, and else says corrupt.
 //
 // After a failure of the device that may pass, a change is made again on a new mount: the volume
 // was marked by the first try, so the mount repairs it, and nothing of that try is left over.

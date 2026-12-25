@@ -95,7 +95,8 @@ frames.
   `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
 - On an open drive an `append()` is two writes and two flushes, if the file does not grow
-  into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. Opening and
+  into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. FAT takes one
+  more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
 - A step that looks up a name takes 7.3 KB of frames with an optimizing Clang, and gives
   them back; what waits around it takes about 1 KB. `tests/frames.json` has each
@@ -147,9 +148,9 @@ that a drive makes by itself.
 On `block::memory_device` in a slot that can be emptied and counts requests. The `_exfat`
 tests are the same cases over exFAT.
 
-- `drive_test` (32 cases), `drive_open_exfat_test`: which volume is taken, and what is
-  said when none is; when one is repaired; a card that is exchanged, or pulled at any
-  request; `holds`, the memory, and the codes.
+- `drive_test`, `drive_open_exfat_test` (38 cases, six of them over exFAT only): which
+  volume is taken, and what is said when none is; when one is repaired; a card that is
+  exchanged, or pulled at any request; `holds`, the memory, and the codes.
 - `drive_files_test` (23 cases), `drive_files_exfat_test`: the three calls; their writes
   and flushes counted; files beside a name on a stranger's disk; a write or flush that
   fails; a full card; 520 to 840 power cuts in each of two shapes of a torn sector, and a
@@ -159,6 +160,7 @@ tests are the same cases over exFAT.
 - `drive_refused_test` (4 cases), `drive_refused_exfat_test`: no pages, and none kept.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,
   and what `keep` and `append` returned for is there. `drive_frames`: the frames' limits.
+- On a card of QEMU's, by hand: `tests/README.md`.
 - Mutation specs: `tests/mutations.json`.
 
 ## Benchmarks

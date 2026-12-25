@@ -156,7 +156,7 @@ No guide yet: tls, tls-stream.
 - [block](storage/block/USAGE.md): a disk whose power fails when a test says so. **informed demo**
 - [exfat](storage/exfat/USAGE.md): large cards, and files of any length. **informed demo**
 - [fat](storage/fat/USAGE.md): files on a memory card that any PC can open. **informed demo**
-- [flash](storage/flash/USAGE.md): settings that are still there after the power went. **informed demo**
+- [flash](storage/flash/USAGE.md): what your flash chip holds after the power went. **informed demo**
 - [kept](storage/kept/USAGE.md): one value that a power cut cannot take away. **informed demo**
 - [partition](storage/partition/USAGE.md): what is on this disk, and where. **informed demo**
 - [sd](storage/sd/USAGE.md): the memory card in your board's slot. **informed demo**

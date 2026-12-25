@@ -1,6 +1,6 @@
 // A card, a stick or a disk with the volume on it, for a program that keeps files there
 // (decision 0245). This is the part that does not depend on the file system: a program includes
-// <vtr/fat/drive.hpp>, which makes the class `fat::drive` of it.
+// <vtr/fat/drive.hpp> or <vtr/exfat/drive.hpp>, which make `fat::drive` and `exfat::drive` of it.
 //
 //   vtr::fat::drive drive(card, {.ours = "/cellar-weather.csv"});
 //   co_await drive.append("/cellar-weather.csv", line);

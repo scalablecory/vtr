@@ -321,8 +321,7 @@ TEST_CASE("a write or a flush that fails once costs nothing, as the power cut af
         CHECK(r.on.is_open());
         one.dev.power_cut(block::lose_every_unflushed_write);
         one.dev.power_on();
-        CHECK(loaded(one, keeps ? settings : ours) ==
-              (keeps ? "21 degrees\n" : "one\ntwo\n"));
+        CHECK(loaded(one, keeps ? settings : ours) == (keeps ? "21 degrees\n" : "one\ntwo\n"));
         CHECK(loaded(one, "/other.txt") == "other");
         rig after(one);
         REQUIRE(run(after.in, after.on.open()).ok()); // it knows its card, and repairs it
@@ -517,9 +516,9 @@ TEST_CASE("a power cut leaves the old settings or the new ones, and the lines be
 // that is cut off too and hides the file's entry.
 TEST_CASE("a file beside a file with bytes is never taken for it, whatever cuts an append()") {
   card start = with_files({{settings, "old"}, {beside(settings, "never kept"), "never kept"}});
-  unsigned cuts = 0;
+  unsigned cuts = 0, torn = 0;
   for (unsigned at = 1, done = 0; !done; ++at)
-    for (unsigned seed = 0; seed < 40; ++seed) {
+    for (unsigned seed = 0; seed < 200; ++seed) {
       card one(start.bytes());
       rig r(one);
       one.dev.cut_power_after_writes(at, {.seed = seed, .shape = block::tear_shape::any});
@@ -531,18 +530,22 @@ TEST_CASE("a file beside a file with bytes is never taken for it, whatever cuts 
       one.dev.power_on();
       const std::string found = loaded(one, settings);
       CHECK(found == "old" || found == "old+" || hidden(found));
+      torn += hidden(found);
     }
-  CHECK(cuts > 150);
+  CHECK(cuts > 750);
+  CHECK((torn > 0) == kit::is_exfat);
 }
 
 TEST_CASE("a new file has its whole name after a power cut, or is not there") {
+  // Its entry has 11 slots in two sectors. FAT's last one alone would be a file FIRSTD~1.TXT.
+  const std::string name = "first day of the year" + std::string(100, '.') + "txt";
   unsigned there = 0, cuts = 0;
   for (unsigned at = 1, done = 0; !done; ++at)
     for (unsigned seed = 0; seed < 100; ++seed) {
       card one(prepared());
       rig r(one);
       one.dev.cut_power_after_writes(at, {.seed = seed, .shape = block::tear_shape::any});
-      if (run(r.in, r.on.append("/first day of the year.txt", "+")).ok() && one.dev.powered()) {
+      if (run(r.in, r.on.append("/" + name, "+")).ok() && one.dev.powered()) {
         ++done;
         break;
       }
@@ -553,7 +556,7 @@ TEST_CASE("a new file has its whole name after a power cut, or is not there") {
       REQUIRE(run(after.in, after.on.close()).ok());
       const auto names = names_on(one);
       there += names.size() == 4;
-      CHECK(names.size() == 3 || std::ranges::contains(names, "first day of the year.txt"));
+      CHECK(names.size() == 3 || std::ranges::contains(names, name));
     }
   CHECK(there > 10);
   CHECK(cuts - there > 10);
