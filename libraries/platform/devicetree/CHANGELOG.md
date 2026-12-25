@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `board.hpp` and `node_range.hpp` compile when a program includes them first.
 - The board in a question each (decision 0250): `blob::memory()`, `usable_memory(also)`,
   `cpus(out)`, `console()`, `where()`, and `blob::at(address, limit)` for a boot loader's
   pointer. `blob::nodes()`, `blob::compatible(name)` and `node::children()` are for a

@@ -263,5 +263,6 @@ What we want to improve, and what does not exist yet:
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "a test for two shares is not here yet" breaks 4: whoever has measured one share soon
-  wants to compare it with another. Wanted: `compare_shares(52, 100, 61, 100)`.
+- "a test for the difference between two shares" breaks 4, as it is missing: whoever has
+  measured one share soon wants to compare it with another. Wanted:
+  `compare_shares(52, 100, 61, 100)`.

@@ -1,6 +1,7 @@
 // What a tree says of the whole board: its memory, its processors, its console. The types
 // that blob::memory, usable_memory, cpus and console give. Included by devicetree.hpp, at
-// its end; the bodies are in detail/board_impl.hpp.
+// its end; the bodies are in detail/board_impl.hpp. Included first, it includes devicetree.hpp
+// at its own end: the bodies need both.
 #pragma once
 
 #include <array>
@@ -10,7 +11,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/devicetree/devicetree.hpp>
+#include <vtr/devicetree/node.hpp>
 #include <vtr/devicetree/node_range.hpp>
 
 namespace vtr::devicetree {
@@ -163,3 +164,5 @@ struct console_port {
 };
 
 } // namespace vtr::devicetree
+
+#include <vtr/devicetree/devicetree.hpp> // IWYU pragma: keep

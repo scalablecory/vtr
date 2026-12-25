@@ -12,6 +12,7 @@ deeper.
 | Library | What it is for |
 |---|---|
 | [`audio`](audio/README.md) | Effects by name for a sound that plays or a whole recording: filters, gain, a compressor, a limiter and another sample rate in a chain that can be changed while it runs; a player |
+| [`audio-effect`](audio-effect/README.md) | An effect with knobs as one struct, played by one thread and turned by another; for Windows' own audio with `hal/windows/audio-effect-windows` |
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
 | [`signal-filter`](signal-filter/README.md) | Second-order sections run over any row of numbers, independent of audio formats and sample rates |
@@ -43,7 +44,7 @@ gain-curve      <- audio-dynamics
 audio-dynamics  <- audio, contour
 audio-sample    <- wav, audio-meter, audio
 audio-meter     <- audio
-audio           <- contour
+audio           <- contour, audio-effect
 color           <- theme
 text-grid       <- canvas
 ```
