@@ -151,6 +151,17 @@ def original_of(m, root):
     return original, None
 
 
+def mutant_of(m, root, original=None):
+    """(the bytes of the mutant, None), or (None, why) as original_of; `original` is its answer
+    when the caller has it."""
+    why = None
+    if original is None:
+        original, why = original_of(m, root)
+    if original is None:
+        return None, why
+    return original.decode().replace(m['from'], m['to']).encode(), None
+
+
 def applicable(sel, root, book):
     """The (index, entry) pairs of `sel` whose mutant can be written; an [INVALID] line for
     each other, also in `book` (a verdicts.Book), and how many there were."""
@@ -172,7 +183,7 @@ def with_mutant(m, tree, action):
     original, why = original_of(m, tree.root)
     if original is None:
         return None, why
-    mutant = original.decode().replace(m['from'], m['to']).encode()
+    mutant = mutant_of(m, tree.root, original)[0]
     os.makedirs(tree.save, exist_ok=True)
     with open(saved_path(tree, rel), 'wb') as f:
         f.write(original)

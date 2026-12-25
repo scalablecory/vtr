@@ -122,6 +122,9 @@ def parse_args(doc, argv=None):
                     'compiles them first without it)')
     ap.add_argument('--no-compile', action='store_true',
                     help='skip the compile pass that runs before any oracle')
+    ap.add_argument('-j', '--jobs', type=int, default=compile_.JOBS, metavar='N',
+                    help='mutants compiled at once before the oracles, which run one after '
+                         'another (%(default)s)')
     ap.add_argument('--no-baseline', action='store_true',
                     help='skip running each oracle on the unmodified tree first')
     ap.add_argument('--at', metavar='REV', help='run in a worktree of REV')
@@ -655,6 +658,7 @@ def part_words(a, whole, entries):
         words = ['--spec', spec(entries),
                  '--only', specs.ranges(index_of(i) for i, _ in entries)]
     for name, value in (('-p', a.preset if a.preset != specs.DEFAULT_PRESET else None),
+                        ('-j', a.jobs if a.jobs != compile_.JOBS else None),
                         ('--timeout', a.timeout), ('--append-to', a.append_to)):
         words += [name, str(value)] * bool(value)
     return words + [name for name, given in (
@@ -723,7 +727,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root, book)
         if not a.no_compile:
-            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book)
+            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book,
+                                                max(1, a.jobs))
             early += broken
         ready.append((name, sel, early))
     invalid = sum(early for _, _, early in ready)

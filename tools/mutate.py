@@ -61,6 +61,11 @@ in one test source only, from build/PRESET's compile database). One that does no
 run; the others run, and the exit status is 1. A mutant it cannot place is `unchecked` and
 runs as usual, and so is one whose unit does not build unmutated either (a generated header
 not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+It compiles as the build does, through the same ccache, so that the oracle's build, and every
+later run at the same code, takes the object from there: a mutant is compiled once. Up to
+`-j N` (4) compile at the same time, each shown to its own compiler at the file's own path
+(tools/mutate/shown.py), where no include directory can hide it; the oracles run one after
+another, on the mutant written into the file.
 
 A run first prints what it will cost, as `--estimate` does, and a selection that takes over
 10 minutes (measured times at their middle, guesses at their low end) is refused (exit 2)
