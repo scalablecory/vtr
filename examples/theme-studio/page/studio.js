@@ -171,7 +171,9 @@ function placeKnob() {
   if (outside) $("outside").textContent = `Beyond sRGB: the theme holds ${css(code)}, the nearest`;
   const shown = outside ? module.ask("paint", "", ...spotNow()) : css(module.call("shown", code));
   const knob = $("knob");
-  knob.style.left = module.call("place_of", spot.hue) * 100 + "%";
+  // The hue slider is the field's width: both have a hue at the same share of it.
+  const across = module.call("place_of", spot.hue) * 100;
+  knob.style.left = across + "%";
   knob.style.top = module.call("height_of", spot.lightness) * 100 + "%";
   knob.style.background = shown;
   const hue = Math.round(spot.hue) % 360, lightness = Math.round(spot.lightness * 100);
@@ -181,7 +183,9 @@ function placeKnob() {
     if (document.activeElement !== $("hex")) $("hex").value = css(code);
     $("hex").removeAttribute("aria-invalid");
   }
-  const values = [spot.hue, spot.lightness * 100, module.call("part_of_limit", ...spotNow()) * 100];
+  $("hue").setAttribute("aria-valuetext", `${hue} degrees`);
+  $("lightness").setAttribute("aria-valuetext", `${lightness} percent`);
+  const values = [across, spot.lightness * 100, module.call("part_of_limit", ...spotNow()) * 100];
   ["hue", "lightness", "strength"].forEach((id, which) => {
     $(id).value = values[which];
     $(id).style.setProperty("--track", `linear-gradient(90deg, ${module.ask("track", "", which, ...spotNow())})`);
@@ -639,27 +643,32 @@ function listen() {
   };
   knob.onkeyup = (event) => event.key.startsWith("Arrow") && settle();
 
-  const slider = (id, moved) => {
+  // `moved` takes the slider's value; `stepped`, by how many degrees or percent a key moves it.
+  const slider = (id, moved, stepped) => {
     $(id).oninput = (event) => {
       moving = true;
       moved(Number(event.target.value));
       putSpot();
     };
     $(id).onchange = settle;
-    // The steps are fine enough for every color; a key takes ten of them, or with Shift one.
+    // A key goes a whole degree or percent, or with Shift a tenth, which is fine enough for
+    // every color.
     $(id).onkeydown = (event) => {
       const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      event.target.value = Number(event.target.value) + step * (event.shiftKey ? 0.1 : 1);
-      moved(Number(event.target.value));
+      stepped(step * (event.shiftKey ? 0.1 : 1));
       putSpot();
     };
     $(id).onkeyup = (event) => event.key.startsWith("Arrow") && settle();
   };
-  slider("hue", (value) => (spot.hue = value % 360));
-  slider("lightness", (value) => (spot.lightness = value / 100));
-  slider("strength", (value) => (spot.strength = module.call("pull", spot.hue, spot.lightness, value / 100)));
+  const pullTo = (part) => (spot.strength = module.call("pull", spot.hue, spot.lightness, within(part)));
+  slider("hue", (value) => (spot.hue = module.call("hue_at", value / 100)),
+    (by) => (spot.hue = Math.min(360, Math.max(0, spot.hue + by))));
+  slider("lightness", (value) => (spot.lightness = value / 100),
+    (by) => (spot.lightness = within(spot.lightness + by / 100)));
+  slider("strength", (value) => pullTo(value / 100),
+    (by) => pullTo(module.call("part_of_limit", ...spotNow()) + by / 100));
 
   $("hex").oninput = () => {
     const code = module.tell("read_color", $("hex").value.trim());

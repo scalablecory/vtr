@@ -188,13 +188,15 @@ TEST_CASE("field: the spot of a color gives the color back, to the bit") {
   }
 }
 
-// The steps are those of the page's sliders with Shift: 0.1 of a degree and of a percent.
+// The steps are those of the page's sliders: 0.01 of a percent of the field's width for the hue,
+// and 0.1 of a percent for the others.
 TEST_CASE("field: the sliders reach pure blue and what is beside it") {
   const auto field = std::make_unique<color_field>();
   for (const screen on : {screen::srgb, screen::p3})
     for (const std::uint32_t code : {0x0000ffu, 0x0000fau, 0x0505ffu}) {
       const theme::tone wanted = theme::tone_of(theme::hex(code));
-      const double hue = std::round(wanted[2] * 10) / 10;
+      const double along = std::round(color_field::place_of(wanted[2]) * 10000) / 10000;
+      const double hue = color_field::hue_at(along);
       const double lightness = std::round(wanted[0] * 1000) / 1000;
       const double limit = color_field::limit(on, lightness, hue);
       const double part = std::min(1.0, std::round(wanted[1] / limit * 1000) / 1000);

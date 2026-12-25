@@ -96,7 +96,8 @@ VTR_WASM_EXPORT(srgb_end) double srgb_end(double hue, double lightness) {
 }
 
 // The colors along a slider, for a gradient: 0 the hue, 1 the lightness, 2 the strength. The
-// first two are of the field, which has no edges; the last goes to the limit.
+// first two are of the field, which has no edges, and the hues stand where it has them; the last
+// goes to the limit.
 VTR_WASM_EXPORT(track)
 unsigned track(unsigned, int which, double hue, double lightness, double strength) {
   constexpr int stops[] = {36, 10, 8};
@@ -106,7 +107,7 @@ unsigned track(unsigned, int which, double hue, double lightness, double strengt
   for (int i = 0; i <= count; ++i) {
     const double t = static_cast<double>(i) / count;
     const studio::spot at =
-        which == 0   ? studio::spot{360 * t, lightness, within}
+        which == 0   ? studio::spot{studio::color_field::hue_at(t), lightness, within}
         : which == 1 ? studio::spot{hue, t, within}
                      : studio::spot{hue, lightness, field.pull(shown_on, lightness, hue, t)};
     out.add(i == 0 ? "" : ",");

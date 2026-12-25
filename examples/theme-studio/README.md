@@ -98,6 +98,8 @@ content security policy allows its own files only.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
   P3): the field, the line and the sentence there, and a window that moves to a screen
   without it and back.
+- Both have `tests/sliders.js`: each slider alone from end to end, and that the knob goes
+  along the field as the hue's handle goes along its slider, and otherwise stays.
 - `studio_link_fuzz`: what `read_link` takes, it writes and reads back unchanged.
 
 Mutations are in `tests/mutations.json`. When a snippet changes on purpose,

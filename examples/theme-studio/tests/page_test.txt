@@ -37,6 +37,12 @@ the page says so: true, This page as green-blind people see it, Dark, green-blin
 the way back: none, true, 0, true
 a note lends its eyes: none, 2, Now, green-blind
 and takes them back: none, 0
+hue: along the field as along the slider: stays
+hue: the height stays
+lightness: the place from left to right stays
+strength: the place stays
+black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
+the hue's track: 37 colors, as the field has them: true
 a telephone, no part chosen: the field in sight: false, as wide as the window: true
 a part chosen at the top: in sight: true, below what stays: true
 the hue for a screen reader: out of sight: true, with the focus: hue, in sight: true

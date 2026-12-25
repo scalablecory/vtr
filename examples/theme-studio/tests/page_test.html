@@ -5,6 +5,7 @@
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
 import { report, until } from "/_test/page.js";
+import { sliders } from "/sliders.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -182,6 +183,19 @@ say("a note lends its eyes", `${changed(greenBlind, looks())}, ${find("#eyes").v
 find("#say").hidePopover();
 await drawn();
 say("and takes them back", `${changed(usual, looks())}, ${find("#eyes").value}`);
+
+// One slider at a time, and the hue's track has each color where the field has it.
+lines.push(...await sliders(page, find, drawn));
+await type("#lightness", "70.5");
+await type("#strength", "100");
+const pixels = find("#canvas"), row = Math.floor(parseFloat(find("#knob").style.top) / 100 * pixels.height);
+const track = styleOf("#hue").getPropertyValue("--track").match(/#[0-9a-f]{6}/g);
+const away = track.slice(1, -1).map((code, i) => {
+  const x = Math.floor((i + 1) / (track.length - 1) * pixels.width);
+  const under = pixels.getContext("2d").getImageData(x, row, 1, 1).data;
+  return Math.max(...[1, 3, 5].map((at, part) => Math.abs(parseInt(code.slice(at, at + 2), 16) - under[part])));
+});
+say("the hue's track", `${track.length} colors, as the field has them: ${Math.max(...away) < 14}`);
 
 // On a telephone the field stays while a part is changed, and the part does not go under it.
 await go("#seed=6d28d9");

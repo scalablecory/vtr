@@ -5,6 +5,7 @@
 <iframe id="page"></iframe>
 <script type="module">
 import { report, until } from "/_test/page.js";
+import { sliders } from "/sliders.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -68,18 +69,21 @@ say("blue typed", `${find("#hex").value}, ${page.location.hash.includes("0000ff"
 
 // Pure blue by the sliders alone, from another color.
 await set("#hex", "#d97706");
-await set("#hue", 264.1);
+await set("#hue", 70.72); // as far along as 264.1 degrees are
 await set("#lightness", 45.2);
 await set("#strength", 99.2);
 const [red, green, blue] = [1, 3, 5].map((at) => parseInt(find("#hex").value.slice(at, at + 2), 16));
 say("blue by the sliders", red <= 4 && green <= 4 && blue >= 251);
 find("#hue").focus();
-send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowRight" });
+const degrees = () => find("#hue").getAttribute("aria-valuetext");
+const heard = [degrees()];
+for (let i = 0; i < 10; ++i) send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowRight" });
 await drawn();
-const one = Number(find("#hue").value);
-send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowLeft", shiftKey: true });
+heard.push(degrees());
+for (let i = 0; i < 10; ++i) send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowLeft", shiftKey: true });
 await drawn();
-say("a key, and one with Shift", `${one}, ${find("#hue").value}`);
+say("ten keys, and ten with Shift", [...heard, degrees()].join(", "));
+lines.push(...await sliders(page, find, drawn));
 say("stopped", !find("#stopped").hidden);
 await report(true, lines.join("\n") + "\n");
 </script>

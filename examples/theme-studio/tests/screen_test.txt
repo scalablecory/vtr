@@ -9,5 +9,10 @@ the strongest is sRGB's: true
 and back: display-p3, a line: true, a word: true, a mark: true, a word for it: true
 blue typed: #0000ff, true
 blue by the sliders: true
-a key, and one with Shift: 265.1, 265
+ten keys, and ten with Shift: 264 degrees, 274 degrees, 273 degrees
+hue: along the field as along the slider: stays
+hue: the height stays
+lightness: the place from left to right stays
+strength: the place stays
+black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
 stopped: false
