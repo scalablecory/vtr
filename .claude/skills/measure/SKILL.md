@@ -141,6 +141,10 @@ A change under about 5% between single runs is noise: repeat a run before believ
 Put the diff table in the commit message or the README. For a micro-benchmark, run
 `collect.py` at both commits and compare the tables.
 
+When numbers of two dates differ by more than their two machines do, build the sources of
+both dates on one machine first, and read the `git log` of everything that the case calls,
+not only of its own component.
+
 Footprint: `tools/footprint/footprint.py report IMAGE` for section sizes, and `diff A B`
 for the symbols one binary has and the other lacks (pay-for-use: an unselected feature
 adds none); `diff A B --symbols --disasm REGEX` shows what changed inside a function. Size

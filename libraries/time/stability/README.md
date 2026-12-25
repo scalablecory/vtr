@@ -222,20 +222,24 @@ modified Hadamard variance; fast (decimated) TheoBR.
   `tests/mutations.json`.
 
 ## Benchmarks
-Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
-`stability_bench`, median of 5 per run, fastest of 3 runs, not pinned, under the machine
-lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at load 11 was 2 to 25% slower).
-Streaming costs are per sample, for 16 octave factors (m = 1 .. 32768) or 8 horizons:
+`stability_bench`, Clang 20 optimized (linux-clang), not pinned, under the machine lock.
+5950X: 2026-12-25, AMD Ryzen 9 5950X, 1-minute load 0.97 to 1.26 on 32 threads,
+`tools/bench/collect.py --runs 5 stability_bench`, fastest median of five. i7: 2026-12-09,
+Intel Core i7-4810MQ (Haswell, 2.8 GHz), load 1.0 to 1.2, median of 5 per run, fastest of
+3 runs. Streaming costs are for each sample, for 16 octave factors (m = 1 .. 32768) or 8
+horizons:
 
-| Work | Time |
-|---|---|
-| push + ADEV, 16 factors | 202.5 ns / sample |
-| push + MDEV, 16 factors | 363.5 ns / sample |
-| push + PDEV, 16 factors | 423.6 ns / sample |
-| push + MTIE, 16 factors | 642.6 ns / sample |
-| push + order-2 holdover, W = 1000, 8 horizons | 1.90 us / sample |
-| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.216 ms (198 ns / term) |
-| Theo1, m = 16, N = 256 (1920 terms) | 25.5 us (13 ns / term) |
+| Work | 5950X | i7 |
+|---|---|---|
+| push + ADEV, 16 factors | 68.8 ns | 202.5 ns |
+| push + MDEV, 16 factors | 147.4 ns | 363.5 ns |
+| push + PDEV, 16 factors | 188.0 ns | 423.6 ns |
+| push + MTIE, 16 factors | 194.9 ns | 642.6 ns |
+| push + order-2 holdover, W = 1000, 8 horizons | 1.04 us | 1.90 us |
+| `steadiness<10'000>` add | 35.5 ns | not measured |
+| `left_alone<3600, 600>` add, 3 times alone | 261.3 ns | not measured |
+| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.110 ms (100 ns / term) | 0.216 ms (198 ns / term) |
+| Theo1, m = 16, N = 256 (1920 terms) | 7.6 us (4.0 ns / term) | 25.5 us (13 ns / term) |
 
 At one sample per second (NTP, PPS) all streaming estimators together cost well under
 0.1% of a core. MTOTVAR recomputes the detrended, reflected value of each sample it

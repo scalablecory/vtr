@@ -1697,6 +1697,20 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         three times is within its `good_to` 97 times in 100 or more in ten situations.
       - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
         `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
+      - [x] Why `gpsdo_bench`'s "discipline update" takes 102.1 ns on a Ryzen 9 5950X and
+        1,352 ns on the i7-4810MQ (2026-12-16): `fmath::sqrt` was an integer root until
+        2026-12-23. The sources of 2026-12-16 take 518 ns on the 5950X, and 114 ns with
+        today's `fmath`; "ensemble update" 1,027 and 395 ns. No subnormal number is in it.
+      - [x] `gpsdo_bench`'s "discipline update" closes its loop and checks that it keeps the
+        lock. Before, its phase ramped and the loop went round lock, holdover and recovery.
+        - [ ] Its number from a quiet machine, for the README's table.
+      - [x] What a second costs a Cortex-M33 with its doubles in software, counted by QEMU
+        (`cm_gpsdo_second`): 163,000 instructions for `gpsdo::clock` and 1,843,000 for an
+        `ensemble_clock<3>`, 0.11% and 1.2% of 150 million. The integer roots are 28% and 7%
+        of them. The RP2350's double-precision coprocessor is not used, and at this share
+        it is not worth a library of its own.
+      - [x] `ensemble_clock<3>` took 21 KiB of stack when its clock locked, and overflowed the
+        16 KiB of a microcontroller. It takes 9.3 KiB.
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
@@ -2170,9 +2184,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `peak_db()`.
       - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
             finds up to 1.3 dB more in noise up to half of the rate.
-      - [ ] `audio_meter_loudness_test` takes 115.7 s on linux-aarch64, under emulation
-            (3.0 s on windows-clang): under a minute there, with the full sweep kept on the
-            host presets.
+      - [x] `audio_meter_loudness_test` takes 39.5 s on linux-aarch64 under emulation, where
+            it took 115.7 (2026-12-25); the host presets run the full sweep.
+      - [x] `loudness` at 96 kHz takes 809,200 instructions for 10 ms, where it took 3,030,310
+            (2026-12-25): the standard's low-pass, several samples at a time and without the
+            taps that are 0. The README says why that rate costs more.
+      - [ ] MEASURE: `collect.py --runs 5 --filter loudness audio_meter_bench`, under a
+            minute: the time at 96 kHz in the README is from a busy machine.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose

@@ -2103,6 +2103,12 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H64.** `insn.py --image ELF`: instructions by function of an image under QEMU, with the
+  `hotblocks` plugin (it is in QEMU's build tree, not in the installed prefix), as callgrind
+  gives them for a hosted program. And `qemu_run.py --icount` for `cortex-m` and `riscv32`,
+  so that `cm_gpsdo_second_qemu` can bound its counts, which repeat exactly: today a clock
+  that became twice as expensive would pass. (From the 12m time-costs self-review,
+  2026-12-25.)
 - [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
   its output, its object file, its compile time and its instructions. Five commands by hand
   for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)

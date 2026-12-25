@@ -111,6 +111,15 @@ either budget. The footprint gate checks that the image holds the composition an
 chip's drivers, and nothing of the twin, the simulated buses, another machine, a heap or a
 static constructor.
 
+Doubles are software: libgcc's for ARMv6-M, and an integer root for `fmath::sqrt`. The
+chip's double-precision coprocessor is not used, and no compiler flag would use it:
+compilers do not emit its instructions (`design/hardware/gpsdo-hat-research/f1-rp2350.md`,
+section 3, from the datasheet's 3.6.2). A program calls it itself: 6 cycles for an
+addition, 17 for a multiplication, 51 for a division and 49 for a root, subnormal numbers
+taken as zero. `-mfpu=fpv5-d16` would emit instructions that this core does not have. At
+one update a second the clocks need about a hundredth of a core without it
+(`libraries/time/gpsdo/README.md`, "Benchmarks").
+
 ## Not supported
 
 - Running on the chip, or on QEMU: the RP2350 has no QEMU model; item F5 runs the board
@@ -139,9 +148,11 @@ mutant (the ratio learned in every mode) is in `tests/README.md`.
 1 ns over two hours), a clock that stops or is the wrong one, and the Pi's commands.
 `gpsdo_hat_byte_ring_test`: the frames to the Pi stay in order through a full FIFO.
 
-`gpsdo_hat_bench` (linux-clang, optimized; 2026-12-16, Intel Core i7-4810MQ, under the
-measurement lock on a quiet machine, 1-minute load 0.99 to 1.14,
+`gpsdo_hat_bench` (linux-clang, optimized; 2026-12-25, AMD Ryzen 9 5950X, under the
+measurement lock on a quiet machine, 1-minute load 0.97 to 1.26,
 `tools/bench/collect.py --runs 5 gpsdo_hat_bench`, fastest median of five): the
-measurement core 9.1 us a second, the whole composition on its twin 127.8 us a second.
+measurement core 2.9 us a second, the whole composition on its twin 35.1 us, and counting
+the Pi's clock 2.0 us. On an Intel Core i7-4810MQ on 2026-12-16, with the firmware of that
+day, the first two were 9.1 and 127.8 us.
 Counted with `tools/perf/insn.py` (linux-clang): 39,842 and 462,987 instructions a second,
 and 20,839 to count the Pi's clock, beside the converter's work for its 100 edges.

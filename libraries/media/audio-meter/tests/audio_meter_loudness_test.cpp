@@ -64,6 +64,17 @@ range read_range(double rate, std::span<const float> sound, double after, Read&&
 constexpr auto momentary = [](const auto& heard) { return heard.momentary(); };
 constexpr auto short_term = [](const auto& heard) { return heard.short_term(); };
 
+// Under an emulator (CMakeLists.txt) `long double` is worked out by a program within a program,
+// and the test takes two minutes. There the gates' reference is in `double`, whose rounding is
+// far below the 0.005 dB asked for, and the EBU's moving signals begin at every fifth place.
+#ifdef AUDIO_METER_TESTS_EMULATED
+using exact = double;
+constexpr int next_start = 5;
+#else
+using exact = long double;
+constexpr int next_start = 1;
+#endif
+
 using quad = std::complex<long double>;
 long double response_db(const detail::section& s, long double hz, long double rate) {
   const quad z = std::polar(1.0L, -2 * std::numbers::pi_v<long double> * hz / rate);
@@ -125,7 +136,7 @@ TEST_CASE("loudness: the EBU's signals 9 and 12 stand still in the slow and the 
 
 TEST_CASE("loudness: the EBU's signals 10, 11, 13 and 14 peak alike wherever they begin") {
   for (const double rate : {48000.0, 44100.0})
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 20; i += next_start) {
       const double late = i * 0.15, soon = i * 0.02, level = -38.0 + i;
       const std::array tenth{tone{late, none}, tone{3, -23}, tone{1, none}};
       const std::array eleventh{tone{late, none}, tone{3, level}, tone{3 - late, none}};
@@ -222,6 +233,40 @@ TEST_CASE("loudness: what is above 24 kHz does not count, at every higher rate")
   CHECK(near(integrated_of(48000, tones(48000, loud, 20000)), high, 0.01));
 }
 
+TEST_CASE("loudness: above 48 kHz it is that of a program with each tap for each sample") {
+  for (const double rate : {88200.0, 96000.0, 192000.0}) {
+    const std::size_t half = detail::low_pass_half(rate);
+    const auto frames = static_cast<std::size_t>(0.4 * rate + 0.5);
+    std::vector<float> noise(half * 2 + frames); // silence, as far as the low-pass reaches
+    std::uint32_t random = 1;
+    for (std::size_t i = 2 * half; i < noise.size(); ++i) {
+      random = random * 1664525 + 1013904223;
+      noise[i] = static_cast<float>(random >> 8) / (1 << 23) - 1;
+    }
+    std::vector<double> taps(2 * half + 1);
+    for (std::size_t i = 0; i < taps.size(); ++i)
+      taps[i] = detail::low_pass_tap(i < half ? half - i : i - half, half, rate);
+    const auto head = detail::head_at(rate), bass = detail::bass_at(rate);
+    vtr::signal_filter::section_state in_head{}, in_bass{};
+    double power = 0;
+    for (std::size_t i = 0; i < frames; ++i) {
+      double low = 0;
+      for (std::size_t tap = 0; tap < taps.size(); ++tap)
+        low += taps[tap] * static_cast<double>(noise[i + tap]);
+      const auto one = vtr::signal_filter::evaluate(head, in_head, low);
+      const auto two = vtr::signal_filter::evaluate(bass, in_bass, one.output);
+      in_head = one.next;
+      in_bass = two.next;
+      power += two.output * two.output;
+    }
+    loudness heard(mono(rate));
+    heard.process(std::span(noise).subspan(2 * half));
+    REQUIRE(heard.momentary());
+    const double wanted = -0.691 + 10 * std::log10(power / static_cast<double>(frames));
+    CHECK(near(heard.momentary()->value, wanted, 1e-9));
+  }
+}
+
 TEST_CASE("loudness: both gates are those of a program that keeps every block") {
   // Noise whose level wanders over 60 dB, so that blocks lie on both sides of both gates.
   std::vector<float> sound;
@@ -233,17 +278,17 @@ TEST_CASE("loudness: both gates are those of a program that keeps every block") 
     const auto sample = static_cast<float>(white * std::pow(10, level / 20));
     sound.insert(sound.end(), {sample, sample * 0.5f});
   }
-  // The reference: the filters in long double, and each block of 0.4 seconds.
-  std::vector<long double> squares(sound.size() / 2);
+  // The reference: the filters in a wider type, and each block of 0.4 seconds.
+  std::vector<exact> squares(sound.size() / 2);
   for (std::size_t channel = 0; channel < 2; ++channel) {
-    long double x = 0, h1 = 0, h2 = 0, b1 = 0, b2 = 0;
+    exact x = 0, h1 = 0, h2 = 0, b1 = 0, b2 = 0;
     const auto &head = detail::table_head, &bass = detail::table_bass;
     for (std::size_t i = 0; i < squares.size(); ++i) {
-      x = static_cast<long double>(sound[2 * i + channel]);
-      const long double y = head.b0 * x + h1;
+      x = static_cast<exact>(sound[2 * i + channel]);
+      const exact y = head.b0 * x + h1;
       h1 = head.b1 * x - head.a1 * y + h2;
       h2 = head.b2 * x - head.a2 * y;
-      const long double z = bass.b0 * y + b1;
+      const exact z = bass.b0 * y + b1;
       b1 = bass.b1 * y - bass.a1 * z + b2;
       b2 = bass.b2 * y - bass.a2 * z;
       squares[i] += z * z;
@@ -251,7 +296,7 @@ TEST_CASE("loudness: both gates are those of a program that keeps every block") 
   }
   std::vector<long double> blocks;
   for (std::size_t from = 0; from + 19200 <= squares.size(); from += 4800) {
-    long double sum = 0;
+    exact sum = 0;
     for (std::size_t i = from; i < from + 19200; ++i)
       sum += squares[i];
     blocks.push_back(sum / 19200);
