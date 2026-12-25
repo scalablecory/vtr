@@ -152,7 +152,8 @@ TEST_CASE("json fields: the description is checked and found by member or by fun
   CHECK(json::writable<writes_spans>);
   CHECK(!json::writable<char>);
   CHECK(!json::writable<std::optional<std::optional<int>>>);
-  CHECK(!json::writable<float>);
+  CHECK(json::writable<float>);
+  CHECK(!json::writable<long double>);
   CHECK_EQ(json::depth<shape>, 3u);
   CHECK_EQ(json::depth<point>, 1u);
   static_assert(decltype(strict::json)::refuses_unknown && !decltype(point::json)::refuses_unknown);

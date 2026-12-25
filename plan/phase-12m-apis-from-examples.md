@@ -822,102 +822,90 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
-      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
-      that knows its line. Target example: examples/json_target.cpp (new): today's
-      `json_where.cpp` in half the lines, its settings in standard containers with their
-      defaults beside them.
-      - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
-        members, where there is a heap. First, because it decided the sceptical reader
-        against the library for a tool's settings and for a service, and glaze has it.
-      - `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: wanted
-        `json::read<settings>(text)`, which keeps what it needs beside the struct.
-      - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
-        `json::place_of(text, wanted.error())`.
-      - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
-        `json::fields` that lets it be absent. Today a default inside a `std::optional` is
-        lost without a word.
-      - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
-        breaks 1: wanted `json::fields<settings>()`.
-      - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
-      - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
-        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`). A reader
-        of the guide found it.
+- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names,
+      and memory of the right size declared from the struct. Target example:
+      examples/json_board.cpp without its `1700`. The earlier target is `json_first.cpp`
+      now (decision 0255).
+      - "Among them are enumerations" breaks 4: wanted
+        `json::names("debug", level::debug, "error", level::error)` beside the type.
+        First: every reader of settings meets it, and glaze has it.
+      - `std::byte room[1700];` breaks 1: wanted `json::room<plan, 512> memory;`.
+      - Holds 2: a mistake is one call from its line, its place and a text, and a type
+        that cannot be read is named when it is compiled.
+      - Holds 3: the member's type chooses the heap (`std::string`, `std::vector`) or the
+        caller's memory (`std::string_view`, `std::span`).
       - Holds 5: no example reaches inside the library or works around a defect.
-      - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
-        `in.find("now")`.
-      - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
-        breaks 3: wanted `json::read_next<hour>(in, notes)`.
-      - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
-        `room` from a `write` that gave `false`.
-      - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
-        `json::writer_options`.
-  - One answer for each number type, whatever the compiler's options:
-  - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
-        `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
-        fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
-        through: 9007199254740993 is written as 9007199254740992, with g++-14 and
-        clang++-20. `log` has the same (Batch 1).
-- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): it puts an address together as well
-      as it takes one apart, and says what is wrong with a refused one. Target example:
-      examples/uri_target.cpp (new): the way to the login page and back, `next` written
-      with `encode`, read with `text` and compared with `same_origin`, in thirty lines.
-      - "Encoding (the reverse of decoding)" breaks 4: wanted `uri::encode(words, arena)`,
-        and a way to set the parameters of a query. First, because half of every program
-        with links is writing them, and a page that is to come back through `next` has to
-        escape it twice by hand today.
-      - `const auto server = uri::parse_authority(parts->authority);` breaks 1: wanted
-        `parts->host()`; `parse` has looked at the host already.
-      - `std::println(" not an address");` breaks 2: wanted `std::expected` with the place
-        and a text, "a space at 22". Weigh it against the size of a server's image.
-      - `std::byte room[8192];` breaks 1: wanted `uri::normalize(link)`, a `std::string`,
-        where there is a heap.
-      - `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
-        wanted `uri::same_origin(a, b)`. Two readers each found something that the example
-        had forgotten: a name and password before the host, and an address of no site.
-      - `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1:
-        wanted `form.text("user", arena)`, which cannot forget `plus::space`.
+  - [x] `json::read<settings>(text)` fills `std::string`, `std::vector` and `std::map`;
+        `json::members()` takes the names from the struct, and `or_default` lets a member
+        with its default be absent (decision 0255 items 1 to 5).
+  - [x] `place_of` and `explain` give the line and show it; `to_text` and `string_sink`
+        write to a `std::string`, and `writer_options::indent` indents (decision 0255).
+  - [x] `find`, `more`, `read_next`, `read_at` and `each` take parts of a text.
+  - [x] `json::most_memory<T>(bytes)` bounds what a stranger's text can fill, held by
+        `json_memory_test` to every byte asked of `operator new`.
+  - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
+        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`).
+  - [x] `basic_writer::value` of a `__float128` does not compile, whatever the compiler's
+        options (`json_gnu_test`; `log`'s is open in Batch 1).
+- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
+      and one part of an address exchanged or left out in one call. Target example:
+      examples/uri_links.cpp without its `find('#')`. The earlier target is
+      `uri_login.cpp` now (decision 0255).
+      - `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
+        breaks 2: wanted `const uri::site home("https://shop.example/");`, which throws at
+        the start. First: a misspelled `home` refuses every link and says nothing.
+      - "An address built from a `reference`" breaks 4: wanted
+        `uri::with_host(link, "cdn.example")`.
+      - `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
+        breaks 5: wanted `uri::without_fragment(link)`.
+      - Holds 1: the first program is one call for each question, with no memory to size.
       - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
         the results is the program's choice.
-      - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): writing that
-      cannot leave the buffer, as reading cannot today. Target example:
-      examples/field_coding_target.cpp (new): `write_named` for HTTP/2 and for HTTP/3 with
-      one writer and no pointer. Its users are `hpack` and `qpack`, so `insn.py` and
-      `footprint.py diff` of an image that links them come first; `qpack` is another
-      worker's while phase 11b is open.
-      - `n += fc::encode_string(out.data() + n, value);` breaks 1: wanted a writer over a
-        `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does
-        not fit. First: a forgotten size check writes past the end.
-      - `n += fc::encode_string(out.data() + n, name, true); // true: in small letters`
-        breaks 2: wanted `fc::lowercase`.
-      - `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3:
-        wanted the bits before a text as an argument, as for a number.
-      - `if (!size || *size > sizeof text)` breaks 2: wanted a function that gives the
-        `std::string_view`, or an error.
-      - Holds 4: the three pieces that both RFCs share are here, in both directions.
-      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `with_query`, `with_path`, `encode` and `normalize` put an address together, also
+        from a span of parameters, into a `std::string` or an arena (decision 0255 items
+        12 and 13).
+  - [x] `same_origin` and `resolve_same_origin` say whether a link stays on the site, held
+        to a real browser's answers by `uri_browser_test` (items 15 and 16).
+  - [x] `explain` shows the place and the reason of a refusal, never a password (item 17).
+  - [x] `text`, `host()` and `userinfo()` replace the steps through `decode` and
+        `parse_authority` (item 18).
+- [x] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): `writer` cannot
+      leave the buffer, and `read_integer` and `read_text` read one after another
+      (decision 0255 items 19 to 22). Shippable, as a fresh reader graded it;
+      `field_coding_write.cpp` is the target example. `hpack`, `qpack` and the calls that
+      they use are not edited.
+- [ ] `hpack` and `qpack` on `field-coding`'s `writer`, or numbers that say not to:
+      `insn.py` and `footprint.py diff` of `hello_web` before and after. They still check
+      sizes by hand and write through pointers. The Linux lead decides (decision 0255).
 - [ ] `web-json` ([guide](../libraries/net/web-json/USAGE.md)): the API and one line that
-      serves it, an error of your own as readable as the library's, and a test in one line
-      per request. Target example: examples/web_json_target.cpp (new): today's
-      `house.hpp`, a `main` of three lines, and "between 5 and 30" in the answer to 95
-      degrees. Most of it is `web`'s and `platforms/web-host`'s, so it waits for phase 12g
-      or is agreed with the Linux lead.
+      serves it, and an error from inside a function as readable as the library's. Target
+      example: examples/web_json_target.cpp (new): today's `house.hpp` and a `main` of
+      three lines. Most of what is left is `web`'s and `platforms/web-host`'s, so it waits
+      for phase 12g or is agreed with the Linux lead (the questions of decision 0255).
       - `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: wanted `web::run`
         as a library that a program outside this repository can link, and which listens to
         this machine only unless told otherwise. First, because half of the first program
         is this.
-      - `return web::unprocessable();` breaks 2: wanted
-        `web::problem(422, "between 5 and 30", "/wanted")`.
-      - `reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {`
-        breaks 1: wanted `web::testing::ask(app, "GET", "/rooms")`.
-      - `json::bounded<room, 8> rooms;` breaks 4: wanted `std::vector` and `std::string`,
-        with `json`'s item above.
-      - `inline std::span<const room> all_rooms(const house& h) { return h.rooms.span(); }`
-        breaks 5: wanted a `json::bounded<room, 8>` as a result, as a span of a local one
-        compiles and dangles. One more `body_writer`, and web-json's alone.
-      - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
-        is noticed, or a `std::string`.
+      - `return web::insufficient_storage();` breaks 2: wanted
+        `return web::problem{"no room for a ninth", ""};` with a status.
+      - "Only the body's own `check()` is asked" breaks 4: wanted that each member's is,
+        with its pointer, `/wishes/3/wanted`.
+      - Holds 3: a list's type, its bound and a route's limit are each one word in the
+        struct or the route.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] A body's `check()` is asked before the function, and what it finds is a 422 with
+        its text and pointer; a public `check()` of another form does not compile
+        (decision 0255 item 24).
+  - [x] `std::string`, `std::vector`, `std::map` and `std::span` in a body, a full heap a
+        503, and `std::vector`, `json::bounded` and `std::array` as results (items 23,
+        25).
+  - [x] `web::testing::ask(app, "GET", "/rooms")` tests a table without a server (item
+        26).
+  - [ ] A list as the whole body, `[...]`, is refused when it is compiled.
+  - [ ] With g++-14 and `-fsanitize=undefined`, a table with a `{...}` path does not
+        compile: "non-constant condition for static assertion", from
+        `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
+        fine). It is `web`'s, the Linux lead's.
 - [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
       with lengths, a section written whole, streams whose cut instructions and owed
       acknowledgments the library keeps, and the blocked-stream limit counted. Target

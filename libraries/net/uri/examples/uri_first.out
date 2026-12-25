@@ -1,18 +1,8 @@
-https://www.mybank.example@login.example/account?from=mail
-  goes to login.example
-  as www.mybank.example
-http://[2001:db8::7]:8080/status
-  goes to [2001:db8::7]
-  at port 8080
-/news/today.html
-  a place on the site where it stands
-mailto:ann@example.com
-  mailto, and no server
-https:/login.example/account
-  https, and no server
-///login.example/account
-  broken: no server after the //
-localhost:8080/status
-  localhost, and no server
-https://example.com/my report.pdf
-  not an address
+https://www.mybank.example@login.example/account goes to login.example
+http://[2001:db8::7]:8080/status goes to [2001:db8::7]
+/news/today.html names no server
+mailto:ann@example.com names no server
+https:/login.example/account names no server
+localhost:8080/status names no server
+no address: a space after https://example.com/my
+no address: a % without two hex digits behind it after https://***@example.com/100

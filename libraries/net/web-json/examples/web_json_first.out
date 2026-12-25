@@ -4,8 +4,10 @@ POST /rooms {"name": "bath", "wanted": 23}
   201 {"id":1,"name":"bath","wanted":23}
 PUT /rooms/0 {"name": "kitchen", "wanted": 18.5}
   200 {"id":0,"name":"kitchen","wanted":18.5,"measured":19.5}
+POST /readings {"list": [{"room": 0, "celsius": 20}, {"room": 1, "celsius": 17.5}]}
+  204
 GET /rooms
-  200 [{"id":0,"name":"kitchen","wanted":18.5,"measured":19.5},{"id":1,"name":"bath","wanted":23}]
+  200 [{"id":0,"name":"kitchen","wanted":18.5,"measured":20},{"id":1,"name":"bath","wanted":23,"measured":17.5}]
 GET /rooms/7
   404 Not Found
 
@@ -20,7 +22,7 @@ PUT /rooms/0 {"name": "the room under the stairs", "wanted": 18.5}
 PUT /rooms/0 {"name": "kitchen"
   400 {"title":"Bad Request","status":400,"detail":"unexpected end of text","pointer":""}
 PUT /rooms/0 {"name": "kitchen", "wanted": 95}
-  422 Unprocessable Content
+  422 {"title":"Unprocessable Content","status":422,"detail":"between 5 and 30","pointer":"/wanted"}
 PUT /rooms/0 (the same as text/plain)
   415 Unsupported Media Type
 PUT /rooms/0 (a body of 535 bytes)

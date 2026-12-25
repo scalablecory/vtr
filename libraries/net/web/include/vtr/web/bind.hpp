@@ -70,8 +70,9 @@ concept from_text = requires(std::string_view text) {
 
 // A handler parameter type read from the request body. An adapter component specializes
 // it for its types (`vtr::web-json`'s `<vtr/web/json.hpp>`) with `enabled` true and
-//   static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept;
-// which returns 0 when `out` was read, else the status to answer: a plain status, which
+//   static std::uint16_t read(const http::request& rq, http::response& rs, T& out);
+// noexcept unless T's own code may throw (what it throws goes where a handler's exception
+// goes), which returns 0 when `out` was read, else the status to answer: a plain status, which
 // the router answers as its own refusals (its reason phrase as the body), or one with
 // `body_answered` set when `read` wrote the response itself (the router then only counts
 // it). After a refusal the router rewinds the request's arena to before the binding. A

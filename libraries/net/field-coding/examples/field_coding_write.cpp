@@ -5,58 +5,55 @@
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/field_coding/huffman.hpp>
-#include <vtr/field_coding/integer.hpp>
+#include <vtr/field_coding/writer.hpp>
 
 namespace fc = vtr::field_coding;
 
 // guide: http2
 // Writes a header for HTTP/2 whose name is in appendix A of RFC 7541, as number `name`, 1 to
 // 61. A `secret` one is marked, so that no proxy on the way keeps it in its table.
-// Empty: `out` is too small.
-std::span<std::byte> write_known(std::span<std::byte> out, std::uint32_t name,
-                                 std::string_view value, bool secret) {
-  constexpr int prefix = 4; // 000sxxxx: the number of the name in the last 4 bits
-  if (fc::integer_size(name, prefix) + fc::string_size(value) > out.size())
-    return {};
-  std::size_t n = fc::encode_integer(out.data(), name, prefix, secret ? 0x10 : 0x00);
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+// Empty: `room` is too small.
+std::span<const std::byte> write_known(std::span<std::byte> room, std::uint32_t name,
+                                       std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.integer(name, 4, secret ? 0x10 : 0x00); // 000sxxxx: the number in the last 4 bits
+  out.string(value);
+  return out.written();
 }
 
 // The same for any other name. Number 0 says that the name follows as a text.
-std::span<std::byte> write_named(std::span<std::byte> out, std::string_view name,
-                                 std::string_view value, bool secret) {
-  if (1 + fc::string_size(name, true) + fc::string_size(value) > out.size())
-    return {};
-  out[0] = secret ? std::byte{0x10} : std::byte{0x00};
-  std::size_t n = 1;
-  n += fc::encode_string(out.data() + n, name, true); // true: in small letters
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+std::span<const std::byte> write_named(std::span<std::byte> room, std::string_view name,
+                                       std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.integer(0, 4, secret ? 0x10 : 0x00);
+  out.string(name, {.lowercase = true});
+  out.string(value);
+  return out.written();
 }
 // guide: end
 
 // guide: http3
-// Writes a header with a name of its own for HTTP/3 (RFC 9204, 4.5.6).
-std::span<std::byte> write_named_h3(std::span<std::byte> out, std::string_view name,
-                                    std::string_view value, bool secret) {
-  if (fc::string_size<3>(name, true) + fc::string_size(value) > out.size())
-    return {};
-  std::size_t n = fc::encode_string<3>(out.data(), name, true);
-  out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+// Writes a header with a name of its own for HTTP/3 (RFC 9204, 4.5.6): 001shxxx, where the
+// length of the name begins in the last 3 bits.
+std::span<const std::byte> write_named_h3(std::span<std::byte> room, std::string_view name,
+                                          std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.string(name, {.prefix = 3, .bits = secret ? 0x30 : 0x20, .lowercase = true});
+  out.string(value);
+  return out.written();
 }
 // guide: end
 
 // guide: constant
-constexpr std::string_view server = "vtr";
-constexpr std::uint32_t server_name = 54; // HTTP/2's number for "server"
+constexpr auto write_server = [](std::span<std::byte> room) {
+  fc::writer out(room);
+  out.integer(54, 4); // HTTP/2's number for "server"
+  out.string("vtr");
+  return out.needed();
+};
 constexpr auto server_header = [] {
-  std::array<std::byte, fc::integer_size(server_name, 4) + fc::string_size(server)> out{};
-  const std::size_t n = fc::encode_integer(out.data(), server_name, 4, 0x00);
-  fc::encode_string(out.data() + n, server);
+  std::array<std::byte, write_server({})> out{};
+  write_server(out);
   return out;
 }();
 // guide: end

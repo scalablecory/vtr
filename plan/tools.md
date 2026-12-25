@@ -2055,7 +2055,8 @@ Done:
   no line a spec quotes changed. (12l usage6, 2026-12-25.)
 - [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
   whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
-  `Untrusted input:` line. (12l usage6, 2026-12-25.)
+  `Untrusted input:` line. (12l usage6, 2026-12-25.) A second worker met it: 1,760 lines
+  of 12m's file, with others' items. Refuse `--fix` on a whole file under `plan/`, too.
 
 ## H. Perf, bench and the lock
 
@@ -2679,6 +2680,15 @@ Done:
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
+  runs `git diff --check` on what is staged, and `tools/boards.py check` (10 s) when a
+  component changed: a stale board page stopped a gate after 93 s, and a blank line at a
+  file's end came as far as the lead's merge. `mutate.py --since` selects no old entry
+  when a `CMakeLists.txt` only gains a target (it took all 283 of a component, 114 of them
+  as "build"). `check.py test` prints a skip known on this machine as `[SKIP]` with its
+  reason, not as `[FAIL]`. `sessions/stats.py --waits FILE`: each wait of over a minute, and
+  the command it was for. `check.py gate` says, on a machine with the windows-clang
+  toolchain, when a component that preset builds has not passed there at this code.
 - [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
   (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
   round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source

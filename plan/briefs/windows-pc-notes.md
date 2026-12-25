@@ -20,8 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
-- **Four questions on `web`, from 12m's batch on JSON and web addresses** (decision 0255,
-  being built; nothing of yours changes meanwhile, and the batch does not wait):
+- **JSON, web addresses and header bytes** (decision 0255, landed): `json::read<T>(text)`
+  fills texts, lists and maps of the standard library; `uri::resolve_same_origin` puts a
+  stranger's link together and refuses one that leaves the site; `field-coding` has a
+  writer; a body's `check()` in `web-json` answers 422, and `web::testing::ask` tests a table
+  without a server. No call that you use changed. `hello_web`: 48 bytes of code less on
+  x86-64, 16 of constants more. For you:
+  - g++-14 with `-fsanitize=undefined` does not compile a `web` table with a `{...}` path
+    ("non-constant condition for static assertion", `web/detail/table.hpp`); Clang does.
+  - `web-json` changed after its run on Hyper-V, so its row in
+    `platforms/support/hyperv-x86_64.md` says so.
+- **Four questions on `web`, from the same batch** (nothing waits for them):
   1. May `web::run` become a library that a program outside this repository can link, and
      listen to this machine only, unless told otherwise? The first program of `web-json` is
      half pools and set-up today.

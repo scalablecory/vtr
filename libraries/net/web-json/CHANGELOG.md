@@ -4,11 +4,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A body may have `std::string`, `std::vector`, `std::map` and `std::span<const T>`
+  members, and `json::members` (decision 0255). A full heap is a 503. A type's
+  `std::optional<web::problem> check() const` is asked before the handler; what it finds
+  is a 422. `std::vector<T>`, `json::bounded<T, N>` and `std::array<T, N>` are results.
+  `web::testing::ask`, in `vtr/web/testing/ask.hpp`, asks a router without a network. A
+  problem whose text is not UTF-8 is its status alone. A type without containers and
+  without a `check()` is read and answered as it was. The usage guide shows all of it.
+  Known hazards (README): "A small body can fill much memory", "A `std::string_view` or
+  `std::span` member of a parameter dangles after the request", "Only the body's own
+  `check()` is asked". A type with a `check` of another form, or a member's alone, is no
+  body: it does not compile.
 - A usage guide, `USAGE.md`, with a server and its tests, `web_json_first` and
   `web_json_check`, in place of `web_json_example`. Known hazards (README): "A returned
-  `std::span<const T>` is read after the handler has returned", "A long result holds all of
-  its buffers until it is sent", "A 500 for a result that cannot be written comes after the
-  handler has run".
+  `std::span<const T>` is read after the handler has returned", "A long result holds all
+  of its buffers until it is sent", "A 500 for a result that cannot be written comes after
+  the handler has run".
 - A result longer than the response buffer goes on into further buffers (http's
   `response::write`, decision 0124 item 1): 500 only when none is left.
 - Its tests, fuzz target, benchmark and example hand the router requests over an
@@ -24,8 +35,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   first bad member).
 - A request body with a Content-Encoding other than `identity` is 415 with
   `Accept-Encoding: identity` (RFC 9110 15.5.16); it was read as JSON. The media type
-  check skips a `;` inside a quoted parameter value and unquotes a quoted charset (RFC 9110
-  5.6.4); it split the value there.
+  check skips a `;` inside a quoted parameter value and unquotes a quoted charset (RFC
+  9110 5.6.4); it split the value there.
 - The body parameter specializes `web::body_parameter` (web's trait, renamed from
   `web::body_reader`); the router has pulled the body into the request's arena before it
   reads, so a body is not bounded by a connection buffer, only by `limits.max_body`.
