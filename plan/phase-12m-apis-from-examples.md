@@ -1726,6 +1726,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `machine::board_check<my_board, machine::has_dma, machine::has_console>`.
       - [ ] No driver in `hal/` uses `transfers`: each has a ring and its own record of
         what is in flight. It has run against models only.
+      - [ ] A file in `tests/freestanding/` instantiates `transfers`: today the 32-bit
+        probes would miss a fault there.
       - Holds 3: the board, the port and the domain are types of the user's own.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [x] `regs` ([guide](../libraries/platform/regs/USAGE.md)): graded shippable
@@ -3002,6 +3004,9 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             an interrupt, which lets the level interrupt go. `poll()` does not, or every
             round of the loop would read a register (`executor_on_line_test`,
             `kernel_guides_cadence_qemu`).
+      - [ ] `exec::on_line` refuses, when it compiles, a device whose `acknowledge()` it
+            cannot use. And one `run` for the takers of `usb::sockets` and a network,
+            which a program now starts one by one.
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.

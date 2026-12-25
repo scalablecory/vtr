@@ -212,6 +212,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
 (`examples/contour-wav/*mutations.json`), the library's `tests/README.md` names it.
 - Format a file before writing its entries, and copy each `from` from the file, never
   retype it.
+- An object over two implementations (two chips behind one socket): try each line of the
+  object with the implementation that does not do the same by itself, or its mutant lives.
 - Before you explain a survivor, print the input that should reach its line: the test may
   never pass it.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and

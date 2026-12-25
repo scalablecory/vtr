@@ -653,7 +653,10 @@ Done:
   fails. (From the exfat-defects self-review, 2026-12-24.)
 - [ ] **C75.** `check.py gate` prints an estimate of its time first, and skips a component
   whose inputs have not changed since its last passing gate. A gate of seven components took
-  22 min 36 s, of a limit of 20. (From the drive-for-exfat self-review, 2026-12-25.)
+  22 min 36 s, of a limit of 20, and another of seven 31. It also runs what `precheck` runs
+  first, the 32-bit link probes among it, and stops there when that fails: two batches lost
+  ten minutes each to a fault that the probe finds in one. (From the drive-for-exfat,
+  network-socket and machine self-reviews, 2026-12-25.)
 - [ ] **C76.** `check.py test` marks each test over 60 s, on every preset:
   `audio_meter_loudness_test` took 115.7 s on linux-aarch64 and nothing said so. (From the
   12m audio self-review, part three, 2026-12-24.)
@@ -1227,6 +1230,10 @@ Done:
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
 - [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
+  Two batches met it. `--check-spec` fails when it cannot read the tests of a preset that
+  changed. (Also from the 12m network-socket self-review, 2026-12-25.)
+- [ ] **E80.** `footprint.py diff` says that the base has no such target before it builds the
+  base. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
   its function, the file's scope, a build file) and `--reasons entry,function` chooses by
   it: 196 entries were named after a batch, and 12 of them could have a new verdict. (From
@@ -2523,6 +2530,8 @@ Done:
   first level only. (From the fat-defects self-review, 2026-12-24.)
 - [ ] **N65.** `probe.py --test-main` for a probe that includes a test file. (From the 12m time
   self-review, 2026-12-24.)
+- [ ] **N66.** `probe.py --like TARGET` links what that target links. (From the 12m machine
+  self-review, 2026-12-25.)
 - [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
   PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
   2026-12-24.)
