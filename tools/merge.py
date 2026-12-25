@@ -292,31 +292,7 @@ def commit_step(root, args):
 
 # -- check
 
-def look(root):
-    """The checks of the lines themselves, as a command that `check` runs beside the others:
-    what `git diff --check` finds, and paths of this home directory in added lines."""
-    base = base_of(root)
-    bad = []
-    # Conflict markers count in every file, white space not in a corpus.
-    for line in git(root, 'diff', '--check', base).stdout.splitlines():
-        if 'conflict marker' in line:
-            bad.append(line)
-    bad += [line for line in git(root, 'diff', '--check', base, '--', '.',
-                                 ':(exclude,glob)**/fuzz/**').stdout.splitlines()
-            if not line.startswith('+') and 'conflict marker' not in line]
-    home = os.path.expanduser('~').rstrip('/') + '/'
-    path = None
-    for line in git(root, 'diff', '--unified=0', '--no-color', base).stdout.splitlines():
-        if line.startswith('+++ '):
-            path = line[4:].removeprefix('b/')
-        elif line.startswith('+') and home in line and len(home) > 2:
-            bad.append('%s: a path of your home directory: %s' % (path, line[1:].strip()[:80]))
-    bad += ['%s: still in conflict' % f for f in unmerged(root)]
-    print('\n'.join(bad))
-    return 1 if bad else 0
-
-
-ALWAYS = ('plan', 'docs', 'indexes', 'decisions', 'usage')
+ALWAYS = ('plan', 'docs', 'indexes', 'decisions', 'usage', 'boards')
 
 
 def checks_of(root):
@@ -324,9 +300,7 @@ def checks_of(root):
     and what it leaves to `ci.sh deps`."""
     mine = [(name, cmd, (lambda f: True) if name in ALWAYS else reads)
             for name, cmd, reads in commit_checks.CHECKS]
-    mine += [('boards', ['tools/boards.py', 'check'], lambda f: True),
-             ('source-lint', ['tools/lint/source_lint.py', '--all'], lambda f: True),
-             ('lines', [os.path.join(TOOLS, 'merge.py'), '-C', root, 'look'], lambda f: True)]
+    mine.append(('source-lint', ['tools/lint/source_lint.py', '--all'], lambda f: True))
     return [c for c in mine if os.path.exists(os.path.join(root, c[1][0]))]
 
 
@@ -432,10 +406,9 @@ def main(argv=None, root=ROOT):
     p = sub.add_parser('push')
     p.add_argument('commit', nargs='?')
     p.add_argument('--dry-run', action='store_true')
-    sub.add_parser('look')
     a = ap.parse_args(argv)
     steps = {'start': start, 'check': check_step, 'tests': merge_tests.tests, 'push': push,
-             'commit': commit_step, 'look': lambda root, _: look(root)}
+             'commit': commit_step}
     try:
         return steps[a.step](os.path.abspath(a.root), a)
     except (RuntimeError, proven.Unreadable, cmake_tests.Unsupported) as e:

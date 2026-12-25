@@ -50,8 +50,8 @@ def out_of_time(props, out):
 def run_all(build_dir, tests, most, run, tell):
     """Runs `tests`, [(name, (command, properties))], `most` at a time: `run(test)` in a thread
     of its own gives (status, output, seconds, ...), and `tell(test, that)` prints it, in the
-    order of `tests` but for those that run alone, last; 1 when a `tell` gave 1."""
-    status, before, times = 0, read_costs(build_dir), {}
+    order of `tests` but for those that run alone, last; what each `tell` gave."""
+    statuses, before, times = [], read_costs(build_dir), {}
     last = [t for t in tests if alone(t[1][1])]
     pool = ThreadPoolExecutor(most)
     try:
@@ -64,12 +64,12 @@ def run_all(build_dir, tests, most, run, tell):
                 last.append(t)
                 continue
             times[t[0]] = result[2]
-            status |= tell(t, result)
+            statuses.append(tell(t, result))
             sys.stdout.flush()
         for t in last:
             result = run(t)
             times[t[0]] = result[2]
-            status |= tell(t, result)
+            statuses.append(tell(t, result))
     except KeyboardInterrupt:
         # A thread cannot be interrupted, and the pool would wait for each. When this process
         # goes, the supervisor over each test ends it (tools/mutate/contain.py).
@@ -80,7 +80,7 @@ def run_all(build_dir, tests, most, run, tell):
     finally:
         pool.shutdown(cancel_futures=True)
     keep_costs(build_dir, before, times)
-    return status
+    return statuses
 
 
 def cost_file(build_dir):

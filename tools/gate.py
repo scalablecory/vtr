@@ -23,6 +23,7 @@ import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
 import registry  # noqa: E402  cmake/registry.json
+import sweep  # noqa: E402  each changed public header alone
 from ci import deps_passed  # noqa: E402  a pass of `ci.sh deps` at this very tree
 from mutate import proven  # noqa: E402  the content of the tree's files
 from tidy_profiles import absent_here  # noqa: E402
@@ -319,9 +320,9 @@ def cmd_gate(args):
     own = {n: component_steps(n, dirs[n], args.presets, own_steps[n]) for n in names}
     whole = steps == set(GATE_STEPS)
     memory = Memory({n: own[n] for n in names if not left_out[n]}, dirs, force_standalone) \
-        if whole else None
+        if 'tests' in steps else None
     again = getattr(args, 'again', False)
-    same = memory.unchanged() if memory and not again else {}
+    same = memory.unchanged() if memory and whole and not again else {}
     # What the checks of precheck do for all components needs no step of its own.
     done = PROBE_32_BIT if whole else ()
 
@@ -448,6 +449,10 @@ def cmd_gate(args):
                                 ('the link probe', probe_ok)) if not good]
     if shared:
         print('gate %s: %s failed (shared by all)' % (name, ' and '.join(shared)))
+    note = windows_note({n: dirs[n] for n in names if not left_out[n]}) \
+        if ok and 'tests' in steps else None
+    if note:
+        print(note)
     if progress.not_run():
         print('gate %s: %s' % (name, progress.not_run()))
     if progress.stopped:
@@ -545,6 +550,31 @@ class Memory:
                 pass  # what it was built from cannot be told, so it runs again
         gate_record.record(tree, name, self.dirs[name], steps, self.start,
                            tests={step: ran for step, (_, _, ran) in built.items()})
+
+
+WINDOWS = 'windows-clang'
+
+
+def windows_note(dirs):
+    """What a gate that passed says of the components `dirs`, {name: directory}, that have tests
+    on windows-clang which no gate here passed on these same files, or None. No gate runs them by
+    itself but a Windows backend's, and a test failed there after a green gate. Nothing where
+    that toolchain is not installed."""
+    if absent_here(WINDOWS):
+        return None
+    try:
+        there = set(cmake_tests.test_dirs(WINDOWS, ROOT).values())
+        tree = gate_record.Tree(ROOT, {n: d for n, d, _, _ in check.components()})
+    except (cmake_tests.Unsupported, proven.Unreadable, OSError, ValueError, KeyError,
+            IndexError):
+        return None
+    missing = [n for n, cdir in dirs.items() if not registry.header_set(n)
+               and any(d == cdir or d.startswith(cdir + '/') for d in there)
+               and not any(gate_record.passed(tree, n, [step_name('tests', WINDOWS, cases)])
+                           for cases in (None, '+interop'))]
+    return missing and '[note] not passed on windows-clang at this code: %s; tools/check.py ' \
+        'gate %s --presets windows-clang --only tests' % (
+            ', '.join(missing), ','.join(missing)) or None
 
 
 # The presets a gate falls back on, for a component with no test on its usual ones.
@@ -801,12 +831,15 @@ DOCUMENT_CHECKS = (('docs', ['tools/check-deps/docs_check.py']),
                    ('indexes', ['tools/indexes.py', 'check']),
                    ('plan', ['tools/plan.py', 'check']),
                    ('decisions', ['tools/decisions.py', 'check']))
+# The changed public headers, each compiled alone: 0.3 s for one, 3 s for forty.
+HEADER_JOBS, HEADER_SECONDS = 4, 60
 
 
 def cmd_precheck(args):
     """The checks a gate fails late or often on that need no test: the document checks of
     `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
-    is rewritten), that clang-tidy will find each changed .cpp of these components, the
+    is rewritten), that clang-tidy will find each changed .cpp of these components, that each
+    changed public header compiles as the first of a source (tools/sweep.py --alone), the
     release check (README fields, names, counts, test file names) and the link probe on the
     two 32-bit presets. All run, whatever fails."""
     names = [n for n in args.component.split(',') if n]
@@ -840,6 +873,12 @@ def prechecks(names, dirs, base, fix, probe):
     changed = [f for f in check.changed_files(base) if f.endswith('.cpp')
                and f.startswith(check.TIDY_DIRS) and f.startswith(inside)]
     step('tidy coverage', tidy_coverage(changed))
+    headers = [f for f in check.changed_files(base) if f.startswith(inside)
+               and sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
+    # 2, "not all could be checked here", is said on a line and fails nothing: the tests of
+    # another preset compile them.
+    step('headers alone', not headers or sweep.alone(
+        headers, HEADER_JOBS, time.monotonic() + HEADER_SECONDS) != 1)
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
     for n in names:
         if n not in checked:

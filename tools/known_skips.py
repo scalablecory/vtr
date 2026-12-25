@@ -1,5 +1,5 @@
 """Which tests skipped in a ctest run, why, and whether that skip is known on this machine: used
-by `check.py gate` and `merge.py tests` to tell a missing tool from a failure. A known skip is
+by `check.py test` and `check.py gate` to tell a missing tool from a failure. A known skip is
 still no pass.
 
 tools/known_skips.json is the data: a machine by a name that says nothing of its owner, the
@@ -65,6 +65,15 @@ def why_known(preset, test, reasons, known):
             return None
         found.append(why)
     return ', '.join(dict.fromkeys(found)) or None
+
+
+def why(preset, test, out, known):
+    """Why this machine is known to skip `test`, or None; `out` is the output of `ctest -V` on it
+    alone, or of its program."""
+    reasons = skipped(out).get(test)
+    if reasons is None:
+        reasons = [m.group(1).strip() for m in map(REASON.search, out.splitlines()) if m]
+    return why_known(preset, test, reasons, known)
 
 
 def split(preset, out, known):

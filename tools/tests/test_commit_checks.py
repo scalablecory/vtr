@@ -14,8 +14,8 @@ _spec = importlib.util.spec_from_file_location('commit_checks', TOOLS / 'commit_
 commit_checks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(commit_checks)
 
-EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'usage',
-         'tool-tests']
+EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'usage', 'lines',
+         'deps', 'boards', 'tool-tests']
 # Stands for each check: prints its arguments, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
@@ -37,7 +37,8 @@ class CommitChecks(unittest.TestCase):
         for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
                   'README.md', 'tools/README.md', 'tools/a.py', 'tools/a_mutations.json',
                   'cmake/registry.json', 'libraries/a.hpp', 'libraries/a_mutations.json',
-                  'libraries/a/USAGE.md', 'libraries/a/examples/a.out'):
+                  'libraries/a/USAGE.md', 'libraries/a/examples/a.out', 'libraries/a/README.md',
+                  'platforms/support/a.json', 'tools/check-deps/rules.json'):
             self.write(f, 'one\n')
         self.commit()
 
@@ -74,24 +75,28 @@ class CommitChecks(unittest.TestCase):
 
     def test_a_change_runs_the_checks_that_read_it(self):
         for path, needed in (
-                ('README.md', ['docs', 'decisions']),
-                ('PLAN.md', ['plan', 'docs', 'decisions']),
-                ('plan/a.md', ['plan', 'docs', 'indexes', 'decisions']),
-                ('design/decisions/0001-a.md', ['docs', 'indexes', 'decisions']),
-                ('research/a.md', ['docs', 'indexes', 'decisions']),
-                ('tools/a.py', ['docs', 'decisions', 'py_lint', 'check-spec', 'tool-tests']),
-                ('tools/README.md', ['docs', 'decisions']),
-                ('tools/a_mutations.json', ['docs', 'decisions', 'check-spec']),
+                ('README.md', []),
+                ('PLAN.md', ['plan']),
+                ('plan/a.md', ['plan', 'indexes']),
+                ('design/decisions/0001-a.md', ['indexes']),
+                ('research/a.md', ['indexes']),
+                ('tools/a.py', ['py_lint', 'check-spec', 'tool-tests']),
+                ('tools/README.md', []),
+                ('tools/a_mutations.json', ['check-spec']),
+                ('tools/check-deps/rules.json', ['check-spec', 'deps', 'tool-tests']),
                 ('cmake/registry.json',
-                 ['docs', 'decisions', 'check-spec', 'usage', 'tool-tests']),
-                ('tools/plan.py', EVERY),
-                ('libraries/a.hpp', ['docs', 'decisions', 'check-spec']),
-                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec']),
-                ('libraries/a/USAGE.md', ['docs', 'decisions', 'usage']),
-                ('libraries/a/examples/a.out', ['docs', 'decisions', 'check-spec', 'usage'])):
+                 ['check-spec', 'usage', 'deps', 'boards', 'tool-tests']),
+                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards')]),
+                ('libraries/a.hpp', ['check-spec', 'deps', 'boards']),
+                ('libraries/a/README.md', []),
+                ('platforms/support/a.json', ['check-spec', 'boards']),
+                ('libraries/a_mutations.json', ['check-spec', 'boards']),
+                ('libraries/a/USAGE.md', ['usage']),
+                ('libraries/a/examples/a.out', ['check-spec', 'usage', 'boards'])):
+            needed = [c for c in EVERY if c in {'docs', 'decisions', 'lines', *needed}]
             with self.subTest(path):
                 text = (self.root / path).read_text()
-                self.write(path, text + '\n')
+                self.write(path, text + 'two\n')
                 self.assertEqual(self.ran(), needed)
                 self.git('add', '-A')
                 self.assertEqual(self.ran(), needed)  # staged
@@ -126,7 +131,7 @@ class CommitChecks(unittest.TestCase):
         self.write('tools/a.py', 'theirs\n')
         self.commit()
         self.git('checkout', '-q', here)
-        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions'])
+        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions', 'lines'])
 
     def test_an_unknown_revision_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, \
@@ -154,6 +159,15 @@ class CommitChecks(unittest.TestCase):
         self.write('fail', 'tools/lint/py_lint.py')
         self.assertIn('ran tools/lint/py_lint.py --changed %s\n' % base,
                       self.run_it('--since', base)[1])
+
+    def test_check_deps_is_given_the_sources_and_cmake_files(self):
+        self.write('fail', 'tools/check-deps/check_deps.py')
+        for path in ('libraries/a/src/b.cpp', 'libraries/a/CMakeLists.txt', 'README.md'):
+            self.write(path, 'two\n')
+        ran = 'ran tools/check-deps/check_deps.py --commit'
+        self.assertIn(ran + ' libraries/a/CMakeLists.txt libraries/a/src/b.cpp\n',
+                      self.run_it()[1])
+        self.assertIn(ran + '\n', self.run_it('--all')[1])
 
     def test_the_tool_tests_are_given_the_files_they_may_read(self):
         self.write('fail', 'tools/ci/unit_tests.py')
