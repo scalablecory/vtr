@@ -12,8 +12,6 @@
 #include <vtr/testing/testing.hpp>
 
 using vtr::fmath::chi2_test;
-using vtr::fmath::compare_shares;
-using vtr::fmath::normal_cdf;
 using vtr::fmath::share_interval;
 
 namespace {
@@ -166,38 +164,6 @@ TEST_CASE("fmath: share_interval says what polls of each size can") {
     CHECK_EQ(none->from, yes / 10);
     CHECK_EQ(none->to, yes / 10);
   }
-}
-
-TEST_CASE("fmath: compare_shares tells whether two groups differ") {
-  // The normal test of two shares: z^2 = (0.61 - 0.52)^2 / (0.565 * 0.435 * 2 / 100).
-  const auto near_each_other = compare_shares(52, 100, 61, 100);
-  CHECK(near(near_each_other->statistic, 0.0081 / 0.0049155, 1e-12));
-  CHECK_EQ(near_each_other->degrees, 1);
-  CHECK(
-      near(near_each_other->p_value, 2 * normal_cdf(-vtr::fmath::sqrt(0.0081 / 0.0049155)), 1e-10));
-  CHECK(near(near_each_other->least_expected, 43.5, 1e-12));
-  CHECK(compare_shares(520, 1000, 610, 1000)->p_value < 0.0001);
-  // Groups of different sizes, in either order, and with the same share.
-  const auto one = compare_shares(5, 40, 30, 100), other = compare_shares(30, 100, 5, 40);
-  CHECK(near(one->statistic, 14.0 / 3, 1e-12)); // 25/10 + 25/30 + 25/25 + 25/75
-  CHECK(near(one->p_value, other->p_value, 1e-12));
-  CHECK(compare_shares(10, 20, 50, 100)->p_value > 0.999);
-  // Counting who said no gives the same answer, also when nearly everybody said yes.
-  const auto rare = compare_shares(20, 1e15, 45, 1e15);
-  const auto usual = compare_shares(1e15 - 20, 1e15, 1e15 - 45, 1e15);
-  CHECK(near(usual->p_value, rare->p_value, 1e-12));
-}
-
-TEST_CASE("fmath: compare_shares has no answer where there is none") {
-  CHECK(!compare_shares(0, 10, 0, 20)); // nobody said yes
-  CHECK(!compare_shares(10, 10, 20, 20));
-  CHECK(!compare_shares(0, 0, 5, 10));
-  CHECK(!compare_shares(5, 10, 0, 0));
-  CHECK(!compare_shares(11, 10, 5, 10));
-  CHECK(!compare_shares(5, 10, 11, 10));
-  CHECK(!compare_shares(-1, 10, 5, 10));
-  CHECK(!compare_shares(5, inf, 5, 10));
-  CHECK(!compare_shares(5, 10, no_number, 10));
 }
 
 TEST_CASE("fmath: share_interval has no answer where there is none") {

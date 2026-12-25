@@ -185,26 +185,12 @@ void show(int yes, int asked) {
 }
 ```
 
-The next question comes at once: is it different in another town? The output below has
-both, and more people for each.
-
-<!-- example: examples/fmath_poll.cpp#towns -->
-```cpp
-// 52 of 100 people here, 61 of 100 there; then ten times as many.
-if (const auto towns = vtr::fmath::compare_shares(52, 100, 61, 100))
-  std::printf("luck alone puts two towns so far apart in %.2f of all cases\n", towns->p_value);
-if (const auto towns = vtr::fmath::compare_shares(520, 1000, 610, 1000))
-  std::printf("with ten times as many people, in %.5f\n", towns->p_value);
-```
-
 <!-- output: examples/fmath_poll.out -->
 ```text
    52 of   100: between 42% and 62%
   520 of  1000: between 49% and 55%
  5200 of 10000: between 51% and 53%
     3 of     3: between 44% and 100%
-luck alone puts two towns so far apart in 0.20 of all cases
-with ten times as many people, in 0.00005
 ```
 
 Only 10,000 answers show a majority. And three of three do not make 100%, which is why
@@ -212,11 +198,8 @@ this formula, Wilson's, is a better choice than the one that most people remembe
 average it is right for 95 of 100 such polls, though for less when nearly everybody, or
 nearly nobody, says yes. `share_interval(yes, asked, 0.99)` is more careful, and wider.
 
-Two towns are not different because one has the larger share: 52 and 61 of 100 mean
-little. Ask `compare_shares`, not whether the two ranges overlap, which misses real
-differences. It is for two groups of different people, as when each visitor sees one of
-two pages. Like `chi2_test` it needs enough of them: with 3 of 3 against 0 of 3,
-`least_expected` is 1.5, and the answer of 0.01 should be 0.1.
+Do not compare two towns by whether their ranges overlap: that misses real differences,
+and a test for two shares is not here yet.
 
 All of this holds for people picked at random from everybody. Visitors of a tea shop, or
 whoever cared to answer, say nothing about the others, however many they are.
@@ -225,10 +208,10 @@ whoever cared to answer, say nothing about the others, however many they are.
 
 Nothing here throws or sets `errno`.
 
-- **`chi2_test`, `share_interval` and `compare_shares` give an empty `std::optional`** for
+- **`chi2_test` and `share_interval` give an empty `std::optional`** for
   a question without an answer: counts that are all 0, or negative; only one count;
   something expected that is not above 0; nobody asked, or more people who said yes than
-  were asked; two groups that all said yes; a confidence that is not between 0 and 1, such
+  were asked; a confidence that is not between 0 and 1, such
   as 95 for 0.95. Use the `if` of the examples: `->` on an empty one reads a number that
   means nothing, often 0. Counts and proportions of different lengths are a mistake in the
   program, which ends with a message.

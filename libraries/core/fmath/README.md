@@ -18,7 +18,7 @@ it in use.
 - `vtr/fmath/single.hpp`: C's functions for `float`, in whole-number arithmetic: `sqrtf`,
   `cbrtf`, `hypotf`, `expf`, `expm1f`, `logf`, `log1pf`, `powf`, `sinf`, `cosf`, `tanf`,
   `asinf`, `acosf`, `atanf`, `atan2f` (decision 0253).
-- `vtr/fmath/statistics.hpp`: `chi2_test`, `share_interval` and `compare_shares`, whose
+- `vtr/fmath/statistics.hpp`: `chi2_test` and `share_interval`, whose
   answers are optional.
 
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
@@ -107,7 +107,7 @@ reduced with 96 of the 224 bits of 2/pi that a `float` can need.
 Examples: `examples/fmath_first.cpp` (a dimmer's table, computed by the compiler),
 `examples/fmath_tilt.cpp` (a spirit level, in `float`), `examples/fmath_dice.cpp` (a
 chi-squared test), `examples/fmath_kicks.cpp` (the same against a formula),
-`examples/fmath_poll.cpp` (the interval of a share, and two shares compared).
+`examples/fmath_poll.cpp` (Wilson's interval of a share).
 
 Untrusted input: none (numbers, not bytes).
 Footprint gate: `fmath_footprint`.
@@ -116,7 +116,7 @@ Footprint gate: `fmath_footprint`.
 - `include/vtr/fmath/fmath.hpp`: the functions for `double` and the distributions.
 - `include/vtr/fmath/sqrt.hpp`: `sqrt` and the classification of doubles alone.
 - `include/vtr/fmath/angles.hpp`: `tan`, `asin`, `acos`.
-- `include/vtr/fmath/statistics.hpp`: `chi2_test`, `share_interval`, `compare_shares`.
+- `include/vtr/fmath/statistics.hpp`: `chi2_test`, `share_interval`.
 - `include/vtr/fmath/single.hpp`: the functions for `float`.
 - `include/vtr/fmath/detail/single_impl.hpp`,
   `include/vtr/fmath/detail/single_tables.hpp`: their bodies and coefficients.
@@ -153,7 +153,8 @@ Pure functions. No allocation.
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
 ## Not supported
-The gamma function of negative arguments, the beta and t distributions (not needed yet),
+The gamma function of negative arguments, a test for the difference between two shares
+(decision 0253, "Not now"), the beta and t distributions (not needed yet),
 the distributions for `float`, rounding modes other than round to nearest.
 
 ## Verification
@@ -167,7 +168,7 @@ double; the example and the benchmark run there.
 
 `fmath_single_test` (6 cases) compares the functions for `float` with `long double`, each
 special value with each, and constants with run time; `fmath_angles_test` (3 cases) does
-so for `tan`, `asin` and `acos`; `fmath_statistics_test` (10 cases) compares with exact
+so for `tan`, `asin` and `acos`; `fmath_statistics_test` (8 cases) compares with exact
 tails and checks each question without an answer. `fmath_contracted_test` runs the
 accuracy tests for `double` where the compiler joins multiplies and adds (`linux-fma`,
 `linux-aarch64`).

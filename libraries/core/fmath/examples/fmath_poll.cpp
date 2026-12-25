@@ -1,4 +1,4 @@
-// 52 of 100 people prefer tea. What does that say about everybody? And do two towns differ?
+// 52 of 100 people prefer tea. What does that say about everybody? And 520 of 1000?
 #include <cstdio>
 #include <vtr/fmath/statistics.hpp>
 
@@ -15,12 +15,4 @@ int main() {
   show(520, 1000);
   show(5200, 10000);
   show(3, 3);
-
-  // guide: towns
-  // 52 of 100 people here, 61 of 100 there; then ten times as many.
-  if (const auto towns = vtr::fmath::compare_shares(52, 100, 61, 100))
-    std::printf("luck alone puts two towns so far apart in %.2f of all cases\n", towns->p_value);
-  if (const auto towns = vtr::fmath::compare_shares(520, 1000, 610, 1000))
-    std::printf("with ten times as many people, in %.5f\n", towns->p_value);
-  // guide: end
 }

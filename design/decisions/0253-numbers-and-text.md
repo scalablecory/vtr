@@ -374,8 +374,6 @@ if (const auto scale = points.fit())
     guide says what that means.
   - `share_interval(yes, asked, 0.95)`: `from` and `to`, by Wilson's formula, never
     outside 0 to 1.
-  - `compare_shares(52, 100, 61, 100)`: `chi2_test`'s result for two groups. The guide's
-    second reader missed it: it is what comes after the first poll.
 - **19. `float`, in `<vtr/fmath/single.hpp>`:** `sqrtf`, `expf`, `expm1f`, `logf`,
   `log1pf`, `powf`, `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `atan2f`, `cbrtf`
   and `hypotf`. They calculate in `float` and whole numbers only, which is the point of
@@ -455,7 +453,6 @@ along.
 | `wide::to<T>` | no value | does not compile | | 123 from 256 bits to 64 |
 | `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | 479 beside `chi2_sf` |
 | `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | 506 beside `normal_quantile` |
-| `compare_shares` | | no value for a NaN or a `yes` outside 0 to its `asked` | no value for an empty group, or when all or none said yes | 703 beside `chi2_sf` |
 | `fit_line` and the other fits | no value for an overflow | no value | no value | 1,802 for a line, 2,047 for a parabola, 3,226 for two inputs |
 | `sinf` and the others | infinite, as C has it | NaN | | 487 (`cbrtf`) to 1,588 (`powf`), 73 for `sqrtf`; all fifteen 7,147 |
 
@@ -481,7 +478,8 @@ them.
 
 - Lines of several parts, and columns in a buffer: 12j. Signs for positive numbers.
 - Upper-case hexadecimal, hexadecimal of `wide`'s numbers, and other bases.
-- The difference between two shares ("is B better than A?").
+- The difference between two shares ("is B better than A?"). The guide's second reader
+  asks for it: it comes after the first poll.
 - The t distribution, and with it the average of a few measurements, and the range in
   which one new answer of a fit lies. It needs the incomplete beta function. The guides
   name the gap.
