@@ -1,0 +1,91 @@
+// The knobs of an effect on one output, for a program that turns them (decision 0254 items 11
+// to 13):
+//
+//   audio_effect::settings<night> settings(store);
+//   night now = settings.load();
+//   now.hold = 18;
+//   settings.save(now);          // heard at once, if the output plays
+//   settings.set_strength(0.5);
+//   settings.turn_off();         // and on again, it is as strong as it was
+//
+// Windows 11 keeps them for each output, over a restart and an update of Windows. `store` is
+// the interface IAudioSystemEffectsPropertyStore of the output for this effect.
+//
+// **Tried only against the store of `testing::engine`**, not against one of Windows.
+#pragma once
+#include <cstddef>
+#include <span>
+#include <vtr/audio_effect/detail/table.hpp>
+#include <vtr/audio_effect/knobs.hpp>
+#include <vtr/audio_effect/settings_error.hpp>
+
+struct IAudioSystemEffectsPropertyStore; // Windows': mmdeviceapi.h
+
+namespace vtr::audio_effect {
+namespace detail {
+// What is stored, for an effect that is known by its id and its dials.
+class stored_settings {
+public:
+  stored_settings(IAudioSystemEffectsPropertyStore& store, const std::array<std::uint8_t, 16>& id,
+                  std::span<const dial> dials) noexcept;
+  ~stored_settings();
+  stored_settings(const stored_settings&) = delete;
+  stored_settings& operator=(const stored_settings&) = delete;
+
+  void load(std::span<double> knobs, double& strength, bool& on) const;
+  void save(std::span<const double> knobs) const;
+  void save_strength(double strength) const;
+  void save_on(bool on) const;
+
+private:
+  IAudioSystemEffectsPropertyStore& store_; // with a reference of its own
+  std::array<std::uint8_t, 16> id_;
+  std::span<const dial> dials_;
+};
+} // namespace detail
+
+// Belongs to one thread at a time. Several programs may each have one: the last one to save
+// a setting wins. What is missing in the store is as it is at first, and what is beyond a
+// stop is at the stop. Every call goes to the store: nothing is kept here.
+//
+// Each throws `io_failure` (`settings_error::store`), those that write also `state_conflict`
+// (`settings_error::no_right`), and `std::bad_alloc`. A call that throws has changed nothing.
+template <class Effect>
+class settings {
+public:
+  explicit settings(IAudioSystemEffectsPropertyStore& store) noexcept
+      : stored_(store, detail::id_of<Effect>(), detail::dials_of<Effect>) {}
+
+  [[nodiscard]] Effect load() const { return all().knobs; }
+  void save(const Effect& to) {
+    const Effect good = positions<Effect>{.knobs = to}.within_stops().knobs;
+    std::array<double, detail::dials_of<Effect>.size()> knobs{};
+    std::size_t i = 0;
+    for (const auto& each : detail::knobs_of<Effect>())
+      knobs[i++] = each.get(good);
+    stored_.save(knobs);
+  }
+
+  // From 0, the sound as it came, to 1, all of the effect.
+  [[nodiscard]] double strength() const { return all().strength; }
+  void set_strength(double strength) {
+    stored_.save_strength(positions<Effect>{.strength = strength}.within_stops().strength);
+  }
+
+  [[nodiscard]] bool is_on() const { return all().on; }
+  void turn_on() { stored_.save_on(true); }
+  void turn_off() { stored_.save_on(false); }
+
+private:
+  positions<Effect> all() const {
+    std::array<double, detail::dials_of<Effect>.size()> knobs{};
+    positions<Effect> is;
+    stored_.load(knobs, is.strength, is.on);
+    std::size_t i = 0;
+    for (const auto& each : detail::knobs_of<Effect>())
+      each.put(is.knobs, knobs[i++]);
+    return is.within_stops();
+  }
+  detail::stored_settings stored_;
+};
+} // namespace vtr::audio_effect

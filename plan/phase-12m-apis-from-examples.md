@@ -2532,6 +2532,31 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `audio-effect` ([guide](../libraries/media/audio-effect/USAGE.md)): a knob that
+      chooses among names. New with phase 13d section 6 (decision 0254). Target example:
+      examples/audio_effect_first.cpp with `enum class voice { film, music }` as a third
+      field, and its names where the stops of a number are.
+      - "Knobs that are neither a number nor a switch, such as a choice among names"
+        breaks 4: wanted a knob over an `enum`, stored as its place in the list.
+      - `audio_effect::knobs(&warm::bass, "bass", 0, 12, &warm::gentle, "gentle");` breaks
+        1: wanted the field's own name, with C++26's reflection; the compilers here have
+        none.
+      - Holds 2: a mistake in the struct is a sentence of the compiler, each with a test.
+      - Holds 3: the same struct plays in a program and, on Windows, as a DLL.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `audio-effect-windows` ([guide](../hal/windows/audio-effect-windows/USAGE.md)): a
+      DLL that Windows loads, installed by one command. New with phase 13d section 6,
+      whose items are the work; decision 0254 has the order. Target example:
+      examples/night_knobs.cpp with `audio_effect::default_output()` for the engine's store.
+      - "Windows has not loaded an effect of this library yet" breaks 4: wanted the run on
+        the virtual machine.
+      - "Installing: no INF files, no signature, no program that does it" breaks 4: wanted
+        `install.hpp`, after that run.
+      - `audio_effect::settings<night> settings(engine.store());` breaks 3: wanted the
+        store of a real output, by `default_output()`.
+      - Holds 1: a struct, two lines and a line of CMake are the whole DLL.
+      - Holds 2: what goes wrong is an exception with a sentence, or a line in the log.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
       the authority that is missing. New with batch 6 (0242 item 15).
       Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.

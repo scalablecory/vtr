@@ -37,7 +37,7 @@
                  "partition", "drive", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "kept", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "signal-resample", "gain-curve", "audio-dynamics", "audio",
-                 "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "parse"],
+                 "audio-effect", "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "parse"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive",
                "raspberry-pi"],
@@ -48,7 +48,7 @@
     "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "color", "coro", "core", "crypto", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "theme", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide",
-                "audio", "audio-dynamics", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "signal-resample", "wav",
+                "audio", "audio-dynamics", "audio-effect", "audio-effect-windows", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "signal-resample", "wav",
                 "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto", "x509-windows", "dns-windows"]
   },
   "windows_unported_tests": {
@@ -65,7 +65,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack","random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack","random-linux": "random", "random-windows": "random",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls", "web-json": "web", "x509-linux": "x509", "x509-windows": "x509"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]

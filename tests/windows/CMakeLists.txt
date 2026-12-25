@@ -1,4 +1,7 @@
-# The layers above the sockets over Windows' completion port.
+# What only Windows builds beyond the components: an application, and the layers above the
+# sockets over Windows' completion port.
+add_subdirectory(${VTR_ROOT}/examples/contour-windows contour-windows)
+
 #
 # Programs written for io_uring, compiled from their own files without a change:
 # include/ gives `vtr::uring`'s names to `vtr::iocp`, and `getrandom_source` to

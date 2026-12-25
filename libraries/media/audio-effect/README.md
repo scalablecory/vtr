@@ -1,0 +1,102 @@
+# audio-effect
+
+Status: experimental (0.1.0). Decision 0254.
+
+Names: target `vtr::audio-effect`, include `<vtr/audio_effect/...>`, namespace
+`vtr::audio_effect`.
+
+An audio effect with knobs, as a program or a system uses one: a struct whose fields are the
+knobs and whose `effects()` gives the parts of an `audio::chain`. One thread plays it, and
+another turns the knobs meanwhile. This half knows no operating system;
+[`audio-effect-windows`](../../../hal/windows/audio-effect-windows/README.md) makes a DLL
+for Windows' audio engine of the same struct. [USAGE.md](USAGE.md) shows it in use.
+
+- `running<Effect>` plays and is turned. The audio thread waits for nothing and allocates
+  nothing; the newest setting wins, and it never sees half of one.
+- Every effect has a strength from 0 to 1 and an on and off beside its own knobs. Off keeps
+  the strength.
+- A knob stands between its stops, whatever number it is given, and a number that is none
+  leaves it alone.
+- A sound that the effect cannot take passes through unchanged, and `refused()` says why.
+- Silence that goes in brings out the tail, and is reported as silence once that is over.
+- A knob that would turn without being heard, two knobs of one name and a UUID that is none
+  do not compile, each with a sentence that says so.
+
+API: `vtr/audio_effect/effect.hpp` (all of it, and `VTR_AUDIO_EFFECT`),
+`vtr/audio_effect/knobs.hpp` (`about`, `knob`, `knobs`, `positions`),
+`vtr/audio_effect/running.hpp` (`running`), `vtr/audio_effect/wave_format.hpp`
+(`wave_format`, `read_wave_format`, `float32_format`).
+
+Examples: `examples/audio_effect_first.cpp`, `examples/audio_effect_by_name.cpp`.
+
+Untrusted input: `audio_effect_fuzz` (the bytes of a WAVEFORMATEX, stored settings of any
+value, and samples of any value)
+Footprint gate: `audio-effect_footprint`
+
+## Files
+
+- `include/vtr/audio_effect/knobs.hpp`: what an effect says of itself.
+- `include/vtr/audio_effect/running.hpp`: an effect at work.
+- `include/vtr/audio_effect/wave_format.hpp`: how Windows describes a sound, as bytes.
+- `include/vtr/audio_effect/effect.hpp`: `knobs.hpp` and `running.hpp`, and the macro that
+  makes an effect the one of its DLL.
+- `include/vtr/audio_effect/detail/newest.hpp`: the three slots between the two threads.
+- `include/vtr/audio_effect/detail/table.hpp`: an effect as code that is compiled once for
+  all of them sees it.
+- `include/vtr/audio_effect/detail/id.hpp`: the UUID.
+
+## Ownership, cancellation, allocation
+
+A `running` holds the chain with room for 8 channels and three copies of the settings, and
+is neither copied nor moved. It must not go while a thread is in `process` or `turn`.
+`process` belongs to one thread, and `turn` to another one; several that turn take turns by
+a lock of their own. `turn` makes a chain on the heap to ask whether the new setting is
+possible, and drops it. Nothing else allocates.
+
+### Errors
+
+- The constructor throws what `effects()` throws. A sound that the effect cannot take is a
+  value, `refused()`.
+- `turn` returns why the chain cannot have a setting. It throws `std::bad_alloc` and what
+  `effects()` throws. In each case nothing has changed.
+- `process` is `noexcept`. `read_wave_format` returns nothing for bytes that describe no
+  sound.
+
+## Limits and frames
+
+Up to 8 channels, and the rates that the effect's parts take (`audio`'s README). A structure
+of a format may name 16383 channels. No coroutines.
+
+## Known hazards
+
+- **What is stored counts the knobs.** The settings of an effect that is in use are known by
+  the knob's place in the list. So a new knob goes to the end, and none is taken away.
+- **A refused effect stays refused.** A `running` that began with a sound or a setting that
+  the chain cannot have passes everything on, also after its knobs have been turned back.
+  Make a new one.
+- **Nothing limits the output.** An effect that makes a loud sound louder gives samples
+  beyond 1. End the chain with `audio::limiter` where nobody else does it.
+
+## Not supported
+
+- More than 8 channels, another rate at the output than at the input.
+- Knobs that are neither a number nor a switch, such as a choice among names.
+- An effect of one's own with numbers inside beside knobs, unless it is a description
+  (`vtr/audio/chain.hpp`, `described`).
+
+## Verification
+
+- `audio_effect_knobs_test` (4 cases): the list, the stops, the UUID, and the table through
+  which a system's half reaches the effect.
+- `audio_effect_running_test` (12 cases): bit-equal to the chain at every block size;
+  strength, off and on; the delay; silence and tails; refusals; effects that throw.
+- `audio_effect_threads_test` (3 cases): the slots and an effect with two threads, under
+  ThreadSanitizer too.
+- `audio_effect_wave_format_test` (5 cases): both structures, and those that are wrong.
+- `audio_effect_refused_0` to `_8`: what must not compile, by its sentence.
+- `audio_effect_fuzz`: 240,319 runs in 60 s without a finding (2026-12-25).
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+`audio_effect_bench`: not measured yet on a quiet machine.

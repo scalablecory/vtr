@@ -236,9 +236,12 @@ the owner.
             takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
             and which signature the engine asks for. The record has the experiment as a
             list of steps, and what we do in each outcome.
-- [ ] The adapter: `IAudioProcessingObject`, `IAudioProcessingObjectConfiguration`,
-      `IAudioProcessingObjectRT`, `IAudioSystemEffects3` and
-      `IAudioProcessingObjectNotifications`, with the class factory. What holds:
+- [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
+      operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
+      with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
+      `IAudioProcessingObjectConfiguration`, `IAudioProcessingObjectRT`,
+      `IAudioSystemEffects3` and `IAudioProcessingObjectNotifications`, with the class
+      factory. What holds:
       - The real-time call takes no lock, allocates nothing, waits for nothing and touches
         no pageable memory, code included. The chain's storage is taken when the format is
         locked. `contour` allocates nothing already.
@@ -251,21 +254,35 @@ the owner.
         the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
+      - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
+            reference is not known.
+      - [ ] An effect that began with a setting that it cannot have stays off until the
+            output starts anew, also when the knob is turned back.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
       that they last over a restart, and turned while music plays without a click, by the
       chain's own ramps. On and off through `IAudioSystemEffects3`, by which Windows can
       show the effect. A boost can go over full scale: decide with a measurement whether
       `audio`'s limiter ends the chain by default. A window with the knobs is a later item;
       a command-line program that sets them comes first.
-- [ ] Tests that need no installed driver: a host in the test process that loads the DLL
+      - [x] The knobs, the strength, on and off, from the store's interface to the audio
+            thread, and `settings<Effect>` for a program, against a store of the test's.
+      - [ ] `default_output()`, which gives a program the store of a real output, and
+            whether a program without administrator rights may write there.
+      - [ ] The command-line program.
+      - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
+- [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
-      with an allocation trap and a lock check on the audio call, and its output equal to
-      the bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      with a trap for every call to Windows on the audio call, and its output equal to the
+      bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
+            their numbers in the READMEs, with those of Contour's block.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
       real one: install, hear or record the difference, turn it off, remove it, and find
       the output as it was. The removal is written and tested before the installation.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
+      - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
+      - [ ] The listener's, with the program that installs.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights, and is only for after the virtual machine); Microsoft's signature,

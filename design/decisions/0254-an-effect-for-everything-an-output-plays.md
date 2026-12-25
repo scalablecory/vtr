@@ -3,8 +3,8 @@
 - Status: proposed
 - Date: 2026-12-25
 - Phase: 13d (section 6)
-- Governs: hal/windows/audio-effect-windows/, examples/contour-windows/ (neither exists
-  yet)
+- Governs: `examples/contour-windows/`, `hal/windows/audio-effect-windows/`,
+  `libraries/media/audio-effect/`
 
 ## Context
 
@@ -243,11 +243,14 @@ says which it is.
 - **5. No exception leaves a method.** Each is `noexcept`, with a boundary for what may
   throw (`std::bad_alloc`, from the first call only). A failure is an `HRESULT` from the
   table below. The audio call has no result, so there sound passes through unchanged.
-- **6. Memory.** `LockForProcess` takes one block of pages for the chain (3,424 bytes for
+- **6. Memory.** `LockForProcess` takes one block of pages for the chain (3,560 bytes for
   Contour), locks it in memory, and `UnlockForProcess` gives it back. If Windows does not
-  grant the lock, it goes on, and logs it. The code that the audio call runs goes into a
-  section of its own, `RT_CODE`, whose pages are locked in the same way and place. The
-  object itself is 744 bytes, on the heap, once. The audio call allocates nothing.
+  grant the lock, it goes on, and logs it. The whole DLL is locked in the same way while
+  an output of it plays, code and data: a section for the code of the audio call alone
+  would miss every function of the C++ library and of the chain that the compiler left
+  outside. Windows lets a process lock about 200 KB at first, less than the DLL, so the
+  effect raises that limit (`SetProcessWorkingSetSize`) when it is in the way. The object
+  itself is on the heap, once. The audio call allocates nothing.
 - **7. Formats.** 32-bit floats, 10,000 to 192,000 frames a second and up to 8 channels
   run through the chain.
   - Another number format is answered with "not this, but float32" (`S_FALSE` and a
@@ -323,6 +326,8 @@ says which it is.
     `contour strength 0.5`.
   - Windows' own switch (`SetAudioSystemEffectState`) and the program both end in the
     store, so there is one truth.
+  - A stored knob that the effect cannot have at this sample rate leaves all knobs as they
+    were. Strength, on and off still count: "off" must always work.
 
 ### What a programmer writes
 
@@ -446,7 +451,7 @@ not change while the format is locked. Every method that takes a pointer answers
 | | |
 |---|---|
 | Where does it allocate? | the object when it is made, pages when the format is locked, small answers that COM has the caller free. Never on the audio thread |
-| How large is it? | 744 bytes, and the chain: 3,424 for Contour with room for 8 channels. The prototype's DLL is 211 KB, Microsoft's C++ library within it, and needs only kernel32 and ole32 |
+| How large is it? | 240 bytes, and the chain: 3,560 for Contour with room for 8 channels. The DLL is 230 KB, Microsoft's C++ library within it, and needs only kernel32 and ole32 |
 | How long does a block take? | 0.01 ms for 10 ms of stereo, by one run on a busy machine; a number to rely on comes with the benchmark |
 | What do errors look like? | the writer of an effect has none to handle. `settings` throws vtr's kinds: no such output, no right to write. A `save` that throws has changed nothing |
 | What can go wrong at run time? | the effect passes the sound through, and `status` says why |
@@ -522,9 +527,8 @@ No sound setting of your PC changes, and nothing plays aloud.
 If Windows takes the effect, Contour gets its first use outside of files, and a second
 effect costs its struct.
 
-Costs: one effect is one DLL of about 211 KB; `hal/windows` gets a component with four
-headers, one of them for installing; two INF files whose form Microsoft may change, since
-nobody promised it.
+Costs: one effect is one DLL of about 230 KB; two libraries; two INF files whose form
+Microsoft may change, since nobody promised it.
 
 An effect that crashes in the engine's process stops the sound of the whole machine until
 that process runs again (general knowledge). That is why the audio call has no failure
@@ -571,10 +575,32 @@ only an order of magnitude.
 | +5, +4 (the prototype's start) | +6.57 dB | +5.00 dB |
 | +5.5, +6 | +8.88 dB | +5.50 dB |
 
-**Not in the prototype, so only designed:** the stores and notifications (items 11, 12),
-the suggestion of another format, time stamps, `RT_CODE`, whether Windows granted the
-lock on the pages, the effect lists' event, the "off" of a format that is not taken, one
-buffer for input and output but for silence, and everything about installing.
+### The libraries
+
+Built on 2026-12-25 after the prototype, still in a process of our own: `audio-effect`,
+`audio-effect-windows` and Contour's DLL in examples/contour-windows. Their tests, which
+the two READMEs list, cover what the prototype left open: the store, notifications and
+strength (items 11 to 13), against a store of the test's own; the suggestion of another
+format; time stamps; one buffer for input and output; the event of the effect lists; an
+output that is not taken, and shows as off.
+
+- **Another setting while it plays** comes from another thread. The three slots of item 12
+  ran under ThreadSanitizer.
+- **The audio call calls nothing of Windows.** The test host replaces the DLL's imports
+  during the call, and a test shows that it finds an effect that does call.
+- **Locked memory:** Windows refused to lock the DLL (`ERROR_WORKING_SET_QUOTA`), until
+  the limit was raised. Now Windows' own list of pages shows the code as locked while a
+  sound plays, and not after it.
+
+| | Contour | `night`, with a limiter |
+|---|---|---|
+| what runs, in pages of its own | 3,560 bytes | 35,720 bytes |
+| the object beside it | 240 bytes | 240 bytes |
+| the DLL | 230,400 bytes | 226,816 bytes |
+
+**Only designed:** the store of a real output (`default_output()`), the program, the INF
+files, and everything about installing. The times above are the prototype's: the
+benchmarks have not run on a quiet machine yet.
 
 **Windows' own limiter** (the class `CAudioLimiter` of AudioEng.dll) was made in the same
 host, and refused `Initialize`: `E_POINTER` without a structure, although the interface
