@@ -203,6 +203,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A68.** `mutate.py --spec F --append-to S` checks an entry's filter before it runs it: it
+  ran entries that `--check-spec` then refused, whose case names come from a macro. And
+  `--estimate` over several specs gives one line for each and the total against the tier's
+  limit. (From the 12m drivers-one-call self-review, 2026-12-24.)
 - [ ] **A67.** `mutate.py --build-only N OUT` leaves the program built from entry N's mutant,
   to look for an input that tells it from the original: done three times by hand. (From the
   theme and WebAssembly self-review, 2026-12-24.)
@@ -643,6 +647,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C74.** `check.py gate` names at its end the files that its formatter changed: it said
+  "all steps passed" and left one uncommitted. (From the 12m drivers-one-call self-review,
+  2026-12-24.)
 - [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
   entries were called proven in a README before they had run. (From the 12m net-service
   self-review, 2026-12-24, as I61 and N63.)
@@ -1210,6 +1217,9 @@ Done:
   nothing, names `--only branch`, and does not end with 0.
 - [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
   prints the sizes of named types, and runs it in QEMU with a given amount of memory.
+- [ ] **E79.** `move_entries.py` also moves the entries that name members of a class that is
+  no template, and says which entries it left: those of the register models were moved by
+  hand. (From the device drivers' steps 1 and 2, 2026-12-24.)
 
 Done:
 

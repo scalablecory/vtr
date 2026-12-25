@@ -137,7 +137,7 @@ inline bool sim_xhci::step() {
       any = true;
     }
   }
-  if (!running())
+  if (!running() || !bus_master)
     return any;
   late.step([&](unsigned id, unsigned dci) { start(id, dci); });
   for (unsigned id = 1; id <= slots_.size(); ++id) {
@@ -592,7 +592,7 @@ inline void sim_xhci::start_event_ring() {
 }
 
 inline void sim_xhci::post(trb t) {
-  if (seg_base_ == 0 || seg_size_ == 0)
+  if (seg_base_ == 0 || seg_size_ == 0 || !bus_master)
     return;
   const unsigned deq = static_cast<unsigned>(((erdp_ & ~std::uint64_t{0xf}) - seg_base_) / 16);
   if ((ev_enq_ + 1) % seg_size_ == deq % seg_size_) {
@@ -654,7 +654,7 @@ inline void sim_xhci::start(unsigned id, unsigned dci) {
 }
 
 inline void sim_xhci::run_commands() {
-  if (!running())
+  if (!running() || !bus_master)
     return;
   crr_ = true;
   for (int guard = 0; guard < 256; ++guard) {

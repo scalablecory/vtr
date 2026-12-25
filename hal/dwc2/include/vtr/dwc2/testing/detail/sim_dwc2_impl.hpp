@@ -63,7 +63,8 @@ inline std::byte* host_dma::resolve(std::uint32_t bus, std::size_t size, directi
 
 inline void sim_dwc2::attach(usb::testing::function* device) {
   f_ = device;
-  hprt_ |= bits::hprt0_connsts | bits::hprt0_conndet;
+  if (hprt_ & bits::hprt0_pwr)
+    hprt_ |= bits::hprt0_connsts | bits::hprt0_conndet;
 }
 
 inline void sim_dwc2::detach() {
@@ -224,6 +225,10 @@ inline void sim_dwc2::write_port(std::uint64_t w) {
   }
   if (w & bits::hprt0_rst)
     v &= ~std::uint64_t{bits::hprt0_ena};
+  if (!(w & bits::hprt0_pwr)) // nothing is seen on a port without power
+    v &= ~std::uint64_t{bits::hprt0_ena | bits::hprt0_connsts};
+  else if (!(old & bits::hprt0_pwr) && f_ != nullptr)
+    v |= bits::hprt0_connsts | bits::hprt0_conndet;
   hprt_ = v;
 }
 

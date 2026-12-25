@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
+  `guides_nvme_demo` uses it, and its drives interrupt.
 - `setup_demo` with `setup_x2apic_qemu` and `setup_xapic_qemu`: the local APIC set up a
   second time.
 - `guides_demo` with `guides_qemu`: the image examples of the usage guides of `acpi`,

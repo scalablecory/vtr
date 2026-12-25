@@ -94,10 +94,11 @@ Claude's reading, the protocol both leads follow:
   `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
   stays is later corrections.
 - **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
-  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and a new component, `raspberry-pi`
-  in `hal/`, for a Pi's card slot and USB port: the calls that their guides ask for (a card
-  that starts in one call, a keyboard in any socket), decision 0246. One new header each in
-  `libraries/io/executor` (`serve.hpp`) and `libraries/io/async-io` (`link_change.hpp`). Nothing in `platforms/web-host/` or in hello-web's image changes with it.
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and
+  `raspberry-pi` in `hal/`: steps 3 to 6 of decision 0246 have landed. What stays is step 7,
+  a Pi's network socket (`lan95xx`, `cadence`'s poll, a time limit for the disk of
+  `hal/virtio`), and later corrections. Nothing in `platforms/web-host/` or in hello-web's
+  image changes with it.
 - **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
   `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
   calls that their guides ask for (from a sentence to a position in one call, objects that

@@ -21,6 +21,8 @@ vtr_test(NAME xhci_root_watch_test SOURCES tests/xhci_root_watch_test.cpp
   DEPS xhci executor pools simulation)
 vtr_test(NAME xhci_sockets_test SOURCES tests/xhci_sockets_test.cpp
   DEPS xhci executor pools simulation)
+vtr_test(NAME xhci_controller_test SOURCES tests/xhci_controller_test.cpp
+  DEPS xhci executor pools simulation pci)
 foreach(t xhci_next_port_test xhci_shared_bus_test xhci_root_watch_test xhci_sockets_test)
   if(TARGET ${t}) # a page source of its own (vtr/allocators/testing/refused_frames.hpp)
     set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
@@ -49,7 +51,8 @@ vtr_example(NAME xhci_pc SOURCES examples/xhci_pc.cpp examples/xhci_board.hpp
 if(TARGET xhci_caps_fuzz) # caps_model.hpp
   target_include_directories(xhci_caps_fuzz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endif()
-foreach(t xhci_test xhci_storage_test xhci_next_port_test xhci_shared_bus_test xhci_root_watch_test)
+foreach(t xhci_test xhci_storage_test xhci_next_port_test xhci_shared_bus_test xhci_root_watch_test
+    xhci_controller_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each doorbell (decision 0095)
     target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)
   endif()

@@ -165,9 +165,7 @@ void early_failure() noexcept {
 
 namespace vtr::platform {
 
-bool bind_irq(interrupt_source& sink, const devicetree::blob::specifier& s,
-              unsigned line) noexcept {
-  using namespace detail;
+bool detail::bind_line(const devicetree::blob::specifier& s, unsigned line) noexcept {
   if (line >= 64)
     return false;
   if (info().board.intc == board::intc_kind::gicv2) {
@@ -177,20 +175,20 @@ bool bind_irq(interrupt_source& sink, const devicetree::blob::specifier& s,
     const auto w = aarch64::gic::decode_spi(s.cells[0], s.cells[1], s.cells[2]);
     if (!w.id)
       return false;
-    return w.edge ? aarch64::bind_spi(w.id, line) : aarch64::bind_level_spi(sink, w.id, line);
+    return aarch64::bind_checked_spi(w.id, line, w.edge);
   }
   if (!armctrl.p || s.count != 2 || !s.provider.compatible("brcm,bcm2836-armctrl-ic"))
     return false;
   if (s.cells[0] > 2 || s.cells[1] > 31)
     return false;
-  const unsigned l = bcm2835::line(s.cells[0], s.cells[1]);
-  if (l >= bcm2835::armctrl_lines || bound[l])
+  const unsigned source = bcm2835::line(s.cells[0], s.cells[1]);
+  if (source >= bcm2835::armctrl_lines || bound[source])
     return false;
   // Marked bound only once the controller took the line (a basic line past 7 is refused).
-  bound[l] = static_cast<std::uint8_t>(line + 1);
-  if (armctrl.p->enable(l))
+  bound[source] = static_cast<std::uint8_t>(line + 1);
+  if (armctrl.p->enable(source))
     return true;
-  bound[l] = 0;
+  bound[source] = 0;
   return false;
 }
 

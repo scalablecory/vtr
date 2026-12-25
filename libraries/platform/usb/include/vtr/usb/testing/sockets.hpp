@@ -155,8 +155,18 @@ std::string sockets_on(Make& make, const std::string& name, Body body);
 
 } // namespace detail
 
+// What the contract is made of. A slow model has a test case for each, so that they can run as
+// tests of their own (vtr_test's SHARDS).
+enum class sockets_part : std::uint8_t {
+  all,
+  devices,    // what comes and goes, the stick, and a taker that throws
+  broken_hub, // a hub that breaks at each of its requests
+  stop,       // a stop, and a controller that halts, at each moment
+  no_frames,  // no memory for a task, at each turn
+};
+
 template <class Empty, class Make>
-std::string sockets_contract(Make make);
+std::string sockets_contract(Make make, sockets_part part = sockets_part::all);
 
 } // namespace vtr::usb::testing
 

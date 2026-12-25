@@ -36,7 +36,9 @@ API: `vtr/sdhci/sdhci.hpp` (`host`, `bcm2835_emmc`, `sdio_slot`, `options`, `hos
 `init_error`) and `vtr/sdhci/adma2.hpp` (`adma2`, `adma2_table_bytes`, `adma2_stats`); the
 contracts are in their comments. The composition binds the controller's interrupt and
 calls `poll()` when it fires (all status enables and signal enables are on, so a level
-line asserts while anything is pending).
+line asserts while anything is pending). Only the wait for a card that is still busy
+raises no interrupt (`waits_for_card()`). A Raspberry Pi's slot, whole and started by one
+call, is `card_slot` of [`raspberry-pi`](../raspberry-pi/README.md).
 
 Untrusted input: the controller's interrupt status while a request runs, fuzzed by
 `sdhci_status_fuzz`.

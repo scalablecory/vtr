@@ -24,8 +24,8 @@ vtr::task<void> look(bench& on) {
 int main() {
   slot_model slot;
   bench on{.slot = slot};
-  if (!on.start()) {
-    std::puts("the controller does not start");
+  if (const auto started = on.start(); !started) {
+    std::printf("the slot does not start: %s\n", describe(started.error()));
     return 1;
   }
   on.run(look(on));

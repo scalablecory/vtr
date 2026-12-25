@@ -9,7 +9,8 @@
 // It takes the first stick that comes, and when that one is gone, the next. A second object takes
 // a second stick. The stick is asked nothing until find_medium(). Each stick is a new medium: its
 // requests fail with not_connected until find_medium() succeeds. A request that runs when the
-// stick is pulled out ends with not_connected too, within gone_limit.
+// stick is pulled out ends with not_connected too, within gone_limit. One that fails while the
+// stick is plugged in says so at once, if the stick still answers a question.
 //
 // To say which stick is meant, give it a coroutine that may read the stick:
 //
@@ -54,7 +55,8 @@
 
 namespace vtr::usb {
 
-// How long a request that failed waits to see whether the stick was pulled out: the hub that it
+// How long a request that failed, on a stick that answers nothing more, waits to see whether the
+// stick was pulled out: the hub that it
 // is on may take two of its reads (interrupt_period) to say so, or of its looks
 // (hub_poll_period), and then a few requests.
 inline constexpr time::duration gone_limit = time::milliseconds(750);
