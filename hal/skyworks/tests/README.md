@@ -20,8 +20,12 @@ The evidence behind the Verification summary in `../README.md`.
 - a DCO offset's frequency and its phase (+1e-7 for 1 s gains one 10 MHz cycle) and the
   numerators made active (nominal, stepped, nominal); negative offsets and the bound; DCO
   refused on a bypassed divider and an integer grade; a failed update's `known()`;
-- a chip that lost its power after a DCO step: the next step reports success and changes
-  nothing, `read_status` shows it, and bring-up works again.
+- a chip that lost its power: `restarted` from the next step and from `dco::open`, with the
+  driver believing page 3, 0 or 0x0A, again until it is brought up, and nothing written but
+  PAGE; while the chip is not ready yet, not even that; when it has locked by itself since;
+- the look itself: 8 transactions for a step; its six transfers each failing, which is the
+  bus's error and leaves the chip loaded; steps of the program's own, which pass it after
+  `clear_sticky`; `sequence` before `identify`, with nothing sent.
 
 ## Mutations
 

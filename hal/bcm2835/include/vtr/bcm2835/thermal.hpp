@@ -45,6 +45,15 @@ enum class thermal_error : std::uint8_t {
   not_valid, // STAT's VALID stayed clear for thermal_max_polls reads
 };
 
+// What happened, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(thermal_error why) noexcept {
+  switch (why) {
+  case thermal_error::not_valid:
+    return "the chip's thermometer has no reading: is it switched on?";
+  }
+  return "unknown error";
+}
+
 template <regs::bus B>
 class thermal {
 public:

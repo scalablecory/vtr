@@ -16,6 +16,8 @@ vtr_example(NAME skyworks_board SOURCES examples/skyworks_board.cpp DEPS skywork
   BOARD arm)
 vtr_example(NAME skyworks_slide SOURCES examples/skyworks_slide.cpp DEPS skyworks serial-bus
   OUTPUT examples/skyworks_slide.out)
+vtr_example(NAME skyworks_power SOURCES examples/skyworks_power.cpp DEPS skyworks serial-bus
+  OUTPUT examples/skyworks_power.out)
 vtr_example(NAME skyworks_loop SOURCES examples/skyworks_loop.cpp DEPS skyworks serial-bus
   OUTPUT examples/skyworks_loop.out)
 vtr_example(NAME skyworks_faults SOURCES examples/skyworks_faults.cpp DEPS skyworks serial-bus

@@ -10,7 +10,7 @@
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/pcm.hpp>
 #include <vtr/bcm2835/system_timer.hpp>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
 
 // guide: board
 namespace pi = vtr::bcm2835;
@@ -32,13 +32,7 @@ vtr::i2s::error tone_on_pi() try {
 
   tone a440(440, port->frame_rate());
   static std::array<std::byte, 480 * 4> one, two; // 10 ms each
-  auto end_one = vtr::i2s::error::fault, end_two = end_one;
-  if (!vtr::start_detached(play(*port, a440, one, end_one)) ||
-      !vtr::start_detached(play(*port, a440, two, end_two)))
-    port->stop(); // no memory for a task
-  while (controller.in_flight() != 0)
-    controller.poll(); // again within controller.service_slack(), or there is a gap
-  return end_one == vtr::i2s::error::stopped ? end_two : end_one;
+  return vtr::exec::run(play(*port, a440, one, two), controller);
 } catch (const vtr::failure&) { // something else uses the clock
   return vtr::i2s::error::in_use;
 }

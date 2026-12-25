@@ -15,6 +15,23 @@ namespace vtr::signal_envelope {
 // finite (or a power is negative); `invalid_input`: the target is not finite (or a power
 // is negative); `overflow`: the update left the finite range.
 enum class error { invalid_parameter, unrepresentable, invalid_state, invalid_input, overflow };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_parameter:
+    return "a time or the sample rate is out of its range";
+  case error::unrepresentable:
+    return "the time is too long for this sample rate: the envelope would never move";
+  case error::invalid_state:
+    return "the value before is not a level";
+  case error::invalid_input:
+    return "the new value is not a level";
+  case error::overflow:
+    return "the level has grown out of all bounds";
+  }
+  return "unknown error";
+}
 // A time constant reaches 1-1/e of a step. Stored as the small update fraction.
 class smoothing {
   // The per-sample update fraction, in (0, 1]: -expm1(-1 / (rate * seconds)).

@@ -115,6 +115,23 @@ enum class clock_error : std::uint8_t {
   busy,             // the generator did not stop within cprman_max_polls polls
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(clock_error why) noexcept {
+  switch (why) {
+  case clock_error::invalid_argument:
+    return "a clock cannot have this rate or these settings";
+  case clock_error::unsupported:
+    return "this clock belongs to the firmware, or cannot be made from that source";
+  case clock_error::no_source:
+    return "the source of the clock is switched off";
+  case clock_error::out_of_range:
+    return "the clock cannot be made so slow or so fast from its source";
+  case clock_error::busy:
+    return "the clock did not stop in time to be changed";
+  }
+  return "unknown error";
+}
+
 // A generator's state as its registers hold it.
 struct clock_state {
   clock_source source = clock_source::gnd;

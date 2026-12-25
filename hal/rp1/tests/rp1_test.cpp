@@ -6,12 +6,17 @@
 #include "fixture.hpp"
 
 #include <vtr/pci/pcie.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace rp1_tests;
 using rp1::block_id;
 using rp1::error;
+
+TEST_CASE("rp1: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::not_rp1, error::timeout), "");
+}
 
 namespace {
 

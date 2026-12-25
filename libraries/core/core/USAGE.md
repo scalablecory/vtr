@@ -59,7 +59,10 @@ half.png: malformed data
 `load_be32` reads four bytes, highest first, from any address, aligned or not; `load_le32`
 reads them lowest first, and `store_be32(place, value)` and `store_le32` write. There are
 16-bit forms of each, and 64-bit ones for the lowest-first order. None of them can check a
-length, so check it first, as here. `raise` throws. Link `vtr::core`.
+length, so check it first, as here. When the bytes are an array, take
+`vtr::from_be<std::uint32_t>(bytes)` of `<vtr/core/bytes.hpp>`: there the compiler checks
+that they are as many as the number has, for every size up to 64 bits, and `vtr::to_be(n)`
+makes the array. `raise` throws. Link `vtr::core`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -406,5 +409,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks 1:
   there is no way to stop half way, and no `for`. Wanted:
   `for (const session& s : quietest_first_)`.
-- "no 64-bit big-endian form" breaks 4: file formats and protocols have such numbers, and
-  you put them together from two halves. Wanted: `load_be64` and `store_be64`.
+- "no 64-bit big-endian form" breaks 4: `from_be` has it for an array, but a number at a
+  pointer is still put together from two halves. Wanted: `load_be64` and `store_be64`.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The guide's programs are run by `exec::run` (decision 0243), and `play` returns why it
+  ended.
 - `describe(error)`: what happened and what to look at, for the person who runs the
   program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a

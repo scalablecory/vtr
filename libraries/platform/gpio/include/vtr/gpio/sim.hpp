@@ -26,6 +26,7 @@
 #include <vtr/gpio/edge.hpp>
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/gpio/level.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::gpio::sim {
 
@@ -94,7 +95,7 @@ public:
     void write(bool v) noexcept { b_->set_out(i_.value(), v); }
     void toggle() noexcept { b_->set_out(i_.value(), !b_->state_[i_.value()].out); }
     result<void> arm(edge e) noexcept { return b_->arm(i_.value(), e); }
-    void disarm() noexcept { b_->arm(i_.value(), edge::none); }
+    void disarm() noexcept { (void)b_->arm(i_.value(), edge::none); } // cannot fail
     edge_awaiter wait_edge(io::cancel_token t = {}) noexcept {
       return edge_awaiter(b_->latch_[i_.value()], t);
     }
@@ -199,6 +200,17 @@ public:
     }
     return levels_.service() || any;
   }
+
+  // The bank has no time of its own, since a pin moves only when the test or an output moves
+  // it. So nothing is ever due but what the next poll() delivers, and exec::run can tell that
+  // a task waits for what cannot come.
+  [[nodiscard]] time::instant next_due() const noexcept {
+    for (const pin_state& s : state_)
+      if (s.hw_status != edge::none && !lose_interrupts)
+        return {};
+    return time::instant::max();
+  }
+  void advance_to(time::instant) noexcept {}
 
   // --- the test's side ------------------------------------------------------------------
   void drive(std::uint32_t n, bool level) noexcept {

@@ -76,6 +76,9 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
+        `rp2350`, `arm` and `rp1` have it too. `clocksim`'s `converter_fault` has none: it
+        is a setting of the simulation, not an error.
       - [ ] The other libraries with an error enumeration and no text have none yet:
         `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's
@@ -1821,9 +1824,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
         `return done;`.
       - [x] Its two error types have a text for each value.
-      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
-        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
-        transfers too.
+      - [x] A transfer whose result is dropped is a compiler warning.
       - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
         `bus_.write(address_bytes, data)`, one transaction from two spans.
       - `for (int ms = 0;; ++ms) {` breaks 4: wanted
@@ -1844,113 +1845,103 @@ and is not changed, so nothing that is new here is used by an image yet.
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
         says only that the controller issues the STOP and flushes its FIFO, not that the
         lines are free. A device that still held SDA made the next transaction fail.
-- [ ] Shared: a bus's operation without a program around it. Every guide of the
-      asynchronous buses writes the loop that drives the controller, and a task that only
-      stores what another one returned. Wanted: one `run(task)` that takes the task, the
-      event sources and, where there is one, the executor, and gives back the task's
-      result. `exec::run` has the loop and drops the result. The simulated controllers of
-      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
-      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
-      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
-      settle it before their own APIs.
-- [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
-      Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
-      with no buffer in sight, and the memory's wait for its chip in one call.
-      - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
-        breaks 1: wanted `co_await sensor.read_register<2>(0x00)`.
-      - `const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |`
-        breaks 1: wanted `load_be<std::int16_t>(bytes)`.
-      - `std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it`
-        breaks 5: wanted a small buffer inside the operation, for a few bytes.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_room(kitchen))`, the
-        shared item above.
-      - `if (done.status || done.status.error() != i2c::error::nack_address || tries == 0)`
-        breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
-      - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
-        shared item above.
+- [x] Shared: a bus's operation has no program around it (decision 0243, rule 2;
+      `vtr/exec/run.hpp`). `exec::run` takes the task, the event sources and, where there
+      is one, the executor, and gives back the task's result. It moves the time of the
+      simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
+      can sleep, and panics when a simulation can go no further. The guides of those five
+      and of `gpio` are written with it.
+- [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
+      13 to 15).
+      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
+            one.
+      - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
+            timer as a clock; with them a program for a Pico 2 that does what the guides
+            do.
+      - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
+            answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
+- [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
+      `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
+      `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
+      buffers, `when_ready` is the memory's wait for its chip, `vtr::from_be` makes the
+      number, and `exec::run` gives back the task's result. The guide's programs are
+      written with them. A program that polls too seldom is told `late`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5: wanted the wrong order refused by the compiler.
+      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
+            wanted the field in the chip's own configuration, not for the whole bus.
+      - [ ] `read_register` costs 174 instructions more than the same `transfer` (943 to
+            1117, Clang 20; 1600 to 1929, GCC 14: `i2c_bench` under `tools/perf/insn.py`).
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
-  - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
+  - [x] The Pi's BSC says `late` when `poll()` came too late for a repeated START
         (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`), and `missed_restarts()` tells it from
         other faults. It was a success, with another register's bytes from a chip that
         forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
         that do not mind; QEMU needs it. A read that ended before any poll saw how it began
-        is `fault` too, since nothing shows whether a STOP came before it.
-- [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
-      line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
-      display's command with a picture behind it, with no buffer sized by hand.
-      - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer`
-        breaks 1: wanted `co_await chip.command<3>(0x9f)`.
-      - `std::array<std::byte, 3> storage; // outlives the bus that writes to it` breaks 5:
-        wanted a small buffer inside the operation, for a few bytes.
-      - `auto converter = bus.attach({.chip_select = 0, .max_hz = 1'000'000});` breaks 2:
-        wanted a compiler error for a missing `max_hz`.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_knob(converter, 0))`,
-        the shared item above.
-      - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
-        shared item above.
+        is `late` too, since nothing shows whether a STOP came before it.
+- [x] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer are one
+      line, `co_await spi::command<3>(flash, 0x9f)`, and a command with its data another
+      (decision 0243; `vtr/spi/chip.hpp`). `chip_at` binds a chip to the bus and to a pool
+      that has its buffers, and `silent` tells an answer that no chip sent. The guide's
+      programs are written with them.
+      - [ ] A display's command with a picture behind it, larger than one buffer: "a chip
+            select held across transactions" breaks 4: wanted `chip.hold()`.
+      - [ ] `auto converter = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});`
+            breaks 2: wanted a compiler error for a missing `max_hz`.
+      - [ ] A command of several bytes, as a flash chip's reading wants: only `transfer`
+            sends one. Wanted `spi::command<64>(flash, std::array{...})`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5, as in `i2c` above.
       - [x] Its errors have a text each.
-      - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
 - [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
       Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
       function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: wanted
+      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
         `co_await i2s::stream(port, memory, fill)`.
       - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
         breaks 1: wanted `frame = {sample, sample};`.
       - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
         breaks 1: wanted `for (const auto [left, right] : got.frames())`.
-      - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
-        shared item above.
+      - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
+            of their own.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.
       - Holds 5: a gap is reported in both directions.
-- [ ] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button. Target example:
-      examples/gpio_target.cpp (new): `examples/gpio_lamp.hpp` as three lines, with
-      `co_await button.pressed()`, and a wait with a limit in one.
-      - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
-        breaks 4: wanted `gpio::button button(pin, time);`.
-      - `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1:
-        wanted `co_await line.wait_level(false, 100ms)`.
-      - `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
-        breaks 1: the shared item above.
-      - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
-        without it.
+- [x] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button is
+      `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
+      `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
+      guide's programs are written with them and with `exec::run`.
+      - [ ] A long press, a double press and a repeat while a button is held: wanted
+            `co_await button.released(stop)`, from which a program makes all three.
+      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
-- [ ] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform said as people say it.
-      Target example: examples/pwm_target.cpp (new): the servo in degrees and milliseconds
-      and the fan in hertz and percent, with no nanosecond computed.
-      - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
-        breaks 1: wanted `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.
-      - `return {.period_ns = period, .duty_ns = period / 100 * std::min(percent, 100u), .enabled = true};`
-        breaks 1: wanted `pwm::duty(25_kHz, 0.30)`.
-      - `vtr::task<void> hold(pwm::channel auto& fan, pwm::waveform wanted,`
-        breaks 1: the shared item above.
-      - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
-        shared item above.
+- [x] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform is said as people
+      say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
+      `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
+      are written with them and with `exec::run`.
+      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
+            breaks 1: how the wire is connected is said for every pulse. Wanted
+            `timer.attach(0, pwm::polarity::inverted)`.
       - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
-- [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
-      example: examples/adc_target.cpp (new): the battery and the mean without a code or a
-      byte in sight.
-      - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
-        breaks 1: wanted `co_await input.read_microvolts()`.
-      - `sum += adc::to_microvolts(std::to_integer<std::uint32_t>(bytes[i]) |` breaks 1:
-        wanted `for (const auto uv : got.microvolts(input))`.
-      - `co_return std::unexpected(adc::error::fault);` breaks 2: wanted
-        `adc::error::samples_lost`, for callers who want all or nothing.
-      - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
-        item above.
-      - `struct in_step {` breaks 4: the shared item above; wanted
-        `exec::run(time, task, world, converter)`.
+- [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,
+      `co_await adc::read_volts(input)`, and so is a series, `adc::measure(input, memory,
+      1000)`, which is whole or `samples_lost` (decision 0243; `vtr/adc/volts.hpp`). The
+      guide's programs are written with them and with `exec::run`, without an adapter for
+      the simulated converter's time.
+      - [ ] `adc::samples<100> memory; // before the converter, which writes to it` breaks
+            5, as in `i2c` above.
+      - [ ] What is in front of the pin is undone at each use. Wanted
+            `adc::read_volts(input, adc::divided_by(2))`.
       - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.
@@ -2752,17 +2743,20 @@ and is not changed, so nothing that is new here is used by an image yet.
             (`designware_i2c_test`).
 - [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
       number, and a chip that says whether it is still there.
-      Target example: examples/sciosense_target.cpp (new): the rangefinder and the gauge,
-      with no arithmetic on periods and no guess by the time.
+      Target example: the rangefinder and the gauge, with no arithmetic on periods.
       - `return periods * 100'000 + to.stop - from.stop;` breaks 1: wanted
         `tdc.picoseconds(from, to)`.
       - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
         breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
-      - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
-        settings back.
-      - "Six zero bytes are a valid result" breaks 2: a data line that is held low gives
-        edges at period 0. Wanted an error from `drain` when every channel, enabled or not,
-        reads zeros.
+      - [x] A converter says whether it still has its settings: `tdc.check()` reads them
+            back, and gives `restarted` when they are gone (decision 0243, item 12;
+            `sciosense_test`, `examples/sciosense_faults.cpp`).
+      - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
+            Before, each `drain` gave 68 edges at period 0.
+      - [ ] The GPSDO HAT's firmware never calls `check()`: a converter that lost its
+            supply alone stays silent there until the image starts again.
+      - Holds 2: what the driver can see of a missing, restarted or held chip is an error
+        with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
       - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
         on the model and on a board.
@@ -2784,17 +2778,16 @@ and is not changed, so nothing that is new here is used by an image yet.
         steps (the preamble's registers read back before the plan).
       - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
         `output->slide(25e-9)`.
-      - "A chip that lost its power answers as before" breaks 2: wanted an error from
-        `set_offset`, the open item below.
+      - Holds 2: a chip that lost its power is an error of the next step.
       - Holds 3: the bus and the delay are types that the caller gives, and the same steps
         run at once or from a loop.
       - Holds 5: no half-written divider is made active, whatever the bus does.
-  - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
-        success, and because the driver believes page 3 where the chip is on page 0, its
-        bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has
-        it as a hazard, and `skyworks_test` ("a chip that lost its power after a DCO step")
-        shows today's behaviour. A fix to weigh: the page written with each step, and the
-        numerator read back before its update.
+  - [x] A chip that lost its power is noticed by the next DCO step, which gives `restarted`
+        and writes no numerator (decision 0243, item 11). Before, the step reported success
+        and its bytes went to other registers. The look is DEVICE_READY and the sticky
+        SYSINCAL, which makes a step 8 transactions instead of 2 (`skyworks_test`,
+        `examples/skyworks_power.cpp`). That a real chip's start leaves the flag up is
+        phase 15b's to see.
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.

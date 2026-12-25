@@ -1,5 +1,5 @@
   0 ms: a value
  30 ms: a value
-130 ms: nothing
-pin 2 is taken
-there is no pin 8
+130 ms: the time that the program gave it was over
+pin 2: another part of the program has this pin
+pin 8: there is no such pin, or the request is not a valid one

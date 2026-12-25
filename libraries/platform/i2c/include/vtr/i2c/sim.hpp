@@ -17,7 +17,8 @@
 //                            `after` bytes (0: during the first address byte)
 //   stretch(at, ns)          the target holds SCL low `ns` before data byte `at`; past
 //                            the controller's stretch bound it is clock_stretch_timeout
-//   fail_next(e)             timeout (at the controller's bound) or fault (at once)
+//   fail_next(e)             timeout (at the controller's bound), or fault or late (at
+//                            once, with a STOP and no byte moved)
 // and, until cleared:
 //   stick_bus(clocks)        SDA is held low; the recovery (nine clocks, then STOP) frees
 //                            it if `clocks` <= 9, else every transaction is bus_stuck
@@ -351,7 +352,7 @@ private:
     }
     if (!failed && (stall || fail)) {
       end_with(stall ? error::timeout : fail_);
-      stop = e == error::fault;
+      stop = e != error::timeout;
       t = e == error::timeout ? opts_.bound.ns : t;
     }
     target* tg = failed ? nullptr : find(p.config.address);

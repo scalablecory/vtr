@@ -17,9 +17,15 @@
 #include <vtr/hatproto/frame.hpp>
 #include <vtr/hatproto/payloads.hpp>
 #include <vtr/hatproto/text.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::hatproto;
+
+TEST_CASE("each error of the codec and each refusal of the board has a text") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::no_room, error::bad_checksum), "");
+  CHECK_EQ(vtr::testing::error_text_fault(fault::bad_crc, fault::update_failed), "");
+}
 
 namespace {
 

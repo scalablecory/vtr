@@ -515,5 +515,5 @@ TEST_CASE("pwm: with the counter clock stopped, an apply times out at its bound"
 }
 
 TEST_CASE("pwm: each error has a text of its own") {
-  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::timed_out), "");
 }

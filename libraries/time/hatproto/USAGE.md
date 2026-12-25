@@ -102,8 +102,7 @@ for (const std::string_view typed :
     std::printf("%.*s with %.*s\n", int(command->name.size()), command->name.data(),
                 int(command->args[0].size()), command->args[0].data());
   else
-    std::puts(command.error() == hatproto::error::bad_checksum ? "damaged on the way"
-                                                               : "refused");
+    std::puts(describe(command.error()));
 }
 ```
 
@@ -111,7 +110,7 @@ for (const std::string_view typed :
 ```text
 $PVTRC,BAUD,230400*54
 BAUD with 230400
-damaged on the way
+the line was damaged on its way
 ```
 
 The second line has another speed than the one its checksum was made for, and is refused.

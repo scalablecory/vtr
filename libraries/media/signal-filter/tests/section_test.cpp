@@ -2,9 +2,16 @@
 #include <cmath>
 #include <limits>
 #include <vtr/signal_filter/section.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::signal_filter;
+
+TEST_CASE("section: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(section_error::nonfinite_coefficients,
+                                          section_error::arithmetic_overflow),
+           "");
+}
 
 TEST_CASE("signal-filter: identity and constexpr agree with runtime") {
   constexpr auto result = [] {

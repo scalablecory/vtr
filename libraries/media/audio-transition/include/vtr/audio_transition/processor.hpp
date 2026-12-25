@@ -35,6 +35,35 @@ enum class error {
   bank_failure,
   output_overflow
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::unbound:
+    return "there is no effect yet to change from";
+  case error::invalid_parameter:
+    return "a setting of the change is out of its range";
+  case error::size_overflow:
+    return "too many channels, or too long a block";
+  case error::storage:
+    return "the memory given for the change is too small";
+  case error::alias:
+    return "two effects share memory";
+  case error::busy:
+    return "another change is under way";
+  case error::not_ready:
+    return "the new effect is not set up, or for other channels";
+  case error::malformed_view:
+    return "a block does not hold whole frames";
+  case error::nonfinite_input:
+    return "a sample is infinite, or not a number";
+  case error::bank_failure:
+    return "an effect failed in the middle of the sound";
+  case error::output_overflow:
+    return "the sound has grown out of all bounds";
+  }
+  return "unknown error";
+}
 // Which bank a fault came from.
 enum class bank_role { source, target };
 // The processor's state; the transitions are at the top of this file.

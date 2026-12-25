@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
+  `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
+  `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are
+  `[[nodiscard]]`. `describe(error)` is there for `libraries/media`, `libraries/time` and the
+  chips' libraries too. `hello_web` and `hello_minimal`: +0 bytes.
 - **`vtr::theme` is there** (12g's (j6a)): a whole theme, light and dark, from one color,
   worked out and checked by the compiler, for hello-web's own theme, (j6), which is yours.
   Start with `libraries/media/theme/USAGE.md`: `theme::from(0x...)`, `theme::checked<look>`

@@ -177,7 +177,8 @@ would move one pitch into place.
 
 `invalid_parameter` is a question without an answer: a pitch at or above half the samples
 a second, a Q of 0, more than 120 dB. `unrepresentable` is one whose answer is no usable
-filter: it would grow louder without end, or its numbers do not fit a `double`.
+filter: it would grow louder without end, or its numbers do not fit a `double`. `describe`
+says it in words:
 
 <!-- example: examples/design_refused.cpp#mistakes -->
 ```cpp
@@ -188,9 +189,12 @@ show("a circuit that oscillates", design::bilinear({1, 0, 0}, {1, -1e-3, 1e-6}, 
 
 <!-- output: examples/design_refused.out -->
 ```text
-5 kHz at 48000 samples a second    fine
-5 kHz at 8000 samples a second     invalid_parameter
-a circuit that oscillates          unrepresentable
+5 kHz at 48000 samples a second:
+  fine
+5 kHz at 8000 samples a second:
+  a setting of the filter is out of its range: is its frequency below half the sample rate?
+a circuit that oscillates:
+  no usable filter comes out: it would grow louder without end, or it is too extreme
 ```
 
 A section that you do get is stable. That holds for one that stays as it is; changing it

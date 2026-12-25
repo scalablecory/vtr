@@ -9,10 +9,8 @@
 //   button, with the stop requested already: QEMU gives the pins of this board no far side.
 // - libraries/platform/usb's usb_pi.cpp reads QEMU's usb-kbd, which the test types on.
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vtr/buffer/lease.hpp>
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/i2c/i2c.hpp>
 #include <vtr/io/cancel.hpp>
@@ -20,12 +18,21 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/spi/spi.hpp>
 
+// What who_is_on_pi returns, mirrored from libraries/platform/spi/examples/spi_who.hpp: change
+// both. The test sees a difference in the three numbers printed.
+namespace who {
+struct identity {
+  unsigned maker = 0;
+  unsigned kind = 0;
+  unsigned size = 0;
+};
+} // namespace who
+
 // The guides' functions.
 bool tell_health_of_pi();
 std::optional<int> heat_of_pi();
-vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease buffer);
-vtr::spi::result<std::array<std::uint8_t, 3>> who_is_on_pi(std::uint32_t core_hz,
-                                                           vtr::lease buffer);
+vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz);
+vtr::spi::result<who::identity> who_is_on_pi(std::uint32_t core_hz);
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop);
 vtr::io::error typing_on_pi(void (*put)(char), vtr::io::cancel_token stop);
 
@@ -58,21 +65,20 @@ int vtr::platform::app_main() noexcept {
     return 1;
   print("bcm2835: the sensor says %d C\n", heat_of_pi().value_or(-1));
 
-  static std::array<std::byte, 8> storage;
   for (int start = 0; start < 2; ++start) {
-    const auto number = count_start_on_pi(core_hz, lease::borrow(storage));
+    const auto number = count_start_on_pi(core_hz);
     if (!number) {
       print("guides: i2c: error %u\n", static_cast<unsigned>(number.error()));
       return 1;
     }
     print("guides: i2c: start number %u\n", *number);
   }
-  const auto found = who_is_on_pi(core_hz, lease::borrow(storage));
+  const auto found = who_is_on_pi(core_hz);
   if (!found) {
     print("guides: spi: error %u\n", static_cast<unsigned>(found.error()));
     return 1;
   }
-  print("guides: spi: maker %02x, kind %02x, size %u\n", (*found)[0], (*found)[1], (*found)[2]);
+  print("guides: spi: maker %02x, kind %02x, size %u\n", found->maker, found->kind, found->size);
 
   io::cancel_source stopped;
   stopped.request_cancel();
