@@ -1129,6 +1129,25 @@ and is not changed, so nothing that is new here is used by an image yet.
 Decision 0245 (proposed) has the design for the frictions about a place that a program owns,
 a card with its volume, and a file kept whole. Where it differs from a wish below, it says why.
 
+- [ ] `kept` ([guide](../libraries/storage/kept/USAGE.md)): keep a log in flash or on a disk
+      as easily as one value.
+      Target example: examples/kept_log.cpp (new): the lift's log, with no checksum, padding
+      or erase in sight.
+      - [x] One value: `vtr::kept::value<T>(medium, {.name = "..."})` with `load`, `save` and
+            `claim`, on blocks and in flash. Three broken saves in a row lose nothing, in a
+            model of the cells (`kept_power_test`, `kept_search.py`).
+      - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
+        breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
+      - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
+      - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
+            chip (a phase with hardware).
+      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
+            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
+            first programs need another task: the log, and a power cut in a reader's own code.
+      - Holds 2: each failure is thrown, with a text that says what to do.
+      - Holds 3: the same three calls on a chip, a file, a card and the devices in memory.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
       Target example: examples/block_target.cpp (new): the game's score, kept through every
@@ -1272,9 +1291,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `memory_device` draws the value of a half written cell anew at each reading, which
             is the easiest case for a store that reads several times. Wanted: cells that keep
             their value until the next start (`unspecified_reads::settle_at_start`).
-      - [ ] With such cells 126 of 4800 double cuts lost the guide's settings. The cure is
-            `kept`, with the marks of decision 0245 item 3, whose rule holds at three broken
-            saves in a row (sketched outside the tree, not built).
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
+            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash

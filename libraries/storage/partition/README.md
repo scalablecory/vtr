@@ -32,7 +32,7 @@ Header-only.
   contracts.
 - `include/vtr/partition/detail/partition_impl.hpp`: the bodies of the parsers and of
   `read_table` with its readers.
-- `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses.
+- `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
 
 ### What is accepted

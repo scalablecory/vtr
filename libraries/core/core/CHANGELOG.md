@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr/core/crc32.hpp`, the CRC-32 that `partition` had, for `kept` as well.
+- Usage guide unchanged: a checksum is no task that its reader comes with.
 - A usage guide (`USAGE.md`) and six examples whose output is tested: `core_example` (a
   PNG picture's size), `core_codes`, `core_sessions`, `core_two_lists`, `core_dma` and
   `core_png_test`. The old `core_example` only exercised what `core_test` covers.

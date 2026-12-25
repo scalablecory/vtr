@@ -181,19 +181,15 @@ private:
 
 template <class Medium>
 task<void> place<Medium>::look_at_marks(unsigned area, lease& memory, sight& out) {
-  const std::uint32_t step = mark_step(), places = mark_places(out.it.size);
-  const std::uint32_t at_once = memory.capacity() / step;
-  for (std::uint32_t first = 0; first < places; first += at_once) {
-    const std::uint32_t count = std::min(at_once, places - first);
-    co_await read(area, behind(out.it.size) + std::uint64_t{first} * step, count * step, memory);
-    for (std::uint32_t i = 0; i < count; ++i) {
-      const std::span<const std::byte> bytes = memory.bytes().subspan(std::size_t{i} * step, step);
-      if (std::ranges::any_of(bytes, [](std::byte b) { return b != std::byte{0xff}; }))
-        out.last_mark = first + i + 1;
-      const std::optional<mark> found = parse_mark(bytes);
-      if (found && found->check == out.it.check)
-        out.rank = std::max(out.rank, found->rank);
-    }
+  // All of the places: one that reads as erased may have a broken mark, and a whole one behind it.
+  for (std::uint32_t i = 0; i < mark_places(out.it.size); ++i) {
+    co_await read(area, behind(out.it.size) + std::uint64_t{i} * mark_step(), mark_size(), memory);
+    const std::span<const std::byte> bytes = memory.bytes();
+    if (std::ranges::any_of(bytes, [](std::byte b) { return b != std::byte{0xff}; }))
+      out.last_mark = i + 1;
+    const std::optional<mark> found = parse_mark(bytes);
+    if (found && found->check == out.it.check)
+      out.rank = std::max(out.rank, found->rank);
   }
 }
 
@@ -303,19 +299,25 @@ task<void> place<Medium>::write(unsigned area, std::span<const std::byte> value,
   std::ranges::fill(bytes, Medium::is_flash ? std::byte{0xff} : std::byte{0});
   const std::uint32_t check = write_copy(
       bytes, {.size = size, .rank = rank, .version = version, .empty = size == 0}, name_, value);
-  co_await medium_.write(area, 0, memory);
   if constexpr (Medium::is_flash) {
-    memory.clear();
-    const std::span<std::byte> behind_it = memory.append(mark_size());
-    std::ranges::fill(behind_it, std::byte{0xff});
-    write_mark(behind_it, {.check = check, .rank = rank});
-    co_await medium_.write(area, behind(size), memory);
+    std::uint64_t at = 0;
+    for (const bool copy : {true, false}) { // the copy, and once it is there, its mark
+      co_await medium_.write(area, at, memory);
+      if (copy) {
+        at = behind(size);
+        memory.clear();
+        const std::span<std::byte> behind_it = memory.append(mark_size());
+        std::ranges::fill(behind_it, std::byte{0xff});
+        write_mark(behind_it, {.check = check, .rank = rank});
+      }
+    }
     // The chip has said that it succeeded, not that the cells hold it.
     sight written;
     co_await look(area, value, memory, written);
     if (!written.whole || !written.same || written.rank != rank)
       vtr::raise<vtr::io_failure>(errc::io_failure);
   } else {
+    co_await medium_.write(area, 0, memory);
     co_await medium_.flush();
   }
   sound_ = {rank, check};
@@ -351,23 +353,26 @@ task<void> place<Medium>::save(std::span<const std::byte> value, std::uint32_t v
   const copy_id sound = std::exchange(sound_, copy_id{});
   view seen = co_await look_at_both(value, memory);
   const int now = usable(seen);
-  if (now < 0) {
-    co_await write(0, value, version, saved_above, memory);
-    co_return;
+  unsigned area = 0;
+  std::uint64_t rank = saved_above;
+  if (now >= 0) {
+    sight& copy = seen.area[static_cast<unsigned>(now)];
+    const bool ours = copy.it.version == version && copy.it.size == value.size();
+    if (!ours && !copy.it.empty && id_of(copy) != replaceable_)
+      vtr::raise<vtr::state_conflict>(error::other_version);
+    if (copy.rank > last_rank_to_save_over)
+      vtr::raise<vtr::malformed_data>(error::damaged);
+    const bool confirmed = id_of(copy) == sound;
+    if (!confirmed)
+      co_await confirm(static_cast<unsigned>(now), memory, copy);
+    if (ours && copy.same && (confirmed || !Medium::is_flash)) {
+      sound_ = id_of(copy); // nothing to write
+      co_return;
+    }
+    area = 1 - static_cast<unsigned>(now);
+    rank = copy.rank + saved_above;
   }
-  sight& copy = seen.area[static_cast<unsigned>(now)];
-  const bool ours = copy.it.version == version && copy.it.size == value.size();
-  if (!ours && !copy.it.empty && id_of(copy) != replaceable_)
-    vtr::raise<vtr::state_conflict>(error::other_version);
-  if (copy.rank > last_rank_to_save_over)
-    vtr::raise<vtr::malformed_data>(error::damaged);
-  const bool confirmed = id_of(copy) == sound;
-  if (!confirmed)
-    co_await confirm(static_cast<unsigned>(now), memory, copy);
-  if (ours && copy.same && (confirmed || !Medium::is_flash))
-    sound_ = id_of(copy); // nothing to write
-  else
-    co_await write(1 - static_cast<unsigned>(now), value, version, copy.rank + saved_above, memory);
+  co_await write(area, value, version, rank, memory);
 }
 
 template <class Medium>
@@ -388,11 +393,11 @@ task<void> place<Medium>::claim(std::uint32_t version) {
     area = 1 - static_cast<unsigned>(now);
     rank = copy.rank + saved_above;
   }
-  co_await write(area, {}, version, rank, memory);
   // A copy in a later format would go on refusing this program; and with nothing in force the
   // other area may have a copy that does not show at this start.
-  if (now < 0 || seen.area[1 - area].whose == owner::newer)
-    co_await write(1 - area, {}, version, rank + saved_above, memory);
+  const unsigned copies = now < 0 || seen.area[1 - area].whose == owner::newer ? 2 : 1;
+  for (unsigned i = 0; i < copies; ++i)
+    co_await write(area ^ i, {}, version, rank + i * saved_above, memory);
 }
 
 } // namespace vtr::kept::detail

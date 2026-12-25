@@ -137,8 +137,9 @@ public:
     return load_bytes<Old>(version, true);
   }
 
-  // When it returns, `value` is there after any power cut. It writes nothing for the value that
-  // is in force already, but for confirming it once after a start.
+  // When it returns, `value` is there after the next power cut. It writes nothing for the value
+  // that is in force already. The first save after a start or a failure is another matter: on
+  // blocks it writes that value's own bytes over it once, in flash it writes a new copy.
   [[nodiscard]] task<void> save(T value) {
     const auto bytes = std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
     co_await place_.save(bytes, version_);

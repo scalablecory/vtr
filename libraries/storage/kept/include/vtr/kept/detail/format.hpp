@@ -17,7 +17,7 @@
 namespace vtr::kept::detail {
 
 inline constexpr std::size_t head_bytes = 64; // the value's bytes follow
-inline constexpr std::size_t mark_bytes = 32; // on flash, each in program units of its own
+inline constexpr std::size_t mark_bytes = 32; // on flash, each in pages of its own
 inline constexpr std::size_t name_bytes = 32; // the rest of a shorter name is zero
 using name_field = std::array<std::byte, name_bytes>;
 

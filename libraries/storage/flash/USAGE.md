@@ -8,9 +8,11 @@ the step that you name.
 
 If your chip's maker or your system gives you a store for settings, such as NVS in ESP-IDF
 and Zephyr, use that. littlefs has files besides. Both have met more power cuts than the
-page of code below. Take this library when you have neither, or when you write such a
-store and want to test it. For files there is nothing here. An SD card or a drive is no
-raw flash either, since it can be written over: see [block](../block/USAGE.md).
+page of code below. If one value is all that you keep, [kept](../kept/USAGE.md) does it in
+a line, and holds through more cuts than this page's code, which two in a row can defeat.
+Take this library when you have neither, or when you write such a store and want to test
+it. For files there is nothing here. An SD card or a drive is no raw flash either, since
+it can be written over: see [block](../block/USAGE.md).
 
 ## A first program
 
