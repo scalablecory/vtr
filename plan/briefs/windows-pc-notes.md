@@ -25,7 +25,14 @@ Since a596484f9:
   CMake), `x509_crypto::verify_chain_for(host, sent, trusted, now)`, `signed_by`, and
   `own_certificate` for a device. `x509::verify_chain` has a new optional last argument;
   existing calls compile as they are. `tls` and `web` could take these; both are yours. The
-  `x509-linux` tests need `ca-certificates`.
+  `x509-linux` tests need `ca-certificates`. `.gitignore` has one more exception, for the
+  public certificates of `x509-crypto`'s tests; none of them has a private key.
+- **Rules that the PC suggests for `.claude/`,** from that batch's self-review. For
+  `new-library`: a new header's example is the first program built with it, and a new public
+  template gets a line in a freestanding probe in the same commit. For the worker file: the
+  cheap checks that can change a header (compiled alone, the 32-bit images, `ci.sh deps`)
+  come before the mutation run, and `git status --ignored` before the hand-over. For
+  `tests.md`: a test that uses today's clock names the date on which it ends.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
   `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are
