@@ -20,6 +20,16 @@ if(CMAKE_CXX_FLAGS MATCHES "x86-64-v3" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch
     set_source_files_properties(tests/fmath_contracted_test.cpp PROPERTIES
       COMPILE_OPTIONS "-ffp-contract=fast;-DVTR_FMATH_CONTRACTED")
   endif()
+elseif(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND NOT WIN32)
+  # Never built: it puts the file in the compile database, where clang-tidy reads its flags.
+  add_library(fmath_contracted_flags OBJECT EXCLUDE_FROM_ALL tests/fmath_contracted_test.cpp)
+  target_link_libraries(fmath_contracted_flags PRIVATE vtr::fmath vtr_testing)
+endif()
+# Compares every float there is, in 1.5 hours of processor time: a program to run by hand
+# after a change to detail/single_impl.hpp, not a test.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND NOT WIN32)
+  add_executable(fmath_single_all EXCLUDE_FROM_ALL tests/fmath_single_all.cpp)
+  target_link_libraries(fmath_single_all PRIVATE vtr::fmath)
 endif()
 vtr_benchmark(NAME fmath_bench SOURCES benchmarks/fmath_bench.cpp DEPS fmath)
 vtr_example(NAME fmath_first SOURCES examples/fmath_first.cpp DEPS fmath

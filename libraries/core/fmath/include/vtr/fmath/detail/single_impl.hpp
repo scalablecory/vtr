@@ -13,7 +13,7 @@
 #include <vtr/fmath/sqrt.hpp> // which square roots are instructions
 
 #if defined(VTR_FMATH_SQRT_SSE2)
-#include <xmmintrin.h>
+#include <emmintrin.h>
 #endif
 
 namespace vtr::fmath::detail::single {

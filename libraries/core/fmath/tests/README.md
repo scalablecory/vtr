@@ -26,8 +26,8 @@ underflow boundaries) and constant evaluation.
 argument, 500,000 pairs for the others, all pairs of 40 special values, the floats next to
 200,000 multiples of a quarter turn, and a table by the compiler.
 `tests/fmath_single_all.cpp` is the complete comparison, not a test: every float for each
-function of one argument, about 1.5 hours of processor time (`fmath_single_all 1 THREADS`;
-build it by hand with the library's include directories). Run it after a change to
+function of one argument, about 1.5 hours of processor time (`fmath_single_all 1 THREADS`,
+a target that no other builds). Run it after a change to
 `detail/single_impl.hpp`. Both share `tests/single_errors.hpp`. The coefficients come from
 `tests/single_coefficients.py`.
 
