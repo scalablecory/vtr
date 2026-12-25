@@ -247,16 +247,17 @@ included. `theme_unrounded_test` (12 cases) checks the theme before its rounding
 each color rounds to the plain one, and that every contrast holds for the decimals in the
 sheet. `theme_wide_test` (27 cases) checks themes beyond sRGB: that the theme for sRGB is
 the one of the nearest color, that a fill keeps its color, that every contrast holds cut
-to each narrower gamut and in the bytes of sRGB, and `repair` on every kind of screen. `theme_wide_css_test` (10
-cases) checks their sheet: what each screen gets, both options, and the calls for a page
-with a switch of its own. `theme_wide_refused_0` to `theme_wide_refused_9` are three
-themes that compile, one of them the hardest for Rec. 2020 that was found, and seven that
-do not, each with its message. `theme_refused_0` to `theme_refused_15` compile
-`tests/theme_refused.cpp` and check that each bad theme is refused with its message, and
-that a demanding one stays a tenth below clang's limit on one constant expression.
-`theme_only_constants_footprint` checks that a program keeps the colors it reads and
-nothing of the library. The freestanding link probe derives a theme on every image preset.
-More in `tests/README.md`, mutations in `tests/mutations.json`.
+to each narrower gamut and in the bytes of sRGB, and `repair` on every kind of screen.
+`theme_wide_css_test` (10 cases) checks their sheet: what each screen gets, both options,
+and the calls for a page with a switch of its own. `theme_wide_refused_0` to
+`theme_wide_refused_9` are three themes that compile, one of them the hardest for Rec.
+2020 that was found, and seven that do not, each with its message. `theme_refused_0` to
+`theme_refused_15` compile `tests/theme_refused.cpp` and check that each bad theme is
+refused with its message, and that a demanding one stays a tenth below clang's limit on
+one constant expression. `theme_only_constants_footprint` checks that a program keeps the
+colors it reads and nothing of the library. The freestanding link probe derives a theme on
+every image preset. More in `tests/README.md`, mutations in `tests/mutations.json`: three
+are of lines that no test can miss, each with its reason.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),
@@ -271,6 +272,10 @@ machine lock, at a load average of 1.0 to 1.6:
 | check, one mode | 47.4 |
 | derive with a role and 8 categories, both modes | 369.1 |
 | derive_unrounded, both modes | 640.1 |
+
+The two of `derive_wide` were taken before it held each contrast in the bytes of sRGB. At a
+load average of 7, where the other cases read 5 to 8 percent more than here, they read 519
+and 735 us: about a tenth and a sixth slower than the table says.
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC

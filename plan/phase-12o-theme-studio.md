@@ -92,7 +92,9 @@ Claude's reading:
       - [ ] style, layout and paint each on its own: the time between frames holds them,
         and a graphics card's work on a visible window is in none of it;
       - [ ] the first field over a gamut takes 170 to 190 ms, one late moment at the start
-        and at each change of the range.
+        and at each change of the range: first in line, since the range is dragged;
+      - [ ] `derive_wide` measured again in a quiet window, now that it holds each contrast
+        in the bytes of sRGB: about a tenth (P3) and a sixth (Rec. 2020) slower at a load.
 
   What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;
