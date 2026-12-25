@@ -20,6 +20,15 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **An effect in Windows' audio path** (decision 0254, asked for by the owner on
+  2026-12-25; phase 13d, section 6): the new libraries `audio-effect` and
+  `audio-effect-windows`, and Contour as a DLL in `examples/contour-windows`. Windows itself
+  has never loaded it. `cmake/registry.json` and the root `CMakeLists.txt` have new rows, so
+  your next outer run tests every component once.
+- **Wide themes (P3, Rec. 2020) keep their status colors apart after a cut to sRGB:** in some
+  of them `danger` or `info` is another shade than before. sRGB themes are as they were.
+- **`check.py test` runs several tests at a time** (`-j`, 8 by default), those with a lock or
+  a fixture alone at the end, and `merge.py tests` tests an application on linux-asan only.
 - **A program is its tasks** (decision 0252, its first half): `exec::run(launch)` with the
   machine's ring or port, `with_scope`, `when_any(calls)`, `first_answer`, `when_all` with
   results, `io::within` for calls that give a bool, an optional or nothing, and `12_min`,

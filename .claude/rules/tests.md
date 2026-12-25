@@ -51,7 +51,8 @@ to 4). This file is how tests are written here.
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
-- A test of a sum gives each term a value that changes the answer.
+- A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
+  audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
 - A deadline is tested by asking for it, not only by what wakes up. A test that something
   ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
