@@ -53,7 +53,8 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
   `readable_on` or `decorative`.
 - What the library chose is no finding: sets of each kind at both levels and both
   contrasts, over brand colors, and a moved accent with at least 3 of contrast. The
-  exception: sixty members, of which two are one color, against sixteen, which fit.
+  exception: sixty members, of which two are one color, against twenty-four, which fit.
+  One color with no hue left ends on the color it was to keep clear of, with a remark.
 - Six lanes of a display beside three statuses, for four brands in both modes.
 - `repair`: past a nearer shade that breaks another pair, and refused when every shade
   does.

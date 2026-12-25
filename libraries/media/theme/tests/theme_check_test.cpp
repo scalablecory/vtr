@@ -415,6 +415,9 @@ TEST_CASE("a set with more colors than there is room for is refused, and one tha
   for (const int size : {8, 16})
     for (const auto& how : {theme::categories(), theme::distinct()})
       CHECK(found(with(size, how)).ok());
+  // Three times as many fit when they come nearer to the hues they avoid, and take some hues
+  // twice, at two lightnesses.
+  CHECK(found(with(24, theme::distinct())).ok());
   for (const auto& how : {theme::categories(), theme::distinct()}) {
     const auto look = with(60, how);
     const auto full = only(found(look));
@@ -684,6 +687,21 @@ TEST_CASE("what the library chose for a set is a remark; what the program gave i
   CHECK(least < 0.02);
   CHECK(theme::check(many, eights).ok());
   CHECK_EQ(count(theme::remarks(many, eights), kind::alike), 1);
+  // One color that is to keep from every hue there is ends on the one it keeps clear of.
+  const theme::role_set lone{"lone", 1};
+  const auto alone = [&](const theme::rule& how) {
+    return plain.add(lone, how.readable_on(surface, theme::for_marks));
+  };
+  const auto usual =
+      theme::derive(alone(theme::categories({.first_hue = 200})), light).find(lone[0]);
+  REQUIRE(usual.has_value());
+  const auto cornered =
+      alone(theme::categories({.first_hue = 200, .clear_of = 400}).clear_of(second))
+          .with(second, *usual);
+  const auto ends = theme::derive(cornered, light);
+  CHECK(ends.find(lone[0]) == usual);
+  CHECK(theme::check(cornered, ends).ok());
+  CHECK(count(theme::remarks(cornered, ends), kind::alike) > 0);
   // A color given for a member is held against the others, and only it.
   const auto look = plain.add(lane, theme::distinct().readable_on(surface, theme::for_marks));
   const auto twin = theme::derive(look, light).find(lane[1]);
