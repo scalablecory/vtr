@@ -288,9 +288,11 @@ endif()
         tail = 'vtr_test(NAME last SOURCES l.cpp)\n'
         for old in (CMAKE, CMAKE + self.IF, CMAKE + self.IF + tail, self.IF + CMAKE):
             for at in {old.index(CMAKE), old.index(CMAKE) + len(CMAKE), len(old), 0}:
-                with self.subTest(at=at, old=old):
-                    self.assertEqual(reasons.command_changes(*map(reasons.commands, (
-                        old, old[:at] + self.BLOCK + old[at:]))) & {None, 'x_test'}, set())
+                # The second begins and ends as the block beside it.
+                for block in (self.BLOCK, self.IF.replace('z', 'n')):
+                    with self.subTest(at=at, old=old, block=block):
+                        self.assertEqual(reasons.command_changes(*map(reasons.commands, (
+                            old, old[:at] + block + old[at:]))) & {None, 'x_test'}, set())
         self.assertEqual(self.why({self.F: CMAKE + self.BLOCK}), set())
 
     def test_a_block_that_may_reach_an_old_test_is_the_build_s_reason(self):
@@ -317,6 +319,16 @@ endif()
                         '  set_tests_properties(n PROPERTIES FIXTURES_SETUP f)\nendif()\n'):
             with self.subTest(new):
                 self.assertEqual(self.why({self.F: new}), {'build'})
+
+    def test_a_condition_that_is_split_moves_old_tests(self):
+        body = CMAKE.splitlines(True)
+        for more in ('else()\n', 'elseif(B)\n', 'endif()\nif(B)\n'):
+            for at in range(len(body)):
+                old = 'if(A)\n' + CMAKE + 'endif()\n'
+                new = 'if(A)\n' + ''.join(body[:at] + [more] + body[at:]) + 'endif()\n'
+                with self.subTest(new):
+                    self.assertIn(None, reasons.command_changes(*map(reasons.commands,
+                                                                     (old, new))))
 
     def test_a_source_more_is_not_the_build_s_reason(self):
         self.assertEqual(self.why({self.F: ('tests/x_test.cpp', 'tests/x_test.cpp tests/w.cpp')}),

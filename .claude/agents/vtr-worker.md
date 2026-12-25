@@ -308,8 +308,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   legacy mutation sweep. New regression mutations still run as their tests are written;
   the broad sweep should not precede known scenario-level failures.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
-  the files, and compile each changed public header alone (a scratch `.cpp` that includes
-  it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
+  the files, and compile each changed public header alone (`tools/sweep.py --alone
+  --changed`, which a gate runs too); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
   `tools/lint/rewrap.py --fix FILE...` before each commit: it rewraps the paragraphs you
   changed and leaves the others. Before writing a rule or claim, grep for the text it
