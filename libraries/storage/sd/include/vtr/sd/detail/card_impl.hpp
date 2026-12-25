@@ -269,8 +269,17 @@ task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool mult
     // card back in the transfer state takes CMD12 as an illegal command).
     auto s =
         co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, none);
-    if (s && (state_of(*s) == card_state::data || state_of(*s) == card_state::rcv))
-      (void)co_await command(cmd::stop_transmission, 0, response_type::r1b, none);
+    std::uint32_t said = s ? *s : 0;
+    if (s && (state_of(*s) == card_state::data || state_of(*s) == card_state::rcv)) {
+      auto stopped = co_await command(cmd::stop_transmission, 0, response_type::r1b, none);
+      said |= stopped ? *stopped : 0;
+    }
+    // A block that the card cannot correct never comes, as from a card that is gone. This one
+    // is there and says why.
+    if (r.error() == io::error::timed_out && (said & status::card_ecc_failed)) {
+      ++stats_.status_errors;
+      r = std::unexpected(io::error::io_failure);
+    }
   }
   if (!write && r)
     co_return r;

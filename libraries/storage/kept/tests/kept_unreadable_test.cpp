@@ -21,8 +21,8 @@ struct bad_disk : disk {
   bad_disk() { dev.torn_blocks_fail(health); }
   void spoil(std::uint64_t block) { health[block] = block::block_health::unreadable; }
   [[nodiscard]] bool can_read_all() const {
-    return std::ranges::all_of(health,
-                               [](block::block_health h) { return h == block::block_health::sound; });
+    return std::ranges::all_of(
+        health, [](block::block_health h) { return h == block::block_health::sound; });
   }
   // The block of the copy with the higher rank, or of the other one.
   [[nodiscard]] std::uint64_t newer() const {
@@ -209,8 +209,7 @@ TEST_CASE("kept: one failed read is tried again, and then nothing was missed") {
   for (unsigned from = 0; from < 3; ++from) {
     bad_disk d;
     d.fill();
-    failing_reads part{
-        .disk = &d.dev, .how = io::error::io_failure, .from = from, .many = 1};
+    failing_reads part{.disk = &d.dev, .how = io::error::io_failure, .from = from, .many = 1};
     auto kept = kept::value<settings>(part, {.at = disk::one, .name = "test"});
     const auto found = d.run(kept.load_or({}));
     if (from == 2) { // the value itself, after both copies were looked at

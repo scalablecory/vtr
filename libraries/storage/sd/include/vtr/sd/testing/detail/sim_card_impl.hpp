@@ -269,6 +269,10 @@ inline bool sim_card::read_block(std::span<std::byte> out, bool& crc) {
     --data_stalls;
     return false;
   }
+  if (!switching_ && unreadable.contains(at_)) {
+    pending_ |= status::card_ecc_failed;
+    return false;
+  }
   const std::span<const std::byte> from =
       switching_ ? std::span<const std::byte>(switch_status_) : block(at_);
   if (out.size() != from.size()) {
@@ -305,6 +309,7 @@ inline bool sim_card::write_block(std::span<const std::byte> in, bool& crc) {
   if (crc)
     return true;
   std::memcpy(block(at_).data(), in.data(), 512);
+  unreadable.erase(at_);
   ++at_;
   ++blocks_written;
   if (!multi_) {

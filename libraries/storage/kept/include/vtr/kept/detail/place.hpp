@@ -68,8 +68,8 @@ inline lease take_pages(std::size_t bytes) {
 // What one area shows.
 struct sight {
   owner whose = owner::stranger;
-  bool whole = false; // the copy is complete, and on flash a mark says so: `it` holds
-  bool same = false;  // its value is the wanted one
+  bool whole = false;      // the copy is complete, and on flash a mark says so: `it` holds
+  bool same = false;       // its value is the wanted one
   bool unreadable = false; // the medium failed to read the copy
   head it;
   std::uint64_t rank = 0;      // of the copy, or of its highest mark
@@ -349,8 +349,7 @@ int place<Medium>::usable(const view& seen) {
 // --- writing --------------------------------------------------------------------------------
 
 template <class Medium>
-task<unsigned> place<Medium>::area_beside(unsigned now, copy_id sound, view& seen,
-                                          lease& memory) {
+task<unsigned> place<Medium>::area_beside(unsigned now, copy_id sound, view& seen, lease& memory) {
   sight& copy = seen.area[now];
   const unsigned other = 1 - now;
   if (id_of(copy) == sound)

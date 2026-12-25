@@ -43,7 +43,8 @@ struct ended {
   void caught(const vtr::failure& e) {
     kind = vtr::io::testing::kind_of(e);
     using enum vtr::kept::error;
-    for (const vtr::kept::error one : {foreign, other_version, damaged, no_room, not_aligned, small_page})
+    for (const vtr::kept::error one :
+         {foreign, other_version, damaged, no_room, not_aligned, small_page})
       if (e.is(one))
         why = one;
   }

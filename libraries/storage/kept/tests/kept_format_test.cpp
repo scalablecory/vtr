@@ -131,8 +131,7 @@ TEST_CASE("kept: the bytes on blocks") {
 TEST_CASE("kept: blocks of 4096 bytes have the same bytes in the same places") {
   loop events;
   std::vector<std::byte> bytes(8 * 4096, std::byte{0x77});
-  block::memory_device<> dev(
-      {.block_size = 4096,.volatile_cache = false}, bytes, {}, {});
+  block::memory_device<> dev({.block_size = 4096, .volatile_cache = false}, bytes, {}, {});
   const auto run = [&](auto work) { return exec::run(events.ex, settle(std::move(work)), dev); };
   auto kept = kept::value<settings>(dev, {.at = 1, .name = "thermostat", .version = 7});
   REQUIRE(run(kept.claim()).kind == thrown::none);
