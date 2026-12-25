@@ -236,7 +236,7 @@ the owner.
             takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
             and which signature the engine asks for. The record has the experiment as a
             list of steps, and what we do in each outcome.
-- [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
+- [ ] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
       operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
       with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
       `IAudioProcessingObjectConfiguration`, `IAudioProcessingObjectRT`,
@@ -254,6 +254,10 @@ the owner.
         the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
+      - [ ] What the adversarial review of 2026-12-25 found (`AEW-01` to `09` and `12` to
+            `16` in `plan/reviews/2026-12-25-audio-effect-windows.md`), before the virtual
+            machine: until then the first statement above is not met (the effect's object is
+            on the unlocked heap), and the DLL has a manifest, with which Windows refuses it.
       - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
             reference is not known.
       - [ ] An effect that began with a setting that it cannot have stays off until the
@@ -270,11 +274,14 @@ the owner.
             whether a program without administrator rights may write there.
       - [ ] The command-line program.
       - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
-- [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
+- [ ] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
       with a trap for every call to Windows on the audio call, and its output equal to the
       bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [ ] The trap sees the calls that the DLL imports, and not one through an interface
+            of the engine; two buffers, invalid blocks and time stamps are not watched
+            (`AEW-10`, `AEW-11`).
       - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
             their numbers in the READMEs, with those of Contour's block.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
