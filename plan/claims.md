@@ -209,3 +209,8 @@ Claude's reading, the protocol both leads follow:
   decision 0256 first. Additions beside what is there; where a call must change (a
   generator that is not copied in silence), its uses in your components are changed as
   forced additions and told here. Not `log`, yours.
+- **PC lead, tools from the last self-reviews** (2026-12-25): `plan/tools.md` G28, G29 and
+  N69 to N74: `tools/commit_checks.py`, `check.py`, `mutate.py` and `mutate/`, `probe.py`,
+  `decisions.py`, `indexes.py`, `merge.py`, `merge_tests.py`, `lint/rewrap.py`,
+  `sessions/stats.py`, `usage/usage.py`, and new `sweep.py` and
+  `footprint/call_cost.py`. Not `tools/ci/` or `tools/hooks/`.
