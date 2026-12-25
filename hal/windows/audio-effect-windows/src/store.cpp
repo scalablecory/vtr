@@ -69,4 +69,29 @@ HRESULT write_settings(IAudioSystemEffectsPropertyStore& store, const GUID& id,
   }
   return user->Commit();
 }
+
+HRESULT write_mark(IAudioSystemEffectsPropertyStore& store, const GUID& id) noexcept {
+  reference<IPropertyStore> now;
+  if (const HRESULT opened = store.OpenVolatilePropertyStore(STGM_READWRITE, now.out());
+      FAILED(opened))
+    return opened;
+  PROPVARIANT value;
+  PropVariantInit(&value);
+  value.vt = VT_FILETIME;
+  GetSystemTimeAsFileTime(&value.filetime);
+  const HRESULT set = now->SetValue({id, mark_key}, value);
+  return FAILED(set) ? set : now->Commit();
+}
+
+std::uint64_t read_mark(IAudioSystemEffectsPropertyStore& store, const GUID& id) noexcept {
+  reference<IPropertyStore> now;
+  PROPVARIANT value;
+  PropVariantInit(&value);
+  if (FAILED(store.OpenVolatilePropertyStore(STGM_READ, now.out())) ||
+      FAILED(now->GetValue({id, mark_key}, &value)))
+    return 0;
+  const FILETIME when = value.vt == VT_FILETIME ? value.filetime : FILETIME{};
+  PropVariantClear(&value);
+  return std::uint64_t{when.dwHighDateTime} << 32 | when.dwLowDateTime;
+}
 } // namespace vtr::audio_effect::windows

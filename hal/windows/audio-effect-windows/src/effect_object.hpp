@@ -156,6 +156,8 @@ private:
   // why it could not, or S_FALSE when there is no store.
   engine_faces faces() const noexcept;
   HRESULT reload() noexcept;
+  // Whether sound goes through the effect now; takes `lock_`.
+  [[nodiscard]] bool is_heard() const noexcept;
   // `LockForProcess` with what it read of the engine's; takes `lock_`.
   HRESULT lock_format(const std::optional<wave_format>& from, const std::optional<wave_format>& to,
                       UINT32 most_in, UINT32 most_out, lines_to_log& lines) noexcept;
