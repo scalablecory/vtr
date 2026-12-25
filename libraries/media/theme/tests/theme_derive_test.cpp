@@ -86,6 +86,18 @@ TEST_CASE("the partner lies where the harmony says, unless that is the red of da
   CHECK(std::fmin(red, 360 - red) > 29);
 }
 
+TEST_CASE("the partner alone is the one of the whole theme, in both modes") {
+  for (const hex brand_color : {hex(0x6d28d9), hex(0xdc2626), hex(0x808080), hex(0xffd000)}) {
+    for (const auto where : {theme::harmony::analogous, theme::harmony::triad,
+                             theme::harmony::split_complement, theme::harmony::complement}) {
+      const auto asked = theme::from(brand_color).partner(where).with(accent, 0x123456);
+      CHECK_EQ(theme::partner_of(asked).code, color(theme::derive(asked, light), partner).code);
+      CHECK_EQ(theme::partner_of(asked).code, color(theme::derive(asked, dark), partner).code);
+    }
+    CHECK_EQ(theme::partner_of(theme::from(brand_color).partner(0x0ea5e9)).code, 0x0ea5e9u);
+  }
+}
+
 TEST_CASE("a grey brand has a partner with a color") {
   CHECK(chroma(derived(0x808080, partner)) > 0.08);
   CHECK(std::fabs(theme::tone_of(derived(0x808080, partner))[2] - 250) < 5);

@@ -15,18 +15,15 @@
 <header>
   <h1>Theme studio</h1>
   <p>Drag to your color. The rest of the theme follows, in light and in dark.</p>
-  <div class="tools">
-    <button type="button" class="quiet" id="undo" aria-keyshortcuts="Control+Z">Undo</button>
-    <button type="button" class="quiet" id="redo" aria-keyshortcuts="Control+Shift+Z">Redo</button>
-    <fieldset class="choice" id="page-form"><legend class="unseen">This page</legend>
-      <label><input type="radio" name="page-form" value="auto" checked><span>Auto</span></label>
-      <label><input type="radio" name="page-form" value="0"><span>Light</span></label>
-      <label><input type="radio" name="page-form" value="1"><span>Dark</span></label>
-    </fieldset>
-  </div>
+  <button type="button" class="quiet" id="undo" aria-keyshortcuts="Control+Z">Undo</button>
+  <button type="button" class="quiet" id="redo" aria-keyshortcuts="Control+Shift+Z">Redo</button>
+  <label class="page-look">This page is <select id="page-look">
+    <option value="auto">as your system</option><option value="0">light</option><option value="1">dark</option>
+  </select></label>
 </header>
 <p class="notice" id="notice" role="status" hidden></p>
 
+<div class="work">
 <section class="picker" aria-label="Color">
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
   <div class="field" id="field">
@@ -35,20 +32,12 @@
          aria-valuemin="0" aria-valuemax="360"></div>
   </div>
   <div class="tune">
-    <label class="hex">Color <input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
-    <label>Hue <input type="range" id="hue" min="0" max="359" step="1"></label>
-    <label>Lightness <input type="range" id="lightness" min="0" max="100" step="0.5"></label>
-    <label>Strength <input type="range" id="strength" min="0" max="100" step="0.5"></label>
-  </div>
-  <div class="role-row">
-    <p class="hint" id="hint">Click any part of the pictures below to give it a color of its own.</p>
-    <div class="shades of-role" id="shades" role="group" aria-label="Colors of this part"></div>
-    <fieldset class="choice of-role" id="where"><legend>Change it in</legend>
-      <label><input type="radio" name="where" value="0"><span>Light</span></label>
-      <label><input type="radio" name="where" value="1"><span>Dark</span></label>
-      <label><input type="radio" name="where" value="2"><span>Both</span></label>
-    </fieldset>
-    <button type="button" class="quiet of-role" id="take-back">Take back</button>
+    <label class="hex"><span class="unseen">Color</span><input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
+    <div class="sliders">
+      <label><span>Hue</span><input type="range" id="hue" min="0" max="359" step="1"></label>
+      <label><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.5"></label>
+      <label><span>Strength</span><input type="range" id="strength" min="0" max="100" step="0.5"></label>
+    </div>
   </div>
   <div class="recipe">
     <fieldset class="harmonies" id="harmony"><legend>Second color</legend>
@@ -58,15 +47,14 @@
       <label><input type="radio" name="harmony" value="3"><i></i><span>Opposite</span></label>
       <label><input type="radio" name="harmony" value="4"><i></i><span>My own</span></label>
     </fieldset>
-    <p class="about" id="about-harmony"></p>
     <fieldset class="choice" id="contrast"><legend>Contrast</legend>
       <label><input type="radio" name="contrast" value="0"><span>Standard</span></label>
       <label><input type="radio" name="contrast" value="1"><span>High</span></label>
     </fieldset>
+    <p class="about" id="about-harmony"></p>
   </div>
 </section>
 
-<div class="work">
 <section class="previews" aria-label="The theme in use">
   <div class="bar">
     <div class="tabs" id="views" role="tablist" aria-label="What to look at">
@@ -79,6 +67,16 @@
       <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
     </div>
   </div>
+  <div class="role-row">
+    <p class="hint" id="hint">Click any part below to give it a color of its own.</p>
+    <div class="shades of-role" id="shades" role="group" aria-label="Colors of this part"></div>
+    <fieldset class="choice of-role" id="where"><legend class="unseen">Change it in</legend>
+      <label><input type="radio" name="where" value="0"><span>Light</span></label>
+      <label><input type="radio" name="where" value="1"><span>Dark</span></label>
+      <label><input type="radio" name="where" value="2"><span>Both</span></label>
+    </fieldset>
+    <button type="button" class="quiet of-role" id="take-back">Take back</button>
+  </div>
   <div class="pair" id="shown" role="tabpanel"></div>
 </section>
 
@@ -89,10 +87,11 @@
         <button type="button" role="tab" id="tab-cpp" aria-controls="output" data-output="cpp">C++</button>
         <button type="button" role="tab" id="tab-css" aria-controls="output" data-output="css">CSS</button>
       </div>
+      <button type="button" class="not-yet" id="not-yet" hidden>Does not compile yet</button>
       <button type="button" class="main" id="copy">Copy</button>
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
-    <label class="pin" id="pin-row"><input type="checkbox" id="pin"><span>Pin these colors <small>A later vtr that would derive others then does not compile.</small></span></label>
+    <label class="pin" id="pin-row"><input type="checkbox" id="pin"><span>Keep exactly these colors <small>If a later vtr would choose others, your build tells you.</small></span></label>
   </section>
   <section class="notes" aria-labelledby="notes-title">
     <h2 id="notes-title"></h2>
@@ -102,7 +101,7 @@
 </div>
 </main>
 <p class="unseen" id="told" role="status"></p>
-<div id="say" popover aria-labelledby="say-words"></div>
+<div id="say" popover role="dialog" aria-labelledby="say-words"></div>
 <p id="stopped" class="stopped">Loading the theme library.</p>
 <noscript><p class="stopped">The studio runs the theme library in your browser, and needs JavaScript for it.</p></noscript>
 </body>

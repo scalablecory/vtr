@@ -61,8 +61,7 @@ bool take_back(design& from, where in, const theme::role& who) noexcept {
   // One for this form alone goes first, and what lies under it shows again.
   if (in != where::both)
     found = keep_only(list, [&](const replacement& each) {
-      return each.who != who || !each.in[static_cast<int>(in)] ||
-             each.in[1 - static_cast<int>(in)];
+      return each.who != who || !each.in[static_cast<int>(in)] || each.in[1 - static_cast<int>(in)];
     });
   if (found)
     return true;

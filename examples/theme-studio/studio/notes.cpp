@@ -68,6 +68,26 @@ bool is_about(const finding& each, const finding& of) noexcept {
   return each.what == of.what && each.first == of.first;
 }
 
+// The most chart colors, fewer than the design has, of which the library has nothing to say in
+// either form; 0 when there is no such number.
+int most_clear(design trial) noexcept {
+  for (int members = trial.charted - 1; members >= fewest_series; --members) {
+    chart(trial, members);
+    const theme::recipe whole = trial.built();
+    const theme::by_mode<theme::palette> colors = theme::derive(whole);
+    bool clear = true;
+    for (const theme::mode shown : {theme::light, theme::dark}) {
+      for (const finding& each : theme::check(whole, colors[shown]))
+        clear = clear && each.first.name != series.name;
+      for (const finding& each : theme::remarks(whole, colors[shown]))
+        clear = clear && each.first.name != series.name;
+    }
+    if (clear)
+      return members;
+  }
+  return 0;
+}
+
 // The name alone for a member of the chart's set: a set is left as one.
 role left_as(const role& who) noexcept { return who.name == series.name ? series : who; }
 } // namespace
@@ -189,6 +209,9 @@ way_list ways_out(const design& what, const theme::recipe& whole, const note& of
   for (const role& who : {found.first, found.second})
     if (is_given(what, of.shown, who))
       out.add({way::kind::back, who});
+  if (found.first.name == series.name && what.charted != 0)
+    if (const int members = most_clear(what); members != 0)
+      out.add({.what = way::kind::fewer, .who = series, .members = members});
   out.add({way::kind::leave, found.first});
   return out;
 }
@@ -206,10 +229,32 @@ sentence say(const way& out) noexcept {
     return words.add("Use exactly my color");
   case way::kind::back:
     return add_role(words.add("Take back the color of "), out.who);
+  case way::kind::fewer:
+    words.add("Use ").add_number(static_cast<std::uint64_t>(out.members));
+    return words.add(" chart colors, which everyone can tell apart");
   case way::kind::leave:
     break;
   }
   return words.add("Leave it as it is");
+}
+
+sample show(const note& what, const theme::palette& colors) noexcept {
+  const finding& found = what.found;
+  const theme::hex text = colors.find(roles::text).value_or(theme::hex{});
+  sample out{.front = colors.find(found.first).value_or(found.first_color),
+             .behind = colors.find(found.second).value_or(found.second_color),
+             .on_front = text};
+  if (found.what == kind::contrast)
+    out.drawn = sample::kind::text;
+  if (found.what != kind::blends && found.what != kind::unseen)
+    return out;
+  out.drawn = sample::kind::button;
+  constexpr std::string_view on = "on-";
+  for (int i = 0; i < colors.count; ++i)
+    if (const std::string_view name = colors.who[i].name;
+        name.starts_with(on) && name.substr(on.size()) == found.first.name)
+      out.on_front = colors.value[i];
+  return out;
 }
 
 bool take(design& what, const note& of, const way& out) noexcept {
@@ -220,6 +265,9 @@ bool take(design& what, const note& of, const way& out) noexcept {
     return give(what, only(of.shown), out.who, out.color);
   case way::kind::back:
     return take_back(what, only(of.shown), out.who);
+  case way::kind::fewer:
+    chart(what, out.members);
+    return true;
   case way::kind::leave:
     break;
   }

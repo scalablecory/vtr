@@ -16,20 +16,23 @@ const patch = (code) => {
 const formNames = ["light", "dark", "both"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
-  "A close neighbor on the color circle: calm, with little between the two.",
-  "A third of the circle away. A triad has two such colors, and the theme takes one of them.",
-  "Next to the opposite: a strong pair that does not fight.",
-  "Straight across the circle: the strongest pair there is.",
+  "A close neighbor on the color circle: calm.",
+  "A third of the circle away: one of a triad\u2019s two partners.",
+  "Next to the opposite: strong, and does not fight.",
+  "Straight across the circle: the strongest pair.",
   "A second color of your own.",
 ];
+// While the strength moves, the field is drawn at a part of its size: a pixel for so many.
+const coarse = 3;
 
-let module, words, forms;
+let module, words, briefs, forms;
 // What a person moves: the seed, the second color, or a role in form 0, 1 or 2 (both).
 let target = { kind: "seed" };
 let part = null;   // the part of a preview that was chosen, whose other roles are offered
 const spot = { x: 0, y: 0, strength: 1 }; // the knob
 let shownColor = -1;  // the color that the knob stands for
-let fieldStrength = -1; // the strength that the field was drawn with
+let fieldDrawn = "";    // the strength and the step that the field was drawn with
+let moving = false;     // a slider is being dragged
 let view = "form", output = "cpp", members = 5;
 let groups = [];   // the notes, those that say one thing of one role in one form together
 let frame = 0;     // the animation frame that will draw, or 0
@@ -41,7 +44,7 @@ const choose = (id, value) => {
   for (const each of document.querySelectorAll(`#${id} input`)) each.checked = each.value === String(value);
 };
 const pageForm = () => {
-  const chosen = chosenIn("page-form");
+  const chosen = $("page-look").value;
   return chosen === "auto" ? Number(wantsDark.matches) : Number(chosen);
 };
 const formOf = (who) => (who.form === 2 ? pageForm() : who.form);
@@ -75,6 +78,7 @@ const putSpot = () => put(module.call("pick", spot.x, spot.y, spot.strength));
 
 // A change is complete: the address has it, and it can be undone.
 function settle() {
+  moving = false;
   drawNow();
   const link = module.ask("link");
   if (link === done.at(-1)) return;
@@ -141,10 +145,16 @@ function placeKnob() {
     spot.y = module.call("place", code, 1);
     spot.strength = strength;
   }
-  if (fieldStrength !== spot.strength) {
-    fieldStrength = spot.strength;
-    const [width, height] = [module.call("field_width"), module.call("field_height")];
-    const pixels = module.bytes(module.call("draw_field", spot.strength), width * height * 4);
+  // The field depends on the strength alone.
+  const step = moving ? coarse : 1;
+  if (fieldDrawn !== `${spot.strength} ${step}`) {
+    fieldDrawn = `${spot.strength} ${step}`;
+    const [width, height] = [module.call("field_width") / step, module.call("field_height") / step];
+    const pixels = module.bytes(module.call("draw_field", spot.strength, step), width * height * 4);
+    if ($("canvas").width !== width || $("canvas").height !== height) {
+      $("canvas").width = width;
+      $("canvas").height = height;
+    }
     $("canvas").getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
   }
   const knob = $("knob");
@@ -171,11 +181,12 @@ function placeKnob() {
 }
 
 // Replaces the children of `place` when `key` changed, and keeps the keyboard where it was.
-function rebuild(place, key, build) {
+function rebuild(place, key, build, built = () => {}) {
   if (place.dataset.key === key) return;
   place.dataset.key = key;
   const focused = place.contains(document.activeElement) ? document.activeElement.dataset.at : null;
   place.replaceChildren(...build());
+  built();
   if (focused === null) return;
   const again = [...place.querySelectorAll("[data-at]")];
   (again.find((each) => each.dataset.at === focused) ?? again[0])?.focus();
@@ -202,7 +213,10 @@ function drawChips(given) {
       chip.append(remove);
     }
     return chip;
-  }));
+  }), () => {
+    const chosen = $("chips").querySelector("[aria-pressed=true]").parentElement;
+    $("chips").scrollLeft = chosen.offsetLeft - ($("chips").clientWidth - chosen.offsetWidth) / 2;
+  });
   chips.forEach(({ who }, i) => {
     $("chips").children[i].querySelector("i").style.background = css(colorOf(who));
   });
@@ -217,7 +231,7 @@ function drawRole() {
   const roles = (part?.dataset.roles ?? target.role).split(" ");
   rebuild($("shades"), JSON.stringify([roles, target]), () => roles.map((role) => {
     const button = make("button", { type: "button", "aria-pressed": role === target.role, "data-at": role },
-      patch(0), words.get(role));
+      patch(0), role === roles[0] ? words.get(role) : briefs.get(role));
     button.onclick = () => aim({ ...target, role }, part);
     return button;
   }));
@@ -296,6 +310,7 @@ function drawNotes() {
   }
   const faults = groups.filter((each) => each.weight === 2).length;
   const remarks = groups.filter((each) => each.weight === 1).length;
+  $("not-yet").hidden = faults === 0 || output !== "cpp";
   const things = (count) => (count === 1 ? "One thing" : `${count} things`);
   $("notes-title").textContent = faults ? `${things(faults)} to mend before this compiles`
     : remarks ? `${things(remarks)} to look at`
@@ -332,11 +347,35 @@ function placeMarks(anew = false) {
   }
 }
 
+// The two colors of a note as they lie together: a preview does not show every pair.
+function sample(drawn, [front, behind, onFront]) {
+  const out = make("div", { class: `sample ${drawn}` });
+  out.style.background = behind;
+  if (drawn === "pair") {
+    out.append(make("i"), make("i"));
+    out.children[0].style.background = front;
+  } else if (drawn === "text") {
+    out.append("Can you read it?");
+    out.style.color = front;
+  } else {
+    const button = make("b", {}, "Button");
+    button.style.background = front;
+    button.style.color = onFront;
+    out.append(button);
+  }
+  return out;
+}
+
 function openNote(group, from) {
   const say = $("say");
   drawNow(); // the ways are those of the design as it is
-  const buttons = rows(module.ask("way_list", "", group.index)).map(([text, color], i) => {
+  const [[drawn, ...pair], ...ways] = rows(module.ask("way_list", "", group.index));
+  const after = make("figure", { "aria-live": "off" });
+  const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After"), sample(drawn, colors));
+  preview(ways[0].slice(2));
+  const buttons = ways.map(([text, color, ...colors], i) => {
     const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
+    button.onpointerenter = button.onfocus = () => preview(colors);
     if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(color));
     button.onclick = () => {
       say.hidePopover();
@@ -348,6 +387,8 @@ function openNote(group, from) {
   });
   say.replaceChildren(make("h2", { id: "say-words" }, group.says),
     make("p", {}, `${group.numbers}${group.more ? ` And ${group.more} more like it.` : ""}`),
+    make("div", { class: "samples", "aria-hidden": "true" },
+      make("figure", {}, make("figcaption", {}, "Now"), sample(drawn, pair)), after),
     make("div", { class: "ways" }, ...buttons));
   const box = from.getBoundingClientRect();
   say.showPopover();
@@ -399,7 +440,16 @@ function drawOutput() {
     }
     if (before && output === "cpp" && !before.has(bare(line))) out.classList.add("fresh");
     return out;
-  }));
+  }), () => {
+    // What was just made is in sight: the box scrolls to it, and the page stays.
+    const fresh = [...place.querySelectorAll(".fresh")].at(-1);
+    if (!fresh) return;
+    const [box, line] = [place.getBoundingClientRect(), fresh.getBoundingClientRect()];
+    // The box itself can go on below the window.
+    const bottom = Math.min(box.bottom, innerHeight - 8);
+    if (line.bottom > bottom) place.scrollTop += line.bottom - bottom;
+    else if (line.top < box.top) place.scrollTop -= box.top - line.top;
+  });
 }
 
 async function copy() {
@@ -495,6 +545,7 @@ function listen() {
 
   const slider = (id, moved) => {
     $(id).oninput = (event) => {
+      moving = true;
       moved(Number(event.target.value));
       putSpot();
     };
@@ -573,7 +624,8 @@ function listen() {
     if (key === "y" || event.shiftKey) go(undone, done);
     else go(done, undone);
   });
-  $("page-form").onchange = later;
+  $("page-look").onchange = later;
+  $("not-yet").onclick = () => openNote(groups.find((each) => each.weight === 2), $("not-yet"));
   wantsDark.addEventListener("change", later);
   addEventListener("resize", () => placeMarks(true));
   addEventListener("hashchange", () => {
@@ -591,9 +643,9 @@ addEventListener("error", (event) => stop(event.error ?? event.message));
 addEventListener("unhandledrejection", (event) => stop(event.reason));
 
 module = await Module.load("./theme_studio.wasm");
-words = new Map(rows(module.ask("role_names")));
-$("canvas").width = module.call("field_width");
-$("canvas").height = module.call("field_height");
+const roleNames = rows(module.ask("role_names"));
+words = new Map(roleNames);
+briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));
 for (let count = 2; count <= 8; ++count) $("members").append(make("option", { value: count }, String(count)));
 $("notes-title").tabIndex = -1;
 forms = makePreviews($("shown"), words);

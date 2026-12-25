@@ -38,9 +38,8 @@ std::uint32_t made = 0; // the fingerprint of the seeds; 0 until a link or a sni
 
 // The field of colors: the hue runs from left to right, the lightness from the top down, and
 // each has the strongest chroma that sRGB shows there, or a part of it.
-// The browser stretches it smoothly: so many pixels as a frame has time for while the strength
-// moves.
-constexpr int wide = 240, high = 64;
+// The browser stretches it smoothly.
+constexpr int wide = 300, high = 90;
 constinit std::uint8_t field[wide * high * 4]{};
 constexpr double top = 0.98, bottom = 0.14;
 // The strongest chroma at each pixel, as Oklab's a and b: the slow part of the field, the same
@@ -77,8 +76,9 @@ VTR_WASM_TEXT(shared)
 
 VTR_WASM_EXPORT(field_width) int field_width() { return wide; }
 VTR_WASM_EXPORT(field_height) int field_height() { return high; }
-// The field's pixels, at a strength of 0 to 1.
-VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength) {
+// The field's pixels, at a strength of 0 to 1: each one, or of each `step` in a row and of each
+// `step` rows one, while the strength moves.
+VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int step) {
   if (!field_has_edges) {
     for (int y = 0; y < high; ++y)
       for (int x = 0; x < wide; ++x) {
@@ -91,10 +91,11 @@ VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength) {
       }
     field_has_edges = true;
   }
+  VTR_ASSERT(step > 0 && wide % step == 0 && high % step == 0);
   std::uint8_t* out = field;
   const float part = static_cast<float>(strength);
-  for (int y = 0; y < high; ++y)
-    for (int x = 0; x < wide; ++x) {
+  for (int y = step / 2; y < high; y += step)
+    for (int x = step / 2; x < wide; x += step) {
       const chroma_edge& edge = field_edge[y][x];
       const color::color<color::oklab, float> at{static_cast<float>(lightness_at((y + 0.5) / high)),
                                                  edge.a * part, edge.b * part};
@@ -212,9 +213,7 @@ VTR_WASM_EXPORT(seed) unsigned seed() { return now.look.seed.value.code; }
 VTR_WASM_EXPORT(harmony) int harmony() {
   return now.look.has_second ? 4 : static_cast<int>(now.look.turn);
 }
-VTR_WASM_EXPORT(high_contrast) int high_contrast() {
-  return now.look.wanted == theme::level::high;
-}
+VTR_WASM_EXPORT(high_contrast) int high_contrast() { return now.look.wanted == theme::level::high; }
 VTR_WASM_EXPORT(charted) int charted() { return now.charted; }
 VTR_WASM_EXPORT(pinned) int pinned() { return now.pinned; }
 
@@ -230,11 +229,11 @@ VTR_WASM_EXPORT(link) unsigned link(unsigned) {
   return answer(studio::write_link(now, fingerprint()));
 }
 
-// The roles: name, words.
+// The roles: name, words, and the words among the roles of one part.
 VTR_WASM_EXPORT(role_names) unsigned role_names(unsigned) {
   page_text out;
   for (const studio::named_role& each : studio::named_roles)
-    out.add(each.who.name).add("\t").add(each.words).add("\n");
+    out.add(each.who.name).add("\t").add(each.words).add("\t").add(brief(each)).add("\n");
   return answer(out);
 }
 // The colors that the person gave: form (0, 1, or 2 for both), role.
@@ -258,18 +257,35 @@ VTR_WASM_EXPORT(note_list) unsigned note_list(unsigned) {
   }
   return answer(out);
 }
-// The ways out of a note: the words, and for a new color its "#rrggbb".
-VTR_WASM_EXPORT(way_list) unsigned way_list(unsigned, int note) {
+// A note as a picture, and its ways out. The first line is the pair as it is: how it is drawn
+// ("button", "text" or "pair"), then three colors, in front, behind, and of the text on a
+// button. Each other line is a way: the words, the new color or nothing, and the three colors
+// after it.
+VTR_WASM_EXPORT(way_list) unsigned way_list(unsigned, int which) {
   page_text out;
-  if (note < 0 || note >= notes.count)
+  if (which < 0 || which >= notes.count)
     return 0;
-  ways = studio::ways_out(now, whole, notes.items[note]);
-  ways_of = note;
+  const studio::note& of = notes.items[which];
+  const auto add_sample = [&](const studio::sample& each) {
+    for (const theme::hex color : {each.front, each.behind, each.on_front})
+      out.add("\t").add(color.css());
+    out.add("\n");
+  };
+  const studio::sample here = studio::show(of, colors[of.shown]);
+  out.add(here.drawn == studio::sample::kind::button ? "button"
+          : here.drawn == studio::sample::kind::text ? "text"
+                                                     : "pair");
+  add_sample(here);
+  ways = studio::ways_out(now, whole, of);
+  ways_of = which;
   for (const studio::way& each : ways) {
     const bool colored =
         each.what == studio::way::kind::shade || each.what == studio::way::kind::exact;
     out.add(studio::say(each).view()).add("\t");
-    out.add(colored ? each.color.css().view() : std::string_view()).add("\n");
+    out.add(colored ? each.color.css().view() : std::string_view());
+    studio::design after = now;
+    (void)studio::take(after, of, each); // the page hears of a full recipe when it goes the way
+    add_sample(studio::show(of, theme::derive(after.built(), of.shown)));
   }
   return answer(out);
 }

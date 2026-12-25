@@ -9,8 +9,8 @@ namespace studio {
 
 struct named_role {
   vtr::theme::role who;
-  std::string_view words;     // on its own: "Main button"
-  std::string_view inside;    // in a sentence: "the main button"
+  std::string_view words;  // on its own: "Main button"
+  std::string_view inside; // in a sentence: "the main button"
 };
 
 namespace detail {
@@ -69,6 +69,15 @@ inline constexpr named_role named_roles[] = {
     if (each.who.name == name)
       return &each;
   return nullptr;
+}
+
+// Its words among the roles of one part, whose name stands beside them: "Pressed".
+[[nodiscard]] constexpr std::string_view brief(const named_role& each) noexcept {
+  const std::string_view name = each.who.name;
+  return name.starts_with("on-")     ? "Its text"
+         : name.ends_with("-hover")  ? "Under the pointer"
+         : name.ends_with("-active") ? "Pressed"
+                                     : each.words;
 }
 
 } // namespace studio

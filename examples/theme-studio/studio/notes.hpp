@@ -35,6 +35,7 @@ struct way {
     shade, // `who` gets `color`, the nearest shade that settles it and breaks nothing else
     exact, // the main or the second button gets the very color of the seed
     back,  // the given color of `who` is taken back
+    fewer, // the chart has `members` colors, the most that need no note
     leave, // the pair is not checked: it stays as it is
   };
   kind what = kind::leave;
@@ -42,6 +43,7 @@ struct way {
   theme::hex color{};
   double moved = 0; // shade: how far, in Oklab
   bool lighter = false;
+  int members = 0;
 };
 // The ways out of a note, the best first. This looks for shades, and takes up to some hundredths
 // of a second for each role: for a click.
@@ -53,5 +55,15 @@ using way_list = theme::bounded_list<way, 6>;
 
 // Goes one of the ways. False when a recipe holds no more.
 bool take(design& what, const note& of, const way& out) noexcept;
+
+// The two colors of a note as they lie together, since no preview shows every pair: a button on
+// the surface where it is lost, a text on its ground, or two colors side by side.
+struct sample {
+  enum class kind { button, text, pair };
+  kind drawn = kind::pair;
+  theme::hex front{}, behind{};
+  theme::hex on_front{}; // button: the text on it
+};
+[[nodiscard]] sample show(const note& what, const theme::palette& colors) noexcept;
 
 } // namespace studio

@@ -5,8 +5,8 @@
 [hidden] { display: none !important }
 html { background: var(--ground); color: var(--text); font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif }
 body { margin: 0; min-height: 100vh }
-main { max-width: 1440px; margin: 0 auto; padding: 22px 28px 48px }
-h1 { font-size: 21px; font-weight: 650; margin: 0; letter-spacing: -.01em }
+main { max-width: 1440px; margin: 0 auto; padding: 12px 24px 40px }
+h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -.01em }
 h2 { font-size: 15px; margin: 0 }
 p { margin: 0 }
 button, select, input { font: inherit; color: inherit }
@@ -15,9 +15,13 @@ button { cursor: pointer }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .stopped { max-width: 40em; margin: 20vh auto; padding: 0 24px; text-align: center }
 
-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 14px }
+header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 10px }
 header p { color: var(--text-soft); flex: 1 1 20em }
-.tools { display: flex; align-items: center; gap: 8px }
+.page-look { color: var(--text-soft); font-size: 12.5px; margin-left: 8px }
+.page-look select { field-sizing: content;background: none; border: 0; border-radius: 5px; padding: 2px; text-decoration: underline; text-underline-offset: 3px }
+/* The arrow stands beside the word, also where a list is as wide as its longest choice. */
+@supports not (field-sizing: content) { .page-look select { text-align-last: right } }
+.page-look option { background: var(--raised); color: var(--text) }
 .notice { background: var(--info-tint); color: var(--info-text); border-radius: 10px; padding: 9px 14px; margin-bottom: 14px }
 
 .quiet, .main { border-radius: 8px; padding: 6px 13px; font-weight: 600; font-size: 14px; line-height: 1.4 }
@@ -40,9 +44,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 .choice :checked + span { background: var(--accent-tint); color: var(--accent-text); font-weight: 650; border-radius: 7px }
 .choice label:focus-within, .harmonies label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; z-index: 1; border-radius: 8px }
 
-.picker { margin-bottom: 26px }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px }
-.chip { display: flex; border: 1px solid var(--border); border-radius: 20px; background: var(--surface) }
+/* One line, however many colors were given: the field below does not move. */
+.chips { display: flex; gap: 7px; margin: -3px -3px 6px; padding: 3px; overflow-x: auto; scrollbar-width: thin }
+.chip { display: flex; flex: none;border: 1px solid var(--border); border-radius: 20px; background: var(--surface) }
+.chip:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 0 0 0 7px var(--ground) } /* the way back is always there */
 .chip button { background: none; border: 0; border-radius: 20px; padding: 5px 14px 5px 6px; display: flex; align-items: center; gap: 8px; font-size: 14px }
 .chip i, .harmonies i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px #8886; flex: none }
 .chip [aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent-text); font-weight: 650 }
@@ -50,18 +55,21 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 .chip small { color: var(--text-soft); font-size: 12.5px; font-weight: 400 }
 
 .field { position: relative; touch-action: none; cursor: crosshair }
-.field canvas { display: block; width: 100%; height: 168px; border-radius: 14px }
+.field canvas { display: block; width: 100%; height: 126px; border-radius: 12px }
 .knob { position: absolute; width: 38px; height: 38px; margin: -19px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 1.5px #0009, 0 6px 18px #0006 }
 .knob:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 1.5px #0009, 0 0 0 8px #fff }
-.tune, .role-row, .recipe { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-top: 14px }
-.tune label { display: flex; align-items: center; gap: 10px; color: var(--text-soft); font-size: 14px }
-.tune label:not(.hex) { flex: 1 1 200px }
-.hex input { width: 102px; font: 600 15px/1 ui-monospace, Consolas, monospace; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--text) }
+.tune { display: flex; align-items: center; gap: 14px; margin-top: 9px }
+.sliders { flex: 1; min-width: 0 }
+.sliders label { display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: 13px }
+.sliders span { width: 60px }
+.hex input { width: 94px;font: 600 15px/1 ui-monospace, Consolas, monospace; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--text) }
 .hex input[aria-invalid=true] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) }
 input[type=range] { appearance: none; flex: 1; min-width: 90px; height: 14px; border-radius: 7px; margin: 5px 0; background: var(--track, var(--border)); box-shadow: inset 0 0 0 1px #8886; cursor: pointer }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
-.role-row { min-height: 34px } /* the page does not jump when a part is chosen */
+/* It has its room always, so that the page does not jump when a part is chosen. */
+.role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }
+.role-row .quiet { padding: 4px 11px }
 .harmonies i.none { box-shadow: inset 0 0 0 1.5px var(--outline); background: none }
 .main i { outline: 1.5px solid var(--on-accent) }
 .shades { display: flex; flex-wrap: wrap; gap: 6px }
@@ -69,13 +77,26 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .shades i { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px #8886 }
 .shades [aria-pressed=true] { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); font-weight: 650 }
 
-.harmonies { display: flex; align-items: center; gap: 4px }
-.harmonies label { position: relative; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px 6px; border-radius: 20px; font-size: 14px }
+.recipe { display: grid; gap: 7px; margin-top: 10px }
+.harmonies { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px }
+.harmonies legend { float: none; margin-bottom: 4px; font-size: 13px }
+.harmonies label { position: relative; display: grid; justify-items: center; gap: 2px; padding: 4px 2px 3px; border-radius: 9px; font-size: 12.5px }
 .harmonies label:has(:checked) { background: var(--surface); box-shadow: 0 0 0 2px var(--accent-text); font-weight: 650 }
-.about { flex: 1 1 18em; color: var(--text-soft); font-size: 13.5px }
+.about { order: 1; color: var(--text-soft); font-size: 12.5px }
+#contrast { order: 2 }
+#contrast legend { font-size: 13px }
+#contrast span { padding: 3px 11px; font-size: 13px }
 
-.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 436px); gap: 20px; align-items: start }
-.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px }
+/* What is moved stands beside what it changes: on a low screen both are in sight. */
+.work { display: grid; grid-template: "picker previews" auto "aside previews" 1fr / 408px minmax(0, 1fr); gap: 14px 22px; align-items: start }
+.picker { grid-area: picker }
+.previews { grid-area: previews }
+aside { grid-area: aside; min-width: 0 }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px }
+.bar > .tabs, .bar > .series { margin-right: auto }
+.previews .bar { min-height: 34px }
+.previews .bar > .series { margin: 0 0 0 auto }
+.not-yet { background: var(--danger-tint); color: var(--danger-text); border: 1px solid var(--danger); border-radius: 8px; padding: 4px 9px; font-size: 12.5px; font-weight: 650 }
 .tabs { display: flex; gap: 2px }
 .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 5px 11px; color: var(--text-soft); font-weight: 600; font-size: 14px }
 .tabs [aria-selected=true] { color: var(--text); border-color: var(--accent-text) }
@@ -86,6 +107,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 
 .code { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px 14px }
 .output { font: 12.5px/1.65 ui-monospace, Consolas, monospace; max-height: 400px; overflow: auto; border-radius: 6px }
+/* It ends in the window, so that a line that was just made can be scrolled into sight. */
+@media (min-width: 1081px) { .output { max-height: clamp(126px, calc(100vh - 526px), 400px) } }
 .line { display: flex; border-radius: 5px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.65em }
 .line span { flex: 1 }
 .line i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px #8888 }
@@ -112,6 +135,13 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 #say { margin: 0; inset: auto; width: min(352px, calc(100vw - 24px)); background: var(--raised); color: var(--text); border: 1px solid var(--outline); border-radius: 12px; padding: 15px 16px 13px; box-shadow: 0 14px 44px #0005 }
 #say h2 { line-height: 1.4 }
 #say p { color: var(--text-soft); font-size: 13.5px; margin-top: 3px }
+/* The two colors as they lie together, now and after the way that is under the pointer. */
+.samples { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px }
+.samples figure { margin: 0; min-width: 0 }
+.samples figcaption { color: var(--text-soft); font-size: 12px; margin-bottom: 3px }
+.sample { display: grid; place-items: center; height: 74px; border-radius: 9px; border: 1px solid var(--outline); overflow: hidden; font-weight: 600; font-size: 14px }
+.sample b { padding: 9px 14px; border-radius: 8px; font-weight: 600 }
+.sample.pair { grid-template-columns: 1fr 1fr; place-items: stretch }
 #say .ways { display: grid; gap: 6px; margin-top: 12px }
 #say .ways button { display: flex; align-items: center; gap: 9px; text-align: left }
 #say .ways i { width: 17px; height: 17px; border-radius: 5px; box-shadow: inset 0 0 0 1px #8888 }
@@ -183,14 +213,10 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .legend i { width: 11px; height: 11px; border-radius: 3px; flex: none }
 .legend b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums }
 
-@media (max-width: 1240px) { .work { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 1080px) { .work { grid-template: "picker" auto "previews" auto "aside" auto / minmax(0, 1fr) } }
 @media (max-width: 720px) {
-  main { padding: 14px 14px 40px }
+  main { padding: 12px 14px 36px }
   .pair { grid-template-columns: minmax(0, 1fr) }
-  .field canvas { height: 150px }
-  .tune label:not(.hex) { flex: 1 1 100% }
-  .harmonies { flex-wrap: wrap }
-  .harmonies legend { width: 100% }
   .output { max-height: none }
 }
 @media (prefers-reduced-motion: reduce) { .line.fresh { animation: none } }

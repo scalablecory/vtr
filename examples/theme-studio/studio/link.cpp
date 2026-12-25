@@ -54,8 +54,8 @@ theme::role role_named(std::string_view name) noexcept {
   if (name == series.name)
     return series;
   const named_role* const known = find_role(name);
-  return known != nullptr ? known->who
-         : name == theme::roles::brand.name ? theme::roles::brand
+  return known != nullptr                     ? known->who
+         : name == theme::roles::brand.name   ? theme::roles::brand
          : name == theme::roles::partner.name ? theme::roles::partner
                                               : theme::role{};
 }

@@ -86,7 +86,11 @@ snippet_text write_snippet(const design& what, std::uint32_t made, bool parts) n
   if (look.has_second)
     line.next("second").add(call).add("partner(").add_code(look.second_seed.value.code).add(")");
   else if (look.turn != theme::recipe{}.turn)
-    line.next("harmony").add(call).add("partner(theme::harmony::").add(enumerator(look.turn)).add(")");
+    line.next("harmony")
+        .add(call)
+        .add("partner(theme::harmony::")
+        .add(enumerator(look.turn))
+        .add(")");
   if (look.wanted == theme::level::high)
     line.next("contrast").add(call).add("contrast(theme::level::high)");
   for (const theme::replacement& each : look.replacements) {
