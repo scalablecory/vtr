@@ -325,7 +325,7 @@ its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks f
 `dns_search_test` (10 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
-`dns_hosts_table_test` (13 cases) long ones, against the plain search. `dns_connect_test`
+`dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
 (17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections;
 `dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`

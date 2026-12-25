@@ -162,8 +162,9 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
     takes 0.1 us for a name, 17 to 21 ms once for each new file, no step of them over 0.1
     ms (drafts on a busy machine), and 1.6 MB besides the text's 4.4. A short file, which
     nearly all machines have, is searched as before and has no table; the object grew by
-    112 bytes. The hash is keyed with a secret of the resolver, because the lists are
-    written by strangers.
+    one pointer. Without memory for the table a lookup searches the text whole, and
+    without memory for a new text the old names stay. The hash is keyed with a secret of
+    the resolver, because the lists are written by strangers.
   - **A name without a dot is completed,** because this object says that it sees names as
     the machine sees them, and `printer` works in every other program there. The suffixes
     of the last `search` or `domain` line are tried in order, six at most, in the hosts

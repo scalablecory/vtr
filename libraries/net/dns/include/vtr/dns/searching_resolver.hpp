@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -69,8 +70,8 @@ struct system_files_stats {
 };
 
 // Who derives from it has, for this one, `look_again()`, which sees whether the system's
-// settings are new, begins to read a new hosts file into `hosts_`, and calls set_servers and
-// set_search. `File` is an open hosts file (followed_hosts.hpp). `Timers` has a `yield()`, as
+// settings are new, and calls begin_hosts for a new hosts file, set_servers and set_search.
+// `File` is an open hosts file (followed_hosts.hpp). `Timers` has a `yield()`, as
 // exec::executor does: it is awaited between two steps of a long hosts file.
 template <class Six, class Four, class SixStreams, class FourStreams, io::timer_service Timers,
           class File>
@@ -99,10 +100,21 @@ protected:
   // Throws: what stands in the way of a socket of either family, by its code.
   searching_resolver(Timers& timers, sockets_type sockets, streams_type streams,
                      const random::key& seed)
-      : base(timers, std::move(sockets), std::move(streams), seed, 4096),
-        hosts_(random::derive(seed, hosts_purpose)) {
+      : base(timers, std::move(sockets), std::move(streams), seed, 4096) {
     if (const auto failure = this->sockets().failure())
       io::raise_failure(*failure);
+  }
+
+  // The hosts file, read now to its end. Throws as followed_hosts::take does.
+  void take_hosts(File from) { hosts_.take(std::move(from), this->secret_for(hosts_purpose)); }
+  // The hosts file, read by the lookups that wait for it. Without memory to begin it is counted
+  // as a file that cannot be read, and the old names stay.
+  void begin_hosts(File from) noexcept {
+    try {
+      hosts_.begin(std::move(from), this->secret_for(hosts_purpose));
+    } catch (const std::bad_alloc&) {
+      ++files_stats_.failed;
+    }
   }
 
   // The name servers, IPv4 ones mapped. One that this machine cannot reach, an IPv6 one without
@@ -129,8 +141,7 @@ protected:
     // A new hosts file is waited for. A short one is there after one step.
     for (loading_turn turn(self); self.hosts_.loading();) {
       if (turn.is_mine()) {
-        self.load_on();
-        if (!self.hosts_.loading())
+        if (!self.load_on() || !self.hosts_.loading())
           break;
       }
       if (stop.requested()) {
@@ -141,7 +152,7 @@ protected:
       }
       co_await self.timers().yield();
     }
-    if (const auto here = self.known(host, type, self.hosts_.names()))
+    if (const auto here = self.known(host, type, self.hosts_))
       co_return system_result(*here, host);
     const search_order order = self.search_.order(host.view());
     system_result said; // the last "no such name": the first round or the last one sets it
@@ -153,7 +164,7 @@ protected:
       const host_text wanted = written ? host : self.search_.complete(host.view(), suffix);
       if (written || wanted.c_str()) { // not too long with this suffix
         result found;
-        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_.names());
+        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_);
         if (here)
           found = *here;
         else
@@ -196,17 +207,21 @@ private:
     bool mine_ = false;
   };
 
-  // One step of the new hosts file. One that cannot be read is counted, and the old names stay:
-  // a lookup does not fail for it.
-  void load_on() {
+  // One step of the new hosts file. One that cannot be read, or that there is no memory for, is
+  // counted, and the old names stay: a lookup does not fail for it. False when there is no
+  // memory for the table: the text is there, and this lookup is to search it whole.
+  bool load_on() noexcept {
     try {
-      if (hosts_.step())
+      const hosts_step how = hosts_.step();
+      if (how == hosts_step::read)
         ++files_stats_.read;
-      return;
-    } catch (const failure&) {
-      hosts_.give_up();
+      return how != hosts_step::no_memory;
+    } catch (const failure&) { // counted below
+    } catch (const std::bad_alloc&) {
     }
+    hosts_.give_up();
     ++files_stats_.failed;
+    return true;
   }
 
   bool loading_taken_ = false; // by a loading_turn

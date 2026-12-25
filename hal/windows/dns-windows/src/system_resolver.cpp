@@ -91,7 +91,7 @@ system_resolver::system_resolver(iocp::port& port, exec::executor& loop, const r
 void system_resolver::reload() {
   changed_.store(false);
   const iphelper::name_settings names = names_();
-  this->hosts_.take(system_file(hosts_path_));
+  this->take_hosts(system_file(hosts_path_));
   this->files_stats_.read += 2;
   looked_ = asked_ = now();
   take(names);
@@ -103,7 +103,7 @@ void system_resolver::look_again() {
   looked_ = now();
   if (changed_.exchange(false) || now() - asked_ >= ask_again_after)
     ask_again();
-  if (!this->hosts_.loading() && system_file::look_at(hosts_path_) != this->hosts_.was())
+  if (!this->hosts_.has_newer() && system_file::look_at(hosts_path_) != this->hosts_.was())
     open_hosts_again();
 }
 
@@ -123,7 +123,7 @@ void system_resolver::open_hosts_again() {
   try {
     system_file from(hosts_path_);
     if (from.was != system_file::identity{}) {
-      this->hosts_.begin(std::move(from));
+      this->begin_hosts(std::move(from));
       return;
     }
   } catch (const failure&) { // counted below: a lookup does not fail for it

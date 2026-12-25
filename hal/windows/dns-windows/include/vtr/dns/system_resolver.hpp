@@ -111,6 +111,8 @@ using system_resolver_base = searching_resolver<io::legacy_socket_source<iocp::u
 // The resolver, with its sockets, its buffers and the hosts file's text. Its calls are those of
 // machine_resolver.hpp: `resolve`, which gives a system_result, `flush`, `servers` and `stats`.
 // `resolve` throws std::bad_alloc too, when it asks the system again and there is no memory.
+// Without memory for a new hosts file the old names stay, and it is counted as one that cannot
+// be read; without memory for the table alone a lookup searches the text whole.
 // Without any name server a lookup that needs one ends with `no_servers`.
 class system_resolver : public system_resolver_base {
 public:

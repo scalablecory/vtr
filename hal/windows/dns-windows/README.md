@@ -54,7 +54,9 @@ A hosts file over 4 KiB has a table of its names, as in
 for each name. The lookups that find the file new, and the first ones after the object is
 made or reloaded, wait until it is read and its table made, in short steps with the loop's
 other work between them. The file is open for that time, shared for others to read, write,
-delete and rename.
+delete and rename. Without memory for the text the old names stay, counted in
+`files_stats().failed`; without memory for the table alone each lookup searches the text
+whole, after it has tried again to go on with the table.
 
 ### Errors
 
@@ -75,7 +77,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   them. With several adapters up, the one with the lowest metric comes first, with its
   servers and with its suffixes (`iphelper`).
 - The hosts file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5384 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
+- The object is 5280 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
   4096 bytes, one for each lookup that waits for a server. An answer over TCP has to fit
   into one. The frames are those of `dns-linux`, from the default pool; they were not
   measured on Windows.
@@ -104,12 +106,12 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (13 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (14 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
   sockets of the loopback: which source answers which name; suffixes; settings that change
-  or are refused; a hosts file that changes, vanishes, is locked, long or too long; TCP;
-  `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with the system's own
-  settings, without a question to a server.
+  or are refused; a hosts file that changes, vanishes, is locked, long or too long, or has
+  no memory; TCP; `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with
+  the system's own settings, without a question to a server.
 - `dns_windows_host_runs`, `dns_windows_knock_runs`: the guide's programs, with names that
   need no server.
 - By hand on one PC, 2026-12-24: names of the Internet were found with its own servers, of
