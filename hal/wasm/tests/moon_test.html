@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The moon's page, by the pixels on its canvas</title>
+<iframe id="page" src="/moon.html"></iframe>
+<script type="module">
+import { report, until } from "/_test/page.js";
+
+const page = document.getElementById("page");
+await until(() => page.contentDocument?.body?.dataset.ready === "", "the first picture");
+const find = (id) => page.contentDocument.getElementById(id);
+const lines = [];
+for (const day of [0, 7, 11, 22]) {
+  find("day").value = day;
+  find("day").dispatchEvent(new page.contentWindow.Event("input"));
+  const pixel = (x) => find("sky").getContext("2d").getImageData(x, 64, 1, 1).data.join(" ");
+  lines.push(`day ${day}: left ${pixel(4)}, middle ${pixel(64)}, right ${pixel(123)}`);
+}
+lines.push(`corner: ${find("sky").getContext("2d").getImageData(0, 0, 1, 1).data.join(" ")}`);
+await report(true, lines.join("\n") + "\n");
+</script>

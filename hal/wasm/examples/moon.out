@@ -1,0 +1,5 @@
+day 0: left 20 20 20 255, middle 20 20 20 255, right 20 20 20 255
+day 7: left 20 20 20 255, middle 20 20 20 255, right 233 233 233 255
+day 11: left 20 20 20 255, middle 191 191 191 255, right 233 233 233 255
+day 22: left 233 233 233 255, middle 20 20 20 255, right 20 20 20 255
+corner: 0 0 0 0

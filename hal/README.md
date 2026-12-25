@@ -44,6 +44,7 @@ only here.
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
 | `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
 | `sifive/` | SiFive blocks: the SPI controller of the FU540-C000 (QEMU `sifive_u`), as the `spi` controller, and its register model | driver |
+| `wasm/` | A WebAssembly module in a browser: exports, text through one buffer, the runtime that the compiler calls, a panic as an error of the page; the page's side in JavaScript (decision 0238) | machine |
 
 ## Which component drives a device
 
