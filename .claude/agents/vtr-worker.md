@@ -48,7 +48,9 @@ the lead's messages are lost with it. This file stays.
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
-  mutant, and nothing refuses that yet (`plan/tools.md` A70).
+  mutant. A hook and `commit_checks.py` refuse it.
+- **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
+  harness allows shell edits, and `cp` over a source is one.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
