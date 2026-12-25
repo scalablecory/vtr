@@ -72,11 +72,68 @@ counts, those of one iteration (`/op`) and their ratios.
 - The instruction count can be compared between busy moments; cycles and misses cannot.
   On `random_bench`'s `siphash24` it gave 193.2 an operation twice, and callgrind 193.1
   for the Linux build.
-- `--counter NAME`, up to six times, counts others: `wpr.exe -pmcsources` lists the names.
-  They are Windows' names, and which event of the processor each one is, is not
-  documented: `DcacheMisses` need not be what a uProf or `perf` table calls that.
+- `--counter NAME`, up to six times, counts those below in place of the usual six. Start a
+  second run for more, under another label.
 - To find which function misses, count two benchmarks that differ in it, or sample the
   Linux build (below).
+
+**AMD's own events,** entered into the PC's registry on 2026-12-24. Prefer them for caches:
+their meaning is AMD's. The code is the event and its unit mask, as uProf lists them.
+
+| Name | Code | Counts |
+|---|---|---|
+| `AMD_CYCLES` | 076 | cycles not halted |
+| `AMD_INSTRUCTIONS` | 0C0 | retired instructions |
+| `AMD_OPS` | 0C1 | retired macro-ops; a fused pair is one |
+| `AMD_BRANCHES`, `AMD_BRANCH_MISPREDICTS` | 0C2, 0C3 | retired branches, and those mispredicted |
+| `AMD_LOADS_STORES` | 029:07 | loads and stores dispatched |
+| `AMD_MISALIGNED_LOADS` | 047:03 | loads that cross a boundary |
+| `AMD_DEMAND_FILLS` | 043:5F | lines brought into the L1 data cache for a load or store: the misses that the program waits for |
+| `AMD_DEMAND_FILLS_DRAM` | 043:48 | those that came from memory |
+| `AMD_DC_FILLS` | 044:5F | lines brought in for any reason, prefetches included |
+| `AMD_DC_FILLS_L2`, `_L3`, `_OTHER_CCX`, `_DRAM` | 044:01, :02, :14, :48 | those by where they came from; `_L3` has the other L2 caches of the same CCX in it |
+| `AMD_L2_DATA_HITS`, `AMD_L2_DATA_MISSES` | 064:F0, :08 | requests of the L1 data cache that the L2 had, or had not |
+| `AMD_L2_CODE_MISSES` | 064:01 | the same for code: misses |
+| `AMD_DTLB_MISSES`, `AMD_DTLB_WALKS` | 045:FF, :F0 | misses of the L1 data TLB, and those that the L2 TLB missed too |
+| `AMD_ITLB_WALKS` | 085:07 | the same for code |
+
+Two groups of six that answer most questions: `AMD_CYCLES`, `AMD_INSTRUCTIONS`,
+`AMD_BRANCH_MISPREDICTS`, `AMD_LOADS_STORES`, `AMD_DEMAND_FILLS`, `AMD_DEMAND_FILLS_DRAM`;
+and the four `AMD_DC_FILLS_` with the two of the data TLB.
+
+A program that walks 256 MiB at random was counted so on Windows and by the same codes in
+WSL2, as the difference between one pass and three. Instructions, ops, branches, loads,
+demand fills and the data TLB agreed within 8%, most within 1%. All of `AMD_DC_FILLS` were
+about 0.63 of WSL2's, by each source alike, `AMD_L2_DATA_MISSES` 0.54 and
+`AMD_L2_DATA_HITS` 0.82: WSL2 may fetch more to translate addresses in a VM, which is a
+guess. So do not set those beside a count of WSL2. The two events of code had too few counts
+there to say anything.
+
+**Windows' own names** are there without the registry, and are what `--counters` takes.
+Counted beside AMD's in one run:
+
+| Name | Is |
+|---|---|
+| `TotalCycles` | `AMD_CYCLES` |
+| `InstructionRetired`, `FRRetiredx86Instructions`, `TotalIssues` | `AMD_INSTRUCTIONS` |
+| `BranchInstructions`, `FRRetiredBranches` | `AMD_BRANCHES` |
+| `BranchMispredictions`, `FRRetiredBranchesMispredicted` | `AMD_BRANCH_MISPREDICTS` |
+| `DcacheAccesses`, `DCAccess` | one event, 7% above `AMD_LOADS_STORES` there |
+| `DcacheMisses` | 3% above `AMD_DEMAND_FILLS` there, so nearly that |
+| `CacheMisses` | 6% above `AMD_L2_DATA_MISSES` there |
+| `IcacheIssues`, `ICFetch`; `IcacheMisses`, `ICMiss` | fetches and misses of the instruction cache by their names; not compared |
+
+**Not to be had on Windows:** events whose code is above 0FF, such as the op cache (28F) and
+the instruction cache's tags (18E). Windows keeps eight bits of a code and counts another
+event without a word. `AMD_IC_ACCESSES`, `AMD_IC_MISSES`, `AMD_OPCACHE_ACCESSES` and
+`AMD_OPCACHE_MISSES` were entered so once: they are out of the registry, and until the PC
+restarts `wpr.exe -pmcsources` still lists them. Do not use them. Floating point operations
+(003) are left out because one cycle can add more than a single counter takes.
+
+`tools/perf/counters/zen3.wprp` defines the events, for family 0x19, model 0x21, stepping 0
+only. To change them, edit it, then run `register.ps1` elevated, from copies of both on a
+Windows drive: first with `-Remove`, then without. `register.ps1 -Check` needs no elevation
+and compares the registry with the file; so does the run that enters them.
 
 ## What the hypervisor takes away
 
@@ -87,7 +144,7 @@ hypervisor stays until a restart without it.
 
 | Of the processor (Zen 3) | Windows host | WSL2 (Linux builds) |
 |---|---|---|
-| Core counters, whole program | `--counters`: Windows' generic names | Any AMD event by its code, through `perf_event_open` |
+| Core counters, whole program | `--counters`: Windows' names, and the AMD events above | Any AMD event by its code, through `perf_event_open` |
 | Core counter samples, so counts by function | None came | Work: 1684 samples of 1.68e9 instructions at one per million |
 | IBS: samples of single instructions, with load latency and the cache that answered | uProf lists "No" | No `ibs` device |
 | L3 and data fabric counters | uProf lists "No" | Not tried |
@@ -98,10 +155,9 @@ Ways to more, the cheapest first:
    0 to 7 and its unit mask in bits 8 to 15: `0x4843` is PMCx043, fills of the data cache,
    from memory only. PMCx076, 0C0, 0C3, 029 and 043 counted there on 2026-12-24. No tool of
    the tree does this yet, and code that only Windows runs is out of its reach.
-2. **Give Windows AMD's own events for `--counters`.** Microsoft documents extra counters
-   under a key for each processor model in the registry ("Recording Hardware Performance
-   (PMU) Events", Windows Performance Toolkit). Not tried here; it changes the machine's
-   registry, so ask the owner. It would name events exactly, and still not give functions.
+2. **More of AMD's events for `--counters`,** with a code up to 0FF: add them to
+   `zen3.wprp`. It changes the machine's registry, by an administrator prompt, so ask the
+   owner. It still gives no functions.
 3. **WSL2 and Hyper-V off for a session,** which the owner decides: a restart each way, and
    no WSL or VM meanwhile. It should bring all of it back. uProf looks at the feature
    `VirtualMachinePlatform` and not at the hypervisor, so stopping only the hypervisor at

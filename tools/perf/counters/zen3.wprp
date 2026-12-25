@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AMD's own events for a Ryzen 9 5950X (family 0x19, model 0x21, stepping 0), under names
+     that uprof.py's counter option takes. register.ps1 has wpr.exe enter them; Persist keeps
+     them over a restart. Codes and unit masks are those of `AMDuProfCLI info - -list
+     predefined-events`; .claude/skills/profile-uprof/SKILL.md says what each counts.
+     No event above 0xFF: Windows keeps eight bits of the code and counts another event
+     (0x18E, the instruction cache, became 0x8E; 0x28F, the op cache, 0x8F). -->
+<WindowsPerformanceRecorder Version="1.0" Author="vtr">
+  <Profiles>
+    <SystemCollector Id="Collector" Name="NT Kernel Logger">
+      <BufferSize Value="1024"/>
+      <Buffers Value="64"/>
+    </SystemCollector>
+    <SystemProvider Id="Provider">
+      <Keywords>
+        <Keyword Value="ProcessThread"/>
+        <Keyword Value="PmcProfile"/>
+      </Keywords>
+    </SystemProvider>
+    <MicroArchitecturalConfig Id="Zen3" Base="">
+      <ProfileSources Architecture="AMD" Family="25" Model="33" Stepping="0" Description="AMD Zen 3">
+        <ProfileSource Name="AMD_CYCLES" Event="0x76" Unit="0x00" Interval="0x00100000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_INSTRUCTIONS" Event="0xC0" Unit="0x00" Interval="0x00100000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_OPS" Event="0xC1" Unit="0x00" Interval="0x00100000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_BRANCHES" Event="0xC2" Unit="0x00" Interval="0x00100000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_BRANCH_MISPREDICTS" Event="0xC3" Unit="0x00" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_LOADS_STORES" Event="0x29" Unit="0x07" Interval="0x00100000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_MISALIGNED_LOADS" Event="0x47" Unit="0x03" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DC_FILLS" Event="0x44" Unit="0x5F" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DC_FILLS_L2" Event="0x44" Unit="0x01" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DC_FILLS_L3" Event="0x44" Unit="0x02" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DC_FILLS_OTHER_CCX" Event="0x44" Unit="0x14" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DC_FILLS_DRAM" Event="0x44" Unit="0x48" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DEMAND_FILLS" Event="0x43" Unit="0x5F" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DEMAND_FILLS_DRAM" Event="0x43" Unit="0x48" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_L2_DATA_HITS" Event="0x64" Unit="0xF0" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_L2_DATA_MISSES" Event="0x64" Unit="0x08" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_L2_CODE_MISSES" Event="0x64" Unit="0x01" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DTLB_MISSES" Event="0x45" Unit="0xFF" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_DTLB_WALKS" Event="0x45" Unit="0xF0" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+        <ProfileSource Name="AMD_ITLB_WALKS" Event="0x85" Unit="0x07" Interval="0x00010000" AllowsHalt="false" Persist="true"/>
+      </ProfileSources>
+    </MicroArchitecturalConfig>
+    <HardwareCounter Id="Counter" Base="" Strict="true">
+      <MicroArchitecturalConfigId Value="Zen3"/>
+      <SampledCounters>
+        <SampledCounter Value="AMD_CYCLES" Interval="100000000"/>
+      </SampledCounters>
+    </HardwareCounter>
+    <Profile Id="Register.Verbose.File" Name="Register" DetailLevel="Verbose" LoggingMode="File" Description="Enters vtr's AMD events">
+      <Collectors>
+        <SystemCollectorId Value="Collector">
+          <SystemProviderId Value="Provider"/>
+          <HardwareCounterId Value="Counter"/>
+        </SystemCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>

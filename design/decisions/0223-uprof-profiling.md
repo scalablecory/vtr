@@ -1,7 +1,7 @@
 # 0223: uProf timer profiles for Windows builds, and their counters
 
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23);
-  amended 2026-12-24 at the owner's request (items 1, 5 and 6)
+  amended 2026-12-24 at the owner's request (items 1 and 5 to 7)
 - Date: 2026-12-23
 - Phase: 12j
 - Governs: `tools/perf/uprof.py`, `tools/perf/win_counters.py`, `tools/perf/counters/`,
@@ -48,6 +48,10 @@ elevated scripts used for Hyper-V were a way. They are, but not for uProf itself
   deleted, and only the counts of the program named come out.
 - **6. Wrong counts are a failure.** The runner refuses a trace with a lost event, a full
   file, or a thread switch that does not follow from the one before it on its processor.
+- **7. AMD's events by name, in the registry** (the owner asked for it, 2026-12-24).
+  `zen3.wprp` defines them and Windows' `wpr.exe` enters them, since Microsoft documents
+  that format for AMD and not the registry's. `register.ps1` then compares what Windows
+  kept with what was asked, because it cuts a code above 0xFF to eight bits silently.
 
 ## Consequences
 Windows builds can be profiled by function on this machine, and counted as a whole. A
