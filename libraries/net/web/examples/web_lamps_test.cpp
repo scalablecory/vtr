@@ -22,6 +22,10 @@ int main() {
   expect(web::testing::ask(app, "POST", "/lamps/2/on"), 200, "on\n");
   expect(web::testing::ask(app, "POST", "/lamps/2/on"), 200, "on\n"); // twice: one change
   expect(web::testing::ask(app, "GET", "/lamps/2"), 200, "on\n");
+  expect(web::testing::ask(app, "GET", "/lamps?lit=true"), 200, "porch: on\n");
+  // A query value that does not convert takes its default: every lamp.
+  expect(web::testing::ask(app, "GET", "/lamps?lit=yes"), 200,
+         "hall: off\nkitchen: off\nporch: on\n");
   expect(web::testing::ask(app, "GET", "/lamps/3"), 404, "Not Found\n");
   // Digits that do not fit the parameter's type: the route matched, its capture did not.
   expect(web::testing::ask(app, "GET", "/lamps/4294967296"), 400, "Bad Request\n");

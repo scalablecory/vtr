@@ -916,8 +916,10 @@ Each batch of 12l appends its components' items under its own heading below.
         executor, at)`.
       - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
         a result that takes the literal.
-      - `auto text = arena.make_array<char>(home.lamps.size() * 32);` breaks 1: wanted
-        `web::text(arena, "{}: {}\n", ...)`.
+      - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted
+        `web::text(arena, "{}: {}\n", ...)`, the size found by the writer.
+      - `} else if (quiet == 150) {` breaks 4: wanted an events route that sends its own
+        keep-alive comment, so a vanished client is found without code in each handler.
       - `#include <vtr/web/testing/ask.hpp>` breaks 3: wanted `ask` in `web` itself.
       - `if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))`
         breaks 4: wanted a change that wakes every listener.

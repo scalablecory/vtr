@@ -2,11 +2,12 @@
 
 A device has a few things to show and a few to change: its lamps, a reading, a switch.
 Each should be a URL, each URL a function, and each part of the URL a parameter of the
-right type, with the refusals (no such lamp, the wrong method, a number too large)
+right type, with the refusals (no such path, the wrong method, a number too large)
 answered without code of yours. This library is that router: the table of routes is a
-type, two routes that would take the same request do not compile, and a handler is a
-function whose parameters say what it needs, the application's state, a capture of the
-path, a query value or the request's memory. It does no I/O of its own:
+type, two routes that would take the same request with neither the more specific do not
+compile, and a handler is a function whose parameters say what it needs, the
+application's state, a capture of the path, a query value or the request's memory. The
+router does no I/O of its own:
 [`http`](../http/USAGE.md) or `http2` serves it, on Linux or in an image without an
 operating system.
 
@@ -41,19 +42,26 @@ sockets with one more route that sends each change as it happens (below):
 #include <vtr/uring/legacy.hpp>
 #include <vtr/web/events.hpp>
 
-// Sends the lamps as an event when they have changed, looking ten times a second, for as
-// long as the client listens.
+// Sends the lamps as an event when they have changed, looking ten times a second, and a
+// comment every 15 s while nothing changes: a client that vanished without closing is
+// found by a send that fails, never by waiting.
 vtr::task<void> follow(web::event_writer& events, house& home, vtr::exec::executor& loop) {
   std::uint64_t seen = ~std::uint64_t{0};
-  for (;;) {
+  for (unsigned quiet = 0;; ++quiet) {
+    bool sent = true;
     if (home.changes != seen) {
       seen = home.changes;
+      quiet = 0;
       char text[64];
       const int n = std::snprintf(text, sizeof text, "hall=%d kitchen=%d porch=%d",
                                   home.lamps[0].on, home.lamps[1].on, home.lamps[2].on);
-      if (!co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))}))
-        co_return; // the client has gone
+      sent = co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))});
+    } else if (quiet == 150) {
+      quiet = 0;
+      sent = co_await events.comment("still here");
     }
+    if (!sent)
+      co_return; // the response failed: the client gone, write_timeout, or no buffer
     if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))
       co_return; // the client has gone, or the server stops
   }
@@ -63,10 +71,13 @@ struct site : web::routes<lamp_routes, web::events<"/changes", follow>> {};
 
 int main(int argc, char** argv) {
   std::uint16_t port = 8080;
-  if (argc > 1 &&
-      std::from_chars(argv[1], argv[1] + std::strlen(argv[1]), port).ec != std::errc{}) {
-    std::println(stderr, "{} is no port", argv[1]);
-    return 1;
+  if (argc > 1) {
+    const char* end = argv[1] + std::strlen(argv[1]);
+    const auto [last, ec] = std::from_chars(argv[1], end, port);
+    if (ec != std::errc{} || last != end) { // all digits, and in range
+      std::println(stderr, "{} is no port", argv[1]);
+      return 1;
+    }
   }
   vtr::uring::ring ring;
   if (!ring.init()) {
@@ -92,7 +103,9 @@ int main(int argc, char** argv) {
   const vtr::http::server_config config;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
-  constexpr unsigned connections = 64; // at once; the next one is answered 503
+  // At once, each open events stream among them; the next one is answered 503 and closed
+  // (a client that had sent its request may see only a reset: lingering_rejections).
+  constexpr unsigned connections = 64;
   vtr::exec::run(executor,
                  vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
                                   stats, connections, stop.token()),
@@ -105,6 +118,14 @@ too:
 
 <!-- example: examples/lamps.hpp#lamps -->
 ```cpp
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <string_view>
+#include <vtr/web/router.hpp>
+
+namespace web = vtr::web;
+
 struct lamp {
   std::string_view name;
   bool on = false;
@@ -117,20 +138,30 @@ struct house {
   std::uint64_t changes = 0; // counts each switch, for the events route
 };
 
-// "hall: off" and so on, a line per lamp, in the request's arena.
-web::result<std::string_view, web::insufficient_storage_t> list(house& home, web::arena& arena) {
-  auto text = arena.make_array<char>(home.lamps.size() * 32);
-  if (!text)
-    return web::insufficient_storage(); // the request's memory is gone: 507
-  std::size_t used = 0;
+// "hall: off" and so on, a line per lamp (only those that are on, for "?lit=true"), in
+// the request's arena. A `lit` that is not "true" or "false" counts as false.
+web::result<std::string_view, web::unavailable_t> list(house& home, web::arena& arena,
+                                                       web::query<"lit", bool, false> lit) {
+  std::size_t size = 0;
   for (const lamp& each : home.lamps)
-    used += static_cast<std::size_t>(std::snprintf(text.data() + used, text.size() - used,
-                                                   "%.*s: %s\n", static_cast<int>(each.name.size()),
-                                                   each.name.data(), each.on ? "on" : "off"));
+    size += each.name.size() + std::strlen(": off\n");
+  auto text = arena.make_array<char>(size);
+  if (!text)
+    return web::unavailable(1); // the request's memory is gone: 503, ask again in 1 s
+  std::size_t used = 0;
+  for (const lamp& each : home.lamps) {
+    if (lit.value && !each.on)
+      continue;
+    const std::string_view state = each.on ? ": on\n" : ": off\n";
+    std::memcpy(text.data() + used, each.name.data(), each.name.size());
+    std::memcpy(text.data() + used + each.name.size(), state.data(), state.size());
+    used += each.name.size() + state.size();
+  }
   return std::string_view(text.data(), used);
 }
 
-// `id` is the `{id}` of the path, read as a number: "/lamps/x" is no route, so 404.
+// `id` is the `{id}` of the path, read as a number: "/lamps/x" is no route, so the
+// router's 404; "/lamps/7" is this one's.
 web::result<std::string_view, web::not_found_t> one(house& home, std::uint32_t id) {
   if (id >= home.lamps.size())
     return web::not_found();
@@ -151,6 +182,9 @@ auto turn_off(house& home, std::uint32_t id) { return turn(home, id, false); }
 
 using lamp_routes = web::group<"/lamps", web::get<"", list>, web::get<"/{id}", one>,
                                web::post<"/{id}/on", turn_on>, web::post<"/{id}/off", turn_off>>;
+
+// The table alone, for the test: a struct, so that the router's functions are named for it.
+struct lamp_api : web::routes<lamp_routes> {};
 ```
 
 What a client sees, the changes on a connection held open beside the others:
@@ -182,16 +216,27 @@ BREW /lamps
   501 Not Implemented
 ```
 
-Nothing in the program answers 404, 405 or 501: the router does, from the table. `{id}`
-is read as the parameter's type, so `/lamps/x` matches no route. Two routes that could
-take the same request, `get<"/{id}", one>` beside `get<"/{name}", by_name>`, are a
-compile error, and so is a parameter that no part of the route gives.
+Nothing in the program answers 405 or 501, or the 404 of `/lamps/x`: the router does,
+from the table. `{id}` is read as the parameter's type, so `/lamps/x` matches no route;
+`/lamps/7` matches, and its 404 is `one`'s own. Two routes that could take the same
+request, `get<"/{id}", one>` beside `get<"/{name}", by_name>`, are a compile error, and
+so is a parameter that no part of the route gives; a literal segment beside a capture
+(`/lamps/all` beside `/lamps/{id}`) is not, and the literal wins.
+
+The parameters a handler can name, in any order: state objects the router was given
+(`house&`), captures by their name in the path (`std::uint32_t id`), query values
+(`web::query<"lit", bool, false>`, which takes its default when the value is missing or
+does not convert; `web::required_query<"name", T>`, which answers 400 then),
+`web::arena&`, the request and the response (`const vtr::http::request&`,
+`vtr::http::response&`) and the server's stop
+(`vtr::io::cancel_token`); `bind.hpp`'s header comment lists the rest. A handler's view
+into its arena lives until the answer has gone; a view into its own stack does not.
 
 What it costs: no route allocates but `list`, which takes its text from the request's
-arena (`web::arena&`), given back when the answer has gone; the router itself holds no
-memory of its own. The table is matched by code made when it compiles. The router is
-`http`'s handler, so the server's buffers and frames are `http`'s
-([its guide](../http/USAGE.md#a-first-program)).
+arena (`web::arena&`), given back when the answer has gone, and answers 503 at once when
+the arena refuses; the router itself holds no memory of its own. The table is matched by
+code made when it compiles. The router is `http`'s handler, so the server's buffers and
+frames are `http`'s ([its guide](../http/USAGE.md#a-first-program)).
 
 Link `vtr::web`, and for the program as it stands `vtr::uring`, `vtr::executor` and
 `vtr::pools`.
@@ -206,19 +251,26 @@ until it has gone, so a slow page holds one buffer:
 
 <!-- example: examples/web_first.cpp#events -->
 ```cpp
-// Sends the lamps as an event when they have changed, looking ten times a second, for as
-// long as the client listens.
+// Sends the lamps as an event when they have changed, looking ten times a second, and a
+// comment every 15 s while nothing changes: a client that vanished without closing is
+// found by a send that fails, never by waiting.
 vtr::task<void> follow(web::event_writer& events, house& home, vtr::exec::executor& loop) {
   std::uint64_t seen = ~std::uint64_t{0};
-  for (;;) {
+  for (unsigned quiet = 0;; ++quiet) {
+    bool sent = true;
     if (home.changes != seen) {
       seen = home.changes;
+      quiet = 0;
       char text[64];
       const int n = std::snprintf(text, sizeof text, "hall=%d kitchen=%d porch=%d",
                                   home.lamps[0].on, home.lamps[1].on, home.lamps[2].on);
-      if (!co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))}))
-        co_return; // the client has gone
+      sent = co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))});
+    } else if (quiet == 150) {
+      quiet = 0;
+      sent = co_await events.comment("still here");
     }
+    if (!sent)
+      co_return; // the response failed: the client gone, write_timeout, or no buffer
     if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))
       co_return; // the client has gone, or the server stops
   }
@@ -227,11 +279,22 @@ vtr::task<void> follow(web::event_writer& events, house& home, vtr::exec::execut
 struct site : web::routes<lamp_routes, web::events<"/changes", follow>> {};
 ```
 
-`events.send` says false once the client has gone, and `events.stop()` is a token that the
-router requests when it goes or the server stops: the sleep ends with it, so a closed page
-ends its loop at once and not at the next change. Its path is literal, it takes no
-predicates, and its parameters after the writer are state objects or the request's head.
-A table without an events route has none of this code.
+`events.send` and `events.comment` say false once the response has failed (the client
+gone, `write_timeout` passed, no buffer), and stay false. `events.stop()` is a token that
+`http`'s connection requests when the client closes or the server stops (this program
+never stops; Ctrl-C ends it): the sleep ends with it, so a page that closes ends its loop
+at once and not at the next change. A client that half-closes its side after the request
+is taken for gone.
+
+Each open stream holds one of `connections` for as long as it is open, so count the pages
+you expect against that limit. A client that vanishes without closing (a pulled cable) is
+not seen while nothing is sent: the comment every fifteen seconds is what finds it, when
+the kernel gives up on the unanswered bytes (minutes, by its retransmission limit) and the
+send fails. Without the comment such a stream would hold its connection for ever.
+
+An events route's path is literal, it takes no predicates, and its parameters after the
+writer are state objects or the request's head. A table without an events route has none
+of this code.
 
 A handler can also be a coroutine that waits for something before it answers (another
 server, a device): it returns `web::handler_task<T>`, its frame lives in the request's
@@ -248,22 +311,35 @@ of your handler, and counts it in `router_stats`:
 | a path that no route has, or a capture of the wrong form (`/lamps/x`) | 404 |
 | a path that a route has, with another method | 405, with `Allow` |
 | a method that no route names and no standard defines (`BREW`) | 501 |
-| a capture or a query value that does not fit its type, a bad escape, a required query missing | 400 |
+| a capture that does not fit its type or holds a bad escape; a required query missing or not converting | 400 |
 | a route's `accepts<...>` that the `Accept` field refuses | 406, with `Vary: Accept` |
 | a route's `content_type<...>` that the request's does not match | 415 |
-| a handler that throws, or memory the arena refuses for a decoded value or a frame | 500 |
+| a body (with `web-json`) over its limit, or one the arena cannot hold | 413 |
+| a handler that throws before its head went out; memory the arena refuses for a decoded value or a frame; a body with no buffer left | 500 (after the head: the stream is cut) |
 
-A handler answers its own outcomes with `web::result<T, Errors...>`: `list` above can say
-507 (`web::insufficient_storage()`) and nothing else, because the type names only that
-one. Statuses whose reason `http` does not know go out as `HTTP/1.1 507 Status` (406, 409,
-415, 422 and 507 among them, the router's own 406 and 415 too; a client reads the number).
-What a handler throws is a bare 500, unless the router's state holds an error handler
-(`web::basic_error_page`, `errors.hpp`, shows the exception and where it was thrown).
+An optional query that does not convert is not refused: it takes its default, as
+`/lamps?lit=yes` does in the test below. The server answers before the router sees the
+request: a head too large (431), the server's memory gone (503), and its timeouts
+([`http`'s table](../http/USAGE.md#when-it-goes-wrong)).
 
-Two things the router cannot see. A text that a capture or query gives is decoded and
-refused when it holds a control byte, a `/`, or `.` and `..` (so a join onto a folder
-stays inside it), but any other byte reaches the handler as data. And `web::arena&` is
-the request's own: a handler that calls its `release()` frees the parameters it was given.
+A handler answers its own outcomes with `web::result<T, Errors...>`, whose errors are the
+status tags `bad_request_t`, `unauthorized_t`, `forbidden_t`, `not_found_t`,
+`conflict_t`, `unprocessable_t`, `unavailable_t` and `insufficient_storage_t`, one or
+several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can say 503
+(`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type names
+only that one. Statuses whose reason `http` does not know go out as `HTTP/1.1 409 Status`
+(401, 403, 406, 409, 410, 415, 422, 429 and 507 among them, the router's own 406 and 415
+too; a client reads the number). What a handler throws is a bare 500, unless the router's
+state holds an error handler: `web::basic_error_page` (`errors.hpp`) shows the exception
+and where it was thrown, for development only, since every client sees the server's
+internals, and a program that uses it links throw-trace's capture.
+
+Two things the router cannot see. A capture is decoded and refused (400) when it holds a
+control byte, `/`, `\`, or is `.` or `..`, so a join onto a folder that splits on `/` or
+`\` stays inside it; `C:` or `~` are still data. A query value is refused only for a
+control byte (it then takes its default, or is 400 when required), so `?file=../x` reaches
+the handler. And `web::arena&` is the request's own: a handler that calls its `release()`
+frees the parameters it was given.
 
 ## Testing your program
 
@@ -290,6 +366,10 @@ int main() {
   expect(web::testing::ask(app, "POST", "/lamps/2/on"), 200, "on\n");
   expect(web::testing::ask(app, "POST", "/lamps/2/on"), 200, "on\n"); // twice: one change
   expect(web::testing::ask(app, "GET", "/lamps/2"), 200, "on\n");
+  expect(web::testing::ask(app, "GET", "/lamps?lit=true"), 200, "porch: on\n");
+  // A query value that does not convert takes its default: every lamp.
+  expect(web::testing::ask(app, "GET", "/lamps?lit=yes"), 200,
+         "hall: off\nkitchen: off\nporch: on\n");
   expect(web::testing::ask(app, "GET", "/lamps/3"), 404, "Not Found\n");
   // Digits that do not fit the parameter's type: the route matched, its capture did not.
   expect(web::testing::ask(app, "GET", "/lamps/4294967296"), 400, "Bad Request\n");
@@ -305,14 +385,20 @@ ok    200 hall: off
 ok    200 on
 ok    200 on
 ok    200 on
+ok    200 porch: on
+ok    200 hall: off
 ok    404 Not Found
 ok    400 Bad Request
 changes: 1
 ```
 
-What `ask` leaves out is the server: its body limit, its timeouts and the heads as they
-are sent. A table with an events route or a coroutine handler is tested through a server
-over simulated streams, as [`http`'s guide](../http/USAGE.md#testing-your-program) does.
+What `ask` leaves out is the server: its body limit, its timeouts, its refusal of target
+bytes outside visible ASCII, and the heads as they are sent (a HEAD's body is kept). Its
+arena is the heap, which never refuses, so the 503 of `list` is not reached here, and each
+request carries `Content-Type: application/json` unless told otherwise. `ask` compiles for
+a table with an events route but answers that route's path 404: a table with an events
+route or a coroutine handler is tested through a server over simulated streams, as
+[`http`'s guide](../http/USAGE.md#testing-your-program) does.
 
 ## Where it stands
 
@@ -337,9 +423,14 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: a
   `web::result<std::string_view, ...>` takes no `const char*`, so a literal chosen by `?:`
   is cast by hand. Wanted: `return home.lamps[id].on ? "on\n" : "off\n";`.
-- `auto text = arena.make_array<char>(home.lamps.size() * 32);` breaks 1: a text answer
-  made of values is sized by a guess and formatted by hand (`snprintf`, below it). Wanted:
-  `return web::text(arena, "{}: {}\n", ...)`, or a writer bound as a parameter.
+- `size += each.name.size() + std::strlen(": off\n");` breaks 1: a text answer made of
+  values is sized by hand before it is written, and then copied in by hand: a guess
+  instead, with `snprintf`, reads and writes past the arena's array when a name is longer.
+  Wanted: `return web::text(arena, "{}: {}\n", ...)`, or a writer bound as a parameter.
+- `} else if (quiet == 150) {` breaks 4: an events stream has no keep-alive of its own,
+  and a client that vanished holds its connection until a send fails, so each handler
+  counts its quiet turns and sends a comment. Wanted: `web::events<"/changes", follow,
+  {.keepalive = 15s}>`, the comment sent by the route.
 - `#include <vtr/web/testing/ask.hpp>` breaks 3: the way to test a table lives in another
   component, so the test links `vtr::web-json` too. Wanted: `vtr/web/testing/ask.hpp` in
   `web`.

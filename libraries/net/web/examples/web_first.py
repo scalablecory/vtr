@@ -26,7 +26,10 @@ try:
 
     def event():  # the data line of the next event, in its chunk
         while True:
-            line = stream.readline().decode().strip()
+            raw = stream.readline()
+            if not raw:
+                raise EOFError('the events stream ended')
+            line = raw.decode().strip()
             if line.startswith('data:'):
                 return line
 

@@ -14,19 +14,26 @@
 #include <vtr/web/events.hpp>
 
 // guide: events
-// Sends the lamps as an event when they have changed, looking ten times a second, for as
-// long as the client listens.
+// Sends the lamps as an event when they have changed, looking ten times a second, and a
+// comment every 15 s while nothing changes: a client that vanished without closing is
+// found by a send that fails, never by waiting.
 vtr::task<void> follow(web::event_writer& events, house& home, vtr::exec::executor& loop) {
   std::uint64_t seen = ~std::uint64_t{0};
-  for (;;) {
+  for (unsigned quiet = 0;; ++quiet) {
+    bool sent = true;
     if (home.changes != seen) {
       seen = home.changes;
+      quiet = 0;
       char text[64];
       const int n = std::snprintf(text, sizeof text, "hall=%d kitchen=%d porch=%d",
                                   home.lamps[0].on, home.lamps[1].on, home.lamps[2].on);
-      if (!co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))}))
-        co_return; // the client has gone
+      sent = co_await events.send({.data = std::string_view(text, static_cast<std::size_t>(n))});
+    } else if (quiet == 150) {
+      quiet = 0;
+      sent = co_await events.comment("still here");
     }
+    if (!sent)
+      co_return; // the response failed: the client gone, write_timeout, or no buffer
     if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))
       co_return; // the client has gone, or the server stops
   }
@@ -37,10 +44,13 @@ struct site : web::routes<lamp_routes, web::events<"/changes", follow>> {};
 
 int main(int argc, char** argv) {
   std::uint16_t port = 8080;
-  if (argc > 1 &&
-      std::from_chars(argv[1], argv[1] + std::strlen(argv[1]), port).ec != std::errc{}) {
-    std::println(stderr, "{} is no port", argv[1]);
-    return 1;
+  if (argc > 1) {
+    const char* end = argv[1] + std::strlen(argv[1]);
+    const auto [last, ec] = std::from_chars(argv[1], end, port);
+    if (ec != std::errc{} || last != end) { // all digits, and in range
+      std::println(stderr, "{} is no port", argv[1]);
+      return 1;
+    }
   }
   vtr::uring::ring ring;
   if (!ring.init()) {
@@ -66,7 +76,9 @@ int main(int argc, char** argv) {
   const vtr::http::server_config config;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
-  constexpr unsigned connections = 64; // at once; the next one is answered 503
+  // At once, each open events stream among them; the next one is answered 503 and closed
+  // (a client that had sent its request may see only a reset: lingering_rejections).
+  constexpr unsigned connections = 64;
   vtr::exec::run(executor,
                  vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
                                   stats, connections, stop.token()),

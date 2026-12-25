@@ -91,7 +91,9 @@ vtr::task<void> ask_all(vtr::uring::ring& ring, vtr::exec::executor& executor,
                         vtr::buffer_pool& buffers, std::span<char*> ports) {
   for (char* text : ports) {
     std::uint16_t port = 0;
-    if (std::from_chars(text, text + std::strlen(text), port).ec != std::errc{}) {
+    const char* end = text + std::strlen(text);
+    const auto [last, ec] = std::from_chars(text, end, port);
+    if (ec != std::errc{} || last != end) { // all digits, and in range
       std::println("{} is no port", text);
       continue;
     }

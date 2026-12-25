@@ -479,6 +479,26 @@ parts of the same area, each closed as a batch.
           connect and body had no deadline, a refused body's answer waits for the body,
           `serve_connection` lets `out_of_space` escape, the test ignored its refusals, and
           the report answered HEAD with 400.
+    - [x] `web`: an informed demo. Today: Drogon, Crow or cpp-httplib; not measured, none
+          installed. Two examples: the lamps of a house, served on io_uring with a list
+          that takes a query, a switch per lamp and a server-sent events route that keeps
+          a vanished page from holding its connection, and the same routes tested by
+          `ask` without a server. Under `ulimit -n 64` with 200 clients the server took no
+          CPU while full and served again after. Two readers. The newcomer's thermostat
+          compiled from the page once the two names it guessed were in it (the 422 tag
+          `unprocessable_t`; it was not linked outside CMake); it guessed the query
+          syntax, the error tags, the includes, the head type and where `lamp_api` is
+          defined, all said now. The sceptic's fifteen findings, all corrected: `list`
+          wrote past its arena array for longer names (now sized from the names), an
+          optional query that does not convert takes its default and a query value is not
+          checked for `..`, an events stream held its connection for ever after a vanished
+          client (the example sends a comment; a 12m sub-item), a full server may reset
+          rather than answer 503, a literal beside a capture compiles, `/lamps/7` is the
+          handler's 404, `ask` answers an events path 404, the error table lacked 413 and
+          three 500s, the error page shows internals, 507 for exhaustion where the project
+          answers 503, the driver spun at end of stream, `send`'s false has three causes,
+          the router (not `fetch.hpp`) does no I/O, `ask` leaves out more than it said, and
+          `8080x` was taken as a port (in all five servers of the batch).
   - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
         client's question and its answer, a server name the certificate does not hold
         (`bad_certificate`) and a port where nobody serves (the handshake's time out);

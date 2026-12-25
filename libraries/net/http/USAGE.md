@@ -38,10 +38,13 @@ A server that counts the lines and words of any text sent to it, on io_uring's s
 
 int main(int argc, char** argv) {
   std::uint16_t port = 8080;
-  if (argc > 1 &&
-      std::from_chars(argv[1], argv[1] + std::strlen(argv[1]), port).ec != std::errc{}) {
-    std::println(stderr, "{} is no port", argv[1]);
-    return 1;
+  if (argc > 1) {
+    const char* end = argv[1] + std::strlen(argv[1]);
+    const auto [last, ec] = std::from_chars(argv[1], end, port);
+    if (ec != std::errc{} || last != end) { // all digits, and in range
+      std::println(stderr, "{} is no port", argv[1]);
+      return 1;
+    }
   }
   vtr::uring::ring ring;
   if (!ring.init()) {
