@@ -29,13 +29,52 @@ together, and their guides (12l) show what that takes:
 - **One bad sample ends the sound.** After a NaN, `cascade` and `processor` refuse every
   frame until the program calls `reset`.
 
-The wishes are Claude's, from writing the guides. The owner has not asked for them. The
-target programs are in `plan/adhoc/scratch-audio-targets.md` until each is its component's
-example. They compile on GCC 14 and Clang 20 against declarations without bodies.
+The frictions are Claude's, from writing the guides. The direction is the owner's, from
+the request that these libraries came from (2026-12-10,
+`plan/adhoc/smartvektor-patents.md`, "Request"):
+
+> it should not perform any of its allocation. it should get its buffer from its caller,
+> but it should tell its caller how much buffer it needs.
+
+> it must communicate how much window it needs, and then be able to move the window
+> forward.
+
+> i'm interested in developing a sort of 'connectable streaming filters' concept into the
+> library. a bit like sox? but in code. this should be the first component that does that.
+
+The target programs are in `plan/adhoc/scratch-audio-targets.md` until each is its
+component's example. They compile on GCC 14 and Clang 20 against declarations without
+bodies.
 
 Bounds: the lower calls stay as they are, with their guides' promises. A program that uses
-none of this does not change by a byte. `examples/contour-wav` stays on the lower calls.
+none of this does not change by a byte. `examples/contour-wav` turns to the new calls in
+part two if its output keeps every bit. If not, it stays, and this record says why.
 Decisions 0061, 0084 and 0085 stand.
+
+### The owner's connectable filters, and decision 0082
+
+Decision 0082 is the open proposal for the third wish: filters that take and give
+different numbers of samples, report the window and the memory they need, and are run by a
+scheduler. `audio::chain` is the part of it for effects that give one frame for each
+frame.
+
+| the owner's wish | in `audio::chain` |
+|---|---|
+| connectable, like SoX but in code | yes: effects side by side in one line, a function of the program's among them. A chain in a chain is not there yet |
+| it allocates nothing, and tells its caller how much buffer it needs | the memory is in the object, which is the caller's to place: on the stack, in a static, in an arena. `sizeof` tells how much, when the program is compiled |
+| it tells how much window it needs | one frame, always, and a block of any size |
+| a delay, another sample rate, a tail that goes on after the sound | no |
+
+What is left of 0082 for the third row and the last is what the resampler needs, which is
+the next batch. It can join without breaking a program, because an effect in a chain is
+only a description (item 13): the chain makes the running part from it, and that part says
+what it is. One that says nothing gives a frame for a frame, at once, which is every one
+of this record and every one that a program has written. One with a delay says so, and
+then the chain has a `delay()`, holds back the unchanged sound of `set_strength` by as
+much, and `apply` takes the delay out again. One that changes the rate gives the chain a
+`process(in, out)` with the numbers taken and given and an `end(out)` for the tail, as
+0082 has them, and `process(block)` in place no longer compiles for that chain, with a
+sentence that says why. So 0082 stays open, for that and for graphs.
 
 ### What others do
 
@@ -73,6 +112,15 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
 - **Coefficients that move from one filter to the next.** Cheap, but a filter whose
   coefficients move is a third filter, and nothing says that it is stable. Two filters
   that run side by side and are faded are both known.
+- **A new filter that takes over what the old one remembers** (`project_state`), in place
+  of the unheard run of item 13. Measured (Evidence): from a notch at 60 Hz to one at 50,
+  the hum is still back at 3 dB under its full level, and from a flat setting to a
+  high-pass it is worse than a cold start. It is exact only where both filters do the same
+  to the sound. `signal-filter`'s `change` works so, for one sample at a time, and its
+  comment says this.
+- **A chain made of a file by the constructor**, as this record first had it. A pitch that
+  a recording's rate cannot have, or a ninth channel, would end the program by an
+  exception that no line of it mentions.
 - **A chain put together while the program runs**, as a list of pointers. It needs memory
   and a virtual call for each block. The types say what is in it, and the compiler sees
   through them. The program that needs the list has the parts.
@@ -109,7 +157,11 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   nothing and cannot clip (decision 0061); `{.format = wav::pcm16}` is for players that
   know nothing else. `open(path)` is for what is longer than memory: `each_block(f)`
   gives it in pieces, and `save(path, input, options, f)` writes it as `f` has changed it.
-  Both results must be looked at, and say when the file was cut off.
+  Both results must be looked at. When the input was cut off, `each_block` says so after
+  the last piece, and `save` completes the output with what was there and says it in its
+  result: `saved->cut_off`. `load` refuses such a file.
+  - Title and artist are not kept, so saving over the original loses them. The guide says
+    so beside the call.
   - `save` writes beside the file, under the name with `.part` at the end, and renames at
     the end. If it fails, the old file is as it was. The file that is being read is
     refused as the one to write.
@@ -144,20 +196,37 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   the type, so a filter has the memory that it needs and no more. A compressor's level is
   the loudest channel's peak, a sine that touches full scale being 0 dB, and all channels
   get the same gain, so the picture between the loudspeakers stays. Attack and release are
-  the times to 63 % of the way.
-- **13. `audio::chain`** is made of a sound's form and the effects:
-  `chain voice{talk, high_pass(80_Hz), gain(6_dB)}`. The form is a `sound`, a file that is
-  open, or `stereo(48000)`. Everything is inside the object. `process(block)` is for
-  blocks, and `apply(sound)` for a whole one.
-  - An effect may be the program's own: a function of one sample, or an object with
-    `process`. It has to be `noexcept`, or it does not compile, with a sentence that says
-    why.
+  the times to 63 % of the way. `.threshold` means the same everywhere in `audio`:
+  `audio-dynamics` counts the same sine as -3 dB, and `hold_back` (item 19) converts.
+- **13. `audio::chain`** is made of a sound's form and the effects, which are descriptions
+  without a state: `chain voice{stereo(48000), high_pass(80_Hz), gain(6_dB)}`. Everything
+  that runs is inside the object. `process(block)` changes a block in place.
+  - **A form that comes from a file gives a value.** `chain_for(concert, effects...)`
+    returns a chain or a refusal, whose text names the effect and the rate: "the high
+    shelf at 8000 Hz needs more than 16000 samples a second, and this sound has 11025".
+    `apply(sound, effects...)` does the same for a whole sound in memory, and changes it.
+    The constructor takes only a form that the program wrote, `mono(48000)`,
+    `stereo(48000)` or a `layout<N>`, and throws. It does not compile for a sound or a
+    file, so the way that is not looked at does not exist.
+  - An effect may be the program's own. A function gets one sample and gives one. An
+    object with `process(std::span<double> frames)` gets a piece of the sound, whole
+    frames with the channels side by side, 64 frames at most. If it has a
+    `start(rate, channels)`, that is called once, when the chain is made. Both must be
+    `noexcept`, or it does not compile, with a sentence that says why.
   - `set(high_pass(100_Hz))` turns the effect of that kind; `set<1>(...)` names it by its
-    place, and must be used where there are two of a kind. The old and the new filter run
-    side by side for 20 ms and are faded. What is asked meanwhile waits, and the last wish
-    wins. A setting that the sample rate cannot have is refused, and the old one stays.
-  - `set_strength(0.5)` is the way between the sound as it came and as it goes out. It
-    glides.
+    place, and must be used where there are two of a kind. A setting that the sample rate
+    cannot have is refused, and the old one stays.
+  - **A changed filter is settled before it is heard.** The new one runs beside the old
+    for seven of its own time constants, and only then the sound is faded over in 20 ms.
+    That is 16 ms for a high-pass at 100 Hz, and 450 for a notch at 50 Hz with a q of 10,
+    so a narrow or a deep filter answers a knob later. It then differs from a filter that
+    had been running all along by less than a thousandth of the sound's peak, 60 dB down.
+    That is accepted because the difference lies under the fade of the sound itself and
+    dies away in the same time constant. The run is 10 s at most, enough for a notch at 20
+    Hz with a q of 80. A wish that comes meanwhile waits, and the last one wins. If each
+    wish began the run anew, a knob that is turned without a pause would never be heard.
+  - A gain, a threshold and `set_strength(0.5)`, which is the way between the sound as it
+    came and as it goes out, need no run. They glide in 20 ms.
 
 ### Part two: loudness, and from one sound to another
 
@@ -169,24 +238,43 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   multiple of 20 ms, and the usual 100 ms would read 0.6 dB too little there. All blocks
   of a program would be a memory without end, so they are summed in 1,000 classes of 0.1
   LU. Each class keeps its exact power, so only the blocks in the one class where the
-  relative gate falls can be counted wrongly.
+  relative gate falls can be counted wrongly. The standard weighs the loudspeakers at the
+  sides by 1.41 and leaves out the one for effects in the bass. So one channel and two are
+  taken as they are, and more only with a layout that says which is which
+  (`surround_5_1(48000)`).
 - **15. `true_peak`** looks between the samples, as Annex 2 says, with a filter of our
   own. `meter<N>` holds its memory, takes blocks, and has `rms_db()` and `peak_db()`.
 - **16. `loudness_of(sound)` and `true_peak_of(sound)`.**
 - **17. `audio::player`:** `play(sound)`, `fade_to(other, 2s)`, `stop(1s)`, `fill(block)`.
-  Nothing begins or ends without a fade, 10 ms at least. Two sounds that have nothing to
-  do with each other fade with equal power, two versions of the same sound linearly
-  (`audio-transition` gets `.shape`). A wish during a fade waits for its end, and the last
-  one wins. The player reads the program's sounds, which must stay until they are no
-  longer played; a temporary one does not compile.
+  It acts when it is told.
+  - A sound that begins in silence begins as it was recorded: no fade takes the attack
+    from a drum. `play` over another sound fades that one out in 10 ms.
+  - `stop` acts at once, during a fade too: it fades what comes out.
+  - `fade_to` during a fade acts at once as well. A voice is a place in a sound and a
+    gain, so there is room for four, and each goes on from the gain that it has: the mixture
+    goes as it is, and the new sound comes. Only when all four are heard the wish waits
+    until the first has gone, and then the last one wins.
+  - Nothing is faded at the seam of a sound that is played `again`. The last sample is
+    followed by the first, so whether it clicks is up to the recording.
+  - Two sounds that have nothing to do with each other fade with equal power, two versions
+    of the same sound linearly (`audio-transition` gets `.shape`).
+  - The player reads the program's sounds, which must stay until they are no longer
+    played. A temporary one does not compile.
 - **18. `audio-transition`: `switcher<sections, channels>`** holds both effects inside:
   `play(filters)`. It is for whoever uses this library without `audio`.
 - **19. `hold_back(73_Hz, {...})`** is the band of `audio-dynamics` as an effect.
   `workspace<channels>` there, and `workspace<sections, channels>` in `audio-process`,
   replace the arrays for programs that stay below.
-- **20. `contour::enhancer`** has knobs in decibels, relative to the middle at 1 kHz,
-  which go up when turned up: `{.bass_db = 5, .treble_db = 6, .hold = true}`. It goes into
-  a chain. `controls` stays, with its question in phase 13d.
+- **20. `contour::enhancer`** is the same four filters as `prepare`. Only the scale of the
+  knobs and the level change: `{.bass_db = 5, .treble_db = 4, .hold = true}`, relative to
+  1 kHz, which stays as loud as it was. It goes into a chain. `controls` stays. The sound
+  itself is phase 13d's, for the owner's ears.
+  - `bass_db` is what 60 Hz gets: -11.7 to +5.5 dB at every rate.
+  - `treble_db` is what 16 kHz gets where the rate is above 32 kHz, and otherwise two
+    fifths of the rate. The circuit gives less the higher the rate is: +0.5 to +2.5 dB at
+    10 kHz (measured at 4 kHz), +6.4 at 48 kHz and +4.1 at 192 kHz.
+  - A knob beyond its range stands at its stop, as a real one does, since the rate may be a
+    file's. `range(rate)` gives the two ranges for a program that draws the knobs.
 
 ### The audio thread
 
@@ -198,7 +286,8 @@ A sound card asks for a block and waits for no one. What may be called there:
 | `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design |
 | `loudness.momentary`, `integrated` | yes | no | no | up to 300, and 1,000 additions |
 | making a chain, a player or a meter | before | no | `invalid_argument` | one design for each filter |
-| `chain.apply`, `loudness_of`, `true_peak_of` | no | no | `invalid_argument` for another form | the whole sound |
+| `chain_for` | before | no | no, a value | the same |
+| `apply(sound, ...)`, `loudness_of`, `true_peak_of` | no | no | no, a value | the whole sound |
 | `load`, `save`, `open`, `each_block`, `write` | no | yes | only for want of memory | a disk's |
 
 No call takes a lock. An object belongs to one thread at a time. A knob that another
@@ -218,8 +307,8 @@ where none may cost much more than the noise.
 
 | | memory | without the heap |
 |---|---|---|
-| filters, effects, chains, players, meters | inside the object. A `loudness` is about 19 KB | the same |
-| a chain made of a `sound` or a file | room for 8 channels | `mono(rate)`, `stereo(rate)`, `layout<N>`: room for so many |
+| filters, effects, chains, players, meters | inside the object, and `sizeof` tells how much. A `loudness` is about 19 KB | the same |
+| a chain made by `chain_for` | room for 8 channels | `mono(rate)`, `stereo(rate)`, `layout<N>`: room for so many |
 | `load`, `sound`, `to_bytes` | a `std::vector`, which grows with what was read and not with what the header claims | `wav::input<Source>`, with a block of the program's |
 | `player` | the program's sounds | the same |
 
@@ -228,14 +317,14 @@ where none may cost much more than the noise.
 | | a file | a chain | a meter | the player |
 |---|---|---|---|---|
 | an empty sound | loads and saves | does nothing | no loudness, a peak of -120 dB | has ended at once |
-| mono or stereo | as in the file | both the same; a sound with other channels than the chain's is refused by `apply` | one channel has 3 dB less than the same in two, as the standard says | mono goes to every loudspeaker; stereo to a mono player is refused |
-| another sample rate | as in the file | made for it; `apply` refuses another | made for it | refused: "this sound has another sample rate than the player" |
+| mono or stereo | as in the file | both the same; `chain_for` and `apply` take the form from the sound | one channel has 3 dB less than the same in two, as the standard says | mono goes to every loudspeaker; stereo to a mono player is refused |
+| another sample rate | as in the file | made for it | made for it | refused: "this sound has another sample rate than the player" |
 | a block of one sample | the same | the same bits | the same numbers | the same bits |
 | a NaN | silence, and counted; `save` counts too | silence, and counted | silence, and counted | silence, and counted |
 | too loud | floats keep it; 8 to 32 bits cut it and count | goes on, since a later effect may turn it down | shown, over 0 dB | goes on |
-| a file cut off | `load` refuses: "the file ends too early". `each_block` gives what is there, and then says so | | | |
-| more than 8 channels | loads | refused, unless `layout<N>` has the room | the same | the same |
-| a pitch over half the rate | | making it throws; `set` refuses and the old one stays | | |
+| a file cut off | `load` refuses: "the file ends too early". `each_block` gives what is there, and then says so. `save` completes the output, and says so | | | |
+| more than 8 channels | loads | `chain_for` and `apply` refuse, with a value. `layout<N>` has the room | more than two need a layout that is named | refused |
+| a pitch over half the rate | | `chain_for` and `apply` refuse, and name the effect; the constructor throws; `set` refuses and the old one stays | | |
 | over 4 GiB | `save` and `write` refuse before the first byte that does not fit | | | |
 
 ### Not now
@@ -253,7 +342,8 @@ where none may cost much more than the noise.
 
 Part one is items 1 to 13, part two 14 to 20, each with its gates, guides and examples.
 Part one alone is worth having: it is (a) to (c) of the batch for files and effects, and
-the chain. If part two has to be cut, item 18 goes first, then 20.
+the chain. If part two has to be cut, item 18 goes first, and 20 last: Contour is the one
+library here that the owner described.
 
 ### What the plan asks for and does not get
 
@@ -278,30 +368,53 @@ The rule about NaN hides a broken source from a program that does not look at th
 The count is the result of `process`, and the guide shows it.
 
 We revisit item 14's classes when a measured sound is off by more than the 0.1 LU that the
-EBU allows, and item 12's 20 ms when a change is heard.
+EBU allows, and item 13's 20 ms and seven time constants when a change is heard, or when a
+knob is too slow for someone.
+
+Four choices are defaults that a listener may want otherwise, and go to the owner as such:
+32-bit floats on saving, the times of a change, a compressor that looks at peaks, and
+equal power between unlike sounds.
 
 ## Evidence
 
 Nothing is built. Before an item counts as built:
 
 - **Loudness:** signals 1 to 6 and 9 to 14 of EBU Tech 3341 (November 2023), within 0.1
-  LUFS, and 15 to 23 for the peak, within +0.2 and -0.4 dB. All are made by the test. 7
-  and 8 are recordings that have to be fetched, and are left out, which the README says.
-  The filters at 48 kHz against the tables of BS.1770-4; the text of BS.1770-5, the
-  current one, could not be fetched, and what it changed is to be looked up first.
+  LUFS, and 15 to 23 for the peak, within +0.2 and -0.4 dB. All are made by the test, and
+  one of them at 44.1 kHz too. 7 and 8 are recordings that have to be fetched, and are left
+  out, which the README says. The filters at 48 kHz against the tables of BS.1770-4. The
+  text of BS.1770-5, the current one, could not be fetched. What it changed is to be looked
+  up before item 14, and the README names the edition that was used.
 - **Filters:** the response of each against the analog formula in `long double` at 8 to
   192 kHz, and the sound of a sine against `response_db`. No comparison with a C library.
 - **Compressor:** the curve on sines, and attack and release at 63 %.
 - **Dither:** the mean and the variance of the error on a slow ramp, and a file of 16 bits
   that comes back with the same bits.
-- **Changes:** the largest step between two samples during `set` and `fade_to`, against
-  that of the sound itself, with the presses at every place of a fade.
+- **Changes:** `set` against a filter that had been running all along, on hum at 50 Hz, on
+  a bass of 30 and 41 Hz and on a constant offset, within a thousandth of the sound's peak.
+  Beside it the largest step between two samples during `set` and `fade_to`, against that
+  of the sound itself, with the presses at every place of a fade.
 - **Files:** `wav_fuzz` gets the new paths, each file cut at every byte, and a disk that
   is full at each write.
 - **Any input:** a fuzz target feeds a chain any bits as floats, in any pieces, and any
   settings. Everything that comes out is finite, and the same in one piece.
 - **Size:** the DSP parts link without a heap on the two 32-bit presets, and
   `hello_web` does not change.
+
+How a changed filter settles was measured before item 13 was fixed (2026-12-24, 48 kHz, a
+fade of 20 ms, the worst of 24 moments). The number is the difference from the same filter
+running all along, in dB relative to the sound's peak:
+
+| from and to | time constant | sound | cold | carried state | unheard run of 7, cold | the same, carried |
+|---|---|---|---|---|---|---|
+| notch 60 to 50 Hz, q 10 | 64 ms | 50 Hz | -2.7 | -3.0 | -63.5 | -63.8 |
+| notch at 50 Hz, q 5 to 10 | 64 ms | 50 Hz | -2.7 | -230 | -63.5 | -234 |
+| flat to a high-pass at 20 Hz | 11 ms | 30 Hz | -17.5 | -6.8 | -77.3 | -67.6 |
+| high-pass 60 to 50 Hz, order 8 | 16 ms | 50 Hz | -5.7 | -9.2 | -65.5 | -69.0 |
+| peak at 60 Hz, q 5, 0 to 12 dB | 53 ms | 50 Hz | -3.9 | -6.1 | -65.1 | -66.5 |
+
+Eleven changes and four sounds were tried. The worst with the unheard run was -63.5, cold
+and carried alike, so the state is not carried: that would be work for every frame.
 
 The unit types were tried before this was written: as plain structs they took
 `gain{0.5}` for half a decibel, on both compilers. With `explicit` constructors neither

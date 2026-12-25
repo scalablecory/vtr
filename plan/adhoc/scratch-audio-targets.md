@@ -27,10 +27,13 @@ int main() {
     return 1;
   }
 
-  audio::chain voice{*talk, audio::high_pass(80_Hz),
-                     audio::compressor{.threshold = -24_dB, .ratio = 4, .attack = 5ms},
-                     audio::gain(6_dB)};
-  voice.apply(*talk);
+  const auto better = audio::apply(
+      *talk, audio::high_pass(80_Hz),
+      audio::compressor{.threshold = -24_dB, .ratio = 4, .attack = 5ms}, audio::gain(6_dB));
+  if (!better) { // a filter that this recording's sample rate cannot have, for example
+    std::printf("talk.wav: %s\n", describe(better.error()));
+    return 1;
+  }
 
   const auto saved = wav::save("better.wav", *talk);
   if (!saved) {
@@ -62,14 +65,20 @@ int main() {
     return 1;
   }
 
-  audio::chain clean{*concert, audio::high_pass<4>(30_Hz), audio::notch(50_Hz, 10),
-                     audio::high_shelf(8_kHz, 2_dB)};
+  auto clean = audio::chain_for(*concert, audio::high_pass<4>(30_Hz), audio::notch(50_Hz, 10),
+                                audio::high_shelf(8_kHz, 2_dB));
+  if (!clean) { // "the high shelf at 8000 Hz needs more than 16000 samples a second, ..."
+    std::printf("concert.wav: %s\n", describe(clean.error()));
+    return 1;
+  }
   const auto saved = wav::save("clean.wav", *concert, {.format = wav::pcm16},
-                               [&](std::span<float> block) { clean.process(block); });
+                               [&](std::span<float> block) { clean->process(block); });
   if (!saved) {
     std::printf("clean.wav: %s\n", describe(saved.error()));
     return 1;
   }
+  if (saved->cut_off)
+    std::puts("concert.wav ends too early: clean.wav has what was there");
   if (saved->clipped > 0)
     std::printf("%llu samples were too loud and are cut\n", (unsigned long long)saved->clipped);
 }
@@ -147,6 +156,56 @@ int main() {
     for (std::size_t i = 0; i < block.size(); ++i)
       block[i] = float(0.3 * std::sin(0.03 * double(n * 48 + i)));
     radio.process(block);
+  }
+}
+```
+
+### An effect of one's own: libraries/media/audio/examples/audio_tremolo.cpp
+
+```cpp
+// An effect that the library does not have: a guitar amplifier's tremolo, which turns the
+// volume up and down four times a second.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <span>
+#include <vtr/audio/chain.hpp>
+
+namespace audio = vtr::audio;
+using namespace vtr::audio::literals;
+
+class tremolo {
+public:
+  // Once, when the chain is made.
+  void start(double rate, unsigned channels) noexcept {
+    step_ = 2 * 3.14159265358979 * 4 / rate;
+    channels_ = channels;
+  }
+  // For each piece: whole frames, left and right side by side.
+  void process(std::span<double> frames) noexcept {
+    for (; !frames.empty(); frames = frames.subspan(channels_)) {
+      const double volume = 0.7 + 0.3 * std::sin(turn_);
+      for (double& sample : frames.first(channels_))
+        sample *= volume;
+      turn_ = std::fmod(turn_ + step_, 2 * 3.14159265358979);
+    }
+  }
+
+private:
+  double step_ = 0, turn_ = 0;
+  unsigned channels_ = 1;
+};
+
+int main() {
+  audio::chain amplifier{audio::stereo(48000), audio::high_pass(60_Hz), tremolo{},
+                         audio::gain(-3_dB)};
+  std::array<float, 2 * 4800> block; // a tenth of a second
+  for (int n = 0; n < 5; ++n) {
+    for (std::size_t i = 0; i < block.size(); ++i)
+      block[i] = float(0.5 * std::sin(0.0288 * double(n * 4800 + i / 2)));
+    amplifier.process(block);
+    std::printf("%.2f\n", double(*std::max_element(block.begin(), block.end())));
   }
 }
 ```
@@ -433,7 +492,10 @@ int main() {
     }
     const audio::decibels peak = audio::true_peak_of(*song);
     const audio::decibels change = std::min(-16_LUFS - *loudness, -1_dB - peak);
-    audio::chain{*song, audio::gain(change)}.apply(*song);
+    if (const auto done = audio::apply(*song, audio::gain(change)); !done) {
+      std::printf("%s: %s\n", from, describe(done.error()));
+      return 1;
+    }
     std::printf("%s: %.1f LUFS, peak %.1f dB, changed by %.1f dB\n", from, loudness->value,
                 peak.value, change.value);
     if (const auto saved = vtr::wav::save(to, *song); !saved) {
@@ -548,7 +610,7 @@ int main() {
 ### More bass, more air: libraries/media/contour/examples/contour_first.cpp
 
 ```cpp
-// The band made better: 5 dB of bass, 6 of treble, and the bass held back where it is loud.
+// The band made better: 5 dB of bass, 4 of treble, and the bass held back where it is loud.
 #include <cstdio>
 #include <vtr/audio/chain.hpp>
 #include <vtr/contour/enhancer.hpp>
@@ -560,9 +622,12 @@ int main() {
     std::printf("band.wav: %s\n", describe(band.error()));
     return 1;
   }
-  vtr::audio::chain better{*band,
-                           vtr::contour::enhancer{.bass_db = 5, .treble_db = 6, .hold = true}};
-  better.apply(*band);
+  const auto better =
+      vtr::audio::apply(*band, vtr::contour::enhancer{.bass_db = 5, .treble_db = 4, .hold = true});
+  if (!better) {
+    std::printf("band.wav: %s\n", describe(better.error()));
+    return 1;
+  }
   if (const auto saved = vtr::wav::save("better.wav", *band); !saved) {
     std::printf("better.wav: %s\n", describe(saved.error()));
     return 1;
