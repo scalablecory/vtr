@@ -61,6 +61,19 @@ inline constexpr recipe_of recipes[] = {
     {"seed=6d5dfc&light.accent=ffe066&dark.danger=402020", "bs"},
     {"seed=0ea5e9&light.border=000000&dark.text-faint=444444", "s"},
     {"seed=d97706&contrast=high&harmony=triad&series=8", "f"},
+    // Colors beyond sRGB: as the seed, of P3 and of Rec. 2020; as the second color; and on single
+    // roles of a theme that has none else, for one form and for both.
+    {"seed=oklch-0.70165-0.22602-158.12"},
+    {"seed=oklch-0.70165-0.22602-158.12&contrast=high&harmony=triad&series=4&css=oklch"},
+    {"seed=oklch-0.69989-0.31889-158.136&pin=1&hdr=rec2020"},
+    {"seed=6d28d9&second=oklch-0.71474-0.23756-43.517&pixel=no"},
+    {"seed=6d28d9&dark.accent=oklch-0.71474-0.23756-43.517"},
+    {"seed=0f766e&both.danger=oklch-0.64857-0.29948-28.958"},
+    {"seed=1e88e5&contrast=high&light.success=oklch-0.69989-0.31889-158.136"},
+    // Its notes, gone.
+    {"seed=oklch-0.70165-0.22602-158.12", "s"},
+    {"seed=oklch-0.70165-0.22602-158.12", "l"},
+    {"seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12", "s"},
     // These do not compile, for as many reasons as the page gives.
     {"seed=6d5dfc&light.text-soft=9a9a9a"},
     {"seed=6d5dfc&dark.text=222222&light.on-accent=6d5dfc"},
@@ -69,6 +82,7 @@ inline constexpr recipe_of recipes[] = {
      "&dark.danger=b00020&leave=accent.danger&pin=1"},
     {"seed=0f766e&light.ground=ffffff&light.surface=202020"},
     {"seed=0f766e&light.success=b91c1c&dark.focus=0e1a19"},
+    {"seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12"},
 };
 
 // Goes one of the ways of recipe_of. False when no note has it.
@@ -80,7 +94,7 @@ inline bool go(studio::design& what, char way) {
                           : way == 'f' ? way_kind::fewer
                                        : way_kind::leave;
   const studio::theme::recipe whole = what.built();
-  for (const studio::note& each : studio::find_notes(whole, studio::theme::derive(whole)))
+  for (const studio::note& each : studio::find_notes(whole, studio::theme::derive_wide(whole)))
     for (const studio::way& out : studio::ways_out(what, whole, each))
       if (out.what == wanted)
         return studio::take(what, each, out);

@@ -9,6 +9,7 @@
 #include <vtr/theme/derive.hpp>
 
 #include "../fuzz/check_paste.hpp"
+#include "../studio/color_text.hpp"
 #include "../studio/names.hpp"
 #include "recipes.hpp"
 
@@ -65,8 +66,12 @@ TEST_CASE("paste: every snippet that the studio writes gives its design back") {
       CHECK(go(read->what, way));
     const std::uint32_t made = studio::theme::fingerprint(read->what.look);
     const auto written = studio::write_snippet(read->what, made, false);
-    const studio::pasted back = paste(written.view());
+    studio::pasted back = paste(written.view());
     CHECK_EQ(back.why.view(), std::string_view());
+    // How the style sheet is written is in no snippet.
+    back.read.what.unrounded = read->what.unrounded;
+    back.read.what.no_pixel = read->what.no_pixel;
+    back.read.what.rec2020_on_hdr = read->what.rec2020_on_hdr;
     CHECK_EQ(studio::write_link(back.read.what, made).view(),
              studio::write_link(read->what, made).view());
     CHECK_EQ(back.read.made, read->what.pinned ? made : 0u);
@@ -86,6 +91,87 @@ TEST_CASE("paste: comments, other spaces, other names and more includes do no ha
   // The line of colors is not needed: the theme is whole without it.
   CHECK_EQ(link_of(paste("constexpr auto look = theme::from(0x0f766e);")).substr(0, 11),
            "seed=0f766e");
+}
+
+TEST_CASE("paste: a snippet can have colors beyond sRGB, as the library takes them") {
+  const std::string text = R"(constexpr auto look = theme::from(theme::p3(0x00c26e))
+    .partner(theme::rec2020(0x20c04a))
+    .with(theme::dark, accent, theme::oklch(0.71474, 0.23756, 43.517));)";
+  CHECK_EQ(link_of(paste(text)).substr(0, 129),
+           "seed=oklch-0.70165-0.22602-158.12&second=oklch-0.69989-0.31889-158.136"
+           "&dark.accent=oklch-0.71474-0.23756-43.517&made=00000000");
+  CHECK(link_of(paste(replaced(text, "p3(0x00c26e)", "p3(0x00c26)"))).starts_with("line 1: "));
+  CHECK(link_of(paste(replaced(text, "0.71474, ", "0.71474 "))).starts_with("line 3: "));
+  CHECK(link_of(paste(replaced(text, "0.23756", "0.93756"))).starts_with("line 3: "));
+}
+
+namespace {
+// The color of a text as the studio holds it, or nothing.
+std::string held(std::string_view text, studio::rec2020_curve curve = {}) {
+  const auto copy = std::make_unique<char[]>(text.size());
+  std::memcpy(copy.get(), text.data(), text.size());
+  const auto read = studio::read_color({copy.get(), text.size()}, curve);
+  return read ? std::string(read->css().view()) : std::string();
+}
+} // namespace
+
+TEST_CASE("color text: a color as a person has it, in every way that one is written") {
+  for (const char* text : {"6d28d9", "#6d28d9", "0x6D28D9", " #6D28D9 "})
+    CHECK_EQ(held(text), "#6d28d9");
+  CHECK_EQ(held("#62d"), "#6622dd");
+  constexpr std::string_view green = "oklch(0.70165 0.22602 158.12)";
+  for (const char* text :
+       {"p3 00c26e", "P3 #00C26E", "theme::p3(0x00c26e)", "oklch(0.70165 0.22602 158.12)",
+        "oklch(70.165% 0.22602 158.12)", "theme::oklch(0.70165, 0.22602, 158.12)",
+        "color(display-p3 0 0.760784 0.431373)", "color( display-p3 0% 76.0784% 43.1373% )"})
+    CHECK_EQ(held(text), green);
+  CHECK_EQ(held("rec2020 20c04a"), "oklch(0.69989 0.31889 158.136)");
+  CHECK_EQ(held("theme::rec2020(0x20c04a)"), "oklch(0.69989 0.31889 158.136)");
+}
+
+TEST_CASE("color text: what is no color, or is beyond Rec. 2020, is none") {
+  for (const char* text : {"",
+                           " ",
+                           "#",
+                           "6d28d",
+                           "6d28d9f",
+                           "p3 00c26",
+                           "p3 00c26e0",
+                           "p300c26e",
+                           "theme::p3(00c26e)",
+                           "theme::p3(0x00c26e",
+                           "theme::p3(0x00c26e))",
+                           "oklch(0.7 0.2)",
+                           "oklch(0.7 0.2 158",
+                           "oklch(0.7, 0.2, 158)",
+                           "theme::oklch(0.7 0.2 158)",
+                           "oklch(0.7 0.2 158) x",
+                           "oklch(0.7 0.2 158 / 0.5)",
+                           "oklch(nan 0.2 158)",
+                           "oklch(1e999 0.2 158)",
+                           "oklch(0.7 0.9 158)",
+                           "oklch(-1 0.2 158)",
+                           "color(display-p3 0 1)",
+                           "color(xyz 0 0 0)",
+                           "color(rec2020 0 1.2 0)",
+                           "theme::color(srgb 0 0 0)",
+                           "red",
+                           "\xff\xff\xff"})
+    CHECK_EQ(held(text), "");
+}
+
+TEST_CASE("color text: rec2020 is read by the curve that the browser has for it") {
+  const std::string camera = held("color(rec2020 0.1 0.5 0.3)");
+  const std::string gamma = held("color(rec2020 0.1 0.5 0.3)", studio::rec2020_curve::gamma24);
+  CHECK(!camera.empty());
+  CHECK(!gamma.empty());
+  CHECK(camera != gamma);
+  const auto half = [](studio::rec2020_curve curve) {
+    const auto read = studio::read_color("color(rec2020 0.5 0.5 0.5)", curve);
+    return read ? read->value.code & 255 : 0;
+  };
+  CHECK_EQ(half(studio::rec2020_curve::camera), 0x8bu);
+  CHECK_EQ(half(studio::rec2020_curve::gamma24), 0x78u);
 }
 
 TEST_CASE("paste: what is no snippet is refused with its line and why") {

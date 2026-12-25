@@ -5,6 +5,7 @@
 
 #include <vtr/charconv/hex.hpp>
 
+#include "color_text.hpp"
 #include "names.hpp"
 
 namespace studio {
@@ -39,7 +40,8 @@ public:
       length = end_of_line();
     } else if (is_word(first)) {
       out.what = is_digit(first) ? token::kind::number : token::kind::word;
-      while (length < rest_.size() && is_word(rest_[length]))
+      while (length < rest_.size() &&
+             (is_word(rest_[length]) || (is_digit(first) && rest_[length] == '.')))
         ++length;
     } else if (first == '"') {
       const std::size_t end = rest_.find_first_of("\"\n", 1);
@@ -182,6 +184,47 @@ private:
     refuse_here(digits == 6 ? "a color like 0x6d28d9" : "a fingerprint of 8 digits");
     return std::nullopt;
   }
+  // 0x6d28d9, or what color_after_theme takes.
+  std::optional<theme::given_color> color() noexcept {
+    if (eat("theme"))
+      return need("::") ? color_after_theme() : std::nullopt;
+    const auto digits = code(6);
+    return digits ? std::optional<theme::given_color>(*digits) : std::nullopt;
+  }
+  // oklch(0.70165, 0.22602, 158.12), p3(0x00c26e) or rec2020(0x20c04a).
+  std::optional<theme::given_color> color_after_theme() noexcept {
+    theme::bounded_text<96> text;
+    text.add("theme::").add(now_.text).add("(");
+    const bool six = is("p3") || is("rec2020");
+    if (!six && !is("oklch")) {
+      refuse_here("oklch, p3 or rec2020");
+      return std::nullopt;
+    }
+    advance();
+    if (!need("("))
+      return std::nullopt;
+    for (int i = 0; i < (six ? 1 : 3); ++i) {
+      if (i > 0 && !need(","))
+        return std::nullopt;
+      constexpr std::size_t longest = 24;
+      if (now_.what != token::kind::number || now_.text.size() > longest) {
+        refuse_here("a number");
+        return std::nullopt;
+      }
+      text.add(i > 0 ? "," : "").add(now_.text);
+      advance();
+    }
+    const auto value = read_color(text.add(")"));
+    if (!is(")") || !value) {
+      if (is(")"))
+        refuse("No screen has this color.");
+      else
+        refuse_here(")", true);
+      return std::nullopt;
+    }
+    advance();
+    return value;
+  }
   static void add_code(part_text& out, std::uint32_t value, std::size_t digits) noexcept {
     char buffer[8]{};
     out.add({buffer, vtr::charconv::format_hex(value, buffer, digits)});
@@ -267,10 +310,10 @@ private:
       return refuse("This is a second theme: the studio takes one.");
     if (!name(look_) || !need("=", "theme", "::", "from", "("))
       return false;
-    const auto seed = code(6);
+    const auto seed = color();
     if (!seed || !need(")"))
       return false;
-    out_.read.what.look = theme::from(theme::given_color(*seed));
+    out_.read.what.look = theme::from(*seed);
     while (!is(";"))
       if (!eat("."))
         return refuse_here("a call like .with(...), or ';'");
@@ -294,16 +337,14 @@ private:
 
   bool partner(int line) noexcept {
     constexpr std::string_view twice = "This theme has its second color already.";
-    part_text part;
-    if (now_.what == token::kind::number) {
-      const auto second = code(6);
-      if (!second)
-        return false;
-      part.add("second=");
-      add_code(part, *second, 6);
-      return take(part.view(), twice, line);
+    const bool named = eat("theme");
+    if (named && !need("::"))
+      return false;
+    if (!named || !is("harmony")) {
+      const auto second = named ? color_after_theme() : color();
+      return second && take(part_text().add("second=").add(as_address(*second)), twice, line);
     }
-    if (!need("theme", "::", "harmony", "::"))
+    if (!need("harmony", "::"))
       return false;
     const std::string_view known[][2] = {{"analogous", "harmony=analogous"},
                                          {"triad", "harmony=triad"},
@@ -333,12 +374,10 @@ private:
     }
     if (!role(part) || !need(","))
       return false;
-    const auto color = code(6);
-    if (!color)
+    const auto value = color();
+    if (!value)
       return false;
-    part.add("=");
-    add_code(part, *color, 6);
-    return take(part.view(),
+    return take(part.add("=").add(as_address(*value)),
                 "This part cannot have this color: it has one already, or the "
                 "theme is full.",
                 line);
