@@ -1,0 +1,31 @@
+the libraries:
+  at first: all are shown: true, more than 100: true, says: ""
+  tcp: finds the library: true, fewer: true, says how many: true, an area without a hit is gone: true
+  in its area: first: tcp
+  two words: both are asked: true, in any order and case: true
+  inside of a word: "cp" finds tcp: false
+  signs: "std::array<" finds: true, "(" is no error: true
+  nothing: shown: 0, says: None has all of these words.
+  again without words: all are shown: true, in the first order: true
+  only polished: each is: true, as many as it says: true
+  the words for them: polished, rough edges, both explained: true, the project's own there: false
+  the way to the others: here is: Libraries, broken: none
+  text in light: enough looked at: true, too faint: none
+  text in dark: enough looked at: true, too faint: none
+  1280 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  700 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  with keys: found and opened: arena true, its program: true, without a ring that is seen: none
+  a screen reader gets: searchbox "Find one", checkbox "only polished ones (N)", status ""
+the boards:
+  at first: some: true, other squares or functions than it says: none
+  the levels: each that is used is explained: true, and no other: true, all look different: true
+  every square is inside its picture: true
+  the way to the others: here is: Boards, broken: none
+  text in light: enough looked at: true, too faint: none
+  text in dark: enough looked at: true, too faint: none
+  1280 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  700 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true

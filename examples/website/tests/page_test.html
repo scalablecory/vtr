@@ -6,6 +6,7 @@
 <iframe id="studio"></iframe>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
+import { looks, numbers, texts } from "./contrast.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
@@ -54,38 +55,13 @@ for (const each of options) {
 options.at(-1).click();
 say("over all lines", `without words: ${wordless}, beyond the screen: ${outside}`);
 
-// ---- what can be read: WCAG 2.2, 1.4.3, of each text on what is under it
-const channel = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-const numbers = (color) => color.match(/[\d.]+/g).map(Number);
-const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-const under = (at) => {
-  for (; at; at = at.parentElement) {
-    const color = numbers(page.getComputedStyle(at).backgroundColor);
-    if (color.length === 3 || color[3] === 1) return color;
-  }
-  throw new Error("nothing is under a text");
-};
-function worst() {
-  let least = 99, count = 0, faint = [];
-  for (const each of all("body *")) {
-    if (each.closest("svg, .skip") || !each.checkVisibility()) continue;
-    if (![...each.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) continue;
-    const look = page.getComputedStyle(each), a = luminance(numbers(look.color)), b = luminance(under(each));
-    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    count += 1;
-    least = Math.min(least, ratio);
-    if (ratio < 4.5) faint.push(each.id || each.className || each.tagName);
-  }
-  return { count: count > 60, least, faint };
-}
+// ---- what can be read
 for (const each of all("details")) each.open = true;
 option("web::h3{}").click();
-const sheet = await (await fetch("/vtr/colors.css")).text();
-const forms = { light: /^:root\{(.*?)\}/, dark: /dark\)\{:root\{(.*?)\}/ }; // whatever this system prefers
-for (const [name, form] of Object.entries(forms)) {
-  doc.documentElement.style.cssText = sheet.match(form)[1];
-  const { count, faint } = worst();
-  say(`text in ${name}`, `on ${page.getComputedStyle(doc.body).backgroundColor}, enough looked at: ${count}, too faint: ${faint}`);
+for (const [name, form] of Object.entries(await looks())) {
+  doc.documentElement.style.cssText = form;
+  const { count, faint } = texts(page);
+  say(`text in ${name}`, `on ${page.getComputedStyle(doc.body).backgroundColor}, enough looked at: ${count > 60}, too faint: ${faint}`);
 }
 doc.documentElement.removeAttribute("style");
 option("web::h3{}").click();
@@ -107,7 +83,7 @@ for (let at = 0; at <= 100; at += 4) {
   hue.dispatchEvent(new page.Event("input"));
   await drawn();
   seen.add(accent());
-  for (const each of worst().faint) faint.add(`${each} at ${at}`);
+  for (const each of texts(page).faint) faint.add(`${each} at ${at}`);
 }
 say("over the hues", `colors: ${seen.size}, too faint: ${[...faint]}`);
 const spread = (id) => { // of the lightness in a strip of grays

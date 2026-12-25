@@ -2,15 +2,15 @@
 """Makes the website in a directory: page/ with what the tree knows filled in, and the theme
 studio beside it.
 
-    make_site.py --out DIR --studio DIR --wire FILE [--address URL]
+    make_site.py --out DIR --studio DIR [--address URL]
 
 The target `website` runs it. The studio's DIR is the folder that the target
-theme_studio_site makes, FILE the module of the target website_wire. {{name}} in a page stands
-for a value that is read from the tree: hello.cpp, the root README's license, the showcase's
-sizes, the recording and what its last frame says, and the lists of lists.py. Whatever is not
-found there, or has another shape than expected, ends the run with a message, and no site is
-made. ADDRESS is where the site will be, for the picture that a link to it shows elsewhere;
-nothing on the site depends on it. Tests: tests/make_site_test.py."""
+theme_studio_site makes. {{name}} in a page stands for a value that is read from the tree:
+hello.cpp, the root README's license, the showcase's sizes, the recording and what its last
+frame says, and the lists of lists.py. Whatever is not found there, or has another shape than
+expected, ends the run with a message, and no site is made. ADDRESS is where the site will be,
+for the picture that a link to it shows elsewhere; nothing on the site depends on it. Tests:
+tests/make_site_test.py."""
 import argparse
 import html
 import importlib.util
@@ -25,37 +25,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
+from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
-ROOT = HERE.parents[1]
-REPOSITORY = 'https://github.com/scalablecory/vtr'
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
 STUDIO_TITLE = '<h1>Theme studio</h1>'
 LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
-
-
-class Stale(Exception):
-    """The tree does not have what the page repeats, or not as it was."""
-
-
-def read(path):
-    return (ROOT / path).read_text(encoding='utf-8')
-
-
-def one(pattern, text, what, flags=0):
-    """The groups of PATTERN's first match in TEXT; WHAT names it when there is none."""
-    found = re.search(pattern, text, flags)
-    if not found:
-        raise Stale('not found: ' + what)
-    return found.groups()
-
-
-def prose(markdown):
-    """MARKDOWN's bold and code as HTML, its lines joined, and of a link its words."""
-    text = html.escape(' '.join(markdown.split()), quote=False)
-    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
-    text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
-    return re.sub(r'`(.+?)`', r'<code>\1</code>', text)
 
 
 def pixels(path):
@@ -310,21 +285,6 @@ def values(address):
     }
 
 
-def tcp_values():
-    """What the names of page/tcp.html stand for: the file that is sent is the end of hello.cpp,
-    as much as the module takes at a pace that somebody watches."""
-    program = read('examples/hello-web/hello.cpp')
-    module = (HERE / 'wire/wire.cpp').read_text(encoding='utf-8')
-    end = program[program.index('\n\n', max(0, len(program) - 3300)) + 2:]
-    if not end.isascii():
-        raise Stale('the end of hello.cpp has a letter of more than one byte')
-    return {
-        'repository': REPOSITORY, 'file': html.escape(end, quote=False),
-        'latency': one(r'latency = time::milliseconds\((\d+)\)', module, 'the latency')[0],
-        'payload': one(r'most_payload = (\d+)', module, 'the size of a packet')[0],
-    }
-
-
 def parts():
     """What every page has: the lines of its head, the way to the others, and its end."""
     known = {
@@ -334,21 +294,18 @@ def parts():
     }
     text = {name: (HERE / 'page/parts' / (name + '.html')).read_text(encoding='utf-8').rstrip()
             for name in ('head', 'nav', 'footer')}
-    fill(''.join(text.values()), known)  # refuses a name that no part has, or none knows
-    return {name: re.sub(r'\{\{(\w+)\}\}', lambda found: known[found[1]], part)
-            for name, part in text.items()}
+    return dict(zip(text, fill('\0'.join(text.values()), known).split('\0')))
 
 
 def pages(address):
     """Each page as (its file, its text)."""
-    site = sys.modules[__name__]
     shared = parts()
-    for name, known in (('index', values(address)), ('tcp', tcp_values()),
-                        ('libraries', lists.libraries(site)), ('boards', lists.boards(site))):
-        page = fill((HERE / 'page' / (name + '.html')).read_text(encoding='utf-8'),
-                    known | shared)
-        page = page.replace('<a href="%s.html">' % name,
-                            '<a href="%s.html" aria-current="page">' % name, 1)
+    for name, known in (('index', values(address)), ('libraries', lists.libraries()),
+                        ('boards', lists.boards())):
+        # The way to the others says which page this is.
+        here = shared | {'nav': shared['nav'].replace(
+            'href="%s.html"' % name, 'href="%s.html" aria-current="page"' % name)}
+        page = fill((HERE / 'page' / (name + '.html')).read_text(encoding='utf-8'), known | here)
         check_links(page)
         yield name + '.html', page
 
@@ -369,7 +326,7 @@ def check_links(page):
             raise Stale('the page links to %s, which is not there' % path)
 
 
-def make(out, studio, wire, address):
+def make(out, studio, address):
     """The site in OUT, which is emptied first."""
     made = list(pages(address))
     if out.exists():
@@ -382,7 +339,7 @@ def make(out, studio, wire, address):
     for source in (HERE / 'page').iterdir():
         if source.suffix in ('.css', '.js'):
             shutil.copyfile(source, out / source.name)
-    for source, name in ((HERE / 'colors.css', 'colors.css'), (wire, 'tcp.wasm'),
+    for source, name in ((HERE / 'colors.css', 'colors.css'),
                          (ROOT / DOCS / 'event-log.gif', 'screen.gif'),
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
@@ -404,11 +361,10 @@ def main(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', required=True, type=Path, metavar='DIR')
     parser.add_argument('--studio', required=True, type=Path, metavar='DIR')
-    parser.add_argument('--wire', required=True, type=Path, metavar='FILE')
     parser.add_argument('--address', default=ADDRESS, metavar='URL')
     args = parser.parse_args(argv)
     try:
-        make(args.out, args.studio, args.wire, args.address)
+        make(args.out, args.studio, args.address)
     except Stale as stale:
         print('make_site.py: %s' % stale)
         return 1

@@ -18,6 +18,3 @@ string(APPEND _f " -isystem ${CMAKE_CURRENT_LIST_DIR}/wasm32")
 string(APPEND _f " -isystem /usr/include/c++/14 -isystem /usr/include/x86_64-linux-gnu/c++/14")
 string(APPEND _f " -isystem /usr/include/x86_64-linux-gnu -isystem /usr/include")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
-# As for the other targets of 32 bits: the system pages would be one region that does not grow
-# (decision 0113 item 6). A module that takes no memory from them has none.
-add_compile_definitions(VTR_ALLOC_CPU_CHUNK_BYTES=16384 VTR_ALLOC_PAGE_CHUNK_BYTES=0)

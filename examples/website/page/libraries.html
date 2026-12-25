@@ -3,7 +3,7 @@
 <head>
 {{head}}
 <title>The libraries of vtr</title>
-<meta name="description" content="Each library with a sentence, its first program, and how far it has come.">
+<meta name="description" content="Each library of vtr with a sentence and, for most, its first program.">
 <link rel="stylesheet" href="lists.css">
 <script type="module" src="libraries.js"></script>
 </head>
@@ -11,18 +11,18 @@
 <a class="skip" href="#main">Skip to the page</a>
 <header class="top small">
 {{nav}}
-  <h1>{{count}} libraries, each usable alone</h1>
-  <p>Most open to the first program of their guide, a file that the project builds. The grade is the
-    project's own: with a <b>shippable</b> one, the program you want to write is the program you
-    can write. An <b>informed demo</b> works as its guide shows, and the guide lists what is
-    still in the way.</p>
+  <h1>{{count}} libraries, each with a guide</h1>
+  <p>Open one, and most show the first program of their guide. The word at the right says how
+    finished a library is to program with: with a <b>polished</b> one a task takes no more code
+    than you would hope, and with one of <b>rough edges</b> the guide says what is still in the
+    way. It says nothing about bugs, and any of them can have some.</p>
 </header>
 
 <main id="main">
 <section class="find">
   <p id="search" class="search" hidden><label for="words">Find one</label>
     <input id="words" type="search" autocomplete="off" spellcheck="false">
-    <label><input id="ready" type="checkbox"> only shippable ones ({{shippable}})</label>
+    <label><input id="ready" type="checkbox"> only polished ones ({{polished}})</label>
     <span id="found" role="status"></span></p>
   <nav class="areas" aria-label="Areas">{{areas}}</nav>
 {{libraries}}
