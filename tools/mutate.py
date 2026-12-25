@@ -88,16 +88,18 @@ of 8 characters or more), and the line names where it is now
 every tracked `*mutations.json` outside `plan/` (review records there are snapshots of the code they
 reviewed); `ci.sh deps` runs it. `--changed [REV]` (REV main by default) checks only the specs
 changed since the merge base of REV and HEAD, or holding an entry whose file changed (uncommitted
-and untracked files count), as `check.py lint` does for its files. `--stats` adds two lines: the
-entries per oracle (`cmd`, or the test's preset), and how many tests and filters were checked, and
-how many not (a preset it cannot read; a filter after a test problem, or on a test whose sources
-hold no TEST_CASE name). A review's spec may hold entries whose filter names a case only the
-review's patch adds: such an entry carries `"needs_patch": true` (the patch beside the spec,
-`X.patch` for `X-mutations.json`) or a patch's path, and its filter may name a TEST_CASE that the
-patch's added lines hold; `--with-patch PATCH` does that for every entry checked. While an entry's
-patch does not exist yet (the review is still writing it), the entry is checked, and runs, against
-the working tree, whose sources must hold the case; `--with-patch` naming a missing file is a
-problem.
+and untracked files count), as `check.py lint` does for its files; and those with a test or filter
+whose name is in a line that a changed file lost, or in the directory of a changed CMakeLists.txt. A
+name that a CMake function or a macro elsewhere builds is `ci.sh deps`'s to find. `--stats` adds two
+lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and filters were
+checked, and how many not (a preset it cannot read; a filter after a test problem, or on a test
+whose sources hold no TEST_CASE name). A review's spec may hold entries whose filter names a case
+only the review's patch adds: such an entry carries `"needs_patch": true` (the patch beside the
+spec, `X.patch` for `X-mutations.json`) or a patch's path, and its filter may name a TEST_CASE that
+the patch's added lines hold; `--with-patch PATCH` does that for every entry checked. While an
+entry's patch does not exist yet (the review is still writing it), the entry is checked, and runs,
+against the working tree, whose sources must hold the case; `--with-patch` naming a missing file is
+a problem.
 
 Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the one they had
 at REV: those not in the spec's copy at REV (all of them when the spec did not exist then), and old
@@ -188,7 +190,8 @@ failure that is not the test failing (no such test, a filter matching nothing, a
 timeout, SIGKILL or SIGTERM from outside the test, as when memory runs out) is [INVALID], not
 [killed]; these markers are not read inside a unittest run's failure reports, whose
 messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
-`[killed]` lines, so a run prints only what needs a look, and the summary. Text that
+`[killed]` lines, so a run prints only what needs a look, the summary, and once a minute how
+far it is. Text that
 starts with `-` is given as `--from=-x`.
 
 A run writes each verdict, as soon as it is known, to a file in build/mutate/verdicts/ that

@@ -187,6 +187,26 @@ class CommandLine(unittest.TestCase):
             status = cli.main(DOC, list(args), str(ROOT))
         return out.getvalue(), status
 
+    def test_the_summary_of_a_quiet_run_is_its_last_line(self):
+        self.assertIsNone(cli.progress(['killed', 'survived'], 2, 60))
+        self.assertEqual(cli.progress(['killed', 'expected'], 3, 61),
+                         'mutate: 2 of 3 entries done after 1 min')
+
+    def test_a_quiet_run_says_how_far_it_is(self):
+        self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),
+                     entry(file=self.file, why='slow', cmd='grep -q alpha %s || '
+                           '{ sleep 1; false; }' % self.file))
+        line = 'mutate: 1 of 2 entries done after 0 min, 1 not killed\n'
+        with mock.patch.object(cli, 'TELL_EVERY', 0.05):
+            out, _ = self.run_in_process('--spec', self.spec, '--quiet')
+            self.assertIn(line, out)
+            self.assertTrue(out.endswith('1 of 2 killed (1 survived, 0 invalid, 0 killed but '
+                                         'expected to survive)\n'), out)  # and it ended
+            out, _ = self.run_in_process('--spec', self.spec)
+            self.assertNotIn('entries done', out)
+        out, _ = self.run_in_process('--spec', self.spec, '--quiet')
+        self.assertNotIn('entries done', out)  # not within a minute
+
     def test_a_script_mutant_s_limit_is_scaled_from_its_oracle_s_baseline(self):
         script = Path(self.dir.name, 'target.py')
         script.write_text('X = "alpha"\n')

@@ -286,14 +286,54 @@ def tracked_specs(root):
     return [f for f in p.stdout.split() if not f.startswith('plan/')]
 
 
-def touched_specs(files, root):
+class Lost:
+    """The names of tests and cases that the change of `files` since the commit `base` took
+    out: `took(entry)` says whether it may have taken one that the entry names. A name that a
+    file builds from parts is not seen, so a changed CMakeLists.txt counts for each spec in its
+    directory (`near`)."""
+
+    def __init__(self, files, root, base):
+        self.went = ''  # the lines that the files held and hold no more
+        self.near = tuple(f.removesuffix('CMakeLists.txt') for f in files
+                          if f.endswith('/CMakeLists.txt'))
+        for f in files:
+            if f.endswith(('.md', 'mutations.json')):
+                continue
+            p = subprocess.run(['git', 'show', '%s:%s' % (base, f)], cwd=root,
+                               capture_output=True, text=True, errors='replace')
+            if p.returncode:
+                continue  # a new file took nothing out
+            try:
+                with open(os.path.join(root, f), encoding='utf-8', errors='replace') as now:
+                    new = self.joined(now.read())
+            except OSError:
+                new = ''
+            kept = set(new.splitlines())
+            self.went += ''.join(x + '\n' for x in self.joined(p.stdout).splitlines()
+                                 if x not in kept)
+
+    @staticmethod
+    def joined(text):
+        """`text` with its adjacent string literals as one: a TEST_CASE name on two lines."""
+        return re.sub(r'"\s*"', '', text)
+
+    def took(self, entry):
+        # What a `cmd` names is not checked, so no change can make it stale.
+        return any(n in self.went for n in (entry.get('test'), entry.get('filter'))
+                   if isinstance(n, str) and n)
+
+
+def touched_specs(files, root, base=None):
     """The tracked mutation specs that `files` (paths relative to `root`) concern: a spec
     among them, and one with an entry whose `file` is among them (its `from` may no longer
-    be found there). `check.py lint` and `--check-spec --changed` check these."""
+    be found there). With `base`, the commit they changed since, also one that names a test or
+    a case that they may have renamed or removed (Lost). `check.py lint` and `--check-spec
+    --changed` check these."""
     picked = set(files)
+    lost = Lost(files, root, base) if base else None
     out = []
     for spec in tracked_specs(root):
-        if spec in picked:
+        if spec in picked or lost and lost.near and spec.startswith(lost.near):
             out.append(spec)
             continue
         try:
@@ -301,8 +341,9 @@ def touched_specs(files, root):
         except (OSError, ValueError):
             out.append(spec)  # --check-spec reports what is wrong with it
             continue
-        if isinstance(entries, list) and any(isinstance(e, dict) and e.get('file') in picked
-                                             for e in entries):
+        if isinstance(entries, list) and any(
+                isinstance(e, dict) and (e.get('file') in picked or lost and lost.took(e))
+                for e in entries):
             out.append(spec)
     return out
 

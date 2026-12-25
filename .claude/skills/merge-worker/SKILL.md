@@ -358,10 +358,11 @@ finding was resolved.
 
 1. On main: `tools/merge.py start <branch>`. It regenerates the generated files; resolve
    any other conflict by keeping both sides' rows and lines, `git add` the files and give
-   the command again. It ends before the commit: edit `plan/claims.md` and the notes, then
-   commit. Fix a status row that `plan.py check` notes in the same turn. When a tier or a
-   tool changes what it covers, grep `tools/` for its name: messages that promise the old
-   coverage do not conflict.
+   the command again. It ends before the commit: edit `plan/claims.md` and the notes,
+   `git add` them, then `tools/merge.py commit "<slug>: what it brings"` (its
+   Co-Authored-By line comes from `MERGE_TRAILER` or `--trailer`). Fix a status row that
+   `plan.py check` notes in the same turn. When a tier or a tool changes what it covers,
+   grep `tools/` for its name: messages that promise the old coverage do not conflict.
 2. A decision number taken on main meanwhile: `tools/decisions.py renumber RECORD NEW
    --write` (dry run without `--write`) moves the branch's record, its heading, its
    citations and the index; then fix by hand the bare numbers it lists. Do it in the merge
@@ -457,7 +458,8 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   pushes only to `main`, never with force, and refuses when `merge.py check` or a test of
   `merge.py tests --run` did not pass on these files, or origin moved (merge `origin/main`
   with `start`, check, push). `push COMMIT` pushes one that was checked while newer merges
-  stand on top.
+  stand on top. After a commit of documents alone on a tested one, `check` is enough: the
+  tests' results are kept by the content of the code.
   - It does not know of `ci.sh deps`, `outer` or `readme_image.py`: join it to them by
     their own exit status, never a pipe's (`tools/ci.sh deps > LOG 2>&1 &&
     tools/merge.py push`). When `git status -sb` says `ahead` before a new chain, find out
