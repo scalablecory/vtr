@@ -1,5 +1,6 @@
 // An installation's packages in Windows' store of drivers, and what they leave in the keys of
 // the sound cards. Contract in this_computer.hpp.
+#include "audio_service.hpp"
 #include "this_computer.hpp"
 
 #include <algorithm>
@@ -189,8 +190,10 @@ void this_computer::add_card() {
   since_ = std::uint64_t{now.dwHighDateTime} << 32 | now.dwLowDateTime;
   const wstring path = install_folder() + L"\\package\\" + wide(names_.card_inf);
   BOOL restart = FALSE;
+  audio_paused quiet;
   need(DiInstallDriverW(nullptr, path.c_str(), 0, &restart) != 0);
   restart_ = restart_ || restart != FALSE;
+  need_none(static_cast<LSTATUS>(quiet.resume()));
 }
 
 void this_computer::remove_package(const std::string& inf) {
@@ -204,7 +207,13 @@ void this_computer::remove_package(const std::string& inf) {
   if (code != 0)
     fail(code);
 }
-void this_computer::remove_card() { remove_package(names_.card_inf); }
+void this_computer::remove_card() {
+  if (published(names_.card_inf).empty())
+    return; // nothing sounds different, so no sound stops
+  audio_paused quiet;
+  remove_package(names_.card_inf);
+  need_none(static_cast<LSTATUS>(quiet.resume()));
+}
 void this_computer::remove_effect() {
   remove_components(); // before their driver, which is in use while they are there
   remove_package(names_.component_inf);
@@ -290,8 +299,12 @@ void this_computer::clean_cards() {
     if (!device.empty() && std::ranges::find(changed, device) == changed.end())
       changed.push_back(device);
   }
+  if (changed.empty())
+    return;
+  audio_paused quiet;
   for (const wstring& device : changed)
     restart(device);
+  need_none(static_cast<LSTATUS>(quiet.resume()));
 }
 
 void this_computer::restart(const wstring& device) {

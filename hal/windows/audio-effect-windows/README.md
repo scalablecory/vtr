@@ -65,7 +65,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   the script that signs them.
 - `src/this_computer.hpp`, `src/this_computer_files.cpp`, `src/this_computer_signing.cpp`,
   `src/this_computer_drivers.cpp`, `src/this_computer_sound.cpp`: each step by Windows'
-  calls.
+  calls. `src/audio_service.hpp`, `src/audio_service.cpp`: Windows' audio service, stopped
+  while the card begins anew.
 - `include/vtr/audio_effect/testing/engine.hpp`: for tests.
 - `audio_effect.cmake`: `vtr_audio_effect`.
 - `src/effect_object.hpp`, `src/effect_object.cpp`: the object that the engine calls.
@@ -148,9 +149,17 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
   key was gone before the trust began.
 - **An installation is for a model of sound card.** A second card of the same model gets
   the effect too. Bluetooth and virtual outputs are refused.
-- **The program that installs may run from a folder that others can write to.** It loads
-  and reads nothing from there and nothing that the environment names, but it cannot know
-  whether it was itself exchanged before Windows asked for the rights.
+- **The program that installs may run from a folder that others can write to.**
+  `installation` reads nothing from there and nothing that the environment names. But
+  Windows loads DLLs from beside a program before its first line runs: one that takes
+  `ncrypt.dll` at its start, which this library brings, runs a planted `ntasn1.dll` with
+  an administrator's rights. Such a program has to load these DLLs later, behind
+  `SetDefaultDllDirectories`, as `examples/contour-windows/CMakeLists.txt` does. No
+  program can know whether it was itself exchanged before Windows asked for the rights.
+- **All sound stops while the card begins anew.** Windows' audio service is stopped for
+  it, for about two seconds, since a card that plays cannot begin anew without a restart
+  of the computer. What played may have to be started again. If the installing program is
+  killed in these seconds, sound is back after `install`, `remove` or the next start.
 - **Windows may refuse to lock the memory.** At first a process may lock less than the size of
   this DLL, so the effect raises the smallest working set of the engine's process, and leaves
   it raised. Where Windows refuses that too, the effect runs in memory that could be paged

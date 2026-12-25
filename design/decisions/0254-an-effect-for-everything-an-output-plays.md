@@ -483,6 +483,11 @@ sentences, the questions and the rights.
   A step that fails takes all of them back. Another product's folder of that name is
   refused before the first step.
 
+  **While the card begins anew, Windows' audio service is stopped.** With a sound playing the
+  service holds the card, and Windows then only notes that the computer has to be restarted.
+  It refuses every later try, also with the service stopped. So the service, and what
+  depends on it, stops before that and starts again behind it, in the removal as well.
+
   **How the files are signed.** `New-SelfSignedCertificate`, `New-FileCatalog` and
   `Set-AuthenticodeSignature` are in every Windows 11 and documented. No output of theirs is
   read. `makecat` and `signtool` are not needed. Windows asks for the certificate only while
@@ -534,7 +539,7 @@ sentences, the questions and the rights.
   | it could plant | why that does nothing |
   |---|---|
   | a DLL, an INF file, a script beside `contour.exe` | none is read: the DLL is inside the program, the texts are made by it, and all are written to Program Files, where only administrators write |
-  | a DLL with the name of one of Windows', there, in the current folder or on the path; a folder `contour.exe.local` | the program loads DLLs from System32 only, and has a manifest inside |
+  | a DLL with the name of one of Windows', there, in the current folder or on the path; a folder `contour.exe.local` | at its start the program loads only DLLs of which Windows takes its own without a search. The others come later, when it has told Windows to look in System32 alone. It has a manifest inside. A test looks at the finished file |
   | the user's environment (`PATH`, `PSModulePath`, `COR_PROFILER`, `windir`), PowerShell's profile | the program takes no path from it. PowerShell is started by its full path, without a profile, in an environment that is made anew |
   | a journal | only administrators can write its key |
   | another `contour.exe` in the place of this one, before Windows asks | **this it can do**, as with every program that is started from such a folder. Afterwards the program is in Program Files |

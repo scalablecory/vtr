@@ -171,7 +171,11 @@ int main(int count, char** given) {
   silence and waits for a sign from it. Else it takes everything back and throws.
 - **Your program is copied to Program Files**, and Windows lists it under "Installed
   apps", where "Uninstall" starts it with `remove`. So it has to understand that word.
-- **Tell your listeners first.** Sound stops for some seconds. To Windows the output is a
+- **Before you hand the program out**, have it load its DLLs from Windows' own folder
+  only. Else another program can lay one beside it, which then runs with an
+  administrator's rights. The README's hazards say how.
+- **Tell your listeners first.** All sound stops for some seconds, and what plays then may
+  have to be started again. To Windows the output is a
   new one afterwards: `install` sets its volume back, and other settings of it may be
   lost. Windows wants the package signed, so a certificate is made on the computer,
   trusted for some seconds, and deleted. `contour.exe` in the repository's

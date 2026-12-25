@@ -240,7 +240,7 @@ def other_cards(its):
     """Two cards, of two kinds and of one; a card that leaves the volume to Windows; one with a
     microphone."""
     found, wrong = {}, []
-    for sound_as, words in (('two cards', 'install --yes --output USB'), ('two alike', None),
+    for sound_as, words in (('two cards', 'install --yes --output High'), ('two alike', None),
                             ('card without volume', INSTALL), ('card with microphone', INSTALL)):
         its.vm.restore('base')
         name = sound_as.replace(' ', '-')

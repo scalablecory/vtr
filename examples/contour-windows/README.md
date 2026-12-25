@@ -29,8 +29,9 @@ card or a USB device, not of Bluetooth.
 
 1. **Install it.** Type `contour install` where `contour.exe` is. It tells you what it
    will do, asks, and then Windows asks for an administrator's permission. It takes about
-   ten seconds, and sound stops for some of them. `contour install --output headphones` is
-   for another output than the default one: a part of its name will do.
+   ten seconds. All sound stops for some of them, and what plays then may have to be
+   started again. `contour install --output headphones` is for another output than the
+   default one: a part of its name will do.
 2. **See what is set.** The program is now in `C:\Program Files\Contour`. Type there:
 
    ```text
@@ -101,11 +102,14 @@ There is no window with knobs. A window is a later item.
   output, no Contour, its sound card taken out, and a Windows that fails; what `install`
   and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
   `contour help` prints.
+- `contour_program_test.cpp` (1 case): the finished `contour.exe` lets Windows load no DLL
+  at its start that another program could have laid beside it.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
 understand. It opens an output's settings only when Contour is installed.
 
 ```sh
-tools/check.py test contour_windows_test,contour_command_test,contour_runs -p windows-clang
+tools/check.py test -p windows-clang \
+  contour_windows_test,contour_command_test,contour_program_test,contour_runs
 ```

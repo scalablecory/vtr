@@ -3,7 +3,7 @@ project(vtr-audio-effect-windows VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME audio-effect-windows KIND hosted DEPS core audio audio-effect
-  SOURCES src/driver_package.cpp src/effect_keys.cpp src/effect_object.cpp src/exports.cpp
+  SOURCES src/audio_service.cpp src/driver_package.cpp src/effect_keys.cpp src/effect_object.cpp src/exports.cpp
     src/install_steps.cpp src/installation.cpp src/locked_pages.cpp src/output.cpp
     src/settings.cpp src/store.cpp src/testing_engine.cpp src/testing_engine_here.cpp
     src/testing_watch.cpp src/this_computer_drivers.cpp src/this_computer_files.cpp

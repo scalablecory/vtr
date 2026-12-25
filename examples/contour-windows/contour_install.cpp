@@ -15,7 +15,8 @@ constexpr const char* what_it_does =
     "\n"
     "- More bass and treble for what programs play there through Windows. A program that\n"
     "  takes the sound card for itself passes it by. Copy-protected films were not tried.\n"
-    "- It becomes a part of the sound card's driver. Sound stops for some seconds.\n"
+    "- It becomes a part of the sound card's driver. All sound stops for some seconds, and\n"
+    "  what plays then may have to be started again.\n"
     "- To Windows the output is a new one then. Its volume stays; other settings of it\n"
     "  may be lost, and it may have to be chosen again. Removing Contour does the same.\n"
     "- Windows' own effects for this output are off until Contour is removed.\n"
@@ -151,9 +152,9 @@ answer remove(bool asks, computer& on) {
     if (asks) {
       on.say(string("Contour, its settings and its program will be removed.\n"
                     "\n"
-                    "Sound stops for some seconds. To Windows the output is a new one once more:\n"
-                    "its volume stays, and other settings of it may be lost. Windows' own effects\n"
-                    "for it come back.\n") +
+                    "All sound stops for some seconds, and what plays then may have to be started\n"
+                    "again. To Windows the output is a new one once more: its volume stays, and\n"
+                    "other settings of it may be lost. Windows' own effects for it come back.\n") +
              (may ? "" : permission) + "\nRemove Contour? [y/N] ");
       if (!on.says_yes())
         return {1, not_wanted};

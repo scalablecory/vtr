@@ -39,4 +39,16 @@ if(TARGET contour)
   # from a folder contour.exe.local, which a program with a manifest inside does not look at.
   target_link_libraries(contour PRIVATE
     -Wl,/DEPENDENTLOADFLAG:0x800 -Wl,/MANIFEST:EMBED)
+  # That flag does not reach the DLLs which these load in turn, before the program begins:
+  # ncrypt.dll takes an ntasn1.dll from beside contour.exe. So they are loaded when they are
+  # first called, behind `start_safely`. The others are of those that Windows itself has loaded
+  # already ("KnownDLLs"). tools/winvm tries it with each name that System32 has.
+  foreach(later IN ITEMS cfgmgr32 crypt32 ncrypt newdev setupapi shell32)
+    target_link_libraries(contour PRIVATE -Wl,/DELAYLOAD:${later}.dll)
+  endforeach()
+  target_link_libraries(contour PRIVATE delayimp)
+  vtr_test(NAME contour_program_test SOURCES contour_program_test.cpp DEPS core)
+  if(TARGET contour_program_test)
+    add_dependencies(contour_program_test contour)
+  endif()
 endif()

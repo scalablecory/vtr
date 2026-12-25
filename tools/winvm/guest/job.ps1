@@ -320,7 +320,8 @@ function Do-as_user($step) {
     'set COR_PROFILER >> C:\vtr\user\said.txt 2>nul')
   foreach ($words in $step.commands) {
     if ($words -notmatch '^[a-z0-9. -]+$') { throw "not a command: $words" }
-    $lines += "C:\vtr\user\contour.exe $words >> C:\vtr\user\said.txt 2>&1"
+    $lines += "C:\vtr\user\contour.exe $words >> C:\vtr\user\said.txt 2>&1",
+      '(echo = %errorlevel%)>> C:\vtr\user\said.txt'
   }
   Set-Content C:\vtr\user\run.cmd ($lines + 'echo end >> C:\vtr\user\said.txt')
   Remove-Item C:\vtr\user\said.txt -ErrorAction SilentlyContinue
