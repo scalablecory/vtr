@@ -426,8 +426,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_kernel_image(NAME kernel_guides_library_demo SOURCES demo/guides_library_demo.cpp
     ${hal_guides}/raspberry-pi/examples/raspberry_pi_library_pi.cpp
     DEPS aarch64-kernel aarch64 arena executor http net-config netstack pools raspberry-pi usb)
-  string(CONCAT guides_books "sendkey 1\\nsendkey 2\\nsendkey ret\\nsendkey 1\\nsendkey 3\\n"
-    "sendkey ret\\nsendkey ret\\n")
+  set(guides_book "sendkey 1\\nsendkey 2\\nsendkey ret\\n")
+  set(guides_books "${guides_book}sendkey 1\\nsendkey 3\\nsendkey ret\\nsendkey ret\\n")
   set(library_server ${CMAKE_CURRENT_LIST_DIR}/tests/library_server.py)
   vtr_qemu_test(NAME kernel_guides_library_qemu IMAGE kernel_guides_library_demo TIMEOUT 60
     ARGS ${raspi3b} --device usb-hub,port=1 --device usb-net,netdev=n0,port=1.1
