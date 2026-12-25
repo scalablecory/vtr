@@ -240,7 +240,7 @@ private:
   registers_type registers_{};
   drive_options options_{};
   std::optional<pci::address> place_{};
-  bus_addr before_{}; // where its registers were at the last start
+  pci::bar_addresses before_{}; // where its registers were at the last start
   pci::interrupt_kind interrupts_ = pci::interrupt_kind::none;
   bool starting_ = false;  // bring_up() runs
   bool abandoned_ = false; // and shutdown() was called meanwhile

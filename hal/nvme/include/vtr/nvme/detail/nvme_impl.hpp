@@ -117,7 +117,6 @@ device<R, Dma, QueueDepth, Watch>::begin(R& r, Dma& dma, std::span<const std::by
     return std::unexpected(init_error::no_memory);
   r_ = &r;
   dma_ = &dma;
-  r.start_dma();
   clear_enable();
   return {};
 }
@@ -140,6 +139,7 @@ device<R, Dma, QueueDepth, Watch>::go_on(stage& at, std::span<std::byte> mem) no
   stage next = stage::controller;
   switch (at) {
   case stage::disabling:
+    r_->start_dma(); // not before: until it was disabled it may use the memory that it had
     if (!enable(mem))
       return std::unexpected(init_error::no_memory);
     at = stage::enabling;

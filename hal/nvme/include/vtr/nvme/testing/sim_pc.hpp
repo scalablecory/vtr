@@ -29,8 +29,7 @@
 #include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/nvme/nvme.hpp>
 #include <vtr/nvme/testing/sim_controller.hpp>
-#include <vtr/pci/host.hpp>
-#include <vtr/pci/testing/sim_slots.hpp>
+#include <vtr/pci/testing/sim_pc.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::nvme::testing {
@@ -49,24 +48,16 @@ struct sim_drive_options {
   int mute_after = -1; // commands that it answers, six for a start, before it goes mute (-1: all)
 };
 
-// What sim_pc has besides its host, which keeps pointers to it.
-struct sim_pc_parts {
-  pci::testing::sim_slots slots;
-  machine::testing::host_dma memory;
-};
-
 // The PC (above). `World` is a sim::world. It outlives the PC, and runs none of its events after
 // the PC's end.
 template <class World>
-class sim_pc : private sim_pc_parts,
-               public pci::host<pci::testing::sim_slots::space, pci::testing::sim_slots::map,
-                                machine::testing::host_dma_ref> {
-  using host_type = pci::host<pci::testing::sim_slots::space, pci::testing::sim_slots::map,
-                              machine::testing::host_dma_ref>;
+class sim_pc : public pci::testing::sim_pc<World, machine::testing::host_dma,
+                                           machine::testing::host_dma_ref> {
+  using base =
+      pci::testing::sim_pc<World, machine::testing::host_dma, machine::testing::host_dma_ref>;
 
 public:
-  explicit sim_pc(World& world)
-      : host_type({&slots}, pci::host_bridge::identity(), {&slots}, {&memory}), world_(&world) {}
+  explicit sim_pc(World& world) : base(world) {}
 
   // Puts a drive into the next slot, and gives its number, which counts from 0.
   std::size_t add(const sim_drive_options& chosen = {}) {
@@ -82,46 +73,34 @@ public:
     what.timeout_500ms = static_cast<std::uint8_t>(chosen.ready_limit.count_ms() / 500);
     const std::size_t n = drives_.size();
     drives_.emplace_back(*this, n, what, chosen);
-    slots.add(drives_.back(), {.vendor = 0x1b36,
-                               .device = 0x0010,
-                               .class_code = 0x010802,
-                               .bytes = registers_size,
-                               .interrupts = chosen.interrupts,
-                               .table_offset = registers_size / 2});
+    this->slots.add(drives_.back(), {.vendor = 0x1b36,
+                                     .device = 0x0010,
+                                     .class_code = 0x010802,
+                                     .bytes = registers_size,
+                                     .interrupts = chosen.interrupts,
+                                     .table_offset = registers_size / 2});
     return n;
   }
 
   // An interrupt line, for drive_options::interrupt.
   [[nodiscard]] machine::msi_message line(unsigned number) const noexcept {
-    return {slots.line_address(number), slots.line_data(number)};
+    return {this->slots.line_address(number), this->slots.line_data(number)};
   }
-  [[nodiscard]] pci::address place(std::size_t drive) const noexcept { return slots.place(drive); }
-
-  // --- faults ---
-  void pull(std::size_t drive) { slots.pull(drive); }
-  void plug(std::size_t drive) { slots.plug(drive); }
-  // A reset that the driver did not ask for.
+  // A reset that the driver did not ask for. The other faults are the base's.
   void reset(std::size_t drive) { drives_[drive].chip.reset(); }
-  // A line that never fires.
-  void break_line(unsigned line, bool broken = true) { slots.break_line(line, broken); }
 
   // --- what it saw ---
   // The model of a drive, with its options, its store and the rules that the driver broke.
   [[nodiscard]] sim_controller& drive(std::size_t number) { return drives_[number].chip; }
-  [[nodiscard]] std::uint64_t interrupts(unsigned line) const { return slots.interrupts(line); }
-  [[nodiscard]] machine::testing::host_dma& mappings() noexcept { return memory; }
-  [[nodiscard]] pci::testing::sim_slots& cards() noexcept { return slots; }
 
   // --- an event source ---
   // Posts the answers that came without an interrupt before now.
   bool poll() {
     bool any = false;
     for (card& each : drives_)
-      any = each.post_silent(world_->now()) || any;
+      any = each.post_silent(this->world().now()) || any;
     return any;
   }
-  // Only the drives' interrupts wake the program.
-  [[nodiscard]] time::instant next_deadline() const noexcept { return time::instant::max(); }
 
 private:
   static constexpr std::uint32_t registers_size = 0x4000;
@@ -142,12 +121,12 @@ private:
         silent_ = 0;
       }
       if (offset == reg::cc && chip.getting_ready() && !waited)
-        pc_->world_->after(chosen_.ready_after, [this, life = life_] {
+        pc_->world().after(chosen_.ready_after, [this, life = life_] {
           if (life == life_ && chip.getting_ready())
             chip.become_ready();
         });
       for (std::size_t i = before; i < chip.held(); ++i)
-        pc_->world_->after(chosen_.latency, [this, life = life_] {
+        pc_->world().after(chosen_.latency, [this, life = life_] {
           if (life == life_)
             answer();
         });
@@ -156,11 +135,8 @@ private:
       if (offset == reg::intmc && (value & 1) != 0) {
         masked_ = false;
         if (chosen_.interrupts == pci::interrupt_kind::msi &&
-            (silent_ != 0 || chip.answer_waits()) && chip.interrupts_wanted() &&
-            pc_->slots.interrupt(number_)) {
+            (silent_ != 0 || chip.answer_waits()) && chip.interrupts_wanted() && pc_->wake(number_))
           post_all();
-          pc_->world_->after({}, [] {}); // which wakes the program
-        }
       }
     }
     void bus_master(bool on) override { on ? chip.start_dma() : chip.stop_dma(); }
@@ -191,12 +167,12 @@ private:
       const bool sends =
           chip.interrupts_wanted() && silent_ == 0 &&
           (chosen_.interrupts != pci::interrupt_kind::msi || (!masked_ && !chip.answer_waits()));
-      if (sends && pc_->slots.interrupt(number_)) {
+      if (sends && pc_->wake(number_)) {
         chip.release_one();
         return;
       }
       ++silent_;
-      silent_since_ = pc_->world_->now();
+      silent_since_ = pc_->world().now();
     }
 
     sim_pc* pc_;
@@ -208,7 +184,6 @@ private:
     bool masked_ = false; // INTMS
   };
 
-  World* world_;
   std::deque<card> drives_;
 };
 

@@ -56,14 +56,20 @@ inline constexpr vtr::error_domain open_error_domain{
     "pci", [](std::uint16_t why) noexcept { return describe(static_cast<open_error>(why)); }};
 constexpr const vtr::error_domain& domain_of(open_error) noexcept { return open_error_domain; }
 
+// The addresses that a device's BARs have. 0: none is known.
+struct bar_addresses {
+  bus_addr registers{};
+  bus_addr table{}; // of its MSI-X table, where that has a BAR of its own
+};
+
 // Which registers a driver needs.
 struct register_window {
   unsigned bar = 0;
   std::uint64_t least = 0; // bytes: a smaller BAR is refused
   std::uint64_t most = 0;  // bytes: of a larger BAR only these are mapped
-  // Where the BAR was before, for a device that was pulled out and is back: its BAR reads 0, and
-  // gets this address again. 0: nothing is known.
-  bus_addr before{};
+  // What opened::bus() said before, for a device that was pulled out and is back: its BARs read
+  // 0, and get these addresses again.
+  bar_addresses before{};
 };
 
 // How a function tells the processor that it has done something.
@@ -104,7 +110,8 @@ template <config_access C, class Registers>
 class opened {
 public:
   opened() noexcept = default;
-  opened(device<C> function, Registers registers, std::uint64_t size, bus_addr bus) noexcept
+  opened(device<C> function, Registers registers, std::uint64_t size,
+         const bar_addresses& bus) noexcept
       : function_(function), registers_(registers), size_(size), bus_(bus) {}
 
   // `offset` is a multiple of T's size.
@@ -119,8 +126,8 @@ public:
       registers_.template write<T>(offset, value);
   }
   [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
-  // The BAR's address, for register_window::before.
-  [[nodiscard]] bus_addr bus() const noexcept { return bus_; }
+  // The BARs' addresses, for register_window::before.
+  [[nodiscard]] bar_addresses bus() const noexcept { return bus_; }
 
   // Lets the function read and write memory, and send its interrupts. stop_dma() ends both: what
   // it wrote before is in memory when stop_dma() returns, and nothing comes after.
@@ -139,7 +146,7 @@ private:
   std::optional<device<C>> function_;
   Registers registers_{};
   std::uint64_t size_ = 0;
-  bus_addr bus_{};
+  bar_addresses bus_{};
 };
 
 // The functions that `Match` takes, one after another: what `host::all` gives, for one `for`
@@ -148,9 +155,7 @@ private:
 template <config_access C, class Match>
 class places {
 public:
-  places(C& config, Match match) noexcept : config_(&config), match_(std::move(match)) {
-    seen_.insert(0);
-  }
+  places(C& config, Match match) noexcept : config_(&config), match_(std::move(match)) {}
 
   // Where the loop is, in `places` itself: one loop at a time.
   class iterator {
@@ -187,8 +192,7 @@ private:
   std::uint8_t device_ = 0;    // up to 32
   std::uint8_t function_ = 0;  // the next one of this device to look at
   std::uint8_t functions_ = 1; // how many it has
-  detail::bus_set seen_{};     // buses that were scanned, or wait for it
-  detail::bus_set waiting_{};
+  detail::bus_set waiting_{};  // buses to scan, all above `bus_`: so none is scanned twice
 };
 
 // The object (above). `Dma` is the machine::dma_domain that all functions share.
@@ -197,6 +201,7 @@ class host {
 public:
   using config_type = C;
   using dma_type = Dma;
+  using place_type = address;
   using opened_type = opened<C, detail::registers_of<Map>>;
 
   // Copies the four: `bridge` may be a temporary.
@@ -242,6 +247,10 @@ public:
 private:
   using registers_type = detail::registers_of<Map>;
   [[nodiscard]] registers_type map(bus_addr at, std::uint64_t size) noexcept;
+  // The address of the function's BAR `number`, which reads as `found`. A BAR that has lost it
+  // gets `before`.
+  static bus_addr settle(device<C>& function, unsigned number, const bar& found,
+                         bus_addr before) noexcept;
 
   C config_;
   host_bridge bridge_;

@@ -154,9 +154,6 @@ request is a day at most.
   the look at the drive once a second. Nothing is lost and nothing says so.
 - **`drive.shutdown()` waits busily** for the drive to write its cache back, seconds at
   most, and so does the destructor.
-- **A drive that was pulled out and is back may be out of reach.** Its registers get their
-  old address again. An MSI-X table in another BAR than the registers' does not, and then
-  `find_medium()` says `unsupported`, or the drive uses MSI if it can.
 - **A lost completion is not timed out by `device`**: the request waits until the
   composition calls `shutdown()` or `check_device()` finds the controller failed; `device`
   has no clock.

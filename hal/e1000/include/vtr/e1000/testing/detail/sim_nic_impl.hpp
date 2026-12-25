@@ -15,8 +15,8 @@ sim_nic<Chip>::sim_nic(host_dma& dma, options chosen) : dma_(&dma), o_(chosen) {
 
 template <class Chip>
 bool sim_nic<Chip>::deliver(std::span<const std::byte> frame) {
-  if (o_.removed || !(rctl() & bits::rctl_en) || !link_up() || !rx_queue_enabled() ||
-      frame.size() < 14) {
+  if (o_.removed || !o_.bus_master || !(rctl() & bits::rctl_en) || !link_up() ||
+      !rx_queue_enabled() || frame.size() < 14) {
     ++rx_dropped;
     return false;
   }
@@ -87,6 +87,12 @@ template <class Chip>
 void sim_nic<Chip>::set_link(bool up) {
   o_.cable = up;
   update_link();
+}
+
+template <class Chip>
+void sim_nic<Chip>::power_on() {
+  reset();
+  --resets; // which counts the driver's
 }
 
 template <class Chip>
@@ -219,7 +225,8 @@ void sim_nic<Chip>::rx_written() {
 
 template <class Chip>
 void sim_nic<Chip>::process_tx() {
-  if (o_.removed || !lu_ || !(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
+  if (o_.removed || !o_.bus_master || !lu_ || !(reg32(reg::tctl::offset) & bits::tctl_en) ||
+      !tx_queue_enabled())
     return;
   const std::uint32_t n = tdlen() / desc_bytes;
   const std::uint32_t tail = reg32(Chip::tdt::offset);
@@ -284,6 +291,8 @@ void sim_nic<Chip>::notify(unsigned vec, unsigned limit) {
     return;
   }
   ++interrupts[vec];
+  if (on_interrupt != nullptr)
+    on_interrupt(interrupt_context, vec);
 }
 
 template <class Chip>
@@ -363,6 +372,16 @@ void sim_nic<Chip>::set_eims(std::uint32_t v) {
       notify(b, igb_chip::msix_vectors);
       eicr_ &= ~(reg32(igb_chip::eiac::offset) & (1u << b));
     }
+}
+
+template <class Chip>
+bool sim_nic<Chip>::tells_of_a_frame() const noexcept {
+  if constexpr (igb)
+    return (reg32(Chip::gpie::offset) & igb_chip::gpie_msix_mode) != 0 &&
+           (reg32(Chip::ivar0::offset) & 0xff) == igb_chip::ivar_valid && (eims_ & ~eicr_ & 1) != 0;
+  else
+    return (reg32(Chip::ivar::offset) & 0xf) == e1000e_chip::ivar_valid &&
+           (ims_ & ~icr_ & e_rxq0) != 0;
 }
 
 template <class Chip>

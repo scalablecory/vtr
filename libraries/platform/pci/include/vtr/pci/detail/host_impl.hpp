@@ -37,8 +37,7 @@ bool places<C, Match>::next() {
     if (at_.function == 0 && found.multifunction())
       functions_ = 8;
     if (found.header_type() == 1)
-      if (const std::uint8_t below = found.read8(reg::secondary_bus);
-          below > bus_ && seen_.insert(below))
+      if (const std::uint8_t below = found.read8(reg::secondary_bus); below > bus_)
         waiting_.insert(below);
     if (match_(found))
       return true;
@@ -52,32 +51,44 @@ auto host<C, Map, Dma>::map(bus_addr at, std::uint64_t size) noexcept -> registe
 }
 
 template <config_access C, class Map, class Dma>
+bus_addr host<C, Map, Dma>::settle(device<C>& function, unsigned number, const bar& found,
+                                   bus_addr before) noexcept {
+  if (found.base.value != 0 || before.value == 0)
+    return found.base;
+  const unsigned low = reg::bar0 + 4 * number;
+  function.write32(low, static_cast<std::uint32_t>(before.value));
+  if (found.is64)
+    function.write32(low + 4, static_cast<std::uint32_t>(before.value >> 32));
+  return before;
+}
+
+template <config_access C, class Map, class Dma>
 auto host<C, Map, Dma>::open(address place, const register_window& wanted) -> opened_type {
   device<C> function(config_, place);
   if (absent(function.vendor()))
     vtr::raise<vtr::io_failure>(open_error::absent);
   function.set_command(cmd::intx_disable, cmd::bus_master);
-  if (msix_info table; function.read_msix(table))
+  bar_addresses bus{};
+  if (msix_info table; function.read_msix(table)) {
     function.enable_msix(table, false);
+    if (table.table_bar != wanted.bar)
+      if (const bar at = function.read_bar(table.table_bar); at.present() && at.memory)
+        bus.table = settle(function, table.table_bar, at, wanted.before.table);
+  }
   if (msi_info message; function.read_msi(message))
     function.disable_msi(message);
 
-  bar at = function.read_bar(wanted.bar);
+  const bar at = function.read_bar(wanted.bar);
   if (!at.present() || !at.memory || at.size < wanted.least)
     vtr::raise<vtr::invalid_argument>(open_error::no_registers);
-  if (at.base.value == 0 && wanted.before.value != 0) { // it was reset, or pulled out and is back
-    const unsigned low = reg::bar0 + 4 * wanted.bar;
-    function.write32(low, static_cast<std::uint32_t>(wanted.before.value));
-    if (at.is64)
-      function.write32(low + 4, static_cast<std::uint32_t>(wanted.before.value >> 32));
-    at.base = wanted.before;
-  }
+  bus.registers = settle(function, wanted.bar, at, wanted.before.registers);
   const std::uint64_t size = at.size < wanted.most ? at.size : wanted.most;
-  const registers_type registers = at.base.value != 0 ? map(at.base, size) : registers_type{};
+  const registers_type registers =
+      bus.registers.value != 0 ? map(bus.registers, size) : registers_type{};
   if (!registers)
     vtr::raise<vtr::invalid_argument>(open_error::unreachable);
   function.set_command(cmd::memory);
-  return opened_type(function, registers, size, at.base);
+  return opened_type(function, registers, size, bus);
 }
 
 template <config_access C, class Map, class Dma>

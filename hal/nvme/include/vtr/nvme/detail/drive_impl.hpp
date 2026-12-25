@@ -110,7 +110,7 @@ public:
     function_.template write<std::uint32_t>(at, value);
   }
   [[nodiscard]] std::uint64_t mapped() const noexcept { return function_.size(); }
-  [[nodiscard]] bus_addr bus() const noexcept { return function_.bus(); }
+  [[nodiscard]] pci::bar_addresses bus() const noexcept { return function_.bus(); }
   void start_dma() noexcept { function_.start_dma(); }
   void stop_dma() noexcept { function_.stop_dma(); }
 

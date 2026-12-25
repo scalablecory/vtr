@@ -61,6 +61,7 @@ public:
     // answering), and the device takes no frame and sends none.
     bool removed = false;
     bool removed_by_reset = false; // it leaves the bus as the next CTRL.RST is written
+    bool bus_master = true;        // PCI's bit: without it the card reaches no memory
   };
 
   explicit sim_nic(host_dma& dma, options chosen = options());
@@ -75,6 +76,9 @@ public:
   std::deque<std::vector<std::byte>> sent;
   std::vector<const char*> violations;
   unsigned interrupts[32]{};
+  // Called for each message that the card sends, with its vector.
+  void (*on_interrupt)(void* context, unsigned vector) = nullptr;
+  void* interrupt_context = nullptr;
   std::uint64_t rx_dropped = 0; // frames the device could not take (disabled, no buffer)
   std::uint64_t resets = 0, autoneg_restarts = 0;
   bool tx_paused = false; // TDT writes are recorded but the ring is not processed
@@ -89,6 +93,8 @@ public:
   // Sets DD in descriptor `index` of either ring, whatever the head: a stray write-back.
   void forge_done(bool rx, std::uint32_t index);
   void set_link(bool up);
+  // The card is as when its power came on: registers, rings and what it had pending.
+  void power_on();
   // Processes the transmit ring now (after tx_paused).
   void run_tx() { process_tx(); }
 
@@ -103,6 +109,8 @@ public:
   [[nodiscard]] std::uint32_t eicr() const noexcept { return eicr_; }
   [[nodiscard]] std::uint32_t reg32(std::uint32_t off) const noexcept;
   [[nodiscard]] unsigned total_interrupts() const noexcept;
+  // Whether a frame that arrives now makes the card send vector 0.
+  [[nodiscard]] bool tells_of_a_frame() const noexcept;
 
 private:
   using slot = typename space::slot;

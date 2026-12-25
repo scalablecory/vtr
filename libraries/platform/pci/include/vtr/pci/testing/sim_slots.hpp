@@ -114,35 +114,15 @@ public:
   // The card in slot `from` sends the interrupt of its vector. Whether it arrived: it does if the
   // card may master the bus, the vector is programmed and open, and its message is a line's.
   bool interrupt(std::size_t from, unsigned vector = 0) {
-    const std::size_t n = from;
-    slot& s = cards_[n];
-    if (config_.at(n).failed || (command_of(n) & cmd::bus_master) == 0)
+    const unsigned line = line_of(from, vector);
+    if (line == lines)
       return false;
-    std::uint64_t to = 0;
-    std::uint32_t data = 0;
-    if (s.facts.interrupts == interrupt_kind::msix) {
-      const std::uint32_t control = config_.get32(n, s.capability) >> 16;
-      if ((control & 0xc000) != 0x8000 || vector >= vectors || (s.table[vector * 4 + 3] & 1) != 0)
-        return false;
-      to = s.table[vector * 4] | std::uint64_t{s.table[vector * 4 + 1]} << 32;
-      data = s.table[vector * 4 + 2];
-    } else if (s.facts.interrupts == interrupt_kind::msi) {
-      if ((config_.get32(n, s.capability) >> 16 & 1) == 0)
-        return false;
-      to = config_.get32(n, s.capability + 4u) | std::uint64_t{config_.get32(n, s.capability + 8u)}
-                                                     << 32;
-      data = config_.get32(n, s.capability + 12u) & 0xffff;
-    } else {
-      return false;
-    }
-    for (unsigned line = 0; line < 64; ++line)
-      if (to == line_address(line).value && data == line_data(line)) {
-        if (broken_[line])
-          return false;
-        ++arrived_[line];
-        return true;
-      }
-    return false;
+    ++arrived_[line];
+    return true;
+  }
+  // Whether that interrupt would arrive.
+  [[nodiscard]] bool reaches(std::size_t from, unsigned vector = 0) const {
+    return line_of(from, vector) != lines;
   }
 
   [[nodiscard]] sim_config<most>& configuration() noexcept { return config_; }
@@ -188,6 +168,38 @@ public:
 private:
   static constexpr std::uint64_t base = 0xc000'0000, stride = 0x0100'0000;
   static constexpr std::uint32_t table_bytes = 4096;
+  static constexpr unsigned lines = 64;
+
+  // The line that an interrupt of slot `n` arrives on, or `lines`.
+  [[nodiscard]] unsigned line_of(std::size_t n, unsigned vector) const {
+    const slot& s = cards_[n];
+    if (config_.at(n).failed || (command_of(n) & cmd::bus_master) == 0)
+      return lines;
+    std::uint64_t to = 0;
+    std::uint32_t data = 0;
+    if (s.facts.interrupts == interrupt_kind::msix) {
+      const std::uint32_t control = config_.get32(n, s.capability) >> 16;
+      if ((control & 0xc000) != 0x8000 || vector >= vectors || (s.table[vector * 4 + 3] & 1) != 0)
+        return lines;
+      to = s.table[vector * 4] | std::uint64_t{s.table[vector * 4 + 1]} << 32;
+      data = s.table[vector * 4 + 2];
+    } else if (s.facts.interrupts == interrupt_kind::msi) {
+      if ((config_.get32(n, s.capability) >> 16 & 1) == 0)
+        return lines;
+      to = config_.get32(n, s.capability + 4u) | std::uint64_t{config_.get32(n, s.capability + 8u)}
+                                                     << 32;
+      data = config_.get32(n, s.capability + 12u) & 0xffff;
+    } else {
+      return lines;
+    }
+    for (unsigned line = 0; line < lines; ++line)
+      if (to == line_address(line).value && data == line_data(line)) {
+        const auto broken = broken_.find(line);
+        return broken != broken_.end() && broken->second ? lines : line;
+      }
+    return lines;
+  }
+
   struct slot {
     sim_card* card = nullptr;
     sim_card_facts facts{};

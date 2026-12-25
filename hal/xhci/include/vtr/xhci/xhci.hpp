@@ -234,6 +234,11 @@ struct host_stats {
   std::uint64_t handoff_timeouts = 0; // the firmware kept the controller past reset_limit
 };
 
+// What host::init calls between, when its caller has nothing to do there.
+struct nothing {
+  void operator()() const noexcept {}
+};
+
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A = alloc::pages>
 class host;
 
@@ -278,9 +283,12 @@ public:
   // ring, interrupts on, running, ports powered. `bus`: its registers (BAR 0), of which
   // `bus_bytes` are the controller's (the BAR's size, or the device tree's): the register
   // sets' offsets come from the controller, and nothing past `bus_bytes` is accessed;
-  // `clock`: for the bounded waits and the command limit.
+  // `clock`: for the bounded waits and the command limit. `was_reset()` is called once the
+  // controller has been reset, before it is given memory: a caller that had ended its DMA (see
+  // dma_ended) lets it go on there, and not before, when it might still use what it had.
+  template <class WasReset = nothing>
   std::expected<void, init_error> init(B bus, std::uint64_t bus_bytes, Dma& dma,
-                                       time::clock_ref clock) noexcept;
+                                       time::clock_ref clock, WasReset was_reset = {}) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   // The controller did not halt when it was told to and may still write to memory: see
@@ -340,6 +348,13 @@ public:
   // back the pages; a controller that does not halt leaves the driver wedged().
   // init() brings it up again.
   void shutdown() noexcept;
+
+  // The caller has ended the controller's DMA by other means, as a PCI function's can be: a
+  // wedged() driver gives back what it kept, and is wedged no more.
+  void dma_ended() noexcept {
+    if (wedged_)
+      end_quarantine();
+  }
 
 private:
   // --- state ---------------------------------------------------------------------------------
@@ -664,6 +679,7 @@ private:
   // Wedged: once the controller has halted, gives the quarantined leases and the pages
   // back. False: it has not.
   bool leave_quarantine() noexcept;
+  void end_quarantine() noexcept;
   // Every page back, unless wedged_.
   void give_memory() noexcept;
 

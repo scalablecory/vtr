@@ -344,6 +344,17 @@ TEST_CASE("nvme drive: one that goes mute at any step of the start costs the lim
   }
 }
 
+TEST_CASE("nvme drive: a step that is mute after a slow one has its whole limit") {
+  bench on({.ready_after = seconds(2), .ready_limit = seconds(5), .mute_after = 0});
+  on.options.time_limit = seconds(3);
+  on.run([](bench<>& b) -> task<void> {
+    const ended how = co_await b.start();
+    CHECK(how.code == errc::timed_out);
+    CHECK(how.took >= seconds(5));
+    CHECK(how.took < seconds(5) + milliseconds(20));
+  }(on));
+}
+
 TEST_CASE("nvme drive: one that is pulled out at any step of the start is not there") {
   for (int step = 0; step < 7; ++step) {
     bench on({.ready_after = milliseconds(1), .mute_after = step});
@@ -473,8 +484,12 @@ TEST_CASE("nvme drive: with an interrupt nothing wakes the program but the drive
   on.run([](bench<>& b) -> task<void> {
     WORKS(b.start());
     CHECK(b.drive.next_deadline() == time::instant::max());
-    const ended how = co_await b.read();
-    CHECK(how.took == time::microseconds(100));
+    std::optional<ended> read;
+    start_detached(keep(b.read(), read));
+    CHECK(b.drive.next_deadline() == b.time.now() + nvme::status_period);
+    co_await b.sleep(milliseconds(1));
+    REQUIRE(read.has_value());
+    CHECK(read->took == time::microseconds(100));
     CHECK_EQ(b.pc.interrupts(0), 1u);
     CHECK(b.drive.next_deadline() == time::instant::max());
   }(on));
@@ -554,7 +569,7 @@ TEST_CASE("nvme drive: one that is pulled out ends its requests within a second"
       std::optional<ended> late;
       b.pc.drive(0).stall = true;
       start_detached(keep(b.read(), late));
-      co_await b.sleep(milliseconds(10));
+      co_await b.sleep(milliseconds(10) + seconds(3) * round); // after some looks, too
       b.pc.pull(0);
       co_await b.sleep(seconds(1));
       REQUIRE(late.has_value());
@@ -756,6 +771,41 @@ TEST_CASE("nvme drive: a loss is told although another start came between") {
     const ended told = co_await b.flush();
     CHECK(told.code == errc::io_failure);
     WORKS(b.flush());
+    // The same after a shutdown that wrote back all that it had.
+    WORKS(b.write());
+    b.pc.pull(1);
+    const ended second = co_await b.find();
+    CHECK(second.code == errc::not_connected);
+    b.pc.plug(1);
+    WORKS(b.find());
+    b.drive.shutdown();
+    WORKS(b.find());
+    const ended still = co_await b.flush();
+    CHECK(still.code == errc::io_failure);
+    WORKS(b.flush());
+  }(on));
+}
+
+TEST_CASE("nvme drive: a drive that did not disable may not use memory before it has") {
+  bench on;
+  on.run([](bench<>& b) -> task<void> {
+    WORKS(b.start());
+    b.pc.drive(0).chosen().never_disable = true;
+    b.drive.shutdown();
+    CHECK(!b.pc.drive(0).dma_on);
+    std::optional<ended> how;
+    start_detached(keep(b.start(), how));
+    bool used = false;
+    while (!how) {
+      used = used || b.pc.drive(0).dma_on;
+      co_await b.sleep(milliseconds(10));
+    }
+    CHECK(how->code == errc::timed_out);
+    CHECK(!used);
+    b.pc.drive(0).chosen().never_disable = false;
+    b.pc.reset(0);
+    WORKS(b.start());
+    WORKS(b.read());
   }(on));
 }
 

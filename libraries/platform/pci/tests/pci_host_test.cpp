@@ -163,7 +163,7 @@ TEST_CASE("pci host: an opened function decodes memory, without DMA or interrupt
   CHECK(!(s.get32(disk, message) & 0x0001'0000u));
   CHECK_EQ(drive.size(), 0x4000u); // the BAR's, since `most` is more
   CHECK_EQ(memory_map::mapped, 0x4000u);
-  CHECK_EQ(drive.bus().value, memory_map::base);
+  CHECK_EQ(drive.bus().registers.value, memory_map::base);
   CHECK_EQ(pc.dma().number, 7);
 
   drive.start_dma();
@@ -226,14 +226,38 @@ TEST_CASE("pci host: a device that lost its address gets the one that it had") {
   s.clear();
   const auto disk = add_disk(s);
   machine pc = machine_on(s);
-  const bus_addr before = pc.open(disk_at, window).bus();
-  s.set32(disk, pci::reg::bar0, 4); // pulled out, and back
   auto again = window;
-  again.before = before;
-  CHECK_EQ(pc.open(disk_at, again).bus().value, memory_map::base);
+  again.before = pc.open(disk_at, window).bus();
+  CHECK_EQ(again.before.table.value, 0u);
+  s.set32(disk, pci::reg::bar0, 4); // pulled out, and back
+  CHECK_EQ(pc.open(disk_at, again).bus().registers.value, memory_map::base);
   CHECK_EQ(s.get32(disk, pci::reg::bar0), static_cast<std::uint32_t>(memory_map::base) | 4);
-  again.before = bus_addr{memory_map::base + 0x4000}; // one that has an address keeps it
-  CHECK_EQ(pc.open(disk_at, again).bus().value, memory_map::base);
+  again.before.registers = bus_addr{memory_map::base + 0x4000}; // one that has one keeps it
+  CHECK_EQ(pc.open(disk_at, again).bus().registers.value, memory_map::base);
+  // Both halves of it, which here is above what the program can map.
+  s.set32(disk, pci::reg::bar0, 4);
+  again.before.registers = bus_addr{0x12'e000'0000};
+  CHECK(open_refused(pc, disk_at, again) == refusal{errc::unsupported, false, true});
+  CHECK_EQ(s.get32(disk, pci::reg::bar0), 0xe000'0004u);
+  CHECK_EQ(s.get32(disk, pci::reg::bar0 + 4), 0x12u);
+}
+
+TEST_CASE("pci host: a vector table in a BAR of its own gets its address back too") {
+  static sim s;
+  s.clear();
+  const auto disk = add_disk(s);
+  s.bar(disk, 3, 0x1000, bar_kind::mem32);
+  s.msix(disk, 4, 3, 0, 3, 0x800);
+  s.set32(disk, pci::reg::bar0 + 12, static_cast<std::uint32_t>(memory_map::base) + 0x8000);
+  machine pc = machine_on(s);
+  auto again = window;
+  again.before = pc.open(disk_at, window).bus();
+  CHECK_EQ(again.before.table.value, memory_map::base + 0x8000);
+  s.set32(disk, pci::reg::bar0, 4); // pulled out, and back
+  s.set32(disk, pci::reg::bar0 + 12, 0);
+  (void)pc.open(disk_at, again);
+  CHECK(pc.send_interrupts(disk_at, dma_addr{0xfee0'0000}, 0x41) == pci::interrupt_kind::msix);
+  CHECK_EQ(word_at(0x8000), 0xfee00000u);
 }
 
 TEST_CASE("pci host: interrupts go by MSI-X, and only the vector's own entry is written") {
