@@ -278,10 +278,13 @@ if (const auto scale = points.fit())
     bytes.
   - Reading keeps the big decimal for one case: more than nineteen digits that lie so
     close to the middle between two doubles that the first nineteen do not decide. So a
-    long text can still take some 35 ns for each of its bytes, and the guide keeps the
-    advice to limit the length. Short texts can no longer be slow.
-  - The size: a program that only writes gets smaller, one that only reads grows by about
-    1.4 KB (Evidence). `hello_web` on `kvm-x86_64` writes and does not read.
+    long text can still be built to be slow, at most about 90 ns for each of its bytes (a
+    text of 25 characters: 2.2 µs), and the guide keeps the advice to limit the length. A
+    text of up to nineteen digits can no longer be slow.
+  - Numbers that people write, such as 12.25, keep their short path of one division: it
+    is faster than the general way, and needs 200 bytes.
+  - The size, with Clang on x86-64: a program that only writes loses 2.5 KB, one that only
+    reads gains 1.2 KB. `hello_web` on `kvm-x86_64` writes and does not read.
 
 ### `parse`
 
@@ -486,10 +489,13 @@ a second opinion.
 | | today | item 8 |
 |---|---|---|
 | digits of 1e-300 | 16 µs (the guide, same processor) | 28 to 38 ns |
-| digits of 0.1 | not measured on this machine | 28 to 38 ns |
+| digits of 0.1 | 281 ns | 28 to 38 ns |
 | value of `1e-300`, without scanning the text | 1.9 µs (the guide) | 9 to 12 ns |
 | bytes to write, Clang | 5,590 (`format_double`, big decimal) | 1,549, and the layout as it is |
 | bytes to read, Clang | 4,087 (`to_double`, big decimal) | about 1,370 more |
+
+The code in the tree: 38 to 51 ns to write 0.1 and the largest double, 8 to 32 ns to read
+a whole text of up to twenty digits, `hello_web` on `kvm-x86_64` 1.1 KB smaller.
 
 **Items 9 to 11.** The mail of 4,121 bytes in one piece; every cut into two and three
 pieces of a short mail gave the same text, status and place. `finish` was not in it:

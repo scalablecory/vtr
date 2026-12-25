@@ -78,6 +78,8 @@ const double largest = std::numeric_limits<double>::max();
 const std::string tie_least_subnormal = midpoint_text(0.0, least_subnormal, 799);
 const std::string tie_least_normal =
     midpoint_text(least_normal, std::nextafter(least_normal, 1.0), 799);
+const std::string middle_least_normal =
+    midpoint_text(least_normal, std::nextafter(least_normal, 1.0), 20);
 const std::string tie_largest = midpoint_text(std::nextafter(largest, 0.0), largest, 799);
 
 } // namespace
@@ -102,7 +104,7 @@ BENCHMARK("std: from_chars<double> \"12.25\"", n) {
     vtr::bench::do_not_optimize(std_read<double>(opaque("12.25")));
 }
 
-BENCHMARK("charconv: to_double \"0.12345678901234567890\" (exact path)", n) {
+BENCHMARK("charconv: to_double \"0.12345678901234567890\" (20 digits)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double(opaque("0.12345678901234567890")));
 }
@@ -117,7 +119,7 @@ BENCHMARK("glibc: strtod \"0.12345678901234567890\"", n) {
     vtr::bench::do_not_optimize(std::strtod(opaque("0.12345678901234567890").data(), nullptr));
 }
 
-BENCHMARK("charconv: to_double \"2.2250738585072011e-308\" (exact path, smallest normal)", n) {
+BENCHMARK("charconv: to_double \"2.2250738585072011e-308\" (largest subnormal)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double(opaque("2.2250738585072011e-308")));
 }
@@ -127,7 +129,7 @@ BENCHMARK("std: from_chars<double> \"2.2250738585072011e-308\"", n) {
     vtr::bench::do_not_optimize(std_read<double>(opaque("2.2250738585072011e-308")));
 }
 
-BENCHMARK("charconv: to_double \"8e307\" (exact path, near the top)", n) {
+BENCHMARK("charconv: to_double \"8e307\" (near the top)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double(opaque("8e307")));
 }
@@ -137,12 +139,19 @@ BENCHMARK("std: from_chars<double> \"8e307\"", n) {
     vtr::bench::do_not_optimize(std_read<double>(opaque("8e307")));
 }
 
-BENCHMARK("charconv: to_double \"1e-323\" (exact path, subnormal)", n) {
+BENCHMARK("charconv: to_double \"1e-323\" (subnormal)", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(to_double(opaque("1e-323")));
 }
 
-// The slowest texts per byte: a tie between doubles at the ends of the range, in 799
+// The slowest text for its length: the middle between two doubles at the small end of the
+// range, cut to one digit more than the 19 that fit in 64 bits, so the decimal decides.
+BENCHMARK("charconv: to_double 20 digits of the middle above the least normal (decimal)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_double(opaque(middle_least_normal)));
+}
+
+// The slowest texts of all: a tie between doubles at the ends of the range, in 799
 // significant digits (804 or 805 bytes), which the first 60-digit attempt cannot decide.
 BENCHMARK("charconv: to_double tie at the least subnormal, 805 bytes (read twice)", n) {
   for (std::uint64_t i = 0; i < n; ++i)

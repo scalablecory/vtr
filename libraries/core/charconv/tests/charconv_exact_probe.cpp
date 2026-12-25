@@ -3,6 +3,7 @@
 //   R <text>          -> to_double: "B <hex bits>" or "E <error number>"
 //   F <hex bits>      -> format_double's text
 //   X <hex bits> <n>  -> format_fixed's text with n fraction digits
+//   P <n>             -> power_of_ten: "<32 hex digits> <1 when exact>"
 #include <bit>
 #include <cinttypes>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vtr/charconv/detail/powers.hpp>
 #include <vtr/charconv/floating.hpp>
 
 int main() {
@@ -43,6 +45,11 @@ int main() {
       std::vector<char> out(vtr::charconv::max_fixed_chars(digits));
       const auto n = vtr::charconv::format_fixed(std::bit_cast<double>(bits), digits, out);
       std::printf("%.*s\n", static_cast<int>(n), out.data());
+    } else if (line[0] == 'P') {
+      const int n = std::atoi(arg.c_str());
+      const auto power = vtr::charconv::detail::power_of_ten(n);
+      std::printf("%016" PRIx64 "%016" PRIx64 " %d\n", power.high, power.low,
+                  vtr::charconv::detail::is_exact_power(n) ? 1 : 0);
     }
   }
 }

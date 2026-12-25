@@ -2,16 +2,11 @@
 //
 // The digits: a whole number under 2^53 is its own shortest form (any other candidate
 // with fewer significant digits differs by at least 1, more than half the spacing of
-// doubles there). Every other double is expanded exactly into the decimal (decimal.hpp),
-// with the exact midpoints to its two neighbours, and cut at the first digit where a
-// number inside that rounding interval can stop; of the candidates there, the nearest
-// (Steele and White's shortest-uniquely-identifying output, as the Go standard library's
-// ftoa.go computes it). An even significand's interval includes its ends, since reading
-// rounds a tie to even. The layout: `std::to_chars`'s, fixed or scientific, whichever
-// is shorter, fixed on a tie.
+// doubles there). For every other double `shortest_digits` finds them (detail/powers.hpp).
+// The layout: `std::to_chars`'s, fixed or scientific, whichever is shorter, fixed on a tie.
 #include <bit>
 #include <cstdint>
-#include <vtr/charconv/detail/decimal.hpp>
+#include <vtr/charconv/detail/powers.hpp>
 #include <vtr/charconv/floating.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -22,74 +17,25 @@ constexpr int mantissa_bits = 52;
 constexpr int bias = -1023;
 constexpr int min_exponent = bias + 1; // of a normal double, and of every subnormal
 
-// Rounds `d`, the exact value of mant * 2^(exp - 52), to the shortest digits that still
-// read back as that double.
-void round_shortest(detail::decimal& d, std::uint64_t mant, int exp) noexcept {
-  if (mant == 0) {
-    d.nd = 0;
-    return;
+// The digits of a number, as characters: 0.text[0]text[1]... * 10^dp. A whole number
+// written in full has the most: 22 (`scientific`).
+struct digit_text {
+  char text[22];
+  int nd = 0;
+  int dp = 0;
+
+  // Puts the digits of `value` after those that are there, at least `least` of them.
+  void add(std::uint64_t value, int least) noexcept {
+    int count = 1;
+    for (std::uint64_t rest = value; rest >= 10; rest /= 10)
+      ++count;
+    if (count < least)
+      count = least;
+    for (int i = nd + count; i-- > nd; value /= 10)
+      text[i] = static_cast<char>('0' + value % 10);
+    nd += count;
   }
-  // Already shortest when its trailing zeros are worth more than the spacing of doubles
-  // here: 10^zeros >= 2^(exp - 52) (332 / 100 is a little under log2(10)).
-  if (exp > min_exponent && 332 * (d.dp - d.nd) >= 100 * (exp - mantissa_bits))
-    return;
-  // The midpoint to the next double up...
-  detail::decimal upper;
-  upper.assign(mant * 2 + 1);
-  upper.shift(exp - mantissa_bits - 1);
-  // ...and to the next double down, which is half as far at a power of two (the spacing
-  // below it halves), except at the smallest exponent.
-  std::uint64_t mant_low = 0;
-  int exp_low = 0;
-  if (mant > std::uint64_t{1} << mantissa_bits || exp == min_exponent) {
-    mant_low = mant - 1;
-    exp_low = exp;
-  } else {
-    mant_low = mant * 2 - 1;
-    exp_low = exp - 1;
-  }
-  detail::decimal lower;
-  lower.assign(mant_low * 2 + 1);
-  lower.shift(exp_low - mantissa_bits - 1);
-  const bool inclusive = mant % 2 == 0;
-  // Walk the digits of upper; mi and li are the same decimal place in d and in lower.
-  // upper_delta: 0 while d and upper agree so far, 1 when upper is d plus one in the last
-  // place (so far), 2 when they differ by more.
-  int upper_delta = 0;
-  for (int ui = 0;; ++ui) {
-    const int mi = ui - upper.dp + d.dp;
-    if (mi >= d.nd)
-      break;
-    const int li = ui - upper.dp + lower.dp;
-    const int lo = li >= 0 && li < lower.nd ? lower.digits[li] : 0;
-    const int m = mi >= 0 ? d.digits[mi] : 0;
-    const int u = ui < upper.nd ? upper.digits[ui] : 0;
-    // Cutting d here and rounding down stays above lower when they differ by here, or
-    // when lower ends here and its end is in the interval.
-    const bool ok_down = lo != m || (inclusive && li + 1 == lower.nd);
-    if (upper_delta == 0 && m + 1 < u)
-      upper_delta = 2;
-    else if (upper_delta == 0 && m != u)
-      upper_delta = 1;
-    else if (upper_delta == 1 && (m != 9 || u != 0))
-      upper_delta = 2;
-    // Rounding up here stays below upper when they differ by more than one in this place,
-    // or upper has digits after it, or upper itself is in the interval.
-    const bool ok_up = upper_delta > 0 && (inclusive || upper_delta > 1 || ui + 1 < upper.nd);
-    if (ok_down && ok_up) {
-      d.round(mi + 1);
-      return;
-    }
-    if (ok_down) {
-      d.round_down(mi + 1);
-      return;
-    }
-    if (ok_up) {
-      d.round_up(mi + 1);
-      return;
-    }
-  }
-}
+};
 
 // Whether std::to_chars lays out `nd` digits with decimal point `dp` in scientific form:
 // when that is shorter than the fixed form.
@@ -108,10 +54,12 @@ bool scientific(int nd, int dp) noexcept {
   return sci_length < fixed_length;
 }
 
-// Writes `digits` (nd of them, value 0.digits * 10^dp) as std::to_chars lays them out.
-std::size_t lay_out(bool negative, const std::uint8_t* digits, int nd, int dp, char* out) noexcept {
+// Writes the digits as std::to_chars lays them out.
+std::size_t lay_out(bool negative, const digit_text& digits, char* out) noexcept {
+  const int nd = digits.nd;
+  const int dp = digits.dp;
   char* cursor = out;
-  const auto digit = [&](int i) { *cursor++ = static_cast<char>('0' + digits[i]); };
+  const auto digit = [&](int i) { *cursor++ = digits.text[i]; };
   if (negative)
     *cursor++ = '-';
   const int sci_exponent = dp - 1;
@@ -156,50 +104,44 @@ std::size_t format_double(double value, std::span<char, max_double_chars> out) n
   const auto bits = std::bit_cast<std::uint64_t>(value);
   const bool negative = (bits >> 63) != 0;
   const auto biased = static_cast<int>((bits >> mantissa_bits) & 0x7ff);
-  std::uint64_t mant = bits & ((std::uint64_t{1} << mantissa_bits) - 1);
+  const std::uint64_t fraction = bits & ((std::uint64_t{1} << mantissa_bits) - 1);
   VTR_ASSERT(biased != 0x7ff); // NaN and infinities: the precondition
-  if (biased == 0 && mant == 0) {
+  if (biased == 0 && fraction == 0) {
     char* p = out.data();
     if (negative)
       *p++ = '-';
     *p++ = '0';
     return static_cast<std::size_t>(p - out.data());
   }
-  int exp = biased == 0 ? min_exponent : biased + bias;
-  if (biased != 0)
-    mant |= std::uint64_t{1} << mantissa_bits;
-  // value = mant * 2^(exp - 52)
-  const int fraction_bits = mantissa_bits - exp;
-  if (exp >= 0 && fraction_bits >= 0 &&
-      (mant & ((std::uint64_t{1} << fraction_bits) - 1)) == 0) { // whole, 1 to 2^53 - 1
-    std::uint64_t whole = mant >> fraction_bits;
-    std::uint8_t reversed[20];
-    int n = 0;
-    while (whole > 0) {
-      reversed[n++] = static_cast<std::uint8_t>(whole % 10);
-      whole /= 10;
+  // value = mant * 2^exp
+  const std::uint64_t mant = biased == 0 ? fraction : fraction | std::uint64_t{1} << mantissa_bits;
+  const int exp = (biased == 0 ? min_exponent : biased + bias) - mantissa_bits;
+  digit_text digits;
+  if (exp <= 0 && exp >= -mantissa_bits && (mant & ((std::uint64_t{1} << -exp) - 1)) == 0) {
+    digits.add(mant >> -exp, 1); // whole, 1 to 2^53 - 1
+    digits.dp = digits.nd;
+    while (digits.text[digits.nd - 1] == '0') // trailing zeros are not digits
+      --digits.nd;
+  } else {
+    // The next double down is half as far away at a power of two, but not at the least
+    // normal one: the subnormals have its spacing.
+    const auto shortest = detail::shortest_digits(mant, exp, fraction == 0 && biased > 1);
+    digits.add(shortest.digits, 1);
+    digits.dp = digits.nd + shortest.exponent;
+    if (shortest.exponent > 0 && !scientific(digits.nd, digits.dp)) {
+      // A whole number written in full: every text of that length reads back, and
+      // std::to_chars picks the exact one (the nearest), so its digits are the value's
+      // own. It is under 10^22, so exp is at most 21 and none of the shifts overflows.
+      constexpr std::uint64_t billion = 1'000'000'000;
+      const int first = exp < 11 ? exp : 11;
+      const std::uint64_t scaled = mant << first;
+      const std::uint64_t low = (scaled % billion) << (exp - first);
+      digits.nd = 0;
+      digits.add(((scaled / billion) << (exp - first)) + low / billion, 1);
+      digits.add(low % billion, 9);
     }
-    const int dp = n;
-    int skip = 0; // trailing zeros are not digits
-    while (reversed[skip] == 0)
-      ++skip;
-    std::uint8_t digits[20];
-    int nd = 0;
-    for (int i = n - 1; i >= skip; --i)
-      digits[nd++] = reversed[i];
-    return lay_out(negative, digits, nd, dp, out.data());
   }
-  detail::decimal d;
-  d.assign(mant);
-  d.shift(exp - mantissa_bits);
-  round_shortest(d, mant, exp);
-  if (d.dp > d.nd && !scientific(d.nd, d.dp)) {
-    // A whole number written in full: every text of that length reads back, and
-    // std::to_chars picks the exact one (the nearest), so its digits are the value's own.
-    d.assign(mant);
-    d.shift(exp - mantissa_bits);
-  }
-  return lay_out(negative, d.digits, d.nd, d.dp, out.data());
+  return lay_out(negative, digits, out.data());
 }
 
 } // namespace vtr::charconv
