@@ -1,5 +1,5 @@
 // What the address objects of this component answer: the machine's address, whose it is, why
-// there is none, and the name servers that came with it (decision 0244 items 3 and 4).
+// there is none, and the name servers that came with it (decision 0248 items 3 and 4).
 #pragma once
 
 #include <array>

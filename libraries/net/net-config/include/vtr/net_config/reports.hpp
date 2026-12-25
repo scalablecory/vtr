@@ -1,5 +1,5 @@
 // The hooks through which the native stack tells a client what it must know, as objects: set
-// while the object lives, and taken back when it goes (decision 0244 item 5). For a program
+// while the object lives, and taken back when it goes (decision 0248 item 5). For a program
 // that runs dhcp::client or dhcp6::client itself; leased_address and any_address6 have them.
 //
 // The stack has one place for each hook. Of two reports on one stack the second takes the

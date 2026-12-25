@@ -1,5 +1,5 @@
 // net::leased_address: an IPv4 address from a DHCP server, for a machine on the native stack
-// (decision 0244):
+// (decision 0248):
 //
 //   net::leased_address address(machine, loop, {.seed = secret, .hostname = "coffee-machine"});
 //   ... beside the program's work: address.run(stop)

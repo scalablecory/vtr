@@ -970,7 +970,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       `libraries/net/net-config/examples/coffee_machine.cpp`: the coffee machine of today's
       test, with its test, in sixty lines: no class for the address, no counters compared, no
       server written.
-      - [x] On the native stack `net::leased_address` (decision 0244) waits, says why there is
+      - [x] On the native stack `net::leased_address` (decision 0248) waits, says why there is
         no address, clears its hook, copies the host name and brings a server for tests
         (2026-12-24; `net_config_test`). The client did not change.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
@@ -987,7 +987,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
       (new): one coffee machine for both families, with its test, in fifty lines, no server
       or router written.
-      - [x] On the native stack `net::any_address6` (decision 0244) waits until the address may
+      - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
         be used, says why there is none, has the routers' name servers too, clears its hooks
         and brings a server and a router for tests (2026-12-24; `net_config_test`,
         `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
@@ -1004,13 +1004,13 @@ and is not changed, so nothing that is new here is used by an image yet.
       `libraries/net/net-config/examples/coffee_and_neighbors.cpp`: a coffee machine that
       gives itself a name, finds the grinder and follows the printers, with its test, in
       sixty lines, no class for the name or the search written.
-      - [x] On the native stack (decision 0244) `net::machine_name` binds the port, joins the
+      - [x] On the native stack (decision 0248) `net::machine_name` binds the port, joins the
         group, copies the services, throws with the `mdns::text_error` of a bad text, says
         why there is no name, and finds a neighbor's address. `net::service_browser` tells of
         each service that comes, moves or goes. The office for tests has neighbors that are
         switched off or lose their power (2026-12-24; `net_config_test`,
         `mdns_browse_test`). Of the responder only the hook `heard` is new.
-      - [x] `config::reclaim_after` is refused in decision 0244: two machines with one name
+      - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
         would take turns.
       - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
@@ -1023,7 +1023,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
         bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
         `net-config` looks at its lease first). The Linux lead's.
-      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0244,
+      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0248,
         "Not now".
       - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
       - Holds 4: a name, its services and the search for others, with `net-config`.
@@ -1033,10 +1033,10 @@ and is not changed, so nothing that is new here is used by an image yet.
       or one's own, in one object. Target example:
       `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router
       that comes and goes, in twenty lines, no class written.
-      - [x] `net::any_address` (decision 0244), which also tells the server to answer to all
+      - [x] `net::any_address` (decision 0248), which also tells the server to answer to all
         (2026-12-24; `net_config_test`). The guide's own class is gone.
       - [ ] `platforms/web-host` still has its copy (`native_link_local.hpp`,
-        `link_local_dhcp_host`): the Linux lead's, with decision 0244's table "What waits
+        `link_local_dhcp_host`): the Linux lead's, with decision 0248's table "What waits
         for the Linux lead".
       - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);`
         breaks 2: wanted that `net::link_local_host_adapter` does it, or that the agent

@@ -1,5 +1,5 @@
 // net::testing::office: a network that exists only in the program, for testing what a program
-// does in good networks and bad ones (decision 0244):
+// does in good networks and bad ones (decision 0248):
 //
 //   net::testing::office office;
 //   office.dhcp.now = net::testing::manner::silent;

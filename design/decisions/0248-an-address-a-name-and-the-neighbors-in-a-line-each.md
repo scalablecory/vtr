@@ -1,4 +1,4 @@
-# 0244: An address, a name and the neighbors in a line each
+# 0248: An address, a name and the neighbors in a line each
 
 - Status: proposed
 - Date: 2026-12-24

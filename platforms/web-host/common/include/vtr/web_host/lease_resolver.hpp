@@ -38,12 +38,15 @@ public:
       resolver_->set_servers(server == io::ipv4_address{} ? std::span<const io::ipv4_endpoint>{}
                                                           : std::span(&to, 1));
     }
+    // The lookup is an operation in the event log (decision 0244): its start before, its
+    // answer after.
+    auto op = reports_.lookup_started(name, type);
     dns::result answer;
     if (server == io::ipv4_address{})
       answer.code = dns::status::no_servers;
     else
       answer = co_await resolver_->resolve(name, type, stop);
-    reports_.answered(name, type, answer);
+    reports_.answered(op, name, type, answer);
     co_return answer;
   }
 

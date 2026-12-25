@@ -1,5 +1,5 @@
 // net::service_browser: who offers a service on this network, followed as it changes, for a
-// machine on the native stack (decision 0244):
+// machine on the native stack (decision 0248):
 //
 //   net::service_browser printers(names, "_ipp._tcp");   // names: the net::machine_name
 //   ... beside the program's work: printers.run(stop)

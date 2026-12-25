@@ -1,5 +1,5 @@
 // net::any_address6: an IPv6 address, from a DHCPv6 server when the routers say that there is
-// one, or one that the stack makes itself from a router's prefix (decision 0244). As
+// one, or one that the stack makes itself from a router's prefix (decision 0248). As
 // leased_address, for a stack with IPv6:
 //
 //   net::any_address6 address(machine, loop, {.seed = secret});

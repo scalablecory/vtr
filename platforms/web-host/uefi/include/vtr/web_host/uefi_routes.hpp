@@ -105,6 +105,8 @@ public:
   [[nodiscard]] typename application_type::router_type& handler() noexcept {
     return app_.handler();
   }
+  // The cause the router gives a handler's web::cause, or null (application::causes).
+  [[nodiscard]] web::cause_source* causes() noexcept { return app_.causes(); }
   // The application's state object of type `T`, or null (web_host::application::state).
   template <class T>
   [[nodiscard]] T* state() noexcept {
@@ -133,10 +135,14 @@ private:
       web_host::dns_hook reports{};
       if constexpr (!std::is_void_v<typename Services::events_type>)
         reports = web_host::dns_hook::to(*set.events());
+      fetcher_type* made = nullptr;
       if constexpr (std::is_same_v<fetcher_type, fetcher6>)
-        return &fetcher6_for(running, reports, set.template part<web::ipv6>().view());
+        made = &fetcher6_for(running, reports, set.template part<web::ipv6>().view());
       else
-        return &fetcher_for(running, reports);
+        made = &fetcher_for(running, reports);
+      if constexpr (!std::is_void_v<typename Services::events_type>)
+        made->report_to(web_host::fetch_hook_to<web::fetch_hook>(*set.events()));
+      return made;
     }
   }
   template <class Services>

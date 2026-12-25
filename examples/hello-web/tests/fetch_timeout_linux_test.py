@@ -10,7 +10,8 @@ that never answers. Without web::ipv6 the fetch asks A alone.
    and twice it (dns::config's attempts), where the shipped 2 s timeout would take 6 s;
 3. the server saw upstream.test's A question twice, the second a round's wait after the
    first (within ROUND_SLACK_S of TIMEOUT_MS);
-4. SIGTERM: the process exits 0, its event log holding "W dns  upstream.test: timed out".
+4. SIGTERM: the process exits 0, its event log holding the lookup's end, "W dns  x #N
+   (300 ms) upstream.test: timed out".
 
 usage: fetch_timeout_linux_test.py BINARY
 """
@@ -29,6 +30,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, HERE)
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import run_dir  # noqa: E402
 
@@ -38,9 +41,10 @@ TIMEOUT_MS = 100
 # Three waits of TIMEOUT_MS (0.3 s) and the request; the default's would be 6 s.
 ANSWERED_WITHIN_S = 2.0
 ROUND_SLACK_S = 0.25
-# event_log.hpp's describe of dns::status::timed_out: change both.
+# event_log.hpp's describe of dns::status::timed_out (change both): the lookup's end,
+# undecorated (log_lines.py), with its time.
 LOGGED = re.compile(r'^(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3}) W dns  upstream\.test: '
-                    r'timed out$', re.M)
+                    r'timed out ' + log_lines.ELAPSED + '$', re.M)
 
 
 class SilentServer:
@@ -114,7 +118,7 @@ def check(binary, server):
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=10)
         logged = proc.stderr.read()
-        if code != 0 or len(LOGGED.findall(logged)) != 1:
+        if code != 0 or len(LOGGED.findall(log_lines.undecorated(logged))) != 1:
             return 'exit %d after SIGTERM, event log %r; wanted 0 and one timed-out line' % (
                 code, logged[-2000:])
         print('fetch_timeout_linux: GET /fetch 502 after %.2f s; two questions %.3f s apart; '

@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `leased_address`, `any_address` and `any_address6` (decision 0244): the address of a machine
+- `leased_address`, `any_address` and `any_address6` (decision 0248): the address of a machine
   on the native stack as one object, from a server or of the machine's own, with waits, the
   reason when there is none, and the name servers that came with it.
 - `machine_name`: a name under `.local` and the services offered with it, why there is no

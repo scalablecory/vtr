@@ -1,6 +1,6 @@
 // Who offers a service on this network, followed as it changes: a continuous querier (RFC
 // 6762 5.2) for one type of DNS-SD service (RFC 6763 4), without sockets, timers or tasks
-// (decision 0244 items 7 and 8). Whoever has the socket on port 5353 gives browse_table the
+// (decision 0248 items 7 and 8). Whoever has the socket on port 5353 gives browse_table the
 // messages that come, sends what write_question() writes to the group, and asks take_news()
 // what came, moved or went; next_due() says when to look again.
 //

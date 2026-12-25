@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string_view>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
 
@@ -55,6 +56,11 @@ struct watched_names {
   {
     inner.addresses_changed(change, hostname);
   }
+  void probe_sent(unsigned round, unsigned rounds, const char* hostname) noexcept
+    requires requires(Inner& each) { each.probe_sent(round, rounds, hostname); }
+  {
+    inner.probe_sent(round, rounds, hostname);
+  }
 };
 // What the event log calls a responder state.
 constexpr std::string_view describe(vtr::mdns::state now) noexcept {
@@ -73,16 +79,44 @@ constexpr std::string_view describe(vtr::mdns::state now) noexcept {
 
 // `Inner` (an mDNS observer) with each state change also reported to `*reports`: whether
 // the hostname is the one asked for (`wanted`) says whether a conflict renamed it. Each
-// change of the responder's addresses is reported too, as its cause.
+// change of the responder's addresses is reported too, as its cause. The claim of a name is
+// an operation (decision 0244): from probing, through each probe and announcing, to serving
+// (done), to waiting for an address (failed) or to probing again (cancelled).
 template <class Inner, class Reports>
 struct reported_states {
   Inner inner;
   const Reports* reports; // the host part's own, which it sets by report_to
   const char* wanted;     // the option's name
+  // The open claim's parts (operation_parts: the observer is copied into the responder, and
+  // a claim's token is not); id 0 while none is open. Changed by state_changed.
+  operation_parts claim{};
   void state_changed(vtr::mdns::state now, const char* hostname) noexcept {
     inner.state_changed(now, hostname);
-    reports->mdns_state(describe(now), std::string_view(hostname),
-                        std::string_view(hostname) != std::string_view(wanted));
+    const std::string_view name(hostname);
+    const bool renamed = name != std::string_view(wanted);
+    switch (now) {
+    case vtr::mdns::state::probing:
+      if (claim.id != 0)
+        reports->mdns_claim_cancelled(claim);
+      claim = reports->mdns_claim_started(name);
+      if (renamed) // the cause, before the probes of the new name
+        reports->mdns_state(describe(now), name, renamed);
+      break;
+    case vtr::mdns::state::announcing:
+      reports->mdns_claim_step(claim, describe(now));
+      break;
+    case vtr::mdns::state::serving:
+      reports->mdns_claimed(claim, name, renamed);
+      break;
+    case vtr::mdns::state::waiting_address:
+      if (claim.id != 0)
+        reports->mdns_claim_failed(claim, std::string_view("no address"));
+      reports->mdns_state(describe(now), name, renamed);
+      break;
+    }
+  }
+  void probe_sent(unsigned round, unsigned rounds, const char* /*hostname*/) noexcept {
+    reports->mdns_probed(claim, round, rounds);
   }
   // The whole set of addresses after a change, and what changed, before the state it
   // causes: the event log's cause line.

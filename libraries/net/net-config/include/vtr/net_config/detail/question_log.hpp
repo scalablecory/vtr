@@ -1,7 +1,7 @@
 // Why there is no address, judged from what a client counts. A client counts what it meets,
 // but not in which order, so its counters alone cannot tell an old refusal from the present
 // silence. Here they are compared each time a question goes out: what was counted since the
-// question before is what became of that one (decision 0244 item 4).
+// question before is what became of that one (decision 0248 item 4).
 //
 // The client is not changed for it. It gets a socket that passes everything on to the real
 // one and tells of each question (asking_socket), and a source of pages that tells when there

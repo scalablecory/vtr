@@ -542,6 +542,8 @@ int run_with(Server& server, const Options& options, State&&... state) {
   web_host::arena_pages pages(settings.arena_page_bytes); // outlives every connection
   exec::executor ex{time::clock_ref(clock)};
   log_type log(time::clock_ref(clock), ex, live_records(options));
+  if constexpr (!std::is_void_v<LogOption>) // the run-time levels' start (event_log_at::with)
+    log.events()->start_levels(std::get<const LogOption&>(options));
   auto listener = listen_on<V6>(ring, settings.port, limit);
   if (!listener) {
     std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
@@ -570,8 +572,10 @@ int run_with(Server& server, const Options& options, State&&... state) {
     server.report_to(reports);
     time.report_to(reports);
     names.report_to(reports);
-    if constexpr (application_type::fetches)
+    if constexpr (application_type::fetches) {
       parts.lookups.report_to(web_host::dns_hook::to(*log.events()));
+      parts.fetch.report_to(web_host::fetch_hook_to<web::fetch_hook>(*log.events()));
+    }
   }
   // Built in place (a prvalue): the application is neither copied nor moved.
   auto app = [&] {
@@ -600,7 +604,7 @@ int run_with(Server& server, const Options& options, State&&... state) {
     app.view().show_live_log(log.feed()); // the event log's feed, to the view
   if constexpr (requires { server.connect(app); })
     server.connect(app); // the application's web::tls_identity, if it passed one
-  served_type served(app.handler(), web_host::served_events(counter, log.events()));
+  served_type served(app.handler(), web_host::served_events(counter, log.events()), app.causes());
   print_serving<V6>("http", listener->local_endpoint().port());
   server.announce();
   std::fflush(stdout);

@@ -637,10 +637,13 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
       sent = co_await emit_groups(fams, fill);
       from = until;
     } while (sent && from <= service_count());
-    if (sent)
+    if (sent) {
       ++stats_.probes;
-    else
+      if constexpr (observes_probes)
+        observer_.probe_sent(step_, cfg_.probes, label_);
+    } else {
       --step_;
+    }
   } else if (pending_ == pending::announce) {
     const auto an = static_cast<std::uint16_t>(count(all) + std::popcount(svcs));
     auto fill = [&](message_writer& w) {

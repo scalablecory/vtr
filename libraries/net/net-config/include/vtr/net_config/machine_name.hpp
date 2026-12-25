@@ -1,5 +1,5 @@
 // net::machine_name: a name under .local for a machine on the native stack, and the services
-// that it offers there (decision 0244):
+// that it offers there (decision 0248):
 //
 //   constexpr mdns::service page{.instance = "Coffee machine", .type = "_http._tcp", .port = 80};
 //   net::machine_name names(machine, loop, {.seed = secret, .hostname = "coffee"}, page);

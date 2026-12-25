@@ -1,5 +1,5 @@
 // What stands in the way of a machine's name on the local network, for whoever wraps a
-// responder and wants to say why there is none (net::machine_name does, decision 0244).
+// responder and wants to say why there is none (net::machine_name does, decision 0248).
 #pragma once
 
 #include <cstdint>

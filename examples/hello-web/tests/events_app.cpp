@@ -57,10 +57,11 @@ using fetcher = web::fetcher6;
 using fetcher = web::fetcher;
 #endif
 
-// The upstream's Date: 502 when the fetch fails or the answer has none.
+// The upstream's Date: 502 when the fetch fails or the answer has none. The fetch is the
+// request's child in the event log (`why`, the request's operation).
 web::handler_task<web::result<std::string_view, web::status_of<502>>>
-fetch(fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
-  const auto got = co_await net.get("upstream.test", 80, "/", arena, stop);
+fetch(fetcher& net, web::arena& arena, vtr::io::cancel_token stop, web::cause why) {
+  const auto got = co_await net.get("upstream.test", 80, "/", arena, stop, why);
   if (got.status == web::fetch_status::ok && !got.date.empty())
     co_return got.date;
   co_return web::status_of<502>{};
@@ -85,8 +86,10 @@ using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
                         web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>,
                         web::events<"/log", web::log_stream>>;
 
-// The live log's ring: the smallest, so a stream falls behind a burst of a few requests.
-constexpr web::live_log live{.records = 2};
+// The live log's ring: small, so a stream falls behind a burst of a few requests, but as
+// large as one request's records (a fetching request's start, its fetch's and its lookup's
+// starts and ends, the fetch's progress and the request's end), which one drain writes.
+constexpr web::live_log live{.records = 8};
 
 int vtr::platform::app_main() noexcept {
   namespace credentials = web_app::credentials;

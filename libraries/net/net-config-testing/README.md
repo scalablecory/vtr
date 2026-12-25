@@ -1,6 +1,6 @@
 # net-config-testing
 
-Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0244.
+Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0248.
 
 Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`, namespace `vtr` (all is in `vtr::net::testing`).
 

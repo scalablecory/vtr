@@ -41,12 +41,14 @@ NAME = 'vtr'
 READY = 'ready: vtr.local serving HTTP'
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
           ('/items/9', 404, None)]
-# The log's lines that every run has, in the console's words (its colours removed).
+# The log's lines that every run has, in the console's words (its colours removed,
+# undecorated: examples/hello-web/tests/log_lines.py, an operation's end with its time
+# after it, hello.TOOK).
 LOG_LINES = (r' I ntp  time from the host: \S+Z, not synchronized$',
              r' I ntp  clock moved from the host\'s time to NTP\'s by ',
              r' I dhcp address 172\.\d+\.\d+\.\d+, DNS server ',
-             r' I net  IPv6 address fe80::[0-9a-f:]+$', r' I mdns vtr\.local serving$',
-             r' I tls  handshake, ALPN h2$', r' GET /items/1 HTTP/2 200 ',
+             r' I net  IPv6 address fe80::[0-9a-f:]+$', r' I mdns vtr\.local serving' + hello.TOOK,
+             r' I tls  handshake, ALPN h2' + hello.TOOK, r' GET /items/1 HTTP/2 200 ',
              r' GET /items/1 HTTP/3 200 ', r' E http \S+ GET /fail HTTP/1\.1 threw: 500 ')
 
 
@@ -164,7 +166,7 @@ def serve(machine, address):
             return h3_fetch.check_host([address], 443, CHECKS, pem, pin, announced, print)
 
         def log_lines():
-            console = plain(machine.run.console())
+            console = hello.log_lines.undecorated(plain(machine.run.console()))
             missing = [w for w in LOG_LINES if not re.search(w, console, re.M)]
             return 'not logged: %r' % missing if missing else None
         steps = {

@@ -351,3 +351,72 @@ TEST_CASE("web fetch: an arena without room for the body is too_large") {
   REQUIRE(fill != nullptr);
   CHECK(t.get("time.test").status == web::fetch_status::too_large);
 }
+
+namespace {
+// What a fetch_hook heard, in order: each call's name and what it was given.
+struct heard {
+  std::vector<std::string> calls;
+  web::cause parent{};
+  std::string host, target;
+  std::uint16_t port = 0;
+  std::uint32_t ended_id = 0;
+  std::optional<web::fetch_status> ended_status; // null: ended with nothing
+  static web::fetch_trace started(void* self, web::cause parent, const char* host,
+                                  std::uint16_t port, std::string_view target) noexcept {
+    auto* h = static_cast<heard*>(self);
+    h->calls.emplace_back("started");
+    h->parent = parent;
+    h->host = host;
+    h->port = port;
+    h->target = std::string(target);
+    return {.id = 41, .parent = parent.id, .started_ns = 7};
+  }
+  static void stepped(void* self, web::fetch_trace& trace, web::fetch_step step) noexcept {
+    auto* h = static_cast<heard*>(self);
+    h->calls.emplace_back(step == web::fetch_step::connected && trace.id == 41 ? "connected"
+                                                                               : "other step");
+  }
+  static void ended(void* self, web::fetch_trace& trace, const web::fetched* got) noexcept {
+    auto* h = static_cast<heard*>(self);
+    h->calls.emplace_back("ended");
+    h->ended_id = trace.id;
+    h->ended_status = got != nullptr ? std::optional(got->status) : std::nullopt;
+  }
+  web::fetch_hook hook() noexcept { return {this, &started, &stepped, &ended}; }
+};
+task<void> get_caused(lab& t, const char* host, std::uint16_t port, web::cause parent,
+                      web::fetched* out) {
+  *out = co_await t.fetcher.get(host, port, "/a?b", t.arena, {}, parent);
+}
+} // namespace
+
+TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection and its end "
+          "once, with what it gave") {
+  lab t;
+  heard h;
+  t.fetcher.report_to(h.hook());
+  web::fetched got;
+  REQUIRE(t.sim.run(get_caused(t, "time.test", 8080, web::cause{12}, &got), seconds(120)));
+  REQUIRE(got.status == web::fetch_status::ok);
+  CHECK(h.calls == std::vector<std::string>{"started", "connected", "ended"});
+  CHECK_EQ(h.parent.id, 12u);
+  CHECK(h.host == "time.test");
+  CHECK_EQ(h.port, 8080u);
+  CHECK(h.target == "/a?b");
+  CHECK_EQ(h.ended_id, 41u); // the trace started gave, carried to the end
+  REQUIRE(h.ended_status.has_value());
+  CHECK(*h.ended_status == web::fetch_status::ok);
+}
+
+TEST_CASE("web fetch: a get that never connects is heard to start and end, with no step") {
+  lab t;
+  heard h;
+  t.fetcher.report_to(h.hook());
+  web::fetched got;
+  REQUIRE(t.sim.run(get_caused(t, "nowhere.test", 80, web::cause{}, &got), seconds(120)));
+  CHECK(got.status == web::fetch_status::name_not_found);
+  CHECK(h.calls == std::vector<std::string>{"started", "ended"});
+  CHECK_EQ(h.parent.id, 0u); // none given
+  REQUIRE(h.ended_status.has_value());
+  CHECK(*h.ended_status == web::fetch_status::name_not_found);
+}

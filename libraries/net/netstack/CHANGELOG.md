@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Added: `stack::set_ipv6_events` (decision 0244), which tells one taker when an IPv6
+- Added: `stack::set_ipv6_events` (decision 0248), which tells one taker when an IPv6
   address becomes usable, proves to be another host's, or goes, and which name servers a
   router advertises and for how long (RFC 8106 5.1). A stack with IPv6 has two pointers
   more; one without it has nothing.

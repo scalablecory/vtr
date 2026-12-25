@@ -1,6 +1,6 @@
 # net-config
 
-Status: experimental (0.1.0). Decision 0244.
+Status: experimental (0.1.0). Decision 0248.
 
 Names: target `vtr::net-config`, include `<vtr/net_config/...>`, namespace `vtr::net`.
 

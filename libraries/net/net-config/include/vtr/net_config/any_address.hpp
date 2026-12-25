@@ -1,5 +1,5 @@
 // net::any_address: an IPv4 address from a DHCP server, and one of the machine's own
-// (169.254.x.y, RFC 3927) while no server gives any (decision 0244). As leased_address, with
+// (169.254.x.y, RFC 3927) while no server gives any (decision 0248). As leased_address, with
 // the network card besides:
 //
 //   net::any_address address(machine, card, loop, {.seed = secret});

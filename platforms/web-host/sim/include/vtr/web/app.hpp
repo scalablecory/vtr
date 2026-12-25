@@ -38,6 +38,7 @@
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/log/record.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -183,12 +184,23 @@ struct environment {
   // Set by run when the application asks for the event log: what the host logged, drained
   // by its task on `ex` (the last log_records records).
   const vtr::log::recording_sink<log_records>* log = nullptr;
+  // Likewise: the most records that waited in the event log's ring (sim_host's
+  // peak_recording), and the records its full ring refused, `log_dropped(log_part)`.
+  const std::size_t* log_peak = nullptr;
+  std::uint64_t (*log_dropped)(void* part) noexcept = nullptr;
+  void* log_part = nullptr;
   // Set by run when the application asks for the live log too (web::live_log): its feed.
   const web::log_feed* live_log = nullptr;
   // Likewise: the status line a display would show now (web_host::format_status), written
   // into `out`, through `status_line(status_part, out)`.
   std::string_view (*status_line)(const void* part, std::span<char> out) noexcept = nullptr;
   const void* status_part = nullptr;
+  // Set by run when the event log has run-time levels (web::event_log_levels): sets a
+  // category's level while the host runs, through `set_level(level_part, category, at)`
+  // (log::logger::set_level: false for a category past its slots).
+  bool (*set_level)(void* part, const vtr::log::category& category,
+                    vtr::log::level at) noexcept = nullptr;
+  void* level_part = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -400,7 +412,7 @@ struct bundle<Api, std::tuple<Options...>, State...> {
         pages(env.arena_page_bytes), parts(env),
         options_parts(context_of<Options>(env, options)...),
         app(pointer(parts), clock(), std::forward<Args>(args)...), counter(events()),
-        served(app.handler(), web_host::served_events(counter, events())) {
+        served(app.handler(), web_host::served_events(counter, events()), app.causes()) {
     (void)options;                                            // unused when there is no option
     if constexpr (context_type::template has<web::stability>) // the record, to the view
       part<web::ntp>().service().show_stability(app.view());
@@ -416,8 +428,10 @@ struct bundle<Api, std::tuple<Options...>, State...> {
     if constexpr (!std::is_void_v<log_option>) {
       const web_host::reports_for<events_type> reports{events()};
       std::apply([&](auto&... part) { (report_to(part, reports), ...); }, options_parts);
-      if constexpr (application_type::fetches)
+      if constexpr (application_type::fetches) {
         parts.reported.report_to(web_host::dns_hook::to(*events()));
+        parts.fetch.report_to(web_host::fetch_hook_to<web::fetch_hook>(*events()));
+      }
     }
     if constexpr (context_type::template has<ipv6>) {
       // The IPv6 part's view to the parts that read it, and its changes to those that watch.
