@@ -31,6 +31,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/either_family.hpp>
 #include <vtr/dns/files_error.hpp>
+#include <vtr/dns/followed_hosts.hpp>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/machine_resolver.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -67,9 +68,12 @@ struct system_files_stats {
   std::uint64_t failed = 0; // times that it failed later: the old answers stay
 };
 
-// Who derives from it has, for this one, `look_again()`, which reads the system's settings if
-// they are new, and `hosts_text()`, the hosts file's text, and calls set_servers and set_search.
-template <class Six, class Four, class SixStreams, class FourStreams, io::timer_service Timers>
+// Who derives from it has, for this one, `look_again()`, which sees whether the system's
+// settings are new, begins to read a new hosts file into `hosts_`, and calls set_servers and
+// set_search. `File` is an open hosts file (followed_hosts.hpp). `Timers` has a `yield()`, as
+// exec::executor does: it is awaited between two steps of a long hosts file.
+template <class Six, class Four, class SixStreams, class FourStreams, io::timer_service Timers,
+          class File>
 class searching_resolver
     : public machine_resolver<either_family_sockets<Six, Four>,
                               either_family_streams<SixStreams, FourStreams>, Timers> {
@@ -95,7 +99,8 @@ protected:
   // Throws: what stands in the way of a socket of either family, by its code.
   searching_resolver(Timers& timers, sockets_type sockets, streams_type streams,
                      const random::key& seed)
-      : base(timers, std::move(sockets), std::move(streams), seed, 4096) {
+      : base(timers, std::move(sockets), std::move(streams), seed, 4096),
+        hosts_(random::derive(seed, hosts_purpose)) {
     if (const auto failure = this->sockets().failure())
       io::raise_failure(*failure);
   }
@@ -121,7 +126,22 @@ protected:
                                              io::cancel_token stop) {
     const typename base::counted under_way(self);
     self.look_again();
-    if (const auto here = self.known(host, type, self.hosts_text()))
+    // A new hosts file is waited for. A short one is there after one step.
+    for (loading_turn turn(self); self.hosts_.loading();) {
+      if (turn.is_mine()) {
+        self.load_on();
+        if (!self.hosts_.loading())
+          break;
+      }
+      if (stop.requested()) {
+        result given_up;
+        given_up.type = type;
+        given_up.code = status::canceled;
+        co_return system_result(given_up, host);
+      }
+      co_await self.timers().yield();
+    }
+    if (const auto here = self.known(host, type, self.hosts_.names()))
       co_return system_result(*here, host);
     const search_order order = self.search_.order(host.view());
     system_result said; // the last "no such name": the first round or the last one sets it
@@ -133,7 +153,7 @@ protected:
       const host_text wanted = written ? host : self.search_.complete(host.view(), suffix);
       if (written || wanted.c_str()) { // not too long with this suffix
         result found;
-        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_text());
+        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_.names());
         if (here)
           found = *here;
         else
@@ -148,9 +168,48 @@ protected:
     }
   }
 
-  system_files_stats files_stats_; // counted by who derives from it
+  system_files_stats files_stats_; // counted by who derives from it, and by load_on
+  followed_hosts<File> hosts_;
 
 private:
+  static constexpr std::uint64_t hosts_purpose = 0x686f737473; // "hosts": this key's own
+
+  // Which of the lookups that wait for a new hosts file does the steps: one alone, so that many
+  // do not make a turn of the executor long. When it ends early, another goes on.
+  class loading_turn {
+  public:
+    explicit loading_turn(searching_resolver& of) noexcept : taken_(of.loading_taken_) {}
+    loading_turn(const loading_turn&) = delete;
+    loading_turn& operator=(const loading_turn&) = delete;
+    ~loading_turn() {
+      if (mine_)
+        taken_ = false;
+    }
+    bool is_mine() noexcept {
+      if (!mine_ && !taken_)
+        taken_ = mine_ = true;
+      return mine_;
+    }
+
+  private:
+    bool& taken_;
+    bool mine_ = false;
+  };
+
+  // One step of the new hosts file. One that cannot be read is counted, and the old names stay:
+  // a lookup does not fail for it.
+  void load_on() {
+    try {
+      if (hosts_.step())
+        ++files_stats_.read;
+      return;
+    } catch (const failure&) {
+      hosts_.give_up();
+    }
+    ++files_stats_.failed;
+  }
+
+  bool loading_taken_ = false; // by a loading_turn
   search_list search_;
 };
 

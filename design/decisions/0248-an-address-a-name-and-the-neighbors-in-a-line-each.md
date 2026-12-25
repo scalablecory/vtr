@@ -155,6 +155,15 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   calls that block the loop, as glibc's lookups do, and is as slow as the disk where
   `/etc` is not in memory. A file that can no longer be read leaves the old answers and is
   counted. `reload()` does the same at once, and throws.
+  - **A hosts file over 4 KiB gets a table of its names** when it is read, on both
+    systems, and it is read and the table made in steps with the loop's other work between
+    them. A search in steps would let the others run too, but each lookup would still wait
+    and compute for the 2 to 3 ms that 100,000 lines take, at every connect. The table
+    takes 0.1 us for a name, 17 to 21 ms once for each new file, no step of them over 0.1
+    ms (drafts on a busy machine), and 1.6 MB besides the text's 4.4. A short file, which
+    nearly all machines have, is searched as before and has no table; the object grew by
+    112 bytes. The hash is keyed with a secret of the resolver, because the lists are
+    written by strangers.
   - **A name without a dot is completed,** because this object says that it sees names as
     the machine sees them, and `printer` works in every other program there. The suffixes
     of the last `search` or `domain` line are tried in order, six at most, in the hosts
@@ -436,4 +445,5 @@ Built and measured:
 
 Measured on a quiet machine, 2026-12-25 (AMD Ryzen 9 5950X, linux-clang): the browser
 takes 573 ns for each invented service with 32 known (`mdns_bench`). A search takes 283 ns
-in a hosts file of 13 lines and 2.65 ms in one of 100,000 (`dns_linux_bench`).
+in a hosts file of 13 lines and 2.65 ms in one of 100,000, before the long one had its
+table.

@@ -153,7 +153,10 @@ the program.
 The object is a little over five kilobytes. A lookup that waits for a server takes a
 buffer of 4 kilobytes besides its coroutines; one that the hosts file answers takes none.
 The question for the servers holds your loop for a few milliseconds, every ten seconds at
-most while names are looked up ([README](README.md#limits-and-frames)).
+most while names are looked up ([README](README.md#limits-and-frames)). A long hosts file,
+such as one that blocks advertisements, is read in short steps between which your loop
+goes on. Only the lookups that come first wait for it, and it takes 16 bytes for each name
+besides its text.
 
 ## Where it stands
 
