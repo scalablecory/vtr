@@ -20,9 +20,11 @@ it in use.
   meanwhile, `freeze` does not.
 - `controller` alone turns a mean power into a gain, without any audio filter.
 - `workspace<Channels, Groups>`: all the memory of a band, where the counts are known.
+- `config::bass_notes` and `config::hiss`: settings to begin with, by what is to be caught.
+  Their levels are proposals, to be changed by ear.
 
 As an effect in a chain it is `audio`'s `hold_back`, whose threshold counts a full-scale
-sine as 0 dB.
+sine as 0 dB. Music that makes room for a voice is `audio`'s `duck`.
 
 API: `vtr/audio_dynamics/band.hpp` (all of it: `config`, `prepare`, `prepared`,
 `requirements`, `link_layout`, `workspace`, `workspace_view`, `processor`),

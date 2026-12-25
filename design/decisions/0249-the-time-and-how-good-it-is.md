@@ -1,6 +1,6 @@
 # 0249: The time, where I am, and how good the answer is
 
-- Status: proposed (the PC lead agreed to it, 2026-12-24; auto-accepted once it is built)
+- Status: auto-accepted (built 2026-12-24; the PC lead agreed to it before)
 - Date: 2026-12-24
 - Phase: 12m (batch 8)
 - Governs: `libraries/time/` (the ten libraries below), `platforms/rp2350-gpsdo-hat/`,
@@ -17,9 +17,9 @@ What the owner has said about them:
 
 - 2026-12-12: "I want to develop a GPSDO HAT for a Raspberry Pi. It will use the code in
   this repo when possible." On its three signals: "ensemble clock VS steered OCXO vs GNSS
-  raw -- i like that distinction". On the quartz: "i want to discipline the OCXO". The aim,
-  as `plan/adhoc/gpsdo-hat.md` records it: one clock that is "something better than just
-  picking the best clock". And: "the RP2350 will be running VTR."
+  raw -- i like that distinction". On the quartz: "i want to discipline the OCXO". The
+  aim, as `plan/adhoc/gpsdo-hat.md` records it: one clock that is "something better than
+  just picking the best clock". And: "the RP2350 will be running VTR."
 - 2026-12-16, about hello-web's clock: "`clock.now()` should return RTC time until NTP
   time is available, but also return the 'quality' of the time it is returning"
   (decision 0108, A4).
@@ -37,17 +37,18 @@ in the guide of `clocksim`:
 
 - **One NaN ends the clock.** After the first lock, a pulse whose phase is a NaN goes
   through `gpsdo::discipline`'s tests, since each comparison with it is false. The
-  steering is a NaN from then on, and the mode still says `lock`. `clock_ensemble` does the
-  same. `pps_phase` makes such a phase, marked valid, of a correction that is a NaN. The
-  HAT's firmware cannot get there: its correction is made of integers.
+  steering is a NaN from then on, and the mode still says `lock`. `clock_ensemble` does
+  the same. `pps_phase` makes such a phase, marked valid, of a correction that is a NaN.
+  The HAT's firmware cannot get there: its correction is made of integers.
 - **A knob forgets what it does.** Told one setting each second, with 0.01 ppm of noise,
   `efc_model` had the slope 18 to 28% too small after a day, and with the wrong sign after
   three days, in nine runs of nine.
 - **`phase_noise` alone spoils the crystal's model.** It takes the differences between
   comparisons as independent. Their errors are not: each comparison is in two of them.
 - **A plain history is twice as large as its guide says.** An entry of
-  `stability::history<>` is 16 bytes and not 8: its three empty members are of one type, so
-  each needs an address of its own. The day's record of the guide takes 524 KB, not 262.
+  `stability::history<>` is 16 bytes and not 8: its three empty members are of one type,
+  so each needs an address of its own. The day's record of the guide takes 524 KB,
+  not 262.
 - **The ninth outage is dropped without a word** (`clocksim`).
 
 Bounds: decision 0032 stays (exact integers for what is counted, doubles for estimates,
@@ -60,8 +61,8 @@ does not grow by a byte.
   tests with recorded numbers stand on them. New objects over the same arithmetic leave
   those numbers alone, and whoever needs the lower calls keeps them.
 - **`std::chrono` for times**, as the plan's targets write them. No library header here
-  uses it: decision 0015 has `vtr::time::duration`, made for a machine without an operating
-  system. One spelling in the house is worth more than `30s`.
+  uses it: decision 0015 has `vtr::time::duration`, made for a machine without an
+  operating system. One spelling in the house is worth more than `30s`.
 - **A unit library** (metres, volts, products of units). Four small types hold every
   mistake that the guides found. The rest would be for its own sake.
 - **Only magnitudes with units, and the sign in a comment.** It leaves the mistake that
@@ -129,8 +130,9 @@ does not grow by a byte.
     Until the receiver has told its HDOP, 5 is taken. To both comes the way that it can
     have gone since the second of its sentence, where it tells its speed.
   - A sentence comes some tenths of a second after its second, so the time is good to one
-    second. `pulse(at, {.caught_within = us(5)})`, called with the moment of the receiver's
-    pulse, makes it as good as the program says that it caught it; there is no default.
+    second. `pulse(at, {.caught_within = us(5)})`, called with the moment of the
+    receiver's pulse, makes it as good as the program says that it caught it; there is no
+    default.
   - `second(now)` is the second that the newest sentences stand for, in TAI: the name of
     the pulse before them. After one second there is none, so that a receiver that stops
     does not name the next pulse too.
@@ -141,8 +143,8 @@ does not grow by a byte.
     and `jumped()` tells of it once.
   - A receiver just switched on may not know the leap seconds: its UTC can be off by some
     seconds and step later. Until they are known, `good_to` for UTC has 3 s more. They are
-    known when `$PSTMUTC` says that they are valid, after 12.5 minutes with a fix, which is
-    how long GPS takes to send them once, or when the program says so.
+    known when `$PSTMUTC` says that they are valid, after 12.5 minutes with a fix, which
+    is how long GPS takes to send them once, or when the program says so.
 - **7. Around it:** `nmea::decode<gga>(sentence)`; `degrees(coordinate)` in a header of
   its own; decoders for VTG, GLL, GST and TXT, which `receiver` uses or people ask for
   first, in the fuzz target as the others are; `timebase::civil(utc)` with `hour`,
@@ -164,8 +166,8 @@ does not grow by a byte.
     timer, which it knows from the frequency; and how large an error of the receiver is
     that lasts. For this it multiplies each surprise by the one four seconds before and
     averages over four hours; errors that are independent cancel in that and lasting ones
-    do not. `status().lasting` reports it. The loop allows the smaller of what it finds now
-    and what it had found an hour ago, so that a receiver that begins to lie does not
+    do not. `status().lasting` reports it. The loop allows the smaller of what it finds
+    now and what it had found an hour ago, so that a receiver that begins to lie does not
     teach it to believe the lie. A program that knows the size says `.lasting = ns(1)`,
     and then nothing is searched. A quartz can find it only if it is steadier than the
     pulses for five minutes or more. A TCXO is not: the filter follows the lasting error,
@@ -198,8 +200,8 @@ does not grow by a byte.
     not built: with `clock` there, only a program that wants the parts calls the loop.
 - **20. The three times apart: `gpsdo::ensemble_clock`**, in
   `<vtr/gpsdo/ensemble_clock.hpp>`, is `clock_ensemble` in the same words, and it is the
-  owner's own clock: "ensemble clock VS steered OCXO vs GNSS raw", as something better than
-  picking the best of them. (`gpsdo::ensemble` is taken: the filter of two quartzes.)
+  owner's own clock: "ensemble clock VS steered OCXO vs GNSS raw", as something better
+  than picking the best of them. (`gpsdo::ensemble` is taken: the filter of two quartzes.)
   - *What it is told:* a list of `gpsdo::receiver{.jitter = ns(5)}` and
     `gpsdo::second_clock{.quartz = quartz::tcxo, .jitter = ps(40)}`. No square, no `q1`.
     Which quartz they are all read against, the `clock` that it is given knows.
@@ -209,21 +211,33 @@ does not grow by a byte.
     the object is made and not kept.
   - *What it does:* `second(clock, seen)` once a second, after the `gpsdo::clock` that
     steers the quartz. `seen` has one `clock_reading` for each member, the clock's own
-    receiver too if it is one: the clock may follow a receiver that is not in the list. The
-    steering it takes from the clock.
-  - *What it tells:* `times()`, with `.ensemble`, `.quartz` and `.receiver`: how far each is
-    from the time that this object holds for true, each with its `good_to`. And who is to
-    blame when one is off, by its place in the list, with `describe`.
-  - *A lasting error* goes into the variance of each pulse, as in `clock`, and once for all
-    who share a sky. As a state of the filter it was worse both ways that were tried: one
-    for each sky held the promise 84.9% of the time at 3 ns, one for each receiver held it
-    but was 1.65 ns off on a plain day, where this is 0.47.
-  - *Who was found wrong*, while another receiver was right, has no say until its mean over
-    a minute agrees with the rest. `clock_ensemble` takes it back at its new place after a
-    minute; with a receiver that drifts by 0.02 ns/s the promise then held 70.6% of the
-    time, and now 98.9%. When nobody else is left the ensemble grows unsure, and believes
-    that one again when its error is no more than that.
-  - *Two receivers* that drift apart cannot be told apart; the guide asks for three.
+    receiver too if it is one: the clock may follow a receiver that is not in the list.
+    The steering it takes from the clock.
+  - *What it tells:* `times()`, with `.ensemble`, `.quartz` and `.receiver`: how far each
+    is from the time that this object holds for true, each with its `good_to`. And who is
+    to blame when one is off, by its place in the list, with `describe`.
+  - *A lasting error* goes into the variance of each pulse, as in `clock`, and once for
+    all who share a sky. As a state of the filter it was worse both ways that were tried:
+    one for each sky held the promise 84.9% of the time at 3 ns, one for each receiver
+    held it but was 1.65 ns off on a plain day, where this is 0.47.
+  - *Who was found wrong*, while another receiver was right, has no say until its mean
+    over a minute agrees with the rest. `clock_ensemble` takes it back at its new place
+    after a minute; with a receiver that drifts by 0.02 ns/s the promise then held 70.6%
+    of the time, and now 98.9%. When nobody else is left the ensemble grows unsure, and
+    believes that one again when its error is no more than that.
+  - *Two receivers* that drift apart are told apart by the quartz, if its data sheet
+    allows it: of each receiver we compare how far the quartz went against it in the last
+    1, 2, 4, ... 32 minutes with the stretch before. The one is named if the two differ by
+    six standard deviations of what the quartz does by itself. Otherwise `fault()` is
+    `blame::either`, both keep their say, and `good_to` has half of what lies between them
+    as one more standard deviation. Before, the filter's own test gave a name, and with
+    an ovenized quartz it was wrong in 10 of 24 days at 0.03 ns/s and 17 of 24 at 0.01;
+    with a TCXO in 12 of 24 at 1 ns/s, and `good_to` held there 31% to 57% of the time.
+    Now none of 576 days (12 rates from no drift to a jump of 100 ns, both kinds of
+    quartz) has a wrong name, and it holds 98.6% or more in each row. An ovenized quartz
+    names the right one in 24 of 24 days at 0.05, 0.1 and 0.3 ns/s; a TCXO names only what
+    jumps. (Considered: never to give a name. The quartz can do better, and the ensemble
+    with it: 6 ns off at worst at 0.1 ns/s, not 30.) The guide still asks for three.
 - **9. `servo::clock_steering`** takes `{.time_constant, .at_most}` and an `offset`, so it
   cannot be connected backwards. `at_limit_for()` tells for how long it has pulled as
   hard as it may, and `refused()` counts. `servo::controller` is the same for a valve or a
@@ -246,8 +260,8 @@ does not grow by a byte.
   receiver can lose the sky, jump, miscount its seconds, meet a leap second, and have an
   error that lasts. No board has `truth()`, the true time, and `off(said)`, how wrong a
   clock is that says `said` for the timer's count.
-- **13. Outages** are `{.from, .lasting, .every}`, so one entry is one each month for good.
-  `add_outage` returns whether it was kept, and the compiler insists on a look.
+- **13. Outages** are `{.from, .lasting, .every}`, so one entry is one each month for
+  good. `add_outage` returns whether it was kept, and the compiler insists on a look.
 
 ### Readings and records: `robust`, `stability`, `estimation`, `oscillator`
 
@@ -261,15 +275,23 @@ does not grow by a byte.
   `skip()` is a hole: a difference that would need the missing reading is left out, and no
   other. The value of a record without a hole is today's `adev`, to the bit, for readings
   in whole picoseconds. `left_alone<14'400, 3600>`, the longest time alone and the time it
-  learns before, is the same over `holdover`. In the present `holdover`, a history that is
-  too small says `history_too_small`, and `reset` comes. The plain entry becomes 8 bytes.
-- **16. `estimation::clock_filter`** is made of a kind of clock and two bounds. `add` tells
-  what became of a reading: used, left out, or that the filter started again, because
-  eight in a row were left out and they cannot all be wrong. A bound of zero stops the
-  program at the start, as an ensemble's bad configuration does, instead of a `bool`.
+  learns before, is the same over `holdover`. Its times alone stand in the configuration,
+  `.after`, and not in `table()`, which the proposal had: at each of them a reading is
+  compared with what was learned that long ago, and the record is not kept to go back to.
+  In the present `holdover`, a history that is too small says `history_too_small`, and
+  `reset` comes. The plain entry becomes 8 bytes.
+- **16. `estimation::clock_filter`** is made of a kind of clock and two bounds. `add`
+  tells what became of a reading: used, left out, or that the filter started again,
+  because eight in a row were left out and they cannot all be wrong. A bound of zero stops
+  the program at the start, as an ensemble's bad configuration does, instead of a `bool`.
+  A reading says how good it is with `.jitter`, one standard deviation, the word that
+  `gpsdo` has for it (the proposal's `.give_or_take` was a second word for one thing).
 - **17. `oscillator::crystal`** learns a crystal's curve from the offsets themselves, so
   `compared_to` can be set alone. `predict` gives a rate, `within`, and whether it has
-  seen that temperature. `oscillator::steadiest<2>` chooses, with one statistic for each
+  seen that temperature. The configuration has the thermometer's jitter too, 0.1 K if the
+  program says nothing: in a cellar that is always as warm, the jitter looks like a
+  temperature that changes and a rate that does not, and without it the model was sure and
+  wrong (the evidence). `oscillator::steadiest<2>` chooses, with one statistic for each
   oscillator, at the span that it is told in seconds.
 
 ### The HAT: `hatproto`, the firmware
@@ -279,18 +301,23 @@ does not grow by a byte.
   in units (`second->gnss_pulse()`, `good_to()`, `time()`), so that the firmware's integer
   path does not change (built so; the proposal was a type in place of `scaled_ns`);
   `text_reader` for `$PVTRT`, `$PVTRS`, `$PVTRX` and the board's answers, on `nmea`'s
-  framer, which takes only a line that is spelled as the board spells it; and two
-  programs for the Pi, `hatproto_watch` and `hatproto_say`, that read standard input and
-  write standard output, so that they need no code for a port. The wire has one standard
+  framer, which takes only a line that is spelled as the board spells it; and two programs
+  for the Pi, `hatproto_watch` and `hatproto_say`, that read standard input and write
+  standard output, so that they need no code for a port. The wire has one standard
   deviation. The records' `good_to()` gives 19 times in 20, and the raw field gets "sigma"
-  into its name. `hatproto_watch` prints what the owner asked for by name, "PPS was at your
-  clock X" (`$PVTRX`), from a recorded file; its guide says that the firmware does not send
-  that line yet.
+  into its name. `hatproto_watch` prints what the owner asked for by name, "PPS was at
+  your clock X" (`$PVTRX`).
 - **19. The firmware** keeps its two DACs, its converters and its integer path. Of item 18
-  it takes the fields' names and no code: it writes records, and the Pi reads them.
-  `gpsdo::clock` is not for it: it is for one DAC and one timer. Its twin holds the
-  promise: the truth lies within the `good_to()` that the host reads 95 times in 100 or
-  more.
+  it takes the fields' names and no code: it writes records, and the Pi reads them. It
+  sends `$PVTRX` each second, and answers the Pi's commands. The count is the one at which
+  the second began, not the one at the pulse of an output: that pulse is late or early by
+  an offset which the board tells anyway, and one instant serves every pulse. A count is
+  told only without doubt: after a gap it begins again at 0, and a guess of the cycles
+  that were missed is never made. A new delay is told to the loop as a zero that moved, so
+  that it blames nobody (the alternative, to let it follow as after a jump of the
+  receiver, leaves the clock without pulses for the time of the doubt). `gpsdo::clock` is
+  not for it: it is for one DAC and one timer. Its twin holds the promise: the truth lies
+  within the `good_to()` that the host reads 95 times in 100 or more.
 
 ### What "good to" means
 
@@ -318,21 +345,23 @@ The promise is counted on the bench, for each object and each row that it can me
 normal day; the recovery after an outage; a jump that is followed; a lasting error of 1
 and of 3 ns; a quartz at the good and at the bad end of its name, and one worse than it;
 one hour and eight hours alone; the first hour; leap seconds unknown. The bench's kinds of
-quartz are numbers of their own, not the clock's. A row has 95 of 100 or more, or the guide
-says what the figure does not cover.
+quartz are numbers of their own, not the clock's. A row has 95 of 100 or more, or the
+guide says what the figure does not cover.
 
 ### What each keeps in memory
 
-| | bytes, estimated | grows with |
+Measured with GCC 14 on a 64-bit machine:
+
+| | bytes | grows with |
 |---|---|---|
 | `nmea::receiver` | 808 | the longest sentence |
-| `gpsdo::clock` | 4984 (measured, 64 bits), of which `discipline` 4232 | nothing |
-| the search for a lasting error in it | 80 | nothing |
-| `outliers<31>` | 800 | the window |
-| `steadiness<10'000>` | 263,000 | twice the longest span, to a power of two |
-| `left_alone<14'400, 3600>` | 1,312,000 | both, together, to a power of two |
-| `steadiest<2>` over 16 s | 33,000; two of today's are 134,000 | the oscillators, the window |
-| `clock_filter`, `crystal` | 200, 400 | nothing |
+| `gpsdo::clock` | 4984, of which `discipline` 4232 | nothing |
+| `gpsdo::ensemble_clock<2>`, `<4>` | 10,200 and 19,696 | the members |
+| `outliers<31>`, `creep` | 536, 96 | the window; nothing |
+| `steadiness<10'000>` | 161,072 | twice the longest span |
+| `left_alone<14'400, 3600>` | 1,345,112 | both, together, to a power of two |
+| `steadiest<2>` | 33,056; two `pps_statistics<7, 1024>` are 101,568 | the oscillators |
+| `clock_filter`, `crystal` | 128, 416 | nothing |
 
 `steadiness` and `left_alone` are for a `static`, and their comments say so.
 
@@ -354,23 +383,23 @@ says what the figure does not cover.
 
 - The present functions keep their tests, and those that get the NaN's test are compared
   with the old code's over a day of finite input, every output, bit by bit.
-- `steadiness` with holes: against `tests/reference.py`, which computes from the
-  definition with Python's fractions and leaves out the same terms. Its ranges: against
-  counts over 1000 made-up records of each kind of noise.
+- `steadiness` with holes: against the definition, summed in the test in `long double`
+  over the terms that have their three readings; without holes against `adev`, bit by bit.
+  Its ranges: against counts over 1000 made-up records of each kind of noise.
 - `format` and `civil`: against Python's `datetime` for every day from 1972 to 2100 and
   around every leap second. `within_metres` and `good_to`: by counts on the bench.
-- `clock_filter` and `crystal`: against the same recursion in `mpmath` with 50 digits, and
-  by how often the truth was within what they claim.
+- `clock_filter` and `crystal`: against the same recursion in decimal arithmetic of 50
+  digits (Python's `decimal`), and by how often the truth was within what they claim.
 - `gpsdo::clock`: against `discipline` on the same pulses, and the table of decision
   0032's amendment again with what it finds out by itself.
 
 ### In two parts
 
-**Part one: the time itself.** Items 1 to 13, 19 and 20. It goes first, because every other
-library takes its units, and because it is what the owner spoke of. In this order, each
-able to land by itself: the defects; the units; `nmea::receiver`; `clocksim`; `servo`;
-`gpsdo::clock`; `gpsdo::ensemble_clock`; the firmware. If it grows, the cut is after
-`gpsdo::clock`.
+**Part one: the time itself.** Items 1 to 13, 19 and 20. It goes first, because every
+other library takes its units, and because it is what the owner spoke of. In this order,
+each able to land by itself: the defects; the units; `nmea::receiver`; `clocksim`;
+`servo`; `gpsdo::clock`; `gpsdo::ensemble_clock`; the firmware. If it grows, the cut is
+after `gpsdo::clock`.
 
 **Part two: what readings tell.** Items 14 to 18: `robust`, `stability`, `estimation`,
 `oscillator`, `hatproto`.
@@ -386,9 +415,9 @@ able to land by itself: the defects; the units; `nmea::receiver`; `clocksim`; `s
 
 ## Consequences
 
-A first program for a clock names four things that are on data sheets. The new objects cost
-their users the memory above and a layer to read. There are two ways to each result, and
-the guides show the new one first and the lower one under a heading of its own.
+A first program for a clock names four things that are on data sheets. The new objects
+cost their users the memory above and a layer to read. There are two ways to each result,
+and the guides show the new one first and the lower one under a heading of its own.
 
 A loop that finds a lasting error by itself is slower to see a slow lie of a receiver that
 has one: see the evidence. The guide has to say so, and `status().lasting` lets a program
@@ -404,8 +433,8 @@ We revisit item 8's four seconds and four hours when a real receiver's record ex
 
 Scratch probes on this branch, GCC 14, simulated clocks (`clocksim`), before any source.
 
-**The lasting error.** A receiver with 2 ns of independent error, told as 2.1, and one that
-lasts besides. Refusals a day, 6 runs of 5 days each:
+**The lasting error.** A receiver with 2 ns of independent error, told as 2.1, and one
+that lasts besides. Refusals a day, 6 runs of 5 days each:
 
 | the lasting error | told nothing | told three times it | finds it out | what it found | worst error, told and finding |
 |---|---|---|---|---|---|
@@ -428,17 +457,17 @@ the median of 21 runs and the slowest in brackets:
 | by 5 ns | 12 (20) | 14 (23) | 50 (371), and in 3 of 21 never | 44 (376), and in 2 of 21 never |
 | by 20 ns | 4 (4) | 4 (4) | 4 (4) | 4 (4) |
 
-So most of the price is the allowance's and not the search's. The two slow drifts that were
-missed are the search's: it took the drift for a lasting error. The hour that item 8 looks
-back is against that, and was not in this probe.
+So most of the price is the allowance's and not the search's. The two slow drifts that
+were missed are the search's: it took the drift for a lasting error. The hour that item 8
+looks back is against that, and was not in this probe.
 
 **The knob.** Nine runs, learned at five settings and then told one each second, noise of
 0.01 ppm. The slope over the true one: at the start both 0.97 to 1.00; after a day
 `efc_model` 0.72 to 0.82, and after three days -9 to -46. The new rule keeps 0.97 to 1.00
 for 30 days, and follows an ageing of 1 part in 10^9 a day to 0.25 parts in 10^9.
 
-**The crystal.** 200 made-up crystals, a week of comparisons each ten minutes. The error at
-5 C that 19 of 20 stayed within, in seconds a day:
+**The crystal.** 200 made-up crystals, a week of comparisons each ten minutes. The error
+at 5 C that 19 of 20 stayed within, in seconds a day:
 
 | comparisons good to, temperatures seen | today's defaults | `phase_noise` set | new | right within its claim, of 1200 |
 |---|---|---|---|---|
@@ -447,8 +476,35 @@ for 30 days, and follows an ageing of 1 part in 10^9 a day to 0.25 parts in 10^9
 | 50 ms, 9 to 25 C | 0.25 | 1.33 | 0.20 | 1135 (95%) |
 | 50 ms, a cellar | 76 | 1.03 | 0.76 | 1155 (96%) |
 
-**The firmware before**, `gpsdo_hat_fw` on qemu-cortex-m at ba89e06cb: 71,728 bytes of
-code, 13,536 of constants, 54,880 of data and zeroed data besides the stack. Its README
-says 66.2 and 13.5 KiB, which is out of date. The same figures, and the instructions that
-`gpsdo_hat_bench` takes for one second (`tools/perf/insn.py`), are compared before and after. Not measured yet: the new objects' memory (the table above adds up today's parts, on
-64 bits), and what `gpsdo::clock` costs a small chip each second.
+The thermometer of that probe was exact. As it was built, the kind's spreads are those of
+the data sheets, and the thermometer jitters by 0.1 K, which the model is told. The same
+count, with the test in the tree:
+
+| comparisons good to, temperatures seen | the error at 5 C | right within its claim, of 1200 |
+|---|---|---|
+| 0.01 ms, 9 to 25 C | 0.002 | 1139 (95%) |
+| 0.01 ms, a cellar, always 12 C | 0.81 | 1199 |
+| 1 ms, 9 to 25 C | 0.005 | 1141 (95%) |
+| 1 ms, a cellar, 11.7 to 12.3 C | 0.035 | 1200 |
+| 1 ms, a cellar, always 12 C | 0.75 | 1199 |
+| 50 ms, 9 to 25 C | 0.081 | 1186 (99%) |
+| 50 ms, a cellar, always 12 C | 0.28 | 1200 |
+
+A model that took the thermometer at its word was right within its claim 0.1% to 19% of
+the time in the cellar that is always as warm.
+
+**Two receivers, of which one drifts.** The clock's quartz is the third witness. 24 days
+for each rate of drift, 576 days in all, named the wrong receiver in none. With an oven
+the right one is named in 24 of 24 from 0.05 to 0.3 ns/s and from 10 ns/s on, in 13 of 24
+at 1 ns/s and 3 of 24 at 3 ns/s (those runs end within a minute); at 0.03 ns/s and less
+`fault()` says that it is one of the two and that it cannot tell. The truth was within
+`good_to` in 98.6% or more of each row. A quartz without an oven names jumps only. Before,
+two receivers named the wrong one 1 day in 24 at 0.1 ns/s and 17 in 24 at 0.01 ns/s, and
+the truth was within `good_to` in 85% and 39%.
+
+**The firmware**, `gpsdo_hat_fw` on qemu-cortex-m. "PPS was at your clock X" and the Pi's
+commands took it from 71,812 to 76,308 bytes of code (+4,496), +400 of constants and +784
+of data and zeroed data. The instructions of one second, counted on `gpsdo_hat_bench` with
+`tools/perf/insn.py`: the measurement from 39,483 to 39,842, the whole composition on its
+twin from 459,322 to 462,987, and 20,839 to count the Pi's clock. Not measured: what
+`gpsdo::clock` costs a small chip each second.

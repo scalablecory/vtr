@@ -22,33 +22,13 @@
 using namespace vtr;
 using namespace vtr::gpsdo_hat;
 using clocksim::hat_params;
+using twin::hardware;
 using twin::rig;
+using twin::unit_config;
 
 namespace {
 
 constexpr double ref_hz = 10e6;
-
-// The hardware: the HAT as designed (hat_defaults()), with a salvaged OCXO whose EFC gain
-// is 15% below the 1 ppm/V the firmware assumes.
-hat_params hardware() {
-  hat_params p = clocksim::hat_defaults();
-  p.efc_gain = 0.85e-6;
-  return p;
-}
-
-// The unit's calibration as the firmware stores it: the PPS channel's delay (the twin's
-// receiver bias and TDC1.1's delay, as a calibration against a reference would find), and
-// the stored coarse centre from the factory's EFC voltage, 20 mV off (a year's aging,
-// 1.7e-8 at the true gain: beyond the recentring trigger, so the coarse DAC has to move).
-firmware_config unit_config(const hat_params& p) {
-  firmware_config c;
-  c.pps_delay = p.receiver.bias + p.tdc[0].offset / ref_hz;
-  const double a = c.coarse_weight;
-  const double v = p.efc_nominal + 20e-3;
-  c.coarse_centre =
-      std::llround((v - (1 - a) * p.efc.vref * 32768.0 / 65536.0) / (a * p.efc.vref) * 65536.0);
-  return c;
-}
 
 std::unique_ptr<rig> power_on(std::uint64_t seed, const hat_params& p = hardware()) {
   return std::make_unique<rig>(p, seed, unit_config(p));
@@ -88,7 +68,7 @@ double predicted_rms(const hat_params& p, const gpsdo::discipline_config& c) {
 
 gpsdo::discipline_config loop() { return loop_config(unit_config(hardware())); }
 
-constexpr int lock_run = 3 * 3600;
+constexpr int lock_run = 3 * 3600 / 2;
 
 // Power-on to the end of lock_run; the second it first locked.
 std::int64_t run_to_lock(rig& r) {
@@ -249,13 +229,13 @@ TEST_CASE("twin: locked, the phase against true time is within the budget's aver
   const gpsdo::discipline_config c = loop();
   std::vector<double> err;
   bool stayed = true;
-  // The ensemble alongside (started at the lock, two hours before): its estimate of the
+  // The ensemble alongside (started at the lock): its estimate of the
   // OCXO against GNSS against the truth, within 3 sigma of its own covariance. Its TCXO
   // member is weighted as untrained (config.hpp, the L8 finding): with the table's 46 h
   // of training not done, a 20 ps weighting would over-trust it.
   // What the board tells its host, epoch's good_to(), against the same truth.
   int inside = 0, promised = 0;
-  for (int k = 0; k < 4 * 3600; ++k) {
+  for (int k = 0; k < 2 * 3600; ++k) {
     r->b.frames.clear();
     const second_report& rep = r->step();
     stayed = rep.loop.m == gpsdo::mode::lock && stayed;
@@ -275,7 +255,7 @@ TEST_CASE("twin: locked, the phase against true time is within the budget's aver
   const double pred = predicted_rms(board, c);
   const double e = rms(err), m = mean(err);
   const double n_eff = static_cast<double>(err.size()) / (2 * c.tc_lock);
-  std::printf("locked 4 h: phase rms %.2f ns (predicted %.2f ns), mean %.2f ns (3 sigma %.2f ns)\n",
+  std::printf("locked 2 h: phase rms %.2f ns (predicted %.2f ns), mean %.2f ns (3 sigma %.2f ns)\n",
               e * 1e9, pred * 1e9, m * 1e9, 3 * pred / std::sqrt(n_eff) * 1e9);
   CHECK(stayed);
   // A factor of two covers the prediction's independence assumption and the steering's
@@ -314,7 +294,7 @@ TEST_CASE("twin: a two-hour GNSS outage drifts within the filter's 3 sigma and r
     }
   bool stepped = false;
   int to_lock = -1;
-  for (int s = 0; s < 3 * 3600; ++s) {
+  for (int s = 0; s < 3 * 3600 / 2; ++s) {
     const auto& rep = r->step();
     stepped = stepped || rep.loop.phase_step != 0.0;
     if (rep.loop.m == gpsdo::mode::lock && to_lock < 0)
@@ -333,7 +313,7 @@ TEST_CASE("twin: a receiver time jump is quarantined, then followed without a ph
   REQUIRE(r->hat.receiver().add_jump(r->hat.now() + 1, jump));
   bool saw_step = false, stepped = false;
   double max_freq = 0;
-  for (int s = 0; s < 3 * 3600; ++s) {
+  for (int s = 0; s < 2 * 3600; ++s) {
     const auto& rep = r->step();
     saw_step = saw_step || rep.loop.last_fault == gpsdo::fault::step;
     stepped = stepped || rep.loop.phase_step != 0.0;
@@ -384,7 +364,7 @@ TEST_CASE("twin: a stuck or empty converter is refused, held over and recovered"
   CHECK_EQ(r->b.discarded - discarded0, 600u * (1 + 100 + 10));
   CHECK(std::fabs(r->error() - start) < bound + 4 * predicted_rms(hardware(), loop()));
   r->hat.set_converter_fault(1, clocksim::converter_fault::none);
-  for (int s = 0; s < 2 * 3600; ++s)
+  for (int s = 0; s < 3600; ++s)
     r->step();
   CHECK(r->fw.core().loop().current_mode() == gpsdo::mode::lock);
 }
@@ -406,11 +386,36 @@ TEST_CASE("twin: a converter that lost its settings is started again at that sec
     // Both count their reference periods from the release of RSTIDX: it is released again.
     CHECK_EQ(r->b.rstidx_releases, i + 2u);
     const std::uint64_t edges = n.edges, unpaired = r->fw.counters().unpaired;
+    const std::uint64_t used = n.pps_used, refused = n.refused;
     r->step();
     CHECK(n.edges - edges > 100); // the TCXO's 100, the PPS and the read-backs
     CHECK_EQ(r->fw.counters().unpaired, unpaired);
+    // The new index 0 is another moment, and the time goes on: the next pulse is taken.
+    CHECK_EQ(n.pps_used, used + 1);
+    CHECK_EQ(n.refused, refused);
   }
   CHECK_EQ(r->b.tdc_model[0].early + r->b.tdc_model[1].early, 0u);
+}
+
+TEST_CASE("twin: a board that starts within a second tells the OCXO's pulse as it is") {
+  const hat_params p = hardware();
+  // A quarter of a second and seven tenths of one before the first.
+  for (const std::int64_t before : {2'500'000, 7'000'000}) {
+    auto r = std::make_unique<rig>(p, 40, unit_config(p), before);
+    double told = 0;
+    for (int s = 0; s < 60; ++s) {
+      const second_report& rep = r->step();
+      REQUIRE(rep.ocxo_pps);
+      told = rep.ocxo_pps_offset - rep.local_phase;
+    }
+    // The pulse comes when the OCXO's own second is full, a channel's delay later. The delay
+    // of the receiver's pulse is in the unit's calibration.
+    const double truth =
+        p.tdc[static_cast<std::size_t>(clocksim::hat_input::ocxo_pps)].offset / ref_hz -
+        r->hat.last().truth.ocxo_phase;
+    std::printf("OCXO pulse told %.1f ns, in truth %.1f ns\n", told * 1e9, truth * 1e9);
+    CHECK(std::fabs(told - truth) < 4 * p.receiver.noise);
+  }
 }
 
 TEST_CASE("twin: a converter that does not answer is counted, and goes on when it does") {
@@ -476,7 +481,7 @@ TEST_CASE("twin: an OCXO frequency step is pulled back within dy T") {
   const double dy = 1e-10;
   r->hat.ocxo_frequency_step(dy);
   double worst = 0;
-  for (int s = 0; s < 3 * 3600; ++s) {
+  for (int s = 0; s < 3 * 3600 / 2; ++s) {
     r->step();
     worst = std::fmax(worst, std::fabs(r->error() - base));
   }

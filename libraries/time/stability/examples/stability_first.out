@@ -1,6 +1,7 @@
-over        rate changes by
-    1 s     5.2e-08
-   10 s     5.2e-09
-  100 s     5.2e-10
- 1000 s     1.1e-10
-10000 s     2.9e-10
+41 of 86400 seconds missing
+over        rate changes by   19 times in 20 from, to
+    1 s     5.21e-08          5.18e-08  5.25e-08
+   10 s     5.19e-09          5.16e-09  5.22e-09
+  100 s     5.23e-10          5.19e-10  5.26e-10
+ 1000 s     1.10e-10          9.49e-11  1.30e-10
+10000 s     2.87e-10          1.87e-10  6.07e-10

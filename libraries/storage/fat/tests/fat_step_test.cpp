@@ -136,6 +136,9 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
   };
   const named ops[] = {
       {"create", [](volume_fs& f) { return plain(f.create("/d/a new file's name.txt")); }, 3000},
+      {"whole",
+       [](volume_fs& f) { return wait(f.drive.dev, f.vol.create("/d/a new file's name.txt")); },
+       3000},
       {"mkdir", [](volume_fs& f) { return plain(f.mkdir("/d/dir")); }, 3000},
       {"append",
        on_f([](volume_fs& f, fat::file& h) { return plain(f.write(h, h.size, pattern(1, 2000))); }),

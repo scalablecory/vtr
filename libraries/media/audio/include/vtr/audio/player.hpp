@@ -17,6 +17,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -26,6 +27,7 @@
 #include <vtr/audio/error.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/fmath/fmath.hpp>
+#include <vtr/signal_resample/resampler.hpp>
 
 namespace vtr::audio {
 // How a sound is played: `again` starts it from the front whenever it has ended. Nothing is
@@ -34,9 +36,64 @@ struct playback {
   bool again = false;
 };
 
-// Plays sounds of one sample rate for `Room` loudspeakers at most. A mono sound goes to every
-// loudspeaker; any other needs as many channels as the player has.
+namespace detail {
+// What a voice of a sound with another sample rate needs: the sound at the player's rate.
 template <unsigned Room>
+class converted_voice {
+public:
+  static bool possible(double from, double to) noexcept {
+    return !signal_resample::refused(from, to);
+  }
+  // Begins a sound, for rates that are possible. Returns how many frames it has at the new one.
+  std::uint64_t begin(double from, double to, unsigned channels, std::size_t frames) noexcept {
+    at_ = 0;
+    to_ = signal_resample::resampler<Room>(from, to, channels);
+    return to_.length(frames);
+  }
+  // The next frame of `sound`, which begins again at its end if `again`. For no more frames
+  // than there are.
+  void next(std::span<const float> sound, bool again, std::span<float> frame,
+            std::size_t& replaced) noexcept {
+    const std::uint64_t before = to_.replaced();
+    // Not for ever: a frame needs a few hundred of another rate at most, and each turn of a loop
+    // has one or more.
+    while (true) {
+      const auto step = to_.process(sound.subspan(at_), frame);
+      at_ += step.taken * frame.size();
+      if (step.given > 0)
+        break;
+      if (!again) {
+        (void)to_.end(frame);
+        break;
+      }
+      at_ = 0;
+    }
+    replaced += static_cast<std::size_t>(to_.replaced() - before);
+  }
+
+private:
+  signal_resample::resampler<Room> to_{1, 1, 1};
+  std::size_t at_ = 0; // the next sample that goes in
+};
+} // namespace detail
+
+// Which sounds a player takes. `any_rate`: a sound with another sample rate than the player's
+// is made into one of that rate while it plays (by signal-resample). That needs 3.7 KB for two
+// channels in each of the four voices, and links a table of 60 KB, `resampler_filter_table`.
+struct any_rate {
+  template <unsigned Room>
+  using voices = std::array<detail::converted_voice<Room>, 4>;
+};
+// `same_rate`: only sounds of the player's own rate, and `play` refuses others. For a small
+// chip whose sounds are made for it: `player<2, same_rate>` has neither the memory nor the table.
+struct same_rate {
+  template <unsigned Room>
+  struct voices {};
+};
+
+// Plays sounds of any sample rate for `Room` loudspeakers at most. A mono sound goes to every
+// loudspeaker; any other needs as many channels as the player has.
+template <unsigned Room, class Rates = any_rate>
 class player {
   static_assert(Room > 0, "a player needs room for a channel");
 
@@ -57,7 +114,9 @@ public:
   // in 10 ms. A sound that does not begin near silence (-40 dB) comes in 10 ms, since it would
   // click. An empty one has ended at once.
   //
-  // Errors, and nothing changes: `other_rate`, `other_channels`, `partial_frame`.
+  // Errors, and nothing changes: `other_channels`, `partial_frame`, and `other_rate` for a rate
+  // that is not from 1 to 4,000,000 or 256 times the player's or more, or its 256th; with
+  // `same_rate`, for every other rate.
   template <whole_sound Sound>
   [[nodiscard]] std::expected<void, error> play(const Sound& sound, playback how = {}) noexcept {
     const auto made = voice_for(sound, how);
@@ -110,9 +169,9 @@ public:
     for (; !block.empty(); block = block.subspan(form_.channels)) {
       std::array<double, Room> sum{};
       const auto frame = std::span(sum).first(form_.channels);
-      for (voice& one : voices_)
-        if (one.frames > 0)
-          one.add_to(frame, replaced);
+      for (std::size_t n = 0; n < voices_.size(); ++n)
+        if (voice& one = voices_[n]; one.frames > 0)
+          add(one, n, frame, replaced);
       for (unsigned channel = 0; channel < form_.channels; ++channel)
         block[channel] = static_cast<float>(detail::finite(frame[channel], replaced));
       if (waits_)
@@ -137,6 +196,8 @@ private:
     double level = 1;                   // now
     double from = 1;                    // where the fade began, for one that goes
     std::uint64_t left = 0, length = 1; // frames of the fade; `left` of 0 is no fade
+    double other = 0;                   // the sound's own rate, if the player has another
+    std::uint64_t remain = 0;           // of a sound with another rate: frames still to be heard
 
     [[nodiscard]] double sample(std::size_t frame, unsigned channel,
                                 std::size_t& replaced) const noexcept {
@@ -160,8 +221,8 @@ private:
       left = length = in;
       goes = true;
     }
-    // Adds the next frame, and is no voice any more after its last one.
-    void add_to(std::span<double> frame, std::size_t& replaced) noexcept {
+    // The level of the next frame, or no voice any more if its fade ends in silence with it.
+    void step_level() noexcept {
       if (left > 0) {
         --left;
         const double part = static_cast<double>(left) / static_cast<double>(length);
@@ -171,11 +232,12 @@ private:
           level = from * quarter;
         else
           level = left == 0 ? 1 : fmath::cos(part * std::numbers::pi / 2);
-        if (goes && left == 0) {
+        if (goes && left == 0)
           frames = 0;
-          return;
-        }
       }
+    }
+    // Adds the next frame, and is no voice any more after its last one.
+    void add_to(std::span<double> frame, std::size_t& replaced) noexcept {
       for (unsigned channel = 0; channel < frame.size(); ++channel)
         frame[channel] += level * sample(at, channel, replaced);
       if (++at < frames)
@@ -191,13 +253,41 @@ private:
     bool fades = false;
     double seconds = shortest_fade_seconds;
   };
+  static constexpr bool converts = std::same_as<Rates, any_rate>;
+  static_assert(converts || std::same_as<Rates, same_rate>, "a player takes any_rate or same_rate");
+
+  // Adds the next frame of the voice at a place.
+  void add(voice& one, std::size_t place, std::span<double> frame, std::size_t& replaced) noexcept {
+    one.step_level();
+    if (one.frames == 0)
+      return;
+    if constexpr (converts)
+      if (one.other != 0)
+        return add_converted(one, converted_[place], frame, replaced);
+    one.add_to(frame, replaced);
+  }
+  static void add_converted(voice& one, detail::converted_voice<Room>& converted,
+                            std::span<double> frame, std::size_t& replaced) noexcept {
+    std::array<float, Room> made{};
+    converted.next({one.samples, one.frames * one.channels}, one.again,
+                   std::span(made).first(one.channels), replaced);
+    for (unsigned channel = 0; channel < frame.size(); ++channel)
+      frame[channel] += one.level * static_cast<double>(made[one.channels == 1 ? 0 : channel]);
+    if (!one.again && --one.remain == 0)
+      one.frames = 0;
+  }
 
   template <whole_sound Sound>
   std::expected<voice, error> voice_for(const Sound& sound, playback how) const noexcept {
     const std::span<const float> samples(sound.samples);
     const audio::form like = sound.form();
-    if (like.rate != form_.rate)
+    const bool other = like.rate != form_.rate;
+    if constexpr (converts) {
+      if (other && !detail::converted_voice<Room>::possible(like.rate, form_.rate))
+        return std::unexpected(error::other_rate);
+    } else if (other) {
       return std::unexpected(error::other_rate);
+    }
     if (like.channels != 1 && like.channels != form_.channels)
       return std::unexpected(error::other_channels);
     if (samples.size() % like.channels != 0)
@@ -205,7 +295,8 @@ private:
     return voice{.samples = samples.data(),
                  .frames = samples.size() / like.channels,
                  .channels = like.channels,
-                 .again = how.again};
+                 .again = how.again,
+                 .other = other ? like.rate : 0};
   }
   [[nodiscard]] std::uint64_t frames_of(double seconds) const noexcept {
     const double bounded = // a time that is no number is the shortest
@@ -233,6 +324,10 @@ private:
     if (asked_.fades)
       fade_out(asked_.seconds);
     *free = asked_.next;
+    if constexpr (converts)
+      if (free->other != 0)
+        free->remain = converted_[static_cast<std::size_t>(free - voices_.begin())].begin(
+            free->other, form_.rate, free->channels, free->frames);
     if (asked_.fades)
       free->come(frames_of(asked_.seconds));
   }
@@ -241,5 +336,9 @@ private:
   std::array<voice, 4> voices_{};
   wish asked_{};
   bool waits_ = false; // `asked_` is to begin as soon as a voice is free
+  // For each voice, if its sound has another rate.
+  [[no_unique_address]] typename Rates::template voices<Room> converted_{};
 };
+template <unsigned Room>
+player(layout<Room>) -> player<Room>;
 } // namespace vtr::audio

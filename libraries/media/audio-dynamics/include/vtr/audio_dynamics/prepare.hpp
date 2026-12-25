@@ -16,6 +16,37 @@ struct config : controller_config {
   double frequency_hz = 120, q = .7;
   bypass_mode bypass = bypass_mode::track;
   friend bool operator==(const config&, const config&) = default;
+
+  // Where to begin, by what is to be caught: `amount` is 1, and each field can be changed. The
+  // levels are for a finished mix, and first proposals. `audio::holding` has the same two.
+  //
+  // A bass line in which the note at `hz` is louder than the rest: each note by itself.
+  static constexpr config bass_notes(double hz) noexcept {
+    config made;
+    made.amount = 1;
+    made.curve = {.threshold_db = -24, .ratio = 10, .knee_db = 6, .range_db = 18};
+    made.fast_seconds = .01;
+    made.body_seconds = .03;
+    made.engage_seconds = .005;
+    made.recover_seconds = .05;
+    made.frequency_hz = hz;
+    made.q = 1.5;
+    return made;
+  }
+  // The hiss of an "s": within a few milliseconds, and nothing is let through.
+  static constexpr config hiss(double hz = 6000) noexcept {
+    config made;
+    made.amount = 1;
+    made.punch_preserve = 0;
+    made.curve = {.threshold_db = -33, .ratio = 4, .knee_db = 6, .range_db = 12};
+    made.fast_seconds = .002;
+    made.body_seconds = .006;
+    made.engage_seconds = .002;
+    made.recover_seconds = .04;
+    made.frequency_hz = hz;
+    made.q = 1;
+    return made;
+  }
 };
 // True for a valid controller configuration with finite positive frequency and q and a
 // known bypass mode; the rate-dependent checks are `prepare`'s.

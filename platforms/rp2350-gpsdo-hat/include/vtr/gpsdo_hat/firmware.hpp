@@ -17,6 +17,7 @@
 //                         its input's next coarse window from the PIO, in order; a result
 //                         without a window is dropped and counted
 //   service_receiver()    bytes from the receiver's UART into its framer
+//   service_host()        the Pi's bytes: each $PVTRC line done and answered
 //   end_second()          after the receiver's report of the second's PPS: the second's
 //                         samples through the loop, the codes to the DACs, the outputs'
 //                         controller, the host's messages; windows left unpaired are
@@ -40,11 +41,13 @@
 #include <string_view>
 #include <utility>
 
+#include <vtr/gpsdo_hat/commands.hpp>
 #include <vtr/gpsdo_hat/config.hpp>
 #include <vtr/gpsdo_hat/host.hpp>
 #include <vtr/gpsdo_hat/measurement.hpp>
 #include <vtr/gpsdo_hat/outputs.hpp>
 #include <vtr/gpsdo_hat/receiver.hpp>
+#include <vtr/nmea/fields.hpp>
 #include <vtr/sciosense/as6500.hpp>
 #include <vtr/serial_bus/serial_bus.hpp>
 #include <vtr/ti/dac8830.hpp>
@@ -73,6 +76,11 @@ concept hat_board =
       { b.tdc_interrupt(1u) } noexcept -> std::same_as<bool>;
       // Bytes waiting from the receiver's UART, copied out.
       { b.receiver_read(rx) } noexcept -> std::same_as<std::size_t>;
+      // Bytes waiting from the Pi's UART, copied out.
+      { b.host_read(rx) } noexcept -> std::same_as<std::size_t>;
+      // The Pi's UART at another rate, once the text given to host_text up to now and right
+      // after this call has gone out. False, changing nothing, for a rate it cannot have.
+      { b.host_baud(115'200u) } noexcept -> std::same_as<bool>;
       { b.host_text(text) } noexcept;
       { b.host_frame(frame) } noexcept;
       // Whether the OCXO may be powered (the Pi booted, enough supply).
@@ -90,6 +98,9 @@ struct firmware_counters {
   std::uint64_t start_attempts = 0;
   std::uint64_t converter_restarts = 0; // converters found without their settings
   std::uint64_t converter_absent = 0;   // seconds in which a silent one did not answer either
+  std::uint64_t commands_done = 0;      // the Pi's commands, by what came of them
+  std::uint64_t commands_refused = 0;   // answered with ERR
+  std::uint64_t commands_garbled = 0;   // $PVTRC lines that were none; not answered
 };
 
 template <hat_board Board, outputs_controller Outputs = no_outputs>
@@ -183,6 +194,13 @@ public:
     }
   }
 
+  void service_host() noexcept {
+    std::array<std::uint8_t, 64> buf{};
+    const std::size_t n = b_->host_read(buf);
+    from_pi_.feed(std::span<const std::uint8_t>(buf.data(), n),
+                  [this](std::string_view line) { answer(line); });
+  }
+
   // Whether the loop runs: the OCXO powered and both converters indexed. The sensors are
   // not needed (the loop runs without a temperature, the host is told).
   [[nodiscard]] bool running() const noexcept { return ocxo_on_ && indexed_; }
@@ -236,6 +254,53 @@ public:
   [[nodiscard]] Outputs& outputs() noexcept { return outputs_; }
 
 private:
+  // One line of the Pi's: done if it is a command, and answered with the command's name.
+  void answer(std::string_view line) noexcept {
+    const auto c = hatproto::parse_command(line);
+    if (!c) {
+      n_.commands_garbled += line.starts_with("$PVTRC") ? 1 : 0;
+      return;
+    }
+    if (is_answer(*c))
+      return;
+    const std::string_view why_not = obey(*c);
+    ++(why_not.empty() ? n_.commands_done : n_.commands_refused);
+    const std::array<std::string_view, 2> said{why_not.empty() ? "OK" : "ERR", why_not};
+    std::array<char, hatproto::max_sentence> text{};
+    const auto size =
+        hatproto::format_command(text, c->name, std::span(said).first(why_not.empty() ? 1 : 2));
+    if (size)
+      b_->host_text(std::string_view(text.data(), *size));
+  }
+  // Does it, or says why not (commands.hpp).
+  std::string_view obey(const hatproto::command& c) noexcept {
+    const std::string_view first = c.args[0], second = c.args[1];
+    if (c.name == "OUTPUT") {
+      if (c.arg_count != 2 || (second != "ON" && second != "OFF"))
+        return refusal::argument;
+      if (host_.send(first, second == "ON"))
+        return {};
+      return first == "OCXO10M" || first == "ENS10M" ? refusal::not_yet : refusal::argument;
+    }
+    if (c.name == "DELAY") {
+      // Up to 100 us: a cable of 20 km.
+      const auto ns = nmea::parse_decimal(first);
+      const auto ps = ns && *ns ? (*ns)->at_scale(3) : std::nullopt;
+      if (c.arg_count != 1 || !ps || *ps < 0 || *ps > 100'000'000)
+        return refusal::argument;
+      meas_.set_pps_delay(static_cast<double>(*ps) * 1e-12);
+      return {};
+    }
+    if (c.name == "BAUD") {
+      const auto rate = nmea::parse_uint(first);
+      if (c.arg_count != 1 || !rate || !*rate ||
+          (**rate != 115'200 && **rate != 230'400 && **rate != 460'800 && **rate != 921'600))
+        return refusal::argument;
+      return b_->host_baud(**rate) ? std::string_view{} : refusal::not_yet;
+    }
+    return c.name == "SURVEY" || c.name == "SAVE" ? refusal::not_yet : refusal::unknown;
+  }
+
   // A converter without its settings measures nothing, and so does one without edges: only
   // the first is started again. The other converter goes on, but its index 0 is a new one.
   void ask_silent_converters() noexcept {
@@ -276,6 +341,7 @@ private:
   std::array<sensor_t, 3> sensor_;
   receiver_link rx_;
   host_link host_;
+  command_lines from_pi_;
   firmware_counters n_{};
   std::array<bool, 3> sensor_up_{};
   std::array<bool, 2> heard_{}; // the converter gave a result since the last second's end

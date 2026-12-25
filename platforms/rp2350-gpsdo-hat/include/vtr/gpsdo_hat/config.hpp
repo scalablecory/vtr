@@ -92,6 +92,10 @@ struct firmware_config {
   // The loop's time constant in lock, s.
   double tc_lock = 1000.0;
 
+  // The clock that the Pi puts on its pin (gpsdo-hat-protocol.md: GPCLK0 at 100 kHz, from
+  // its crystal by a whole divider): a divisor of reference_hz. 0 to measure none.
+  std::uint64_t pi_clock_hz = 100'000;
+
   // How often $PVTRS goes out regardless of change, s.
   std::uint32_t status_every = 10;
 };
@@ -156,6 +160,19 @@ constexpr gpsdo::frequency_config tcxo_config(const firmware_config& c) noexcept
   f.period_den = static_cast<std::uint32_t>(c.tcxo_hz / 2'000'000);
   f.max_offset = 2e-6;
   f.noise = 1e-9;
+  return f;
+}
+
+// The Pi's clock: a crystal of the cheap kind, up to 100 ppm off with its temperature and
+// its age. At 100 kHz a cycle is 10 us, so a gap of 40 ms between two edges is still counted
+// across without doubt; the picker is armed every 10 ms.
+constexpr gpsdo::frequency_config pi_clock_config(const firmware_config& config) noexcept {
+  gpsdo::frequency_config f;
+  f.reference_hz = config.reference_hz;
+  if (config.pi_clock_hz > 0)
+    f.period_num = static_cast<std::uint32_t>(config.reference_hz / config.pi_clock_hz);
+  f.max_offset = 1e-4;
+  f.noise = 10e-9;
   return f;
 }
 

@@ -1,6 +1,7 @@
-// An envelope that comes back still holds the last letter.
+// An envelope that comes back is not empty: what is in it depends on the build.
 #include "post.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 int main() {
@@ -11,7 +12,8 @@ int main() {
   mailbox.clear(); // read, and the envelope is back
 
   vtr::lease next = envelopes.try_acquire();
-  const auto text = next.append(36); // room for 36 bytes, and nothing written yet
-  std::printf("the end of it: %.*s\n", 12, reinterpret_cast<const char*>(text.data() + 24));
+  const auto room = next.append(36); // room for 36 bytes, and nothing written yet
+  const bool empty = std::ranges::all_of(room, [](std::byte b) { return b == std::byte{0}; });
+  std::printf("the envelope is empty: %s\n", empty ? "yes" : "no");
   // guide: end
 }

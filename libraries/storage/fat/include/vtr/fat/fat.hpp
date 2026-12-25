@@ -321,7 +321,16 @@ public:
   // Opens a file or a directory. A file marked read-only opens in any mode, but a write or
   // truncate through the handle, and open_mode::truncate, fail with read_only; remove() does
   // not look at the mark.
+  //
+  // A power cut before the next sync() can leave an empty file of another name where one was
+  // created: the short name that FAT gives a long one (NOTES~1.TXT), without the long one.
+  // create() does not.
   task<result<file>> open(std::string_view path, open_mode m = {});
+
+  // Makes an empty file, or fails with exists. Whatever a power cut does during this call or
+  // later, the file has this whole name or is not there. That costs a sync(); the file itself is
+  // safe after the next one.
+  task<result<void>> create(std::string_view path);
 
   task<result<file>> mkdir(std::string_view path);
 
@@ -608,9 +617,11 @@ private:
   // written there next must not leave its name on a deleted entry's cluster or, for a new
   // directory's `cluster`, on a number mixed from two. `end` (lba 0: none) is a slot that the
   // directory now ends at, though something stands there: it becomes the end mark, as does each
-  // of the slots that holds an entry from behind the old end.
+  // of the slots that holds an entry from behind the old end. `whole`: the slots before the last
+  // one also get the attribute of a long name's part, so that a torn one is never read as a file
+  // with a senseless name; and there is a sync also when the last one had such a part.
   task<result<void>> set_claims(std::span<const slot_pos> slots, std::uint32_t cluster,
-                                slot_pos end);
+                                slot_pos end, bool whole);
 
   // The first cluster in a short entry.
   std::uint32_t first_cluster(const std::byte* entry) const noexcept {
@@ -629,9 +640,12 @@ private:
   bool hide_new_sizes() noexcept;
   void show_new_sizes() noexcept;
 
-  // Makes the entries for `name` in `dir` (long-name slots and the short one).
+  // Makes the entries for `name` in `dir` (long-name slots and the short one). `whole`: for a
+  // caller who then keeps the short one from counting until a sync has saved the others; no cut
+  // leaves another name then.
   task<result<entry_info>> create_entry(const file& dir, std::string_view name,
-                                        std::uint8_t attributes, std::uint32_t cluster);
+                                        std::uint8_t attributes, std::uint32_t cluster,
+                                        bool whole = false);
 
   // The entry at `path`, with its directory and its name there, also when it is not_found.
   [[gnu::noinline]] task<result<entry_info>> locate(std::string_view path, file& dir,
@@ -641,8 +655,9 @@ private:
   // Deletes an entry, and syncs. Its short part goes first and alone: torn off without it, the
   // parts of its long name would leave the file under its short name (NOTES~1.TXT).
   [[gnu::noinline]] task<result<void>> delete_entry(const entry_info& entry);
-  // The entry a rename() makes for a file that has one. Leaving its scope before the rename is
-  // done (an error, a refused frame) takes it back while the device has nothing that counts.
+  // The entry a rename() makes for a file that has one, or create() for a new file. Leaving its
+  // scope before the call is done (an error, a refused frame) takes it back while the device
+  // has nothing that counts.
   // After that needs_repair() is set: with two entries, removing one name would free the
   // clusters of the other, and a file that grew would leave two sizes, which a repair cannot
   // tell apart.
@@ -670,7 +685,7 @@ private:
   bool fsinfo_dirty_ = false;
   block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
-  bool claims_set_ = false;        // set_claims() changed slots, and no sync since has succeeded
+  bool claims_set_ = false;        // set_claims() needs a sync, and none since has succeeded
   std::array<new_file, 8> new_{};  // one more makes a sync
   std::size_t new_count_ = 0;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;

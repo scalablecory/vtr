@@ -1,14 +1,14 @@
-both at 48000 samples a second:
-  second  1 #########
+rain at 44100 samples a second, birds at 48000:
+  second  1 ########
   second  2 #########
   second  3 #########
-  second  4 #########
-  second  5 #################
-  second  6 ####################
+  second  4 ########
+  second  5 ###############
+  second  6 ###################
   second  7 #################
   second  8 #################
   second  9 #################
   second 10 ###############
   second 11 ########
-rain at 44100:
-  rain.wav: this sound has another sample rate than the player
+rain for six loudspeakers:
+  rain.wav: this sound has other channels than the player: it needs as many, or one

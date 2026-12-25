@@ -295,5 +295,11 @@
   "test": "pools_paged_test",
   "filter": "the pool grows past its first slab and gives the slab back",
   "why": "a linked slab does not know the link that points to it, so it cannot be unlinked or given back"
- }
+ },
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    fill_returned(storage, self->size_);", "to": "    (void)0;", "test": "pools_test", "filter": "a Debug build lends no old bytes and no address of the free list", "preset": "linux-gcc", "why": "a Debug build lends a buffer with the text of the one before"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    fill_returned(n, sizeof(node)); // a stride", "to": "    // a stride", "test": "pools_test", "filter": "a Debug build lends no old bytes and no address of the free list", "preset": "linux-gcc", "why": "a lent buffer begins with an address of the free list"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  fill_returned(storage, self.size_);", "to": "  (void)0;", "test": "pools_paged_test", "filter": "a Debug build overwrites a buffer that comes back, in any slab", "preset": "linux-gcc", "why": "a growing pool lends a buffer with the text of the one before"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    return static_cast<std::uint32_t>(stats_.live_bytes / size_);", "to": "    return static_cast<std::uint32_t>(stats_.live_bytes);", "test": "pools_test", "filter": "in_use() counts the buffers that are lent", "why": "in_use() counts bytes, not buffers"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0 && memory.size()", "to": "    VTR_ASSERT(memory.size()", "test": "pools_test", "filter": "a buffer size of zero panics", "why": "a pool of empty buffers is made, and available() divides by zero"},
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0);", "to": "    (void)0;", "test": "pools_paged_test", "filter": "a buffer size of zero panics", "why": "a growing pool of empty buffers is made"}
 ]

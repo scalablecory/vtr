@@ -18,9 +18,12 @@ freestanding; it allocates only its coroutine frames. It is not FAT, which cards
 - A read-only consistency check as `fsck.exfat -n` makes it, and a repair (below). A
   cluster reached twice is one `cross_links`, whether two sets share a first cluster or
   a chain runs into another.
+- `exfat::drive`, which finds, mounts and repairs the volume of a card by itself, for a
+  program that keeps a few files there. The library [`drive`](../drive/README.md) has its
+  contract.
 
-API: `vtr/exfat/exfat.hpp` (`exfat::volume`, `parse_boot_sector`),
-`vtr/exfat/format.hpp` (`exfat::format`), `vtr/exfat/check.hpp` (`exfat::check`,
+API: `vtr/exfat/drive.hpp` (`exfat::drive`), `vtr/exfat/exfat.hpp` (`exfat::volume`,
+`parse_boot_sector`), `vtr/exfat/format.hpp` (`exfat::format`), `vtr/exfat/check.hpp` (`exfat::check`,
 `exfat::repair`), `vtr/exfat/name.hpp` (names, the name hash, the checksums, the up-case
 table: `upcase_map`, `upcase_reader`); each header's comments give the contracts.
 
@@ -71,6 +74,8 @@ Header-only.
   table, root directory, then the backup and main boot regions.
 - `include/vtr/exfat/check.hpp`: `check` and `repair`: both boot regions' checksums,
   every directory and file's clusters, and the allocation bitmap against what was found.
+- `include/vtr/exfat/drive.hpp`: `drive`, and `drive_system`, exFAT as the library `drive`
+  wants a file system to be.
 
 ## Ownership, cancellation, allocation
 
@@ -151,7 +156,8 @@ be lost, torn or reordered):
    every cut, that repair leaves a clean volume and that writes after it (the other name
    and two files removed, a file that reuses what they freed) keep it so. A clean volume
    whose bitmap calls a cluster of the bitmap, the up-case table or the root free (damage,
-   not a power cut) needs repair as well, so the allocator never hands one out.
+   not a power cut) needs repair as well, so the allocator never hands one out; its mount
+   writes nothing, not even VolumeDirty.
 8. **Repair decides whose a cluster is before it changes anything.** A power cut leaves no
    two files on one cluster; damage does. A file proves a cluster when the cluster lies
    within its valid data length, the bitmap marks every cluster it claims, and its lengths

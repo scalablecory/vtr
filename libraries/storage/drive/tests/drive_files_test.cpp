@@ -1,7 +1,7 @@
 // drive: append(), keep() and load(): what they leave on the card, through failed flushes, power
 // cuts at each write and full cards, and how many flushes they take. What they do without
 // memory is in drive_refused_test and drive_step_test.
-#include "fixture.hpp"
+#include "kit.hpp"
 
 #include <array>
 #include <cstdio>
@@ -13,16 +13,13 @@ namespace {
 
 constexpr std::string_view ours = "/station-7.csv", settings = "/station-7.txt";
 
-using fat_drive = fat::drive<slot>;
-
 // A sound card with /other.txt, the settings "20 degrees\n", and the log "one\n".
-template <class Kit>
 const std::vector<std::byte>& prepared() {
   static const std::vector<std::byte> bytes = [] {
     card one(4096);
     slot in;
     in.put(one);
-    typename Kit::template drive<slot> on(in, {.ours = ours});
+    test_drive on(in, {.ours = ours});
     REQUIRE(run(in, on.erase_and_format()).ok());
     REQUIRE(run(in, on.append("/other.txt", "other")).ok());
     REQUIRE(run(in, on.append(ours, "one\n")).ok());
@@ -35,11 +32,11 @@ const std::vector<std::byte>& prepared() {
 struct rig {
   explicit rig(card& one, drive::options how = {.ours = ours}) : on(in, how) { in.put(one); }
   slot in;
-  fat_drive on;
+  test_drive on;
 };
 
 std::vector<std::string> names_on(card& one) {
-  fat_kit::volume v(one);
+  bare_volume v(one);
   REQUIRE(v.mount(true));
   return v.names();
 }
@@ -49,8 +46,8 @@ struct made_file {
   std::string_view path, text;
 };
 card with_files(std::initializer_list<made_file> files, bool cut = false) {
-  card one(prepared<fat_kit>());
-  fat_kit::volume v(one);
+  card one(prepared());
+  bare_volume v(one);
   REQUIRE(v.mount());
   REQUIRE(run(v.dev, v.vol.remove(settings)).value->has_value());
   for (const made_file& f : files)
@@ -70,17 +67,17 @@ std::string beside(std::string_view path, std::string_view text) {
 } // namespace
 
 TEST_CASE("append() makes a file, and adds to it") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.append("/new.txt", "a")).ok());
   REQUIRE(run(r.in, r.on.append("/new.txt", std::string(3000, 'b'))).ok());
   REQUIRE(run(r.in, r.on.append("/new.txt", "")).ok());
-  CHECK(loaded<fat_kit>(one, "/new.txt") == "a" + std::string(3000, 'b'));
-  CHECK(loaded<fat_kit>(one, ours) == "one\n");
+  CHECK(loaded(one, "/new.txt") == "a" + std::string(3000, 'b'));
+  CHECK(loaded(one, ours) == "one\n");
 }
 
 TEST_CASE("load() gives a file, nothing for none, and refuses one that is too long") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   std::array<char, 4> four;
   CHECK(text_of(*run(r.in, r.on.load(ours, four)).value) == "one\n");
@@ -99,21 +96,21 @@ TEST_CASE("load() gives a file, nothing for none, and refuses one that is too lo
 }
 
 TEST_CASE("a directory's path is the volume's is_dir, and holds() says no") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.open()).ok());
   REQUIRE(run(r.in, r.on.volume().mkdir("/logs")).value->has_value());
   std::array<char, 4> four;
-  CHECK(run(r.in, r.on.append("/logs", "x")).is(fat::error::is_dir));
-  CHECK(run(r.in, r.on.keep("/logs", "x")).is(fat::error::is_dir));
-  CHECK(run(r.in, r.on.load("/logs", four)).is(fat::error::is_dir));
+  CHECK(run(r.in, r.on.append("/logs", "x")).is(kit::error::is_dir));
+  CHECK(run(r.in, r.on.keep("/logs", "x")).is(kit::error::is_dir));
+  CHECK(run(r.in, r.on.load("/logs", four)).is(kit::error::is_dir));
   CHECK(run(r.in, r.on.holds("/logs")).value == false);
   // And files in it are as those in the first directory.
   REQUIRE(run(r.in, r.on.append("/logs/a.txt", "a")).ok());
   REQUIRE(run(r.in, r.on.keep("/logs/b.txt", "b")).ok());
   REQUIRE(run(r.in, r.on.close()).ok());
-  CHECK(loaded<fat_kit>(one, "/logs/a.txt") == "a");
-  CHECK(loaded<fat_kit>(one, "/logs/b.txt") == "b");
+  CHECK(loaded(one, "/logs/a.txt") == "a");
+  CHECK(loaded(one, "/logs/b.txt") == "b");
 }
 
 TEST_CASE("holds() finds the file, also the one that a cut left beside its name") {
@@ -128,20 +125,20 @@ TEST_CASE("holds() finds the file, also the one that a cut left beside its name"
 }
 
 TEST_CASE("keep() replaces a file whole and leaves nothing beside it") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   const std::string longer(5000, 'x');
   for (const std::string_view text : {std::string_view("21"), std::string_view(longer),
                                       std::string_view(""), std::string_view("22")}) {
     REQUIRE(run(r.in, r.on.keep(settings, text)).ok());
-    CHECK(loaded<fat_kit>(one, settings) == text);
+    CHECK(loaded(one, settings) == text);
     CHECK_EQ(names_on(one).size(), 3u);
   }
-  CHECK(loaded<fat_kit>(one, "/other.txt") == "other");
+  CHECK(loaded(one, "/other.txt") == "other");
 }
 
-TEST_CASE("a keep() takes 11 flushes on an open drive, and three more to open and close it") {
-  card one(prepared<fat_kit>());
+TEST_CASE("a keep() takes 12 flushes with FAT and 7 with exFAT, and a few to open and close") {
+  card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.keep(settings, "21")).ok());
   const unsigned with_open = r.in.flushes;
@@ -150,12 +147,12 @@ TEST_CASE("a keep() takes 11 flushes on an open drive, and three more to open an
   const unsigned before = r.in.flushes;
   REQUIRE(run(r.in, r.on.keep(settings, "22")).ok());
   const unsigned open = r.in.flushes - before;
-  CHECK_EQ(open, 11u);
-  CHECK_EQ(with_open, 14u);
+  CHECK_EQ(open, kit::is_exfat ? 7u : 12u);
+  CHECK_EQ(with_open, kit::is_exfat ? 9u : 15u);
 }
 
 TEST_CASE("an append() on an open drive takes two writes, each with a flush") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.append(ours, "two\n")).ok());
   const unsigned with_open = r.in.flushes;
@@ -185,11 +182,11 @@ TEST_CASE("load() reads by one rule: the file with bytes, else a whole one besid
   };
   for (const auto& c : cases) {
     card one = with_files(c.files);
-    CHECK(loaded<fat_kit>(one, settings) == c.want);
+    CHECK(loaded(one, settings) == c.want);
     // The next keep() tidies up, whatever it finds.
     rig r(one);
     REQUIRE(run(r.in, r.on.keep(settings, "22")).ok());
-    CHECK(loaded<fat_kit>(one, settings) == "22");
+    CHECK(loaded(one, settings) == "22");
     unsigned besides = 0;
     for (const std::string& name : names_on(one))
       besides += drive::detail::checksum_beside(name, settings.substr(1)).has_value();
@@ -217,7 +214,7 @@ TEST_CASE("more files beside a name than keep() can leave are corrupt, and a kee
     names.push_back(beside(settings, std::to_string(i)));
   const auto with = [&](std::size_t count) {
     card one = with_files({});
-    fat_kit::volume v(one);
+    bare_volume v(one);
     REQUIRE(v.mount());
     for (std::size_t i = 0; i < count; ++i)
       v.put(names[i], "");
@@ -225,27 +222,27 @@ TEST_CASE("more files beside a name than keep() can leave are corrupt, and a kee
     return card(v.bytes);
   };
   card eight = with(8), nine = with(9);
-  CHECK(loaded<fat_kit>(eight, settings) == "(none)");
+  CHECK(loaded(eight, settings) == "(none)");
   rig r(nine);
   std::array<char, 3> three;
-  CHECK(run(r.in, r.on.load(settings, three)).is(fat::error::corrupt));
-  CHECK(run(r.in, r.on.keep(settings, "22")).is(fat::error::corrupt));
+  CHECK(run(r.in, r.on.load(settings, three)).is(kit::error::corrupt));
+  CHECK(run(r.in, r.on.keep(settings, "22")).is(kit::error::corrupt));
   REQUIRE(run(r.in, r.on.keep(settings, "22")).ok());
-  CHECK(loaded<fat_kit>(nine, settings) == "22");
+  CHECK(loaded(nine, settings) == "22");
   CHECK_EQ(names_on(nine).size(), names_on(eight).size() - 8 + 1);
 }
 
 TEST_CASE("a directory with the name of the file beside is said, and it and the old file stay") {
   for (const std::string_view text : {"", "22"}) {
-    card one(prepared<fat_kit>());
+    card one(prepared());
     rig r(one);
     const std::string in_the_way = beside(settings, text);
     REQUIRE(run(r.in, r.on.open()).ok());
     REQUIRE(run(r.in, r.on.volume().mkdir(in_the_way)).value->has_value());
-    CHECK(run(r.in, r.on.keep(settings, text)).is(fat::error::is_dir));
+    CHECK(run(r.in, r.on.keep(settings, text)).is(kit::error::is_dir));
     CHECK(run(r.in, r.on.volume().stat(in_the_way)).value->has_value());
     REQUIRE(run(r.in, r.on.close()).ok());
-    CHECK(loaded<fat_kit>(one, settings) == "20 degrees\n");
+    CHECK(loaded(one, settings) == "20 degrees\n");
   }
 }
 
@@ -262,22 +259,48 @@ TEST_CASE("append() goes on with the bytes that a cut keep() left beside the fil
     card one = with_files(c.files);
     rig r(one);
     REQUIRE(run(r.in, r.on.append(settings, "+")).ok());
-    CHECK_EQ(loaded<fat_kit>(one, settings), c.want);
+    CHECK_EQ(loaded(one, settings), c.want);
+  }
+}
+
+// A log grows from 255 to 256 bytes. Torn between the bytes of FAT's size, that reads 0, and then
+// a file beside the log would pass for it.
+TEST_CASE("what a cut keep() left beside a file goes before append() writes to that file") {
+  const std::string log(255, 'x');
+  card start = with_files({{settings, log}, {beside(settings, "never kept"), "never kept"}});
+  for (unsigned at = 1;; ++at) {
+    card one(start.bytes());
+    rig r(one);
+    one.dev.cut_power_after_writes(at, {.seed = at});
+    const bool done = run(r.in, r.on.append(settings, "+")).ok();
+    one.dev.power_on();
+    const std::string found = loaded(one, settings);
+    CHECK(done ? found == log + "+" : !found.starts_with("never"));
+    bare_volume v(one);
+    REQUIRE(v.mount(true));
+    const auto names = v.names();
+    const bool stale =
+        std::ranges::any_of(names, [](const auto& n) { return n.ends_with(".new"); });
+    CHECK(!stale || found == log); // it is there only while the log is as it was
+    if (done) {
+      CHECK(!stale);
+      return;
+    }
   }
 }
 
 TEST_CASE("a path so long that no file fits beside it is refused, and the old file stays") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   const std::string name = "/" + std::string(250, 'n');
   REQUIRE(run(r.in, r.on.append(name, "old")).ok());
-  CHECK(run(r.in, r.on.keep(name, "new")).is(fat::error::invalid_name));
-  CHECK(loaded<fat_kit>(one, name) == "old");
+  CHECK(run(r.in, r.on.keep(name, "new")).is(kit::error::invalid_name));
+  CHECK(loaded(one, name) == "old");
   CHECK(!run(r.in, r.on.keep(std::string(1500, 'n'), "new")).ok());
 }
 
 TEST_CASE("on a full card append() and keep() say no_space, and the old bytes stay") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   const std::string most(1'900'000, 'm');
   REQUIRE(run(r.in, r.on.append("/film", most)).ok());
@@ -286,12 +309,12 @@ TEST_CASE("on a full card append() and keep() say no_space, and the old bytes st
     if (open)
       REQUIRE(run(r.in, r.on.open()).ok());
     const auto appended = run(r.in, r.on.append(ours, large));
-    CHECK(appended.is(fat::error::no_space));
+    CHECK(appended.is(kit::error::no_space));
     CHECK(appended.kind == thrown::out_of_space);
-    CHECK(run(r.in, r.on.keep(settings, large)).is(fat::error::no_space));
+    CHECK(run(r.in, r.on.keep(settings, large)).is(kit::error::no_space));
     CHECK_EQ(r.on.is_open(), open);
-    CHECK(loaded<fat_kit>(one, ours) == "one\n");
-    CHECK(loaded<fat_kit>(one, settings) == "20 degrees\n");
+    CHECK(loaded(one, ours) == "one\n");
+    CHECK(loaded(one, settings) == "20 degrees\n");
     CHECK_EQ(names_on(one).size(), 4u); // nothing beside it
   }
   REQUIRE(run(r.in, r.on.keep(settings, "21")).ok());
@@ -301,10 +324,12 @@ TEST_CASE("on a full card append() and keep() say no_space, and the old bytes st
 // on showing them (decision 0241); then the power goes, with all that was not flushed.
 TEST_CASE("a write or a flush that fails once costs nothing, as the power cut after it shows") {
   for (const bool keeps : {false, true}) {
+    // The writes and the flushes alone, so that each has its turn.
+    const unsigned changes = !keeps ? 4 : kit::is_exfat ? 14 : 24;
     unsigned failures = 0;
     for (const std::uint64_t seed : {1, 2, 3, 4})
       for (unsigned at = 1;; ++at) {
-        card one(prepared<fat_kit>(), {.seed = seed});
+        card one(prepared(), {.seed = seed});
         rig r(one);
         REQUIRE(run(r.in, r.on.open()).ok());
         const auto change = [&] {
@@ -314,7 +339,7 @@ TEST_CASE("a write or a flush that fails once costs nothing, as the power cut af
         r.in.fail_at = at;
         const auto made = change();
         if (!r.in.failed) {
-          CHECK(at > (keeps ? 22u : 4u)); // each had its turn: the writes and the flushes alone
+          CHECK(at > changes);
           break;
         }
         ++failures;
@@ -322,24 +347,23 @@ TEST_CASE("a write or a flush that fails once costs nothing, as the power cut af
         CHECK(r.on.is_open());
         one.dev.power_cut(block::lose_every_unflushed_write);
         one.dev.power_on();
-        CHECK(loaded<fat_kit>(one, keeps ? settings : ours) ==
-              (keeps ? "21 degrees\n" : "one\ntwo\n"));
-        CHECK(loaded<fat_kit>(one, "/other.txt") == "other");
+        CHECK(loaded(one, keeps ? settings : ours) == (keeps ? "21 degrees\n" : "one\ntwo\n"));
+        CHECK(loaded(one, "/other.txt") == "other");
         rig after(one);
         REQUIRE(run(after.in, after.on.open()).ok()); // it knows its card, and repairs it
         REQUIRE(run(after.in, after.on.close()).ok());
-        fat_kit::volume v(one);
+        bare_volume v(one);
         REQUIRE(v.mount(true));
         CHECK_EQ(v.faults(), 0u);
         CHECK_EQ(v.names().size(), 3u);
       }
-    CHECK(failures >= (keeps ? 88u : 16u));
+    CHECK(failures >= 4 * changes);
   }
 }
 
 TEST_CASE("a change that the device never saves is tried five times, and nothing old is lost") {
   for (const bool keeps : {false, true}) {
-    card one(prepared<fat_kit>());
+    card one(prepared());
     rig r(one);
     REQUIRE(run(r.in, r.on.open()).ok());
     r.in.never_saved = "two\n";
@@ -350,33 +374,33 @@ TEST_CASE("a change that the device never saves is tried five times, and nothing
     CHECK(!r.on.is_open());
     r.in.never_saved = {};
     REQUIRE(run(r.in, r.on.append(ours, "three\n")).ok());
-    const std::string all = loaded<fat_kit>(one, ours);
+    const std::string all = loaded(one, ours);
     CHECK(all == "one\nthree\n" || all == "one\ntwo\nthree\n");
-    CHECK(loaded<fat_kit>(one, settings) == "20 degrees\n");
+    CHECK(loaded(one, settings) == "20 degrees\n");
   }
 }
 
 TEST_CASE("a device whose flushes all fail ends the call, and the drive is closed") {
   for (const bool keeps : {false, true}) {
-    card one(prepared<fat_kit>());
+    card one(prepared());
     rig r(one);
     REQUIRE(run(r.in, r.on.open()).ok());
     r.in.flushes_fail = true;
     const auto lost =
         keeps ? run(r.in, r.on.keep(settings, "21")) : run(r.in, r.on.append(ours, "two\n"));
     CHECK(lost.kind == thrown::io_failure);
-    CHECK(lost.is(fat::error::io) || lost.is(fat::error::writes_lost));
+    CHECK(lost.is(kit::error::io) || lost.is(kit::error::writes_lost));
     CHECK(!r.on.is_open());
     CHECK(r.in.flushes < 10); // the next mount fails, too
     r.in.flushes_fail = false;
     REQUIRE(run(r.in, r.on.append(ours, "three\n")).ok()); // the next call begins anew
-    const std::string all = loaded<fat_kit>(one, ours);
+    const std::string all = loaded(one, ours);
     CHECK(all == "one\nthree\n" || all == "one\ntwo\nthree\n");
   }
 }
 
 TEST_CASE("what a program wrote itself and the disk lost is not this call's: it throws") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.open()).ok());
   auto file = run(r.in, r.on.volume().open("/mine", {.create = true}));
@@ -388,13 +412,13 @@ TEST_CASE("what a program wrote itself and the disk lost is not this call's: it 
   r.in.flushes_fail = true;
   (void)run(r.in, r.on.volume().sync());
   r.in.flushes_fail = false;
-  CHECK(run(r.in, r.on.append(ours, "two\n")).is(fat::error::writes_lost));
+  CHECK(run(r.in, r.on.append(ours, "two\n")).is(kit::error::writes_lost));
   CHECK(!r.on.is_open());
-  CHECK(loaded<fat_kit>(one, ours) == "one\n");
+  CHECK(loaded(one, ours) == "one\n");
 }
 
 TEST_CASE("a file that is shorter after a failed flush is said, and not filled up") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   card shorter = with_files({{ours, "o"}});
   rig r(one);
   REQUIRE(run(r.in, r.on.open()).ok());
@@ -403,11 +427,11 @@ TEST_CASE("a file that is shorter after a failed flush is said, and not filled u
   CHECK(run(r.in, r.on.append(ours, "two\n")).is(vtr::drive::error::changed));
   CHECK(r.in.unnoticed == nullptr);
   CHECK(!r.on.is_open());
-  CHECK(loaded<fat_kit>(shorter, ours) == "o");
+  CHECK(loaded(shorter, ours) == "o");
 }
 
 TEST_CASE("a file handle of volume() ends when a call had to mount again") {
-  card one(prepared<fat_kit>());
+  card one(prepared());
   unsigned ended = 0;
   for (unsigned at = 1; at < 12; ++at) {
     rig r(one);
@@ -421,7 +445,7 @@ TEST_CASE("a file handle of volume() ends when a call had to mount again") {
     std::array<std::byte, 8> memory;
     const auto read = run(r.in, r.on.volume().read(**file.value, 0, lease::borrow(memory)));
     const auto& got = read.value->first;
-    CHECK(got ? *got == 5 : got.error() == fat::error::invalid_argument);
+    CHECK(got ? *got == 5 : got.error() == kit::error::invalid_argument);
     REQUIRE(run(r.in, r.on.close()).ok());
   }
   CHECK(ended > 0); // last_repair() tells of those that a call made, too
@@ -429,16 +453,21 @@ TEST_CASE("a file handle of volume() ends when a call had to mount again") {
 
 namespace {
 
+// Whether load() said that the file's entry is damaged, as exFAT's is after a torn write.
+bool hidden(std::string_view text) {
+  return kit::is_exfat && text == describe(kit::error::corrupt);
+}
+
 // What was found after the cuts.
 struct sweep {
-  unsigned cuts = 0, old = 0, now = 0, only_beside = 0, strays = 0;
+  unsigned cuts = 0, old = 0, now = 0, only_beside = 0, hidden = 0;
 };
 // Cuts the power at each write of a keep() and an append(), and in the next try once more.
 sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
   sweep seen;
   for (unsigned at = 1, done = 0; !done; ++at)
     for (unsigned seed = 0; seed < seeds; ++seed) {
-      card one(prepared<fat_kit>());
+      card one(prepared());
       rig r(one);
       one.dev.cut_power_after_writes(at, {.seed = seed, .shape = shape});
       bool kept = false, appended = false;
@@ -452,13 +481,17 @@ sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
       ++seen.cuts;
       one.dev.power_on();
 
-      const std::string found = loaded<fat_kit>(one, settings);
-      const std::string log = loaded<fat_kit>(one, ours);
+      const std::string found = loaded(one, settings);
+      const std::string log = loaded(one, ours);
       const bool is_new = found == "21 degrees\n";
       CHECK(is_new || (!kept && found == "20 degrees\n"));
-      CHECK(log == "one\n" || (kept && log.starts_with("one\n") && log.size() <= 8));
+      const auto as_appended = [&](std::string_view text) {
+        return text == "one\n" || (kept && text.starts_with("one\n") && text.size() <= 8);
+      };
+      CHECK(as_appended(log) || (kept && !appended && hidden(log)));
       if (appended)
         CHECK(log == "one\ntwo\n");
+      seen.hidden += hidden(log);
       seen.now += is_new;
       seen.old += !is_new;
       bool there = false;
@@ -471,25 +504,21 @@ sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
       one.dev.cut_power_after_writes(1 + seed % 25, {.seed = seed + 1000, .shape = shape});
       const bool second = run(again.in, again.on.keep(settings, "22 degrees\n")).ok();
       one.dev.power_on();
-      const std::string then = loaded<fat_kit>(one, settings);
+      const std::string then = loaded(one, settings);
       CHECK(then == "22 degrees\n" || (!second && then == found));
 
       rig last(one);
       REQUIRE(run(last.in, last.on.keep(settings, "23 degrees\n")).ok());
-      CHECK(loaded<fat_kit>(one, settings) == "23 degrees\n");
-      CHECK(loaded<fat_kit>(one, "/other.txt") == "other");
-      fat_kit::volume v(one);
+      CHECK(loaded(one, settings) == "23 degrees\n");
+      CHECK(as_appended(loaded(one, ours))); // the repair has brought it back
+      CHECK(loaded(one, "/other.txt") == "other");
+      bare_volume v(one);
       REQUIRE(v.mount(true));
       CHECK_EQ(v.faults(), 0u);
-      std::string all;
-      for (const std::string& name : v.names())
-        if (name == "STATIO~1.NEW") { // only the short part of a new entry landed: an empty file
-          ++seen.strays;
-          CHECK(loaded<fat_kit>(one, "/STATIO~1.NEW").empty());
-        } else {
-          all += name + " ";
-        }
-      CHECK_EQ(all, std::string("station-7.csv other.txt station-7.txt "));
+      // And nothing else is there: no part of a name (STATIO~1.NEW), no file beside.
+      auto names = v.names();
+      std::ranges::sort(names);
+      CHECK(names == std::vector<std::string>{"other.txt", "station-7.csv", "station-7.txt"});
     }
   return seen;
 }
@@ -499,13 +528,62 @@ sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
 TEST_CASE("a power cut leaves the old settings or the new ones, and the lines before it") {
   for (const auto shape : {block::tear_shape::any, block::tear_shape::new_prefix}) {
     const sweep seen = cut_everywhere(shape, 40);
-    std::printf("%u cuts: old %u, new %u, only beside its name %u, strays %u\n", seen.cuts,
-                seen.old, seen.now, seen.only_beside, seen.strays);
-    if (shape == block::tear_shape::new_prefix)
-      CHECK_EQ(seen.strays, 0u);
-    CHECK(seen.cuts > 700);
+    std::printf("%u cuts: old %u, new %u, only beside its name %u, hidden until a repair %u\n",
+                seen.cuts, seen.old, seen.now, seen.only_beside, seen.hidden);
+    CHECK(seen.cuts > 500);
     CHECK(seen.old > 100);
     CHECK(seen.now > 100);
     CHECK(seen.only_beside > 10);
+    CHECK((seen.hidden > 0) == kit::is_exfat);
   }
+}
+
+// What a keep() that was cut off early left beside a file is not what a later append() had, when
+// that is cut off too and hides the file's entry.
+TEST_CASE("a file beside a file with bytes is never taken for it, whatever cuts an append()") {
+  card start = with_files({{settings, "old"}, {beside(settings, "never kept"), "never kept"}});
+  unsigned cuts = 0, torn = 0;
+  for (unsigned at = 1, done = 0; !done; ++at)
+    for (unsigned seed = 0; seed < 200; ++seed) {
+      card one(start.bytes());
+      rig r(one);
+      one.dev.cut_power_after_writes(at, {.seed = seed, .shape = block::tear_shape::any});
+      if (run(r.in, r.on.append(settings, "+")).ok() && one.dev.powered()) {
+        ++done;
+        break;
+      }
+      ++cuts;
+      one.dev.power_on();
+      const std::string found = loaded(one, settings);
+      CHECK(found == "old" || found == "old+" || hidden(found));
+      torn += hidden(found);
+    }
+  CHECK(cuts > 750);
+  CHECK((torn > 0) == kit::is_exfat);
+}
+
+TEST_CASE("a new file has its whole name after a power cut, or is not there") {
+  // Its entry has 11 slots in two sectors. FAT's last one alone would be a file FIRSTD~1.TXT.
+  const std::string name = "first day of the year" + std::string(100, '.') + "txt";
+  unsigned there = 0, cuts = 0;
+  for (unsigned at = 1, done = 0; !done; ++at)
+    for (unsigned seed = 0; seed < 100; ++seed) {
+      card one(prepared());
+      rig r(one);
+      one.dev.cut_power_after_writes(at, {.seed = seed, .shape = block::tear_shape::any});
+      if (run(r.in, r.on.append("/" + name, "+")).ok() && one.dev.powered()) {
+        ++done;
+        break;
+      }
+      ++cuts;
+      one.dev.power_on();
+      rig after(one);
+      REQUIRE(run(after.in, after.on.open()).ok());
+      REQUIRE(run(after.in, after.on.close()).ok());
+      const auto names = names_on(one);
+      there += names.size() == 4;
+      CHECK(names.size() == 3 || std::ranges::contains(names, name));
+    }
+  CHECK(there > 10);
+  CHECK(cuts - there > 10);
 }

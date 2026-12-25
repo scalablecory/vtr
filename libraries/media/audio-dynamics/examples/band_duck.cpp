@@ -1,42 +1,42 @@
 // Music that makes room while someone speaks: one sound turns another one down.
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
-#include <vtr/audio_dynamics/control.hpp>
+#include <vtr/audio/chain.hpp>
 
-namespace dynamics = vtr::audio_dynamics;
+namespace audio = vtr::audio;
+using namespace vtr::audio::literals;
 
 int main() {
-  const int rate = 48000;
   // guide: duck
-  // Listens to the voice. The music goes down by up to 12 dB in a moment, and comes back slowly.
-  dynamics::controller_config settings;
-  settings.curve = {.threshold_db = -40, .ratio = 10, .range_db = 12};
-  settings.engage_seconds = 0.05;
-  settings.recover_seconds = 0.4;
-  const auto plan = dynamics::control_plan::prepare(rate, settings);
-  if (!plan)
-    return 1;
-
-  dynamics::group_state state; // what it remembers
-  const auto duck = [&](double music, double voice) {
-    const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,
-                                                     {.amount = 1, .punch_preserve = 0});
-    if (next)
-      state = *next;
-    else
-      voice = 0; // it was no number: leave it out, and the music as low as it was
-    return music * std::pow(10, state.gain_db / 20) + voice;
+  audio::chain music{audio::stereo(48000), audio::duck{.by = 12_dB}};
+  const auto mix = [&](std::array<float, 960>& block, const std::array<float, 480>& voice) {
+    music.process(block, voice); // the music, and what it makes room for
+    for (std::size_t i = 0; i < block.size(); ++i)
+      block[i] += voice[i / 2];
   };
   // guide: end
 
-  double largest = 0;
-  for (int i = 0; i < 6 * rate; ++i) {
-    const double t = double(i) / rate;
-    const bool speaks = t >= 1 && t < 3;
-    const double voice = speaks ? 0.3 * std::sin(1100 * t) * std::sin(12 * t) : 0;
-    largest = std::fmax(largest, std::fabs(duck(0.4 * std::sin(2000 * t), voice)));
-    if (i % (rate / 2) == rate / 4)
-      std::printf("%.2f s  music %5.1f dB%s\n", t, state.gain_db, speaks ? "  voice" : "");
+  std::array<float, 960> block; // 10 ms in stereo
+  std::array<float, 480> voice; // the same time, one microphone
+  float largest = 0;
+  for (int n = 0; n < 600; ++n) {
+    const bool speaks = n >= 100 && n < 300;
+    for (int i = 0; i < 480; ++i) {
+      const double t = (n * 480 + i) / 48000.0;
+      block[2 * i] = block[2 * i + 1] = float(0.4 * std::sin(2000 * t));
+      voice[i] = speaks ? float(0.3 * std::sin(1100 * t) * std::sin(12 * t)) : 0;
+    }
+    if (n % 50 == 25) {
+      auto alone = block;
+      auto listen = music; // a copy hears the next 10 ms, and `music` does not notice
+      listen.process(alone, voice);
+      std::printf("%.2f s  music %5.1f dB%s\n", n / 100.0,
+                  20 * std::log10(std::ranges::max(alone) / 0.4) + 0.0, speaks ? "  voice" : "");
+    }
+    mix(block, voice);
+    largest = std::max(largest, std::ranges::max(block));
   }
   return largest < 1 ? 0 : 1;
 }

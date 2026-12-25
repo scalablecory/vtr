@@ -526,7 +526,7 @@
   "libraries/time/estimation/include/vtr/estimation/kalman.hpp": ["innovation", "ud_kalman"],
   "libraries/time/estimation/include/vtr/estimation/regression.hpp": ["exact_fraction", "exact_line", "exact_line::sample", "rls", "weighted_line"],
   "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp": ["capture_error", "converter_config", "density_config", "frequency_config", "input_phase", "tdc_converter"],
-  "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp": ["attribution", "blame", "clock_ensemble", "clock_ensemble_config", "ensemble_epoch", "ensemble_time", "group_config", "member_config", "member_estimate", "member_role", "member_status"],
+  "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp": ["attribution", "clock_ensemble", "clock_ensemble_config", "ensemble_epoch", "ensemble_time", "group_config", "member_config", "member_estimate", "member_role", "member_status"],
   "libraries/time/gpsdo/include/vtr/gpsdo/compensation.hpp": ["calibration_config", "dither_config", "efc_calibration", "efc_calibration::phase", "feedforward_config", "temperature_feedforward"],
   "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp": ["discipline", "discipline_config", "discipline_output", "mode"],
   "libraries/time/gpsdo/include/vtr/gpsdo/ensemble.hpp": ["ensemble", "ensemble_config", "ensemble_output", "suspect"],

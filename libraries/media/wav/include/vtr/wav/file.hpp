@@ -1,6 +1,7 @@
 // WAV files, by name (decision 0247 item 6). For programs with an operating system.
 //
 //   auto talk = load("talk.wav");              // a sound in memory
+//   auto song = load("song.wav", {.rate = 48000});  // for a sound card that has this rate
 //   save("better.wav", *talk);                 // 32-bit floats
 //   auto concert = open("concert.wav");        // longer than the memory: block by block
 //   save("clean.wav", *concert, {.format = pcm16}, change);
@@ -29,6 +30,7 @@
 #include <vector>
 #include <vtr/audio_sample/name.hpp>
 #include <vtr/wav/bytes.hpp>
+#include <vtr/wav/detail/at_rate.hpp>
 #include <vtr/wav/input.hpp>
 #include <vtr/wav/output.hpp>
 
@@ -181,6 +183,19 @@ private:
   std::error_code unknown; // for a pipe
   const auto size = std::filesystem::file_size(path, unknown);
   return detail::read_all(*file, unknown ? 0 : detail::samples_in(*file, size));
+}
+// How a sound is loaded: `load("song.wav", {.rate = 48000})` is the sound at the rate of a sound
+// card, whatever the file has. The filter is that of signal-resample; two rates that are the
+// same change nothing. Errors: also `rate`, for two that are more than 256 times apart.
+struct load_options {
+  double rate; // samples a second, from 1 to 4000000
+};
+[[nodiscard]] inline std::expected<sound, problem> load(const std::filesystem::path& path,
+                                                        load_options how) {
+  auto made = load(path);
+  if (!made)
+    return made;
+  return detail::at_rate(std::move(*made), how.rate);
 }
 
 // A recording that is being written. It lies beside its place until `finish`, and stays

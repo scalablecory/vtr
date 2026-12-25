@@ -4,8 +4,9 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## signal_filter_test
 
-`tests/section_test.cpp`, nine cases: an independent long-double direct recurrence,
-stored-coefficient boundaries, errors, constexpr behaviour and history projection.
+`tests/section_test.cpp`, ten cases: an independent long-double direct recurrence,
+stored-coefficient boundaries, errors, constexpr behaviour, history projection and how long
+filters need to settle.
 GCC, optimized Clang, ASan and UBSan, and FMA-enabled probes pass.
 
 ## signal_filter_chain_test

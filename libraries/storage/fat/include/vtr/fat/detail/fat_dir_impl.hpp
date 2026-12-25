@@ -439,7 +439,8 @@ task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos> slots,
-                                                       std::uint32_t cluster, slot_pos end) {
+                                                       std::uint32_t cluster, slot_pos end,
+                                                       bool whole) {
   for (std::size_t i = 0; i < slots.size() + (end.lba != 0); ++i) {
     const slot_pos at = i < slots.size() ? slots[i] : end;
     const std::uint32_t want = i + 1 == slots.size() ? cluster : 0;
@@ -453,11 +454,19 @@ task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos>
     std::byte* p = s + at.offset;
     // A slot that is neither deleted nor empty stood behind the directory's end.
     const bool behind = i == slots.size() || (p[0] != std::byte{0} && p[0] != std::byte{0xe5});
-    if (!behind && first_cluster(p) == want)
+    const bool name_part = whole && i + 1 < slots.size();
+    // The disk may still have a deleted name's part here that counts: remove() leaves those for
+    // the next sync. A torn write of the short entry over it would be a file.
+    if (whole && i + 1 == slots.size() && p[0] == std::byte{0xe5} &&
+        p[11] == std::byte{attr::long_name})
+      claims_set_ = true;
+    if (!behind && first_cluster(p) == want && (!name_part || p[11] == std::byte{attr::long_name}))
       continue;
     (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there
     if (behind)
       p[0] = std::byte{0};
+    if (name_part)
+      p[11] = std::byte{attr::long_name};
     store_le16(p + 20, static_cast<std::uint16_t>(want >> 16));
     store_le16(p + 26, static_cast<std::uint16_t>(want));
     store_le32(p + 28, 0);
@@ -474,7 +483,7 @@ task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos>
 template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>>
 volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
-                                      std::uint8_t attributes, std::uint32_t cluster) {
+                                      std::uint8_t attributes, std::uint32_t cluster, bool whole) {
   name16 n;
   if (!to_utf16(name, n) || !valid_name(n.view()))
     co_return std::unexpected(error::invalid_name);
@@ -549,7 +558,7 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
       run = 0;
     }
   }
-  if (auto r = co_await set_claims({e.slots.data(), total}, cluster, end); !r)
+  if (auto r = co_await set_claims({e.slots.data(), total}, cluster, end, whole); !r)
     co_return std::unexpected(r.error());
   const std::uint8_t sum = short_name_checksum(sn);
   for (std::uint32_t k = 0; k <= lfn_slots; ++k) {

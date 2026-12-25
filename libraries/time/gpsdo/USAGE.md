@@ -181,10 +181,10 @@ blamed = fault;
 how far ahead each is, and how good it is, in ns
 1 h  all    0.0 (  4.0)   quartz    3.0 (  7.0)   receiver   -1.4 (  5.4)
 2 h  all    0.0 (  3.3)   quartz    2.6 (  5.9)   receiver    0.3 (  3.7)
-3 h  all    0.0 (  3.2)   quartz    1.4 (  4.6)   receiver    4.4 (  7.6)
-4 h  all    0.0 (  3.1)   quartz   -1.6 (  4.8)   receiver   -0.4 (  3.6)
-5 h  all    0.0 (  3.1)   quartz   -0.5 (  3.6)   receiver    1.7 (  4.9)
-6 h  all    0.0 (  3.1)   quartz   -1.3 (  4.4)   receiver   -4.9 (  8.0)
+3 h  all    0.0 (  3.2)   quartz    1.5 (  4.7)   receiver    4.5 (  7.7)
+4 h  all    0.0 (  3.2)   quartz   -1.6 (  4.8)   receiver   -0.4 (  3.6)
+5 h  all    0.0 (  3.1)   quartz   -0.5 (  3.7)   receiver    1.7 (  4.8)
+6 h  all    0.0 (  3.1)   quartz   -1.3 (  4.4)   receiver   -5.0 (  8.1)
 6.02 h  number 0: one of them is off
 7 h  all    0.0 (  3.7)   quartz  -41.2 ( 44.9)   receiver  -41.2 ( 44.9)
 8 h  all    0.0 (  3.6)   quartz  -40.3 ( 43.9)   receiver  -40.1 ( 43.7)
@@ -205,8 +205,12 @@ one again when its error is no longer more than that.
 - **Two receivers on one roof** hear the same satellites and can be wrong together. Say so,
   `mine.under("roof")` and `other.under("roof")`, and by how much:
   `.together = timebase::ns(3)`. They weigh as one then. Any word will do, if it is the same.
-- **Two receivers are not enough.** When they drift apart slowly only the quartz can say
-  which one it is, and it can be wrong. Ask three, better four.
+- **Two receivers are not enough.** One that jumps is found out at once. When two drift apart
+  only the quartz can say which one it is, and only if they part faster than it wanders by
+  itself: for `ovenized` that is 0.05 ns each second or more, for `tcxo` no drift that we
+  tried. Slower than that, `fault()` is `blame::either` and names nobody. Both are heard
+  then, and `good_to` grows with what lies between them. In 576 simulated days no wrong one
+  was named, and `good_to` held 98 times in 100 or more. Ask three, better four.
 - **`good_to`** is what it is for `clock`, against the time that the receivers share. It
   held 97 times in 100 or more in ten situations, among them 4 hours without any
   receiver. Someone who sends false signals to all of them fools it as well.
@@ -510,6 +514,11 @@ A `clock` or a `clock_ensemble` whose configuration contradicts itself stops the
 `gpsdo::clock_ensemble<4>::valid(about)` first if the numbers come from a file.
 What you left out is not noticed: without `about.local` it takes the quartz to be perfect,
 and `discipline` without `measurement_variance` the pulses.
+
+**You correct the cable's delay while it runs.** To a `clock_ensemble` or a `discipline`
+that looks as if the receiver had jumped. Tell `pps_phase` with `set_delay`, and the other
+two with `zero_moved` by how much the phases change: a delay that is longer by 10 ns makes
+them smaller by 10 ns. Then nobody is blamed, and `discipline` steers the way that is left.
 
 ## Testing your program
 

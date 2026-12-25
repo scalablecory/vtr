@@ -20,9 +20,11 @@ It knows no sample rate, frame, channel or sound format, and it designs nothing:
   `evaluate` is the bare arithmetic, for coefficients that were checked before.
 - `record` and `project_state` carry the last two samples in and out over to new
   coefficients.
+- `time_constant` says how long filters need until they sound as if they had always run.
 - The arithmetic of `section.hpp` is `constexpr`.
 
-API: `vtr/signal_filter/chain.hpp` (`chain`), `vtr/signal_filter/section.hpp`
+API: `vtr/signal_filter/chain.hpp` (`chain`), `vtr/signal_filter/settling.hpp`
+(`time_constant`, `settled_times`), `vtr/signal_filter/section.hpp`
 (`section_coefficients`, `section_state`, `validate`, `advance`, `evaluate`, `finite`,
 `section_history`, `record`, `project_state`, `section_error`).
 

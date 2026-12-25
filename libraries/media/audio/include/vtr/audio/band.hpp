@@ -35,6 +35,34 @@ struct holding {
   decibels most{24};   // it is never turned down by more, 0 to 120
   double punch = 0.75; // how much of the first moment of a stroke is let through, 0 to 1
   duration attack{0.03}, release{0.12}; // above 0, and a minute at most
+  // How long the band is loud before it counts as loud, above 0 and a minute at most. A short
+  // time catches single notes and an "s"; a long one lets short strokes pass.
+  duration notice{0.12};
+
+  // Where to begin, by what is to be caught; what is given here is what `holding{}` has not.
+  // The levels are for a finished mix, and first proposals: change them by ear. They are the
+  // same as those of `audio_dynamics::config`.
+  //
+  // A bass line in which one note is louder than the rest: each note by itself, quickly.
+  static constexpr holding bass_notes() noexcept {
+    return {.q = 1.5,
+            .threshold = decibels(-21),
+            .ratio = 10,
+            .most = decibels(18),
+            .attack = duration(0.005),
+            .release = duration(0.05),
+            .notice = duration(0.03)};
+  }
+  // The hiss of an "s", around 6 kHz: within a few milliseconds, and nothing is let through.
+  static constexpr holding hiss() noexcept {
+    return {.q = 1,
+            .threshold = decibels(-30),
+            .most = decibels(12),
+            .punch = 0,
+            .attack = duration(0.002),
+            .release = duration(0.04),
+            .notice = duration(0.006)};
+  }
 
   friend constexpr bool operator==(const holding&, const holding&) = default;
 };
@@ -111,7 +139,7 @@ private:
     if (!(band.at.value > 0 && how.q > 0 && how.q <= 1000 &&
           fmath::fabs(how.threshold.value) <= 120 && how.ratio >= 1 && up_to_120(how.knee) &&
           up_to_120(how.most) && how.punch >= 0 && how.punch <= 1 && time(how.attack) &&
-          time(how.release)))
+          time(how.release) && time(how.notice)))
       return std::unexpected(error::setting);
     if (!(band.at.value < rate / 2))
       return std::unexpected(error::pitch);
@@ -123,6 +151,8 @@ private:
                  .ratio = how.ratio,
                  .knee_db = how.knee.value,
                  .range_db = how.most.value};
+    low.body_seconds = how.notice.seconds;
+    low.fast_seconds = std::min(low.fast_seconds, how.notice.seconds / 3);
     low.engage_seconds = how.attack.seconds;
     low.recover_seconds = how.release.seconds;
     low.frequency_hz = band.at.value;

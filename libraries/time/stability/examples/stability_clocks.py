@@ -1,6 +1,7 @@
 """stability_clocks.py PROGRAM KIND...: gives the program the readings of made-up clocks, a
-line each second, in nanoseconds. `day`, `short` and `glitch` are a crystal against a GPS
-receiver; `three` is a receiver and two crystals, all read by one counter."""
+line each second, in nanoseconds. `day`, `short` and `holes` are a crystal against a GPS
+receiver: a day, 25 minutes of it, and the day with 40 seconds missing ("-") and one reading
+50 us wrong. `three` is a receiver and two crystals, all read by one counter."""
 import random
 import subprocess
 import sys
@@ -39,13 +40,15 @@ def readings(kind):
     day = difference(crystal(2, 0.5, 0.006), receiver(1))
     if kind == 'short':
         return [day[:1500]]
-    if kind == 'glitch':
+    if kind == 'holes':
         day[40000] += 50000
+        day[62000:62040] = [None] * 40
     return [day]
 
 
 for kind in sys.argv[2:]:
     if len(sys.argv) > 3:
         print('%s:' % kind, flush=True)
-    lines = '\n'.join(' '.join('%d' % round(x) for x in row) for row in zip(*readings(kind)))
+    lines = '\n'.join(' '.join('-' if x is None else '%d' % round(x) for x in row)
+                      for row in zip(*readings(kind)))
     subprocess.run([sys.argv[1]], input=lines.encode(), check=True)

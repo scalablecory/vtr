@@ -13,7 +13,7 @@ vtr_benchmark(NAME contour_bench SOURCES benchmarks/bench.cpp DEPS contour)
 vtr_example(NAME contour_first SOURCES examples/contour_first.cpp DEPS contour wav
   OUTPUT examples/contour_first.out DRIVER examples/contour_band.py)
 vtr_example(NAME contour_listen SOURCES examples/contour_listen.cpp DEPS contour wav
-  OUTPUT examples/contour_listen.out)
+  OUTPUT examples/contour_listen.out DRIVER examples/contour_song.py)
 vtr_example(NAME contour_picture SOURCES examples/contour_picture.cpp DEPS contour
   OUTPUT examples/contour_picture.svg)
 vtr_example(NAME contour_knobs SOURCES examples/contour_knobs.cpp DEPS contour

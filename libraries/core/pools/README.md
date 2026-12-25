@@ -16,7 +16,11 @@ use.
   `buffer_pool&` (the stack, the drivers, an arena's memory) takes it unchanged.
 - `object_pool<T, A>`: objects built in place in the slots of a paged pool.
 - `constexpr` constructors, so that a pool with static storage needs no initializer.
-- Statistics: bytes reserved, live and cached, the high water, and refusals.
+- Statistics: bytes reserved, live and cached, the high water, and refusals; `in_use()`
+  counts the buffers that are lent.
+- In a Debug build (CMake's `Debug`, which defines `VTR_DEBUG_FILL`), a buffer that comes
+  back is overwritten with 0xdd (`fill_returned`), and so is the free list's node when a
+  buffer is lent: old bytes do not pass for new ones. Other builds have none of it.
 
 API: `vtr/pools/buffer_pool.hpp`, `vtr/pools/paged_buffer_pool.hpp` (its `source()`
 reaches an allocator with state, which a test makes refuse), `vtr/pools/object_pool.hpp`.
@@ -31,7 +35,8 @@ Footprint gate: `pools_footprint`.
 ## Files
 - `include/vtr/pools/buffer_pool.hpp`: `buffer_pool` (the acquire fast path, the release
   over caller memory, the growth hooks a derived pool sets), `pool_stats`,
-  `fixed_buffer_pool`.
+  `fixed_buffer_pool`, and `fill_returned` with its `returned_byte`, which every provider
+  of buffers calls on memory that comes back.
 - `include/vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A>` and `slab_stats`.
 - `include/vtr/pools/detail/paged_buffer_pool_impl.hpp`: its members: growth, release,
   slabs and records taken and given back.
@@ -98,9 +103,11 @@ No coroutines, no frames.
 
 ## Known hazards
 
-- **A buffer comes back with its old bytes.** Nothing clears it, so `append` over bytes
-  that are then not written shows, or sends, what the last borrower wrote. A buffer that
-  nobody used yet starts with the free list's addresses.
+- **A buffer comes back with its old bytes.** Nothing clears it, so an `append(n)` whose
+  bytes are then not written shows, or sends, what the last borrower wrote. A buffer that
+  nobody used yet starts with the free list's addresses. A Debug build overwrites both, to
+  find the mistake; it is no protection. A file compiled without `VTR_DEBUG_FILL` in a
+  program that has it elsewhere only loses that diagnostic.
 - **An object pool is slow in random order.** Where the object just given back is taken
   again, it is one and a half to five times as quick as `new`. Where many are alive and
   any of them goes back, it takes up to twice as long as `new` for objects of up to 200
@@ -127,9 +134,10 @@ No coroutines, no frames.
 
 [tests/README.md](tests/README.md) has the evidence, case by case.
 
-- `pools_test` (12 cases): exhaustion, reuse, accounting, and releases that panic.
+- `pools_test` (15 cases): exhaustion, reuse, accounting, a Debug build's overwriting, and
+  releases that panic.
 - `pools_object_test` (8 cases): growth, a refusing allocator, a throwing constructor.
-- `pools_paged_test` (25 cases): slab sizes, growth and give-back, refusals, releases that
+- `pools_paged_test` (26 cases): slab sizes, growth and give-back, refusals, releases that
   panic.
 - The examples' output, compared line for line.
 - Mutations: `tests/mutations.json`, one of which survives by design.

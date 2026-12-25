@@ -35,7 +35,10 @@ constexpr double rate = 1000; // a fade has hundreds of frames, not hundreds of 
 vtr::audio_sample::sound sound(std::span<const std::uint8_t>& left) {
   vtr::audio_sample::sound made;
   const auto form = byte(left);
-  made.rate = form < 0xf0 ? rate : bits<double>(left);
+  constexpr std::array<double, 4> others{999, 48000, 256000, 1000.0 / 256};
+  made.rate = form < 0x80   ? rate
+              : form < 0xf0 ? others[form / 4 % others.size()]
+                            : bits<double>(left);
   made.channels = form % 4; // none is one of them
   const std::size_t samples = byte(left);
   std::array<float, 4> some;

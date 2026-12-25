@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(vtr-wav VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
-vtr_library(NAME wav KIND portable HEADER_ONLY DEPS core audio-sample)
+vtr_library(NAME wav KIND portable HEADER_ONLY DEPS core audio-sample signal-resample)
 vtr_test(NAME wav_test SOURCES tests/test.cpp DEPS wav)
 vtr_test(NAME wav_blocks_test SOURCES tests/wav_blocks_test.cpp DEPS wav)
 vtr_test(NAME wav_file_test SOURCES tests/wav_file_test.cpp DEPS wav)

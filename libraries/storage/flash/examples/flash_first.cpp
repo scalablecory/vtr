@@ -1,58 +1,86 @@
-// A thermostat goes from 19 to 21 degrees, and the power goes at each point of the save. Then
-// it starts again and looks at what its flash holds.
-#include "settings.hpp"
-
-#include <array>
+// A thermostat goes from 19 to 21 degrees, and the power goes at each point of the save, with a
+// hundred kinds of damage each. Then it starts again and looks at what its flash holds.
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
-#include <exception>
+#include <span>
+#include <utility>
+#include <vector>
 #include <vtr/core/failure.hpp>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/flash/memory_device.hpp>
+#include <vtr/kept/value.hpp>
 #include <vtr/sim/world.hpp>
 
 using vtr::flash::memory_device;
 
-vtr::task<void> change(memory_device& flash, const char* when) {
-  const auto erased = co_await flash.erase(0, flash.geometry().bytes); // as a new chip is
+struct settings {
+  std::int32_t celsius = 20;
+};
+
+// The obvious way: erase the place, and write the new settings there.
+vtr::task<void> overwrite(memory_device& flash, settings next) {
+  const auto erased = co_await flash.erase(0, flash.geometry().erase_unit);
   erased.value();
-  co_await thermostat::save(flash, 18);
-  co_await thermostat::save(flash, 19);
-  bool said_so = false;
+  vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(&next, 1)));
+  bytes.commit(sizeof next);
+  const auto written = co_await flash.program(0, std::move(bytes));
+  written.status.value();
+}
+vtr::task<settings> read_back(memory_device& flash) {
+  settings found;
+  const auto bytes = std::as_writable_bytes(std::span(&found, 1));
+  const auto read = co_await flash.read(0, sizeof found, vtr::lease::borrow(bytes));
+  read.status.value();
+  co_return found;
+}
+
+// With vtr::kept: two copies take turns, and it knows which one is whole.
+vtr::task<void> keep(memory_device& flash, settings next) {
+  auto kept = vtr::kept::value<settings>(flash, {.name = "thermostat"});
+  co_await kept.save(next);
+}
+vtr::task<settings> load(memory_device& flash) {
+  auto kept = vtr::kept::value<settings>(flash, {.name = "thermostat"});
+  const settings now = co_await kept.load_or({});
+  co_return now;
+}
+
+// False: the power went.
+vtr::task<bool> finished(vtr::task<void> work) {
   try {
-    co_await thermostat::save(flash, 21); // the power goes in here
-    said_so = true;
+    co_await std::move(work);
+    co_return true;
   } catch (const vtr::io_failure&) {
   }
-  flash.power_on();
-  const thermostat::settings kept = co_await thermostat::load(flash);
-  std::printf("%-30s %d degrees%s\n", when, kept.celsius, said_so ? "" : ", not reported as saved");
+  co_return false;
 }
 
-vtr::task<void> use(memory_device& flash) {
-  try {
-    co_await thermostat::save(flash, 21);
-  } catch (const std::exception& e) {
-    std::printf("a chip that is in use: %s; units erased: %llu\n", e.what(),
-                static_cast<unsigned long long>(flash.stats().units_erased));
-  }
-}
-
-int main() {
+void try_it(const char* name, auto save, auto look) {
   vtr::sim::world world; // its time passes at once
   vtr::sim::virtual_clock clock{world};
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  int step = 0;
-  for (const char* when : {"cut while it erases:", "cut when that is done:",
-                           "cut while it programs:", "cut when that is done:", "no cut:"}) {
-    std::array<std::byte, 8192> cells{}; // two erase units of 4096 bytes
-    std::array<vtr::flash::unit_state, cells.size()> states{};
-    memory_device flash(loop, cells, states);
-    // Before it come four steps to erase the chip, and two saves of four steps each.
-    flash.cut_at(12 + static_cast<std::uint64_t>(step++));
-    vtr::exec::run(loop, change(flash, when), world);
-  }
-  std::array<std::byte, 8192> cells{}; // never erased, so it reads as noise
-  std::array<vtr::flash::unit_state, cells.size()> states{};
-  memory_device flash(loop, cells, states);
-  vtr::exec::run(loop, use(flash), world);
+  int cuts = 0, old = 0, wanted = 0;
+  for (std::uint64_t seed = 0; seed < 100; ++seed)
+    for (unsigned step = 0;; ++step) {
+      std::vector<std::byte> cells(8192, std::byte{0xff}); // two erase units, as a new chip is
+      std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);
+      memory_device flash(loop, cells, states, {.seed = seed});
+      vtr::exec::run(loop, save(flash, {19}), world);
+      flash.cut_at(step);
+      if (vtr::exec::run(loop, finished(save(flash, {21})), world))
+        break; // it has no step of this number
+      flash.power_on();
+      const settings found = vtr::exec::run(loop, look(flash), world);
+      ++cuts;
+      old += found.celsius == 19;
+      wanted += found.celsius == 21;
+    }
+  std::printf("%s %4d power cuts, then 19 degrees %3d times, 21 degrees %3d, neither %3d\n", name,
+              cuts, old, wanted, cuts - old - wanted);
+}
+
+int main() {
+  try_it("written over:", overwrite, read_back);
+  try_it("with kept:   ", keep, load);
 }

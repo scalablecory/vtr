@@ -5,6 +5,7 @@
 - `describe(error)`: each error in words, for the person who runs the program.
 - `workspace<Channels, Groups>`: the storage of a band in one object (decision 0247 item
   19). `bind` takes it as it takes a `workspace_view`.
+- `config::bass_notes` and `config::hiss`: settings to begin with, by what is to be caught.
 - `USAGE.md`, the usage guide, with six examples whose output is tested; they replace the
   example that only called the API. The README has the common sections; its hazards are
   titled: a gain that moves distorts, a peak passes first, freezing has a price, `reset`

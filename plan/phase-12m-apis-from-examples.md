@@ -224,9 +224,8 @@ Each batch of 12l appends its components' items under its own heading below.
       lease in one call, and a lease is shared without planning for it. Target example:
       examples/buffer_target.cpp (new): the page with its header and the chat message,
       with no `memcpy`, cast or length written by hand.
-      - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1:
-        wanted `message.append("anna: lunch at 12");`.
-      - `put(page.append(size(line)), line);` breaks 1: wanted `page.append(line);`.
+      - `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));`
+        breaks 1: wanted `page.prepend(header);`, as `append` has.
       - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
         breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
       - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
@@ -238,6 +237,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+  - [x] `message.append("anna: lunch at 12")` and `page.append(line)`: text and bytes go
+        into a lease in one call (decision 0251 item 8).
   - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
         one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
         the same bytes get the same answer however they are cut, one letter to a packet
@@ -403,18 +404,20 @@ Each batch of 12l appends its components' items under its own heading below.
         The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
         integers only.
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
-      one way to say no, and late reads that a debug build shows. Target example:
-      examples/arena_target.cpp (new): the badges and the guest list with
-      `alloc::arena_vector`, in the order in which the guests were read.
-      - `const guest* before; // the one who came before on the list` breaks 4: wanted
-        `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.
-      - `if (badges.data() == nullptr)` breaks 1: wanted `if (!badges)`, for all three
-        calls.
-      - `winner = first_party.copy("Anna").value_or("");` breaks 3: wanted a debug build
-        that overwrites what goes back, as `test_memory` does.
-      - Holds 2: each call does what its name says, `mark` and `rewind` included.
-      - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] **Where an arena's memory comes from is plain in the first program.** The owner
+      one way to say no, and late reads that a debug build shows. Decision 0251. The target
+      examples are the guide's own: `arena_example.cpp`, `arena_large.cpp`,
+      `arena_guests.cpp`.
+  - [x] `alloc::arena_vector<T>`: a list that grows, in the order of its elements.
+  - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
+  - [x] A Debug build overwrites what goes back.
+  - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
+        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
+        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
+        `libraries/net/http3/examples/hello.cpp` and
+        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        Linux lead's files.
+  - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
         would be pulling from potentially an object/buffer pool or gheap". Claude's
@@ -424,31 +427,25 @@ Each batch of 12l appends its components' items under its own heading below.
         `arena_memory` that no one takes for an arena, and a first program that is a real
         use (a request whose arena takes its pages from the server's buffer pool) in place
         of the badges. The other guides that make an arena follow. Decision 0251.
-  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+  - [x] `rewind` takes a mark of another arena without a word (found by a reader,
         2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
-        memory, drops all that `a` holds. A position carries its block's address and
-        serial, and an empty arena has no block. Refuse it, for instance with the arena's
-        own address in the position.
-  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
-        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
-        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
-        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
-        `arena_order.cpp` has. Is that the right default, or should the two be named
-        apart ("pages from here first", "pages from here only")?
+        memory, dropped all that `a` holds. It panics; decision 0251 item 7 says which
+        marks of arenas that are gone only a Debug build notices, and which nothing does.
+  - [x] An arena over a fixed pool fell back to the heap in silence when the pool was
+        empty (found by a reader, 2026-12-24). The two are named apart: `then_heap` and
+        `only`, with no default.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
-      call, the pool says how many are out, and old bytes do not look new. Target example:
-      examples/pools_target.cpp (new): the post office with `letter.append(text)` and
-      `envelopes.in_use()`, no cast and no `memcpy`.
-      - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: wanted
-        `letter.append(text)` (the same wish as `buffer`'s).
-      - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: wanted
-        `envelopes.in_use()`, as an object pool has `live()`.
-      - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
-        breaks 3: wanted a debug build that overwrites what comes back.
+      call, the pool says how many are out, and old bytes do not look new. Decision 0251.
+      Target example: examples/pools_example.cpp, the guide's first.
       - "An object pool is slow in random order." breaks 4: wanted one that is never
         slower than the general heap.
+      - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
       - Holds 2: an empty lease or handle is the one answer for "none left".
+      - Holds 3: a `buffer_pool&` is a pool that grows or one that does not.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `letter.append(text)`, for text and bytes (`vtr::lease`).
+  - [x] `envelopes.in_use()`, as an object pool has `live()`.
+  - [x] A Debug build overwrites what comes back.
   - [ ] `object_pool` is slower than the heap when objects go back in random order, and
         when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
         `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
@@ -472,28 +469,29 @@ Each batch of 12l appends its components' items under its own heading below.
         records, and each pair reads the slab's record and the object, which are far apart
         and by then both out of the cache; glibc's header lies beside its block. Counting
         cache misses (`perf stat`, not possible under WSL2) settles it.
-        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
-        it), but almost every pair moves two of them. The slab of the object that goes
-        back is usually full, so `release` unlinks it from `full_` and links it into
+        **Random order:** almost every pair moves two slabs. The slab of the object that
+        goes back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
         goes through `grow`, which links that one into `full_` and takes the other out of
-        `partial_` again, with one free buffer in it. That is four list changes, which
-        write to the records of neighbouring slabs too, and with 100,000 alive those are
-        not in the cache. Before any fix, count the list moves per pair in the benchmark's
-        random order: near four confirms the guess, near none refutes it.
+        `partial_` again, with one free buffer in it. Counted (2026-12-24): 3.99 to 4.02
+        list moves a pair with 100,000 alive; with 1000 alive 2.76 for 20 bytes, 3.79 for
+        200 and 3.98 for 1500. But they are not what makes it slow, as was guessed here: a
+        pool without its list of full slabs makes 2.0, and is no faster with 1000 alive
+        (18 to 19 ns, `new` 10, on a loaded machine). The next thing to try is one free
+        list for the whole pool, so that the object just given back is the next one taken
+        and no slab is looked for; that changes when slabs go back, and so decision 0113's
+        item 7.
         The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
         with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
-  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
-        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
-        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
-  - [ ] A buffer that is handed out starts with the free list's words, the address of
-        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
-        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
-        that is not fully written tells a peer where the memory lies. Decide whether
-        `try_acquire` clears those three words, and what that costs.
+  - [x] `fixed_buffer_pool<0, N>` does not compile, and a pool made with a size of 0
+        panics; the first use divided by zero (found by a reader, 2026-12-24).
+  - [x] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24). Decided: `try_acquire`
+        does not clear them (decision 0251 item 11: 22 bytes at each inlined call, and the
+        rest of the buffer would still hold old bytes). A Debug build overwrites them.
 
 ### Batch 2, I/O and the runtime's corners
 - [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
@@ -732,8 +730,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
         members, where there is a heap. First, because it decided the sceptical reader
         against the library for a tool's settings and for a service, and glaze has it.
-      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
-        what it needs beside the struct.
+      - `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: wanted
+        `json::read<settings>(text)`, which keeps what it needs beside the struct.
       - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
         `json::place_of(text, wanted.error())`.
       - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
@@ -1201,12 +1199,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             it, and `may_be_older()` is true when that can be an older value than the last
             finished save's (`kept_unreadable_test.cpp`, `kept_power_test`; decision 0245
             items 3 and 4). It took a new format on blocks, with a mark behind each copy.
-      - [ ] In flash a copy whose bytes went bad later, and can be read, gives the older value
-            with no word: its marks are found by its size, which is then not to be trusted.
-      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
-            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
-            first programs need another task: the log, and a power cut in a reader's own code.
-            The score's `make_sure` loses a score on a disk that cannot read a torn sector.
+      - [x] In flash a copy whose bytes went bad later, and can be read, makes
+            `may_be_older()` true as well: its marks are looked for without its size. The sweep
+            over power cuts has no false alarm (`kept_unreadable_test.cpp`, `kept_power_test`).
+      - [ ] A copy whose marks went bad with it looks like a save that was cut, on both media:
+            the older value comes with no word.
+      - [x] The guides of `flash` and `block` teach no store of their own: `flash` compares
+            writing over the settings with `kept`, `block` writes a system image that never
+            starts by half (`block_image_test`).
       - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
             machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
@@ -1215,30 +1215,38 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the same three calls on every block device and every flash device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
+- [ ] `drive` ([guide](../libraries/storage/drive/USAGE.md)): take the card that somebody
+      puts in, with FAT or exFAT, by one object, and learn when another one comes.
+      Target example: examples/drive_any.cpp (new): the orchard gate's log on whichever card
+      is in the slot, with no question of its kind.
+      - `vtr::task<bool> is_for_exfat(auto& fat_drive) {` breaks 3: wanted
+        `vtr::any_drive drive(card, {.ours = log});`.
+      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: wanted a drive that
+        makes a mark of its own.
+      - "Waiting until a card comes" breaks 4: wanted `co_await drive.changed();`.
+      - "Making directories, reading a file in parts and listing files" breaks 4: wanted
+        `drive.list("/logs")`.
+      - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the game's score, kept through every
+      Target example: examples/block_target.cpp (new): the system image, written through every
       cut of a run, with no buffer, lease, loop or count of writes.
-      - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted
-        `co_await disk.write(block, next);`.
-      - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 16});`.
+      - `vtr::lease data = vtr::lease::borrow(bytes);` breaks 1: wanted
+        `co_await disk.write(block, bytes);`.
+      - `std::vector<std::byte> media = old_one, cache(8 * 512), log(16 * 512);` breaks 1:
+        wanted `block::simulated_disk disk({.blocks = 8});`.
       - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
         no compile-time size that load can reach, and no wait for room), and a result that
         the compiler does not let a program drop.
-      - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
-        breaks 4: wanted `disk.run(play(disk))`.
-      - `for (unsigned write = 1; write <= 10; ++write)` breaks 4: wanted
-        `block::at_every_cut(play, look)`, which counts the writes, checks that there was a
-        cut and that the task ended, and refuses a log that ran full.
-      - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
-        `block::slice::of(file, 100, 2)`, which throws.
-      - `throw std::runtime_error("no score of this game is here, and something else may be");`
-        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns its two
-        blocks. `best.save(next)` refuses blocks without its name, `best.claim()` takes them,
-        for a person to ask for. The name, the number and the checksum are the library's. The
-        guide's 12 bytes have a checksum and no name, so another program with the same layout
-        would pass for the game.
+      - [x] The loop that runs the disk is `vtr::exec::run(task, disk)`.
+      - `for (unsigned number = 1; number <= 10; ++number, ++cuts) { // it writes 9 times`
+        breaks 4: wanted `block::at_every_cut(write, look)`, which counts the writes, checks
+        that there was a cut and that the task ended, and refuses a log that ran full.
+      - `if (file.is_device() || first > blocks || count > blocks - first || count == 0) {`
+        breaks 2: wanted `block::slice::of(file, first, count)`, which throws.
+      - [x] A place on a disk that knows its owner by name is `vtr::kept`'s.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
@@ -1334,33 +1342,30 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         answer in time and one that refused apart.
       - Holds 3: how a chip's frames look is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep settings and a log in raw
-      flash through any power cut, in one line each.
+- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep a log in raw flash through
+      any power cut, beside the settings, in one line.
       Target example: examples/flash_target.cpp (new): the thermostat's settings and the
       lift's log on one chip, with no checksum, padding or erase in sight.
-      - `vtr::task<settings> look(Flash& flash, std::uint64_t offset) {` breaks 4: wanted
-        `flash::settings<thermostat> kept(flash); co_await kept.save(next);`. The page of code
-        in the guide was wrong or too weak in five places that three readers and sweeps
-        found; most programs will copy it all the same.
-      - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
-      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings` and
-        `flash::log` own their erase units: they take blank ones, refuse others by an error
-        that says so, and have a `claim()` for a person to ask for. It is 12 lines in each of
-        the two examples, and it cannot tell a program of somebody else from a first save that
-        the power broke off: that needs a name in a unit of its own, written before the rest.
-      - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
+      - [x] Settings are `vtr::kept`'s: the guide has no store of its own any more.
+      - `class black_box {` breaks 4: wanted `kept::log<entry> box(flash, {.name = "rides"});`.
+      - `vtr::task<bool> blank() {` breaks 4: wanted that `kept::log` owns its erase units, by
+        a name, as `kept::value` does. The log takes the whole chip today, and cannot tell
+        somebody else's data from a first entry that the power broke off.
+      - `std::vector<std::byte> memory(step());` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
-      - `programmed.status.value();` breaks 2: wanted a result that the compiler does
+      - `written.status.value();` breaks 2: wanted a result that the compiler does
         not let a program drop. A request without memory stays a value (decision 0124).
-      - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
-        `flash::simulated_chip chip({.units = 2});`.
+      - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
+        breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
+      - `break; // it has no step of this number` breaks 4: wanted
+        `flash::at_every_cut(save, look)`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
       - [x] `memory_device` draws the value of a half written cell anew at each reading, which
             is the easiest case for a store that reads several times. Wanted: cells that keep
             their value until the next start (`unspecified_reads::settle_at_start`).
-      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
-            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The settings
+            that the guide had before lost 126 of 4800 double cuts there.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
@@ -1389,12 +1394,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             the program leaves the bit out of `protection_bits`: no other sheet was read.
       - Holds 3: the bus, the board and the place on the chip are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
-      or replace a file safely, in one line each, on a volume that needs nothing but its
-      card.
-      Target example: [`fat_station.cpp`](../libraries/storage/fat/examples/fat_station.cpp):
-      the station's log and its settings on a card, dated, repaired after a power cut, with
-      no buffer, lease or error switch.
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a
+      file, or replace a file safely, in one line each, on a volume that needs nothing but
+      its card. Target example: examples/fat_station.cpp (it is there): the station's log
+      and its settings on a card, dated, repaired after a power cut, with no buffer, lease
+      or error switch.
       - [x] `fat::drive` (library `drive`, decision 0245 items 7 to 18): `append`, `keep` and
             `load`, which find, mount and repair the card by themselves, and say what stands
             on a disk without FAT. A power cut leaves the old file or the new one, and no
@@ -1402,9 +1406,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] A drive has one of FAT's hazards still: on a card that tears a sector, the size of
             the file that an `append` is changing can come out too small, and the lines of
             earlier calls go with the repair. `last_repair()` counts it.
-      - [ ] A cut in the moment when `keep` makes the file beside can leave an empty file under
-            a short name (`STATIO~1.NEW`; 3 of 800 cuts), which nothing removes.
-      - [ ] A drive was run on devices in memory only: not on a real card, a stick or QEMU.
+      - [x] No cut leaves an empty file under a short name (`STATIO~1.NEW`): `keep` makes the
+            file beside by `volume.create(path)`, whose entry is whole before it counts, for
+            one flush more (`fat_rename_test`, `drive_files_test`).
+      - [ ] `open()` with `.create` can still leave one: 3 of 800 cuts.
+      - [x] A drive runs on a card of QEMU's (`sdhci-pci`, aarch64 `virt`), over FAT and
+            over exFAT: 220 boots each, ended by killing QEMU at a random moment of
+            `append` and `keep` in turn, and each next boot found every line and setting
+            of a call that had returned. The kill loses no write that QEMU had answered,
+            so it is weaker than `drive_files_test`'s cuts. It found that
+            `sd::high_speed_card` had no `find_medium()`, so a drive never looked for that
+            card (`sd_volume_test`). No image keeps the trial.
+      - [ ] A drive was not run on a real card or a stick.
       - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
         file by which a drive knows its card. Wanted: a drive that makes one itself.
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
@@ -1482,10 +1495,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
       night on one card, dated, repaired after a power cut, with no buffer, lease, table of
       letters, record format or error switch.
-      - [ ] A writable mount that finds the bitmap, the table of letters or the root not
-            allocated asks for a repair, and has written its dirty mark all the same
-            (`detail/exfat_impl.hpp`, `system_clusters_allocated`). Before an `exfat::drive`:
-            it must be able to say `needs_repair` with nothing written. `fat` had the same.
+      - [x] `exfat::drive`: `append`, `keep` and `load` as `fat::drive`'s, with the same tests.
+            A cut that tears a directory sector hides the file until the repair that the next
+            call makes, and the repair can leave bytes behind the last safe line that are not
+            the file's (the `drive` README's hazard); `last_repair()` says so.
+      - [x] A writable mount that asks for a repair has written nothing, also when the bitmap,
+            the table of letters or the root is not allocated.
       - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
         breaks 1: wanted `exfat::volume volume(card);`.
       - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
@@ -1495,21 +1510,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a thrown
         `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
         `exfat::describe`).
-      - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The hazard
-        of a rename that was broken off (the README's) has to be answered first.
+      - [x] A file is replaced whole by `drive.keep`, without the loop after a lost write, and
+            a rename that was broken off is finished by the next call.
       - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
-      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
-        `co_await volume.mount(exfat::first_of(card))`.
-      - `if (volume.needs_repair()) {` breaks 1: wanted
-        `co_await volume.mount(card, {.repair = true})`.
+      - [x] The volume on an ordinary card is found, and repaired when it is the program's, by
+            the drive.
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
         record.
       - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
-      - "rename replacing an existing name" breaks 4: wanted
-        `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
@@ -1594,20 +1604,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
       - Held by the release check: `tests/fields_test.cpp`, `tests/framer_test.cpp`,
         `tests/pstm_writer_test.cpp`, `tests/sentences_test.cpp`.
-- [ ] `stability` ([guide](../libraries/time/stability/USAGE.md)): an estimator that owns
-      the past it looks back on, and takes its sample interval as a time.
-      Target example: examples/stability_target.cpp (new): a day's record with one hole
-      and one wild reading in it, printed with an error bar for each span, with no size
-      and no unit worked out by hand.
-      - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: wanted
-        `stability::record<adev<5>>`, sized by the longest span.
-      - `stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);` breaks
-        2: wanted `{.sample_every = 1s}`.
-      - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
-      - "gaps in the data (a missing sample must be filled by the caller or the record
-        split)" breaks 4: wanted `history.skip()`.
-      - "A `holdover` does not say that its history is too small" breaks 3: wanted
-        `history_too_small`, as the other estimators answer, and `loss.reset(record)`.
+- [x] `stability` ([guide](../libraries/time/stability/USAGE.md)): `steadiness` owns the
+      past it looks back on, takes its sample interval as a time and offsets with holes,
+      and gives each span a range that holds the truth 19 times in 20; `left_alone` does
+      the same for a clock without its reference (decision 0249). Examples:
+      `stability_first.cpp`, `stability_holdover.cpp`, `stability_known.cpp`.
+      - [x] A `holdover` whose history is too small says `history_too_small`, and
+        `reset` begins again.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
@@ -1618,21 +1621,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
         level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
-      says how sure it is, and whose `phase_noise` can be set alone (today that makes it
-      hold on to its first guess for weeks).
-      Target example: examples/oscillator_target.cpp (new): the first program with an
-      uncertainty in each line, and the lines for temperatures never seen marked as such.
-      - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
-        `clock.predict(now, degrees)` with an uncertainty.
-      - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
-        `best.choose(first, second)`.
-      - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
-        for each oscillator, with four statistics of which the choice reads one; wanted
-        only what `choose` needs.
-      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
-      - Holds 3: with or without a thermometer, with forgetting, another span or window
-        and more oscillators are an argument each.
+- [x] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): `crystal` learns a
+      crystal's rate over the temperature, says how sure a prediction is and whether that
+      temperature was ever seen, and `compared_to` can be set alone; `steadiest<2>` chooses
+      over a span in seconds, in 16 KB for each oscillator (decision 0249). Examples:
+      `oscillator_first.cpp`, `oscillator_alone.cpp`, `oscillator_choose.cpp`,
+      `oscillator_known.cpp`.
+      - Holds 3: another crystal, thermometer, comparison, span and number of oscillators
+        are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
 - [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
@@ -1643,31 +1639,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `robust` ([guide](../libraries/time/robust/USAGE.md)): a window that owns its memory
-      and takes a `double`, and an outlier test in standard deviations.
-      Target example: examples/robust_target.cpp (new): the first program with readings in
-      degrees, one object, and no array.
-      - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: wanted
-        `robust::rolling_window<31> last;`.
-      - `const robust::hampel odd(15, 1);` breaks 2: wanted
-        `robust::hampel odd{.sigmas = 10, .step = 10}`.
-      - "A NaN stays" breaks 3: wanted `creep.add` that leaves it out and counts it.
-      - "rolling windows over doubles" breaks 4: wanted the window for `double`.
+- [x] `robust` ([guide](../libraries/time/robust/USAGE.md)): `outliers<31>` owns its
+      window, takes a `double` and is told its limit in standard deviations; `creep` finds
+      a small lasting change, says by how much and since when, and leaves a NaN out and
+      counts it (decision 0249). Examples: `robust_first.cpp`, `robust_creep.cpp`,
+      `robust_trouble.cpp`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
       that takes times and errors, and leaves out what cannot be, with a way back.
-      Target example: examples/estimation_target.cpp (new): the clock over a network with
-      no matrix and no square, one line for a reading, and a clock that somebody set found
-      within ten readings.
-      - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
-        breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
-      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
-        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
-        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
-        a refusal that cannot be missed.
-      - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
-        `clock.update_unless_absurd(reading)`.
-      - "Extended and unscented filters" breaks 4: wanted the extended filter.
+      - [x] `clock_filter`, in units and without a matrix: it leaves out what cannot be,
+        and finds a clock that somebody set with the eighth reading (decision 0249).
+        Examples: `estimation_network.cpp`, `estimation_set.cpp`.
+      - [ ] "Extended and unscented filters" breaks 4: wanted the extended filter. No
+        program in the tree needs one; the first that does brings its test.
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1693,6 +1677,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
         one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
         three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
+        `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
@@ -1710,8 +1696,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
       they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
       and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
-      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
-        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [x] The board's firmware sends `$PVTRX` ("PPS was at your clock X"), within 1 ns of
+        the simulator's own count over two hours, and does what `$PVTRC` asks with `BAUD`,
+        `DELAY` and `OUTPUT`.
+      - [ ] The firmware refuses `SAVE`, `SURVEY` and the two 10 MHz outputs, sends no
+        `cross` record and no marker, and reads no `config` records:
+        `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [ ] `rp2350_board::release_rstidx()` takes index 0 to be one period after the
+        timer's value at the release. Every coarse window needs it exact, and the timer is
+        not known to a tick against the reference's edge. The twin gives it exactly, so
+        only the board on the chip's register models (item F5), or a bench, can show it.
 
 ### Batch 9, platform, the machine
 
@@ -2103,18 +2097,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
-      plays or a whole recording (0247 items 1, 12, 13 and 16 to 19). Target example:
-      `examples/audio_fade.cpp`: a garden that fades from rain to birds.
+- [x] `audio` ([guide](../libraries/media/audio/USAGE.md)): graded shippable (2026-12-24):
+      effects by name, for a sound that plays or a whole recording (0247 items 1, 12, 13, 16
+      to 19, 23 to 25 and 27; the target program is `examples/audio_fade.cpp`, a garden that
+      fades from rain at one sample rate to birds at another).
       - [x] `loudness_of`, `true_peak_of`, `player` and `hold_back`.
-      - "A limiter that turns down only the peaks" breaks 4: wanted
-        `limiter{.ceiling = -1_dB}`. It is in no record yet.
-      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
-        `resampler`.
-      - Holds 1: an effect is a line, and nothing is bound or prepared.
-      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
-      - Holds 3: another effect is another argument, and one of the program's own a function.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - [x] `limiter{.ceiling = -1_dB}`, which turns down only the peaks.
+      - [x] `to_rate(48_kHz)`, and a `player` that takes sounds of any rate.
+      - [ ] Echo and reverb want memory of the caller's in a chain (0247, "Not now").
+      - [ ] Its times in the README, from a quiet machine (`audio_bench`).
+      - Held by the release check: `tests/audio_chain_test.cpp`.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
@@ -2137,10 +2129,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
             keeps its default of 0: `contour_wav` relies on it.
-      - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
-        settings that are named for what they catch.
-      - `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,`
-        breaks 1: wanted `duck`, an effect in a chain that is given the voice.
+      - [x] `config::bass_notes(73)` and `config::hiss()`, the same as `audio`'s
+            `holding::bass_notes()` and `holding::hiss()`, whose `.notice` says how soon a
+            note counts. The numbers are proposals, for ears to judge.
+      - [x] `duck` in a chain of `audio`: `music.process(block, voice)`.
       - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
         refused and the next one welcome.
       - Holds 2: a chain's band has a pitch, a level and a time with units, and the fields
@@ -2153,6 +2145,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       items 14 and 15; the target program is `examples/meter_match.cpp`).
       - [x] `loudness` by BS.1770-6, `true_peak`, and `meter<N>` with `rms_db()` and
             `peak_db()`.
+      - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
+            finds up to 1.3 dB more in noise up to half of the rate.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2161,8 +2155,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `switcher`, whose wish waits, and `shape::equal_power` (0247 item 18).
       - "A failed `process` is sticky until `reset`" breaks 5: wanted the sample silenced
         and counted, as in `audio`.
-      - `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});`
-        breaks 3: wanted a warmup that comes from the filter.
+      - [x] The switcher works out from the filter how long it runs unheard, by
+            `signal-filter`'s `time_constant`, as `audio`'s chain does.
       - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
       - Holds 2: a strength, a gain, a fade and a shape are named fields.
       - Holds 4: a wish at any time, several filters, any effect of the program's own by way
@@ -2179,7 +2173,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
       10; the target program is `examples/envelope_needle.cpp`).
       - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
+      - [x] `ahead`, the gain of a limiter as a part of its own (0247 item 26).
       - Held by the release check: `tests/test.cpp`.
+- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and graded
+      shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
+      and 22; the target program is `examples/resample_card.cpp`).
+      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
+      - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
+      - [ ] A processor without a floating-point unit wants a shorter filter.
+      - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
       (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
       `examples/filter_heart.cpp`).

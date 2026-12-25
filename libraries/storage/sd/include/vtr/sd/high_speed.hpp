@@ -106,6 +106,8 @@ public:
 
   // sd::card's operations; init() also raises the speed.
   task<io::result<void>> init(io::cancel_token stop);
+  // init() by the name that every device has whose medium can be changed (vtr::drive calls it).
+  task<io::result<void>> find_medium(io::cancel_token stop = {}) { return init(stop); }
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                        io::cancel_token stop = {}) {

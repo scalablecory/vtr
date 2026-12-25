@@ -303,9 +303,15 @@ constexpr double tmp117_celsius(std::int16_t reg) noexcept {
 
 // The inputs the twin models, and where they are measured (TDC, channel; 1-based, as the
 // profile's "Measurement channels" table). The ensemble outputs' read-backs and the Pi's
-// inputs belong to items L6 and F3; they are not modelled.
-enum class hat_input : std::uint8_t { gnss_pps = 0, clk_out = 1, tcxo = 2, ocxo_pps = 3 };
-inline constexpr std::size_t hat_inputs = 4;
+// marker are not modelled.
+enum class hat_input : std::uint8_t {
+  gnss_pps = 0,
+  clk_out = 1,
+  tcxo = 2,
+  ocxo_pps = 3,
+  pi_clock = 4
+};
+inline constexpr std::size_t hat_inputs = 5;
 
 struct hat_channel {
   std::uint8_t tdc;
@@ -321,6 +327,8 @@ constexpr hat_channel channel_of(hat_input i) noexcept {
     return {1, 4};
   case hat_input::ocxo_pps:
     return {2, 4};
+  case hat_input::pi_clock:
+    return {2, 1};
   }
   return {0, 0};
 }
@@ -345,6 +353,8 @@ struct hat_truth {
   double ocxo_frequency = 0.0; // its mean fractional frequency over the second
   double tcxo_phase = 0.0;     // the TCXO's, likewise
   double tcxo_frequency = 0.0;
+  double pi_phase = 0.0; // the Pi's crystal's, likewise
+  double pi_frequency = 0.0;
   double pps_error = 0.0;   // the GNSS edge's emitted time minus the true second, s
   double efc_voltage = 0.0; // the pin voltage averaged over the second
   double ambient = 0.0;
@@ -381,6 +391,11 @@ struct hat_params {
   oscillator_params clk_out{}; // the receiver's CLK_OUT against true time
   double clk_out_jitter = 0.0; // white PM per edge, s rms
   std::uint64_t clk_out_hz = 10'000'000;
+  // The Pi's crystal, against true time, and the clock that the Pi makes of it on its pin:
+  // cycle 0 begins at the crystal's time 0. 0 Hz is no clock there.
+  oscillator_params pi_crystal{};
+  double pi_clock_jitter = 0.0; // white PM per edge, s rms
+  std::uint64_t pi_clock_hz = 0;
   efc_chain_params efc{};
   thermal_params thermal{};
   std::array<tmp117_params, 3> sensors{};
@@ -389,6 +404,7 @@ struct hat_params {
   std::uint64_t pio_hz = 150'000'000;          // the coarse count (PIO on the system clock)
   std::uint32_t tcxo_picks = 100;              // edge-picker arms per second (<= 120 each)
   std::uint32_t clk_out_picks = 10;
+  std::uint32_t pi_clock_picks = 100;
   bool ocxo_pps = true; // the OCXO PPS read-back (TDC2.ch4)
 };
 
@@ -432,6 +448,11 @@ constexpr hat_params hat_defaults() noexcept {
   // CLK_OUT: steered to GNSS, its jitter and wander unpublished (bench).
   p.clk_out.noise = {0.0, 1e-20, 1e-26, 0.0};
   p.clk_out_jitter = 1e-9;
+  // The Pi's crystal, a cheap one: 12 ppm off, moving with the board's load (bench). Its
+  // clock is off until a scenario gives it a frequency.
+  p.pi_crystal.y0 = 1.2e-5;
+  p.pi_crystal.noise = {0.0, 1e-20, 1e-20, 0.0};
+  p.pi_clock_jitter = 0.5e-9;
   // AS6500 (DS000640): 20 ps rms single shot, INL within 20 ps, a residual gain error after
   // its own calibration; the channels' fixed delays (buffer, picker) of a few ns.
   constexpr double ps = 1e-12 * 1e7; // a picosecond in 10 MHz periods
@@ -445,6 +466,7 @@ constexpr hat_params hat_defaults() noexcept {
   p.tdc[static_cast<std::size_t>(hat_input::clk_out)].offset = 2000 * ps;
   p.tdc[static_cast<std::size_t>(hat_input::tcxo)].offset = 2000 * ps;
   p.tdc[static_cast<std::size_t>(hat_input::ocxo_pps)].offset = 4000 * ps;
+  p.tdc[static_cast<std::size_t>(hat_input::pi_clock)].offset = 2000 * ps;
   // The summing resistors: 0.1 % parts, their tempcos within 25 ppm/K of each other.
   p.efc.r_coarse = 1000.6;
   p.efc.r_fine = 99'950.0;
@@ -466,9 +488,11 @@ public:
   constexpr gpsdo_hat(const hat_params& p, std::uint64_t seed) noexcept
       : p_(p), ocxo_(p.ocxo, hat_detail::seed_of(seed, 1)),
         tcxo_(p.tcxo, hat_detail::seed_of(seed, 2)), rx_(p.receiver, hat_detail::seed_of(seed, 3)),
-        clk_(p.clk_out, hat_detail::seed_of(seed, 4)), efc_(p.efc, hat_detail::seed_of(seed, 5)),
-        thermal_(p.thermal), tdc_{as6500_channel(p.tdc[0]), as6500_channel(p.tdc[1]),
-                                  as6500_channel(p.tdc[2]), as6500_channel(p.tdc[3])},
+        clk_(p.clk_out, hat_detail::seed_of(seed, 4)),
+        pi_(p.pi_crystal, hat_detail::seed_of(seed, 8)), efc_(p.efc, hat_detail::seed_of(seed, 5)),
+        thermal_(p.thermal),
+        tdc_{as6500_channel(p.tdc[0]), as6500_channel(p.tdc[1]), as6500_channel(p.tdc[2]),
+             as6500_channel(p.tdc[3]), as6500_channel(p.tdc[4])},
         rng_(hat_detail::seed_of(seed, 6)), sensor_rng_(hat_detail::seed_of(seed, 7)) {
     for (auto& l : last_)
       l = as6500_channel::empty_bytes();
@@ -497,7 +521,10 @@ public:
     ocxo_.step(1.0, t_ocxo, 0.0, y_efc);
     tcxo_.step(1.0, t_tcxo);
     clk_.step(1.0);
+    const double xp0 = pi_.phase();
+    pi_.step(1.0);
     const double yo = ocxo_.phase() - xo0, yt = tcxo_.phase() - xt0, yc = clk_.phase() - xc0;
+    const double yp = pi_.phase() - xp0;
 
     out_.count = 0;
     const auto pio = static_cast<double>(p_.pio_hz);
@@ -508,6 +535,10 @@ public:
     for (std::uint32_t j = 0; j < nc; ++j)
       pick(hat_input::clk_out, k, (j + 0.5) / nc, xo0, yo, xc0, yc, p_.clk_out_hz,
            p_.clk_out_jitter);
+    if (p_.pi_clock_hz > 0)
+      for (std::uint32_t j = 0; j < p_.pi_clock_picks; ++j)
+        pick(hat_input::pi_clock, k, (j + 0.5) / p_.pi_clock_picks, xo0, yo, xp0, yp,
+             p_.pi_clock_hz, p_.pi_clock_jitter);
     // The OCXO PPS: the PIO's pulse retimed on the OCXO edge of its second k + 1.
     if (p_.ocxo_pps) {
       const std::int64_t tick = (k + 1) * static_cast<std::int64_t>(p_.pio_hz);
@@ -531,6 +562,8 @@ public:
     out_.truth.ocxo_frequency = yo;
     out_.truth.tcxo_phase = tcxo_.phase();
     out_.truth.tcxo_frequency = yt;
+    out_.truth.pi_phase = pi_.phase();
+    out_.truth.pi_frequency = yp;
     out_.truth.pps_error = e.valid ? e.error : 0.0;
     out_.truth.efc_voltage = v;
     out_.truth.ambient = thermal_.ambient(thermal_.time());
@@ -548,6 +581,8 @@ public:
       fault_[tdc - 1] = f;
   }
   constexpr void ocxo_frequency_step(double dy) noexcept { ocxo_.jump_frequency(dy); }
+  // The Pi's clock from the next second on, 0 for none. The crystal goes on meanwhile.
+  constexpr void set_pi_clock(std::uint64_t hz) noexcept { p_.pi_clock_hz = hz; }
 
   // Truth, for tests.
   [[nodiscard]] constexpr std::int64_t now() const noexcept { return k_; }
@@ -609,7 +644,7 @@ private:
   hat_params p_;
   oscillator ocxo_, tcxo_;
   gnss_receiver rx_;
-  oscillator clk_;
+  oscillator clk_, pi_;
   efc_chain efc_;
   board_thermal thermal_;
   std::array<as6500_channel, hat_inputs> tdc_;

@@ -1,6 +1,6 @@
-// fat: rename(): what it changes, what it refuses, what it costs, and what a power cut at each
-// of its writes leaves, with the sector torn byte by byte. What a refused frame or a failed
-// request leaves is in fat_step_test and fat_flush_test.
+// fat: rename() and create(): what they change, what they refuse, what a rename costs, and what a
+// power cut at each of their writes leaves, with the sector torn byte by byte. What a refused frame
+// or a failed request leaves is in fat_step_test and fat_flush_test.
 #include "harness.hpp"
 
 #include <vtr/block/testing/torn_writes.hpp>
@@ -178,7 +178,7 @@ TEST_CASE("fat: a rename into a root directory without room leaves the old name"
   expect_clean(f.check());
 }
 
-TEST_CASE("fat: a rename makes three flushes, and one more in a slot that names a cluster") {
+TEST_CASE("fat: a rename makes three flushes, and one more to prepare the slots it takes") {
   disk d(image(small, "/A.TXT", false));
   fs f(d);
   REQUIRE(f.mount());
@@ -189,7 +189,35 @@ TEST_CASE("fat: a rename makes three flushes, and one more in a slot that names 
   };
   CHECK_EQ(flushes("/A.TXT", "/B.TXT"), 3u);
   CHECK_EQ(flushes("/B.TXT", "/to/B.TXT"), 3u);
-  CHECK_EQ(flushes("/to/B.TXT", "/C.TXT"), 4u); // into the slot that B.TXT left
+  CHECK_EQ(flushes("/to/B.TXT", "/C.TXT"), 4u);            // B.TXT's slot names its cluster
+  CHECK_EQ(flushes("/C.TXT", "/to/in two slots.txt"), 4u); // the first had no part of a name yet
+  REQUIRE(f.create("/an empty file.txt"));
+  REQUIRE(f.sync());
+  CHECK_EQ(flushes("/an empty file.txt", "/other slots.txt"), 4u);
+  CHECK_EQ(flushes("/other slots.txt", "/and back again.txt"), 3u); // they have been such parts
+}
+
+// remove() leaves the parts of the long name for the next sync. Until then the disk has them, and
+// a torn write of /NEW.TXT over the first of them would be a file CtW.TXT.
+TEST_CASE("fat: create() saves the removal of a long name before it uses the name's slots") {
+  disk d(image(small, "/A.TXT", false));
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto flushes_of_create = [&](bool saved) {
+    REQUIRE(f.create("/a name of three slots.txt"));
+    REQUIRE(f.sync());
+    REQUIRE(f.remove("/a name of three slots.txt"));
+    if (saved)
+      REQUIRE(f.sync());
+    const auto before = d.dev.stats().flushes;
+    REQUIRE(wait(d.dev, f.vol.create("/NEW.TXT")));
+    const auto after = d.dev.stats().flushes;
+    REQUIRE(f.remove("/NEW.TXT"));
+    REQUIRE(f.sync());
+    return after - before;
+  };
+  CHECK_EQ(flushes_of_create(true), 1u);
+  CHECK_EQ(flushes_of_create(false), 2u);
 }
 
 // A file is found by its long name or not at all, and never as SETTIN~1.TXT.
@@ -217,6 +245,57 @@ TEST_CASE("fat: a remove cut by power loss leaves the file under its whole name,
   CHECK(there > 0 && gone > 0);
 }
 
+TEST_CASE("fat: create() makes an empty file, and refuses a name that is taken or wrong") {
+  disk d(image(small, long_name, false));
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto create = [&](const char* path) { return wait(d.dev, f.vol.create(path)); };
+  REQUIRE(create("/to/a new name of three slots.txt"));
+  const auto made = f.get("/to/a new name of three slots.txt");
+  CHECK(made && made->empty());
+  CHECK(says(create(long_name), fat::error::exists));
+  CHECK(says(create("/to"), fat::error::exists));
+  CHECK(says(create("/none/x"), fat::error::not_found));
+  CHECK(says(create("/"), fat::error::invalid_argument));
+  CHECK(says(create("/a?b"), fat::error::invalid_name));
+  REQUIRE(f.unmount());
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(says(create("/x"), fat::error::read_only));
+  expect_clean(f.check());
+}
+
+// open() can leave the short part of its entry alone, a file called ANEWNA~1.TXT, or a torn part
+// of the long name that is read as a short one. The longest name has 21 slots for that.
+TEST_CASE("fat: a file that create() makes has its whole name after a power cut, or is not there") {
+  const auto start = image(small, "/A.TXT", false);
+  const std::string longest = "/" + std::string(255, 'n');
+  for (const std::string& name :
+       {std::string("/a new name of three slots.txt"), longest, std::string("/NEW.TXT")}) {
+    int there = 0, gone = 0, renamed = 0;
+    const int cuts = cut_each_write<disk>(
+        start, tear_shape::any, 300u,
+        [&](disk& d) {
+          fs f(d);
+          if (f.mount() && wait(d.dev, f.vol.create(name)))
+            if (auto h = f.open(name))
+              (void)(f.write(*h, 0, body) && f.sync());
+        },
+        [&](disk& d) {
+          fs f(d);
+          REQUIRE(f.mount());
+          bool found = false;
+          for (const std::string& each : f.list("/")) {
+            found = found || "/" + each == name;
+            renamed += each != "to" && each != "keep" && each != "A.TXT" && "/" + each != name;
+          }
+          ++(found ? there : gone);
+        });
+    std::printf("%.30s: %d cuts: %d with the file, %d without\n", name.c_str(), cuts, there, gone);
+    CHECK_EQ(renamed, 0);
+    CHECK(there > 0 && gone > 0);
+  }
+}
+
 // A cut at every write: the file has its bytes under the old name, the new one or both, and
 // after a repair under one of them alone. The program then goes on with whichever it is.
 TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neither") {
@@ -225,10 +304,12 @@ TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neithe
     std::size_t blocks;
     bool full = false, one_place = false; // one_place: a lookup finds one of the two for both
   };
+  const std::string longest = "/" + std::string(255, 'n');
   const move moves[] = {{long_name, "/settings.txt", small},
                         {"/A.TXT", long_name, small},
                         {long_name, "/to/another long name for it.txt", small, true},
                         {long_name, "/SETTINGS of the station.txt", small, false, true},
+                        {"/A.TXT", longest.c_str(), small},
                         {long_name, "/to/B.TXT", fat32_blocks}};
   for (const move& m : moves) {
     const auto start = image(m.blocks, m.from, m.full);
@@ -252,6 +333,10 @@ TEST_CASE("fat: a rename cut by power loss leaves one name or both, never neithe
             const auto was = f.get(m.from), is = f.get(m.to);
             if ((was && !same(was, body)) || (is && !same(is, body)) || (!was && !is))
               wrong("not the file's bytes");
+            for (const char* directory : {"/", "/to"})
+              for (const std::string& each : f.list(directory)) // SETTIN~1.TXT, or no name at all
+                if (std::ranges::any_of(each, [](char c) { return c == '~' || c < ' '; }))
+                  wrong("a part of a name");
             both += was && is;
             only_new += !was;
             const auto found = f.check();

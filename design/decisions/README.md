@@ -171,7 +171,7 @@ record needs only its file; the record holds the full status.
 | [0220](0220-h3spec.md) | h3spec as the QUIC and HTTP/3 server conformance suite | auto-accepted |
 | [0221](0221-quic-interop-runner.md) | the QUIC interop runner, with a vtr server image | auto-accepted |
 | [0222](0222-curl-over-http3.md) | curl with ngtcp2 and nghttp3 as an HTTP/3 peer | auto-accepted |
-| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds | auto-accepted |
+| [0223](0223-uprof-profiling.md) | uProf timer profiles for Windows builds, and their counters | auto-accepted |
 | [0230](0230-throw-traces-on-windows.md) | Throw traces on Windows | auto-accepted |
 | [0231](0231-dwc2-split-transactions.md) | Split transactions on the DWC2 | auto-accepted |
 | [0232](0232-usb-mass-storage.md) | USB mass storage as a block device | auto-accepted |
@@ -186,12 +186,13 @@ record needs only its file; the record holds the full status.
 | [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
 | [0243](0243-a-chip-on-a-bus-in-one-line.md) | A chip on a bus in one line, the same on every board | auto-accepted |
 | [0244](0244-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
-| [0245](0245-a-place-on-a-medium-that-a-program-owns.md) | A place on a medium that a program owns, and a card that comes and goes | proposed |
+| [0245](0245-a-place-on-a-medium-that-a-program-owns.md) | A place on a medium that a program owns, and a card that comes and goes | auto-accepted |
 | [0246](0246-a-device-that-starts-in-one-call.md) | A device that starts in one call, and says why when it does not | proposed |
 | [0247](0247-a-sound-and-what-is-done-to-it.md) | A sound, and what is done to it, in the words of a musician | auto-accepted |
 | [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md) | An address, a name and the neighbors in a line each | auto-accepted |
-| [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | proposed |
+| [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | auto-accepted |
 | [0250](0250-what-machine-this-is-in-the-words-of-the-question.md) | What machine this is, in the words of the question | proposed |
+| [0251](0251-an-arena-says-where-its-memory-comes-from.md) | An arena says where its memory comes from | auto-accepted |
 
-Proposed, waiting on the owner (8): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0239](0239-a-theme-for-the-gamut-of-each-screen.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0249](0249-the-time-and-how-good-it-is.md), [0250](0250-what-machine-this-is-in-the-words-of-the-question.md).
+Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0239](0239-a-theme-for-the-gamut-of-each-screen.md), [0244](0244-the-asynchronous-log.md), [0246](0246-a-device-that-starts-in-one-call.md), [0250](0250-what-machine-this-is-in-the-words-of-the-question.md).
 <!-- end generated -->

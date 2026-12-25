@@ -12,6 +12,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -173,23 +174,77 @@ private:
   unsigned channels_ = 1;
 };
 
-class running_compressor {
+// A setting of a compressor, as numbers for each frame.
+struct compressor_curve {
+  double threshold = 0, slope = 0, half = 0, makeup = 0; // decibels, and `half` of the knee
+  double attack = 1, release = 1;                        // the part of the way for each frame
+
+  compressor_curve() = default;
+  compressor_curve(const compressor& how, double rate) noexcept
+      : threshold(how.threshold.value), slope(1 - 1 / how.ratio), half(how.knee.value / 2),
+        makeup(how.makeup.value), attack(step(how.attack, rate)), release(step(how.release, rate)) {
+  }
+  static bool good(const compressor& how) noexcept {
+    const auto time = [](duration t) { return t.seconds >= 0 && t.seconds <= 60; };
+    return fmath::fabs(how.threshold.value) <= 120 && how.ratio >= 1 && how.knee.value >= 0 &&
+           how.knee.value <= 120 && fmath::fabs(how.makeup.value) <= 120 && time(how.attack) &&
+           time(how.release);
+  }
+  static double step(duration time, double rate) noexcept {
+    return time.seconds > 0 ? -fmath::expm1(-1 / (time.seconds * rate)) : 1;
+  }
+  // The reduction in decibels for a level: 0 below the knee, a line above it, and in the
+  // knee the parabola that joins them (the formula of gain-curve's compression.hpp, for a
+  // level that may be minus infinity).
+  [[nodiscard]] double cut(double level_db) const noexcept {
+    const double over = level_db - threshold;
+    if (!(over > -half))
+      return 0;
+    if (over >= half)
+      return slope * over;
+    return slope * (over + half) * (over + half) / (4 * half);
+  }
+};
+// A duck's: the compressor's, which nothing turns further than `most`.
+struct duck_curve : compressor_curve {
+  double most = 0;
+
+  duck_curve() = default;
+  duck_curve(const duck& how, double rate) noexcept
+      : compressor_curve(like(how), rate), most(how.by.value) {}
+  // Every 10 dB of the other sound above the threshold count as 9: 12 dB are reached some 13
+  // above it.
+  static compressor like(const duck& how) noexcept {
+    return {.threshold = how.threshold, .ratio = 10, .attack = how.attack, .release = how.release};
+  }
+  static bool good(const duck& how) noexcept {
+    return compressor_curve::good(like(how)) && how.by.value >= 0 && how.by.value <= 120;
+  }
+  [[nodiscard]] double cut(double level_db) const noexcept {
+    return std::min(compressor_curve::cut(level_db), most);
+  }
+};
+
+// A gain for all channels that follows a level: that of the sound itself for a compressor, and
+// for a duck that of the sound beside it.
+template <class How, class Curve>
+class running_level {
 public:
-  std::expected<void, error> start(const compressor& how, double rate, unsigned channels) noexcept {
+  std::expected<void, error> start(const How& how, double rate, unsigned channels) noexcept {
     rate_ = rate;
     channels_ = channels;
     hold_ = static_cast<std::uint32_t>(std::max(1.0, rate / 80));
-    if (!good(how))
+    if (!Curve::good(how))
       return std::unexpected(error::setting);
     asked_ = how;
-    heard_ = curve(how, rate);
-    factor_ = how.makeup.factor();
+    heard_ = Curve(how, rate);
+    factor_ = decibels(heard_.makeup).factor();
     return {};
   }
-  std::expected<void, error> change(const compressor& how) noexcept {
+  std::expected<void, error> change(const How& how) noexcept {
     if (how == asked_)
       return {};
-    if (!good(how))
+    if (!Curve::good(how))
       return std::unexpected(error::setting);
     asked_ = how;
     if (left_ == 0)
@@ -198,7 +253,9 @@ public:
       waiting_ = true;
     return {};
   }
-  void process(std::span<double> frames) noexcept {
+  void process(std::span<double> frames) noexcept
+    requires std::same_as<How, compressor>
+  {
     for (; !frames.empty(); frames = frames.subspan(channels_)) {
       const auto frame = frames.first(channels_);
       double peak = 0;
@@ -209,45 +266,22 @@ public:
         sample *= by;
     }
   }
+  // `beside` has the loudest sample of the other sound in each frame.
+  void process(std::span<double> frames, std::span<const double> beside) noexcept
+    requires std::same_as<How, duck>
+  {
+    for (std::size_t n = 0; n < beside.size(); ++n) {
+      const double by = next(beside[n]);
+      for (double& sample : frames.subspan(n * channels_, channels_))
+        sample *= by;
+    }
+  }
   void settle() noexcept {}
 
 private:
-  static bool good(const compressor& how) noexcept {
-    const auto time = [](duration t) { return t.seconds >= 0 && t.seconds <= 60; };
-    return fmath::fabs(how.threshold.value) <= 120 && how.ratio >= 1 && how.knee.value >= 0 &&
-           how.knee.value <= 120 && fmath::fabs(how.makeup.value) <= 120 && time(how.attack) &&
-           time(how.release);
-  }
-
-  // A setting, as numbers for each frame.
-  struct curve {
-    double threshold = 0, slope = 0, half = 0, makeup = 0; // decibels, and `half` of the knee
-    double attack = 1, release = 1;                        // the part of the way for each frame
-
-    curve() = default;
-    curve(const compressor& how, double rate) noexcept
-        : threshold(how.threshold.value), slope(1 - 1 / how.ratio), half(how.knee.value / 2),
-          makeup(how.makeup.value), attack(step(how.attack, rate)),
-          release(step(how.release, rate)) {}
-    static double step(duration time, double rate) noexcept {
-      return time.seconds > 0 ? -fmath::expm1(-1 / (time.seconds * rate)) : 1;
-    }
-    // The reduction in decibels for a level: 0 below the knee, a line above it, and in the
-    // knee the parabola that joins them (the formula of gain-curve's compression.hpp, for a
-    // level that may be minus infinity).
-    [[nodiscard]] double cut(double level_db) const noexcept {
-      const double over = level_db - threshold;
-      if (!(over > -half))
-        return 0;
-      if (over >= half)
-        return slope * over;
-      return slope * (over + half) * (over + half) / (4 * half);
-    }
-  };
-
   void begin() noexcept {
     before_change_ = heard_;
-    heard_ = curve(asked_, rate_);
+    heard_ = Curve(asked_, rate_);
     fade_ = left_ = glide_frames(rate_);
   }
 
@@ -286,9 +320,9 @@ private:
     return factor_;
   }
 
-  compressor asked_{}; // the last setting that was taken
+  How asked_{}; // the last setting that was taken
   double rate_ = 1;
-  curve heard_, before_change_; // while `left_` is not 0, the way from the second to the first
+  Curve heard_, before_change_; // while `left_` is not 0, the way from the second to the first
   double now_ = 0, before_ = 0; // the peaks of this span and of the last one
   double level_ = 0;            // the larger one, and the same in decibels
   double level_db_ = -fmath::inf;

@@ -1,16 +1,10 @@
-$ block_file game.img 700
-not saved: no score of this game is here, and something else may be
-changed by that: False
-$ block_file game.img --new
-ready for a score
-$ block_file game.img 700
-the score was 0
-$ block_file game.img 900
-the score was 700
-$ block_file game.img 1200
-the score was 900
-$ block_file small.img 5
-this needs a file of 52,224 bytes or more, and no real disk
-$ block_file nowhere.img 5
+$ block_file disk.img 2045 system.img
+the image does not fit there, or this is a real disk
+$ block_file disk.img 100 odd.img
+not written: the image has no whole number of blocks, or more than the disk
+$ block_file nowhere.img 100 system.img
 nowhere.img: I/O failure
-blocks of game.img that changed: 100 101
+changed by that: False
+$ block_file disk.img 100 system.img
+written, and 4 blocks are right
+blocks of disk.img that changed: 100 101 102 103

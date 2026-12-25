@@ -321,8 +321,7 @@ struct reply {
 template <class App>
 reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {
   static vtr::fixed_buffer_pool<4096, 1> buffers;
-  std::byte room[4096];
-  vtr::alloc::arena arena(room);
+  auto arena = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const vtr::http::field type{"Content-Type", "application/json"};
   vtr::http::request_head head{};
   head.method = method;
@@ -375,7 +374,7 @@ int main() {
 ```
 
 The state is an ordinary object: a test sets what a sensor would, and looks at it
-afterwards. The headers are `<vtr/arena/arena.hpp>`, `<vtr/pools/buffer_pool.hpp>` and
+afterwards. The headers are `<vtr/arena/arena_from.hpp>`, `<vtr/pools/buffer_pool.hpp>` and
 `<vtr/web/router.hpp>`; link `vtr::web-json`, `vtr::pools` and `vtr::arena`.
 
 `ask` differs from the server in this: an answer of more than about 3000 bytes is a 500,

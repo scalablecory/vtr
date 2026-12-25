@@ -98,10 +98,11 @@ task<void> basic_drive<D, System>::repair() {
   cause failed;
   if (!open_) {
     now.opened = true;
+    report_.reset(); // of an earlier call
     failed = co_await open_volume(false, repairs::any);
   }
-  // Also a volume that is not marked: a person asked for it.
-  const bool repaired = now.opened && volume_.was_dirty();
+  // Also a volume that needs none: a person asked for it.
+  const bool repaired = now.opened && report_.has_value();
   if (!failed && !repaired)
     failed = co_await repair_volume();
   failed = co_await end(now, failed);
@@ -416,7 +417,7 @@ auto basic_drive<D, System>::format_volume(typename System::format_options how) 
     co_return failed;
   if (how_.ours.empty())
     co_return cause{};
-  const auto made = co_await open_file(how_.ours, {.create = true});
+  const auto made = co_await open_or_make(how_.ours);
   if (!made)
     co_return made.error();
   const auto synced = co_await volume_.sync();

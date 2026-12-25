@@ -46,9 +46,10 @@ reference. A `dynamics_stage` borrows the processor that you bound; it, its plan
 storage outlive the cascade's binding. The calls are synchronous: nothing allocates or
 throws, and there is nothing to cancel.
 
-On the audio thread, `set` for an enhancer designs its four filters and looks for the two
-resistances with at most 72 trials for each knob, about 0.1 ms on a desktop computer (a
-probe, not a benchmark).
+On the audio thread, `set` for an enhancer looks for the two resistances with at most 72
+trials for each knob, by the circuit's formula, and then designs the four filters once:
+about 0.01 ms on a desktop computer. A block of 1 ms has room for that before every block,
+even with several enhancers.
 
 ### Errors
 
@@ -97,4 +98,11 @@ per-test evidence, the reports and the composition spec that holds the model's m
 
 ## Benchmarks
 
-`contour_bench`, with no numbers recorded yet: its first baseline needs a quiet machine.
+`contour_bench` waits for a quiet machine. Until then, one run on an AMD Ryzen 9 5950X with a
+load of about 8, GCC 14 at `-Og` and Clang 20 with optimization:
+
+| | GCC | Clang |
+|---|---|---|
+| both knobs turned | 13.7 µs | 8.5 µs |
+| 1 ms of stereo at 48 kHz | 2.3 µs | 1.0 µs |
+| the same, both knobs turned before each block | 18.6 µs | 9.5 µs |

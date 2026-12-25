@@ -1,11 +1,10 @@
-not saved: no score of this game is here, and something else may be
-saved 700
-saved 900
+written
 cannot look: I/O failure
-the score is 900
-not saved: I/O failure
-the score is 900
-the score is 700
+all as it should be
+not written: I/O failure
+block 0 is not as it should be
+written
+block 3 is not as it should be
 (no answer)
-the score is 700
-not saved: read-only
+block 3 is not as it should be
+not written: read-only
