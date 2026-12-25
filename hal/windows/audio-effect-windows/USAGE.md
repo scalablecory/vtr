@@ -125,9 +125,9 @@ on again:         -6.1 dB
 ```
 
 - **Windows 11 keeps the settings for each output.** Here the engine keeps them. A program
-  for listeners has `vtr::audio_effect::default_output()` in place of `engine.store()`, or one
-  of `outputs()`, from `<vtr/audio_effect/output.hpp>`. It throws until the effect is
-  installed, which nothing here does yet: ask `installed<night>()` first.
+  for listeners has `vtr::audio_effect::default_output()` in place of `engine.store()`, or
+  one of `outputs()`, from `<vtr/audio_effect/output.hpp>`. `settings` throws until the
+  effect is installed, which nothing here does yet: ask `installed<night>()` first.
 - **Strength goes from 0, the sound as it came, to 1.** Off and on again, it is as strong as
   it was.
 
@@ -163,6 +163,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the DLL for. Wanted: a run in Windows' own engine.
 - "Installing: no INF files, no signature, no program that does it" breaks 4: a DLL alone
   does nothing. Wanted: one command that installs it, and one that removes it.
-- "It throws until the effect is installed" breaks 3: a program with knobs has not yet opened
-  the store of a real output. Wanted: `examples/night_knobs.cpp` with `default_output()`, run
-  where the effect is installed, without administrator rights.
+- "**Not tested:** no memory at all (`E_OUTOFMEMORY`), the store of a real output" breaks
+  3: a program with knobs has only opened the engine's. Wanted: `examples/night_knobs.cpp`
+  with `default_output()`, run where the effect is installed, without administrator
+  rights.
