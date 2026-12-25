@@ -44,6 +44,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `tcp_connection_minimal_fuzz`, `_cubic_fuzz`, `_pacing_fuzz` | the same, in other builds (decision 0042) | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 | `mdns_browse_fuzz` | messages and time steps into the table of a service browser | `mdns` |
+| `dns_hosts_fuzz` | a hosts file's text and a name to look for in it | `dns` |
 | `exfat_repair_fuzz`, `fat_repair_fuzz` | damage to a volume with known files, then a repair: files it did not touch survive | `exfat`, `fat` |
 
 ## Results
@@ -101,6 +102,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `crypto_aead_fuzz` | 2026-12-24 | 60 | 217,294 | 284 / 649 | 109 | clean (Ryzen 9 5950X, 1 in parallel; `box` and `from_hex` added; hand-written seeds kept) |
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
+| `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

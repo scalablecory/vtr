@@ -8,7 +8,7 @@
 namespace vtr::dns {
 
 // Which of its files a system_resolver could not have, or what else.
-enum class files_error: std::uint8_t {
+enum class files_error : std::uint8_t {
   servers_unreadable, // /etc/resolv.conf is there, and the system does not give it out
   hosts_unreadable,   // the same of /etc/hosts
   too_large,          // one of the two is over system_resolver::max_file
