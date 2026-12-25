@@ -2,11 +2,13 @@
 // With `vtr::exfat` in place of `vtr::fat` it is the same program.
 //
 // A station keeps its settings and its log on a card, as files that a PC can read. The test
-// cuts the power at each write, a hundred times each, and starts again.
+// cuts the power at each write, a hundred times each, and starts again. After it, the task
+// that comes next in such a program: it looks at all files and makes room.
 #include <array>
 #include <cstdio>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <vtr/block/memory_device.hpp>
@@ -17,21 +19,26 @@
 using card_type = vtr::block::memory_device<>;
 using drive_type = vtr::fat::drive<card_type>;
 
-constexpr const char* settings = "/settings.txt";
-constexpr const char* log = "/log.txt";
+// Names that only this program gives: by the first the drive knows its card.
+constexpr const char* settings = "/cellar-station.txt";
+constexpr const char* log = "/cellar-log.txt";
 
-// The card stays open from here on, so that a call does not look for it again.
-vtr::task<void> work(drive_type& drive, std::string_view wanted) {
+// The card stays open from here on, so that a call does not look for it again. `done` counts
+// the calls that have returned.
+vtr::task<void> work(drive_type& drive, std::string_view wanted, int& done) {
   co_await drive.open();
   co_await drive.append(log, "started\n");
+  ++done;
   co_await drive.keep(settings, wanted); // the old settings or these, never a half
+  ++done;
   co_await drive.append(log, "settings changed\n");
+  ++done;
   co_await drive.close();
 }
 
-vtr::task<bool> try_work(drive_type& drive, std::string_view wanted) {
+vtr::task<bool> try_work(drive_type& drive, std::string_view wanted, int& done) {
   try {
-    co_await work(drive, wanted);
+    co_await work(drive, wanted, done);
     co_return true;
   } catch (const vtr::failure&) { // the power is off
   }
@@ -39,10 +46,18 @@ vtr::task<bool> try_work(drive_type& drive, std::string_view wanted) {
   co_return false;
 }
 
-vtr::task<bool> as_wanted(drive_type& drive, std::string_view one, std::string_view other) {
+// What a call has written is there once the call has returned, and until then the old is.
+vtr::task<bool> right(drive_type& drive, std::string_view before, std::string_view wanted,
+                      int done) {
   std::array<char, 64> memory;
   const std::optional<std::string_view> found = co_await drive.load(settings, memory);
-  co_return found && (*found == one || *found == other);
+  if (!found || (*found != wanted && (*found != before || done >= 2)))
+    co_return false;
+  const std::string_view lines = (co_await drive.load(log, memory)).value_or("");
+  const std::string_view safe = done == 0  ? ""
+                                : done < 3 ? "started\n"
+                                           : "started\nsettings changed\n";
+  co_return lines.starts_with(safe);
 }
 
 vtr::task<void> prepare(drive_type& drive) {
@@ -50,20 +65,48 @@ vtr::task<void> prepare(drive_type& drive) {
   co_await drive.keep(settings, "20 degrees\n");
 }
 
+// The next task: lists the files with their sizes, shows the log piece by piece, whatever its
+// length, and removes it when it is long. An open drive gives its volume for that.
+vtr::task<void> make_room(drive_type& drive) {
+  co_await drive.open();
+  auto& volume = drive.volume(); // until close()
+  auto place = volume.list(volume.root());
+  while (const auto entry = co_await volume.next(place))
+    std::printf("%8u %s\n", entry->size, std::string(entry->name_view()).c_str());
+
+  auto file = (co_await volume.open(log, {.write = false})).value();
+  std::array<std::byte, 4096> piece;
+  for (std::uint64_t at = 0;;) {
+    const auto [read, bytes] = co_await volume.read(file, at, vtr::lease::borrow(piece));
+    if (read.value() == 0)
+      break;
+    std::fwrite(piece.data(), 1, *read, stdout);
+    at += *read;
+  }
+  if (file.size > 1'000'000)
+    (co_await volume.remove(log)).value();
+  co_await drive.close();
+}
+
 int main() {
   int cuts = 0, wrong = 0;
   bool finished = false;
+  std::vector<std::byte> media(4096 * 512), cache(4096 * 512), waiting(4096 * 512);
   for (unsigned write = 1; !finished; ++write)
     for (unsigned seed = 0; seed < 100; ++seed) {
-      std::vector<std::byte> media(4096 * 512), cache(4096 * 512), waiting(4096 * 512);
       card_type card({}, media, cache, waiting);
       drive_type drive(card, {.ours = settings});
       vtr::exec::run(prepare(drive), card);
       card.cut_power_after_writes(write, {.seed = seed});
-      finished = vtr::exec::run(try_work(drive, "21 degrees\n"), card);
+      int done = 0;
+      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
       card.power_on();
       cuts += !finished;
-      wrong += !vtr::exec::run(as_wanted(drive, "20 degrees\n", "21 degrees\n"), card);
+      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
     }
-  std::printf("%d power cuts, settings lost %d times\n", cuts, wrong);
+  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+
+  card_type card({}, media, cache, waiting); // as the last run left it
+  drive_type drive(card, {.ours = settings});
+  vtr::exec::run(make_room(drive), card);
 }
