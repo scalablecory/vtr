@@ -137,11 +137,11 @@ def component(effect, pack=None, outside=False):
     return '\n'.join(lines + _tail(effect))
 
 
-# How a card's driver names an effect: by itself, as an endpoint effect, a mode effect or in the
-# way of Windows Vista ("post-mix"), or in a list. The number is its place among the keys of
-# effects; a list has a number of its own, and so has the list of the modes it is for.
-SINGLE = {'efx': 7, 'mfx': 6, 'postmix': 2}
-LISTS = {'efx': (15, 7), 'mfx': (14, 6)}
+# How a card's driver names an effect: by itself, as an endpoint, a mode or a stream effect or in
+# the two ways of Windows Vista ("pre-mix", "post-mix"), or in a list. The number is its place
+# among the keys of effects; a list has one of its own, and so has the list of its modes.
+SINGLE = {'efx': 7, 'mfx': 6, 'sfx': 5, 'postmix': 2, 'premix': 1}
+LISTS = {'efx': (15, 7), 'mfx': (14, 6), 'sfx': (13, 5)}
 
 
 def _named(effect, named, first):
@@ -163,8 +163,9 @@ def _named(effect, named, first):
     return lines
 
 
-def extension(effect, card=None, named='list', first=()):
-    """What brings the component to the computer, or with a `card` to that."""
+def extension(effect, card=None, named='list', first=(), without=()):
+    """What brings the component to the computer, or with a `card` to that. `without`: ways in
+    SINGLE whose entry is taken out of the card's keys."""
     lines = _head('Extension', '{E2F84CE7-8EFA-411C-AA69-97454CA4CB57}',
                   f'{effect.word.lower()}_ext.cat', f'ExtensionId = {effect.extension}')
     device = card.hardware if card else 'COMPUTER\\Generic'
@@ -175,7 +176,11 @@ def extension(effect, card=None, named='list', first=()):
     if card:
         lines += ['', '[Extension.NT.Interfaces]']
         lines += [f'AddInterface = {AUDIO_INTERFACES},"{name}",Output' for name in card.interfaces]
-        lines += ['', '[Output]', 'AddReg = Output.Effects', '', '[Output.Effects]',
+        lines += ['', '[Output]', 'AddReg = Output.Effects']
+        if without:
+            lines += ['DelReg = Output.Gone', '', '[Output.Gone]',
+                      *(f'HKR,"FX\\0","{FX},{SINGLE[way]}"' for way in without)]
+        lines += ['', '[Output.Effects]',
                   _add('FX\\0', f'{FX},0', TEXT, ANY_OUTPUT),
                   *_named(effect, named, first)]
         # Where the effect's settings are kept. Without these keys Windows opens no store for

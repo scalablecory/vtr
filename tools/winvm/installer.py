@@ -20,13 +20,17 @@ def _heard(its, name, installs):
 
 def vendor_alone(its, named):
     """A vendor's effect that its driver names by itself and not in a list, and then ours: as we
-    install it beside a list, and with the vendor's put into the lists by us.
+    install it beside a list, with the vendor's put into the lists by us, and with its own entry
+    taken out too.
     """
     vendor = (infs.VENDOR, {'named': named})
-    kind = 'mfx' if named == 'mfx' else 'efx'
-    return {'ours as it is': _heard(its, f'{named}-plain', [vendor, (infs.QUIETER, {})]),
-            "the vendor's listed by us": _heard(its, f'{named}-listed', [
-                vendor, (infs.QUIETER, {'first': ((kind, infs.VENDOR),)})])}
+    kind = named if named in infs.LISTS else 'efx'
+    listed = {'first': ((kind, infs.VENDOR),)}
+    return {words: _heard(its, f'{named}-{word}', [vendor, (infs.QUIETER, how)])
+            for word, words, how in (
+                ('plain', 'ours as it is', {}),
+                ('listed', "the vendor's listed by us", listed),
+                ('moved', 'and its own entry gone', {**listed, 'without': (named,)}))}
 
 
 def loud(its):

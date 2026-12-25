@@ -77,14 +77,17 @@ namespace Vtr {
       return device;
     }
     public static string Id() { string id; Default().GetId(out id); return id; }
-    // The volume in decibels, who does it (bit 0: the card), and the channels.
+    // The volume in decibels, who does it (bit 0: the card), and the channels. It is only read
+    // if `level` is below 0.
     public static string Volume(double level) {
       object made;
       Guid id = typeof(IVolume).GUID, none = Guid.Empty;
       Default().Activate(ref id, 23, IntPtr.Zero, out made);
       IVolume volume = (IVolume)made;
-      volume.SetMute(false, ref none);
-      volume.SetMasterVolumeLevelScalar((float)level, ref none);
+      if (level >= 0) {
+        volume.SetMute(false, ref none);
+        volume.SetMasterVolumeLevelScalar((float)level, ref none);
+      }
       float db; uint mask, channels;
       volume.GetMasterVolumeLevel(out db);
       volume.QueryHardwareSupport(out mask);

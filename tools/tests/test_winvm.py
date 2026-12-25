@@ -185,9 +185,16 @@ class Infs(unittest.TestCase):
         self.assertNotIn(f'"{infs.FX},14"', text)
         text = infs.package(infs.QUIETER, 'card', CARD,
                             first=(('mfx', infs.VENDOR),))['quieter_ext.inf']
+        self.assertNotIn('DelReg', text)
         self.assertIn(f'"{infs.FX},14",0x00010008,"{infs.VENDOR.id}"\n', text)
         self.assertIn(f'"{infs.MODES},6",0x00010008,', text)  # or the list is for no sound
         self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.QUIETER.id}"\n', text)
+
+    def test_a_vendors_own_entry_is_taken_out(self):
+        text = infs.package(infs.QUIETER, 'card', CARD, first=(('efx', infs.VENDOR),),
+                            without=('efx',))['quieter_ext.inf']
+        self.assertIn('[Output]\nAddReg = Output.Effects\nDelReg = Output.Gone\n\n[Output.Gone]\n'
+                      f'HKR,"FX\\0","{infs.FX},7"\n\n[Output.Effects]\n', text)
 
     def test_a_dll_outside_is_in_no_catalogue(self):
         files = infs.package(infs.QUIETER, 'pack-efx', None, True)
