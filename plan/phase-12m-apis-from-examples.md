@@ -281,6 +281,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
+  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends, and
+        `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
+        proposed, and a prototype ran there. Also to settle: an executor over `uring` or
+        `iocp`, whose doorbells have to be joined to it, and more than one sender.
   - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
         print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
         so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
@@ -551,6 +555,15 @@ Each batch of 12l appends its components' items under its own heading below.
     - [ ] With 64 and more such tasks the 1 ms sleep is as late as before (639 ms at 64,
           5.3 s at 1,000), since each ready task has its turn first. Letting a woken timer
           go before the queue would change the order every test's trace depends on.
+  - [ ] The end of the old forms (decision 0252): one call for one thing. Each old form is
+        converted and retired, or narrowed to a use that the new one has not, one by one:
+        `exec::task_scope` (to `with_scope`, or kept for a scope that is a member),
+        `vtr::start_detached` with a hook (to `vtr::start`), `exec::when_all` and
+        `exec::when_any` with a source (to the calls), `semaphore::acquire` with `release`
+        (to `take`). Who converts: the Linux lead the network libraries, the hosts, the
+        platforms' demos and the applications; this lead `coro`, `executor`, `sync`,
+        `storage`, `platform` and the drivers under `hal/`. `git grep` for the name lists
+        the callers.
 - [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
       true and gets the seed that breaks it, with its story. Target example:
       examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
