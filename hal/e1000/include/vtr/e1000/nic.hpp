@@ -130,6 +130,17 @@ struct nic_config {
   std::uint16_t rx_vector = 0;
   // MSI-X entry for link-state changes (the "other" cause); no_vector: none.
   std::uint16_t link_vector = no_vector;
+
+  // Whether both rings have a size that the chips can have. Which vectors there are depends
+  // on the chip, so `init` alone checks those.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return ring_possible(rx_ring) && ring_possible(tx_ring);
+  }
+
+private:
+  static constexpr bool ring_possible(std::uint16_t size) noexcept {
+    return size >= min_ring && size <= max_ring && size % 8 == 0;
+  }
 };
 
 struct nic_stats {
@@ -154,6 +165,27 @@ enum class init_error : std::uint8_t {
   queue_timeout, // a queue enable bit never read back set
   no_buffers,    // the pool could not fill the receive ring
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::bad_config:
+    return "a ring's size or an interrupt vector is not one that this card can have";
+  case init_error::no_memory:
+    return "the memory for the rings is too small, not on a multiple of 128, or out of the "
+           "card's reach";
+  case init_error::reset_timeout:
+    return "the card does not come out of its reset";
+  case init_error::no_mac:
+    return "the card has no address of its own: was it asked too early, or is its memory empty?";
+  case init_error::phy_timeout:
+    return "the part of the card that drives the cable does not answer";
+  case init_error::queue_timeout:
+    return "the card does not start one of its queues";
+  case init_error::no_buffers:
+    return "there are too few buffers, or they are smaller than 2048 bytes";
+  }
+  return "unknown error";
+}
 
 // What a receive write-back says (Chip::read_rx); the fields are the device's word.
 struct rx_writeback {
@@ -230,8 +262,7 @@ public:
                                        buffer_pool& rx_pool, const nic_config& cfg) noexcept {
     shutdown();
     failed_ = false;
-    if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring) || !valid_vector(cfg.rx_vector) ||
-        !valid_vector(cfg.link_vector))
+    if (!cfg.valid() || !valid_vector(cfg.rx_vector) || !valid_vector(cfg.link_vector))
       return std::unexpected(init_error::bad_config);
     if (mem.size() < memory_needed(cfg.rx_ring, cfg.tx_ring) ||
         reinterpret_cast<std::uintptr_t>(mem.data()) % ring_align != 0)
@@ -491,9 +522,6 @@ public:
   };
 
 private:
-  static constexpr bool valid_ring(std::uint16_t n) noexcept {
-    return n >= min_ring && n <= max_ring && n % 8 == 0;
-  }
   static constexpr bool valid_vector(std::uint16_t v) noexcept {
     return v == no_vector || v < Chip::msix_vectors;
   }

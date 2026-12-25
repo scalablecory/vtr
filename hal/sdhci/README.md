@@ -46,7 +46,7 @@ Footprint gate: `sdhci_footprint`
 ## Files
 
 - `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `bcm2835_emmc`,
-  `sdio_slot`, `options`, `host_stats`, `init_error`.
+  `sdio_slot`, `options`, `host_stats`, `init_error` with its words (`describe`).
 - `include/vtr/sdhci/adma2.hpp`: ADMA2 as an option of `host`: the bus wrapper `adma2`,
   the descriptor table, the DMA mappings, `adma2_stats`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,

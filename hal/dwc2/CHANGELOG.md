@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe(init_error)`: why the controller does not start, in words for the person who
+  runs the program.
 - The register model is public, for a program's own tests:
   `vtr/dwc2/testing/sim_dwc2.hpp`.
 - `USAGE.md`, a usage guide whose examples run in the tests: `dwc2_first`, `dwc2_keys`,

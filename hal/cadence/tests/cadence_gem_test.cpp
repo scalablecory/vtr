@@ -8,6 +8,7 @@
 #include <vtr/cadence/testing/sim_gem.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <array>
@@ -16,6 +17,21 @@
 using namespace vtr;
 using cadence::testing::host_dma;
 using cadence::testing::sim_gem;
+
+TEST_CASE("each error of init has words") {
+  using cadence::gem_init_error;
+  CHECK_EQ(testing::error_text_fault(gem_init_error::bad_config, gem_init_error::no_buffers), "");
+}
+
+TEST_CASE("a configuration is valid when the rings and the clock are possible") {
+  CHECK(cadence::gem_config{}.valid());
+  CHECK(cadence::gem_config{.rx_ring = 2, .tx_ring = 2, .pclk_hz = 540'000'000}.valid());
+  CHECK(!cadence::gem_config{.pclk_hz = 540'000'001}.valid());
+  for (std::uint16_t bad : {std::uint16_t{1}, std::uint16_t{257}}) {
+    CHECK(!cadence::gem_config{.rx_ring = bad}.valid());
+    CHECK(!cadence::gem_config{.tx_ring = bad}.valid());
+  }
+}
 namespace bits = cadence::gem_bits;
 namespace reg = cadence::gem_reg;
 

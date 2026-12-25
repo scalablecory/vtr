@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe(init_error)`: why the controller does not start, in words for the person who
+  runs the program.
 - The register model is public, for a program's own tests:
   `vtr/xhci/testing/sim_xhci.hpp`.
 - `host::has(address)`: whether the device that was enumerated at this address is still

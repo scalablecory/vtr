@@ -8,7 +8,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 vtr_library(NAME cadence KIND driver HEADER_ONLY
   DEPS core regs buffer pools async-io machine phy barrier)
 vtr_test(NAME cadence_test SOURCES tests/cadence_test.cpp DEPS cadence regs)
-vtr_test(NAME cadence_gem_test SOURCES tests/gem_test.cpp DEPS cadence coro)
+vtr_test(NAME cadence_gem_test SOURCES tests/cadence_gem_test.cpp DEPS cadence coro)
 if(TARGET cadence_gem_test) # the model checks a dma_wmb before each start (decision 0095)
   target_compile_definitions(cadence_gem_test PRIVATE VTR_BARRIER_TRACE)
 endif()
@@ -20,10 +20,10 @@ vtr_example(NAME cadence_first SOURCES examples/cadence_first.cpp examples/who_i
   examples/board_bench.hpp DEPS cadence ethernet executor pools
   OUTPUT examples/cadence_first.out FOOTPRINT cadence)
 vtr_example(NAME cadence_faults SOURCES examples/cadence_faults.cpp examples/who_is_here.hpp
-  examples/why.hpp examples/board_bench.hpp DEPS cadence ethernet executor pools
+  examples/board_bench.hpp DEPS cadence ethernet executor pools
   OUTPUT examples/cadence_faults.out)
 vtr_example(NAME cadence_serial SOURCES examples/cadence_serial.cpp DEPS cadence regs
   OUTPUT examples/cadence_serial.out)
 # Booted by kernel_guides_cadence_qemu (platforms/aarch64-kernel).
 vtr_example(NAME cadence_board SOURCES examples/cadence_board.cpp examples/who_is_here.hpp
-  examples/why.hpp DEPS cadence ethernet executor pools aarch64 regs BOARD aarch64)
+  DEPS cadence ethernet executor pools aarch64 regs BOARD aarch64)

@@ -1,5 +1,5 @@
-it does not come out of its reset
-no memory, or none that the controller can reach
+the USB controller does not come out of its reset
+there is too little memory for the USB controller, or none that it can reach
 started
 port 5: a keyboard
 the controller has stopped

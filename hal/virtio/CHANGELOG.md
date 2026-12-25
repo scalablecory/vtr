@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe` of an `init_error` and of a `blk_init_error`: why the device does not start, in
+  words for the person who runs the program.
 - Fixed: a program that a `blk_device`'s `shutdown()` woke and that called `init` at once
   had its new start undone by the rest of the shutdown. The driver's state is final before
   the first request is told.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe(init_error)`: why the slot does not start, in words for the person who runs the
+  program.
 - The register model is public, for a program's own tests:
   `vtr/sdhci/testing/sim_sdhci.hpp`.
 - `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`,

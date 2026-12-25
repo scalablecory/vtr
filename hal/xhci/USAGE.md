@@ -482,26 +482,9 @@ controller's.
 
 ## When it goes wrong
 
-`init` returns why the controller does not start:
-
-<!-- example: examples/xhci_faults.cpp#why -->
-```cpp
-const char* why(vtr::xhci::init_error error) {
-  switch (error) {
-  case vtr::xhci::init_error::no_device:
-    return "no xHCI controller at this address";
-  case vtr::xhci::init_error::unsupported:
-    return "a controller without 4 KiB pages";
-  case vtr::xhci::init_error::reset_timeout:
-    return "it does not come out of its reset";
-  case vtr::xhci::init_error::halt_timeout:
-    return "it does not stop, or does not start";
-  case vtr::xhci::init_error::no_memory:
-    return "no memory, or none that the controller can reach";
-  }
-  return "";
-}
-```
+`init` returns why the controller does not start, as a value of `xhci::init_error`, and
+`describe` says it in words for the person who runs the program:
+`std::println("{}", describe(started.error()))`.
 
 `no_device` is a wrong address, or a PCI device whose memory access is off. After
 `halt_timeout`, try again later. A controller can also stop while the program runs, by an
@@ -530,8 +513,8 @@ After two starts that failed and one that did not, this prints:
 
 <!-- output: examples/xhci_faults.out -->
 ```text
-it does not come out of its reset
-no memory, or none that the controller can reach
+the USB controller does not come out of its reset
+there is too little memory for the USB controller, or none that it can reach
 started
 port 5: a keyboard
 the controller has stopped
@@ -606,7 +589,7 @@ plugs something in and `chip.detach(5)` pulls it out, also in the middle of a pr
 ```cpp
 const auto start = [] {
   const auto started = on.start();
-  std::println("{}", started ? "started" : why(started.error()));
+  std::println("{}", started ? "started" : describe(started.error()));
 };
 on.chip.cnr_sticks = true; // a chip that never gets ready
 start();
@@ -639,7 +622,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   for `usb::hub_watcher` and this.
 - `struct no_sleep { // the loop asks again and again` breaks 3: a loop that sleeps has to
   be told by hand when the driver needs it. Wanted: `exec::run` that asks the driver.
-- `return "no xHCI controller at this address";` breaks 2: the errors have names and no
-  text. Wanted: `describe(started.error())`.
 - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: headsets and cameras do not work.
   Wanted: isochronous transfers.

@@ -2,7 +2,6 @@
 // start-up of your own calls it, with the controller's registers mapped as device memory, the
 // counter set up (vtr::aarch64::init_counter) and memory for coroutines and exceptions.
 #include "who_is_here.hpp"
-#include "why.hpp"
 
 #include <array>
 #include <cstddef>
@@ -54,7 +53,7 @@ unsigned scan_network(std::uint64_t base, std::uint32_t clock_hz, vtr::io::mac_a
   const auto started = card.init(registers(base), dma, rings, buffers,
                                  {.interrupts = false, .mac = mac, .pclk_hz = clock_hz});
   if (!started) {
-    vtr::aarch64::print("the network controller does not start: %s\n", why(started.error()));
+    vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;
   }
   no_sleep idle;

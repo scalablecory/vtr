@@ -38,7 +38,7 @@ Header-only.
 
 - `include/vtr/e1000/nic.hpp`: `nic_device`, the common driver (one receive and one
   transmit ring) over a register bus, a DMA domain and a `chip`; `nic_config`,
-  `nic_stats` and `init_error`.
+  `nic_stats`, and `init_error` with its words, `describe`.
 - `include/vtr/e1000/e1000e.hpp`: `e1000e_chip` and `e1000e_device`, the 82574L's
   register layout, legacy descriptors and MSI-X wiring.
 - `include/vtr/e1000/igb.hpp`: `igb_chip` and `igb_device`, the 82576's advanced

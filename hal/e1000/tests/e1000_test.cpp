@@ -9,6 +9,7 @@
 #include <vtr/e1000/pci.hpp>
 #include <vtr/e1000/testing/sim_nic.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <array>
@@ -20,6 +21,23 @@ using namespace vtr;
 using e1000::e1000e_chip;
 using e1000::igb_chip;
 using e1000::testing::host_dma;
+
+TEST_CASE("e1000: each error of init has words") {
+  using e1000::init_error;
+  CHECK_EQ(testing::error_text_fault(init_error::bad_config, init_error::no_buffers), "");
+}
+
+TEST_CASE("e1000: a configuration is valid when both rings have a possible size") {
+  CHECK(e1000::nic_config{}.valid());
+  for (std::uint16_t good : {std::uint16_t{8}, std::uint16_t{16}, std::uint16_t{256}}) {
+    CHECK(e1000::nic_config{.rx_ring = good}.valid());
+    CHECK(e1000::nic_config{.tx_ring = good}.valid());
+  }
+  for (std::uint16_t bad : {std::uint16_t{0}, std::uint16_t{12}, std::uint16_t{264}}) {
+    CHECK(!e1000::nic_config{.rx_ring = bad}.valid());
+    CHECK(!e1000::nic_config{.tx_ring = bad}.valid());
+  }
+}
 
 namespace {
 

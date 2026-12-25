@@ -59,8 +59,8 @@ Footprint gate: `kernel_xhci_footprint`.
 
 - `include/vtr/xhci/spec.hpp`: register offsets and bits, TRB types and fields,
   completion codes, slot and endpoint context fields, the event parser.
-- `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `host_stats`, `init_error`, declared
-  with their contracts.
+- `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `host_stats`, `init_error` with its
+  words (`describe`), declared with their contracts.
 - `include/vtr/xhci/detail/xhci_impl.hpp`: the bodies of `host`'s bring-up, port, ring,
   slot, command and TD functions.
 - `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
@@ -201,7 +201,7 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 118 cases, 109 of them over the register model `sim_xhci`, which records
+- `xhci_test`: 119 cases, 109 of them over the register model `sim_xhci`, which records
   every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
   cancellation races, forged events, refused pages and a controller that does not halt.
 - `xhci_next_port_test`: 13 cases of an enumeration that ends early, in every way, and

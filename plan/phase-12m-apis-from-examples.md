@@ -76,6 +76,8 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The `init` errors of `e1000`, `nvme`, `virtio`, `xhci`, `dwc2`, `sdhci` and
+            `cadence` have it, and their guides' own `why()` functions are gone.
       - [ ] The other libraries with an error enumeration and no text have none yet:
         `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's
@@ -87,6 +89,8 @@ stack) go together.
       rule for a model that a second component uses (`.claude/rules/drivers.md`).
       - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
         `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
+      - [x] The models of `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci`, `cadence` and `lan95xx`
+            are there too.
       - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
         `.claude/rules/drivers.md` names that path as its example. Its sentence should name
         `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
@@ -2475,8 +2479,7 @@ and is not changed, so nothing that is new here is used by an image yet.
         `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
       - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
         `virtio::is_disk(device)`. The web host and the storage demo write the same line.
-      - `return "the device breaks the virtio rules";` breaks 2: wanted
-        `describe(started.error())`, as in the shared item above.
+      - [x] `describe(started.error())` says why a disk or a card does not start.
       - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
         an MSI-X entry for the configuration change, as `net_config::config_vector` is.
         Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
@@ -2805,15 +2808,14 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       cable that a program can wait for.
       Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
       the model, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
-        shared items above.
+      - [x] `describe(started.error())` says why the card does not start, the model is
+            `<vtr/e1000/testing/sim_nic.hpp>` for a program's own tests, and `nic_config`
+            has `valid()` for its rings (the vectors depend on the chip: `init` checks them).
       - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
         each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
         library, with the memory in its object.
       - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
         wanted `co_await card.link_change(stop)`, for every packet device.
-      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
       - A frame that the card drops because no buffer waits is counted by the card and
         read by nobody: wanted it in `nic_stats`.
       - Holds 3: the same `check_socket` runs on the model and on both chips.
@@ -2823,9 +2825,9 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       limit, and lets the processor sleep.
       Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
       the loading of a picture, without the guard, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
-        5: the shared items above.
+      - [x] `describe(started.error())` says why the drive does not start, the model is
+            `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and `config`
+            has `valid()`.
       - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
         `drive.start(device, bridge, map, dma)`, with its memory in the object.
       - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
@@ -2843,7 +2845,6 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         gone when `fat` takes a converted device (13j's E9).
       - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
         breaks 1: wanted `block::load(disk, first, into)`, for every block device.
-      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
       - Holds 3: the same functions run on the model and on a PC.
 - [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
       the card in one type.
@@ -2862,8 +2863,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         breaks 4: gone when `fat` takes a converted device (13j's E9).
       - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
         wanted `co_await log.append(line)`, in `fat`.
-      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe` of an `sdhci::init_error` says why the slot does not start, and the
+            model is `<vtr/sdhci/testing/sim_sdhci.hpp>` for a program's own tests.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
 - [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
       lines.
@@ -2879,8 +2880,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         `pi::usb_port port(clock)`, in `bcm2835`.
       - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
         in `init`, as `virtio` has it.
-      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -2895,14 +2896,11 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
         wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
         transmit clock.
-      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
-        errors.
+      - [x] `describe(started.error())` says why the controller does not start, the model is
+            `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
+            has `valid()`.
       - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
         `co_await port.read_line(line)`, for every serial port.
-      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
-        shared item on models.
-      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
-        has not the component's name.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -2918,8 +2916,7 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
       - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
         `dwc2`'s item.
-      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
       - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
             during an attempt, does not hold `no_buffer_space` when the pool had no scratch
             buffer, and is never cleared after a start that succeeded.
@@ -2938,10 +2935,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
       ports, its pause or its addresses, on public headers.
-      - `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item above, wanted `#include <vtr/xhci/testing/sim_xhci.hpp>`.
-      - `return "no xHCI controller at this address";` breaks 2: the shared item above,
-        wanted `describe(started.error())`.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/xhci/testing/sim_xhci.hpp>` for a program's own tests.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
       - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is

@@ -12,6 +12,7 @@
 #include <vtr/nvme/nvme.hpp>
 #include <vtr/nvme/testing/sim_controller.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -20,6 +21,22 @@ using nvme::testing::host_dma;
 using nvme::testing::sim_controller;
 using driver = nvme::device<sim_controller, host_dma, 32>;
 using small_driver = nvme::device<sim_controller, host_dma, 4>;
+
+TEST_CASE("nvme: each error has words") {
+  using nvme::init_error;
+  using nvme::namespace_error;
+  CHECK_EQ(testing::error_text_fault(init_error::absent, init_error::transfer_too_small), "");
+  CHECK_EQ(testing::error_text_fault(namespace_error::inactive, namespace_error::metadata), "");
+}
+
+TEST_CASE("nvme: a configuration is valid when each wait looks and a transfer holds a block") {
+  CHECK(nvme::config{}.valid());
+  CHECK(nvme::config{.max_transfer_bytes = 512}.valid());
+  CHECK(!nvme::config{.max_transfer_bytes = 511}.valid());
+  CHECK(!nvme::config{.ready_polls = 0}.valid());
+  CHECK(!nvme::config{.admin_polls = 0}.valid());
+  CHECK(!nvme::config{.shutdown_polls = 0}.valid());
+}
 
 namespace {
 

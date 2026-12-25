@@ -34,7 +34,7 @@ Footprint gate: `dwc2_footprint`
 ## Files
 
 - `include/vtr/dwc2/dwc2.hpp`: register offsets and bits, `host`, `host_stats`,
-  `init_error`, declared with their contracts.
+  `init_error` with its words (`describe`), declared with their contracts.
 - `include/vtr/dwc2/detail/dwc2_impl.hpp`: the bodies of `host`'s member functions.
 - `include/vtr/dwc2/splits.hpp`: `splits`, the bus type that selects split transactions,
   what a host then keeps, and how it goes about them.

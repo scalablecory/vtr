@@ -8,6 +8,8 @@
 // controller rule broken and no card rule broken.
 #include "harness.hpp"
 
+#include <vtr/testing/error_texts.hpp>
+
 using namespace vtr;
 using namespace vtr::sdhci::testing;
 
@@ -25,6 +27,11 @@ model::options emmc_model() {
 } // namespace
 
 // --- initialization ------------------------------------------------------------------------
+
+TEST_CASE("sdhci: each error of init has words") {
+  using sdhci::init_error;
+  CHECK_EQ(vtr::testing::error_text_fault(init_error::reset_timeout, init_error::unsupported), "");
+}
 
 TEST_CASE("sdhci: init resets the controller, powers the bus at 3.3 V and sets 400 kHz") {
   fixture f({}, {}, {}, false);

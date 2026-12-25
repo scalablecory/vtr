@@ -32,9 +32,9 @@ vtr_example(NAME dwc2_first SOURCES examples/dwc2_first.cpp examples/usb_list.hp
   FOOTPRINT dwc2)
 foreach(example dwc2_keys dwc2_faults)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/usb_list.hpp
-    examples/pi_bench.hpp examples/why.hpp DEPS dwc2 executor pools simulation
+    examples/pi_bench.hpp DEPS dwc2 executor pools simulation
     OUTPUT examples/${example}.out)
 endforeach()
 # Booted by kernel_guides_usb_qemu (platforms/aarch64-kernel).
-vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp examples/why.hpp
+vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp
   DEPS dwc2 executor pools bcm2835 aarch64 machine regs usb BOARD aarch64)

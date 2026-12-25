@@ -10,27 +10,6 @@
 
 namespace {
 
-// guide: why
-const char* why(e1000::init_error e) {
-  using enum e1000::init_error;
-  switch (e) {
-  case reset_timeout:
-  case phy_timeout:
-  case queue_timeout:
-    return "it does not answer in time";
-  case no_mac:
-    return "it has no address of its own";
-  case no_buffers:
-    return "there are too few buffers, or they are smaller than 2048 bytes";
-  case no_memory:
-    return "the rings are too small, not on a multiple of 128, or out of the card's reach";
-  case bad_config:
-    return "a ring's size or a vector is not possible";
-  }
-  return "?";
-}
-// guide: end
-
 // guide: cable
 // Once a second: is the cable in, and the card still there?
 template <class Card>
@@ -106,7 +85,9 @@ int main() {
 
   nic broken(dma, {.reset_sticks = true});
   static bench dead{.chip = broken, .dma = dma};
+  // guide: why
   if (const auto started = dead.start(); !started)
-    std::printf("does not start: %s\n", why(started.error()));
+    std::printf("does not start: %s\n", describe(started.error()));
+  // guide: end
   return 0;
 }

@@ -14,7 +14,7 @@ event, a character arriving just after the drain left pending, not stranded.
 
 ## cadence_gem_test and cadence_gem_fuzz (GEM)
 
-`tests/gem_test.cpp` against the register model `vtr/cadence/testing/sim_gem.hpp`:
+`tests/cadence_gem_test.cpp` against the register model `vtr/cadence/testing/sim_gem.hpp`:
 
 - init's register programming, the data bus width, a configured MAC, priority queues
   parked (none, one, seven), every init failure with its buffers and mappings given back;

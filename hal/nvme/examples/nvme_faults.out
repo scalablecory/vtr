@@ -3,5 +3,5 @@ worn:        I/O failure, after 0 s
 locked:      read-only, after 0 s
 silent:      closed, after 30 s
 broken:      I/O failure, after 0 s
-dead:        does not start: it does not answer in time
-gone:        does not start: nobody answers at its registers
+dead:        does not start: the drive does not get ready in time: does it need longer after a power cut?
+gone:        does not start: no drive answers at its registers

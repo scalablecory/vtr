@@ -26,26 +26,6 @@ struct bench {
 };
 // guide: end
 
-// guide: why
-const char* why(virtio::blk_init_error e) {
-  using enum virtio::blk_init_error;
-  switch (e) {
-  case reset_timeout:
-    return "the device does not answer";
-  case no_version_1:
-    return "a device from before virtio 1.0";
-  case bad_geometry:
-    return "a disk of no size, or one that takes no whole block at a time";
-  case no_memory:
-    return "too little memory for the rings, or none that the device can reach";
-  case vector_rejected:
-    return "the device does not take the interrupt";
-  default: // features_rejected, queue_unavailable, config_unstable
-    return "the device breaks the virtio rules";
-  }
-}
-// guide: end
-
 vtr::task<void> life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
   unsigned starts = 0;
   try {
@@ -65,10 +45,12 @@ void switch_on(const char* name, hardware& device) {
   virtio::testing::host_dma dma;
   alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
   driver disk;
+  // guide: why
   if (const auto started = disk.init(device, dma, rings, {}); !started) {
-    std::printf("no disk: %s\n", why(started.error()));
+    std::printf("no disk: %s\n", describe(started.error()));
     return;
   }
+  // guide: end
   std::array<std::byte, 4096> storage;
   bench time;
   vtr::exec::executor loop{vtr::time::clock_ref(time)};

@@ -284,7 +284,7 @@ unsigned scan_network(std::uint64_t base, std::uint32_t clock_hz, vtr::io::mac_a
   const auto started = card.init(registers(base), dma, rings, buffers,
                                  {.interrupts = false, .mac = mac, .pclk_hz = clock_hz});
   if (!started) {
-    vtr::aarch64::print("the network controller does not start: %s\n", why(started.error()));
+    vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;
   }
   no_sleep idle;
@@ -418,29 +418,8 @@ This part needs `vtr::cadence` alone, from `<vtr/cadence/uart.hpp>`.
 
 ## When it goes wrong
 
-`init` returns what is wrong. To a person, that comes down to this:
-
-<!-- example: examples/why.hpp#why -->
-```cpp
-inline const char* why(vtr::cadence::gem_init_error error) {
-  using enum vtr::cadence::gem_init_error;
-  switch (error) {
-  case not_gem:
-    return "another or an older controller is at this address, or none";
-  case unsupported:
-    return "a kind of this controller that the driver does not know";
-  case no_mac:
-    return "it has no address of its own: give one in the configuration";
-  case no_buffers:
-    return "there are too few buffers, or they are smaller than 2048 bytes";
-  case no_memory:
-    return "the rings are too small, not on a multiple of 64, or out of its reach";
-  case bad_config:
-    return "a ring's size or the clock is not possible";
-  }
-  return "?";
-}
-```
+`init` returns what is wrong, as a value of `cadence::gem_init_error`, and `describe` says
+it in words for the person who runs the program, as `scan_network` does above.
 
 After that, the thing that happens every day is a cable that somebody pulls out. The
 controller does not notice, only the PHY does, so ask it. `phy` is the `c22_phy` of
@@ -477,7 +456,7 @@ while the program does something else, and at last there is an older controller:
  8 s: the cable is in, 1000 Mbit/s
 frames that did not go out: 1
 300 frames while nobody looks: 44 are lost
-does not start: another or an older controller is at this address, or none
+does not start: no network controller of this kind is at this address, or an older one
 ```
 
 - **Frames wait for you, up to 256.** What comes after that is lost, as on any network.
@@ -521,8 +500,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `card.set_link(*link); // the controller has to send at that speed` breaks 1: the
   program carries the speed from the PHY to the controller, and the clock is not done at
   all. Wanted: `co_await card.link_up(stop)`.
-- `return "a ring's size or the clock is not possible";` breaks 2: the errors of `init`
-  have names and no text. Wanted: `describe(started.error())`.
 - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: a program asks the serial
   port again and again. Wanted: `co_await port.read_line(line)`.
-- Held by the release check: `vtr/cadence/gem.hpp gem_config`, `tests/gem_test.cpp`.

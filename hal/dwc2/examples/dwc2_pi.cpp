@@ -2,7 +2,6 @@
 // calls it, with the memory from 0x3f00'0000 on mapped as device memory, the caches on and the
 // counter set up (vtr::aarch64::init_counter).
 #include "usb_list.hpp"
-#include "why.hpp"
 
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/bcm2835/firmware.hpp>
@@ -49,7 +48,7 @@ bool list_usb_of_pi() {
   static dma memory(dma::window{vtr::phys_addr{0}, vtr::dma_addr{ram_on_the_bus}, 1u << 30});
   static usb_host host;
   if (const auto started = host.init(registers(0x3f98'0000), memory); !started) {
-    vtr::aarch64::print("USB: %s\n", why(started.error()));
+    vtr::aarch64::print("USB: %s\n", describe(started.error()));
     return false;
   }
 
