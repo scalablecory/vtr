@@ -45,7 +45,8 @@ vtr_test(NAME virtio_timed_disk_test SOURCES tests/virtio_timed_disk_test.cpp
   DEPS virtio coro executor pools netstack)
 vtr_fuzz(NAME virtio_blk_fuzz SOURCES fuzz/blk_fuzz.cpp DEPS virtio pools coro netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/blk_corpus)
-vtr_benchmark(NAME virtio_blk_bench SOURCES benchmarks/blk_bench.cpp DEPS virtio pools netstack)
+vtr_benchmark(NAME virtio_blk_bench SOURCES benchmarks/blk_bench.cpp
+  DEPS virtio executor pools netstack)
 foreach(t virtio_blk_fuzz virtio_blk_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
