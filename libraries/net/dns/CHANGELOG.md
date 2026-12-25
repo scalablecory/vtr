@@ -13,6 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `hosts.hpp`: `find_in_hosts`, the addresses of a name in a hosts(5) text (new fuzz target
   `dns_hosts_fuzz`), and `known_here`, the names that no server is asked for: `localhost`,
   `.local`, `.invalid`, `.onion`. `names_a_server` in `resolv_conf.hpp`.
+- `testing::server_script::negative_ttl`: how long the scripted server's "there is no such
+  name" may be remembered.
 - **Changed**: new values at the end of two enumerations, which a `switch` without a `default`
   has to name: `status::local_name`, which only `known_here` gives, and
   `connect_status::no_resources`, which was `resolver_failure`.

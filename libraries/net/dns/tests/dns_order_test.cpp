@@ -38,6 +38,8 @@ struct office {
       sim.ex.spawn(serve(host, scripts[i], stop.token()));
       endpoints[i] = {addr(static_cast<std::uint8_t>(i + 2)), dns::server_port};
     }
+    for (server_script& each : scripts)
+      each.negative_ttl = 3600; // a no may be remembered for longer than a server is asked last
     scripts[0].hosts[4] = {"inside.test", addr(81), 300};
     asked.set_servers(std::span(endpoints).first(servers));
   }

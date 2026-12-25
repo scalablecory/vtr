@@ -7,7 +7,7 @@
 // at all, a truncated reply (TC, no records) or SERVFAIL. It answers from the socket it was asked
 // on, so a resolver that checks the source (RFC 5452 9.1) takes the answer only when the socket is
 // bound where the resolver sends. The resolver's own tests have a fuller server (forgeries, CNAMEs,
-// SOAs, TCP): `libraries/net/dns/tests/dns_test.cpp`.
+// TCP): `libraries/net/dns/tests/dns_test.cpp`.
 #pragma once
 
 #include <array>
@@ -56,6 +56,10 @@ struct server_script {
   // answer, and with `rotate` each answer for a name starts one entry later than the last.
   unsigned answer_max = max_hosts;
   bool rotate = false;
+  // How long a resolver may remember that there is no such name, or no address of the family,
+  // in seconds: such an answer then has an SOA (RFC 2308 5). 0: it has none, and a resolver
+  // asks again each time.
+  std::uint32_t negative_ttl = 0;
   unsigned turn = 0;    // answers with records sent so far: where a rotated answer starts
   unsigned queries = 0; // queries read (well-formed ones)
   unsigned replies = 0; // replies sent
@@ -98,8 +102,10 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
   else if (named == 0)
     flags |= static_cast<std::uint16_t>(rcode::name_error);
   const unsigned records = known < sc.answer_max ? known : sc.answer_max;
+  const bool soa = known == 0 && sc.mode == server_script::reply::answer && sc.negative_ttl != 0;
   writer w(out);
-  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : 0), 0, 0});
+  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : 0),
+                  static_cast<std::uint16_t>(soa ? 1 : 0), 0});
   w.write_question(q.qname, q.type, class_in);
   // The matches in table order, from the `first`-th, wrapping.
   const unsigned first = sc.rotate && known > 0 ? sc.turn % known : 0;
@@ -118,6 +124,13 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
       }
       break;
     }
+  }
+  if (soa) {
+    name root;
+    (void)root.assign("");
+    std::byte rdata[2 + 5 * 4]{}; // two root names and five numbers, of which MINIMUM is last
+    store_be32(rdata + 2 + 4 * 4, sc.negative_ttl);
+    w.write_record(root, type_soa, class_in, sc.negative_ttl, rdata);
   }
   return w.ok() ? w.size() : 0;
 }
