@@ -1,13 +1,14 @@
 # web: routes to plain functions, checked when they compile
 
-A device has a few things to show and a few to change: its lamps, a reading, a switch. Each
-should be a URL, each URL a function, and each part of the URL a parameter of the right
-type, with the refusals (no such lamp, the wrong method, a number too large) answered
-without code of yours. This library is that router: the table of routes is a type, two
-routes that would take the same request do not compile, and a handler is a function whose
-parameters say what it needs, the application's state, a capture of the path, a query
-value or the request's memory. It does no I/O of its own: [`http`](../http/USAGE.md) or
-`http2` serves it, on Linux or in an image without an operating system.
+A device has a few things to show and a few to change: its lamps, a reading, a switch.
+Each should be a URL, each URL a function, and each part of the URL a parameter of the
+right type, with the refusals (no such lamp, the wrong method, a number too large)
+answered without code of yours. This library is that router: the table of routes is a
+type, two routes that would take the same request do not compile, and a handler is a
+function whose parameters say what it needs, the application's state, a capture of the
+path, a query value or the request's memory. It does no I/O of its own:
+[`http`](../http/USAGE.md) or `http2` serves it, on Linux or in an image without an
+operating system.
 
 **On an ordinary computer, look elsewhere first.** [Drogon](https://github.com/drogonframework/drogon)
 and [Crow](https://github.com/CrowCpp/Crow) are web frameworks with years of outside use,
@@ -20,61 +21,8 @@ or where the same table is served by HTTP/1.1 and HTTP/2 alike. For JSON in and 
 
 ## A first program
 
-The lamps of a house: a list, one lamp, and a switch for each. The state and the
-routes:
-
-<!-- example: examples/lamps.hpp#lamps -->
-```cpp
-struct lamp {
-  std::string_view name;
-  bool on = false;
-};
-
-// The application's state: the router hands it by reference to each handler that names
-// it as a parameter.
-struct house {
-  std::array<lamp, 3> lamps{{{"hall"}, {"kitchen"}, {"porch"}}};
-  std::uint64_t changes = 0; // counts each switch, for the events route
-};
-
-// "hall: off" and so on, a line per lamp, in the request's arena.
-web::result<std::string_view, web::insufficient_storage_t> list(house& home, web::arena& arena) {
-  auto text = arena.make_array<char>(home.lamps.size() * 32);
-  if (!text)
-    return web::insufficient_storage(); // the request's memory is gone: 507
-  std::size_t used = 0;
-  for (const lamp& each : home.lamps)
-    used += static_cast<std::size_t>(std::snprintf(text.data() + used, text.size() - used,
-                                                   "%.*s: %s\n", static_cast<int>(each.name.size()),
-                                                   each.name.data(), each.on ? "on" : "off"));
-  return std::string_view(text.data(), used);
-}
-
-// `id` is the `{id}` of the path, read as a number: "/lamps/x" is no route, so 404.
-web::result<std::string_view, web::not_found_t> one(house& home, std::uint32_t id) {
-  if (id >= home.lamps.size())
-    return web::not_found();
-  return std::string_view(home.lamps[id].on ? "on\n" : "off\n");
-}
-
-web::result<std::string_view, web::not_found_t> turn(house& home, std::uint32_t id, bool on) {
-  if (id >= home.lamps.size())
-    return web::not_found();
-  if (home.lamps[id].on != on) {
-    home.lamps[id].on = on;
-    ++home.changes;
-  }
-  return std::string_view(on ? "on\n" : "off\n");
-}
-auto turn_on(house& home, std::uint32_t id) { return turn(home, id, true); }
-auto turn_off(house& home, std::uint32_t id) { return turn(home, id, false); }
-
-using lamp_routes = web::group<"/lamps", web::get<"", list>, web::get<"/{id}", one>,
-                               web::post<"/{id}/on", turn_on>, web::post<"/{id}/off", turn_off>>;
-```
-
-The program serves them, and one more route that sends each change as it happens
-(below):
+The lamps of a house: a list, one lamp, and a switch for each, served on io_uring's
+sockets with one more route that sends each change as it happens (below):
 
 <!-- example: examples/web_first.cpp -->
 ```cpp
@@ -150,6 +98,59 @@ int main(int argc, char** argv) {
                                   stats, connections, stop.token()),
                  ring);
 }
+```
+
+The state and the routes it serves, in a header of their own so that a test can ask them
+too:
+
+<!-- example: examples/lamps.hpp#lamps -->
+```cpp
+struct lamp {
+  std::string_view name;
+  bool on = false;
+};
+
+// The application's state: the router hands it by reference to each handler that names
+// it as a parameter.
+struct house {
+  std::array<lamp, 3> lamps{{{"hall"}, {"kitchen"}, {"porch"}}};
+  std::uint64_t changes = 0; // counts each switch, for the events route
+};
+
+// "hall: off" and so on, a line per lamp, in the request's arena.
+web::result<std::string_view, web::insufficient_storage_t> list(house& home, web::arena& arena) {
+  auto text = arena.make_array<char>(home.lamps.size() * 32);
+  if (!text)
+    return web::insufficient_storage(); // the request's memory is gone: 507
+  std::size_t used = 0;
+  for (const lamp& each : home.lamps)
+    used += static_cast<std::size_t>(std::snprintf(text.data() + used, text.size() - used,
+                                                   "%.*s: %s\n", static_cast<int>(each.name.size()),
+                                                   each.name.data(), each.on ? "on" : "off"));
+  return std::string_view(text.data(), used);
+}
+
+// `id` is the `{id}` of the path, read as a number: "/lamps/x" is no route, so 404.
+web::result<std::string_view, web::not_found_t> one(house& home, std::uint32_t id) {
+  if (id >= home.lamps.size())
+    return web::not_found();
+  return std::string_view(home.lamps[id].on ? "on\n" : "off\n");
+}
+
+web::result<std::string_view, web::not_found_t> turn(house& home, std::uint32_t id, bool on) {
+  if (id >= home.lamps.size())
+    return web::not_found();
+  if (home.lamps[id].on != on) {
+    home.lamps[id].on = on;
+    ++home.changes;
+  }
+  return std::string_view(on ? "on\n" : "off\n");
+}
+auto turn_on(house& home, std::uint32_t id) { return turn(home, id, true); }
+auto turn_off(house& home, std::uint32_t id) { return turn(home, id, false); }
+
+using lamp_routes = web::group<"/lamps", web::get<"", list>, web::get<"/{id}", one>,
+                               web::post<"/{id}/on", turn_on>, web::post<"/{id}/off", turn_off>>;
 ```
 
 What a client sees, the changes on a connection held open beside the others:
@@ -254,10 +255,10 @@ of your handler, and counts it in `router_stats`:
 
 A handler answers its own outcomes with `web::result<T, Errors...>`: `list` above can say
 507 (`web::insufficient_storage()`) and nothing else, because the type names only that
-one. Statuses whose reason the server does not know go out as `HTTP/1.1 507 Status` (409,
-415, 422 and 507 among them; the client reads the number). What a handler throws is a 500
-without a body, unless the router's state holds an error handler (`web::basic_error_page`
-shows the exception and where it was thrown).
+one. Statuses whose reason `http` does not know go out as `HTTP/1.1 507 Status` (406, 409,
+415, 422 and 507 among them, the router's own 406 and 415 too; a client reads the number).
+What a handler throws is a bare 500, unless the router's state holds an error handler
+(`web::basic_error_page`, `errors.hpp`, shows the exception and where it was thrown).
 
 Two things the router cannot see. A text that a capture or query gives is decoded and
 refused when it holds a control byte, a `/`, or `.` and `..` (so a join onto a folder
@@ -336,18 +337,20 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: a
   `web::result<std::string_view, ...>` takes no `const char*`, so a literal chosen by `?:`
   is cast by hand. Wanted: `return home.lamps[id].on ? "on\n" : "off\n";`.
-- `auto text = arena.make_array<char>(home.lamps.size() * 32);` and the `snprintf` after it
-  break 1: a text answer made of values is sized and formatted by hand. Wanted:
+- `auto text = arena.make_array<char>(home.lamps.size() * 32);` breaks 1: a text answer
+  made of values is sized by a guess and formatted by hand (`snprintf`, below it). Wanted:
   `return web::text(arena, "{}: {}\n", ...)`, or a writer bound as a parameter.
-- `#include <vtr/web/testing/ask.hpp>`, with `DEPS web web-json`, breaks 3: the way to
-  test a table lives in another component. Wanted: `vtr/web/testing/ask.hpp` in `web`.
+- `#include <vtr/web/testing/ask.hpp>` breaks 3: the way to test a table lives in another
+  component, so the test links `vtr::web-json` too. Wanted: `vtr/web/testing/ask.hpp` in
+  `web`.
 - `if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))` breaks 4: an
   events route looks for changes ten times a second, because the router has no way for
   state to wake its streams. Wanted: `co_await home.changed.wait(events.stop())`, a change
   that wakes every listener.
-- `HTTP/1.1 507 Status` breaks 2: the server knows the reason of 22 statuses, and 409,
-  415, 422 and 507 are not among them. Wanted: the reason of every status RFC 9110
-  defines.
+- "The reason phrase of a status that `http` does not name" breaks 2: the server knows the
+  reason of 22 statuses, and 406, 409, 415, 422 and 507, which the router or a result type
+  can answer, are not among them; they go out as `HTTP/1.1 507 Status`. Wanted: the reason
+  of every status RFC 9110 defines.
 - "A coroutine handler that streams its response" breaks 4: is not supported; only an
   events route streams. Wanted: a route that writes a large answer in pieces, as `http`'s
   streaming handler does.

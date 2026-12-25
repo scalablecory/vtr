@@ -906,6 +906,26 @@ Each batch of 12l appends its components' items under its own heading below.
         compile: "non-constant condition for static assertion", from
         `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
         fine). It is `web`'s, the Linux lead's.
+- [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
+      library, so that a routed program outside the tree does not repeat `http`'s setup;
+      text answers formatted into the arena; state that wakes its events routes.
+      Target example: examples/web_target.cpp (new): the lamps, their switch and their
+      changes in thirty lines, with no pool, no `snprintf` and no polling loop.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
+        executor, at)`.
+      - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
+        a result that takes the literal.
+      - `auto text = arena.make_array<char>(home.lamps.size() * 32);` breaks 1: wanted
+        `web::text(arena, "{}: {}\n", ...)`.
+      - `#include <vtr/web/testing/ask.hpp>` breaks 3: wanted `ask` in `web` itself.
+      - `if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))`
+        breaks 4: wanted a change that wakes every listener.
+      - "The reason phrase of a status that `http` does not name" breaks 2: wanted every
+        RFC 9110 reason, `http`'s `reason_phrase`.
+      - "A coroutine handler that streams its response" breaks 4: wanted a route that
+        writes its answer in pieces, as `http`'s streaming handler does.
+      - Holds 5: the examples reach into no `detail/` and work around no defect.
 - [ ] `http` ([guide](../libraries/net/http/USAGE.md)): a server started from a listener
       and a handler, with named body and response types, and a client that fetches a URL
       and keeps its answer's head itself. Target example: examples/http_target.cpp (new):

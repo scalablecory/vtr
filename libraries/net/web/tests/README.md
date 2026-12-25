@@ -148,6 +148,7 @@ What each test covers, the evidence behind the README's Verification.
 `web_first_runs` serves `examples/lamps.hpp` with an events route over io_uring's sockets
 to Python's `http.client` and a raw socket (`examples/web_first.py`); `web_lamps_test_runs`
 asks the same table through `web::testing::ask`. Both compare their output with their
-`.out` file.
+`.out` file, as `web_example_runs` does for `examples/web_example.cpp`, the program the
+footprint gates measure.
 
 Mutations: `tests/mutations.json`.

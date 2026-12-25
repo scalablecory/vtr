@@ -381,6 +381,9 @@ in this component.
 - Routes that overlap by design (a fallback beside a specific route): a compile error.
 - A field predicate's comparisons other than exact (`header`) and media type
   (`content_type`).
+- The reason phrase of a status that `http` does not name: 406, 409, 415, 422 and 507 (the
+  router's own 406 and 415 among them) go out as `HTTP/1.1 507 Status` and the like
+  (`http::reason_phrase`).
 
 ## Verification
 
