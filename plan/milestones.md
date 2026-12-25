@@ -65,8 +65,9 @@ says where they are now. Where the two differ:
 - M10 to M16 are phases 15 to 15g, one per target; M17 is 13e, which took the HAT's
   bring-up from phase 15 and the precision-time items it needs from phase 13 (PPS, GNSS,
   the disciplining twin, the stability statistics' open items).
-- M18 also holds 11e (phase 11's pool, WebSockets and BBR) and 15h, a ZynqMP board's
-  bring-up, which no hardware milestone names.
+- M18 also holds 11e (phase 11's pool, WebSockets and BBR), 15h, a ZynqMP board's
+  bring-up, which no hardware milestone names, and 12p, dithered pictures (added
+  2026-12-24, placed by the lead).
 - M19 is phase 14, in two parts: on QEMU, then on instances.
 
 - **M5: the hello-web showcase.** Phase 12g's hello-web item, every part, closed by part

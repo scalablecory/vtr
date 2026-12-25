@@ -29,6 +29,7 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, imports by path, in-memory tree sweeps, tool mutation specs |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `profile-uprof`, `merge-worker`, `session-review`, `upkeep`, `usage-guide` |
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `usage-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
+| `skills/profile-uprof/*.md` | read from its `SKILL.md` when needed | `counters.md` (what each counter counts), `setup.md` (installing the runner and the events, with the owner) |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
 | `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md`, how a statement is refined and confirmed, how to ask the user |
@@ -188,7 +189,7 @@ second as a pointer.
 | `usage-guide`: a guide in the template's shape, every code block an example's text, every example's output compared, the index current | advice (a procedure and the grade); the shape, blocks and index enforced | `check_release.py` (`tools/usage/usage_guide.py`); `tools/usage/usage.py check` (`ci.sh deps`); `vtr_example`'s `OUTPUT` tests |
 | `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py`, `perf/vtune.py`, `perf/uprof.py` |
 | `profile-vtune`: hardware hotspots, fixed work and compact saved reports | enforced by the wrapper; attribution and comparison advice in the skill | `tools/perf/vtune.py`, `tools/tests/test_vtune.py`; `.agents/skills/profile-vtune` links to the same skill for Codex discovery |
-| `profile-uprof`: timer profiles of Windows builds, no counters, no elevation | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/tests/test_uprof.py`; `.agents/skills/profile-uprof` links to it |
+| `profile-uprof`: timer profiles of Windows builds, counters of the whole program, nothing elevated but the installed runner | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/perf/win_counters.py`, `tools/tests/test_uprof.py`, `tools/tests/test_win_counters.py`; `.agents/skills/profile-uprof` links to it |
 
 ### `rules/code.md`
 
@@ -231,6 +232,10 @@ second as a pointer.
 
 | Rule | State | Check |
 |---|---|---|
+| The brief and later messages kept in `build/brief.md`, read again after each summary | advice | |
+| A worker's own runs fit the tiers: 5 and 20 minutes, changed mutation entries only, a named fuzz target for 60 s, 5 repeats, no `ci.sh standalone` | advice; a mutation run stops at 10 minutes | `mutate.py` |
+| `main` as a ref is `origin/main`; no two builds of one preset at once | advice | |
+| No installs, reports to other projects, names, addresses or keys in the tree; the Windows PC's own rules | advice | |
 | Read `plan/rules.md` and the plan item; bounded reading (the component, one exemplar, others' READMEs and header comments, decisions and matrices by section) | advice | |
 | `.claude/` agents, skills and rules are documents; settings and hooks are configuration | advice | |
 | Callers converted before an interface changes; old output grepped in the compositions' tests; `footprint.py diff --symbols` at the first build of a change an image links | advice | |

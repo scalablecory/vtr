@@ -2034,7 +2034,18 @@ line), each part's absence still proven by a footprint gate.
               the owner's "my goal is to show multiple things happening concurrently".
               Claude's reading: a request's operation covers its I/O, from its first byte
               read to its last byte sent, with steps its line shows (reading head, body,
-              writing response), as in the mockup.
+              writing response), as in the mockup. The owner, on ending a request at its
+              response's acknowledgement (2026-12-24): "on native stack, that'll be weird
+              for the request times to include the ACK. i think it's useful info but the
+              higher-value option is actually going to be (for HTTP at least) the moment
+              the bytes are queued up to be put on wire." Claude's reading: the duration
+              ends when the response's last bytes reach the device's transmit queue; the
+              ACK is shown only as extra information on the line, driven by TCP's ACK
+              processing, never a poll; the concurrency comes from connection operations.
+        - [ ] The owner (2026-12-24): "i think NTP needs to be able to show more lines.
+              perhaps we split horizontally too." Claude's reading: the Web zone keeps the
+              full width; Network and Time sit side by side below it, each about twice
+              today's lines, long lines cut with "…" at half width.
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
