@@ -8,10 +8,10 @@ vtr_library(NAME net-config KIND portable HEADER_ONLY
 vtr_test(NAME net_config_test
   SOURCES tests/net_config_waits.cpp tests/net_config_leased.cpp tests/net_config_any.cpp
           tests/net_config_any6.cpp tests/net_config_judges.cpp
-          tests/net_config_names.cpp tests/net_config_browser.cpp
+          tests/net_config_names.cpp tests/net_config_browser.cpp tests/net_config_resolver.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost
-        coffee_and_neighbors)
+        coffee_and_neighbors coffee_beans)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp
               DEPS net-config net-config-testing OUTPUT examples/${example}.out)
 endforeach()
@@ -20,7 +20,8 @@ if(TARGET coffee_machine AND NOT WIN32)
   add_test(NAME net_config_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:coffee_machine>
     --forbid "vtr::linklocal::" --forbid "vtr::dhcp6::client" --forbid "basic_any_address"
-    --forbid "router_servers" --forbid "basic_service_browser" --require "vtr::dhcp::client" --require "basic_leased_address")
+    --forbid "router_servers" --forbid "basic_service_browser" --forbid "vtr::dns::known_here"
+    --forbid "vtr::net::resolver" --require "vtr::dhcp::client" --require "basic_leased_address")
   set_tests_properties(net_config_footprint PROPERTIES
     LABELS "footprint;build-target:coffee_machine" TIMEOUT 60)
 endif()

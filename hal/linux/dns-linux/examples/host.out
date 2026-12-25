@@ -1,0 +1,18 @@
+$ host localhost printer www.example.com nowhere.example.com grinder.local
+localhost has address 127.0.0.1
+printer has address 192.0.2.77
+www.example.com has address 192.0.2.10
+nowhere.example.com: there is no such name
+grinder.local: names under .local are asked for on the local network (mdns), not of a server
+$ host www.example.com
+www.example.com has address 192.0.2.10
+(2 s)
+$ host www.example.com mail.example.com
+www.example.com has address 192.0.2.10
+mail.example.com has address 192.0.2.25
+(4 s)
+$ host www.example.com mail.example.com shop.example.com
+www.example.com has address 192.0.2.10
+mail.example.com has address 192.0.2.25
+shop.example.com has address 192.0.2.30
+(4 s)

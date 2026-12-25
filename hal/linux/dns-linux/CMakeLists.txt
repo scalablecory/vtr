@@ -6,5 +6,8 @@ vtr_library(NAME dns-linux KIND hosted
   DEPS core random allocators coro time async-io pools executor dns uring
   SOURCES src/system_resolver.cpp)
 vtr_test(NAME dns_linux_test SOURCES tests/dns_linux_test.cpp DEPS dns-linux)
+# In a network namespace of its own, with a small DNS server: no question leaves the machine.
+vtr_example(NAME host SOURCES examples/host.cpp DEPS dns-linux random-linux
+  OUTPUT examples/host.out DRIVER examples/host.py FOOTPRINT dns-linux)
 vtr_benchmark(NAME dns_linux_bench SOURCES benchmarks/dns_linux_bench.cpp
   DEPS dns-linux random-linux)
