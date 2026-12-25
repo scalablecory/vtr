@@ -3,6 +3,7 @@
 
   insn.py BENCH_BINARY [--filter TEXT | --exact NAME] [--iterations N] [--by-function K]
           [--base OTHER | --base-rev [REV]]
+  insn.py --image ELF [--by-function K]
 
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
 iterations, no calibration) under `valgrind --tool=callgrind` twice per benchmark: once with N
@@ -21,6 +22,11 @@ BENCH_BINARY of this checkout's build/PRESET. Without a REV (then write it after
 it is the merge base with main; a note says when a REV counts main's changes as the branch's.
 A benchmark that the second binary lacks is printed without a base.
 
+`--image ELF` counts a Cortex-M or RV32 image under QEMU instead, from its reset to its exit,
+and prints the K functions (20) that executed most (image_insn.py): all that the image does, its
+start and its printing included, so give it one that repeats what you ask about. It needs
+QEMU's build directory, where the counting plugin is, and no valgrind.
+
 Needs valgrind with callgrind_annotate on PATH; each run takes the time of N iterations under
 callgrind (about 50 times slower than native: the default N of 10,000 suits operations of up to a
 few microseconds). Build the binary optimized (linux-clang, or `-O2`) with debug information for the
@@ -38,6 +44,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import build_at  # noqa: E402
 import merge_base  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'perf'))
+import image_insn  # noqa: E402
 
 LINE = re.compile(r'^\s*([\d,]+)\s+(?:\([^)]*\)\s+)?(.*)$')
 NAME = re.compile(r'^\s*(\S.*?)\s{2,}\d+ iters')
@@ -120,7 +128,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split('\n\n', 1)[1])
-    p.add_argument('binary')
+    p.add_argument('binary', nargs='?')
+    p.add_argument('--image', metavar='ELF', help='an image under QEMU, by function')
     which = p.add_mutually_exclusive_group()
     which.add_argument('--filter', default='', metavar='TEXT',
                        help='benchmarks whose name holds TEXT')
@@ -134,6 +143,16 @@ def main(argv=None):
                       help="compare with the same binary built from REV's sources (default: "
                            'the merge base with main)')
     a = p.parse_args(argv)
+    if bool(a.binary) == bool(a.image):
+        p.error('give a BENCH_BINARY or --image ELF')
+    if a.image:
+        if a.filter or a.exact or a.base or a.base_rev is not None:
+            p.error('--image counts a whole run: only --by-function goes with it')
+        try:
+            image_insn.show(a.image, a.by_function or 20)
+        except image_insn.Failed as e:
+            sys.exit(f'insn: {e}')
+        return 0
     if a.iterations < 1:
         p.error('--iterations takes 1 or more')
     at = os.path.relpath(os.path.realpath(a.binary), os.path.realpath(ROOT)).split(os.sep)

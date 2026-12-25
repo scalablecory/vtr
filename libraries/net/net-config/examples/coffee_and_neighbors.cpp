@@ -59,7 +59,6 @@ int main() {
   printer.pull_plug(); // says nothing: its address is good for two minutes
   office.run_for(vtr::time::seconds(150));
   grinder.switch_off();
-  stop.request_cancel();
-  return office.run_to_the_end() ? 0 : 1;
+  office.finish(stop);
 }
 // guide: end

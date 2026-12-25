@@ -67,6 +67,17 @@ class Program(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('exit status 3', out)
 
+    def test_a_skip_has_its_exit_status_and_says_why(self):
+        self.expected.write_text('hello\n')
+        code = 'print("$ a"); print("%s"); raise SystemExit(%d)'
+        self.assertEqual(self.run_it(code % ('SKIP: no ring', 77)), (77, '$ a\nSKIP: no ring\n'))
+        self.assertEqual(self.run_it(code % ('SKIP: no ring', 77), '--write')[0], 77)
+        self.assertEqual(self.expected.read_text(), 'hello\n')
+        for line, status in (('no ring', 77), ('SKIP: no ring', 1), ('SKIP: no ring', 0)):
+            with self.subTest(line=line, status=status):
+                self.assertEqual(self.run_it(code % (line, status))[0], 1)
+        self.assertEqual(self.run_it('raise SystemExit(77)')[0], 1)
+
     def test_a_refusal_has_the_exit_status_it_says(self):
         self.assertEqual(self.run_it('print("no"); raise SystemExit(3)', '--status', '3',
                                      '--write')[0], 0)

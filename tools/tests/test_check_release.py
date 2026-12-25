@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'check-release'))
 import check_release  # noqa: E402
+import probe_checks  # noqa: E402
 import readme_checks as rc  # noqa: E402
 
 
@@ -29,6 +30,7 @@ def tree(words=(), tests=(), files=(), presets=()):
     t = rc.Tree.__new__(rc.Tree)
     t.words, t.tests, t.files, t.presets = set(words), set(tests), list(files), set(presets)
     t.sources = {}
+    t.probed = probe_checks.Probed('/nonexistent', files, ())
     t.top = {f.split('/')[0] for f in files} | {'libraries'}
     return t
 
@@ -307,6 +309,63 @@ class ConfigValid(unittest.TestCase):
                 'constexpr bool valid(const int&) noexcept;\n')})
             self.assertEqual(rc.config_findings(d), [('config-valid', 'vtr/x/a.hpp c_config'),
                                                      ('config-valid', 'vtr/x/a.hpp f_config')])
+
+
+class Freestanding(unittest.TestCase):
+    """The `freestanding` check: which components of headers alone a freestanding build
+    compiles."""
+    FILES = {
+        'CMakeLists.txt': 'add_library(layout OBJECT tests/freestanding/layout.cpp)\n'
+                          'add_library(vtr_freestanding_probe OBJECT tests/freestanding/p.cpp\n'
+                          '  tests/freestanding/q.cpp)\n'
+                          'vtr_image(NAME freestanding_link_probe SOURCES tests/link.cpp DEPS a)\n',
+        'tests/freestanding/layout.cpp': '#include <vtr/lone/lone.hpp>\n',
+        'tests/freestanding/p.cpp': '#include <vtr/direct/direct.hpp>\n',
+        'tests/freestanding/q.cpp': '',
+        'tests/link.cpp': '#  include "vtr/linked/linked.hpp"\n',
+        'libraries/core/direct/include/vtr/direct/direct.hpp': '#include <vtr/below/below.hpp>\n',
+        'libraries/core/built/src/built.cpp': '#include <vtr/of_source/of_source.hpp>\n',
+        'libraries/core/built/include/vtr/built/built.hpp': '',
+        'hal/board-user/include/vtr/board_user/user.hpp': '',
+        'hal/board-user/examples/b.cpp': '#include <vtr/board_user/user.hpp>\n',
+        'libraries/core/lone/examples/run.cpp': '#include <vtr/lone/lone.hpp>\n',
+    }
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        files = dict(self.FILES)
+        for name in ('linked', 'below', 'of_source', 'lone', 'unlisted'):
+            files['libraries/core/%s/include/vtr/%s/%s.hpp' % ((name,) * 3)] = ''
+        for name in ('direct', 'built', 'linked', 'below', 'of_source', 'lone', 'unlisted'):
+            files.setdefault('libraries/core/%s/CMakeLists.txt' % name, '')
+        files['libraries/core/lone/CMakeLists.txt'] = \
+            'vtr_example(NAME r SOURCES examples/run.cpp)\n'
+        files['hal/board-user/CMakeLists.txt'] = \
+            'vtr_example(NAME b SOURCES examples/b.cpp DEPS x BOARD arm)\n'
+        self.root, self.files = make(tmp.name, files), list(files)
+
+    def found(self):
+        probed = probe_checks.Probed(self.root, self.files, (
+            'direct', 'built', 'linked', 'below', 'of_source', 'lone', 'board-user'))
+        return [n for n in [*probed.dirs, 'unlisted'] if probed.findings(n)]
+
+    def test_only_what_no_freestanding_build_includes_is_found(self):
+        # `lone` is in another target of the root file and in a hosted example.
+        self.assertEqual(self.found(), ['lone'])
+        make(self.root, {'tests/freestanding/q.cpp': '#include <vtr/lone/lone.hpp>\n'})
+        self.assertEqual(self.found(), [])
+
+    def test_no_probe_in_the_root_file_finds_what_only_that_reached(self):
+        make(self.root, {'CMakeLists.txt': ''})
+        self.assertEqual(self.found(), ['direct', 'linked', 'below', 'lone'])
+
+    def test_it_is_among_the_findings_of_a_component(self):
+        t = tree()
+        t.probed = probe_checks.Probed(self.root, self.files, ('lone',))
+        comp = {'name': 'lone', 'dir': str(self.root / 'libraries/core/lone'),
+                'kind': 'portable'}
+        self.assertIn(('freestanding', probe_checks.UNPROBED), rc.findings(comp, t, {}))
 
 
 class Ratchet(unittest.TestCase):

@@ -3,6 +3,7 @@
 #include "lab.hpp"
 
 #include <fcntl.h>
+#include <new>
 #include <sys/stat.h>
 #include <vtr/testing/panics.hpp>
 
@@ -14,8 +15,62 @@ namespace {
 
 // The README names the size; an arm64 Linux may have another.
 #if defined(__x86_64__)
-static_assert(sizeof(dns::system_resolver) <= 5296);
+static_assert(sizeof(dns::system_resolver) <= 5304);
 #endif
+
+// The smallest operator new of this program that there is no memory for (0: none).
+std::size_t refused_from = 0;
+
+} // namespace
+
+void* operator new(std::size_t size) {
+  if (refused_from == 0 || size < refused_from)
+    if (void* const made = std::malloc(size))
+      return made;
+  throw std::bad_alloc();
+}
+void operator delete(void* at) noexcept { std::free(at); }
+void operator delete(void* at, std::size_t) noexcept { std::free(at); }
+
+namespace {
+
+// A blocking list, whose table takes many steps.
+std::string blocking_list(std::string_view last) {
+  std::string text;
+  for (int i = 0; i < 20'000; ++i)
+    text += "0.0.0.0 tracker" + std::to_string(i) + ".example\n";
+  return text += last;
+}
+
+// Looks for `printer`, `lookups` times at once, and counts the turns that the executor gives
+// this task until all have ended.
+task<void> all_look(dns::system_resolver& asked, exec::executor& loop, int lookups,
+                    std::size_t* turns, int* found) {
+  struct one {
+    static task<void> look(dns::system_resolver& asked, int* left, int* found) {
+      const dns::system_result got = co_await asked.resolve("printer", family::ipv4, seconds(20));
+      *found += got.code == status::ok && got.v4(0).value == 0xc0000207 ? 1 : 0;
+      --*left;
+    }
+  };
+  int left = lookups;
+  for (int i = 0; i < lookups; ++i)
+    loop.spawn(one::look(asked, &left, found));
+  while (left != 0) {
+    ++*turns;
+    co_await loop.yield();
+  }
+}
+// The turns that others had while `lookups` waited for a new hosts file.
+std::size_t turns_with(lab& t, dns::system_resolver& asked, int lookups) {
+  write(t.files.hosts(), blocking_list("192.0.2.7 printer\n"));
+  t.clock.by = t.clock.by + seconds(2);
+  int found = 0;
+  std::size_t turns = 0;
+  exec::run(t.loop, all_look(asked, t.loop, lookups, &turns, &found), t.ring);
+  CHECK_EQ(found, lookups);
+  return turns;
+}
 
 // What making a resolver on the lab's files throws: 's' no servers' file, 'h' no hosts' file,
 // 'l' too long, 'c' no chance, '-' nothing.
@@ -70,6 +125,97 @@ TEST_CASE("dns linux: a new hosts file holds from the next lookup, a second afte
   t.clock.by = t.clock.by + seconds(1);
   CHECK_EQ(t.say(asked, "printer"), "192.0.2.7");
   CHECK_EQ(asked.files_stats().read, 3u);
+}
+
+TEST_CASE("dns linux: a long hosts file is read and gone through in steps, with other work between "
+          "them, and by one of the lookups that wait") {
+  lab t;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  // 580 KB in parts of 16 KiB, twice, and 20,000 names, 256 at a time.
+  const std::size_t alone = turns_with(t, asked, 1);
+  CHECK(alone > 100);
+  const std::size_t together = turns_with(t, asked, 50);
+  CHECK(together > 100);
+  CHECK(together < 2 * alone);
+  CHECK_EQ(asked.files_stats().read, 4u);
+}
+
+TEST_CASE("dns linux: a lookup that is canceled while a long hosts file is read says so, and the "
+          "next one goes on") {
+  lab t;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  write(t.files.hosts(), blocking_list("192.0.2.7 printer\n"));
+  t.clock.by = seconds(1);
+  io::cancel_source given_up;
+  given_up.request_cancel();
+  CHECK(t.resolve(asked, "printer", family::ipv4, seconds(20), given_up.token()).code ==
+        status::canceled);
+  CHECK_EQ(asked.files_stats().read, 2u);
+  ::unlink(t.files.hosts().c_str()); // the file that was opened is read to its end
+  t.clock.by = seconds(2);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.7");
+  CHECK_EQ(asked.files_stats().read, 3u);
+  CHECK_EQ(asked.files_stats().failed, 0u); // nor is another looked for before that
+}
+
+TEST_CASE("dns linux: a new hosts file that is too long leaves the old answers, and is counted") {
+  lab t;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  write(t.files.hosts(), std::string(dns::system_resolver::max_file + 1, '#'));
+  t.clock.by = seconds(1);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.77");
+  CHECK_EQ(asked.files_stats().failed, 1u);
+  CHECK_EQ(asked.files_stats().read, 2u);
+}
+
+TEST_CASE("dns linux: a long hosts file that is there from the start, or reloaded, answers the "
+          "first lookup") {
+  lab t(blocking_list("192.0.2.7 printer\n"));
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.7");
+  CHECK_EQ(t.say(asked, "tracker19999.example"), "0.0.0.0");
+  write(t.files.hosts(), blocking_list("192.0.2.8 printer\n"));
+  asked.reload();
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.8");
+  CHECK_EQ(asked.files_stats().read, 4u);
+}
+
+TEST_CASE("dns linux: a long hosts file without memory for its table is searched whole, and one "
+          "without memory for its text leaves the old answers, and is counted") {
+  lab t(blocking_list("192.0.2.7 printer\n"));
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  const auto said_without = [&](std::size_t from, std::string_view name) {
+    refused_from = from;
+    const std::string said = t.say(asked, name);
+    refused_from = 0;
+    return said;
+  };
+  const std::size_t piece = 4096; // of the table
+  CHECK_EQ(said_without(piece, "printer"), "192.0.2.7");
+  CHECK_EQ(said_without(piece, "tracker19999.example"), "0.0.0.0");
+  CHECK_EQ(asked.files_stats().failed, 0u);
+
+  // A newer file is seen also while the table waits for memory.
+  write(t.files.hosts(), blocking_list("192.0.2.8 printer\n"));
+  t.clock.by = seconds(2);
+  CHECK_EQ(said_without(piece, "printer"), "192.0.2.7");
+  CHECK_EQ(asked.files_stats().failed, 1u);
+  CHECK_EQ(asked.files_stats().read, 2u);
+  t.clock.by = seconds(4);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.8");
+  CHECK_EQ(asked.files_stats().read, 3u);
+
+  write(t.files.hosts(), "192.0.2.9 printer\n");
+  t.clock.by = seconds(6);
+  CHECK_EQ(said_without(1, "printer"), "192.0.2.8"); // not even for a short text
+  CHECK_EQ(asked.files_stats().failed, 2u);
+  t.clock.by = seconds(8);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.9");
+  // Now that a short file is in use, there is none for what a file is read with.
+  write(t.files.hosts(), "192.0.2.10 printer\n");
+  t.clock.by = seconds(10);
+  CHECK_EQ(said_without(1, "printer"), "192.0.2.9");
+  CHECK_EQ(asked.files_stats().failed, 3u);
 }
 
 TEST_CASE("dns linux: a hosts file of the same size and time is seen to be another") {

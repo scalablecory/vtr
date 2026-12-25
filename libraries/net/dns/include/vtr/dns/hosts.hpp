@@ -110,31 +110,41 @@ inline result find_in_hosts(std::string_view text, std::string_view name, family
 // How long an answer that no server gave is good for: it is there for the asking.
 inline constexpr time::duration given_here_for = time::seconds(60);
 
-// The answer to `name` that is known without a server, if there is one: `localhost` and what
-// is under it are this machine, whatever the hosts file says; then the hosts file's text
-// (empty: none); then `.local` is refused with local_name, and `.invalid` and `.onion` do not
-// exist. Null: ask a server, which also is how an address as text and what is no name are
-// answered, by dns::resolver.
-inline std::optional<result> known_here(std::string_view name, family kind, std::string_view hosts,
-                                        time::instant now) noexcept {
+namespace detail {
+
+// known_here, with what the hosts file says of the name from `find`.
+std::optional<result> known_with(std::string_view name, family kind, time::instant now,
+                                 const auto& find) noexcept {
   dns::name parsed;
   const host_text copy(name);
   if (!copy.c_str() || !parsed.assign(copy.c_str()) || io::parse_ipv4(name) || io::parse_ipv6(name))
     return std::nullopt;
   result out;
   out.type = record_type(kind);
-  if (detail::is_under(name, "localhost")) {
-    detail::add_address(kind == family::ipv4 ? "127.0.0.1" : "::1", kind, out);
+  if (is_under(name, "localhost")) {
+    add_address(kind == family::ipv4 ? "127.0.0.1" : "::1", kind, out);
     out.code = status::ok;
-  } else if (out = find_in_hosts(hosts, name, kind); out.code == status::no_such_name) {
-    if (detail::is_under(name, "local"))
+  } else if (out = find(); out.code == status::no_such_name) {
+    if (is_under(name, "local"))
       out.code = status::local_name;
-    else if (!detail::is_under(name, "invalid") && !detail::is_under(name, "onion"))
+    else if (!is_under(name, "invalid") && !is_under(name, "onion"))
       return std::nullopt;
   }
   out.expires = now + given_here_for;
   out.from_cache = true;
   return out;
+}
+
+} // namespace detail
+
+// The answer to `name` that is known without a server, if there is one: `localhost` and what
+// is under it are this machine, whatever the hosts file says; then the hosts file's text
+// (empty: none); then `.local` is refused with local_name, and `.invalid` and `.onion` do not
+// exist. Null: ask a server, which also is how an address as text and what is no name are
+// answered, by dns::resolver. For a text that is asked often, or is long: hosts_table.hpp.
+inline std::optional<result> known_here(std::string_view name, family kind, std::string_view hosts,
+                                        time::instant now) noexcept {
+  return detail::known_with(name, kind, now, [&] { return find_in_hosts(hosts, name, kind); });
 }
 
 } // namespace vtr::dns

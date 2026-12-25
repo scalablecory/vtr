@@ -6,11 +6,11 @@
 //   office.loop.spawn(my_program(office.machine, office.loop, ..., stop.token()));
 //   office.run_for(time::seconds(20));   // takes no time: the clock is a number
 //   ... look at what the program did ...
-//   stop.request_cancel();
-//   const bool ended = office.run_to_the_end();
+//   office.finish(stop);                 // ends the program's tasks, or the test with a reason
 //
 // One cable with a machine that has no address yet, a DHCP server, a DHCPv6 server and a name
 // server on 10.0.0.1, and a router's advertisements. Neighbors with names come with add_neighbor.
+// While time goes by, a task that goes round without waiting is a panic that says so.
 // Not for images.
 #pragma once
 
@@ -18,11 +18,14 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
@@ -32,10 +35,12 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv6.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/net_config/testing/neighbor.hpp>
+#include <vtr/net_config/testing/pluggable_card.hpp>
 #include <vtr/net_config/testing/servers.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
@@ -55,8 +60,8 @@ public:
   };
 
   basic_sim_network<with_ipv6> network;
-  stack& machine; // the machine that the program runs on
-  sim::packet_port& card;
+  stack& machine;      // the machine that the program runs on
+  pluggable_card card; // its network card, with a cable that can be out
   exec::executor& loop = network.ex;
 
   // A test may change these at any time.
@@ -79,6 +84,11 @@ public:
   office(std::uint64_t seed, const stack_limits& limits)
       : network(seed, {}, limits), machine(network.add_host(2, false).net),
         card(network.hosts.back()->port) {
+    // The machine speaks and hears through `card`, not as the network's other machines do.
+    auto& host = *network.hosts.back();
+    host.stop.request_cancel();
+    attach_device(machine, card);
+    loop.spawn(receive_loop(machine, card, host.rx, close_.token()));
     stack& servers = network.add_host(1).net;
     loop.spawn(dhcp.run(servers, close_.token()));
     loop.spawn(dhcp6.run(servers, close_.token()));
@@ -95,14 +105,22 @@ public:
     for (neighbor& n : neighbors_)
       n.switch_off();
     close_.request_cancel();
-    (void)network.run_until([this] { return loop.stats().live_tasks == 0; });
+    (void)run_until([this] { return loop.stats().live_tasks == 0; }, time::seconds(600));
   }
 
   // Lets `span` of the network's time go by.
   void run_for(time::duration span) {
     bool over = false;
     loop.spawn(wake_at(loop.now() + span, over));
-    (void)network.run_until([&over] { return over; }, span + time::seconds(1));
+    (void)run_until([&over] { return over; }, span + time::seconds(1));
+  }
+  // The end of a test: requests `stop` and lets time go by until every task that the test
+  // spawned has ended. One that has not after an hour is a panic, since what it uses is about
+  // to be destroyed.
+  void finish(io::cancel_source& stop) {
+    stop.request_cancel();
+    if (!run_to_the_end())
+      vtr::panic("office: a task of the test still runs, an hour after its stop was requested");
   }
   // Lets time go by until every task that the test spawned has ended: false when one has not
   // after an hour.
@@ -113,27 +131,49 @@ public:
         others += n.running() ? 1 : 0;
       return loop.stats().live_tasks == others;
     };
-    return network.run_until(ended, time::seconds(3600));
+    return run_until(ended, time::seconds(3600));
   }
 
   // Gives the machine the address 10.0.0.2, for a test that is not about addresses.
   void give_addresses() { machine.configure({addr(2), 24, {}}); }
+  // Pulls the network cable out of the machine, until plug_in: what it sends is lost, and so is
+  // what the others send to it. The machine is not told, and keeps its address. Each may be
+  // called twice.
+  void unplug() noexcept { card.unplug(); }
+  void plug_in() noexcept { card.plug_in(); }
+
   // A neighbor that is called `name` and offers `service`, or nothing: the first has the
-  // address 10.0.0.10. Thirty of them at most. The service's texts must outlive the office.
+  // address 10.0.0.10, and each other one the next that no machine has. The service's texts must
+  // outlive the office. Throws: `invalid_argument` with an mdns::text_error for a name, type or
+  // text that is not allowed, and `out_of_space` (`no_space`) after `max_neighbors` of them, or
+  // when none of 10.0.0.10 to 10.0.0.49 is left. The office is as it was then.
+  static constexpr std::size_t max_neighbors = 30;
   neighbor& add_neighbor(const char* name) { return add(name, nullptr); }
   neighbor& add_neighbor(const char* name, const mdns::service& service) {
     return add(name, &service);
   }
-  // Where a laptop on this network finds "coffee.local": nothing after three seconds.
+  // A bare machine with the address 10.0.0.`last`, for a test that has more to do with it than a
+  // neighbor can. Throws: `state_conflict` (`address_in_use`) for a number that a machine of the
+  // office has, or may come to have (1, 2, 9 and 153), `invalid_argument` for 0 and 255.
+  stack& add_machine(std::uint8_t last) {
+    if (last == 0 || last == 255)
+      raise<invalid_argument>(errc::invalid_argument);
+    if (last == laptop_number || last == router_mac.bytes[5] || taken(last))
+      raise<state_conflict>(errc::address_in_use);
+    return network.add_host(last).net;
+  }
+  // Where a laptop on this network finds "coffee.local": nothing after three seconds. Throws:
+  // `invalid_argument` for what is no name under .local.
   [[nodiscard]] std::optional<io::ipv4_address> laptop_finds(const char* name) {
     if (!laptop_)
-      laptop_.emplace(network.add_host(9).net, loop,
+      laptop_.emplace(network.add_host(laptop_number).net, loop,
                       machine_name_config{.seed = {9, 9}, .hostname = "laptop"});
-    std::optional<io::ipv4_address> found;
-    bool over = false;
-    loop.spawn(look_for(name, found, over));
-    (void)network.run_until([&over] { return over; }, time::seconds(5));
-    return found;
+    search it;
+    loop.spawn(look_for(name, it));
+    (void)run_until([&it] { return it.over; }, time::seconds(5));
+    if (it.failure)
+      std::rethrow_exception(it.failure);
+    return it.found;
   }
 
   // The router speaks now, and not only once a minute.
@@ -144,17 +184,72 @@ public:
 
 private:
   static constexpr io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0x99}};
+  static constexpr std::uint8_t laptop_number = 9;
 
-  neighbor& add(const char* name, const mdns::service* service) {
-    const auto last = static_cast<std::uint8_t>(10 + neighbors_.size());
-    return neighbors_.emplace_back(network.add_host(last).net, loop, random::key{last, 1}, name,
-                                   service);
+  // As the network's own, but a task that is ready again each time ends the test: the clock
+  // stands still then. No honest program has this many turns at one moment.
+  template <class Done>
+  bool run_until(Done done, time::duration limit) {
+    constexpr unsigned most_turns = 1'000'000;
+    time::instant now = network.w.now();
+    unsigned turns = 0;
+    return network.run_until(
+        [&] {
+          if (done())
+            return true;
+          if (const time::instant then = std::exchange(now, network.w.now()); then != now)
+            turns = 0;
+          else if (++turns == most_turns)
+            vtr::panic("office: a task goes round without waiting, so the clock stands still");
+          return false;
+        },
+        limit);
   }
-  task<void> look_for(const char* name, std::optional<io::ipv4_address>& found, bool& over) {
-    const auto answer = co_await laptop_->find(name, time::seconds(3));
-    if (answer)
-      found = *answer;
-    over = true;
+
+  // Whether a machine has the number, in its card's address or in its own.
+  [[nodiscard]] bool taken(std::uint8_t last) const {
+    for (const auto* host : network.hosts)
+      if (host->port.mac().bytes[5] == last || host->net.interface().address == addr(last))
+        return true;
+    return false;
+  }
+  neighbor& add(const char* name, const mdns::service* service) {
+    if (neighbors_.size() == max_neighbors)
+      raise<out_of_space>(errc::no_space);
+    if (next_ == nullptr) {
+      std::uint8_t last = 10;
+      while (taken(last))
+        if (++last == 50) // the first that the DHCP server gives
+          raise<out_of_space>(errc::no_space);
+      next_ = &network.add_host(last);
+    }
+    const std::uint8_t last = next_->port.mac().bytes[5];
+    next_->net.configure({addr(last), 24, {}});
+    try {
+      neighbors_.emplace_back(next_->net, loop, random::key{last, 1}, name, service);
+    } catch (...) {
+      next_->net.configure({}); // nobody is there until the next neighbor comes
+      throw;
+    }
+    next_ = nullptr;
+    return neighbors_.back();
+  }
+
+  // What laptop_finds waits for.
+  struct search {
+    std::optional<io::ipv4_address> found;
+    std::exception_ptr failure;
+    bool over = false;
+  };
+  task<void> look_for(const char* name, search& it) {
+    try {
+      const auto answer = co_await laptop_->find(name, time::seconds(3));
+      if (answer)
+        it.found = *answer;
+    } catch (...) {
+      it.failure = std::current_exception(); // for the caller of laptop_finds
+    }
+    it.over = true;
   }
 
   // For both families, over one socket.
@@ -242,6 +337,8 @@ private:
   io::cancel_source close_; // ends the office's own tasks
   std::size_t own_tasks_ = 0;
   std::deque<neighbor> neighbors_; // each stays where it is
+  // For the next neighbor, without an address: left by one that was refused, or null.
+  basic_sim_host<with_ipv6>* next_ = nullptr;
   std::optional<machine_name<>> laptop_;
 };
 

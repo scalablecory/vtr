@@ -17,6 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 s = importlib.util.spec_from_file_location('vtr_insn', TOOLS / 'perf' / 'insn.py')
 insn = importlib.util.module_from_spec(s)
 s.loader.exec_module(insn)
+import image_insn  # noqa: E402  (insn.py put its directory on the path)
 
 FIXTURE = r'''
 #include <cstdint>
@@ -150,6 +151,101 @@ class Parsing(unittest.TestCase):
     def test_iterations_below_one_are_refused(self):
         with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
             insn.main(['bin', '--iterations', '0'])
+
+
+class Image(unittest.TestCase):
+    """--image: a run of an image under QEMU, whose plugin's report is canned."""
+    # Thumb addresses are odd in the symbol table; `.isra.0` is GCC's clone.
+    SYMBOLS = ('10000000 R vectors\n10000101 T start\n10000201 t spin(int) (.isra.0)\n'
+               '10000280 r table\n10000301 W __aeabi_dmul\n20000000 B data\n')
+    REPORT = ('collected 5 entries in the hash table\npc, tcount, icount, ecount\n'
+              '0x0000000010000200, 1, 2, 100\n0x00000000100002fe, 2, 1, 50\n'
+              '0x0000000010000300, 1, 7, 100\n0x0000000010000100, 1, 5, 1\n'
+              '0x0000000000000010, 1, 3, 1\n')
+
+    def setUp(self):
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.elf = self.dir / 'image.elf'
+        self.header(40)
+
+    def header(self, machine, elf_class=1):
+        self.elf.write_bytes(b'\x7fELF' + bytes([elf_class]) + bytes(13)
+                             + machine.to_bytes(2, 'little'))
+
+    def run_tool(self, *args, status=33, report=REPORT, slow=False):
+        """What `insn.py --image` prints; the QEMU command is in self.command."""
+        def run(cmd, **kw):
+            if cmd[0] == 'llvm-nm-20':
+                return subprocess.CompletedProcess(cmd, 0, self.SYMBOLS, '')
+            self.command = cmd
+            if slow:
+                raise subprocess.TimeoutExpired(cmd, kw['timeout'])
+            Path(cmd[cmd.index('-D') + 1]).write_text(report)
+            return subprocess.CompletedProcess(cmd, status, 'the guest said this', '')
+        out = io.StringIO()
+        with mock.patch.object(image_insn.subprocess, 'run', run), \
+                mock.patch.object(image_insn, 'plugin', return_value='/p/libhotblocks.so'), \
+                mock.patch.object(image_insn.qemu_run, 'qemu_binary', lambda name: name), \
+                redirect_stdout(out):
+            self.assertEqual(insn.main(['--image', str(self.elf), *args]), 0)
+        return out.getvalue().splitlines()
+
+    def test_blocks_count_for_the_function_that_holds_them(self):
+        self.assertEqual(self.run_tool(), [
+            'image.elf: 958 instructions from reset to exit',
+            '              700  73.1%  __aeabi_dmul',
+            '              250  26.1%  spin(int)',
+            '                5   0.5%  start',
+            '                3   0.3%  (no function)'])
+
+    def test_the_rest_is_one_line(self):
+        self.assertEqual(self.run_tool('--by-function', '1')[1:], [
+            '              700  73.1%  __aeabi_dmul',
+            '              258  26.9%  (the rest)'])
+
+    def test_the_command_is_that_of_the_processor_with_every_block_counted(self):
+        for machine, qemu in ((40, 'system-arm'), (243, 'system-riscv32')):
+            self.header(machine)
+            self.run_tool()
+            self.assertTrue(self.command[0].endswith(qemu), self.command[0])
+            self.assertIn('-icount shift=0 -plugin /p/libhotblocks.so,limit=0,inline=true '
+                          '-d plugin', ' '.join(self.command))
+
+    def test_another_processor_and_a_file_that_is_no_image_are_refused(self):
+        for machine, elf_class in ((62, 1), (243, 2)):
+            self.header(machine, elf_class)
+            with self.assertRaisesRegex(SystemExit, 'is no 32-bit Arm or RISC-V ELF'):
+                self.run_tool()
+        self.elf.unlink()
+        with self.assertRaisesRegex(SystemExit, 'No such file'):
+            self.run_tool()
+
+    def test_a_run_that_failed_did_not_end_or_counted_nothing_gives_no_numbers(self):
+        with self.assertRaisesRegex(SystemExit, 'status 35, not 33:\nthe guest said this'):
+            self.run_tool(status=35)
+        with self.assertRaisesRegex(SystemExit, 'did not end in 300 s'):
+            self.run_tool(slow=True)
+        with self.assertRaisesRegex(SystemExit, 'counted nothing'):
+            self.run_tool(report='collected 0 entries in the hash table\n')
+
+    def test_the_plugin_is_found_in_the_source_or_the_installed_tree(self):
+        with mock.patch.dict('os.environ', {'VTR_QEMU_SRC': str(self.dir / 'src'),
+                                            'VTR_QEMU_PREFIX': str(self.dir / 'opt')}):
+            with self.assertRaisesRegex(image_insn.Failed, 'VTR_QEMU_SRC names another'):
+                image_insn.plugin()
+            for place in ('opt/lib/qemu/plugins', 'src/build/contrib/plugins'):
+                path = self.dir / place / 'libhotblocks.so'
+                path.parent.mkdir(parents=True)
+                path.touch()
+                self.assertEqual(image_insn.plugin(), str(path))
+
+    def test_an_image_takes_no_option_of_a_benchmark(self):
+        for args in ([], ['bin', '--image', 'x'], ['--image', 'x', '--filter', 'a'],
+                     ['--image', 'x', '--base-rev'], ['--image', 'x', '--exact', 'a'],
+                     ['--image', 'x', '--base', 'y']):
+            with self.assertRaises(SystemExit) as e, mock.patch('sys.stderr', io.StringIO()):
+                insn.main(args)
+            self.assertEqual(e.exception.code, 2, args)
 
 
 @unittest.skipUnless(shutil.which('valgrind') and shutil.which('callgrind_annotate')

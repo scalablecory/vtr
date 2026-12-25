@@ -22,8 +22,8 @@ items and the scans, since its target, tests and version are its covering compon
                (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
 and the README and convention scans of readme_checks.py (files, names-line, identifiers,
-matrices, headings, test-files, config-valid, case-counts). Without --only, it also checks that each
-component the new-library skill names as an exemplar (.claude/skills/new-library/
+matrices, headings, test-files, config-valid, freestanding, case-counts). Without --only, it also
+checks that each component the new-library skill names as an exemplar (.claude/skills/new-library/
 exemplars.md) has no entry in ratchet.json (exemplars). A file is named in "## Files" by its path
 from the component (`src/x.cpp`) or from include/ (`vtr/x/y.hpp`), in backticks.
 

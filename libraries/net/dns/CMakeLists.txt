@@ -15,6 +15,10 @@ vtr_test(NAME dns_order_test SOURCES tests/dns_order_test.cpp
 vtr_test(NAME dns_words_test SOURCES tests/dns_words_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_hosts_test SOURCES tests/dns_hosts_test.cpp DEPS dns)
+# It replaces operator new, which ThreadSanitizer's runtime defines too: it does not link there.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+  vtr_test(NAME dns_hosts_table_test SOURCES tests/dns_hosts_table_test.cpp DEPS dns)
+endif()
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp

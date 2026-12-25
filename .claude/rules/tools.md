@@ -47,6 +47,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **Stage result tests reach the real caller.** Exercise a nonempty work result through
   its caller's conversion, including success, failure and unfinished work. Metadata
   selection and early-return fixtures do not prove the reporting adapter.
+- **A change to `check.py` or the gate** meets a real gate of a small component before its
+  first commit: a fixture tree has no tests whose names surprise it.
 - **Import a tool by path** in a `tools/tests/` test
   (`importlib.util.spec_from_file_location`) when its module name could clash with
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).

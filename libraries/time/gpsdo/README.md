@@ -357,7 +357,7 @@ gpsdo_bench`, fastest median of five, ns for each operation. 5950X: 2026-12-25, 
 | capture one edge (decode, calibrate, extend, window check) | 11.3 | 44.9 |
 | clock-rate input sample (frequency unwrap) | 13.8 | 35.3 |
 | code-density add (one uncorrelated edge) | 1.4 | 6.1 |
-| discipline update (one PPS second, locked) | not measured | not measured |
+| discipline update (one PPS second, locked) | 105.1 | not measured |
 | ensemble update (two measurements) | 380.3 | 2,510 |
 | `clock_ensemble` update (7 members, 1 group, 25 states) | 18,340 | 42,040 |
 | `characterizer` add (7 members, 28 pairs, 8 taus) | 1,146 | 3,537 |

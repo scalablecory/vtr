@@ -99,15 +99,15 @@ from 250 to 192,000:
 
 `signal_resample_bench` has blocks of 10 ms for four pairs of rates: the time on an AMD
 Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang, `tools/bench/collect.py --runs 5`,
-under the measurement lock, 1-minute load 0.82 to 1.23), and the instructions
-(`tools/perf/insn.py`, linux-clang, x86-64):
+under the measurement lock, 1-minute load 0.94 to 0.99, "before" 0.82 to 1.23), and the
+instructions (`tools/perf/insn.py`, linux-clang, x86-64):
 
-| 10 ms | µs, before | instructions, before | instructions |
-|---|---|---|---|
-| 44,100 to 48,000, stereo | 64.8 | 1,023,565 | 943,119 |
-| 48,000 to 44,100, stereo | 68.6 | 1,298,502 | 1,218,474 |
-| 192,000 to 48,000, stereo | 253 | 5,037,270 | 3,374,087 |
-| 48,000 to 16,000, one channel | 44.4 | 887,613 | 749,720 |
+| 10 ms | µs, before | µs | instructions, before | instructions |
+|---|---|---|---|---|
+| 44,100 to 48,000, stereo | 64.8 | 62.3 | 1,023,565 | 943,119 |
+| 48,000 to 44,100, stereo | 68.6 | 67.1 | 1,298,502 | 1,218,474 |
+| 192,000 to 48,000, stereo | 253 | 169 | 5,037,270 | 3,374,087 |
+| 48,000 to 16,000, one channel | 44.4 | 38.1 | 887,613 | 749,720 |
 
 "Before" is before the resampler took a row of its table as it is where a frame's place is
 that row's own. That spares it the curve between four rows. Where one rate is 2, 4 or 8 times

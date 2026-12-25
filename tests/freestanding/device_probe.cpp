@@ -17,6 +17,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/link_change.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/machine/transfers.hpp>
 #include <vtr/nvme/drive.hpp>
 #include <vtr/pci/host.hpp>
 #include <vtr/pci/pci.hpp>
@@ -145,6 +146,42 @@ extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,
   return time.spawn(sockets.run({})) && time.spawn(own.run({})) && time.spawn(adapter.run({})) &&
          time.spawn(first_frame(own, time, buffers)) &&
          time.spawn(first_frame(adapter, time, buffers));
+}
+
+// A driver's own transfers, in every way that one can end, over memory that devices see as the
+// processor does and over memory behind a cache.
+struct no_order {
+  static void before_device() noexcept {}
+  static void after_device() noexcept {}
+};
+struct cached_memory : same_memory {
+  static constexpr bool coherent = false;
+};
+template <class Memory>
+std::size_t transfer_each_way(vtr::lease in, vtr::lease out, std::uint32_t& start) {
+  static vtr::machine::linear_dma_domain<Memory> domain;
+  static vtr::machine::transfers<vtr::machine::linear_dma_domain<Memory>, no_order, 2> with_device(
+      domain);
+  const auto tell = [&](vtr::dma_addr at) { start = static_cast<std::uint32_t>(at.value); };
+  std::size_t moved = 0;
+  if (auto read = with_device.device_writes(in)) {
+    read->give(tell);
+    moved += read->received(4).size();
+  }
+  if (auto sent = with_device.device_reads(out)) {
+    sent->give(tell);
+    out = sent->finished();
+  }
+  if (auto given_up = with_device.device_reads(out))
+    given_up->give(tell);
+  moved += with_device.held_back();
+  with_device.device_stopped();
+  return moved;
+}
+
+extern "C" std::size_t vtr_freestanding_transfers(vtr::buffer_pool& buffers, std::uint32_t& start) {
+  return transfer_each_way<same_memory>(buffers.try_acquire(), buffers.try_acquire(), start) +
+         transfer_each_way<cached_memory>(buffers.try_acquire(), buffers.try_acquire(), start);
 }
 
 template <class Disk>

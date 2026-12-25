@@ -122,6 +122,37 @@ class Cost(unittest.TestCase):
         return estimate.summary([('s', [(0, m) for m in entries])], 'linux-gcc', tests,
                                 self.tree, **kw)[1]
 
+    def test_what_a_run_likely_takes_is_the_middle_of_what_was_measured(self):
+        m = {'file': 'a.py', 'cmd': 'x'}
+        self.record((m, [10], [100], 0), own=2)
+        # A mutant of 80 to 130 s twice, the baseline of 8 to 13 s once, and the low ends of
+        # two compiles of 1 s and of the tool's 2 s.
+        self.assertAlmostEqual(self.cost(m, m).likely, 2 * 105 + 10.5 + 2 * 0.8 + 1.6)
+        # What was not timed counts with its low end; the load changes nothing.
+        other = {'file': 'b.sh', 'cmd': 'y'}
+        self.load = 1000.0
+        guess = estimate.GUESS
+        self.assertAlmostEqual(self.cost(other).likely, guess['mutant cmd'][0]
+                               + guess['run cmd'][0] + 1.6)
+
+    def test_a_part_ends_before_the_entry_that_passes_the_limit(self):
+        def of(name, n):
+            return name, [(i, {'file': 'a.sh', 'cmd': '%s %d' % (name, i)}) for i in range(n)]
+        a, b = of('a', 2), of('b', 3)
+        self.record(*[(m, [1], [100], 0) for _, sel in (a, b) for _, m in sel], own=40)
+
+        def part(limit, load=0):
+            whole, some = estimate.part([a, b], 'linux-gcc', tests, self.tree, limit, load=load)
+            return [n for n, _ in whole], [i for i, _ in some]
+        # Each entry: 105 s, 1.05 s of baseline and as much of a compile; the tool 42 s once.
+        self.assertEqual(part(140), ([], []))
+        self.assertEqual(part(160), ([], [0]))
+        self.assertEqual(part(270), (['a'], []))
+        self.assertEqual(part(370), (['a'], [0]))
+        self.assertEqual(part(600), (['a', 'b'], []))
+        # At a load of the machine's threads the high end is 2.5 times as long.
+        self.assertEqual(part(300, os.cpu_count()), ([], [0]))
+
     def test_measured_times_replace_the_guesses(self):
         m = {'file': 'a.cpp', 'test': 'host_test'}
         self.record((m, [50, 60], [4, 6], 40), own=5)

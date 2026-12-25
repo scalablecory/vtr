@@ -1,6 +1,7 @@
 """tools/check.py: a whole tree is built only when asked for (`build --all`, `test --full`),
 a large build is said first, and `test -p A,B` prints a line per preset. ctest, ninja's dry
 run and the builds are mocked. Mutations: tools/tests/check_mutations.json."""
+import argparse
 import contextlib
 import io
 import json
@@ -205,6 +206,42 @@ class Marks(unittest.TestCase):
                 'boot': '  (builds an image)'})
         with patch.object(check, 'configured_here', return_value=False):
             self.assertEqual(listing.test_marks('p'), {})
+
+
+class SlowTest(unittest.TestCase):
+    def test_a_passing_or_failing_test_of_a_minute_is_marked(self):
+        def said(got, secs):
+            out = io.StringIO()
+            args = argparse.Namespace(filter=None)
+            with contextlib.redirect_stdout(out), \
+                    patch.object(check, 'keep_failed', side_effect=lambda log: log):
+                check.report_test(args, 'linux-asan', 'x_test', 'test x', got, int(got == 'fail'),
+                                  '', secs, '/log')
+            return out.getvalue()
+        for got in ('ok', 'fail'):
+            self.assertIn('[note] over a minute, which is a defect to fix (shrink or split it): '
+                          'linux-asan x_test 75 s\n', said(got, 75.2))
+            self.assertNotIn('over a minute', said(got, 59.9))
+
+
+class TidyOnly(unittest.TestCase):
+    """The lint of a gate whose precheck passed: clang-tidy, and nothing that it did."""
+
+    def test_only_clang_tidy_runs(self):
+        for found, status in ((0, 0), (1, 1)):
+            args = argparse.Namespace(files=['libraries/core/core/src/a.cpp', 'tools/x.py'],
+                                      all=False, base=None, fix=True, tidy_only=True)
+            with patch.object(check, 'run', side_effect=AssertionError), \
+                    patch.object(check, 'lint_source', side_effect=AssertionError), \
+                    patch.object(check, 'check_touched_specs', side_effect=AssertionError), \
+                    patch.object(check, 'lint_python', side_effect=AssertionError), \
+                    patch.object(check, 'tidy_units', side_effect=lambda f: f), \
+                    patch.object(check, 'ensure_configured', return_value=True), \
+                    patch.object(check, 'run_parallel', return_value=(found, '', 0.0)) as tidy, \
+                    patch.object(check, 'build', return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.cmd_lint(args), status)
+            self.assertEqual(tidy.call_args.args[1], ['libraries/core/core/src/a.cpp'])
 
 
 if __name__ == '__main__':

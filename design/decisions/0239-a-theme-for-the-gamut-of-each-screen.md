@@ -1,6 +1,6 @@
 # 0239: A theme for the gamut of each screen
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-24
 - Phase: 12o
 - Governs: `libraries/media/theme/`, `examples/theme-studio/`

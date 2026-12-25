@@ -11,6 +11,8 @@ as (check, item) pairs; check_release.py holds them against ratchet.json.
   config-valid a public `*config` struct has a valid() beside it (B18)
   case-counts  each "(N cases)" README.md or tests/README.md states for a test is the
                number of TEST_CASEs in its sources, counted in the text (no binary)
+  freestanding a library or driver of headers alone is compiled by a freestanding build
+               (probe_checks.py)
 """
 import pathlib
 import re
@@ -19,7 +21,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tools' / 'check-release'))
 import cmake_tests  # noqa: E402
+import probe_checks  # noqa: E402
 import registry  # noqa: E402
 
 # A "## Files" section is required above this many headers plus src/ files.
@@ -58,11 +62,15 @@ REMEDY = {
                     'example: two_dac::valid in libraries/time/servo/include/vtr/servo/two_dac.hpp',
     'case-counts': 'write the number of TEST_CASEs the test\'s sources hold (`check.py list '
                    'NAME` lists them), or drop the count; example: libraries/net/web/README.md',
+    'freestanding': 'instantiate the component in a file of tests/freestanding/ that the root '
+                    'CMakeLists.txt gives vtr_freestanding_probe (its target too), and build '
+                    'that on qemu-cortex-m and qemu-riscv32; example: '
+                    'tests/freestanding/time_probe.cpp',
 }
 
 # The checks whose findings end with a change of the code or its tests; an edit of the README
 # ends any other's (plan/phase-12l-usage.md, "What each component gets").
-CODE_ONLY = ('test-files', 'config-valid')
+CODE_ONLY = ('test-files', 'config-valid', 'freestanding')
 
 # C++ words that look like identifiers and are not the project's to define.
 KEYWORDS = frozenset(('co_await', 'co_yield', 'co_return', 'static_assert', 'static_cast',
@@ -170,6 +178,7 @@ class Tree:
         files = subprocess.run(['git', 'ls-files'], cwd=ROOT, capture_output=True,
                                text=True, check=True).stdout.split()
         self.files = files
+        self.probed = probe_checks.Probed(ROOT, files)
         self.top = {f.split('/')[0] for f in files}
         self.words = set()
         for f in files:
@@ -390,4 +399,5 @@ def findings(comp, tree, scopes):
     out += case_count_findings(d, tree.sources)
     out += test_file_findings(comp, d)
     out += config_findings(d)
+    out += tree.probed.findings(comp['name'])
     return out
