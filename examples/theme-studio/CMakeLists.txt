@@ -5,7 +5,8 @@ set(studio_sources studio/design.cpp studio/field.cpp studio/link.cpp studio/not
   studio/paste.cpp studio/snippet.cpp)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
-  vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp studio/page_field.cpp ${studio_sources}
+  vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp studio/page_field.cpp studio/outline.cpp
+      ${studio_sources}
     DEPS wasm theme color fmath charconv)
   # The page as a server needs it: these files and no other.
   set(site ${CMAKE_CURRENT_BINARY_DIR}/site)
@@ -29,6 +30,7 @@ set(studio_deps theme color fmath charconv)
 vtr_test(NAME studio_core_test SOURCES tests/studio_core_test.cpp ${studio_sources}
   DEPS ${studio_deps})
 vtr_test(NAME studio_field_test SOURCES tests/studio_field_test.cpp studio/field.cpp
+    studio/outline.cpp
   DEPS ${studio_deps})
 vtr_test(NAME studio_snippet_test SOURCES tests/studio_snippet_test.cpp ${studio_sources}
   DEPS ${studio_deps})

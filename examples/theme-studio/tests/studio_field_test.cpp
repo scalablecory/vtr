@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <vtr/color/format.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "../studio/field.hpp"
+#include "../studio/outline.hpp"
 
 namespace {
 namespace color = vtr::color;
@@ -193,6 +195,57 @@ TEST_CASE("field: the line where sRGB ends has sRGB on one side of it alone") {
     }
   CHECK(in > 100);
   CHECK(out > 100);
+}
+
+// The colors beyond sRGB of `line`, in cells.
+int beyond(const studio::outline& line) {
+  int out = 0;
+  for (const auto& row : line.inside)
+    for (const float each : row)
+      out += each < 0;
+  return out;
+}
+
+TEST_CASE("outline: an island of four cells has no line, one of five has, on either side") {
+  for (const float sign : {1.0f, -1.0f}) {
+    const auto line = std::make_unique<studio::outline>();
+    for (auto& row : line->inside)
+      for (float& each : row)
+        each = sign;
+    // Across the seam of the hues, so that it is one island and not two.
+    for (const int x : {148, 149, 0, 1})
+      line->inside[20][x] = -sign;
+    CHECK(!line->path().view().empty());
+    line->drop_scraps();
+    CHECK(line->path().view().empty());
+    for (const int x : {148, 149, 0, 1, 2})
+      line->inside[20][x] = -sign;
+    line->drop_scraps();
+    CHECK(!line->path().view().empty());
+    CHECK_EQ(beyond(*line), sign > 0 ? 5 : line->rows * line->columns - 5);
+  }
+}
+
+TEST_CASE("outline: the line of a field stands between sRGB and what is beyond") {
+  const auto field = std::make_unique<color_field>();
+  const auto line = std::make_unique<studio::outline>();
+  line->read(*field, 0.9);
+  const int all = beyond(*line);
+  line->drop_scraps();
+  CHECK(std::abs(beyond(*line) - all) < 20); // scraps alone
+  const std::string path(line->path().view());
+  CHECK(path.size() < 30000); // it has room for all of it
+  double x = 0, y = 0;
+  int points = 0;
+  for (const char* at = path.c_str(); *at != 0;) {
+    int read = 0;
+    REQUIRE(std::sscanf(at + 1, "%lf %lf%n", &x, &y, &read) == 2);
+    at += 1 + read;
+    ++points;
+    CHECK(x >= 0 && x <= wide && y >= 0 && y <= high);
+  }
+  CHECK(points > 100);
+  CHECK_EQ(points % 2, 0);
 }
 
 TEST_CASE("field: while the strength moves it draws one sample of each step") {

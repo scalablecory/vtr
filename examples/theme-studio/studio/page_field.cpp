@@ -6,6 +6,7 @@
 #include <vtr/wasm/module.hpp>
 
 #include "field.hpp"
+#include "outline.hpp"
 #include "page_text.hpp"
 
 namespace color = vtr::color;
@@ -141,41 +142,17 @@ double beyond_at(int which, double strength, double hue, double lightness) {
 // The line where sRGB ends in the field at a strength, as an SVG path in the field's pixels;
 // nothing on an sRGB screen, or when all of the field is inside.
 VTR_WASM_EXPORT(srgb_line) unsigned srgb_line(unsigned, double strength) {
-  page_text out;
   if (shown_on == studio::screen::srgb)
-    return answer(out);
-  // Marching squares: in each square of samples, a line between the sides that it crosses.
-  constexpr int step = 2, wide = studio::color_field::wide, high = studio::color_field::high;
-  const double drawn = strength < 1 ? strength : 1;
-  const auto add_point = [&](double x, double y) {
-    out.add_decimal(x, 1).add(" ").add_decimal(y, 1);
-  };
-  // None around a scrap of a few pixels that differ by less than an eye sees.
-  double least = 0;
-  for (int y = 0; y < high; y += step)
-    for (int x = 0; x < wide; x += step)
-      if (const double inside = field.inside_srgb(drawn, x, y); inside < least)
-        least = inside;
-  if (least > -0.002)
-    return answer(out);
-  // To the borders of the field: the hues are a circle, and the last row stands for the border.
-  for (int y = 0; y < high; y += step)
-    for (int x = 0; x < wide; x += step) {
-      const int corner[4][2] = {{x, y}, {x + step, y}, {x + step, y + step}, {x, y + step}};
-      double inside[4];
-      for (int i = 0; i < 4; ++i)
-        inside[i] = field.inside_srgb(drawn, corner[i][0] % wide,
-                                      corner[i][1] < high ? corner[i][1] : high - 1);
-      int found = 0;
-      for (int i = 0; i < 4; ++i) {
-        const int next = (i + 1) % 4;
-        if ((inside[i] < 0) == (inside[next] < 0))
-          continue;
-        const double part = inside[i] / (inside[i] - inside[next]);
-        out.add(found++ % 2 == 0 ? "M" : "L");
-        add_point(corner[i][0] + part * (corner[next][0] - corner[i][0]),
-                  corner[i][1] + part * (corner[next][1] - corner[i][1]));
-      }
-    }
-  return answer(out);
+    return answer(page_text());
+  static constinit studio::outline line;
+  line.read(field, strength < 1 ? strength : 1);
+  // None when nothing is beyond by what an eye could see.
+  float least = 0;
+  for (const auto& row : line.inside)
+    for (const float each : row)
+      least = each < least ? each : least;
+  if (least > -0.002f)
+    return answer(page_text());
+  line.drop_scraps();
+  return answer(line.path());
 }
