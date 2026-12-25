@@ -1,6 +1,6 @@
 # 0250: What machine this is, in the words of the question
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (batch 9)
 - Governs: `libraries/platform/machine/`, `libraries/platform/regs/`,
