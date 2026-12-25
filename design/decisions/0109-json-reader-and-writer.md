@@ -77,6 +77,9 @@ or only the integer grammar.
   back, in `std::to_chars`'s layout (so libstdc++ is a complete oracle in tests). Both use
   exact decimal arithmetic with no tables (alternative (d), the third), the algorithm
   described by the Go standard library's strconv and written here from that description.
+  Amended by [0253](0253-numbers-and-text.md), item 8: no *large* tables. One of 840 bytes
+  gives Schubfach's and Lemire's methods their powers of ten, and the exact decimal decides
+  only what those cannot.
 - **7. i_ choices**: an unpaired surrogate in a `\u` escape is refused
   (`unpaired_surrogate`): decoding it would make ill-formed UTF-8. Ill-formed UTF-8 is
   refused (`invalid_utf8`). A byte order mark is refused (RFC 8259 8.1 lets a parser
@@ -96,7 +99,7 @@ or only the integer grammar.
 - The slow paths cost microseconds per number and about 2.5 KiB of stack while formatting
   a double (three 820-byte decimals), 0.9 KiB while reading one. A JSON API that is
   double-heavy and hot would want Eisel-Lemire and Ryu-style tables, as a measured
-  speed-up later.
+  speed-up later. (Since 0253, item 8, only reading a long text can still be slow.)
 - A program that never converts a double links none of that code (one object file per
   conversion in the static library).
 - Revisit (b) if a consumer has to read JSON larger than one buffer (a log stream).

@@ -36,6 +36,25 @@ BENCHMARK("theme: derive_unrounded, both modes", n) {
   }
 }
 
+// Of a color that only P3 has, and of one that only Rec. 2020 has: two themes, and three.
+BENCHMARK("theme: derive_wide for P3, both modes", n) {
+  double hue = 140;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const auto colors = theme::derive_wide(theme::from(theme::oklch(0.7, 0.24, hue)));
+    vtr::bench::do_not_optimize(colors);
+    hue = hue < 150 ? hue + 0.1 : 140;
+  }
+}
+
+BENCHMARK("theme: derive_wide for Rec. 2020, both modes", n) {
+  double hue = 150;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const auto colors = theme::derive_wide(theme::from(theme::oklch(0.7, 0.29, hue)));
+    vtr::bench::do_not_optimize(colors);
+    hue = hue < 160 ? hue + 0.1 : 150;
+  }
+}
+
 BENCHMARK("theme: check, one mode", n) {
   const auto look = theme::from(0x6d28d9);
   auto colors = theme::derive(look, theme::dark);

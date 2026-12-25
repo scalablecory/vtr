@@ -232,6 +232,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 Done:
 
+- [x] **A69.** `mutate.py` refuses a selection that likely takes over 10 minutes before it
+  starts, not only one whose low end does, and prints the command for a part that fits:
+  the specs that fit whole, else the first entries of one by index (`estimate.part`).
+  "Likely" is the middle of what was measured and the low end of the rest: the high end of
+  a guess is often several times too high (A35), and would refuse runs that fit. So a run
+  of guesses can still meet the limit of A36, which stays. (The Windows PC's tools batch
+  12, 2026-12-25; from the lead's task.)
 - [x] **A18.** `mutate.py --only new` and `--only branch` without `--spec` select from
   every tracked spec what this tree, or the branch, added (over several named specs they
   already did). (The Windows PC's tools batch 11, 2026-12-23; from tools batch 5,
@@ -648,24 +655,6 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
-- [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
-  that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
-  fails. (From the exfat-defects self-review, 2026-12-24.)
-- [ ] **C75.** `check.py gate` prints an estimate of its time first, and skips a component
-  whose inputs have not changed since its last passing gate. A gate of seven components took
-  22 min 36 s, of a limit of 20, and another of seven 31. It also runs what `precheck` runs
-  first, the 32-bit link probes among it, and stops there when that fails: two batches lost
-  ten minutes each to a fault that the probe finds in one. (From the drive-for-exfat,
-  network-socket and machine self-reviews, 2026-12-25.)
-- [ ] **C76.** `check.py test` marks each test over 60 s, on every preset:
-  `audio_meter_loudness_test` took 115.7 s on linux-aarch64 and nothing said so. (From the
-  12m audio self-review, part three, 2026-12-24.)
-- [ ] **C77.** The release check names a component that has only headers and that no
-  freestanding probe includes: `stability` had never compiled for 32 bits. (From the 12m
-  time-readings self-review, 2026-12-25.)
-- [ ] **C74.** `check.py gate` names at its end the files that its formatter changed: it said
-  "all steps passed" and left one uncommitted. (From the 12m drivers-one-call self-review,
-  2026-12-24.)
 - [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
   entries were called proven in a README before they had run. (From the 12m net-service
   self-review, 2026-12-24, as I61 and N63.)
@@ -806,6 +795,31 @@ Done:
 
 Done:
 
+- [x] **C77.** The release check's `freestanding` names a component that has only headers and
+  that no freestanding probe or board example includes, directly or through other headers
+  (`tools/check-release/probe_checks.py`): `stability` had never compiled for 32 bits. It
+  reads includes, so a template that a probe includes and never instantiates passes. (The
+  Windows PC's tools batch 12, 2026-12-25; from the 12m time-readings self-review.)
+  - [ ] The eight held in `tools/check-release/ratchet.json` get a probe: `clocksim`,
+    `gheap`, `sciosense`, `sdio`, `sifive`, `spi-nor`, `tls-stream`, `topology`.
+- [x] **C75.** `check.py gate` prints an estimate first, from its steps' last times in this
+  checkout, and says when it is over 20 minutes. It then runs what `precheck` runs, the
+  32-bit link probes among it, and stops there when that fails. It leaves out the tests and
+  the standalone build of a component when they passed on the same files: those that ninja
+  and ctest say they were built from, every CMake file, the tools and the compilers, by
+  content (`tools/gate_record.py`; `--again` runs them, CI always does). A gate of seven
+  components took 22 min 36 s, of a limit of 20, and two batches lost ten minutes each to a
+  fault that the probe finds in one. (The Windows PC's tools batch 12, 2026-12-25, as the
+  next three; from the drive-for-exfat, network-socket and machine self-reviews.)
+- [x] **C76.** `check.py test` and `gate` mark each test of a minute or more, on every preset:
+  `audio_meter_loudness_test` took 115.7 s on linux-aarch64 and nothing said so. (From the
+  12m audio self-review, part three, 2026-12-24.)
+- [x] **C65.** `check.py gate`'s last line tells a run whose only failures are skips from one
+  with a real failure, and the skips known on this machine (`tools/known_skips.json`) from
+  the others. It still fails. (From the exfat-defects self-review, 2026-12-24.)
+- [x] **C74.** `check.py gate`'s last line names the files that its formatter changed: it said
+  "all steps passed" and left one uncommitted. (From the 12m drivers-one-call self-review,
+  2026-12-24.)
 - [x] **C8.** A gate does not run `ci.sh deps` again when it passed on these same files,
   and a `[skip]` line says when (`tools/ci/deps_passed.py`: file contents and modes, what
   git knows, where main is, the configured build trees, at most a day, never under CI). By
@@ -1215,11 +1229,6 @@ Done:
   long comment after it. (From the driver guides' self-review, 2026-12-24.)
 - [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
-- [ ] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
-  fail to compile, as the outer tier's tidy does. `theme`'s CMake file has an object target
-  that is never built, only to satisfy it. The arena batch met it too: its self-review
-  (2026-12-24) has the fix in `tools/gate.py`'s `tidy_coverage` and its three test cases.
-  (From the theme library's report, 2026-12-24.)
 - [ ] **E72.** `check.py gate` and `precheck` refuse a file that git ignores inside a
   component's directory, by name and with the ignoring line: 14 test certificates (`*.pem`)
   were never committed, so every gate passed in the worker's tree and two tests failed in
@@ -1229,9 +1238,6 @@ Done:
   calls' self-review, 2026-12-24, as the next two.)
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
-- [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
-  Two batches met it. `--check-spec` fails when it cannot read the tests of a preset that
-  changed. (Also from the 12m network-socket self-review, 2026-12-25.)
 - [ ] **E80.** `footprint.py diff` says that the base has no such target before it builds the
   base. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
@@ -1248,6 +1254,17 @@ Done:
 
 Done:
 
+- [x] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
+  fail to compile, as the outer tier's tidy does (`contract_sources` in `tools/gate.py`).
+  (The Windows PC's tools batch 12, 2026-12-25; from the theme library's report and the arena
+  self-review, 2026-12-24.)
+  - [ ] `theme`'s CMake file still has an object target that is never built, only to satisfy
+    the old check: it can go.
+- [x] **E75.** `mutate.py --spec` runs the other entries when one cannot be written or does
+  not build, and exits 1 (`--keep-going` is still accepted and changes nothing).
+  `--check-spec` fails with `[UNREAD]` when it cannot read the tests of a preset that an
+  entry needs. (The Windows PC's tools batch 12, 2026-12-25; from two batches and the 12m
+  network-socket self-review.)
 - [x] **E60.** `tools/commit_checks.py` runs the test files under `tools/tests/` that
   import or name a changed tool (`tools/ci/unit_tests.py --of FILE...`), beside its other
   checks: 8ed073262 changed the arguments of `tools/mutate/contain.py`, and
@@ -1836,10 +1853,6 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
-- [ ] **G73.** `rewrap.py` leaves alone a line that begins with a README field that
-  `check_release.py` reads (`Untrusted input:`, `Footprint gate:`, `Compliance matrices`) and a
-  changelog's "Versions follow", and checks its arguments before it writes a file. Three batches
-  met it. (From the 12m dns-windows, kept-and-drive and time-readings self-reviews.)
 - [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
   that were still needed. (From the 12m time self-review, 2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
@@ -1976,6 +1989,11 @@ Done:
 
 Done:
 
+- [x] **G73.** `rewrap.py` leaves alone a Markdown line that begins with `Untrusted input:`,
+  `Footprint gate:`, `Compliance matrices` or `Versions follow`; `Status:`, `Names:` and
+  `Usage guide unchanged:` begin a paragraph. It reads and checks every file before it writes
+  one, and refuses a line number beside `--fix`. (The Windows PC's tools batch 12,
+  2026-12-25; from the 12m dns-windows, kept-and-drive and time-readings self-reviews.)
 - [x] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
   library with exit 2, and `--help` prints its usage; before, either deleted
   `build/packages`' installed prefix, checked nothing and printed "packages: all 0
@@ -2094,6 +2112,10 @@ Done:
 - [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
   its output, its object file, its compile time and its instructions. Five commands by hand
   for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)
+  It also compares the printed lines of a sweep over the same inputs: how many differ, the
+  largest differences, the time. And `precheck` compiles the changed `.cpp` files with
+  Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
+  the 12o wide-themes self-review, 2026-12-25.)
 - [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
   prints each benchmark as it is counted. At the limit it stops valgrind and names the case
   it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
@@ -2148,12 +2170,6 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
-- [ ] **I62.** `campaign.py` keeps an earlier crash when it starts again, and does not merge its
-  finds into the corpus unless asked: one run left 1,409 files beside 7. (From the 12m time and
-  kept-and-drive self-reviews, 2026-12-24.)
-- [ ] **I63.** `campaign.py` warns when a target ran too few inputs to mean much:
-  `audio_rate_fuzz` managed 1,887 in 120 s, and should convert fewer frames for each input.
-  (From the 12m audio self-review, part three, 2026-12-24.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
@@ -2161,6 +2177,15 @@ Done:
 
 Done:
 
+- [x] **I62.** `campaign.py` merges its finds into the committed corpus only with `--merge`;
+  else they stay in the working corpus, and a line counts them (one run had left 1,409 files
+  beside 7). An earlier run's reproducers stay in `previous/`, none in the place of another
+  of its name, and a line names them. (The Windows PC's tools batch 12, 2026-12-25; from the
+  12m time and kept-and-drive self-reviews.)
+- [x] **I63.** `campaign.py` warns when a target ran under 100 inputs a second. (The Windows
+  PC's tools batch 12, 2026-12-25; from the 12m audio self-review, part three.)
+  - [ ] `audio_rate_fuzz` managed 1,887 inputs in 120 s: it should convert fewer frames for
+    each.
 - [x] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and refuses an
   unknown name before it builds. Its merge replaces only the files libFuzzer named, so
   hand-written seeds stay, and only adds to a corpus that several targets share (the four
@@ -2627,6 +2652,14 @@ Done:
 
 Done:
 
+- [x] **N67.** `tools/merge.py` merges a worker's branch in four steps, `start`, `check`,
+  `tests` and `push`, where the lead gave about ten commands. Merging 13c362dd5 into the
+  first parent of 7d1b8b2f8 again took 9 s: three generated files conflicted and were
+  regenerated, and the tree differs from the lead's merge only in `plan/claims.md` and the
+  Windows PC's notes, which the lead edits by hand. `check` took 33 s. A ratchet file in
+  conflict still needs a hand. The skips known on a machine are data,
+  `tools/known_skips.json`. (The Windows PC's lead, 2026-12-25; the owner had asked for
+  "ways to reduce the amount you repeat yourself to sub-agents", 2026-12-24.)
 - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
   `DEBUGINFOD_URLS`, with a test each (2026-12-22).
 - [x] `frames.py check --propose`, `list --instances`, `list --nested`, `elided`,

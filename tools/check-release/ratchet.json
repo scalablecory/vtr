@@ -4,6 +4,7 @@
     "review 2026-12-13-agent-workability B2, B5, B18). Each check's 'held' lists, per component, the",
     "findings that were there when the check landed (2026-12-13). The list only shrinks: a fixed",
     "finding fails until its entry is removed, and a new finding is never added here, it is fixed.",
+    "'freestanding' landed on 2026-12-25 (tools.md C77).",
     "A check with 'until' fails its held findings after that date. 'known' lists names a README",
     "rightly gives that resolve nowhere in the tree, each with the reason; it is reviewed, not a backlog."
   ],
@@ -39,6 +40,16 @@
     "spi": ["vtr/spi/spi.hpp device_config"],
     "tcp": ["vtr/tcp/tcp.hpp config"],
     "tls": ["vtr/tls/client.hpp client_config", "vtr/tls/server.hpp server_config"]
+  }},
+  "freestanding": {"held": {
+    "clocksim": ["only headers, and no freestanding probe or board example includes one"],
+    "gheap": ["only headers, and no freestanding probe or board example includes one"],
+    "sciosense": ["only headers, and no freestanding probe or board example includes one"],
+    "sdio": ["only headers, and no freestanding probe or board example includes one"],
+    "sifive": ["only headers, and no freestanding probe or board example includes one"],
+    "spi-nor": ["only headers, and no freestanding probe or board example includes one"],
+    "tls-stream": ["only headers, and no freestanding probe or board example includes one"],
+    "topology": ["only headers, and no freestanding probe or board example includes one"]
   }},
   "headings": {"held": {
     "aarch64-kernel": ["Known hazards after Not supported"],

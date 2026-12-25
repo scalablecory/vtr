@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks charconv's double conversions against exact rational arithmetic
-(`tools/reference/exact_double.py`), not glibc: to_double on midpoints between doubles
+(`tools/reference/exact_double.py`), not glibc: every power of ten that they are made
+with; to_double on midpoints between doubles
 (the tie, cut short, one unit over and under, up to 900 digits) at every binary exponent,
 random texts and the overflow edge; format_double's round trip and shortness (as many
 significant digits as Python's repr, dtoa's shortest, and as near); format_fixed's
@@ -76,6 +77,28 @@ def read_cases(rng):
     # The overflow edge: the largest double plus half its spacing is a tie that rounds up.
     texts += around(exact.MAX_FINITE + Fraction(2) ** 970, (17, 30, 59, 60, 61, 100, 300))
     return texts
+
+
+def check_powers(probe):
+    """Every power of ten that the conversions use: its top 128 bits, cut off."""
+    powers = range(-342, 343)
+    bad = 0
+    for n, got in zip(powers, run(probe, ["P %d" % n for n in powers])):
+        value = Fraction(10) ** n
+        # Scaled into [2^127, 2^128).
+        shift = 127 - (value.numerator.bit_length() - value.denominator.bit_length())
+        scaled = value * Fraction(2) ** shift
+        while scaled < 2**127:
+            scaled *= 2
+        while scaled >= 2**128:
+            scaled /= 2
+        want = "%032x %d" % (int(scaled), scaled.denominator == 1)
+        if got != want:
+            bad += 1
+            if bad <= 10:
+                print("power:", n, "got", got, "want", want)
+    print("powers:", len(powers), "mismatches:", bad)
+    return bad
 
 
 def check_reads(probe, rng):
@@ -154,7 +177,8 @@ def check_fixed(probe, rng):
 def main():
     probe = sys.argv[1:]
     rng = random.Random(20261215)
-    bad = check_reads(probe, rng) + check_formats(probe, rng) + check_fixed(probe, rng)
+    bad = (check_powers(probe) + check_reads(probe, rng) + check_formats(probe, rng)
+           + check_fixed(probe, rng))
     return 1 if bad else 0
 
 

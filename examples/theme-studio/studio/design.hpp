@@ -27,6 +27,10 @@ struct design {
   int charted = 0;                              // members of `series`; 0 for no such set
   bool pinned = false;                          // the snippet has the fingerprint of the seeds
   bool unrounded = false;                       // the style sheet has the colors in oklch()
+  // Of a theme with colors beyond sRGB, what its sheet does (theme::css_options): not without
+  // the pixel, unless the person says so, and not Rec. 2020 on HDR screens, unless they do.
+  bool no_pixel = false;
+  bool rec2020_on_hdr = false;
 
   static constexpr std::uint32_t first_seed = 0x6d5dfc; // the library has no remark on it
 
@@ -36,7 +40,7 @@ struct design {
 
 // Gives a role a color. In one form it takes the place of what was given there; in both, of
 // everything given for the role. False when a recipe holds no more.
-bool give(design& to, where in, const theme::role& who, theme::hex color) noexcept;
+bool give(design& to, where in, const theme::role& who, const theme::given_color& color) noexcept;
 // Takes a given color back, so that the role follows the others again. One that was given for
 // both forms stays in the other. False when there is none.
 bool take_back(design& from, where in, const theme::role& who) noexcept;

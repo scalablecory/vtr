@@ -28,7 +28,13 @@ run changes nothing. Paragraphs end at a blank line, a list item, a change of
 indentation or comment marker, and the end of the comment, docstring or block. Never
 touched: code, a comment after code, an indented block in a comment or docstring (a
 usage table, an example), a doctest, `noqa`/`NOLINT`/`clang-format` lines, and in
-Markdown fenced code, tables, headings, quotes, HTML and YAML front matter.
+Markdown fenced code, tables, headings, quotes, HTML, YAML front matter and the fields
+that a tool reads as one line (FIELD: `Untrusted input:`, `Footprint gate:`, ...). A
+field that may run over lines (`Status:`, `Names:`, `Usage guide unchanged:`) begins a
+paragraph.
+
+Every argument is checked and every file read before one is written: with a mistake in
+any, nothing changes.
 """
 import argparse
 import ast
@@ -46,6 +52,10 @@ MARKDOWN_WIDTH = 90
 MARKER = re.compile(r'(?:[-*+]|\d+[.)])(?: \[[ xX]\])? +')
 DIRECTIVE = re.compile(r'(?:noqa|NOLINT|clang-format|IWYU|pragma|type:|fmt:|-\*-)')
 NOT_PROSE_MD = re.compile(r'\s*(?:#|\||>|<|\[[^\]]+\]:|([-*_])(?:\s*\1){2,}\s*$)')
+# A README's and a changelog's one-line fields (tools/check-release/check_release.py), and
+# those whose text may go on in the next line.
+FIELD = re.compile(r'(?:Untrusted input:|Footprint gate:|Compliance matrices\b|Versions follow\b)')
+BEGINS_MD = re.compile(MARKER.pattern + '|Status:|Names:|Usage guide unchanged:')
 FENCE = re.compile(r'\s*(`{3,}|~{3,})')
 RAW = re.compile(r'R"([^ ()\\]{0,16})\(')
 SPECIAL = re.compile(r'[R/"\']')  # where a raw string, comment or literal may start
@@ -136,10 +146,10 @@ def fill(p, width):
     return out
 
 
-def split_paragraphs(rows, indented_ok=lambda i: False):
+def split_paragraphs(rows, indented_ok=lambda i: False, begins=MARKER):
     """Paragraphs of `rows`, one per line of the file: (lead, text, continuation lead),
     or None for a line that is no prose. A paragraph's lines share the continuation lead
-    and the text's indentation."""
+    and the text's indentation, and only its first may match `begins`."""
     out, i = [], 0
     while i < len(rows):
         if rows[i] is None or not rows[i][1].strip():
@@ -157,7 +167,7 @@ def split_paragraphs(rows, indented_ok=lambda i: False):
             nlead, ntext, _ = rows[j]
             stripped = ntext.lstrip(' ')
             if (nlead != cont or not stripped or len(ntext) - len(stripped) != body
-                    or MARKER.match(stripped)):
+                    or begins.match(stripped)):
                 break
             rest = nlead + ntext[:body]
             parts.append(stripped)
@@ -280,7 +290,7 @@ def markdown_paragraphs(lines):
             continue
         if not line.strip():
             continue
-        if NOT_PROSE_MD.match(line) or line.endswith('  '):
+        if NOT_PROSE_MD.match(line) or FIELD.match(line) or line.endswith('  '):
             listed = False
             continue
         stripped = line.lstrip(' ')
@@ -291,7 +301,7 @@ def markdown_paragraphs(lines):
         elif listed:
             in_list.add(n)
         rows[n] = ('', line.rstrip(), '')
-    return split_paragraphs(rows, lambda i: i in in_list)
+    return split_paragraphs(rows, lambda i: i in in_list, BEGINS_MD)
 
 
 def paragraphs(path, text):
@@ -316,8 +326,10 @@ def rewrap(path, text, targets, width):
             found[p.start] = p
     for t in targets or ():
         if t not in holding:
-            raise ValueError('%s:%d: not in a paragraph of prose (a comment, docstring or '
-                             'Markdown paragraph)' % (path, t + 1))
+            field = path.endswith('.md') and t < len(lines) and FIELD.match(lines[t])
+            raise ValueError('%s:%d: %s' % (path, t + 1, 'a field that a tool reads as one '
+                             'line' if field else 'not in a paragraph of prose (a comment, '
+                             'docstring or Markdown paragraph)'))
         found[holding[t].start] = holding[t]
     changed = []
     for start in sorted(found, reverse=True):
@@ -456,16 +468,18 @@ def main(argv=None, root=ROOT):
         ap.error('--check or --fix, not both')
     if a.check or a.fix:
         files = a.args
+        if any(w.isdigit() and not os.path.exists(w) for w in files):
+            ap.error('--check and --fix take files; for one paragraph give FILE LINE alone')
     else:
         if len(a.args) < 2 or not all(w.isdigit() and int(w) > 0 for w in a.args[1:]):
             ap.error('give FILE LINE [LINE...] (lines from 1), or --check or --fix FILE...')
         files, a.lines = a.args[:1], [int(w) for w in a.args[1:]]
-    status = 0
+    status, todo = 0, []
     for path in files:
         width = a.width or limit_of(path, root)
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
         try:
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
             if a.check or a.fix:
                 found = overlong(path, text, width)
                 targets = [p.start for p in found]
@@ -477,11 +491,15 @@ def main(argv=None, root=ROOT):
                                                                     p.end + 1, width))
                 status |= bool(found)
                 continue
-            new, changed = rewrap(path, text, targets, width)
-        except (ValueError, SyntaxError) as e:
-            print('rewrap: %s' % e, file=sys.stderr)
+            todo.append((path, *rewrap(path, text, targets, width)))
+        except (OSError, ValueError, SyntaxError) as e:
+            print('rewrap: %s' % (e if path in str(e) else '%s: %s' % (path, e)),
+                  file=sys.stderr)
             status = 1
-            continue
+    if status and todo:
+        print('rewrap: nothing was written', file=sys.stderr)
+        return status
+    for path, new, changed in todo:
         if changed:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(new)

@@ -144,8 +144,23 @@ TEST_CASE("doubles at the boundaries read correctly rounded") {
   CHECK(same_bits(read(tie), 9007199254740994.0));
 }
 
+// The powers of ten at both ends of where a tie with 19 digits or fewer can be: 5^4 divides
+// one, and 5^23 is one.
+TEST_CASE("a tie of at most 19 digits reads as the even double") {
+  CHECK(same_bits(read("4503599627370496.5"), 4503599627370496.0));
+  CHECK(same_bits(read("4503599627370497.5"), 4503599627370498.0));
+  CHECK(same_bits(read("562949953421312.0625"), 562949953421312.0));
+  CHECK(same_bits(read("562949953421312.1875"), 562949953421312.25));
+  CHECK(same_bits(read("5629499534213120625e-4"), 562949953421312.0));
+  CHECK(same_bits(read("5629499534213120626e-4"), 562949953421312.125));
+  CHECK(same_bits(read("1e23"), std::bit_cast<double>(std::uint64_t{0x44b52d02c7e14af6})));
+  CHECK(same_bits(read("1000000000000000000e5"), read("1e23")));
+}
+
 TEST_CASE("a double past the largest finite is out_of_range") {
   CHECK_EQ(to_double("1.7976931348623159e308").error(), error::out_of_range);
+  CHECK_EQ(to_double("1.8e308").error(), error::out_of_range);
+  CHECK_EQ(to_double("9999999999999999999e308").error(), error::out_of_range);
   CHECK_EQ(to_double("1e309").error(), error::out_of_range);
   CHECK_EQ(to_double("-1e+9999").error(), error::out_of_range);  // i_number_neg_int_huge_exp
   CHECK_EQ(to_double("1.5e+9999").error(), error::out_of_range); // i_number_pos_double_huge_exp
@@ -214,6 +229,14 @@ TEST_CASE("a double whose rounding interval ends on a short decimal is written s
   CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835c0})), "7e+22");
   CHECK_EQ(formatted(std::bit_cast<double>(std::uint64_t{0x44ada56a4b0835bf})),
            "6.9999999999999996e+22");
+}
+
+// With one digit fewer, two texts at the same distance both read back.
+TEST_CASE("a double exactly between two shortest texts is written as the even one") {
+  CHECK_EQ(formatted(562949953421312.25), "562949953421312.2");
+  CHECK_EQ(formatted(562949953421312.75), "562949953421312.8");
+  CHECK_EQ(formatted(1125899906842624.25), "1125899906842624.2");
+  CHECK_EQ(formatted(1125899906842624.75), "1125899906842624.8");
 }
 
 TEST_CASE("powers of two, whose lower neighbour is half as far, are written shortest") {

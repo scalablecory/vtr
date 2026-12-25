@@ -7,18 +7,22 @@ fuzzes each target for a short time on every run. Campaigns are the long runs re
 (M1b item 5: at least one CPU-hour per target):
 
 ```sh
-tools/fuzz/campaign.py --jobs 5     # every target built, one CPU-hour each, 5 at a time
+tools/fuzz/campaign.py --merge --jobs 5    # every target, one CPU-hour each, 5 at a time
 tools/fuzz/campaign.py --smoke --seconds 60 json_read_fuzz    # one target, while writing it
 ```
 
-The tool builds the targets named (all when none is), merges what each found into its
-committed corpus (`-merge=1`: a small set covering the same features) and prints one table
-row per target. The merge replaces only files with the names libFuzzer gives (an SHA-1),
-so a seed written by hand keeps its place under any other name; a corpus that several
-targets share only grows. With `--smoke`, each target runs 10 s from its committed corpus
-first, and a last line gives its runs and the coverage gained over that corpus. A finding
-stops its target and leaves the reproducer under `build/fuzz-campaigns/<target>/`. It is
-fixed in the same commit that adds the reproducer to the corpus, and the row says so.
+The tool builds the targets named (all when none is) and prints one table row per target.
+With `--merge` it merges what each found into its committed corpus (`-merge=1`: a small
+set covering the same features); without it the finds stay in
+`build/fuzz-campaigns/<target>/corpus`, for a later run that merges. The merge replaces
+only files with the names libFuzzer gives (an SHA-1), so a seed written by hand keeps its
+place under any other name; a corpus that several targets share only grows. With
+`--smoke`, each target runs 10 s from its committed corpus first, and a last line gives
+its runs and the coverage gained over that corpus. A finding stops its target and leaves
+the reproducer under `build/fuzz-campaigns/<target>/`, and the next run moves it to
+`previous/` there. A target that ran under 100 inputs a second gets a warning: its clean
+result means little. A finding is fixed in the same commit that adds the reproducer to the
+corpus, and the row says so.
 
 ## Targets
 

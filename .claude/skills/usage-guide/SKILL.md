@@ -180,8 +180,6 @@ does not exist yet.
   that its diff shows only files you deleted), and nothing is ever added there either.
 - Link the guide in the opening: `[USAGE.md](USAGE.md) shows it in use.`
 - Verification is at most fifteen lines; the rest goes to `tests/README.md`.
-- End the `Untrusted input:` and `Footprint gate:` lines with a full stop: `rewrap.py`
-  joins lines without one into a paragraph, and the check reads one line.
 - Add a line to the CHANGELOG for the guide and the examples.
 
 ## 5. The two readers
