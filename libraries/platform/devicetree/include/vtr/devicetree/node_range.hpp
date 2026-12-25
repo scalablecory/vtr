@@ -11,7 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string_view>
-#include <vtr/devicetree/devicetree.hpp>
+#include <vtr/devicetree/node.hpp>
 
 namespace vtr::devicetree {
 
@@ -127,12 +127,6 @@ inline void node_range::iterator::next() noexcept {
 
 inline node_range node::children(selection which) const noexcept {
   return {*this, which, false, std::nullopt};
-}
-inline node_range blob::nodes(selection which) const noexcept {
-  return {root_, which, true, std::nullopt};
-}
-inline node_range blob::compatible(std::string_view name, selection which) const noexcept {
-  return {root_, which, true, name};
 }
 
 } // namespace vtr::devicetree
