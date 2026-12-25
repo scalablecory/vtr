@@ -10,7 +10,8 @@
 //   web::result<item, web::not_found_t> find(store& db, std::uint32_t id);   // GET
 //   web::created_with<item> add(store& db, item posted);                     // POST
 //
-// Results: a described `T`, or a `std::span<const T>` (a JSON array), answers 200 with
+// Results: a described `T`, or a list of them (a `std::vector`, a `json::bounded`, or a
+// `std::span<const T>` of what the program keeps; a JSON array), answers 200 with
 // `Content-Type: application/json`, written by `json::write` straight into the response's
 // buffer with no copy of the document, and on into further buffers past it
 // (http::response::write); inside `web::result` and `web::created` as any result is. A body
@@ -32,12 +33,27 @@
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
 //     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
-// The router rewinds the arena to before the binding after a refusal.
+//   - 422 when the type has a `std::optional<web::problem> check() const` and it finds one: a
+//     problem as for the 400, with the check's `detail` and `pointer`. So no handler sees a
+//     value that its type does not allow;
+//   - 503 when a container of the type (`std::vector`, `std::string`, ...) got no memory from
+//     the heap. A body can make a container take more bytes than it has itself:
+//     `json::most_memory<T>(limit)` says how many, and `json::at_most` limits a member.
+// The router rewinds the arena to before the binding after a refusal. What the type's own
+// functions throw, and `check()`, goes where a handler's exception goes.
+//
+// For a list that is only looked at, `std::span<const T>` has its elements in the request's
+// arena, as `std::string_view` has its text there; both go with the request. `std::vector` and
+// `std::string` are for what is kept.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
+#include <new>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/http/server.hpp>
 #include <vtr/json/bind.hpp>
 #include <vtr/web/bind.hpp>
@@ -50,6 +66,14 @@ namespace vtr::web {
 struct response_sink {
   http::response* rs;
   bool write(std::string_view bytes) noexcept { return bytes.empty() || rs->write(bytes); }
+};
+
+// What a type's `check()` found: a text for the client, which names no other client's data, and
+// the JSON Pointer (RFC 6901) of the member it is about, "" for the whole body. Both are
+// written before the value goes, so they may be views into it; a text made in check() may not.
+struct problem {
+  std::string_view detail;
+  std::string_view pointer;
 };
 
 namespace json_detail {
@@ -71,6 +95,47 @@ void write_coded(http::response& rs) noexcept;
 // Answers a body json::read refused with `failure` as the 400 problem (the header
 // comment); a plain 400 when no buffer is left for the problem.
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
+
+// Answers a body that its type's check() refused as the 422 problem, in the same form.
+void write_unprocessable(http::response& rs, const problem& wrong) noexcept;
+
+// Answers 503 with its reason phrase: the heap had no room for a container of the body.
+void write_no_memory(http::response& rs) noexcept;
+
+// A type whose own check() is asked before the handler is (the header comment). One that is
+// there and could not be called on a const value would be passed over in silence, so it does
+// not compile.
+template <class T>
+constexpr bool has_check() noexcept {
+  constexpr bool on_const = requires(const T& value) {
+    { value.check() } -> std::same_as<std::optional<problem>>;
+  };
+  constexpr bool on_any = requires(T& value) {
+    { value.check() } -> std::same_as<std::optional<problem>>;
+  };
+  static_assert(on_const || !on_any, "web: check() has to be const, or it would not be asked");
+  return on_const;
+}
+template <class T>
+concept checked = has_check<T>();
+
+// Whether reading a `T` from a body and checking it never throws.
+template <class T>
+consteval bool binds_without_throw() noexcept {
+  if constexpr (checked<T>)
+    return vtr::json::reads_without_throw<T> && noexcept(std::declval<const T&>().check());
+  else
+    return vtr::json::reads_without_throw<T>;
+}
+
+// A list, not a view, of described elements.
+template <class R>
+concept owning_list = !vtr::json::described<R> && !requires { typename R::element_type; } &&
+                      requires(const R& list) {
+                        requires vtr::json::described<typename R::value_type>;
+                        list.size();
+                        list.begin();
+                      };
 
 // Answers 413 with its reason phrase (written here: the router's own table has none, so a
 // program without this adapter carries no such phrase).
@@ -115,17 +180,40 @@ template <class T>
   requires vtr::json::described<T> && vtr::json::readable<T>
 struct body_parameter<T> {
   static constexpr bool enabled = true;
-  static std::uint16_t read(const http::request& rq, http::response& rs, T& out) noexcept {
+  static std::uint16_t read(const http::request& rq, http::response& rs,
+                            T& out) noexcept(json_detail::binds_without_throw<T>()) {
     if (!json_detail::is_json_media_type(rq.head.find("content-type")))
       return 415;
     if (json_detail::has_content_coding(rq.head.all_fields())) {
       json_detail::write_coded(rs);
       return 415 | body_answered;
     }
+    if constexpr (vtr::json::reads_without_throw<T>) {
+      return bind(rq, rs, out);
+    } else {
+      try {
+        return bind(rq, rs, out);
+      } catch (const std::bad_alloc&) { // exhaustion is answered, not waited out (0124)
+        json_detail::write_no_memory(rs);
+        return 503 | body_answered;
+      }
+    }
+  }
+
+private:
+  static std::uint16_t bind(const http::request& rq, http::response& rs,
+                            T& out) noexcept(json_detail::binds_without_throw<T>()) {
     alloc::arena& strings = rq.arena();
     const std::string_view text(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
     auto got = vtr::json::read<T>(text, strings);
     if (got.has_value()) {
+      if constexpr (json_detail::checked<T>) {
+        const T& value = *got;
+        if (const std::optional<problem> wrong = value.check()) {
+          json_detail::write_unprocessable(rs, *wrong);
+          return 422 | body_answered;
+        }
+      }
       out = static_cast<T&&>(*got);
       return 0;
     }
@@ -141,6 +229,17 @@ struct body_parameter<T> {
 // A described type as a handler result: 200, application/json.
 template <class R>
   requires vtr::json::described<R> && vtr::json::writable<R>
+struct body_writer<R> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, const R& value) noexcept {
+    json_detail::write_body(rs, value);
+  }
+};
+
+// A list that owns its described elements as a handler result, a JSON array: a
+// `std::vector<T>`, a `json::bounded<T, N>`, a `std::array<T, N>`.
+template <class R>
+  requires json_detail::owning_list<R> && vtr::json::writable<R>
 struct body_writer<R> {
   static constexpr bool enabled = true;
   static void write(http::response& rs, const R& value) noexcept {

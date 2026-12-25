@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
@@ -46,5 +47,14 @@ resolve(std::string_view base, std::string_view ref, alloc::arena& arena) noexce
 // `text` does not parse, outcome::no_room when the arena is full.
 [[nodiscard]] std::expected<std::string_view, outcome> normalize(std::string_view text,
                                                                  alloc::arena& arena) noexcept;
+
+// The same two, written to the front of a caller's storage, which is not the storage of an
+// input: `out` holds at least base.size() + ref.size() + 3 bytes for resolve_into, and
+// text.size() + 3 for normalize_into. They return the length, or std::nullopt where the arena
+// forms give outcome::malformed (nothing written).
+[[nodiscard]] std::optional<std::size_t> resolve_into(std::string_view base, std::string_view ref,
+                                                      std::span<char> out) noexcept;
+[[nodiscard]] std::optional<std::size_t> normalize_into(std::string_view text,
+                                                        std::span<char> out) noexcept;
 
 } // namespace vtr::uri
