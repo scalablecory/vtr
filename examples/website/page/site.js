@@ -8,17 +8,25 @@ const $ = (id) => document.getElementById(id);
 const screen = $("screen"), glass = $("glass"), dim = $("dim"), pause = $("pause");
 const answer = $("answer"), underGlass = answer.nextElementSibling;
 const still = "screen.png", moving = "screen.gif";
-const oneColumn = matchMedia("(max-width: 62rem)"); // as site.css has it
-let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const oneColumn = matchMedia("(max-width: 40rem), (max-width: 62rem) and (orientation: portrait)"); // as site.css has it
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let paused = calm.matches;
+let started = false; // the recording has come, and its last frame was seen for a while
 let chosen = null; // the button of the line that the screen shows
 
-// A GIF cannot be stopped, so a stopped one is the picture of its last frame.
+// A GIF cannot be stopped, so a stopped one is the picture of its last frame. The page opens
+// with that frame too, which is full of requests, and the recording goes on from it to its
+// beginning, as it does each time round.
 function showScreen() {
-  const wanted = paused || chosen ? still : moving;
-  screen.parentElement.querySelector("source")?.remove();
+  const wanted = paused || chosen || !started ? still : moving;
   if (screen.getAttribute("src") !== wanted) screen.src = wanted;
   pause.textContent = paused ? "Play" : "Pause";
   pause.hidden = Boolean(chosen);
+  $("speed").hidden = paused || Boolean(chosen);
+}
+function play() {
+  started = true;
+  showScreen();
 }
 
 // The words stand under the screen, or in one column under the line itself.
@@ -43,6 +51,16 @@ function choose(line) {
     dim.firstElementChild.setAttribute("d", places.length ? `M0 0H${width}V${height}H0z${holes}` : "");
   }
   showScreen();
+  if (chosen && !oneColumn.matches) bringIntoView();
+}
+
+// Beside the last lines, or in a low window, the screen or the words under it can be cut: then
+// the page moves by as much, and not so far that the chosen line goes.
+function bringIntoView() {
+  const above = glass.getBoundingClientRect().top - 8;
+  const below = answer.getBoundingClientRect().bottom + 8 - innerHeight;
+  const top = above < 0 ? above : Math.min(below, above, chosen.getBoundingClientRect().top - 8);
+  if (above < 0 || top > 0) scrollBy({ top, behavior: calm.matches ? "auto" : "smooth" });
 }
 
 for (const text of document.querySelectorAll(".option")) {
@@ -58,13 +76,18 @@ for (const text of document.querySelectorAll(".option")) {
 $("hint").hidden = false;
 pause.addEventListener("click", () => {
   paused = !paused;
-  showScreen();
+  play();
 });
 oneColumn.addEventListener("change", placeAnswer);
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && chosen) choose(chosen);
 });
 showScreen();
+if (!paused) {
+  const recording = new Image();
+  recording.onload = () => setTimeout(play, 2500);
+  recording.src = moving;
+}
 
 // ---- the colors
 
@@ -95,6 +118,25 @@ function wear() {
 }
 const later = () => { frame ||= requestAnimationFrame(wear); };
 
+// Under the slider: how light its colors are, and the same hues as HSL has them at full
+// saturation, with how light those are. vtr reads the lightness of both.
+function compare() {
+  const own = [], hsl = [], gray = [];
+  const lightnessOf = (color) => `oklch(${module.tell("spot_of", color, 1)} 0 0)`;
+  for (let i = 0; i <= 72; ++i) {
+    module.call("pick", module.call("hue_at", i / 72), lightness, strength, 0);
+    const color = module.ask("held");
+    own.push(lightnessOf(color));
+    const parts = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    const least = Math.min(...parts), most = Math.max(...parts);
+    const pure = parts.map((part) => Math.round(255 * (part - least) / (most - least)));
+    hsl.push("#" + pure.map((part) => part.toString(16).padStart(2, "0")).join(""));
+    gray.push(lightnessOf(hsl.at(-1)));
+  }
+  for (const [id, colors] of [["own-light", own], ["hsl", hsl], ["hsl-light", gray]])
+    $(id).style.background = `linear-gradient(90deg, ${colors})`;
+}
+
 async function load() {
   const { Module } = await import("./theme-studio/module.js");
   module = await Module.load("theme-studio/theme_studio.wasm");
@@ -105,6 +147,7 @@ async function load() {
   hue.value = start = module.call("place_of", spot) * 100;
   hue.style.setProperty("--track",
     `linear-gradient(90deg, ${module.ask("track", "", 0, spot, lightness, strength)})`);
+  compare();
   for (const each of document.querySelectorAll(".live")) each.hidden = false;
   hue.addEventListener("input", () => { changed = true; later(); });
   back.addEventListener("click", () => {

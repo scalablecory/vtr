@@ -21,7 +21,8 @@ const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").lengt
 const options = all("button.option");
 const option = (starts) => options.find((each) => each.textContent.startsWith(starts));
 say("lines to choose", options.length);
-say("at first", `${picture()}, ${find("#pause").textContent}, answer: "${find("#answer").textContent}"`);
+say("at first", `${find("#pause").textContent}, answer: "${find("#answer").textContent}"`);
+await until(() => picture() === "screen.gif", "the recording");
 option("web::h3{}").click();
 say("a line", `${picture()}, dimmed: ${find("#glass").matches(".asked")}, rows left bright: ${holes()}, says HTTP/3: ${find("#answer").textContent.startsWith("HTTP/3 over QUIC")}, its size: ${/HTTP\/3: [\d.]+ KB of the image/.test(find("#answer").textContent)}`);
 option("web::h2{}").click();
@@ -88,12 +89,15 @@ doc.documentElement.removeAttribute("style");
 option("web::h3{}").click();
 
 // ---- the colors
+const claims = () => doc.body.innerText.includes("This page is running vtr");
+say("without the module", `it says that it runs vtr: ${claims()}`);
 find("#color-title").scrollIntoView();
 await until(() => !find("#hue").hidden, "the slider");
 await drawn();
 const hue = find("#hue"), first = find("#seed").textContent;
 const accent = () => page.getComputedStyle(find(".top")).backgroundColor;
 const own = accent();
+say("with it", `it says so: ${claims()}`);
 say("its own color", `${first}, the band has it: ${numbers(own).map((v) => v.toString(16).padStart(2, "0")).join("") === first.slice(2)}, back: ${!find("#back").hidden}`);
 const seen = new Set(), faint = new Set();
 for (let at = 0; at <= 100; at += 4) {
@@ -104,6 +108,11 @@ for (let at = 0; at <= 100; at += 4) {
   for (const each of worst().faint) faint.add(`${each} at ${at}`);
 }
 say("over the hues", `colors: ${seen.size}, too faint: ${[...faint]}`);
+const spread = (id) => { // of the lightness in a strip of grays
+  const each = [...find(id).style.background.matchAll(/oklch\(([\d.]+)/g)].map((found) => Number(found[1]));
+  return each.length === 73 ? Math.max(...each) - Math.min(...each) : NaN;
+};
+say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HSL's is not: ${spread("#hsl-light") > 0.4}`);
 hue.value = 70;
 hue.dispatchEvent(new page.Event("input"));
 await drawn();
@@ -144,6 +153,39 @@ say("a line there", `its words come after it: ${option("web::h3{}").nextElementS
 frame.style.width = "1280px";
 await drawn();
 say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
+
+// ---- windows of every width, low ones too: who chooses a line sees it, its words and the screen
+if (find("#answer").textContent) doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+page.scrollBy = ({ top }) => page.scrollTo({ top: page.scrollY + top, behavior: "instant" }); // no wait for a glide
+const bad = [], forms_seen = new Set();
+let windows = 0;
+for (const high of [600, 700, 900, 1100])
+  for (let wide = 360; wide <= 1400; wide += 40) {
+    frame.style.width = `${wide}px`;
+    frame.style.height = `${high}px`;
+    await drawn();
+    windows += 1;
+    for (const line of [options[0], option("web::h3{}"), options.at(-1)]) {
+      line.scrollIntoView({ block: "center" });
+      line.click();
+      await drawn();
+      const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
+      const stacked = line.nextElementSibling === find("#answer"), words = find("#answer .part, #answer").getBoundingClientRect();
+      forms_seen.add(stacked ? "one column" : "two columns");
+      const hit = doc.elementFromPoint(at.left + 20, at.top + 5);
+      const wrong = [
+        [glass.top < -1 || glass.bottom > high + 1, "the screen is cut"],
+        [glass.height > high * (stacked ? 0.41 : 0.73), "the screen is too high"],
+        [!line.contains(hit), "the line is covered"],
+        [words.top > high - 20, "the words are not seen"],
+        [doc.documentElement.scrollWidth > wide, "wider than the window"],
+      ].filter(([is]) => is).map(([, what]) => what);
+      if (wrong.length) bad.push(`${wide}x${high} ${line.textContent.slice(0, 14)} ${wrong}`);
+      line.click();
+    }
+  }
+say("windows", `${windows}, ${[...forms_seen].sort().join(" and ")}, wrong: ${bad.join("; ")}`);
+frame.removeAttribute("style");
 
 // ---- what it asks for, and keeps
 const asked = [page, studio].flatMap((each) => each.performance.getEntriesByType("resource").map(({ name }) => name));

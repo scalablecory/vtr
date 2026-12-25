@@ -24,14 +24,14 @@
 <header class="top">
   <nav aria-label="Site">
     <a class="mark" href="./" aria-label="vtr">{{wordmark}}</a>
+    <a class="tag" href="#notice"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>AI-written experiment</a>
     <a href="theme-studio/">Theme studio</a>
     <a href="{{repository}}">Source on GitHub</a>
   </nav>
   <h1>This C++ file boots as a web server, with no operating system under it.</h1>
   <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3 and its
     cryptography, HTTP/3, DNS, NTP, drivers, a coroutine runtime. Linked with this file they
-    make an image of {{image_bytes}} bytes that a virtual machine boots. It is an experiment,
-    written by AI agents and <a href="#notice">reviewed by no person</a>.</p>
+    make an image of {{image_bytes}} bytes that a virtual machine boots.</p>
 </header>
 
 <main id="main">
@@ -43,16 +43,13 @@
   </div>
   <figure class="screen">
     <div class="glass" id="glass">
-      <picture>
-        <source srcset="screen.png" media="(prefers-reduced-motion: reduce)">
-        <img id="screen" src="screen.gif" width="{{width}}" height="{{height}}" alt="The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took.">
-      </picture>
+      <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took.">
       <svg id="dim" viewBox="0 0 {{width}} {{height}}" aria-hidden="true"><path/></svg>
     </div>
     <div class="answer" id="answer" role="status"></div>
     <figcaption>
       <span>A recording, not live: the image's own screen under QEMU on {{recorded}}.
-        <span class="speed">The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span>
+        <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span>
         The test network adds 150 ms to each round trip.</span>
       <button type="button" id="pause" hidden>Pause</button>
       <a href="screen.png">Full size</a>
@@ -61,9 +58,12 @@
 </section>
 
 <section class="notice" id="notice" aria-labelledby="notice-title">
-  <h2 id="notice-title">Who wrote it, and who checked it</h2>
-  <blockquote cite="{{repository}}#readme">{{notice}}</blockquote>
-  <p>From the project's README.</p>
+  <div class="warning">
+    <svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>
+    <h2 id="notice-title">Disclaimer: who wrote it, and who checked it</h2>
+    <blockquote cite="{{repository}}#readme">{{notice}}</blockquote>
+    <p>From the project's README.</p>
+  </div>
 </section>
 
 <section class="throws" aria-labelledby="throws-title">
@@ -80,14 +80,27 @@
 <section class="color" aria-labelledby="color-title">
   <div class="color-words">
     <h2 id="color-title">One color makes this page's theme</h2>
-    <p>vtr has a library for color themes. From one color it works out the rest of a page,
-      light and dark, and checks the contrast of the text. In a program it does that while the
-      program compiles: too little contrast is a compile error.</p>
-    <p class="live" hidden>Here the same C++ runs in your browser. Drag, and this page changes.</p>
+    <p class="live running" hidden><strong>This page is running vtr.</strong> The C++ of its color
+      libraries, compiled to WebAssembly, is at work in your browser. Drag, and it makes every
+      color of this page anew.</p>
+    <p>From one color the theme library works out the rest of a page, light and dark, and
+      computes the contrast of the text on what is behind it. In a program that happens while
+      the program compiles: too little contrast is a compile error.</p>
+    <p class="live" hidden>The slider is not HSL. It turns the hue in Oklch, a space made so
+      that equal steps look equal, and the lightness holds all the way round. The gray under
+      each strip is how light its colors are.</p>
+    <p>The theme studio goes on from there: beyond sRGB, to the colors of Display P3 and
+      Rec. 2020 where your screen has them.</p>
   </div>
   <div class="try">
     <label class="live" for="hue" hidden>Hue</label>
     <input class="live" type="range" id="hue" min="0" max="100" step="0.5" value="0" hidden>
+    <div class="live strips" hidden>
+      <i id="own-light"></i>
+      <span>vtr: one lightness at every hue</span>
+      <i class="hues" id="hsl"></i><i id="hsl-light"></i>
+      <span>HSL: the same hues, light at yellow and dark at blue</span>
+    </div>
     <pre><code>constexpr auto look = theme::from(<b id="seed">{{seed}}</b>);
 constexpr theme::checked&lt;look&gt; colors;</code></pre>
     <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>

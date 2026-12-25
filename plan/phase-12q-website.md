@@ -42,7 +42,24 @@ Claude's reading:
 
 - [x] A rough first page for the owner to see, on this PC, before the work around it: the
   first screen, hello-web, the way to the studio.
-  - [ ] The owner's remarks on it: none have come yet. They go here.
+  - [x] The owner's remarks on it (2026-12-25), done on the page the same day:
+    - "Lets find a different way to put "It is an experiment, written by AI agents and
+      reviewed by no person." block in the header area. Lets not duplicate the "Who wrote
+      it, and who checked it" area, and lets make the "Who wrote it, and who checked it"
+      feel more like a disclaimer, maybe a little warning icon or something."
+    - "I love the live demo gif with highlights. Brilliant. There are some sizes, when it
+      moves to stacking instead of side-by-side, where the gif (sizing to take full width
+      now) takes up too much of the vertical space."
+    - ""Here the same C++ runs in your browser." is a really compact info drop: there's no
+      indication wasm is being used before now. In the same spot, call out that this page
+      is running VTR in wasm. This section should also call out the high fidelity color
+      behind it, that it is not just some HSL picker."
+    - Claude's reading: a marker in the header, "AI-written experiment", leads to the
+      disclaimer, which alone has the README's words. The recorded screen is bounded by the
+      window's height too, and is in sight whenever a line is chosen, from 360 to 1400
+      pixels wide and from 600 high. The page says that it runs vtr once the module has
+      come. Strips under the slider show how light its colors are and those of HSL.
+  - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of
   the program, chosen, lights up what it did on the recorded screen; a slider gives the page

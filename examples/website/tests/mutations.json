@@ -43,11 +43,51 @@
   },
   {
     "file": "examples/website/page/site.js",
-    "from": "  const wanted = paused || chosen ? still : moving;",
-    "to": "  const wanted = chosen ? still : moving;",
+    "from": "  const wanted = paused || chosen || !started ? still : moving;",
+    "to": "  const wanted = chosen || !started ? still : moving;",
     "test": "website_page_test",
     "preset": "wasm",
     "why": "Pause stops the recording"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  if (chosen && !oneColumn.matches) bringIntoView();",
+    "to": "  if (chosen && !oneColumn.matches && false) bringIntoView();",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the screen is whole beside the last line in a low window"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "    own.push(lightnessOf(color));",
+    "to": "    own.push(lightnessOf(\"#ff0000\"), lightnessOf(color));",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the gray strip is of the slider's own colors"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": "  .glass img { max-height: 40vh; object-fit: contain; }",
+    "to": "  .glass img { object-fit: contain; }",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "in one column the screen leaves the lines more than half of the window"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": "  grid-template-columns: minmax(0, 1fr) min(60.5%, 72vh * 1.6);",
+    "to": "  grid-template-columns: minmax(0, 1fr) 60.5%;",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "in two columns the screen is no higher than a low window"
+  },
+  {
+    "file": "examples/website/page/index.html",
+    "from": "    <p class=\"live running\" hidden><strong>This page is running vtr.",
+    "to": "    <p class=\"live running\"><strong>This page is running vtr.",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the page does not say that it runs vtr before the module has come"
   },
   {
     "file": "examples/website/page/site.js",
