@@ -2103,12 +2103,6 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
-- [ ] **H64.** `insn.py --image ELF`: instructions by function of an image under QEMU, with the
-  `hotblocks` plugin (it is in QEMU's build tree, not in the installed prefix), as callgrind
-  gives them for a hosted program. And `qemu_run.py --icount` for `cortex-m` and `riscv32`,
-  so that `cm_gpsdo_second_qemu` can bound its counts, which repeat exactly: today a clock
-  that became twice as expensive would pass. (From the 12m time-costs self-review,
-  2026-12-25.)
 - [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
   its output, its object file, its compile time and its instructions. Five commands by hand
   for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)
@@ -2136,6 +2130,13 @@ Done:
 
 Done:
 
+- [x] **H64.** `insn.py --image ELF` counts the instructions of a Cortex-M or RV32 image
+  under QEMU by function, with the `hotblocks` plugin of QEMU's build directory: 5 s for
+  `cm_gpsdo_second`, 3.2 billion instructions. `qemu_run.py --icount` makes the guest's
+  clock count instructions and `--at-most 'REGEX=N'` bounds a number that it prints;
+  `cm_gpsdo_second_qemu` bounds a second of each clock about a tenth above what it
+  takes. (The Windows PC's tools batch 12, 2026-12-25; from
+  the 12m time-costs self-review.)
 - [x] **H1.** One benchmark is counted exactly: `insn.py --exact NAME`, and with either
   option the instructions of benchmarks whose names hold NAME are taken off, on both sides
   of `--base` (a base without the benchmark is said). `bench/collect.py --filter TEXT`
@@ -2170,6 +2171,9 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I64.** `campaign.py --merge` keeps the old corpus files where their coverage is the
+  same: one merge took 499 files to 734 and showed 650 changed ones that nobody reads.
+  (From the 12m hosts-table self-review, 2026-12-25.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
@@ -2656,10 +2660,13 @@ Done:
   `tests` and `push`, where the lead gave about ten commands. Merging 13c362dd5 into the
   first parent of 7d1b8b2f8 again took 9 s: three generated files conflicted and were
   regenerated, and the tree differs from the lead's merge only in `plan/claims.md` and the
-  Windows PC's notes, which the lead edits by hand. `check` took 33 s. A ratchet file in
-  conflict still needs a hand. The skips known on a machine are data,
-  `tools/known_skips.json`. (The Windows PC's lead, 2026-12-25; the owner had asked for
-  "ways to reduce the amount you repeat yourself to sub-agents", 2026-12-24.)
+  Windows PC's notes, which the lead edits by hand. `check` took 33 s. A ratchet file that
+  both sides only shortened is settled (`tools/merge_ratchet.py`); one that a side added
+  to needs a hand. `tests` leaves out what a gate passed on the same files in any worktree
+  of the repository, and `push COMMIT` takes one that was checked before newer merges. The
+  skips known on a machine are data, `tools/known_skips.json`. (The Windows PC's lead,
+  2026-12-25; the owner had asked for "ways to reduce the amount you repeat yourself to
+  sub-agents", 2026-12-24.)
 - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
   `DEBUGINFOD_URLS`, with a test each (2026-12-22).
 - [x] `frames.py check --propose`, `list --instances`, `list --nested`, `elided`,

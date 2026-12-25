@@ -35,6 +35,11 @@ the lead's messages are lost with it. This file stays.
   `--only lint,release`, and its tests on one compiler.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
+- **A finished item is committed** before the next one begins, its tests green, also when
+  one gate comes at the end for all: until then only the working tree holds it.
+- **A size assertion that has to be raised is a question to the design.** Move the bytes to
+  who needs them, or say in the report what a program that does not use the feature gets
+  for them.
 - **Early checks:** `check.py gate NAME --only lint` after a component's first code
   commit. In the commit that changes a public template: its `_frames` test, and
   `freestanding_link_probe` on a 32-bit and a 64-bit preset.

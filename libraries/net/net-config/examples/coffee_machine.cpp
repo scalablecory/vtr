@@ -38,7 +38,7 @@ private:
 // guide: end
 
 // guide: test
-bool test(const char* what, manner of_the_server) {
+void test(const char* what, manner of_the_server) {
   net::testing::office office;
   office.dhcp.now = of_the_server;
   coffee_machine coffee;
@@ -46,14 +46,12 @@ bool test(const char* what, manner of_the_server) {
   office.loop.spawn(coffee.run(office.machine, office.loop, vtr::random::key{1, 2}, stop.token()));
   office.run_for(vtr::time::seconds(20));
   std::printf("%s: %s\n", what, coffee.display.c_str());
-  stop.request_cancel();
-  return office.run_to_the_end();
+  office.finish(stop);
 }
 
 int main() {
-  bool ran = test("a good server", manner::honest);
-  ran &= test("no server", manner::silent);
-  ran &= test("one that takes its offer back", manner::refuses);
-  return ran ? 0 : 1;
+  test("a good server", manner::honest);
+  test("no server", manner::silent);
+  test("one that takes its offer back", manner::refuses);
 }
 // guide: end

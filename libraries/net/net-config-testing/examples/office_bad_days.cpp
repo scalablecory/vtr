@@ -1,7 +1,6 @@
 // One program on five days of an office, and what it has after two minutes. Each day runs
 // with five seeds.
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vtr/net_config/leased_address.hpp>
 #include <vtr/net_config/testing/office.hpp>
@@ -19,7 +18,7 @@ struct day {
 const day days[] = {
     {"a good day", [](office&) {}},
     {"the cable loses a frame in ten", [](office& o) { o.network.seg.config().loss = 0.1; }},
-    {"somebody has 10.0.0.50 already", [](office& o) { o.network.add_host(50); }},
+    {"somebody has 10.0.0.50 already", [](office& o) { o.add_machine(50); }},
     {"the server refuses everybody", [](office& o) { o.dhcp.now = manner::refuses; }},
     {"it offers, and says no more", [](office& o) { o.dhcp.now = manner::stops_short; }},
 };
@@ -33,9 +32,7 @@ std::string evening_of(const day& today, unsigned seed) {
   office.run_for(vtr::time::seconds(120));
 
   const net::address_state now = address.now();
-  stop.request_cancel();
-  if (!office.run_to_the_end())
-    std::abort();
+  office.finish(stop);
   return now.address.is_any() ? describe(now.trouble) : vtr::io::text(now.address).c_str();
 }
 
