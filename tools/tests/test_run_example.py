@@ -152,11 +152,17 @@ class Registration(unittest.TestCase):
         self.assertTrue(words[1].endswith('tools/usage/run_example.py'))
         self.assertEqual(words[2:], ['a.out', '--', '$<TARGET_FILE:a>', '1'])
 
-    def test_a_driver_gets_the_program_with_its_emulator(self):
-        words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out DRIVER d.py)',
+    def test_the_program_is_started_with_its_emulator(self):
+        words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out)',
                               CMAKE_CROSSCOMPILING_EMULATOR='emu;-L')
-        self.assertEqual(words[2:4] + words[5:],
-                         ['a.out', '--', 'd.py', 'emu', '-L', '$<TARGET_FILE:a>'])
+        self.assertEqual(words[2:], ['a.out', '--', 'emu', '-L', '$<TARGET_FILE:a>'])
+
+    def test_a_driver_gets_the_program_as_one_word_whatever_starts_it(self):
+        call = 'vtr_example(NAME a SOURCES a.cpp OUTPUT a.out DRIVER d.py)'
+        for emulator, program in (('', '$<TARGET_FILE:a>'), ('emu;-L', 'bin/emulated/a')):
+            words = self.commands(call, CMAKE_CROSSCOMPILING_EMULATOR=emulator,
+                                  CMAKE_CURRENT_BINARY_DIR='bin')
+            self.assertEqual(words[2:4] + words[5:], ['a.out', '--', 'd.py', program])
 
     def test_run_alone_is_the_program(self):
         self.assertEqual(self.commands('vtr_example(NAME a SOURCES a.cpp RUN)'), ['a'])
