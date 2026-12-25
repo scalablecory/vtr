@@ -5,6 +5,7 @@
   compliance.py summary                               status counts per matrix
   compliance.py check [SPEC ...] [--limit N]          do the rows' claims hold up?
   compliance.py cases                                 does every cited test case exist?
+  compliance.py uncited SPEC                          an RFC's requirements without a row
 
 SPEC is a file stem or its number (`rfc9293`, `9293`, `virtio`). PATTERN is a
 case-insensitive regex matched against the whole row (`show 9293 'zero|probe'`,
@@ -21,6 +22,10 @@ It cannot tell whether a cited test exercises the requirement; that is the revie
 (surveys/*.md, whose test column is "Our test"): a text scan taking about a second, run by
 `ci.sh deps` so a renamed test case fails before a merge rather than in `ci.sh compliance`
 after it. The exit status is 1 if anything is reported.
+
+`uncited SPEC` lists the sections of an RFC with a sentence that has a MUST, a SHOULD or a MAY,
+and which no row of its matrix names (rfc.py reads the text). A list to read and no check: an
+introduction or an appendix often needs no row.
 """
 import argparse
 import glob
@@ -29,6 +34,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rfc  # noqa: E402  the text of an RFC
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 DIR = os.path.join(ROOT, 'research', 'protocols', 'compliance')
@@ -267,6 +275,56 @@ def cmd_cases(_):
     return 1 if bad else 0
 
 
+OTHER_RFC = re.compile(r'\bRFC (\d+)\b[^;]*')
+RANGE = re.compile(r'([0-9A-Z]+(?:\.\d+)*)\.(\d+)\s*(?:-|–|to)\s*\1\.(\d+)\b')
+ID = re.compile(r'\b[A-Z]+-\d+\b')
+PLACE = re.compile(r'(?<![\w.-])(?:\d+|[A-Z])(?:\.\d+)*(?![\w-]|\.\d)')
+
+
+def cited_places(path, number):
+    """The sections, and the requirement ids as RFC 9293 has them (`MUST-16`), that the rows of
+    RFC `number`'s matrix name; those of another RFC, which a row may name, left out."""
+    out = set()
+    for _, row in rows(path):
+        cell = row.get('section', row.get('reqid', ''))
+        cell = OTHER_RFC.sub(lambda m: m.group(0) if int(m.group(1)) == number else '', cell)
+        for base, first, last in RANGE.findall(cell):
+            out.update('%s.%d' % (base, n) for n in range(int(first), int(last) + 1))
+        out.update(PLACE.findall(cell) + ID.findall(cell))
+    return out
+
+
+def cmd_uncited(a):
+    for path in matrices([a.spec]):
+        name = os.path.basename(path)[:-3]
+        if not re.fullmatch(r'rfc\d+', name):
+            print('%s: no RFC, so its text is not looked up' % name)
+            continue
+        number = int(name[3:])
+        cited_here = cited_places(path, number)
+        if not cited_here:
+            print('%s: left out, for no row of it names a section' % name)
+            continue
+        try:
+            found = rfc.requirements(number, rfc.text_of(number))
+        except rfc.NoText as e:
+            print('[FAIL] %s' % e)
+            return 2
+        left = []
+        for section, title, sentences in found:
+            # A sentence that has an id is cited by that.
+            open_ones = [s for s in sentences if not cited_here & set(ID.findall(s))]
+            if open_ones and section not in cited_here:
+                left.append((section, title, open_ones))
+        for section, title, sentences in left:
+            print('%s: %d, the first: %s' % (rfc.name_of(section, title), len(sentences),
+                                             sentences[0][:a.width]))
+        print('compliance uncited: %s: %d of the %d sections with a requirement are in no row '
+              '(introductions and appendices often need none: read them)' % (
+                  name, len(left), len(found)))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -282,9 +340,12 @@ def main():
     c.add_argument('specs', nargs='*')
     c.add_argument('--limit', type=int, default=8)
     sub.add_parser('cases')
+    u = sub.add_parser('uncited')
+    u.add_argument('spec')
+    u.add_argument('--width', type=int, default=160)
     a = ap.parse_args()
     return {'show': cmd_show, 'summary': cmd_summary, 'check': cmd_check,
-            'cases': cmd_cases}[a.cmd](a)
+            'cases': cmd_cases, 'uncited': cmd_uncited}[a.cmd](a)
 
 
 if __name__ == '__main__':

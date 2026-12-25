@@ -78,6 +78,21 @@ class Program(unittest.TestCase):
                 self.assertEqual(self.run_it(code % (line, status))[0], 1)
         self.assertEqual(self.run_it('raise SystemExit(77)')[0], 1)
 
+    def test_only_qemu_s_own_line_is_left_out_and_only_where_qemu_runs_the_program(self):
+        line = 'qemu: uncaught target signal %s - %score dumped\n'
+        said = line % ('6 (Aborted)', '') + line % ('5 (Trace/breakpoint trap)', 'not ')
+        self.assertEqual(rx.without_qemu('panic: a\n' + said + 'end'), 'panic: a\nend')
+        for other in ('qemu: could not open it\n', 'a qemu: uncaught target signal 6 (A) - '
+                      'core dumped\n', 'qemu: uncaught target signal 6 (Aborted)\n'):
+            self.assertEqual(rx.without_qemu(other), other)
+        self.expected.write_text('hello\n')
+        code = 'import sys\nsys.stdout.write("hello\\n" + %r)' % said
+        self.assertEqual(self.run_it(code)[0], 1)
+        for word in ('/usr/bin/qemu-aarch64', '/b/emulated/a'):
+            with self.subTest(word), contextlib.redirect_stdout(io.StringIO()) as out:
+                status = rx.main([str(self.expected), '--', sys.executable, '-c', code, word])
+                self.assertEqual((status, out.getvalue()), (0, 'hello\n'))
+
     def test_a_refusal_has_the_exit_status_it_says(self):
         self.assertEqual(self.run_it('print("no"); raise SystemExit(3)', '--status', '3',
                                      '--write')[0], 0)

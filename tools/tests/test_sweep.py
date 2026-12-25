@@ -113,6 +113,24 @@ class Includers(Tree):
         self.assertIn(A + ':7: no member f (2: libraries/core/a/tests/a_test.cpp)\n', out)
         self.assertIn('[FAIL] sweep p, %s: 3 checked, 2 with an error, 1 distinct\n' % A, out)
 
+    def test_names_are_all_told_when_asked_for(self):
+        out = self.told(sweep.includers, [A], 'p', 2, time.monotonic() + 60, every=True)[1]
+        self.assertIn(A + ':7: no member f (2)\n    libraries/core/a/tests/a_test.cpp\n'
+                          '    libraries/core/b/src/b.cpp\n[FAIL]', out)
+
+    def test_one_source_of_each_component_comes_before_the_rest(self):
+        a, b, c = ('libraries/core/%s/src/' % n for n in 'abc')
+        sources = [b + '2.cpp', c + '1.cpp', b + '1.cpp', a + '2.cpp', c + '2.cpp', a + '1.cpp']
+        self.assertEqual(sweep.in_order(sources, {'libraries/core/b'}), [
+            b + '1.cpp', b + '2.cpp', a + '1.cpp', c + '1.cpp', a + '2.cpp', c + '2.cpp'])
+        with patch.object(sweep, 'run_all', return_value=[]) as run:
+            self.write('libraries/core/b/src/a.cpp', '#include <vtr/a/a.hpp>\n')
+            self.configure('p', [*SOURCES, 'libraries/core/b/src/a.cpp'])
+            self.sweep(A)
+        self.assertEqual([j[0] for j in run.call_args.args[0]], [
+            'libraries/core/a/src/a.cpp', 'libraries/core/a/tests/a_test.cpp',
+            'libraries/core/b/src/a.cpp', 'libraries/core/b/src/b.cpp'])
+
     def test_only_the_includers_are_checked_and_nothing_is_written(self):
         self.sweep(A)
         ran = self.ran()
@@ -183,6 +201,15 @@ class Alone(Tree):
         self.assertIn('[INCOMPLETE] no preset configured here compiles a source with the '
                       'directory of 1: ' + W, out)
 
+    def test_what_was_not_checked_is_handed_back(self):
+        unchecked = []
+        self.told(sweep.alone, [A, LATE, WRITTEN, W], 2, time.monotonic() + 60, presets=('p',),
+                  unchecked=unchecked)
+        self.assertEqual(sorted(unchecked), sorted([WRITTEN, W]))
+        unchecked = []
+        self.told(sweep.alone, [A], 2, time.monotonic() - 1, presets=('p',), unchecked=unchecked)
+        self.assertEqual(unchecked, [A])
+
     def test_the_first_preset_that_has_its_component_compiles_it(self):
         self.configure('q', SOURCES)
         self.alone(A, presets=('none', 'q', 'p'))
@@ -223,6 +250,16 @@ class CommandLine(unittest.TestCase):
         for statuses, want in (((0, 0), 0), ((0, 2), 2), ((2, 1), 1)):
             with patch.object(sweep, 'includers', side_effect=statuses):
                 self.assertEqual(self.status('a.hpp', '-p', 'linux-gcc,linux-clang')[0], want)
+
+    def test_names_reaches_both_forms(self):
+        for asked in (False, True):
+            option = ['--names'] * asked
+            with patch.object(sweep, 'includers', return_value=0) as one, \
+                    patch.object(sweep, 'alone', return_value=0) as two:
+                self.status('a.hpp', *option)
+                self.status('--alone', '--all', *option)
+            self.assertEqual((one.call_args.kwargs['every'], two.call_args.kwargs['every']),
+                             (asked, asked))
 
 
 if __name__ == '__main__':

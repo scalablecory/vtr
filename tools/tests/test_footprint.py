@@ -554,6 +554,30 @@ class AtomicInstructions(unittest.TestCase):
                           return_value=subprocess.CompletedProcess([], 0, listing, '')):
             self.assertEqual(footprint.atomic_functions('x.o'), {'push': 2, 'take': 1, 'x86': 2})
 
+    def test_a_call_of_the_compilers_outlined_atomics_is_one_and_they_are_not(self):
+        import subprocess
+        from unittest.mock import patch
+        # An object, whose calls have a relocation; then a linked program's.
+        listing = ('0000 <object>:\n      14:\tbl\t0x14 <object+0x14>\n'
+                   '\t\t0014:  R_AARCH64_CALL26\t__aarch64_ldadd8_acq_rel\n'
+                   '      18:\tb\t0x18 <object+0x18>\n'
+                   '\t\t0018:  R_AARCH64_JUMP26\t__aarch64_cas1_relax\n'
+                   '0020 <plain>:\n      24:\tbl\t0x24 <plain+0x4>\n'
+                   '\t\t0024:  R_AARCH64_CALL26\t__aarch64_sync_cache_range\n'
+                   '      28:\tadrp\tx1, 0x0 <plain>\n'
+                   '\t\t0028:  R_AARCH64_ADR_PREL_PG_HI21\t__aarch64_have_lse_atomics\n'
+                   '0030 <linked>:\n     69c:\tbl\t0x8c0 <__aarch64_ldeor8_rel>\n'
+                   '     6a0:\tb\t0x880 <__aarch64_swp4_acq>\n'
+                   '0880 <__aarch64_swp4_acq>:\n'
+                   '     88c:\tcbz\tw16, 0x898 <__aarch64_swp4_acq+0x18>\n'
+                   '     890:\tswpa\tw0, w0, [x1]\n'
+                   '0900 <after>:\n     900:\tldeoral\tw0, w0, [x1]\n')
+        with patch.object(footprint.subprocess, 'run',
+                          return_value=subprocess.CompletedProcess([], 0, listing, '')) as run:
+            self.assertEqual(footprint.atomic_functions('x.o'),
+                             {'object': 2, 'linked': 2, 'after': 1})
+        self.assertIn('-r', run.call_args.args[0])  # the relocations are asked for
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,6 +5,8 @@ import os
 import signal
 import time
 
+from . import staged
+
 STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # what ends a run early
 LOCK_TRIES = 0.2  # seconds
 
@@ -13,12 +15,14 @@ class Tree:
     """Where mutations apply: the checkout's `root`, and `save`, the directory keeping the
     original of each file being mutated until it is restored (build/mutate by default;
     `--at` points both at another checkout). `mutated` has, for each file this run wrote a
-    mutant of, its bytes before the first and before the last one, and the last one's."""
+    mutant of, its bytes before the first and before the last one, and the last one's;
+    `mutants` git's ids of all of them (staged.py)."""
 
     def __init__(self, root, save=None):
         self.root = root
         self.save = save or os.path.join(root, 'build', 'mutate')
         self.mutated = {}
+        self.mutants = {}
 
 
 def saved_path(tree, rel):
@@ -102,17 +106,21 @@ def take_lock(tree):
 
 
 def restore_all(tree):
-    n = 0
+    n, mutants = 0, {}
     if os.path.isdir(tree.save):
         for f in os.listdir(tree.save):
             if f.endswith('.orig'):
                 rel = f[:-5].replace('%2F', '/').replace('%25', '%')
                 with open(os.path.join(tree.save, f), 'rb') as src:
                     data = src.read()
+                left = read_bytes(os.path.join(tree.root, rel))
+                if left not in (None, data):
+                    mutants[rel] = {staged.blob(left)}
                 write_bytes(os.path.join(tree.root, rel), data)
                 os.remove(os.path.join(tree.save, f))
                 print('restored ' + rel)
                 n += 1
+    staged.Index(tree.root, known=False).report(mutants)
     return n
 
 
@@ -143,6 +151,17 @@ def original_of(m, root):
     return original, None
 
 
+def mutant_of(m, root, original=None):
+    """(the bytes of the mutant, None), or (None, why) as original_of; `original` is its answer
+    when the caller has it."""
+    why = None
+    if original is None:
+        original, why = original_of(m, root)
+    if original is None:
+        return None, why
+    return original.decode().replace(m['from'], m['to']).encode(), None
+
+
 def applicable(sel, root, book):
     """The (index, entry) pairs of `sel` whose mutant can be written; an [INVALID] line for
     each other, also in `book` (a verdicts.Book), and how many there were."""
@@ -164,11 +183,12 @@ def with_mutant(m, tree, action):
     original, why = original_of(m, tree.root)
     if original is None:
         return None, why
-    mutant = original.decode().replace(m['from'], m['to']).encode()
+    mutant = mutant_of(m, tree.root, original)[0]
     os.makedirs(tree.save, exist_ok=True)
     with open(saved_path(tree, rel), 'wb') as f:
         f.write(original)
     tree.mutated[rel] = (tree.mutated.get(rel, (original,))[0], original, mutant)
+    tree.mutants.setdefault(rel, set()).add(staged.blob(mutant))
     try:
         write_bytes(path, mutant)
         return action(path), None

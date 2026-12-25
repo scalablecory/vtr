@@ -125,10 +125,6 @@ thrown, or whose hosted capture was dropped because the table was full.
   further away than that: cut to 32 bits, one can fall on some function. Compare the whole
   offset first, and take the program's own start: in a shared library `__ehdr_start` is
   the library's. `examples/print_trace.hpp` does both.
-- **Some of an application's functions are classed as the platform's.** `trace_names.py`
-  classes a function by the file that its first instruction comes from. Where that is an
-  inlined call of a library's, as in optimized Clang builds, `application_at` says false,
-  for `main` in one of the examples too.
 - Image exception references stay on their throwing core, as cxxabi requires. Storage
   is per configured core, so a selected multicore profile reserves records for every
   configured core even before it starts them.

@@ -264,7 +264,6 @@ TEST_CASE("hosted huge: transparent huge pages are asked for where the system ha
     REQUIRE(run.has_value());
     CHECK_EQ(kernel.huge_advice, 1);
     CHECK_EQ(run->page_bytes, huge_page_2m);
-    CHECK(smaps_flag(run->memory.data(), "hg"));
     p.deallocate(run->memory, 4096);
     // A request for the base page asks for nothing.
     auto small = p.allocate_huge(4096, 4096, 4096);
@@ -273,6 +272,26 @@ TEST_CASE("hosted huge: transparent huge pages are asked for where the system ha
     CHECK_EQ(kernel.huge_advice, 1);
     p.deallocate(small->memory, 4096);
   }
+}
+
+TEST_CASE("hosted huge: the kernel has the advice on the mapping of a huge request") {
+  script s;
+  s.transparent("always [madvise] never\n");
+  // Asked of a mapping of the test's own first: qemu's user mode takes the advice, and answers
+  // /proc/self/smaps with a file of its own that has no flag for it.
+  void* const own = __real_mmap(nullptr, huge_page_2m, PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  REQUIRE(own != MAP_FAILED);
+  const bool hidden =
+      __real_madvise(own, huge_page_2m, MADV_HUGEPAGE) == 0 && !smaps_flag(own, "hg");
+  __real_munmap(own, huge_page_2m);
+  if (hidden)
+    SKIP("/proc/self/smaps does not show the advice that the kernel took");
+  mmap_provider p;
+  auto run = p.allocate_huge(huge_page_2m, 4096, huge_page_2m);
+  REQUIRE(run.has_value());
+  CHECK(smaps_flag(run->memory.data(), "hg"));
+  p.deallocate(run->memory, 4096);
 }
 
 TEST_CASE("hosted huge: with transparent huge pages off a huge request gets base pages") {

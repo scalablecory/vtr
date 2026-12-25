@@ -18,8 +18,8 @@ otherwise, no return type, and a coroutine's clone suffix (GCC's `.actor`, Clang
 
 Given the application's sources (vtr_app's SOURCES), each function is also classed as the
 application's or the platform's (decision 0107 item 10): the application's when the file
-that declares it in the image's debug information (llvm-symbolizer-20's "Function start
-filename") is one of those sources. Which object a function came from would not do: a
+that declares it in the image's debug information (llvm-symbolizer-20's StartFileName,
+`declaring_files`) is one of those sources. Which object a function came from would not do: a
 library template the application instantiates (the router over its route table, raise<K>)
 is compiled into the application's object. A table built without sources is unclassed. A
 build that asks for the classes and cannot give them fails (`Unclassable`): no symbolizer,
@@ -61,6 +61,7 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
 import argparse
+import json
 import os
 import re
 import struct
@@ -210,6 +211,7 @@ def parameters(full):
 
 def short_names(mangled):
     """The table's readable name for each mangled function name (the module comment)."""
+    mangled = [without_frame(m) for m in mangled]
     bare = demangle(mangled, ['-p'])
     full = demangle(mangled)
     out = []
@@ -267,28 +269,29 @@ def encode(functions, types, application=None):
 
 def declaring_files(path, addresses):
     """{address: the file declaring the function that starts there} of the ELF at `path`,
-    from its debug information (llvm-symbolizer's "Function start filename"), each path
-    made real; an address it has no file for, or whose function the debug information
-    starts elsewhere, is left out. A function whose declaring file the symbolizer shows as
-    `<invalid>` (GCC 14's coroutine ramp, though llvm-dwarfdump-20 reads its decl_file)
-    has the file of its first line instead."""
+    from its debug information (llvm-symbolizer's StartFileName), each path made real; an
+    address it has no file for, or whose function the debug information starts elsewhere, is
+    left out. The symbolizer lists the functions inlined at the address first and the one
+    that holds them all last: that one's file is the answer (with `--no-inlines` it would
+    be the file of an inlined call the function begins with). A function whose declaring
+    file the symbolizer does not know (GCC 14's coroutine ramp, though llvm-dwarfdump-20
+    reads its decl_file) has the file of its own first line instead."""
     if not os.path.exists(SYMBOLIZER):
         raise Unclassable('%s is missing' % SYMBOLIZER)
-    text = subprocess.run([SYMBOLIZER, '--obj=' + path, '--verbose', '--no-inlines',
-                           '--addresses'], input=''.join('%#x\n' % a for a in addresses),
+    text = subprocess.run([SYMBOLIZER, '--obj=' + path, '--output-style=JSON'],
+                          input=''.join('%#x\n' % a for a in addresses),
                           text=True, capture_output=True, check=True,
                           env=offline_env()).stdout
     out = {}
-    for block in text.split('\n\n'):
-        lines = block.strip().split('\n')
-        if not lines or not lines[0].startswith('0x'):
+    for line in text.splitlines():
+        entry = json.loads(line)  # an object per address
+        at, frames = int(entry['Address'], 16), entry.get('Symbol')
+        if not frames:
             continue
-        at = int(lines[0], 16)
-        fields = dict(line.strip().partition(': ')[::2] for line in lines[1:])
-        start = fields.get('Function start address')
-        declared = fields.get('Function start filename')
-        if declared == '<invalid>':
-            declared = fields.get('Filename')
+        holder = frames[-1]
+        declared, start = holder['StartFileName'], holder['StartAddress']
+        if declared in ('', '<invalid>'):
+            declared = holder['FileName']
         if declared and start and int(start, 16) == at:
             out[at] = os.path.realpath(declared)
     return out
@@ -339,6 +342,17 @@ def coroutine_base(mangled):
                 return base[at:-len('.Frame')]
             at = base.find('_Z', at + 1)
     return base
+
+
+def without_frame(mangled):
+    """The mangled name of a GCC coroutine's clone as Clang writes it: the coroutine's own
+    and the suffix. GCC's clone takes the frame's pointer, so its name says that a
+    coroutine without parameters has one. Any other name is answered as it is."""
+    stem, cold = (mangled[:-5], '.cold') if mangled.endswith('.cold') else (mangled, '')
+    base = coroutine_base(stem)
+    if base == stem:
+        return mangled
+    return base + stem[stem.rindex('.'):] + cold
 
 
 def with_clones(application, functions):
