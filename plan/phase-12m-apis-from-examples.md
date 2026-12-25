@@ -2495,9 +2495,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
         `virtio::is_disk(device)`. The web host and the storage demo write the same line.
       - [x] `describe(started.error())` says why a disk or a card does not start.
-      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
-        an MSI-X entry for the configuration change, as `net_config::config_vector` is.
-        Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
+      - [x] `virtio::timed_disk` ends each request after `{.time_limit = seconds(30)}` with
+            `timed_out`, and asks the device once a second, while it has work, whether it has
+            given up (`virtio_timed_disk_test`, `guides_virtio_qemu`).
+      - An MSI-X entry for a disk's configuration change, as `net_config::config_vector` is:
+        a disk without work that gives up is noticed at its next request.
       - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
         `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
       - Holds 3: the transport and the DMA domain are types that the caller gives, so the
@@ -2740,7 +2742,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
 
 ### Batch 15, device drivers
 
-Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
+Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
 `lan95xx`, the order of the steps, and which of the wishes below were wrong.
 
 - [ ] `designware` ([guide](../hal/designware/USAGE.md)): a block that the chip's library
@@ -2854,8 +2856,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         `write_blocks(place, bytes, block_write::fua)` on a span, for every block device.
       - [x] Each request to `nvme::drive` has a limit, `{.time_limit = seconds(30)}`, after
             which every request ends and the drive is switched off.
-      - [ ] `virtio`'s disk has no such limit, and its guide keeps the guard. That driver is
-            in hello-web's image, which must not grow for it.
+      - [x] `virtio`'s disk has such a limit too, as a type of its own,
+            `virtio::timed_disk`, and its guide needs no guard (`virtio_timed_disk_test`).
       - [x] `nvme::drive` waits for as long as the controller reports (CAP.TO), and lets the
             rest of the program run meanwhile. `init` still counts register reads.
       - [x] The completions of `nvme::drive` come by MSI-X or MSI, `{.interrupt = line}`.
@@ -2916,8 +2918,10 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         transmit clock.
       - [x] The example for a board sleeps between interrupts, by `exec::on_line`
             (`kernel_guides_cadence_qemu`).
-      - [ ] `gem_device::poll()` leaves the controller's level interrupt held, so a program
-            wraps it to call `acknowledge()` first. `exec::on_line` should take it as it is.
+      - [x] `exec::on_line` takes a `gem_device` as it is: it calls `acknowledge()` after
+            an interrupt, which lets the level interrupt go. `poll()` does not, or every
+            round of the loop would read a register (`executor_on_line_test`,
+            `kernel_guides_cadence_qemu`).
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.
@@ -2928,16 +2932,23 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       finds its chip, its address and its cable by itself.
       Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
       without the card, the path and the keeper, on public headers.
-      - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
-        breaks 1: wanted `pi::network_socket socket(usb, time);`. It is step 7 of decision
-        0246, in `raspberry-pi`, as a taker of `usb::sockets`: until then a program on a 3B
-        has the keyboards or the network, and not both.
+      - [x] `pi::network_socket network(usb, board, time, buffers)`, in `raspberry-pi`, is
+            the card, the path and the keeper in one: a taker of `usb::sockets`, beside
+            keyboards and sticks, that asks the firmware for its address and starts the chip
+            again (decision 0246, item 18; `raspberry_pi_network_socket_test`). The guide's
+            examples use it.
+        - [ ] No chip has run it. On QEMU's Pi it drives a CDC-ECM adapter
+              (`kernel_guides_library_qemu`), which says nothing about `lan95xx`.
+        - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
+              board still needs the driver, a path and a keeper of its own.
+      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
+        breaks 1: wanted `pi::interrupts`, as for `raspberry-pi`.
+      - `co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),`
+        breaks 1: the program runs two tasks for its network, beside its own. Wanted one that
+        `usb::sockets` runs for its takers.
       - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
         plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
-      - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
-        breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
-      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
       - [x] The example for a Pi starts `raspberry-pi`'s USB port, and sleeps between
             interrupts. It has run nowhere: QEMU's Pi has no such chip.
       - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
@@ -2963,8 +2974,10 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         - [ ] Nothing of it has run on a real Pi: the interrupts, the firmware's answers and
               split transactions for a slow keyboard behind the 3B's own hub (QEMU's hub is
               full speed, and makes none).
-      - `static pi::usb_port usb(board);` breaks 4: a 3B has its network on the same hub, and
-        a program cannot have both. Wanted `pi::network_socket`, step 7 of the record.
+      - [x] `pi::network_socket`, step 7 of the record: the network and the keyboards of a 3B
+            on one hub, on the simulated Pi with the chip's model and on QEMU's with a
+            CDC-ECM adapter (`raspberry_pi_network_socket_test`,
+            `kernel_guides_library_qemu`: a DHCP address and two web requests).
       - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
         breaks 1: each program repeats three lines about interrupts, and binds the numbers.
         Wanted `pi::interrupts`, which does both.
