@@ -97,13 +97,14 @@ from 250 to 192,000:
 
 ## Benchmarks
 
-`signal_resample_bench` has blocks of 10 ms for four pairs of rates. Its times wait for a
-quiet machine. Instructions for a block (`tools/perf/insn.py`, linux-clang, x86-64,
-2026-12-24):
+`signal_resample_bench` has blocks of 10 ms for four pairs of rates: the time on an AMD
+Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang, `tools/bench/collect.py --runs 5`,
+under the measurement lock, 1-minute load 0.82 to 1.23), and the instructions
+(`tools/perf/insn.py`, linux-clang, x86-64, 2026-12-24):
 
-| 10 ms | instructions |
-|---|---|
-| 44,100 to 48,000, stereo | 1,023,565 |
-| 48,000 to 44,100, stereo | 1,298,501 |
-| 192,000 to 48,000, stereo | 5,037,269 |
-| 48,000 to 16,000, one channel | 887,614 |
+| 10 ms | µs | instructions |
+|---|---|---|
+| 44,100 to 48,000, stereo | 64.8 | 1,023,565 |
+| 48,000 to 44,100, stereo | 68.6 | 1,298,501 |
+| 192,000 to 48,000, stereo | 253 | 5,037,269 |
+| 48,000 to 16,000, one channel | 44.4 | 887,614 |

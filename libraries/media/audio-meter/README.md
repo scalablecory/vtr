@@ -116,6 +116,17 @@ The loudness range of EBU Tech 3342, loudness of objects and scenes (Annex 4), l
 
 ## Benchmarks
 
-`audio_meter_bench`: `processor` takes 46.2 ns a stereo float32 frame (2026-12-16,
-i7-4810MQ, linux-clang, under the measurement lock at a load of 0.99 to 1.14). The other
-meters have no numbers yet: they need a quiet machine.
+`audio_meter_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang,
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.82 to
+1.23):
+
+| | time |
+|---|---|
+| `processor`, one stereo float32 frame | 19.3 ns |
+| `meter`, 10 ms of stereo at 48 kHz | 3.3 µs |
+| `loudness`, 10 ms of stereo at 48 kHz | 3.2 µs |
+| `loudness`, 10 ms of stereo at 96 kHz | 181 µs |
+| `true_peak`, 10 ms of stereo at 48 kHz | 107 µs |
+
+`loudness` above 48 kHz pays for a low-pass of hundreds of samples. An i7-4810MQ took 46.2
+ns for the first row (2026-12-16).

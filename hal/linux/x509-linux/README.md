@@ -77,4 +77,7 @@ Certificates that cannot be read are a number, `certificate_list::left_out()`.
 
 ## Benchmarks
 
-None: it runs once, when a program starts.
+`x509_linux_bench`: reading Ubuntu 24.04's list of authorities takes 1.1 ms, once, when a
+program starts (2026-12-25, AMD Ryzen 9 5950X under WSL2, linux-clang,
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.82 to 1.23;
+the file was in the system's cache).

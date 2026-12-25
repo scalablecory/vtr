@@ -327,8 +327,14 @@ WSL's load average and not measured, so a difference under about 3% is not shown
 numbers. The 64-byte seal keeps the single-block loop: read its row as no slower, not as a
 gain.
 
+The check for overlapping bytes (decision 0242 item 3) adds 29 instructions to the 1,080
+of the 64-byte seal, and no time that shows: 87.3 ns before (36a483949), 87.2 after
+(cfca41241). 2026-12-25, the same machine, compiler and command; 1-minute load 0.97 to
+0.98.
+
 Before and after the generator's comb, the wipe by words and the SHA-2 schedule wiped once
-a call. The same day, machine, compiler, command and caveat; 1-minute load 0.93 to 1.00:
+a call. 2026-12-23, the same machine, compiler, command and caveat; 1-minute load 0.93 to
+1.00:
 
 | Benchmark | Before (µs) | After (µs) |
 |---|---|---|
