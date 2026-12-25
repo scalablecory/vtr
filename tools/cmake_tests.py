@@ -882,6 +882,12 @@ def test_names(preset='linux-gcc', root=ROOT):
     return interpret(preset, root).tests
 
 
+def test_labels(preset='linux-gcc', root=ROOT):
+    """{ctest name: its LABELS} for every test the preset would register."""
+    it = interpret(preset, root)
+    return {name: it.labels.get(name, []) for name in it.tests}
+
+
 def test_sources(preset='linux-gcc', root=ROOT):
     """{ctest name: its executable's source paths, or None when its command is not an
     executable target here (a script, a QEMU runner)}, for every test the preset would

@@ -7,7 +7,7 @@
   tools/check.py build [-p PRESET] --at REV --out DIR TARGET...   a past revision's binaries
   tools/check.py test  [-p PRESET[,PRESET]] [--timeout S] TEST[,TEST...] [FILTER]
   tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--skip-missing]
-                       [TEST,...]                    build what the tests need, run them
+                       [--without LABEL,..] [-j N] [TEST,...]     build what they need, run them
   tools/check.py test  --show REGEX TEST[,TEST...]   its matching output lines, passing or not
   tools/check.py test  --repeat N[--load K] [--before DIR] TEST[,TEST...]   flaky or not
   tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
@@ -58,6 +58,11 @@ A whole tree is built only when asked for: `build` without a target needs `--all
 `test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
 per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
 preset does not register; a TEST that none registers fails.
+Several tests run at a time, as in the tiers: `-j N`, else as many as $CTEST_PARALLEL_LEVEL or
+$CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a time limit of its own;
+their lines come in the order asked for. A test with a RESOURCE_LOCK or a fixture, or labelled
+`quiet`, runs alone after the others, and so does again a QEMU test that ran out of time beside
+them (tools/test_jobs.py).
 `test --show REGEX` prints the matching lines of each test's output after its status line. A
 test that a signal ended says which one, and whether the kernel killed for memory meanwhile;
 every test's log ends with its peak resident size (`--show 'peak resident'`), which is never
@@ -926,6 +931,16 @@ def test_preset(args, preset, several=None):
         if info is None:
             return 1
         infos.append((n, info))
+    without = {w for w in (getattr(args, 'without', None) or '').split(',') if w}
+    out = [n for n, (_, props) in infos if without & set(test_labels(props))]
+    if out:
+        print('[skip] labelled %s: %s' % (' or '.join(sorted(without)), ', '.join(out)))
+        infos = [i for i in infos if i[0] not in out]
+        if several is not None:
+            several[:] = [n for n in several if n not in out]
+        if not infos:
+            print('[skip] no test of %s is left' % preset)
+            return 0 if several is not None else 1
     build_dir = os.path.join(ROOT, 'build', preset)
     per_test = {}
     for name, (command, props) in infos:
@@ -944,7 +959,13 @@ def test_preset(args, preset, several=None):
         if not build(preset, [] if whole_tree else sorted(targets)):
             return 1
     status = 0
-    run_test = repeat_one_test if getattr(args, 'repeat', None) else run_one_test
+    repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
+    if not repeat and most > 1 and len(infos) > 1:
+        return test_jobs.run_all(
+            build_dir, infos, most,
+            lambda t: started(args, preset, build_dir, t[0], *t[1]),
+            lambda t, ran: tell_test(args, preset, t[0], ran))
+    run_test = repeat_one_test if repeat else run_one_test
     for name, (command, props) in infos:
         status |= run_test(args, preset, build_dir, name, command, props)
     return status
@@ -1067,12 +1088,24 @@ SKIP_RX = re.compile(r'\bskip(?:ped)?\b', re.I)
 
 
 def run_one_test(args, preset, build_dir, name, command, props):
+    ran = started(args, preset, build_dir, name, command, props)
+    return 1 if ran is None else tell_test(args, preset, name, ran)
+
+
+def started(args, preset, build_dir, name, command, props):
+    """Runs a test and prints nothing: (status, output, seconds, its log), or None as
+    test_command."""
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
-        return 1
+        return None
     cmd, env, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    st, out, secs = run(cmd, log, timeout=timeout, env=env, memory=True)
+    return *run(cmd, log, timeout=timeout, env=env, memory=True), log
+
+
+def tell_test(args, preset, name, ran):
+    """Prints what `started` gave; 1 unless the test passed."""
+    st, out, secs, log = ran
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
@@ -1431,6 +1464,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lin
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
 import repeat_test  # noqa: E402  `test --repeat`
+import test_jobs  # noqa: E402  several tests at a time
 import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
 from mutate import contain  # noqa: E402  a run that leaves no process behind (tools/mutate/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
@@ -1619,6 +1653,12 @@ def main():
                    'any case; check.py list WORD shows them)')
     t.add_argument('--component-set', metavar='A,B',
                    help='every test these components add, of those the preset registers')
+    t.add_argument('--without', metavar='LABEL[,LABEL]',
+                   help='leave out, with a [skip] line, the tests with one of these ctest labels')
+    t.add_argument('-j', '--jobs', type=positive, metavar='N',
+                   help='how many tests run at a time (default: $CTEST_PARALLEL_LEVEL, else '
+                   '$CMAKE_BUILD_PARALLEL_LEVEL, else %d or the processors when fewer)'
+                   % test_jobs.MOST)
     t.add_argument('--skip-missing', action='store_true',
                    help='leave out, with a [skip] line, a TEST the preset does not register')
     t.add_argument('--plan', action='store_true',

@@ -481,6 +481,38 @@ class Tests(Fixture):
         self.run_it('tests')
         self.assertIn('no code of a component differs', self.said)
 
+    def application_changed(self):
+        """An application `web` with a test on two presets, and its long one."""
+        own = dict.fromkeys(('web_test', 'web_week'), 'examples/web')
+        patch = mock.patch.dict(DIRS, {'linux-clang': own, 'linux-asan': own})
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(merge_tests.cmake_tests, 'test_labels',
+                                  return_value={'web_test': [], 'web_week': ['long']})
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.root / 'libraries/core/arena/src/a.cpp').unlink()
+        self.write('examples/web/CMakeLists.txt', '\n')
+
+    def test_an_application_runs_on_one_preset_unless_presets_are_named(self):
+        self.application_changed()
+        self.assertEqual(self.run_it('tests'), 0)
+        commands = [line for line in self.said.splitlines() if line.startswith('nice ')]
+        self.assertEqual(commands, ['nice tools/check.py test -p linux-asan --like web --without '
+                                    'long,quiet,interop-runner  # 1'])
+        self.assertIn('[note] web: an application, so only 1 tests on linux-asan.', self.said)
+        self.run_it('tests', '-p', 'linux-asan,linux-clang')
+        commands = [line for line in self.said.splitlines() if line.startswith('nice ')]
+        self.assertEqual(commands, ['nice tools/check.py test -p %s --like web  # 2' % p
+                                    for p in ('linux-asan', 'linux-clang')])
+        self.assertNotIn('[note]', self.said)
+
+    def test_a_run_begins_with_its_estimate(self):
+        self.run_it('tests', '--run', '--words', 'arena')
+        self.assertRegex(self.said, r'\Aestimate: linux-clang \d+ s; ')
+        self.run_it('tests', '--words', 'arena')
+        self.assertNotIn('estimate', self.said)
+
     def script(self, **words):
         self.write('build/script', json.dumps(words))
 

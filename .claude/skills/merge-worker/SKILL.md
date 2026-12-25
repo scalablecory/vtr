@@ -405,7 +405,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 - `tools/merge.py check` (30 s): every check of the tree that needs no build.
 - `tools/merge.py tests --run`: the tests of what differs from origin/main, on the presets
   that have them, but for those that a gate passed on the same files in a worktree of this
-  repository; without `--run` it prints the commands.
+  repository; without `--run` it prints the commands. A changed application runs on
+  linux-asan alone, without its long tests; a note has the commands of the rest. It starts
+  with an estimate: a run that it names as over 5 minutes is cut (`--words`, `-p`).
 - `tools/ci.sh deps` still runs. It reconfigures itself when the build manifest is stale
   (about 75 s), and runs every tool test.
 - A conflict in a ratchet file that `merge.py start` leaves (`tools/lint/ratchet.json` and
