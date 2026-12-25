@@ -2146,6 +2146,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `peak_db()`.
       - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
             finds up to 1.3 dB more in noise up to half of the rate.
+      - [ ] `audio_meter_loudness_test` takes 115.7 s on linux-aarch64, under emulation
+            (3.0 s on windows-clang): under a minute there, with the full sweep kept on the
+            host presets.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
