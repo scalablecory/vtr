@@ -174,7 +174,8 @@ throws. A full send queue is a value, `no_buffer_space`.
 
 ## Benchmarks
 
-`raspberry_pi_bench` on an AMD Ryzen 9 5950X, `linux-clang`, load average 4.6 (not a quiet
-machine): a command to the card through `card_slot`, the simulated controller included,
-158 ns; the same through `sdhci`'s host, 157 ns; `next_deadline()` of a slot with nothing
-to do, 0.3 ns. So the object costs nothing that shows.
+`raspberry_pi_bench` (2026-12-25, AMD Ryzen 9 5950X under WSL2, `linux-clang`, not pinned,
+fastest of 5 runs, load average 0.83 to 0.97): a command to the card through `card_slot`,
+the simulated controller included, 144.0 ns; the same through `sdhci`'s host, 143.5 ns;
+`next_deadline()` of a slot with nothing to do, 0.4 ns. So the object costs nothing that
+shows.

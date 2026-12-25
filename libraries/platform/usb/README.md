@@ -506,6 +506,7 @@ mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 
-`usb_bench`: the transfer queue's round trip, `find_ecm` on usb-net's configuration,
-`parse_notification`. Numbers to be recorded on a quiet machine (the development
-machine's load was above 35 when the library landed).
+`usb_bench` (2026-12-25, AMD Ryzen 9 5950X under WSL2, `linux-clang`, not pinned, fastest
+of 5 runs, load average 0.83 to 0.97): a transfer through the queue (submit, start,
+finish, deliver) 14.7 ns; `find_ecm` in usb-net's configuration 31.3 ns;
+`parse_notification` 0.7 ns. What `sockets` costs while it waits is not measured.
