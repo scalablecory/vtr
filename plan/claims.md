@@ -192,11 +192,6 @@ Claude's reading, the protocol both leads follow:
     colors in both modes. Coming soon: two members of a set that are one color become an
     error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
-- **PC lead, 12m: how a program starts, waits and stops** (2026-12-25):
-  `libraries/core/coro`, `sync` and `time`, and `libraries/io/executor`: the calls that
-  their guides ask for, decision 0252 first. Additions beside what is there: no call that
-  your files use changes or goes without a question here, and `hello_web`'s size is
-  measured. Not `log`.
 - **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
   `libraries/net/uri`, `field-coding` and `web-json`: the calls that their guides ask for,
   decision 0255 first. Additions beside what is there: no call that `http`, `web` or
