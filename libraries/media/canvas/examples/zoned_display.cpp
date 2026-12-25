@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
   display.status("vtr.local  192.168.100.20  fd01::20");
   display.paint(clock.at);
 
+  // guide: rows
   for (std::size_t zone = 0; zone < 3; ++zone) {
     std::printf("%s\n", zones[zone].name.data());
     for (std::uint32_t row = 0; row < display.zone_rows(zone); ++row) {
@@ -111,6 +112,8 @@ int main(int argc, char** argv) {
   }
   std::printf("%u in flight, %llu served\n", display.in_flight(),
               static_cast<unsigned long long>(display.served()));
+  // guide: end
+  // guide: save
   if (argc > 1) { // the screen as a PPM image
     std::FILE* out = std::fopen(argv[1], "wb");
     if (out == nullptr)
@@ -124,6 +127,7 @@ int main(int argc, char** argv) {
     }
     std::fclose(out);
   }
+  // guide: end
   renew.done<"ACK, lease 3600 s">();
   stream.done<"closed by peer">();
   claim.done<"no conflict, announced">();

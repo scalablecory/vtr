@@ -6,12 +6,12 @@ text) and copies to the screen only what changed. On it sits the zoned display: 
 your program's log, and every operation in flight shows as a line with a spinning ring,
 then a check or a cross, and as a bar in a waterfall of the last seconds.
 
-## A web server's screen
+## A first program
 
-The program logs what a web server does: requests, a handshake, lookups, a lease renewal,
-a time query and a name claim. Each is an operation of `log` (decision 0244): a start, its
-progress, its end. The display takes the logger's records like any sink, and `paint`
-draws them as they are at that instant.
+A web server's screen. The program logs what a web server does: requests, a handshake,
+lookups, a lease renewal, a time query and a name claim. Each is an operation of `log`
+(decision 0244): a start, its progress, its end. The display takes the logger's records
+like any sink, and `paint` draws them as they are at that instant.
 
 <!-- example: examples/zoned_display.cpp -->
 ```cpp
@@ -181,6 +181,55 @@ status, stop)`, runs on the log's core: it draws a frame every 50 ms while somet
 live or a bar is in the window, and sleeps when the screen is still.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Check what the screen shows
+
+The sink tells you what each row shows without reading pixels: `shown(zone, row)` gives
+its operation's id, state, category, label and state text, and whether it is pinned at the
+zone's foot. The example prints them, which is what its test compares:
+
+<!-- example: examples/zoned_display.cpp#rows -->
+```cpp
+for (std::size_t zone = 0; zone < 3; ++zone) {
+  std::printf("%s\n", zones[zone].name.data());
+  for (std::uint32_t row = 0; row < display.zone_rows(zone); ++row) {
+    const auto shown = display.shown(zone, row);
+    if (shown.id == 0 && shown.label.empty())
+      continue;
+    std::printf("  %s %-6.*s %.*s%s%.*s%s\n", mark(shown.state),
+                static_cast<int>(shown.category.size()), shown.category.data(),
+                static_cast<int>(shown.label.size()), shown.label.data(),
+                shown.text.empty() ? "" : ": ", static_cast<int>(shown.text.size()),
+                shown.text.data(), shown.pinned ? " (pinned)" : "");
+  }
+}
+std::printf("%u in flight, %llu served\n", display.in_flight(),
+            static_cast<unsigned long long>(display.served()));
+```
+
+For the looks, save the back buffer and open it once. A PPM is the shortest image file to
+write: a header, then three bytes a pixel.
+
+<!-- example: examples/zoned_display.cpp#save -->
+```cpp
+if (argc > 1) { // the screen as a PPM image
+  std::FILE* out = std::fopen(argv[1], "wb");
+  if (out == nullptr)
+    return 1;
+  std::fprintf(out, "P6\n1024 768\n255\n");
+  for (const std::uint32_t pixel : back) {
+    const unsigned char rgb[3] = {static_cast<unsigned char>(pixel >> 16),
+                                  static_cast<unsigned char>(pixel >> 8),
+                                  static_cast<unsigned char>(pixel)};
+    std::fwrite(rgb, 1, 3, out);
+  }
+  std::fclose(out);
+}
+```
+
+The QEMU tests read such a screen back from its pixels with
+`tools/test-runner/screen_text.py --zones`: the status bar, each lane's bars by sub-row,
+and each zone's rows.
 
 ## When it goes wrong
 

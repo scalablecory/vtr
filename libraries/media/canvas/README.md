@@ -45,7 +45,9 @@ Standards: IEC 61966-2-1 (the sRGB transfer function); UEFI 2.10 12.9 (GOP's pix
 formats, through text-grid's `pixel_format`).
 
 Untrusted input: log text (peers' names, paths and messages) as UTF-8, and records in any
-order; fuzzed by `canvas_zoned_fuzz`. Footprint gate: `canvas_footprint`.
+order; fuzzed by `canvas_zoned_fuzz`.
+
+Footprint gate: `canvas_footprint`.
 
 ## Files
 
