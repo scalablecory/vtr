@@ -22,6 +22,13 @@ constexpr bool named(const node& found, std::string_view name) noexcept {
 }
 } // namespace detail
 
+inline node_range blob::nodes(selection which) const noexcept {
+  return {root_, which, true, std::nullopt};
+}
+inline node_range blob::compatible(std::string_view name, selection which) const noexcept {
+  return {root_, which, true, name};
+}
+
 inline void memory_range::iterator::open() noexcept {
   index_ = 0;
   now_ = {};

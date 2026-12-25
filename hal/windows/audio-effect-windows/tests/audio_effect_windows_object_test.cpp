@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <limits>
 #include <string_view>
 #include <thread>
@@ -128,6 +129,15 @@ struct fixture {
     return got;
   }
   HRESULT unlock() { return face<IAudioProcessingObjectConfiguration>()->UnlockForProcess(); }
+  void registers() { // as Windows does it, which then would tell of changes
+    APO_NOTIFICATION_DESCRIPTOR* wanted = nullptr;
+    DWORD count = 0;
+    REQUIRE(face<IAudioProcessingObjectNotifications>()->GetApoNotificationRegistrationInfo(
+                &wanted, &count) == S_OK);
+    REQUIRE(count == 1);
+    wanted->audioSystemEffectsPropertyChange.device->Release();
+    CoTaskMemFree(wanted);
+  }
   // Every audio call of these tests: one that calls Windows ends the program, unless another
   // thread is at work in it.
   bool watched = true;
@@ -527,7 +537,7 @@ TEST_CASE("object: blocks of every size, in one buffer or two, are the chain's b
     }
 }
 
-TEST_CASE("object: the delay is told while a format is locked, and time stamps go with it") {
+TEST_CASE("object: the delay is told while a format is locked") {
   fixture f;
   const auto apo = f.face<IAudioProcessingObject>();
   HNSTIME time = 7;
@@ -538,7 +548,15 @@ TEST_CASE("object: the delay is told while a format is locked, and time stamps g
   REQUIRE(f.lock() == S_OK);
   CHECK(apo->GetLatency(&time) == S_OK);
   CHECK_EQ(time, 18333); // 88 frames at 48000, in 100 ns
+  CHECK(f.unlock() == S_OK);
+  CHECK(apo->GetLatency(&time) == S_OK);
+  CHECK_EQ(time, 0);
+}
 
+TEST_CASE("object: time stamps go with the sound, earlier by the delay") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  REQUIRE(f.lock() == S_OK);
   LARGE_INTEGER second{};
   QueryPerformanceFrequency(&second);
   std::vector<float> block(960);
@@ -559,9 +577,6 @@ TEST_CASE("object: the delay is told while a format is locked, and time stamps g
            1'000'000'000 - static_cast<std::uint64_t>(second.QuadPart) * late / 48000);
   CHECK_EQ(stamped(APO_CONNECTION_PROPERTY_SIGNATURE, APO_CONNECTION_PROPERTY_V2_SIGNATURE), 5u);
   CHECK_EQ(stamped(APO_CONNECTION_PROPERTY_V2_SIGNATURE, APO_CONNECTION_PROPERTY_SIGNATURE), 5u);
-  CHECK(f.unlock() == S_OK);
-  CHECK(apo->GetLatency(&time) == S_OK);
-  CHECK_EQ(time, 0);
 }
 
 TEST_CASE("object: silence gets the tail of the sound, and is silence again when it is over") {
@@ -985,24 +1000,28 @@ struct at_each_call {
   ~at_each_call() { fake::when_called = nullptr; }
   at_each_call(const at_each_call&) = delete;
 };
+// Whether a call on another thread, which takes the object's lock and calls nobody, comes back.
+// The thread goes to `others`, to be joined when nothing is in its way any more.
+bool answers(IAudioProcessingObject* apo, std::vector<std::thread>& others) {
+  std::promise<void> done;
+  const auto through = done.get_future();
+  others.emplace_back([apo, done = std::move(done)]() mutable {
+    HNSTIME time = 0;
+    (void)apo->GetLatency(&time);
+    done.set_value();
+  });
+  return through.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+}
 } // namespace
 
 TEST_CASE("object: whatever it calls of the engine's, another call of it need not wait") {
   fixture f;
-  const auto apo = f.face<IAudioProcessingObject>();
-  const auto notifications = f.face<IAudioProcessingObjectNotifications>();
   std::vector<std::string> called, waited;
-  std::vector<std::thread> others; // to be joined when nothing is in their way any more
+  std::vector<std::thread> others;
   {
-    const at_each_call hook([&](const char* method) {
+    const at_each_call hook([&, apo = f.face<IAudioProcessingObject>().get()](const char* method) {
       called.emplace_back(method);
-      const HANDLE through = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-      others.emplace_back([&apo, through] {
-        HNSTIME time = 0;
-        (void)apo->GetLatency(&time); // takes the object's lock, and calls nobody
-        SetEvent(through);
-      });
-      if (waited.empty() && WaitForSingleObject(through, 5000) != WAIT_OBJECT_0)
+      if (waited.empty() && !answers(apo, others))
         waited.emplace_back(method);
     });
     CHECK(f.initialize() == S_OK);
@@ -1021,12 +1040,7 @@ TEST_CASE("object: whatever it calls of the engine's, another call of it need no
     f.device.store.closed = true;
     f.tell();
     f.device.store.closed = false;
-    APO_NOTIFICATION_DESCRIPTOR* wanted = nullptr;
-    DWORD count = 0;
-    REQUIRE(notifications->GetApoNotificationRegistrationInfo(&wanted, &count) == S_OK);
-    REQUIRE(count == 1);
-    wanted->audioSystemEffectsPropertyChange.device->Release();
-    CoTaskMemFree(wanted);
+    f.registers();
   }
   for (auto& each : others)
     each.join();
@@ -1080,13 +1094,7 @@ TEST_CASE("object: what is stored before the registration, or before the lock, i
     REQUIRE(f.initialize() == S_OK);
     f.store(fx::windows::on_key, false); // and nobody tells of it
     if (registers) {
-      APO_NOTIFICATION_DESCRIPTOR* wanted = nullptr;
-      DWORD count = 0;
-      REQUIRE(f.face<IAudioProcessingObjectNotifications>()->GetApoNotificationRegistrationInfo(
-                  &wanted, &count) == S_OK);
-      REQUIRE(count == 1);
-      wanted->audioSystemEffectsPropertyChange.device->Release();
-      CoTaskMemFree(wanted);
+      f.registers();
       CHECK(f.shown() == std::tuple(false, false, true));
     } else {
       REQUIRE(f.lock() == S_OK);

@@ -145,7 +145,7 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 
-- `audio_effect_object_test` (38 cases): every method in the engine's order and in wrong
+- `audio_effect_object_test` (39 cases): every method in the engine's order and in wrong
   ones, with other calls in between; blocks bit for bit as the chain makes them; what is
   locked in memory. Audio calls are watched, but where another thread turns knobs.
 - `audio_effect_settings_test` (15 cases): what a program stores; the DLL's code, locked

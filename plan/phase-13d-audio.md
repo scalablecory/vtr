@@ -255,14 +255,15 @@ the owner.
         the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
+      - [x] What the adversarial review of 2026-12-25 found
+            (`plan/reviews/2026-12-25-audio-effect-windows.md`): AEW-01 to AEW-09 and AEW-13
+            to AEW-15 fixed, each with a test. AEW-12 (`Reset` keeps the tail) stays, with
+            its reason under the README's hazards. Of AEW-16, off needs no memory for a
+            chain any more, and the rest are hazards there too.
       - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
             reference is not known.
       - [ ] An effect that began with a setting that it cannot have stays off until the
             output starts anew, also when the knob is turned back.
-      - [x] The review of 2026-12-25 (`plan/reviews/2026-12-25-audio-effect-windows.md`):
-            AEW-01 to AEW-11 and AEW-13 to AEW-15 fixed, each with a test. AEW-12 (`Reset`
-            keeps the tail) stays, as a hazard in the README with its reason. Of AEW-16, off
-            needs no memory for a chain any more; the rest are hazards in the README.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
       that they last over a restart, and turned while music plays without a click, by the
       chain's own ramps. On and off through `IAudioSystemEffects3`, by which Windows can
@@ -283,8 +284,11 @@ the owner.
 - [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
-      with a trap for every call to Windows on the audio call, and its output equal to the
-      bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      with a trap for calls to Windows on the audio call, and its output equal to the bit to
+      the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [x] The trap sees the calls that the DLL imports and those through an object of the
+            engine's, for two buffers, invalid blocks and time stamps too (`AEW-10`,
+            `AEW-11`). What it cannot see is in the README.
       - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
             their numbers in the READMEs, with those of Contour's block.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
