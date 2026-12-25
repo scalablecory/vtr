@@ -13,6 +13,7 @@
 namespace vtr::e1000 {
 
 struct e1000e_chip {
+  static constexpr std::uint16_t pci_device = 0x10d3;
   static constexpr std::uint16_t msix_vectors = 5;
   static constexpr bool restart_autoneg = false; // the MAC reset leaves the PHY linked
 
@@ -117,7 +118,7 @@ struct e1000e_chip {
   static bool tx_done(const std::byte* d) noexcept { return detail::load8(d + 12) & tx_dd; }
 };
 
-inline constexpr std::uint16_t device_82574l = 0x10d3;
+inline constexpr std::uint16_t device_82574l = e1000e_chip::pci_device;
 
 // The 82574L driver over bus B (BAR0) and DMA domain Dma.
 template <regs::bus B, machine::dma_domain Dma>

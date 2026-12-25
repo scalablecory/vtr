@@ -1,34 +1,20 @@
-// The same on a PC, whose firmware has given the PCI devices their addresses.
+// What is plugged into the USB sockets of a PC, whose firmware has given the PCI devices their
+// addresses.
 #include "xhci_board.hpp"
 
-#include <cstdint>
-#include <optional>
-#include <vtr/pci/pci.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/machine/machine.hpp>
+#include <vtr/pci/host.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
-std::optional<vtr::pci::bar> find_usb(vtr::x86_64::pci_config_access config);
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
-
 // guide: pc
-namespace pci = vtr::pci;
+namespace hw = vtr::x86_64; // the processor's side of an image
+using pc_type = vtr::pci::host<hw::pci_config_access, hw::uncached_mmio, hw::identity_dma>;
 
-// Turns the first USB controller on and returns where the firmware has put its registers.
-std::optional<pci::bar> find_usb(vtr::x86_64::pci_config_access config) {
-  std::optional<pci::bar> found;
-  pci::enumerate(config, [&found](auto& device) {
-    if (found || device.class_code() != 0x0c || device.subclass() != 0x03 ||
-        device.read8(pci::reg::revision + 1) != 0x30) // serial bus, USB, xHCI
-      return;
-    const pci::bar registers = device.read_bar(0);
-    if (!registers.present() || registers.base.value == 0)
-      return; // the firmware has left it out
-    device.set_command(pci::cmd::memory | pci::cmd::bus_master);
-    found = registers;
-  });
-  return found;
-}
-
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
-  return show_on<vtr::x86_64::identity_dma, vtr::x86_64::tsc_clock>(registers, size, show);
+// `line` is the message that the controller sends to wake the processor.
+bool show_usb(pc_type& pc, vtr::exec::executor& time, hw::idle_source& idle,
+              vtr::exec::interrupt_source& interrupts, vtr::machine::msi_message line,
+              void (*show)(const plugged_in&)) {
+  return show_on(pc, time, {.interrupt = line}, show, idle, interrupts);
 }
 // guide: end

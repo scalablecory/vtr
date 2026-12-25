@@ -8,14 +8,15 @@
 // - libraries/platform/gpio's gpio_pi.cpp takes its pins, reads its output back and arms its
 //   button, with the stop requested already: QEMU gives the pins of this board no far side.
 // - libraries/platform/usb's usb_pi.cpp reads QEMU's usb-kbd, which the test types on.
+#include "guides_board.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/i2c/i2c.hpp>
 #include <vtr/io/cancel.hpp>
-#include <vtr/io/error.hpp>
-#include <vtr/platform/platform.hpp>
+#include <vtr/raspberry_pi/board.hpp>
 #include <vtr/spi/spi.hpp>
 
 // What who_is_on_pi returns, mirrored from libraries/platform/spi/examples/spi_who.hpp: change
@@ -34,7 +35,8 @@ std::optional<int> heat_of_pi();
 vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, bool on_qemu);
 vtr::spi::result<who::identity> who_is_on_pi(std::uint32_t core_hz);
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop);
-vtr::io::error typing_on_pi(void (*put)(char), vtr::io::cancel_token stop);
+bool typing_on_pi(vtr::exec::executor& time, vtr::aarch64::idle_source& idle,
+                  interrupt_source& interrupts, void (*put)(char), vtr::io::cancel_token stop);
 
 namespace {
 
@@ -88,12 +90,13 @@ int vtr::platform::app_main() noexcept {
   if (lamp != gpio::error::canceled)
     return 1;
 
-  print("guides: usb: type now\n");
-  const io::error keys = typing_on_pi(take, seen_vtr.token());
-  print("guides: usb: %s (%u)\n", keys == io::error::canceled ? "vtr was typed" : "failed",
-        static_cast<unsigned>(keys));
-  if (keys != io::error::canceled)
+  guide_board on;
+  if (!on.bind("brcm,bcm2708-usb", raspberry_pi::usb_interrupt, 0))
     return 1;
+  print("guides: usb: type now\n");
+  if (!typing_on_pi(on.time, on.idle, on.interrupts, take, seen_vtr.token()))
+    return 1;
+  print("guides: usb: vtr was typed\n");
   print("guides pi demo ok\n");
   return 0;
 }

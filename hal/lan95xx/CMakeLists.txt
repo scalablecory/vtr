@@ -43,4 +43,4 @@ vtr_example(NAME lan95xx_faults SOURCES examples/lan95xx_faults.cpp examples/wak
   OUTPUT examples/lan95xx_faults.out)
 # Compiled only: QEMU has no LAN95xx.
 vtr_example(NAME lan95xx_pi SOURCES examples/lan95xx_pi.cpp examples/wake.hpp
-  DEPS lan95xx ethernet executor pools dwc2 bcm2835 aarch64 machine regs usb BOARD aarch64)
+  DEPS lan95xx ethernet executor pools raspberry-pi aarch64 usb BOARD aarch64)

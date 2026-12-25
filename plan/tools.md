@@ -203,6 +203,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A68.** `mutate.py --spec F --append-to S` checks an entry's filter before it runs it: it
+  ran entries that `--check-spec` then refused, whose case names come from a macro. And
+  `--estimate` over several specs gives one line for each and the total against the tier's
+  limit. (From the 12m drivers-one-call self-review, 2026-12-24.)
 - [ ] **A67.** `mutate.py --build-only N OUT` leaves the program built from entry N's mutant,
   to look for an input that tells it from the original: done three times by hand. (From the
   theme and WebAssembly self-review, 2026-12-24.)
@@ -448,6 +452,9 @@ Done:
 
 ## B. check.py test, build and list
 
+- [ ] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and lists the
+  others at the end, and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
+  kept-and-drive self-reviews, 2026-12-24.)
 - [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
   workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -640,6 +647,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C74.** `check.py gate` names at its end the files that its formatter changed: it said
+  "all steps passed" and left one uncommitted. (From the 12m drivers-one-call self-review,
+  2026-12-24.)
 - [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
   entries were called proven in a README before they had run. (From the 12m net-service
   self-review, 2026-12-24, as I61 and N63.)
@@ -1207,6 +1217,9 @@ Done:
   nothing, names `--only branch`, and does not end with 0.
 - [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
   prints the sizes of named types, and runs it in QEMU with a given amount of memory.
+- [ ] **E79.** `move_entries.py` also moves the entries that name members of a class that is
+  no template, and says which entries it left: those of the register models were moved by
+  hand. (From the device drivers' steps 1 and 2, 2026-12-24.)
 
 Done:
 
@@ -1798,6 +1811,12 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
+- [ ] **G73.** `rewrap.py` leaves alone a line that begins with a README field that
+  `check_release.py` reads (`Untrusted input:`, `Footprint gate:`, `Compliance matrices`) and a
+  changelog's "Versions follow", and checks its arguments before it writes a file. Two batches
+  met it. (From the 12m dns-windows and kept-and-drive self-reviews, 2026-12-24.)
+- [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
+  that were still needed. (From the 12m time self-review, 2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
   your own program", "The list below") when one stands beside it already. It inserted a
   second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
@@ -2095,6 +2114,9 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I62.** `campaign.py` keeps an earlier crash when it starts again, and does not merge its
+  finds into the corpus unless asked: one run left 1,409 files beside 7. (From the 12m time and
+  kept-and-drive self-reviews, 2026-12-24.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
@@ -2470,6 +2492,8 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N65.** `probe.py --test-main` for a probe that includes a test file. (From the 12m time
+  self-review, 2026-12-24.)
 - [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
   PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
   2026-12-24.)

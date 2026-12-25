@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `bind_irq` also takes a source with a gate of the program's own over `rearm_irq`.
+- `kernel_guides_desk_qemu` boots `raspberry-pi`'s example: its card slot and USB port.
+- `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
 - Breaking: `bind_irq` and `pci_bind_intx` take the program's `platform::interrupt_source`
   first, new, whose `wait` unmasks its line on the GIC and on the Pi's controller (decision
   0237). A driver no longer calls `rearm_irq` before it waits.

@@ -94,10 +94,11 @@ Claude's reading, the protocol both leads follow:
   `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
   stays is later corrections.
 - **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
-  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and a new component, `raspberry-pi`
-  in `hal/`, for a Pi's card slot and USB port: the calls that their guides ask for (a card
-  that starts in one call, a keyboard in any socket), decision 0246. One new header each in
-  `libraries/io/executor` (`serve.hpp`) and `libraries/io/async-io` (`link_change.hpp`). Nothing in `platforms/web-host/` or in hello-web's image changes with it.
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and
+  `raspberry-pi` in `hal/`: steps 3 to 6 of decision 0246 have landed. What stays is step 7,
+  a Pi's network socket (`lan95xx`, `cadence`'s poll, a time limit for the disk of
+  `hal/virtio`), and later corrections. Nothing in `platforms/web-host/` or in hello-web's
+  image changes with it.
 - **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
   `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
   calls that their guides ask for (from a sentence to a position in one call, objects that
@@ -110,8 +111,15 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
-  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. The next
-  free decision number is 0251.
+  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. With them
+  `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
+  `hal/barrier`.
+- **PC lead, 12m batch 1, `arena` and `pools` only** (2026-12-24, the owner's remark on the
+  arena's guide): `libraries/core/arena`, `libraries/core/pools`, `libraries/core/buffer`'s
+  `lease` (one new call, `append(text)`), and the lines that make an arena in the guides of `json`, `uri` and `web-json`; decision 0251 first. `arena_memory` is
+  used in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's twin, which are yours:
+  the old name stays valid there, and nothing of them changes. The next free decision number
+  is 0252.
 - **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
   `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
   `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their

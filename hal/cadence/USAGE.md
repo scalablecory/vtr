@@ -232,11 +232,11 @@ vtr::task<unsigned> who_is_here(Card& card, vtr::buffer_pool& buffers, vtr::exec
 - **One `receive` at a time.** A second one, while the first waits, comes back at once
   with `no_buffer_space`. So the scan needs the controller to itself: not beside a network
   stack.
-- **`receive` and `try_transmit` throw** a `vtr::failure` when the controller fails, also a
-  `receive` that was already waiting. After that only another `init` helps.
+- **`receive` and `try_transmit` throw** a `vtr::failure` when the controller fails, also
+  a `receive` that was already waiting. After that only another `init` helps.
 
-You link `vtr::cadence`, `vtr::ethernet`, `vtr::executor` and `vtr::pools`. The rest of what
-the two headers include, `phy`, `async-io` and `time`, comes along with these.
+You link `vtr::cadence`, `vtr::ethernet`, `vtr::executor` and `vtr::pools`. The rest of
+what the two headers include, `phy`, `async-io` and `time`, comes along with these.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -249,9 +249,17 @@ using registers = vtr::regs::mmio_bus<>;
 using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches
 using controller = vtr::cadence::gem_device<registers, memory>;
 
-struct no_sleep { // the loop asks the controller again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
+};
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
+
+struct served { // the controller holds its interrupt until acknowledge()
+  controller& card;
+  bool poll() {
+    const bool told = card.acknowledge() != 0;
+    return card.poll() || told;
+  }
 };
 
 vtr::task<void> look_around(controller& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop,
@@ -269,39 +277,39 @@ vtr::task<void> look_around(controller& card, vtr::buffer_pool& buffers, vtr::ex
   }
 }
 
-// `base` is where the controller's registers are, `clock_hz` the clock that drives them, and `mac`
-// the number of this network card, or zeros for the one that the firmware has set. Returns how
-// many machines answer.
-unsigned scan_network(std::uint64_t base, std::uint32_t clock_hz, vtr::io::mac_address mac,
+// `base` is where the controller's registers are, and `clock_hz` the clock that drives them. The
+// start-up has bound its interrupt to line 0 of `interrupts`. Returns how many machines answer.
+unsigned scan_network(vtr::exec::executor& loop, vtr::aarch64::idle_source& idle,
+                      interrupt_source& interrupts, std::uint64_t base, std::uint32_t clock_hz,
                       vtr::io::ipv4_address network) {
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   static vtr::paged_buffer_pool<> buffers{2048}; // one frame each
   alignas(64) static std::array<std::byte, controller::memory_needed(256, 256)> rings;
   static memory dma;
   static controller card; // the last one, as it uses the others
 
-  const auto started = card.init(registers(base), dma, rings, buffers,
-                                 {.interrupts = false, .mac = mac, .pclk_hz = clock_hz});
+  // Without a `mac` the card has the number that the firmware has set.
+  const auto started = card.init(registers(base), dma, rings, buffers, {.pclk_hz = clock_hz});
   if (!started) {
     vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;
   }
-  no_sleep idle;
+  served device{card};
+  vtr::exec::on_line card_line(interrupts, 0, device);
   unsigned machines = 0;
-  vtr::exec::run(loop, look_around(card, buffers, loop, network, machines), idle, card);
+  vtr::exec::run(loop, look_around(card, buffers, loop, network, machines), idle, interrupts,
+                 card_line);
   card.shutdown(); // or it goes on writing into the buffers
   return machines;
 }
 ```
 
 The start-up code of your image has mapped the controller's registers as device memory,
-has called `vtr::aarch64::init_counter()`, without which no time passes, and has memory
-for coroutines and exceptions. This repository's
-[`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is such code, and
-[calls this function](../../platforms/aarch64-kernel/demo/guides_cadence_demo.cpp) with
-what the device tree says. A test boots it on QEMU's board, whose small network has a
-router and a name server:
+has made the loop with its clock and its interrupts, and has memory for coroutines and
+exceptions. This repository's [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md)
+is such code, and [calls this
+function](../../platforms/aarch64-kernel/demo/guides_cadence_demo.cpp) with what the
+device tree says. A test boots it on QEMU's board, whose small network has a router and a
+name server:
 
 <!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_cadence_qemu -->
 ```text
@@ -315,26 +323,25 @@ router and a name server:
   has no caches, so there it works. **Without that setting do not start this driver:** the
   controller would take old memory for addresses, and write frames there. It may only be
   possible to make it in the boot loader.
-- **The boot loader does the rest, too:** the controller's clocks and its reset, the pins to
-  the PHY, and the PHY's own reset and delays. Nothing here does any of it.
+- **The boot loader does the rest, too:** the controller's clocks and its reset, the pins
+  to the PHY, and the PHY's own reset and delays. Nothing here does any of it.
 - **At 10 or 100 Mbit/s the controller needs a slower clock,** which another part of the
   chip makes. `set_link` changes the controller only. So this program offers the far end
   1000 Mbit/s and nothing else, and with an old switch it finds nobody.
 - **Which controller?** The chip has four. QEMU connects its network to the first, at
   `0xff0b'0000`; the socket of a real ZCU102 is on the fourth, at `0xff0e'0000`. Take the
   address from your board's device tree, where the controllers in use are marked `okay`.
-- **`clock_hz` sets how fast it talks to the PHY.** The device tree has the number only when
-  the clock is a fixed one; else your boot loader knows it, often 100 MHz. With 0 the
+- **`clock_hz` sets how fast it talks to the PHY.** The device tree has the number only
+  when the clock is a fixed one; else your boot loader knows it, often 100 MHz. With 0 the
   setting stays as the firmware left it.
 - **`connect` takes the first PHY that answers.** When several controllers share one
   connection to their PHYs, take the PHY's address from the device tree instead.
 - **It takes half a megabyte** for the 256 frames that wait, from the pages of your image,
   and `rings` and `card` have some ten thousand bytes each: that is why they are `static`.
-- **The loop never sleeps here.** The controller has an interrupt, and a program can sleep
-  until it comes. [This one](../../platforms/aarch64-kernel/demo/gem_demo.cpp) does: it
-  leaves `.interrupts` on, binds the interrupt (`bind_irq`), and gives `run` the loop's
-  `idle_source` and its own `irq`. That one calls `card.acknowledge()`, then turns the
-  interrupt on again. The `card` at the end of `run` picks up the frames.
+- **The processor sleeps until a frame comes.** The controller holds its interrupt until
+  `acknowledge()`, so the start-up's handler shuts the line when it takes it, and
+  `vtr::exec::on_line` opens it again after each look at the controller. With a line that
+  nobody shuts, the processor would do nothing else.
 - **`shutdown` before the buffers go.** The controller writes into them until then. It
   also drops what has not left yet: look at `card.tx_in_flight()` until it is 0, but not
   for ever. Do that in a task, between two `sleep_for`, as the number only changes while
@@ -401,9 +408,9 @@ I only know hello
 ```
 
 - **`init` picks the nearest speed that the clock can make,** and refuses one that is more
-  than 3% off, because the other side would read garbage. It also says `false` when the port
-  does not come out of its reset in time. The port's registers are mapped as device memory
-  before, as the controller's are.
+  than 3% off, because the other side would read garbage. It also says `false` when the
+  port does not come out of its reset in time. The port's registers are mapped as device
+  memory before, as the controller's are.
 - **Nothing is echoed.** Who types sees it only when the terminal shows it, or when you
   `put` each character back.
 - **`put` waits while the port is full,** for a time that has an end. Then the character
@@ -473,13 +480,14 @@ does not start: no network controller of this kind is at this address, or an old
 
 `sim_gem` is the model. `chip.deliver(frame)` is a frame that arrives, as bytes, and
 `chip.sent` is what the controller has sent, oldest first; the bench's machines take the
-frames from there. To let one arrive at a certain moment, write a task that sleeps and then
-delivers it, and give it to `when_any` beside yours, as `hands` in
-[`cadence_faults.cpp`](examples/cadence_faults.cpp) does. `chip.set_cable(false)` pulls the
-cable, `true` puts it back, and `chip.opts().tx_fail_bits` makes the next frame fail. The
-model fills `chip.sent` without a cable, too. `chip.violations` lists each rule of the controller that the driver
-broke, and stays empty unless you change the driver. The clock of the bench is only a
-number, so the ten seconds that `connect` waits for a cable take no time.
+frames from there. To let one arrive at a certain moment, write a task that sleeps and
+then delivers it, and give it to `when_any` beside yours, as `hands` in
+[`cadence_faults.cpp`](examples/cadence_faults.cpp) does. `chip.set_cable(false)` pulls
+the cable, `true` puts it back, and `chip.opts().tx_fail_bits` makes the next frame fail.
+The model fills `chip.sent` without a cable, too. `chip.violations` lists each rule of the
+controller that the driver broke, and stays empty unless you change the driver. The clock
+of the bench is only a number, so the ten seconds that `connect` waits for a cable take no
+time.
 
 With QEMU, `-M xlnx-zcu102 -netdev user,id=n0 -net nic,netdev=n0` gives the board's first
 controller a small network with a router at 10.0.2.2.

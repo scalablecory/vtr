@@ -177,49 +177,41 @@ library.
 
 <!-- example: examples/dwc2_pi.cpp#pi -->
 ```cpp
-namespace pi = vtr::bcm2835;
-using registers = vtr::regs::mmio_bus<>;
-using ram = vtr::aarch64::noncoherent_memory; // the controller does not see the caches
-using dma = vtr::machine::linear_dma_domain<ram>;
-using usb_host = vtr::dwc2::host<vtr::dwc2::splits<registers>, dma>;
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
 
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
 };
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-vtr::task<void> look(usb_host& host, vtr::exec::executor& time, bool& good) {
+template <class Usb>
+vtr::task<void> look(Usb& usb, vtr::exec::executor& time, bool& good) {
   static vtr::paged_buffer_pool<> memory{2048};
-  vtr::usb::hub_device hub(host, time, memory);
+  vtr::usb::hub_device hub(usb, time, memory);
   vtr::usb::device board;
   const auto started = co_await start_hub(hub, board);
   if (!started) {
-    vtr::aarch64::print("the board's hub: %s\n", text(started.error()));
+    hw::print("the board's hub: %s\n", text(started.error()));
     co_return;
   }
-  good = co_await list_sockets(hub, &vtr::aarch64::print);
+  good = co_await list_sockets(hub, &hw::print);
 }
 
-bool list_usb_of_pi() {
-  constexpr std::uint64_t ram_on_the_bus = 0xc000'0000; // where devices find address 0
-  alignas(64) static std::uint32_t words[16];
-  // The program's only one: a second one could take a late answer to this one for its own.
-  static pi::firmware<registers, ram> firmware(registers(0x3f00'b880), words, ram_on_the_bus);
-  if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))
-    vtr::aarch64::print("USB: the firmware does not say that it has power\n"); // it may have
-
-  static dma memory(dma::window{vtr::phys_addr{0}, vtr::dma_addr{ram_on_the_bus}, 1u << 30});
-  static usb_host host;
-  if (const auto started = host.init(registers(0x3f98'0000), memory); !started) {
-    vtr::aarch64::print("USB: %s\n", describe(started.error()));
+// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`.
+bool list_usb_of_pi(vtr::exec::executor& time, hw::idle_source& idle,
+                    interrupt_source& interrupts) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  static pi::usb_port usb(board); // a vtr::dwc2::host, with what the Pi's needs
+  try {
+    usb.start(); // the firmware switches it on
+  } catch (const vtr::failure& e) {
+    hw::print("USB: %s\n", e.what());
     return false;
   }
-
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  no_sleep idle;
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
   bool good = false;
-  vtr::exec::run(executor, look(host, executor, good), idle, host);
+  vtr::exec::run(time, look(usb, time, good), idle, interrupts, usb_line);
   return good;
 }
 ```
@@ -234,35 +226,29 @@ socket 4: 46f4:0001, a stick or a disk
 
 On a real board the network chip comes first, as "something else" in "socket 1".
 
-- **`splits` is what a Pi 3B needs.** Its hub runs at high speed, and most keyboards do
-  not. A controller has to ask such a hub for each of their packets in two steps, and
-  `dwc2::splits` around the registers adds that. Without it `enumerate_port` returns
+- **`pi::usb_port` is this library's `host`, with what a Pi's port needs.** Its `start()`
+  has the firmware switch the controller on, without which nobody answers. It knows that
+  the controller does not see the processor's caches, and finds the memory at another
+  address than the processor does. On another board all that is `init`'s to be told.
+- **It asks a fast hub in two steps.** The hub of a 3B runs at high speed, and most
+  keyboards do not. A controller has to ask such a hub for each of their packets twice,
+  and `dwc2::splits` around the registers adds that. Without it `enumerate_port` returns
   `unsupported` for every slow device. QEMU's hub is slow itself and needs no steps, so
   only our model has run them.
-- **The firmware has the switch.** The controller may have no power until
-  `set_power_domain` asks for it, and `init` then finds no controller. `firmware` stays the
-  program's only one: when it gets no answer in time, one may still come, into `words`.
-- **The controller does not see the processor's caches,** which `noncoherent_memory` takes
-  care of. It finds the memory at another address than the processor does, too: that is
-  `ram_on_the_bus`.
-- `host` is 35 KB large and the controller writes into it, so it is `static`.
-- **The loop never sleeps here.** The controller has an interrupt. A program that sleeps
-  gives `host` to `exec::run` all the same, which starts each request, and has a task that
-  waits for the interrupt, calls `host.poll()` and turns the interrupt on again, as
-  [this one](../../platforms/aarch64-kernel/demo/usb_demo.cpp) does. With a slow device
-  behind the hub it may come 8,000 times a second.
+- `usb` is 35 KB large and the controller writes into it, so it is `static`.
+- **The processor sleeps until the interrupt.** With a slow device behind the hub that may
+  come 8,000 times a second.
 
-The function wants a start-up that has mapped the memory from `0x3f00'0000` on as device
-memory, turned the caches on, called `vtr::aarch64::init_counter()`, and has memory for
-coroutines, exceptions and a console. Without the counter no time passes, and the program
-hangs. [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is one, and
-[calls it](../../platforms/aarch64-kernel/demo/guides_usb_demo.cpp). Link `vtr::bcm2835`
-and `vtr::aarch64` too.
+What the start-up has to do before is in
+[`raspberry-pi`'s guide](../raspberry-pi/USAGE.md#put-it-on-the-pi).
+[`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is one, and
+[calls it](../../platforms/aarch64-kernel/demo/guides_usb_demo.cpp). Link
+`vtr::raspberry-pi` and `vtr::aarch64` too.
 
 On a 3A+ or a Zero 2 W no hub is between. With a keyboard in the socket `start_hub`
 returns `unsupported`, and with nothing in it, after two seconds, `not_connected`.
-[`usb`'s guide](../../libraries/platform/usb/USAGE.md) has the program for one socket.
-With a hub of your own in it, this one works there too.
+`usb::sockets`, in [`usb`'s guide](../../libraries/platform/usb/USAGE.md), takes both
+kinds of board. With a hub of your own in the socket, this one works there too.
 
 On another maker's chip with this controller, give `init` a third argument, often
 `vtr::dwc2::bits::gahbcfg_hbstlen_incr4`. Without it the setting is the Pi's. The part
@@ -271,8 +257,11 @@ controller is refused, as `no_device`.
 
 ## Read a keyboard in any socket
 
-`usb::hub_watcher`, from `<vtr/usb/hub_watch.hpp>`, looks at the hub for you, and tells an
-object of yours what comes and goes. This one reads the first keyboard:
+The short way is `usb::keyboards`, which
+[`usb`'s guide](../../libraries/platform/usb/USAGE.md#read-every-keyboard) shows. This is
+the way below it, for a program that does something else with a device than the ready
+objects do. `usb::hub_watcher`, from `<vtr/usb/hub_watch.hpp>`, looks at the hub for you,
+and tells an object of yours what comes and goes. This one reads the first keyboard:
 
 <!-- example: examples/dwc2_keys.cpp#sink -->
 ```cpp
@@ -403,11 +392,12 @@ i
 socket 5: gone
 ```
 
-- **`connected` returns true for a device that it keeps,** also when it only lists it. Only
-  then does `disconnected` come for it. One object may keep the devices of several sockets.
-- **After false, also after an error, the socket is off** until its device is pulled out and
-  something is plugged in, the same one or another. So this object does not notice a second
-  keyboard when the first one goes.
+- **`connected` returns true for a device that it keeps,** also when it only lists it.
+  Only then does `disconnected` come for it. One object may keep the devices of several
+  sockets.
+- **After false, also after an error, the socket is off** until its device is pulled out
+  and something is plugged in, the same one or another. So this object does not notice a
+  second keyboard when the first one goes.
 - **On a real Pi 3B `connected` hears of port 1 too,** and false turns the network chip
   off. A program that wants the network returns true there, and starts
   [`lan95xx`](../lan95xx/README.md) on it.
@@ -431,9 +421,10 @@ met.
 ## When it goes wrong
 
 `init` returns why the controller does not start, as a value of `dwc2::init_error`, and
-`describe` says it in words for the person who runs the program. This has memory that the controller cannot reach, then a stick that says "not yet" to
-everything, one whose answers do not arrive, and at last a hub that is lost, first while
-the program looks at its sockets, and then before it starts:
+`describe` says it in words for the person who runs the program. This has memory that the
+controller cannot reach, then a stick that says "not yet" to everything, one whose answers
+do not arrive, and at last a hub that is lost, first while the program looks at its
+sockets, and then before it starts:
 
 <!-- example: examples/dwc2_faults.cpp#faults -->
 ```cpp
@@ -501,15 +492,15 @@ the board's hub: not connected
 
 `on.hub.plug(3, &keyboard)` and `on.hub.unplug(3)` are somebody's hand, and with
 `on.world.after` they come in the middle of a program. Its times are
-`vtr::time::milliseconds`, and `on.run` returns when the program ends, whether they came or
-not. `on.hub.plug` is for the board's hub; for a board without one, give `on.chip.attach`
-the device. The models of a keyboard, a stick, a network adapter and of devices that break
-are `usb`'s. A program may have several of each, and plug one in again after it was pulled
-out. `keyboard.type(0x0b)` presses the key with that number, an h.
+`vtr::time::milliseconds`, and `on.run` returns when the program ends, whether they came
+or not. `on.hub.plug` is for the board's hub; for a board without one, give
+`on.chip.attach` the device. The models of a keyboard, a stick, a network adapter and of
+devices that break are `usb`'s. A program may have several of each, and plug one in again
+after it was pulled out. `keyboard.type(0x0b)` presses the key with that number, an h.
 
 `on.chip.violations` lists each rule of the controller that the driver broke, and
-`on.memory_access.mismatched` counts memory given back wrongly. There should be none of either.
-`on.chip.tt` makes the hub slow, busy or forgetful with slow devices.
+`on.memory_access.mismatched` counts memory given back wrongly. There should be none of
+either. `on.chip.tt` makes the hub slow, busy or forgetful with slow devices.
 
 With QEMU, `-M raspi3b -device usb-hub,port=1 -device usb-kbd,port=1.3` has a keyboard in
 the third socket.
@@ -519,22 +510,11 @@ the third socket.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 Everything that `usb` can drive works on QEMU's Pi, and slow devices behind a fast hub
-work on our model of one. The first keyboard on a real Pi 3B is what is missing most.
+work on our model of one. This guide keeps the hub in your hands: four calls come before
+the first socket, and you give out the addresses. `usb::sockets` does both by itself. The
+first keyboard on a real Pi 3B is what is missing most.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
-  breaks 1: four calls come before the first socket. Wanted:
-  `const auto hub = co_await usb::start_hub(host, time);`.
-- `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1` breaks 1:
-  the program gives out the addresses. Wanted: `hub.meet(socket)`, which takes a free one.
-- `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {` breaks 1:
-  fifty lines around a keyboard. Wanted: `usb::keyboards keys(hub)` that reads every
-  keyboard there is.
-- `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: power, bus
-  addresses and caches are the board's, and every program writes them again. Wanted:
-  `pi::usb_port port(clock)`.
-- `struct no_sleep { // the loop asks again and again` breaks 4: the controller's
-  interrupt is the program's to carry to `poll`. Wanted: the interrupt in `init`.
 - "Isochronous transfers, high-bandwidth endpoints" breaks 4: headsets and cameras do not
   work. Wanted: isochronous transfers.

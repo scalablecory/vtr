@@ -1,0 +1,6 @@
+drive 1: 512 MB, in blocks of 512 bytes
+  no partitions
+drive 2: the drive is there and does not get ready in the time that it asked for
+drive 3: the drive's blocks carry extra bytes, which this driver cannot use: format it without
+drive 4: 512 MB, in blocks of 512 bytes
+the drive stopped answering and was switched off: it can be started again

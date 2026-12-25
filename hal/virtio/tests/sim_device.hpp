@@ -18,74 +18,14 @@
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/net/segmentation.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
 
 namespace vtr::virtio::testing {
 
-// A machine::dma_domain over host memory (device addresses are host pointers) that keeps
-// the books an IOMMU or bounce-buffer domain would: each mapping is a resource the driver
-// must give back with the direction it took it with.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-
-  long live = 0;        // lease mappings held now
-  long live_static = 0; // map_static regions held now
-  long capacity = -1;   // lease mappings available (-1: unlimited); past it: exhausted
-  long refused = 0;     // maps refused (exhausted)
-  long mismatched = 0;  // unmaps of an unmapped lease, or with another direction
-  std::map<const std::byte*, direction> held;
-  // A lease's mapping is a copy, made at map and written back at unmap, as with a bounce
-  // pool: bytes a from_device mapping covers and the device does not write are lost.
-  bool bounce = false;
-  std::map<const std::byte*, std::vector<std::byte>> copies;
-
-  static dma_addr address_of(const void* p) noexcept {
-    return dma_addr{reinterpret_cast<std::uintptr_t>(p)};
-  }
-  std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
-    if (capacity >= 0 && live >= capacity) {
-      ++refused;
-      return std::unexpected(machine::dma_error::exhausted);
-    }
-    const auto r = machine::dma_range(l);
-    if (!held.emplace(r.data(), d).second)
-      ++mismatched; // mapped twice without an unmap
-    ++live;
-    if (bounce) {
-      auto& copy = copies[r.data()];
-      copy.assign(r.begin(), r.end());
-      if (d == direction::from_device)
-        std::ranges::fill(copy, std::byte{0xd3});
-      return address_of(copy.data());
-    }
-    return address_of(r.data());
-  }
-  void unmap(const lease& l, direction d) noexcept {
-    const auto it = held.find(machine::dma_range(l).data());
-    if (it == held.end() || it->second != d)
-      ++mismatched;
-    if (it != held.end())
-      held.erase(it);
-    if (const auto c = copies.find(machine::dma_range(l).data()); c != copies.end()) {
-      if (d != direction::to_device)
-        std::ranges::copy(c->second, machine::dma_range(l).data());
-      copies.erase(c);
-    }
-    --live;
-  }
-  bool refuse_static = false; // memory outside the device's reach
-  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) noexcept {
-    if (refuse_static)
-      return std::unexpected(machine::dma_error::unaddressable);
-    ++live_static;
-    return address_of(s.data());
-  }
-  void unmap_static(std::span<const std::byte>) noexcept { --live_static; }
-};
-static_assert(machine::dma_domain<host_dma>);
+using machine::testing::host_dma;
 
 class sim_net_device {
 public:

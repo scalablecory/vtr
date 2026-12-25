@@ -214,7 +214,8 @@ TEST_CASE("usb stick: an exchange during a write fails one flush, and no other")
   CHECK(x.two.disk.contains(7));
 }
 
-// One read of the stick whose first transfer fails; the stick is pulled out `after` it, or stays.
+// One read of the stick that fails: its first `failing` transfers do, or the stick was `pulled` out
+// and the hub has not said so yet.
 struct failed_read {
   std::optional<io::error> end;
   std::int64_t ms = 0; // how long it took
@@ -229,7 +230,7 @@ struct failed_read {
     }
     out.ms = (x.bed->ex.now() - begin).ns / 1'000'000;
   }
-  explicit failed_read(std::optional<int> after) {
+  failed_read(unsigned failing, bool pulled) {
     bed b;
     socket_case x(b);
     x.hub.plug(1, &x.one);
@@ -238,25 +239,29 @@ struct failed_read {
     x.go(1500);
     CHECK(usb::testing::detail::find_now(x).has_value());
     socket_case::ended hook;
-    b.hc.fail_next = 1;
-    x.beside(read(x, *this), hook);
-    if (after) {
-      x.go(*after);
-      CHECK(!hook.done);
+    b.hc.fail_next = failing;
+    if (pulled)
       x.hub.unplug(1);
-    }
+    x.beside(read(x, *this), hook);
     x.go(1000);
     CHECK(hook.done);
   }
 };
 
 TEST_CASE("usb stick: a request that failed just before the pull was seen says not_connected") {
-  const failed_read pulled(100);
+  const failed_read pulled(0, true);
   CHECK(pulled.end == io::error::not_connected);
   CHECK(pulled.ms < 740);
-  const failed_read stays(std::nullopt);
+}
+
+TEST_CASE("usb stick: a request that fails while the stick is there says so at once") {
+  const failed_read stays(1, false);
   CHECK(stays.end == io::error::io_failure);
-  CHECK(stays.ms >= 740);
+  CHECK(stays.ms < 20);
+  // Asked whether it is there, it does not answer either.
+  const failed_read mute(2, false);
+  CHECK(mute.end == io::error::io_failure);
+  CHECK(mute.ms >= 740);
 }
 
 TEST_CASE("usb socket: a way in words, to the longest there is") {

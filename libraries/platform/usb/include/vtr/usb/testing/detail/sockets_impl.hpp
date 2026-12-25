@@ -608,16 +608,9 @@ void pulled_while_asked(Case& x) {
   x.expect(!x.disk.plugged() && x.is(x.in(1), event::left), "and is gone");
 }
 
-} // namespace detail
-
-template <class Empty, class Make>
-std::string sockets_contract(Make make) {
-  using bed_type = typename std::invoke_result_t<Make&>::element_type;
-  std::string failed;
-  const auto on = [&](const std::string& name, auto body) {
-    if (failed.empty())
-      failed = detail::sockets_on(make, name, body);
-  };
+// The parts of the contract (sockets_part). `on(name, body)` runs a case.
+template <class Bed>
+void devices_part(auto& on) {
   on("hubs in a row", [](auto& x) { detail::hubs_in_a_row(x); });
   on("offered again", [](auto& x) { detail::offered_again(x); });
   for (const unsigned at : {0u, 2u})
@@ -634,11 +627,13 @@ std::string sockets_contract(Make make) {
        [&](auto& x) { detail::unwanted_stick(x, throws); });
   on("the wrong stick beside the right one", [](auto& x) { detail::unwanted_then_wanted(x); });
   on("a stick pulled out while it is asked", [](auto& x) { detail::pulled_while_asked(x); });
-  using bed_case = detail::socket_case<bed_type>;
+  using bed_case = detail::socket_case<Bed>;
   for (const socket at : {bed_case::in(), bed_case::in(1), bed_case::in(3, 2)})
     on(std::string("a throw at ") + text(at).c_str(),
        [&](auto& x) { detail::taker_throws(x, at); });
-  constexpr int coarse = requires { bed_type::turn; } ? 7 : 1; // such a bed has many turns
+}
+
+void broken_hub_part(auto& on, int coarse) {
   for (const breaks how : {breaks::stall, breaks::error, breaks::silent, breaks::lost_answer}) {
     bool reached = true;
     for (unsigned at = 0; at < 14 && reached; at += coarse == 1 ? 1 : 3)
@@ -646,19 +641,49 @@ std::string sockets_contract(Make make) {
              std::to_string(at),
          [&](auto& x) { reached = detail::breaking_hub(x, how, at); });
   }
+}
+
+void stop_part(auto& on, int coarse) {
   for (std::int64_t at = 0; at <= 1500; at += 30 * coarse) {
     on("a stop at " + std::to_string(at), [&](auto& x) { detail::sockets_stopped(x, at, false); });
     on("a halt at " + std::to_string(at), [&](auto& x) { detail::sockets_stopped(x, at, true); });
   }
+}
+
+template <class Empty>
+void no_frames_part(auto& on, int coarse, std::string& failed) {
   for (const bool going : {false, true}) {
     bool reached = true;
     int at = 0;
-    for (; reached && failed.empty(); at += 7 * coarse)
+    // A third of the time without frames at most, so that each task meets it.
+    for (; reached && failed.empty(); at += coarse == 1 ? 7 : 200)
       on("no frames from turn " + std::to_string(at) + (going ? " of a loss" : " of a hub"),
          [&](auto& x) { reached = detail::sockets_without_frames<Empty>(x, at, going); });
     if (failed.empty() && at < 50)
       failed = "too few turns without frames";
   }
+}
+
+} // namespace detail
+
+template <class Empty, class Make>
+std::string sockets_contract(Make make, sockets_part part) {
+  using bed_type = typename std::invoke_result_t<Make&>::element_type;
+  constexpr int coarse = requires { bed_type::turn; } ? 7 : 1; // such a bed has many turns
+  std::string failed;
+  const auto on = [&](const std::string& name, auto body) {
+    if (failed.empty())
+      failed = detail::sockets_on(make, name, body);
+  };
+  const auto runs = [part](sockets_part one) { return part == sockets_part::all || part == one; };
+  if (runs(sockets_part::devices))
+    detail::devices_part<bed_type>(on);
+  if (runs(sockets_part::broken_hub))
+    detail::broken_hub_part(on, coarse);
+  if (runs(sockets_part::stop))
+    detail::stop_part(on, coarse);
+  if (runs(sockets_part::no_frames))
+    detail::no_frames_part<Empty>(on, coarse, failed);
   return failed;
 }
 

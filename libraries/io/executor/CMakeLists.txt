@@ -19,6 +19,8 @@ if(TARGET timer_owner_test)
 endif()
 vtr_test(NAME executor_interrupt_gate_test SOURCES tests/executor_interrupt_gate_test.cpp
   DEPS executor simulation)
+vtr_test(NAME executor_on_line_test SOURCES tests/executor_on_line_test.cpp
+  DEPS executor simulation)
 # The count of waits that serve nothing (VTR_DEBUG_CHECKS), which changes the source's size.
 vtr_test(NAME executor_interrupt_spin_test SOURCES tests/executor_interrupt_spin_test.cpp
   DEPS executor simulation)

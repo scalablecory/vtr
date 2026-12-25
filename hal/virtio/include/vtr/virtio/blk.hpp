@@ -84,6 +84,13 @@ struct blk_config {
   // The largest transfer offered to callers (geometry().max_transfer_blocks), further
   // bounded by the device's size_max.
   std::uint32_t max_transfer_bytes = 1u << 20;
+
+  // Whether init takes it as it is written. Otherwise init rounds queue_size down to one that is
+  // valid, or fails for one below 4, and offers one block at least.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return queue_size >= 4 && queue_size <= blk_max_queue && std::has_single_bit(queue_size) &&
+           max_transfer_bytes >= 512;
+  }
 };
 
 struct blk_stats {

@@ -12,9 +12,11 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vtr/core/failure.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/topology.hpp>
+#include <vtr/platform/pci_devices.hpp>
 #include <vtr/platform/platform.hpp>
 
 // The guides' functions.
@@ -22,14 +24,14 @@ std::optional<vtr::devicetree::blob> tree_at(const std::byte* address);
 std::optional<vtr::devicetree::reg_entry> first_memory(const vtr::devicetree::blob& tree);
 std::optional<vtr::pci::address> find_network_card(volatile std::uint32_t* window, unsigned buses);
 bool hello_at(std::uintptr_t address);
-std::optional<vtr::pci::resource> find_usb(vtr::pci::ecam_access config,
-                                           const vtr::pci::resources& free);
+void give_addresses(vtr::pci::ecam_access config, const vtr::pci::resources& free);
 struct plugged_in { // mirrored in hal/xhci/examples/xhci_ports.hpp: change both
   unsigned port, usb_version;
   std::uint16_t vendor, product;
   std::string_view kind;
 };
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
+bool show_usb(vtr::platform::pci_machine& pc, vtr::exec::executor& time,
+              vtr::platform::idle_source& idle, void (*show)(const plugged_in&));
 struct thermometer;
 void greenhouse(const thermometer* sensor);
 int till_on_virt(int wanted, void (*sell)(std::string_view code));
@@ -40,6 +42,12 @@ std::array<std::array<char, 14>, 2> codes{}; // what the till sold, each with a 
 std::size_t sold_codes = 0;
 
 void sold(std::string_view code) { code.copy(codes[sold_codes++].data(), code.size()); }
+
+void print_device(const plugged_in& device) {
+  vtr::platform::print("guides: usb: port %u, USB %u: %04x:%04x, %s\n", device.port,
+                       device.usb_version, device.vendor, device.product,
+                       device.kind.data()); // a view of a literal
+}
 
 } // namespace
 
@@ -83,18 +91,18 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
 
-  const auto usb = find_usb(pci_config(), pci_resources());
-  const auto at = usb ? pci_bridge().to_phys(bus_addr{usb->base}, usb->size) : std::nullopt;
-  if (!at || !pci_dma() || !map_mmio(*at, usb->size)) {
-    print("guides: no USB controller\n");
-    return 1;
-  }
-  const bool runs = show_usb(at->value, usb->size, [](const plugged_in& device) {
-    print("guides: usb: port %u, USB %u: %04x:%04x, %s\n", device.port, device.usb_version,
-          device.vendor, device.product, device.kind.data()); // a view of a literal
-  });
-  if (!runs) {
-    print("guides: the USB controller does not run\n");
+  give_addresses(pci_config(), pci_resources());
+  try {
+    counter_clock clock;
+    exec::executor time{time::clock_ref(clock)};
+    idle_source idle;
+    pci_machine machine = pci_devices();
+    if (!show_usb(machine, time, idle, &print_device)) {
+      print("guides: the USB controller has stopped\n");
+      return 1;
+    }
+  } catch (const failure& e) {
+    print("guides: %s\n", e.what());
     return 1;
   }
 

@@ -13,34 +13,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <expected>
-#include <map>
+#include <span>
 #include <vector>
-#include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/nvme/nvme.hpp>
 
 namespace vtr::nvme::testing {
 
-// A machine::dma_domain over host memory that keeps the books an IOMMU would.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-  long live = 0, live_static = 0;
-  long capacity = -1; // lease mappings available (-1: unlimited)
-  long refused = 0, mismatched = 0;
-  std::map<const std::byte*, direction> held;
-  // A lease's mapping is a copy, made at map and written back at unmap, as with a bounce
-  // pool: bytes a from_device mapping covers and the device does not write are lost.
-  bool bounce = false;
-  std::map<const std::byte*, std::vector<std::byte>> copies;
-
-  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction dir) noexcept;
-  void unmap(const lease& buffer, direction dir) noexcept;
-  std::expected<dma_addr, machine::dma_error>
-  map_static(std::span<const std::byte> memory) noexcept;
-  void unmap_static(std::span<const std::byte>) noexcept { --live_static; }
-};
-static_assert(machine::dma_domain<host_dma>);
+using machine::testing::host_dma;
 
 // The drive that is simulated, and the faults it has.
 struct sim_options {
@@ -60,8 +40,11 @@ struct sim_options {
   std::uint16_t metadata = 0;        // the LBA format's MS
   int flbas_index = -1;              // FLBAS as reported (-1: 0)
   std::uint8_t nlbaf = 0;            // 0-based
+  std::uint8_t timeout_500ms = 2;    // CAP.TO
   // Faults.
   bool absent = false;          // every register reads all ones
+  bool slow_ready = false;      // CSTS.RDY becomes 1 with become_ready(), and not at once
+  int answers = -1;             // commands that it answers before it goes mute (-1: all)
   bool never_ready = false;     // CSTS.RDY never becomes 1
   bool never_disable = false;   // CSTS.RDY never returns to 0
   bool fatal_on_enable = false; // CSTS.CFS with RDY
@@ -107,8 +90,21 @@ public:
   bool stale_phase = false; // completions are written with the phase of the previous lap
   int force_status = -1;    // every I/O completion carries this status field (-1: real)
 
-  // Posts what is held (newest first if `reverse`).
+  // The drive's facts and faults, which may change while it runs.
+  [[nodiscard]] options& chosen() { return o_; }
+  // Posts what is held (newest first if `reverse`), or the first answer of it.
   void release();
+  void release_one();
+  // With slow_ready: whether it was enabled and is not ready, and the end of that.
+  [[nodiscard]] bool getting_ready() const { return getting_ready_; }
+  void become_ready();
+  // A reset from outside, or the loss of its power: it is disabled and has forgotten its queues.
+  // What it stores stays.
+  void reset();
+  // Whether an answer that was posted waits for the driver to take it (the head's doorbell).
+  [[nodiscard]] bool answer_waits() const { return cq_[1].exists && cq_[1].tail != cq_[1].head; }
+  // Whether the I/O completion queue was created with interrupts, by vector 0.
+  [[nodiscard]] bool interrupts_wanted() const { return interrupts_wanted_; }
   // Writes a completion entry of the controller's choosing to the I/O completion queue.
   void inject(std::uint16_t cid, std::uint16_t sqid, std::uint16_t sqhd, std::uint16_t status,
               bool right_phase = true);
@@ -153,6 +149,8 @@ private:
   static std::uint64_t r64(std::uint64_t a) { return r32(a) | (std::uint64_t{r32(a + 4)} << 32); }
 
   void doorbell(std::uint32_t off, std::uint32_t v);
+  // Whether it answers the command that it took now: `answers` counts down.
+  bool still_answers();
 
   // Writes `a` to completion queue q.
   void post(std::uint16_t q, const answer& a, bool right_phase = true);
@@ -174,6 +172,7 @@ private:
   std::uint32_t cc_ = 0, aqa_ = 0;
   std::uint64_t asq_ = 0, acq_ = 0;
   bool ready_ = false, fatal_ = false, shutdown_done_ = false;
+  bool getting_ready_ = false, interrupts_wanted_ = false;
   queue sq_[2]{}, cq_[2]{};
   std::vector<answer> pending_;
 };

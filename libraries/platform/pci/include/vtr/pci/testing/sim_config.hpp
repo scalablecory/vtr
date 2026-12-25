@@ -233,6 +233,7 @@ public:
   void wmask32(std::size_t i, unsigned off, std::uint32_t m) { put(f_[i].wmask, off, m); }
   void w1c32(std::size_t i, unsigned off, std::uint32_t m) { put(f_[i].w1c, off, m); }
   function& at(std::size_t i) { return f_[i]; }
+  [[nodiscard]] const function& at(std::size_t index) const { return f_[index]; }
   [[nodiscard]] std::size_t size() const { return count_; }
   // The address hardware would answer function i at now (through the bus numbers its
   // bridges hold), or nothing if it is unreachable.

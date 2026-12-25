@@ -172,7 +172,9 @@ TEST_CASE("timebase text: 20,000 moments read as the C library writes them") {
       continue; // some C libraries know no moment before 1970
     std::tm tm{};
 #ifdef _WIN32
-    gmtime_s(&tm, &shown);
+    if (shown > 32'535'215'999)
+      continue; // Windows' knows none after the year 3000, and ends the program when asked
+    REQUIRE(gmtime_s(&tm, &shown) == 0);
 #else
     gmtime_r(&shown, &tm);
 #endif

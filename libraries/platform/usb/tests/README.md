@@ -44,7 +44,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 50 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 51 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
@@ -63,7 +63,7 @@ the simulated host and stick, in virtual time with a bound on the loop's turns:
   status that stalls or is empty once and for ever, one that never comes, a stick that
   stops answering and comes back, a controller that hangs in the recovery, a bus error at
   each stage, a stick pulled out while it reads and while it writes, a canceled request,
-  two requests at once.
+  two requests at once, and `present()` with and without a request on the way.
 
 `dwc2_storage_test` (8 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
 out and a lost status over the register models, the first also 8-byte packets. Their
@@ -178,6 +178,15 @@ stick exchanged during a write, a read that failed just before the pull, the fra
 waiting hub holds, and the words for sockets and devices. On `xhci`'s model a hub of USB 3
 has both its halves.
 
+## usb_keyboards_test
+
+`tests/usb_keyboards_test.cpp`, 9 cases of `keyboards` under `sockets`, over the simulated
+host with a hub: the keys of two keyboards in order, each with its socket; one pulled out
+with keys waiting, and back; a full queue; a wait that is canceled, and a second one; a
+keyboard that refuses the boot protocol, or finds no buffer or no memory, asked again
+once a second; a device that is no keyboard; the end of the controller. The mutation
+entries are in `keyboards_mutations.json`.
+
 ## Frames
 
 `usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames`,
@@ -185,6 +194,7 @@ has both its halves.
 `usb_mass_storage_test`, `usb_shared_bus_test`, `usb_root_watch_test` and
 `usb_sockets_test` to `frames.json`, `mass_storage_frames.json`,
 `shared_bus_frames.json`, `root_watch_frames.json` and `sockets_frames.json`.
+`usb_keyboards_frames` does so for `usb_keyboards_test`, with `keyboards_frames.json`.
 
 ## On QEMU
 

@@ -82,9 +82,10 @@ struct thermometer {
 };
 
 vtr::task<void> watch(vtr::exec::executor& executor, const thermometer* sensor) {
+  const auto before = a64::interrupts_taken().timer;
   for (int second = 1; second <= 3; ++second) {
     co_await executor.sleep_for(vtr::time::seconds(1));
-    const unsigned long long alarms = a64::interrupts_taken().timer;
+    const unsigned long long alarms = a64::interrupts_taken().timer - before;
     a64::print("second %d, timer interrupts: %llu\n", second, alarms);
   }
   a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?
@@ -172,9 +173,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: every image
   begins with a clock, an executor and an idle source, always the same three. Wanted:
   `vtr::platform::run(watch(sensor));`.
-- `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: `print`
-  takes the types of C, and a 64-bit number has to be made one. Wanted: a `print` that
-  knows its arguments.
+- `const unsigned long long alarms = a64::interrupts_taken().timer - before;` breaks 1:
+  `print` takes the types of C, and a 64-bit number has to be made one. Wanted: a `print`
+  that knows its arguments.
 - "naming the place of a fault" breaks 2: the report has the address, and the reader does
   the subtraction. Wanted: the function and the line in the report, or a tool that reads
   it.
