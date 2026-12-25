@@ -152,12 +152,38 @@ Besides the contract: what the sink throws comes out of `run()`, a configuration
 than `scratch`, `scratch` after refused frames and stops, and on `xhci`'s model a stick
 that moves from a socket's USB 2 half to the other, and one exchanged between two looks.
 
+## usb_sockets_test
+
+`tests/usb_sockets_test.cpp` runs `vtr/usb/testing/sockets.hpp`'s contract for `sockets`
+and `stick` over the simulated host. `xhci_sockets_test` and `dwc2_sockets_test` run it
+over the register models. The mutation entries are in `sockets_mutations.json`.
+
+- Two hubs in a row with a device on each: each is told once, with its socket, when it
+  comes, goes in part and comes again.
+- What nobody took is offered again when a taker lets go, and when one wishes so.
+- A mute device on a hub, and when its neighbour is told.
+- A hub that stalls, fails, falls silent or loses an answer at each of its requests works
+  all the same or is told as failed, once, and the next one in its socket works. (Over
+  DWC2, whose bed has a turn each 125 us, every third request.)
+- A hub that is lost while it is plugged in; no coroutine frame for a while from each turn
+  on; a stop, and the end of the controller, at each moment of a hub's life; a taker that
+  throws; no address left.
+- A stick at work behind two hubs, one of which is pulled out, and the next stick; two
+  sticks, with the first pulled out; one that the program's choice turns down, by its
+  answer or a throw; one pulled out while the choice reads it.
+
+Besides the contract: a hub of USB 3 and the sixth in a row, a port that somebody else has
+enabled, a second `run()` after a stop and one after the controller has started again, a
+stick exchanged during a write, and the words for sockets and devices. On `xhci`'s model a
+hub of USB 3 has both its halves.
+
 ## Frames
 
-`usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames` and
-`usb_root_watch_frames` hold the frames of `usb_test`, `usb_mass_storage_test`,
-`usb_shared_bus_test` and `usb_root_watch_test` to `frames.json`,
-`mass_storage_frames.json`, `shared_bus_frames.json` and `root_watch_frames.json`.
+`usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames`,
+`usb_root_watch_frames` and `usb_sockets_frames` hold the frames of `usb_test`,
+`usb_mass_storage_test`, `usb_shared_bus_test`, `usb_root_watch_test` and
+`usb_sockets_test` to `frames.json`, `mass_storage_frames.json`,
+`shared_bus_frames.json`, `root_watch_frames.json` and `sockets_frames.json`.
 
 ## On QEMU
 

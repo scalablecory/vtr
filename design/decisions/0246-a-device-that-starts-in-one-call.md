@@ -206,7 +206,18 @@ claimed.
   enumerates, which closes the open item under `usb::root_watcher`. The address is the
   highest free one of the shared bus.
   - **A hub that does not start is told as `failed(socket, why)`**, and so is one that is
-    lost to an error while it is plugged in. What was behind it is told as gone first.
+    lost to an error while it is plugged in. What was behind it is told as gone first, and
+    its task ends: it is met again after it was pulled out.
+  - **Without memory for a hub or a device, `failed` says `no_buffer_space`, once**, and it
+    is tried again until there is some. For this `hub_watcher` changed: a port that gets no
+    memory no longer holds up the hub's other ports.
+  - **`run()` ends for good after a stop.** The devices stay as they are, but who had them
+    is forgotten with the hubs' tasks, so a second `run()` panics and says to make a new
+    object. After the controller has stopped, everything was told as gone and `run()` may
+    begin again.
+  - **What a taker throws** is kept while the hubs' tasks end, and leaves through `run()`:
+    a named boundary (0096 item 17). It holds one of an image's four exception slots for
+    that time, which has a bound: the requests are canceled first.
   - **A hub of USB 3 is two hubs**, and ours is a driver for the one of USB 2. The other
     half is told as `failed` with `unsupported`, at the number that its socket has for
     USB 3. By the specification the devices behind it then connect at the speed of USB 2,
@@ -233,10 +244,16 @@ claimed.
   - **The program can say which stick it means**: `usb::stick stick(host, time, wanted)`,
     where `wanted(disk, socket)` is a coroutine of the program's that may read the stick
     and returns whether it is the one. `find_medium()` asks it once for each stick that
-    came. One that is not wanted, or that `wanted` threw on, is given up until it is
-    pulled out, and the next that waits is asked. When there is no other, `find_medium()`
-    gives what `wanted` threw, or `not_connected`. `give_up()` does the same at any time.
-    A stick that one object has given up is not offered to a second one.
+    came. One that is not wanted is given up until it is pulled out, and the next that
+    waits is asked; `not_connected` when there is no other. `give_up()` does the same at
+    any time. A stick that one object has given up is not offered to a second one.
+  - **What `wanted` throws comes out of `find_medium()` at once**, and that stick is given
+    up too. The accepted text kept it until every other stick was asked. That would hold
+    an exception across suspensions, and a program whose own stick could not be read would
+    get another stick and no word about the first. The next call asks the next stick.
+  - **A request that fails waits up to `gone_limit` (0.5 s)** to learn whether the stick
+    was pulled out, and says `not_connected` then. A hub reports a pull a moment after the
+    request has failed, and the program would read `io_failure` for a stick in its hand.
   - **What a program can know of the stick that it was started from.** Today only what is
     on it: the start-up file `/EFI/BOOT/BOOTX64.EFI`. The diary leaves each stick with
     that file alone, and so an installer that the person meant as well. The firmware of a
@@ -281,7 +298,7 @@ claimed.
 | `controller.start` | as `xhci`'s `init`: some pages, by what the controller asks | no | item 2 |
 | `io::link_change` | nothing | one, until the change | `canceled` returned; the card's failure thrown |
 | `exec::on_line` | nothing | no | nothing |
-| `usb.run` | one buffer while it runs; for each hub its frame and one buffer | one, and one for each hub | nothing; a taker's own throw comes out |
+| `usb.run` | one buffer while it runs; for each hub its frame and one buffer | one, and one for each hub | `out_of_space` if it cannot begin; a taker's own throw comes out |
 | `keys.pressed` | nothing; for each keyboard its task's frame and one buffer | no | `canceled` returned |
 | `stick.find_medium` | nothing | one, over the disk's and the program's `wanted` | `io::result`, as `usb::msc::disk`; what `wanted` threw |
 | `board`, `card_slot.start`, `usb_port.start` | nothing | no | item 2; the firmware's |

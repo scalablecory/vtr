@@ -40,6 +40,12 @@ it in use.
   is told of each device with its address and configuration, of each that is gone, and of
   each that failed two tries. A mute device holds up another port by 1.5 s at most, and
   has itself the full time of USB in its second try.
+- `usb::sockets`: every device in every socket of a controller, directly or behind hubs in
+  a row, offered to the program's takers in their order (decision 0246). A hub is served
+  by a task of its own, and a device that nobody wants is offered again when a taker lets
+  go of another. `usb::socket` says where a device is, `usb::text` says it in words.
+- `usb::stick`: a taker that is a block device, whichever stick is plugged in: the first
+  one, or the one that the program's coroutine recognizes by reading it.
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
@@ -93,6 +99,13 @@ Footprint gate: `usb_footprint`.
 - `include/vtr/usb/root_watch.hpp`: `root_watcher`, `place`, `root_watch_stats` and the
   `port_sink`, `numbered_ports` and `watched_controller` concepts;
   `include/vtr/usb/detail/root_watch_impl.hpp` has its bodies.
+- `include/vtr/usb/socket.hpp`: `socket`, `text`, `name_of`;
+  `include/vtr/usb/detail/socket_impl.hpp` has their bodies.
+- `include/vtr/usb/sockets.hpp`: `sockets`, what a taker is (`device_taker`,
+  `device_teller`, `wish`) and `buffer_source`; `include/vtr/usb/detail/sockets_impl.hpp`
+  has its bodies.
+- `include/vtr/usb/stick.hpp`: `stick` and `stick_choice`;
+  `include/vtr/usb/detail/stick_impl.hpp` has its bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
@@ -124,6 +137,9 @@ Footprint gate: `usb_footprint`.
 - `include/vtr/usb/testing/root_watch.hpp`: what a `root_watcher` owes its program, over
   any controller's test bed; `include/vtr/usb/testing/detail/root_watch_impl.hpp` has its
   bodies.
+- `include/vtr/usb/testing/sockets.hpp`: what `sockets` and `stick` owe their program, over
+  any controller's test bed; `include/vtr/usb/testing/detail/sockets_impl.hpp` has its
+  bodies.
 - `include/vtr/usb/testing/storage_rig.hpp`: a disk, a stick model and their buffers over
   any controller's test bed.
 - `tests/usb_mass_storage_test.cpp` is a test of its own, as is `tests/hid_test.cpp`:
@@ -136,6 +152,7 @@ Footprint gate: `usb_footprint`.
   `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
 - `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.
 - `tests/usb_root_watch_test.cpp`: `root_watcher` on a controller with one port.
+- `tests/usb_sockets_test.cpp`: `sockets` and `stick` on a controller with one port.
 
 ## Ownership, cancellation, allocation
 
@@ -239,6 +256,14 @@ of a lost hub are told gone in the same way, before `run` returns; if it is stop
 `taken()` has those that the sink was not told of. `root_watcher::run` is one too, for its
 own frames and the sink's `disconnected()`; what the sink's `connected()` and `failed()`
 throw comes out of it, and the next `run()` goes on.
+
+`sockets::run` is a boundary for any exception that a taker's `connected()`, `failed()` or
+`wish()` throws: the first is kept as an `exception_ptr` while the hubs' tasks end, which
+holds one slot of an image's exception pool, and leaves through `run()`; later ones are
+dropped. A refused frame or an empty pool inside it is not thrown: the device is told once
+as `failed(no_buffer_space)` and tried again. `run()` itself throws `out_of_space` when it
+has no buffer or frame to begin with. `stick::find_medium()` passes on what the program's
+choice throws, and that stick is given up.
 
 An `enumerate` that ends early in any way may leave the device at address 0, where it
 would answer for the next one: its port is disabled before another is reset. `enumerate`
@@ -445,7 +470,8 @@ over the register models, and QEMU's `usb-storage` over both controllers with FA
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. The examples of the usage guide run as tests, and
+the root ports. `usb_sockets_test` (8 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+one for `sockets` and `stick`. The examples of the usage guide run as tests, and
 `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`.
 The cases of each test, and which mutation spec is its, are in `tests/README.md`.
 

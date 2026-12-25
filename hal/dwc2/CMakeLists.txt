@@ -12,12 +12,15 @@ vtr_test(NAME dwc2_next_port_test SOURCES tests/dwc2_next_port_test.cpp
   DEPS dwc2 executor pools simulation allocators)
 vtr_test(NAME dwc2_root_watch_test SOURCES tests/dwc2_root_watch_test.cpp
   DEPS dwc2 executor pools simulation allocators)
-foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test dwc2_root_watch_test)
+vtr_test(NAME dwc2_sockets_test SOURCES tests/dwc2_sockets_test.cpp
+  DEPS dwc2 executor pools simulation allocators)
+foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test dwc2_root_watch_test
+    dwc2_sockets_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each channel enable (0095)
     target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)
   endif()
 endforeach()
-foreach(t dwc2_next_port_test dwc2_root_watch_test)
+foreach(t dwc2_next_port_test dwc2_root_watch_test dwc2_sockets_test)
   if(TARGET ${t}) # a page source of its own (vtr/allocators/testing/refused_frames.hpp)
     set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
     target_compile_definitions(${t} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)

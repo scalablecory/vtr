@@ -1,0 +1,234 @@
+// usb::sockets and usb::stick over the simulated controller, which has one root port: the contract
+// (vtr/usb/testing/sockets.hpp), a hub of USB 3, one hub too many, a port that somebody else has
+// enabled, and the words for a socket and a device.
+#include <array>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vtr/allocators/testing/refused_frames.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/usb/sockets.hpp>
+#include <vtr/usb/stick.hpp>
+#include <vtr/usb/testing/sim_host.hpp>
+#include <vtr/usb/testing/sim_keyboard.hpp>
+#include <vtr/usb/testing/sockets.hpp>
+
+using namespace vtr;
+using usb::testing::hub_model;
+using usb::testing::detail::socket_event;
+
+namespace {
+
+// The simulated controller, which can stop.
+struct host : usb::testing::sim_host {
+  bool on = true;
+  [[nodiscard]] bool ready() const noexcept { return on; }
+};
+
+struct bed {
+  static constexpr std::array<unsigned, 1> numbers{1};
+  sim::world world;
+  sim::virtual_clock clock{world};
+  exec::executor ex{time::clock_ref(clock)};
+  host hc;
+  fixed_buffer_pool<2048, 8> pool;
+
+  host& controller() { return hc; }
+  void plug(int, usb::testing::function& f) {
+    f.bus_reset();
+    hc.attach(&f);
+  }
+  void unplug(int) { hc.detach(); }
+  bool poll() { return hc.poll(); }
+  void halt() {
+    hc.on = false;
+    hc.detach();
+    hc.shutdown();
+  }
+  lease buffer() { return pool.try_acquire(); }
+};
+using socket_case = usb::testing::detail::socket_case<bed>;
+
+} // namespace
+
+TEST_CASE("usb sockets: the contract") {
+  CHECK_EQ(usb::testing::sockets_contract<refused_frames::emptied_pool>(
+               [] { return std::make_unique<bed>(); }),
+           std::string());
+}
+
+TEST_CASE("usb sockets: a hub of USB 3 is told as unsupported") {
+  bed b;
+  socket_case x(b);
+  x.hub.speed = usb::speed::super;
+  x.hub.max_packet0 = 512;
+  x.hub.device_descriptor[3] = std::byte{3};
+  x.hub.device_descriptor[7] = std::byte{9};
+  x.start();
+  b.plug(0, x.hub);
+  x.go(2000);
+  REQUIRE(x.events.size() == 2);
+  CHECK(x.events[0].what == socket_event::came);
+  CHECK(x.events[1].what == socket_event::failed);
+  CHECK(x.events[1].why == io::error::unsupported);
+  CHECK_EQ(x.usb.hubs(), 0u);
+  b.unplug(0);
+  x.go(1000);
+  CHECK(x.is(x.in(), socket_event::left));
+}
+
+TEST_CASE("usb sockets: the sixth hub in a row is told as unsupported") {
+  bed b;
+  std::array<hub_model, 6> hubs{hub_model(4), hub_model(4), hub_model(4),
+                                hub_model(4), hub_model(4), hub_model(4)};
+  usb::testing::keyboard_model keys;
+  hubs[4].plug(2, &keys);
+  socket_case x(b);
+  for (std::size_t i = 0; i + 1 < hubs.size(); ++i)
+    hubs[i].plug(1, &hubs[i + 1]);
+  x.start();
+  b.plug(0, hubs[0]);
+  x.go(8000);
+  const usb::socket last{{1, 1, 1, 1, 1, 1}};
+  CHECK(x.is(last, socket_event::failed));
+  CHECK(x.last(last)->why == io::error::unsupported);
+  CHECK_EQ(x.usb.hubs(), 5u);
+  const usb::socket beside{{1, 1, 1, 1, 1, 2}};
+  REQUIRE(x.is(beside, socket_event::came));
+  CHECK_EQ(x.last(beside)->name, std::string("a keyboard"));
+}
+
+TEST_CASE("usb sockets: a port that somebody else has enabled panics, and so does a second life") {
+  const auto [died, words] = testing::panics_with([] {
+    bed b;
+    socket_case x(b);
+    b.plug(0, x.nets[0]);
+    b.hc.set_port_reset(true);
+    b.hc.set_port_reset(false);
+    x.start();
+  });
+  CHECK(died);
+  CHECK(std::string_view(words).find("somebody else") != std::string_view::npos);
+  const auto [again, reason] = testing::panics_with([] {
+    bed b;
+    socket_case x(b);
+    x.start();
+    x.stop.request_cancel();
+    x.go(500);
+    if (x.run_hook.done)
+      x.start();
+  });
+  CHECK(again);
+  CHECK(std::string_view(reason).find("after a stop") != std::string_view::npos);
+}
+
+TEST_CASE("usb sockets: it runs again once the controller has stopped and started") {
+  bed b;
+  socket_case x(b);
+  x.hub.plug(1, &x.nets[0]);
+  x.start();
+  b.plug(0, x.hub);
+  x.go(1500);
+  b.halt();
+  x.go(3000);
+  REQUIRE(x.run_hook.done);
+  b.hc.on = true;
+  x.start();
+  b.plug(0, x.hub);
+  x.go(1500);
+  CHECK_EQ(x.count(socket_event::came, x.in(1)), 2u);
+}
+
+TEST_CASE("usb stick: an exchange during a write fails one flush, and no other") {
+  struct work {
+    static task<void> write(socket_case& x, std::string& log) {
+      for (const bool flushes : {false, true, true}) {
+        try {
+          if (flushes) {
+            (void)co_await x.disk.flush();
+          } else {
+            auto data = x.bed->buffer();
+            data.append(512);
+            (void)co_await x.disk.write_blocks(7, std::move(data));
+          }
+          log += "ok ";
+        } catch (const vtr::io_failure& e) {
+          log += e.code() == io::error::io_failure ? "lost " : "gone ";
+        }
+      }
+    }
+  };
+  bed b;
+  socket_case x(b);
+  x.hub.plug(1, &x.one);
+  x.start();
+  b.plug(0, x.hub);
+  x.go(1500);
+  CHECK(usb::testing::detail::find_now(x).has_value());
+  std::string log;
+  socket_case::ended hook;
+  const auto one = [](socket_case& on, std::string&) -> task<void> {
+    auto data = on.bed->buffer();
+    data.append(512);
+    (void)co_await on.disk.write_blocks(3, std::move(data));
+  };
+  x.beside(one(x, log), hook);
+  x.go(100);
+  REQUIRE(hook.done);
+  x.hub.unplug(1);
+  x.go(600);
+  x.hub.plug(1, &x.two);
+  x.go(600);
+  CHECK(usb::testing::detail::find_now(x).has_value());
+  x.beside(work::write(x, log), hook);
+  x.go(1500); // one that fails waits for gone_limit
+  CHECK_EQ(log, std::string("ok lost ok "));
+  CHECK(x.two.disk.contains(7));
+}
+
+TEST_CASE("usb socket: a way in words, to the longest there is") {
+  const usb::socket at = usb::socket{{3}}.behind(1);
+  CHECK_EQ(std::string(usb::text(at).c_str()), std::string("socket 1 of the hub in socket 3"));
+  CHECK_EQ(at.depth(), 2u);
+  CHECK(at == (usb::socket{{3, 1}}));
+  const usb::socket longest{{255, 255, 255, 255, 255, 255}};
+  CHECK_EQ(longest.depth(), usb::most_sockets);
+  const std::string words = usb::text(longest).c_str();
+  CHECK_EQ(words.size(), 135u);
+  CHECK(words.ends_with("of the hub in socket 255"));
+  CHECK_EQ(std::string(usb::text(usb::socket{{10}}).c_str()), std::string("socket 10"));
+  CHECK_EQ(std::string(usb::text(usb::socket{{105}}).c_str()), std::string("socket 105"));
+}
+
+TEST_CASE("usb socket: a device has the name of what it is for") {
+  const auto name = [](std::uint8_t of, std::uint8_t subclass, std::uint8_t protocol,
+                       std::uint8_t second = 0, std::uint8_t second_protocol = 0) {
+    usb::testing::bytes c;
+    usb::testing::put(c, {9, 2, 27, 0, 2, 1, 0, 0x80, 50});
+    usb::testing::put(c, {9, 4, 0, 0, 0, of, subclass, protocol, 0});
+    usb::testing::put(c, {9, 4, 1, 0, 0, second, 0, second_protocol, 0});
+    return std::string(usb::name_of(usb::device{}, c));
+  };
+  CHECK_EQ(name(1, 1, 0), std::string("a sound device"));
+  CHECK_EQ(name(2, 2, 1), std::string("a serial port"));
+  CHECK_EQ(name(2, 6, 0), std::string("a network adapter"));
+  CHECK_EQ(name(3, 1, 1), std::string("a keyboard"));
+  CHECK_EQ(name(3, 1, 2), std::string("a mouse"));
+  CHECK_EQ(name(3, 0, 0), std::string("an input device"));
+  CHECK_EQ(name(6, 1, 1), std::string("a camera"));
+  CHECK_EQ(name(7, 1, 2), std::string("a printer"));
+  CHECK_EQ(name(8, 6, 0x50), std::string("a USB stick or disk"));
+  CHECK_EQ(name(9, 0, 0), std::string("a hub"));
+  CHECK_EQ(name(0x0e, 1, 0), std::string("a camera"));
+  CHECK_EQ(name(0xe0, 1, 1), std::string("a radio adapter"));
+  CHECK_EQ(name(0xff, 0, 0), std::string("a device"));
+  CHECK_EQ(name(8, 6, 0x50, 3, 1), std::string("a keyboard")); // its storage came first
+  CHECK_EQ(name(0xff, 0, 0, 7), std::string("a printer"));
+  usb::device hub;
+  hub.descriptor.device_class = 9;
+  CHECK_EQ(std::string(usb::name_of(hub, {})), std::string("a hub"));
+}

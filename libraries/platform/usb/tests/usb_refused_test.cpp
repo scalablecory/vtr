@@ -294,7 +294,8 @@ TEST_CASE("usb refused: a hub watcher refused a frame tells of each device all t
     CHECK_EQ(x.watch.stats().disconnects, 1u);
     CHECK_EQ(x.pool.available(), x.pool.count());
     refused += x.watch.stats().no_memory;
-    CHECK(x.watch.stats().no_memory <= 13u); // a wait after each: 3 s of 250 ms
+    // A wait after each pass, 13 in 3 s of 250 ms, over the hub and its four ports.
+    CHECK(x.watch.stats().no_memory <= 13u * 5u);
   }
   CHECK(at > 10);
   CHECK(refused > 0);
@@ -322,7 +323,10 @@ struct several_devices {
   int refusals = 0;
   std::array<device, 5> found{};
   std::uint16_t there = 0;
+  std::uint8_t starved = 0; // the port whose device has no frame
   task<bool> connected(std::uint8_t port, io::cancel_token stop) {
+    if (port == starved)
+      vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
     lease scratch = pool->try_acquire();
     const auto r = co_await driver->enumerate_port(port, static_cast<std::uint8_t>(port + 1),
                                                    scratch, found[port], stop);
@@ -396,6 +400,32 @@ TEST_CASE("usb refused: a stopped watch says which devices of a lost hub were no
   CHECK_EQ(f.watch.taken(), 1u << 1 | 1u << 3);
   CHECK_EQ(f.watch.stats().disconnects, 0u);
   CHECK(f.watch.stats().no_memory <= 44u); // two each 250 ms for 5 s, and the last pass
+}
+
+task<void> starves_and_eats(lost_hub& f) {
+  co_await f.base.ex.sleep_for(time::seconds(2));
+  CHECK_EQ(f.sink.there, 1u << 3);
+  CHECK(f.watch.stats().no_memory >= 2u); // it was asked again meanwhile
+  f.sink.starved = 0;
+  co_await f.base.ex.sleep_for(time::seconds(1));
+  CHECK_EQ(f.sink.there, 1u << 1 | 1u << 3);
+  f.base.stop.request_cancel();
+}
+
+TEST_CASE("usb refused: a device without a frame holds up no other port of its hub") {
+  lost_hub f;
+  f.base.hc.attach(&f.base.model);
+  f.base.model.plug(1, &f.base.fn);
+  f.base.model.plug(3, &f.second);
+  io::result<void> up{};
+  REQUIRE(f.base.run(hub_bed::start(f.base, up)));
+  REQUIRE(up.has_value());
+  f.sink.starved = 1;
+  const auto both = [](lost_hub& of) -> task<void> {
+    co_await when_all(lost_hub::watching(of), starves_and_eats(of));
+  };
+  REQUIRE(f.base.run(both(f)));
+  CHECK(f.ended);
 }
 
 task<void> enumerate_on(hub_bed& x, std::uint8_t port, device& into, ended& out) {

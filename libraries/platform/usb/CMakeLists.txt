@@ -16,7 +16,9 @@ vtr_test(NAME usb_shared_bus_test SOURCES tests/usb_shared_bus_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_root_watch_test SOURCES tests/usb_root_watch_test.cpp
   DEPS usb executor pools simulation allocators)
-foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test)
+vtr_test(NAME usb_sockets_test SOURCES tests/usb_sockets_test.cpp
+  DEPS usb executor pools simulation allocators)
+foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test)
   if(TARGET ${t})
     # It brings a page source of its own, in place of the build's, and the default pool has to
     # use that one under the sanitizers as well.
