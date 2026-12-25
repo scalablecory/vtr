@@ -269,15 +269,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `atomic_count` gives a reference up with one `acq_rel` operation, where it had a
         fence that TSan does not model. x86-64 has the same instructions; AArch64 has
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
-- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
-      itself, and a task can await what another thread sends. Target example:
-      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
-      the sound thread's levels awaited by a task.
-      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
-      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
-        when the answer is not used (`[[nodiscard]]` on the awaited result).
-      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
-        `co_await line.lock(hung_up)`, for a mutex.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
+      thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
+      awaited by a task.
+      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
+        the value back that was not sent, as `try_send` leaves it.
       - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
@@ -296,13 +292,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
         proposed, and a prototype ran there. Also to settle: an executor over `uring` or
         `iocp`, whose doorbells have to be joined to it, and more than one sender.
-  - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
-        print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
-        so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
-        not an awaiter of a droppable value.
-  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
-        value either way, so a loop that tries until it is `true` never ends on a closed
-        channel. Wanted: an answer with three values, and the value left with the caller.
+  - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
+        `mutex::lock(stop)` can be called off; a time limit goes around either (decision
+        0252 item 16).
+  - [x] `co_await m.lock();` without a name, which unlocks in the same statement, is a
+        warning with GCC as with Clang, and so is a dropped `take` or `send` (item 19 of
+        the decision; `sync_dropped_1` to `_3`).
+  - [x] `channel::try_send` answers `sent`, `full` or `closed`, and leaves the value with
+        the caller unless it was sent (item 20 of the decision).
 - [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
       the end, a value read by its name and type. Target example: examples/log_target.cpp
       (new): the greenhouse with a logger that writes its last lines itself, and a

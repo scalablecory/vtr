@@ -2,8 +2,8 @@
 #pragma once
 
 #include <string>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/scope.hpp>
+#include <vtr/exec/launch.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/sync/sync.hpp>
 

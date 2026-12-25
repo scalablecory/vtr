@@ -100,9 +100,18 @@
   "from": "    if (locked() && !sem_.waiters_.granting())", "to": "    if (locked())",
   "test": "sync_test", "filter": "gives a guard that holds nothing"},
  {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "why": "a task handed a mutex that is gone gets an empty guard",
-  "from": "guard(gone ? nullptr : m)", "to": "guard(gone && false ? nullptr : m)",
+  "from": "      return !w.canceled && (!w.granted || w.queued());", "to": "      return !w.canceled;",
   "test": "sync_test", "filter": "gives a guard that holds nothing"},
  {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "why": "a value that cannot go back into a full channel is counted",
   "from": "      ++lost_;", "to": "      (void)lost_;",
-  "test": "sync_test", "filter": "filled since is destroyed"}
+  "test": "sync_test", "filter": "filled since is destroyed"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "        std::exchange(of_, nullptr)->release();", "to": "        (void)std::exchange(of_, nullptr);", "test": "sync_take_test", "filter": "a turn goes back when the task ends", "why": "a turn gives its unit back"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "        end();\n        of_ = std::exchange(other.of_, nullptr);", "to": "        of_ = std::exchange(other.of_, nullptr);", "test": "sync_take_test", "filter": "is ended by one put over it", "why": "a turn put over another one gives that one's unit back"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "      return !w.canceled && (!w.granted || w.queued());", "to": "      return !w.granted || w.queued();", "test": "sync_take_test", "filter": "a stop gives a turn that is false", "why": "a stopped take holds nothing"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "{ return {acquire(stop), turn()}; }", "to": "{ return {acquire((void(stop), io::cancel_token{})), turn()}; }", "test": "sync_take_test", "filter": "a stop gives a turn that is false", "why": "take listens to its token"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "sem_.acquire(stop)", "to": "sem_.acquire((void(stop), io::cancel_token{}))", "test": "sync_take_test", "filter": "a limit stops a wait for a mutex", "why": "lock listens to its token"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "    if (closed_)\n      return send_outcome::closed;\n    if (count_ == N)\n      return send_outcome::full;", "to": "    if (count_ == N)\n      return send_outcome::full;\n    if (closed_)\n      return send_outcome::closed;", "test": "sync_take_test", "filter": "says whether the value was sent", "why": "a channel that is full and closed says closed, so a loop that tries again ends"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "    [[gnu::warn_unused_result]] guard&& await_resume()", "to": "    guard&& await_resume()", "test": "sync_dropped_1", "why": "a lock without a name is a warning"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "    [[gnu::warn_unused_result]] turn&& await_resume()", "to": "    turn&& await_resume()", "test": "sync_dropped_2", "why": "a turn without a name is a warning"},
+ {"file": "libraries/core/sync/include/vtr/sync/sync.hpp", "from": "    [[gnu::warn_unused_result]] io::result<void>&& await_resume()", "to": "    io::result<void>&& await_resume()", "test": "sync_dropped_3", "why": "a send whose answer is dropped is a warning"}
 ]

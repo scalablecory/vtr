@@ -78,6 +78,18 @@ vtr::task<void> notes(vtr::exec::executor& ex, vtr::io::cancel_token stop, int& 
   const bool seen = co_await looks(ex, stop);
   count += seen ? 1 : 0;
 }
+// Turns, a lock and an answer of a full channel.
+vtr::task<int> agrees(vtr::exec::executor& ex) {
+  vtr::sync::semaphore places(ex, 1);
+  vtr::sync::mutex door(ex);
+  vtr::sync::channel<int, 1> belt(ex);
+  const auto turn = co_await places.take();
+  const auto lock = [&](vtr::io::cancel_token stop) { return door.lock(stop); };
+  const auto inside = co_await vtr::io::within(ex, vtr::time::seconds(1), lock);
+  const bool sent = bool(co_await belt.send(1));
+  const bool full = belt.try_send(2) == vtr::sync::send_outcome::full;
+  co_return int(bool(turn)) + int(bool(inside)) + int(sent) + int(full);
+}
 vtr::task<int> program(vtr::exec::executor& ex) {
   const auto look = [&](vtr::io::cancel_token stop) { return looks(ex, stop); };
   const auto [here, there] = co_await vtr::exec::when_all(look, look);
@@ -90,7 +102,9 @@ vtr::task<int> program(vtr::exec::executor& ex) {
       scope.start(notes(ex, scope.token(), noted));
   });
   const auto [one, two] = co_await vtr::when_all(child(), child());
-  co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two;
+  const int agreed = co_await agrees(ex);
+  co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two +
+      agreed;
 }
 // A board's own source of events, awaited by a task whose frames lie in memory of its own.
 vtr::task<void> hears(std::allocator_arg_t, auto& /*frames*/, vtr::exec::executor& ex,
