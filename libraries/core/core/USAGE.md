@@ -4,9 +4,10 @@ A function that reads a file format gets bytes that somebody else wrote. It has 
 numbers out of them whose bytes lie in the file's order, and to say what is wrong when
 they make no sense. `vtr::core` has both, and lists whose links lie in your own objects,
 all as headers that need no operating system. The lists and the byte functions allocate
-nothing; an error is thrown, and the runtime allocates for that. A program that runs
-only where the standard library does can do most of this with `std::system_error` and
-`std::list`; each section says when that is the better choice.
+nothing; an error is thrown, and the runtime allocates for that. A program that runs only
+where the standard library does can do most of this with `std::memcpy` and
+`std::byteswap`, `std::system_error` and `std::list`: that is no more to write where you
+read one or two numbers, throw no codes of your own, and may allocate.
 
 ## A first program
 
@@ -53,8 +54,9 @@ half.png: malformed data
 
 `load_be32(file, 16)` reads four bytes from place 16, highest first, and place 16 need not
 be aligned; `load_le32` reads them lowest first, and `store_be32(bytes, place, number)`
-and `store_le32` write. There are 16-bit and 64-bit forms of each. `raise` throws. Link
-`vtr::core`.
+and `store_le32` write. There are 16-bit and 64-bit forms of each. All of them give
+unsigned numbers: a format whose number can be negative needs a
+`static_cast<std::int32_t>`. `raise` throws. Link `vtr::core`.
 
 **The length check in the first line of `png_size` is yours to write.** A stranger's file
 can be short, and that is an error to throw. When a place is not in the file, `load_be32`
@@ -63,7 +65,7 @@ forgotten. Without that, a short file would have shown somebody the memory behin
 older form, `load_be32(pointer)`, checks nothing, and is for a parser that has checked the
 whole of what it reads.
 
-When the bytes are an array, take `vtr::from_be<std::uint32_t>(bytes)` of
+When the bytes are an array, take `vtr::from_be<std::uint32_t>(bytes)` or `from_le` of
 `<vtr/core/bytes.hpp>`: there the compiler checks that they are as many as the number has,
 and `vtr::to_be(n)` makes the array.
 
@@ -100,8 +102,10 @@ inline size read_size(std::span<const std::byte> file) {
 } // namespace png
 ```
 
-The `2` is how many codes there are. More codes than that, or fewer, do not compile, but a
-code that you add to `error` and forget in the list does: its text is "unknown error".
+A code has 16 bits at most, so the `enum` needs its `: std::uint8_t`; a program that
+throws one without does not compile, and says so. The `2` is how many codes the list has.
+More than that, or fewer, do not compile, but a code that you add to `error` and forget in
+the list does: its text is "unknown error".
 
 The caller catches the kind of failure, as before, and asks which one it is where that
 matters:
@@ -229,15 +233,22 @@ in a list costs it 16 bytes on a 64-bit machine and no allocation, so it cannot 
 never end while they are in a list can have `list_hook`, which has no destructor.
 `pop_front` on an empty list gives `nullptr`.
 
-A `for` loop may erase the element it is at, or destroy it, and goes on from the next one;
-it must not take out any other. A copy of a session is in no list, and assigning to one
-changes its name and not its place.
+A `for` loop may erase the element it is at, or destroy it, and goes on from the next one.
+It must not take out any other: a next one that was erased stops the program, and one that
+was destroyed is read all the same. To take out several, use `while (pop_front())`. And a
+loop that puts each element back in, as `heard` does, never ends.
+
+A copy of a session is in no list. Assigning to one changes its name and `heard`, and not
+its place, so the list may be out of order afterwards.
 
 The list owns nothing. The sessions live where you put them, must stay at one address, and
-must be gone from the list before the list is, which is why `room` is declared first.
-`size()` counts, so it takes longer the more there are. There are no locks: a list and its
-elements belong to one thread at a time. Where the list may as well own its elements,
-`std::list` or `std::deque` leaves you less to get right.
+must be gone from the list before the list is, which is why `room` is declared first. A
+`std::list`, a `std::deque` that grows at its ends or a `std::unique_ptr` keeps them in
+place. A `std::vector` that grows does not: the sessions that it moved leave the list
+without a word, and the new ones are in none. `size()` counts, so it takes longer the more
+there are. There are no locks: a list and its elements belong to one thread at a time.
+Where the list may as well own its elements, `std::list` or `std::deque` leaves you less
+to get right.
 
 An object can be in two lists at once, with a hook type of its own for each. A clinic
 calls its patients in the order they came, but the urgent ones first:
@@ -280,8 +291,9 @@ Grace, please
 ```
 
 For a plain first-in, first-out queue, `intrusive_queue` with `queue_hook` takes 8 bytes
-in each object. It has no hook that leaves by itself: an object that ends early is taken
-out with `queue.remove(object)`, which walks the queue.
+in each object. It has `push`, `pop` and `empty`, and no loop and no hook that leaves by
+itself: an object that ends early is taken out with `queue.remove(object)`, which walks
+the queue. If objects come and go as they like, take a list.
 
 ## Hand a device the right address
 
@@ -326,9 +338,10 @@ the packet at 0x3fffff00 has to be copied first
 
 `start(packet, bytes)` with the untranslated address does not compile. The second packet
 begins inside what the card can reach and ends outside it, so `translate` gives nothing.
-On a machine where the numbers are the same, as on a PC without an IOMMU, use
-`address_window<vtr::phys_addr, vtr::dma_addr>::identity()`. `bus_addr` is the third type,
-for the addresses that PCI devices are given.
+On a machine where the numbers are the same, as on a PC without an IOMMU, a card that
+reaches all memory takes `address_window<vtr::phys_addr, vtr::dma_addr>::identity()`, and
+one with 32-bit addresses a window from 0 to 0 whose size is `1ull << 32`. `bus_addr` is
+the third type, for the addresses that PCI devices are given.
 
 ## When it goes wrong
 
@@ -344,11 +357,13 @@ about it. Then stop, before it does damage:
   or your board's support write.
 
 The lists check themselves this way. `assertion failed: !h->linked()` means that an object
-was put into a list while it was in one, and `assertion failed: empty()` that a list or a
-queue was destroyed with objects in it. `at <= bytes.size() && ...` is a `load_be32` whose
-place is not in the bytes. The line they print is one of vtr's headers; a debugger's stack
-shows yours. An object with a plain `list_hook` or `queue_hook` that is destroyed inside a
-list that lives on is not noticed.
+was put into a list while it was in one (`!h->queued()`: into a queue), `h->linked()` that
+one was erased that is in no list, `at_->linked()` that a loop took out the next element,
+and `!empty()` that there is no `front()`. `empty()` alone means that a list or a queue
+was destroyed with objects in it. `at <= bytes.size() && ...` is a `load_be32` whose place
+is not in the bytes. The line they print is one of vtr's headers; a debugger's stack shows
+yours. An object with a plain `list_hook` or `queue_hook` that is destroyed inside a list
+that lives on is not noticed.
 
 ## Testing your program
 
@@ -381,7 +396,8 @@ whole: 4032 x 3024
 cut short: 24 of 24
 ```
 
-A forgotten check stops this test with a panic, at the first length that is too short.
+The sample ends with the last byte that `read_size` needs, so every cut one must fail. A
+forgotten check stops this test with a panic, at the first length that is too short.
 For code that reads through pointers, run it under AddressSanitizer, which stops at the
 first byte read past the end. Each cut file is a vector of its own for that reason: behind
 the end of a view lies the rest of the picture, and nobody would notice.
@@ -390,12 +406,15 @@ the end of a view lies the rest of the picture, and nobody would notice.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The rest of vtr reports its errors through it, on Linux and on boards without an operating
-system. What it asks of you is care with lengths and with objects that end while they are
-in a list.
+The parts of vtr that throw throw these kinds, on Linux, on Windows and on boards without
+an operating system. What it asks of you is care with lengths and with objects that end
+while they are in a list.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: the codes
   are counted by hand, and one that is missing from the list is found when somebody reads
   "unknown error". Wanted: a missing code that does not compile.
+- `quietest_first_.push_back(s);` breaks 4: a list takes elements at its ends only, so one
+  that is kept in order of anything but time cannot be built. Wanted: `insert(before, s)`,
+  and `back()`.

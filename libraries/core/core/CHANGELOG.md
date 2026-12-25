@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `end()` of `intrusive_list`; `load_be64` and `store_be64`; every load and store at a
   place in a span, checked; `raise<Kind>()` with the kind's usual code; `error_list` and
   `errors_of`, a library's codes and texts written once.
+- An error enum over 16 bits, and a kind of failure that has no usual code, stop the
+  compiler with a sentence that says what to write. A loop over an `intrusive_list` panics
+  when its body took the next element out.
 - Known hazard (README): A checked load ends the program.
 - Known hazard (README): A code that its library forgot to list.
 - The guide and its examples use them.

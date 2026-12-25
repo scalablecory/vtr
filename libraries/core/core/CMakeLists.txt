@@ -27,7 +27,8 @@ if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
   core_refuses(core_bytes_refused "the bytes are not as many as the number has"
     "wire_integer" "the bytes are not as many as the number has")
   core_refuses(core_failure_refused "N is not the number of codes"
-    "could not convert|excess elements" "usual.*state_conflict" "usual.*connection_failure")
+    "could not convert|excess elements" "this kind has no usual code"
+    "this kind has no usual code" "give the enum 16 bits at most")
 endif()
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core

@@ -294,6 +294,43 @@ TEST_CASE("random: between gives the type of its ends, and the same numbers in e
   }
 }
 
+TEST_CASE("random: between and below take unsigned numbers of 64 bits") {
+  constexpr std::uint64_t half = std::uint64_t{1} << 63;
+  constexpr std::uint64_t most = ~std::uint64_t{0};
+  random::generator g(random::key{9, 10});
+  int upper = 0;
+  for (int i = 0; i < 10000; ++i) {
+    upper += g.between(std::uint64_t{0}, most) >= half;
+    CHECK(g.between(half, most) >= half);
+    const std::uint64_t middle = g.between(half - 1, half);
+    CHECK(middle == half - 1 || middle == half);
+  }
+  CHECK(upper > 4700 && upper < 5300); // mean 5000, sd 50
+  // A small bound of 64 bits draws what one of 32 bits does, and a large one is not cut.
+  random::generator wide = g.copy();
+  int past = 0;
+  for (int i = 0; i < 1000; ++i) {
+    CHECK_EQ(wide.below(std::uint64_t{52}), std::uint64_t{g.below(52)});
+    const std::uint64_t drawn = wide.copy().below(std::uint64_t{1} << 33);
+    CHECK(drawn < std::uint64_t{1} << 33);
+    past += drawn > 0xffffffffu;
+  }
+  CHECK(past > 400 && past < 600);
+  CHECK_EQ(g.below(std::uint64_t{0}), std::uint64_t{0});
+  CHECK_EQ(g.below(std::uint64_t{1}), std::uint64_t{0});
+}
+
+namespace {
+template <class T>
+concept between_takes = requires(random::generator& g, T end) { g.between(end, end); };
+} // namespace
+
+TEST_CASE("random: between refuses a fraction") {
+  CHECK(between_takes<int>);
+  CHECK(!between_takes<double>);
+  CHECK(!between_takes<float>);
+}
+
 TEST_CASE("random: a generator is not copied unasked, and copy() repeats its numbers") {
   CHECK(!std::is_copy_constructible_v<random::generator>);
   CHECK(!std::is_copy_assignable_v<random::generator>);

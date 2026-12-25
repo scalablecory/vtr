@@ -25,8 +25,8 @@ private:
 int main() {
   random::seeded_source chance(2026);
   const random::key secret = random::make_key(chance);
-  const cloakroom tonight(random::derive(secret, 1)); // one secret, a key for each night
-  const cloakroom tomorrow(random::derive(secret, 2));
+  const cloakroom tonight(random::derive(secret, 101)); // one secret, a key for each night
+  const cloakroom tomorrow(random::derive(secret, 102));
 
   const std::uint64_t code = tonight.code_for(17);
   std::printf("hook 17: %016llx\n", static_cast<unsigned long long>(code));

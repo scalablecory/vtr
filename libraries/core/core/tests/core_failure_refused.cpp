@@ -10,7 +10,11 @@ constexpr std::size_t codes = 1; // one less
 constexpr std::size_t codes = 2;
 #endif
 
+#if VTR_CASE == 5
+enum class error { torn = 1, wet };
+#else
 enum class error : unsigned char { torn = 1, wet };
+#endif
 constexpr vtr::error_list<error, codes> errors_of(error) noexcept {
   return {"book", {{error::torn, "torn"}, {error::wet, "wet"}}};
 }

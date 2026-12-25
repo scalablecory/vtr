@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: `between(1, 6)` with two ends of one type gives that type. Ends of `int64_t` or of
   two types still give an `int64_t`. A caller that needs 64 bits from two `int`s, as for a
   time, writes `std::int64_t{1}`.
+- Fixed: `between` with unsigned ends of 64 bits, which past 2^63 gave one end always or a
+  number outside, and `below(names.size())`, which cut a size to 32 bits. A fraction as an
+  end no longer compiles.
 - New: `const auto secret = random::make_key(chance);`, which throws `io_failure` when the
   source has nothing to give. `make_key(chance, out)` with its `bool` stays.
 - New: a `generator` is a uniform random bit generator, for `std::ranges::shuffle` and the

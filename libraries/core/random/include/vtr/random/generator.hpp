@@ -34,8 +34,14 @@ public:
   explicit constexpr generator(const key& k) noexcept : k_(k) {}
   generator(generator&&) noexcept = default;
   generator& operator=(generator&&) noexcept = default;
+  generator(const generator&) = delete; // take a generator&, or call fork() or copy()
+  generator& operator=(const generator&) = delete;
   // A second one that will give the same numbers: to replay them, as in a test.
-  [[nodiscard]] constexpr generator copy() const noexcept { return *this; }
+  [[nodiscard]] constexpr generator copy() const noexcept {
+    generator twin(k_);
+    twin.counter_ = counter_;
+    return twin;
+  }
 
   using result_type = std::uint64_t;
   // In parentheses, for windows.h has macros of these names.
@@ -84,13 +90,28 @@ public:
     while (drawn > width);
     return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + drawn);
   }
-  // The same numbers in the type of the ends: `between(1, 6)` is an int. Ends of two types,
-  // and unsigned ones of 64 bits, take the form above.
+  // The same numbers in the type of the ends: `between(1, 6)` is an int. Ends of two types
+  // take the form above, and a fraction does not compile.
   template <std::integral T>
-    requires(!std::same_as<T, bool> && (std::signed_integral<T> || sizeof(T) < 8))
+    requires(!std::same_as<T, bool>)
   T between(T least, T most) noexcept {
+    // Unsigned 64-bit ends move down by half their range, which keeps their order.
+    constexpr std::uint64_t moved =
+        std::unsigned_integral<T> && sizeof(T) == 8 ? std::uint64_t{1} << 63 : 0;
     return static_cast<T>(
-        between(static_cast<std::int64_t>(least), static_cast<std::int64_t>(most)));
+        static_cast<std::uint64_t>(
+            between(static_cast<std::int64_t>(static_cast<std::uint64_t>(least) ^ moved),
+                    static_cast<std::int64_t>(static_cast<std::uint64_t>(most) ^ moved))) ^
+        moved);
+  }
+  template <class T, class U>
+    requires(std::floating_point<T> || std::floating_point<U>)
+  void between(T least, U most) = delete; // whole numbers only
+  // below() for a size of 64 bits: `cards[luck.below(cards.size())]`.
+  template <std::unsigned_integral T>
+    requires(sizeof(T) == 8)
+  T below(T bound) noexcept {
+    return bound == 0 ? 0 : between(T{0}, bound - 1);
   }
 
   void fill(std::span<std::byte> out) noexcept {
@@ -105,7 +126,6 @@ public:
   generator fork() noexcept { return generator(key{next(), next()}); }
 
 private:
-  constexpr generator(const generator&) noexcept = default; // for copy()
   void rekey() noexcept {
     const std::uint64_t a[1] = {~std::uint64_t{0}};
     const std::uint64_t b[1] = {~std::uint64_t{1}};

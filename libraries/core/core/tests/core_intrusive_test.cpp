@@ -188,3 +188,17 @@ TEST_CASE("core: a loop over a list may take out the current element, and destro
   CHECK_EQ(seen, 12345);
   CHECK_EQ(digits(list), 3);
 }
+
+TEST_CASE("core: a loop over a list panics when its body took out the next element") {
+  CHECK(vtr::testing::panics([] {
+    guests list;
+    guest a{1}, b{2}, c{3};
+    list.push_back(a);
+    list.push_back(b);
+    list.push_back(c);
+    for (guest& one : list)
+      if (&one == &a)
+        list.erase(b);
+    vtr::testing::exit_child(0);
+  }));
+}

@@ -63,7 +63,8 @@ Value types; nothing is shared or allocated. A generator is not thread-safe (sin
 
 `make_key(source)` throws `io_failure` (`io_failure`) when the source has nothing to give.
 A source's `fill`, `make_key(source, out)` and `seed_from` return `false` then, and the
-key or the generator is unchanged. Nothing else throws, and a program that calls only
+key or the generator is unchanged. A source of your own does not throw: the last two are
+`noexcept`, and so is `entropy_ref`. Nothing else throws, and a program that calls only
 these links no throw.
 
 ## Limits and frames

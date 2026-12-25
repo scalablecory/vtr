@@ -21,7 +21,9 @@
 namespace vtr::random {
 
 // fill() returns false if the source could not deliver (hardware failure, health-check
-// failure); the buffer contents are then unspecified and must not be used.
+// failure); the buffer contents are then unspecified and must not be used. It does not
+// throw: a source whose system reports by exceptions catches them, for `entropy_ref`, the
+// `make_key` with an `out` and `seed_from` are noexcept.
 template <class E>
 concept entropy_source = requires(std::remove_reference_t<E>& e, std::span<std::byte> out) {
   { e.fill(out) } -> std::same_as<bool>;

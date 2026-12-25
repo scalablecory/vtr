@@ -82,8 +82,8 @@
  },
  {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",
-  "from": "void raise(errc code = Kind::usual) {\n  throw Kind(code, nullptr, 0);",
-  "to": "void raise(errc code = Kind::usual) {\n  asm volatile(\"nop\");\n  throw Kind(code, nullptr, 0);",
+  "from": "void raise(errc code = core_detail::usual_errc<Kind>()) {\n  throw Kind(code, nullptr, 0);",
+  "to": "void raise(errc code = core_detail::usual_errc<Kind>()) {\n  asm volatile(\"nop\");\n  throw Kind(code, nullptr, 0);",
   "test": "core_raise_footprint",
   "why": "code added to raise (an observer's test and call, a nop) is paid by every program"
  },
@@ -283,5 +283,27 @@
   "test": "core_intrusive_test",
   "filter": "core: a loop over a list may take out",
   "why": "the step reads the element that has left the list"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "      VTR_ASSERT(at_->linked());",
+  "to": "      VTR_ASSERT(at_->linked() || true);",
+  "test": "core_intrusive_test",
+  "filter": "core: a loop over a list panics when its body",
+  "why": "a loop goes on through an element that its body took out"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  static_assert(sizeof(E) <= sizeof detail,",
+  "to": "  static_assert(true || sizeof(E) <= sizeof detail,",
+  "test": "core_failure_refused_5",
+  "why": "an enum whose codes do not fit the detail is taken"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "      requires { Kind::usual; }, \"this kind",
+  "to": "      true || requires { Kind::usual; }, \"this kind",
+  "test": "core_failure_refused_3",
+  "why": "a kind without a usual code is thrown with none, and no word on what to do"
  }
 ]

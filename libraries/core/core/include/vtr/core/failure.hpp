@@ -165,7 +165,7 @@ template <class E>
 concept listed_error = std::is_enum_v<E> && !library_error<E> && requires(E e) {
   { errors_of(e).name } -> std::convertible_to<const char*>;
   { errors_of(e).entries[0].code } -> std::convertible_to<E>;
-} && sizeof(E) <= sizeof(std::uint16_t);
+};
 
 namespace core_detail {
 template <class E>
@@ -177,6 +177,8 @@ consteval bool every_code_has_a_text() {
 }
 template <class E>
 constexpr const char* listed_text(std::uint16_t detail) noexcept {
+  static_assert(sizeof(E) <= sizeof detail, "give the enum 16 bits at most: enum class error : "
+                                            "std::uint8_t");
   static_assert(every_code_has_a_text<E>(), "error_list<error, N>: N is not the number of codes");
   static constexpr auto list = errors_of(E{});
   for (const auto& one : list.entries)
@@ -188,13 +190,21 @@ constexpr const char* listed_text(std::uint16_t detail) noexcept {
 template <class E>
 inline constexpr error_domain listed_domain{errors_of(E{}).name, &listed_text<E>};
 
+template <class Kind>
+consteval errc usual_errc() {
+  static_assert(
+      requires { Kind::usual; }, "this kind has no usual code: raise<Kind>(errc::...), "
+                                 "or a to_errc(error) beside errors_of");
+  if constexpr (requires { Kind::usual; })
+    return Kind::usual;
+}
 // The errc that goes with a listed code thrown as `Kind`.
 template <class Kind, class E>
 constexpr errc listed_errc(E code) noexcept {
   if constexpr (requires { to_errc(code); })
     return to_errc(code);
   else
-    return Kind::usual;
+    return usual_errc<Kind>();
 }
 } // namespace core_detail
 
@@ -323,7 +333,7 @@ concept failure_kind =
 // throw's code stays off the caller's path.
 // Throws: `Kind` (`code`).
 template <failure_kind Kind>
-[[noreturn, gnu::cold, gnu::noinline]] void raise(errc code = Kind::usual) {
+[[noreturn, gnu::cold, gnu::noinline]] void raise(errc code = core_detail::usual_errc<Kind>()) {
   throw Kind(code, nullptr, 0);
 }
 // Throws `Kind` with a code that `errors_of` lists.

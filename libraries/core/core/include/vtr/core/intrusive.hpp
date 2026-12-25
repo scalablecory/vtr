@@ -98,9 +98,10 @@ public:
   }
 
   // Walks the elements from front to back: `for (session& s : list)`. As with for_each, the
-  // current element may leave the list (and be destroyed) before the next step, and no other.
-  // So an iterator already knows the next element: one pushed behind the last while that is
-  // the current one is not visited.
+  // current element may leave the list (and be destroyed) before the next step, and no other:
+  // an iterator already knows the next element, and a next one that left is asserted, but
+  // not one that was destroyed as well. One pushed behind the last while that is the current
+  // one is not visited; one that each step pushes back again is met again, for ever.
   template <class Value>
   class basic_iterator {
   public:
@@ -114,6 +115,7 @@ public:
     Value* operator->() const noexcept { return &**this; }
     basic_iterator& operator++() noexcept {
       at_ = after_;
+      VTR_ASSERT(at_->linked()); // or the loop's body took out the next element
       after_ = at_->next;
       return *this;
     }
