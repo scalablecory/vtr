@@ -188,21 +188,7 @@ template <watched_controller H, io::timer_service T, device_taker... Takers>
 task<void> sockets<H, T, Takers...>::offer_again(spot s) {
   record& kept = *s.of;
   io::linked_cancel_source request(over_->token());
-  // However it ends.
-  struct at_work {
-    sockets* all;
-    record* of;
-    at_work(sockets& a, record& r, io::linked_cancel_source& stop) noexcept : all(&a), of(&r) {
-      of->busy = 1;
-      all->offer_stop_ = &stop;
-    }
-    at_work(const at_work&) = delete;
-    at_work& operator=(const at_work&) = delete;
-    ~at_work() {
-      of->busy = 0;
-      all->offer_stop_ = nullptr;
-    }
-  } const working(*this, kept, request);
+  const at_work working(*this, kept, request); // however it ends
   const typename T::deadline limit(*timers_, request.source(), timers_->now() + root_first_limit);
   kept.hungry = kept.starved; // unless it is offered below
   vtr::lease scratch = buffers_.try_acquire();
@@ -230,6 +216,46 @@ task<void> sockets<H, T, Takers...>::offer_again(spot s) {
     co_return;
   kept.hungry = 0;
   offer(s, found, c.buffer.bytes());
+}
+
+template <watched_controller H, io::timer_service T, device_taker... Takers>
+task<void> sockets<H, T, Takers...>::renew(spot s) {
+  if (s.at.depth() == 1) {
+    root_.meet_again(static_cast<unsigned>(s.of - ports_.data()) + 1);
+    co_return;
+  }
+  hub_node* on = nullptr;
+  std::uint8_t port = 0;
+  hubs_.for_each([&](hub_node& hub) {
+    for (std::uint8_t p = 1; p <= hub_max_ports; ++p)
+      if (&hub.ports[p - 1] == s.of) {
+        on = &hub;
+        port = p;
+      }
+  });
+  if (on == nullptr)
+    co_return;
+  io::linked_cancel_source request(over_->token());
+  const at_work working(*this, *s.of, request); // the hub's task waits for it too (settled())
+  const auto off = co_await on->driver.disable_port(port, request.token());
+  if (off)
+    on->watcher.look_at(port);
+}
+
+template <watched_controller H, io::timer_service T, device_taker... Takers>
+task<void> sockets<H, T, Takers...>::renew_all() {
+  while (!stopping()) {
+    spot due;
+    each_spot([&](spot s) {
+      if (s.of->renewed)
+        due = s;
+    });
+    if (due.of == nullptr)
+      co_return;
+    due.of->renewed = 0;
+    task<void> one = renew(due);
+    co_await std::move(one);
+  }
 }
 
 // ------------------------------------------------------------------------------------ hubs
@@ -369,10 +395,22 @@ task<bool> sockets<H, T, Takers...>::meet(hub_node& hub, std::uint8_t port, io::
 template <watched_controller H, io::timer_service T, device_taker... Takers>
 bool sockets<H, T, Takers...>::wished() {
   bool offers = false;
+  std::uint8_t number = 0; // of the taker, as records have it
   const auto ask = [&](auto& taker) {
-    if constexpr (requires { taker.wish(); })
+    ++number;
+    if constexpr (reset_wisher<std::remove_reference_t<decltype(taker)>>) {
+      const usb::wish made = taker.wish();
+      if (made == wish::offers)
+        offers = true;
+      else if (made == wish::reset)
+        each_spot([&](spot s) {
+          if (s.of->has == number)
+            s.of->renewed = 1;
+        });
+    } else if constexpr (requires { taker.wish(); }) {
       if (taker.wish() == wish::offers)
         offers = true;
+    }
   };
   try {
     std::apply([&](auto&... taker) { (ask(taker), ...); }, takers_);
@@ -396,6 +434,13 @@ task<void> sockets<H, T, Takers...>::look_after_offers() {
   while (co_await timers_->sleep_until(timers_->now() + look_period, over_->token())) {
     if (wished())
       mark_offers();
+    if constexpr ((reset_wisher<Takers> || ...)) {
+      try {
+        task<void> all = renew_all();
+        co_await std::move(all);
+      } catch (const vtr::out_of_space&) { // the taker wishes again
+      }
+    }
     if (++looks == detail::hungry_looks) {
       looks = 0;
       each_spot([](spot s) {

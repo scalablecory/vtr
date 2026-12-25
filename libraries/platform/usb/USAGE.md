@@ -200,9 +200,9 @@ says whether you meant it. `vtr/usb/stick.hpp` shows one.
 - `usb::sockets` has the controller to itself. Nothing else may call `meet` on it.
 - A `usb::sockets` runs once. After a stop, make a new one.
 - Each hub takes about 2 KB of coroutine frames and one buffer while it is plugged in.
-- On a Raspberry Pi 3B the network is behind the same hub as the sockets, and our driver
-  for it wants that hub to itself. So a program there has the sockets or the network, and
-  not both.
+- On a Raspberry Pi 3B the network is behind the same hub as the sockets.
+  [`pi::network_socket`](../../../hal/raspberry-pi/USAGE.md#get-on-the-network) stands beside
+  the keyboards in `usb::sockets`.
 
 ## Read every keyboard
 

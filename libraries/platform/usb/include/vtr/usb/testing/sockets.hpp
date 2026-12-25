@@ -66,17 +66,19 @@ struct socket_case {
   };
   // Takes network adapters, one at a time, while `wants`.
   struct picker {
+    static constexpr bool may_wish_reset = true;
     socket_case* on;
-    bool wants = false, wishes = false;
+    bool wants = false, wishes = false, wishes_reset = false;
     std::optional<socket> has{};
     unsigned offers = 0;
+    std::uint16_t only = 0; // the product that it takes; 0: any
     time::duration linger{};
 
     bool connected(socket at, const device& found, std::span<const std::byte>) {
       ++offers;
       bool known = false;
       for (const slow_device& net : on->nets)
-        known |= net.number == found.descriptor.product;
+        known |= net.number == found.descriptor.product && (only == 0 || only == net.number);
       if (!known || !wants || has)
         return false;
       has = at;
@@ -88,7 +90,11 @@ struct socket_case {
       on->expect(has == at, "the taker is told of its own device");
       has.reset();
     }
-    usb::wish wish() { return std::exchange(wishes, false) ? wish::offers : wish::none; }
+    usb::wish wish() {
+      if (std::exchange(wishes_reset, false))
+        return wish::reset;
+      return std::exchange(wishes, false) ? wish::offers : wish::none;
+    }
   };
   struct ended : detached_hook {
     bool done = false;
