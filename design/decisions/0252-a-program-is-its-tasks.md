@@ -294,13 +294,13 @@ contains them.
 | | frames of its own | each, GCC / Clang | caller, GCC / Clang | allocations with the tasks |
 |---|---|---|---|---|
 | `when_all`, today, no results | one a task | 64 / 48 | 144 / 432 | 4 / 2 |
-| `when_all`, results | one a task | 80 / 64 | 176 / 464 | 4 / 2 |
+| `when_all`, results | one a task | 72 / 56 | 176 / 464 | 4 / 2 |
 | `exec::when_any`, today | 1, and two a task | | 152 / 728 | 7 / 2 |
-| `exec::when_any(calls)` | one a task | 80 / 64 | 240 / 160 | 4 / 4 |
+| `exec::when_any(calls)` | one a task | 72 / 56 | 240 / 160 | 4 / 4 |
 | `exec::when_all`, today | 1, and two a task | | 152 / 680 | 7 / 2 |
-| `exec::when_all(calls)` | one a task | 88 / 72 | 248 / 160 | 4 / 4 |
+| `exec::when_all(calls)` | one a task | 80 / 64 | 248 / 160 | 4 / 4 |
 | `task_scope`, today | one a started task | 88 / 64 | 200 / 176 | 6 / 6 |
-| `exec::with_scope` | one a started task | 88 / 72 | 192 / 152 | 6 / 6 |
+| `exec::with_scope` | one a started task | 80 / 64 | 192 / 152 | 6 / 6 |
 | `vtr::start(task, handler)` | 1 | 64 / 48, and the captures | | |
 | `start_detached`, today | 1 | 88 / 64 | | |
 | `io::within`, a sleep in it | none | | 320 / 272 | 0 |

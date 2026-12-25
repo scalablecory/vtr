@@ -66,9 +66,10 @@ vtr_example(NAME coro_refusals SOURCES examples/coro_refusals.cpp DEPS coro
   OUTPUT examples/coro_refusals.out)
 
 # What a program without throw-trace's capture pays for the async frame header, as
-# linux-gcc and linux-clang build it: coro_example's detached starter's and when_all child's
-# frames against tests/frames.json (no header, decision 0107 item 1), and no out-of-line checking
-# await_suspend<P> (always inline; GCC at -Og would otherwise keep one per caller type).
+# linux-gcc and linux-clang build it: the frames of the detached starter and of when_all's
+# children, with and without a result, in coro_elide_test against tests/frames.json (no header,
+# decision 0107 item 1), and no out-of-line checking await_suspend<P> (always inline; GCC at -Og
+# would otherwise keep one per caller type).
 set(coro_frames_key "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
   # no key: another target's frames
@@ -88,8 +89,8 @@ endif()
 vtr_example(NAME coro_cost SOURCES examples/coro_cost.cpp DEPS coro ${coro_cost_output})
 if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND coro_frames_key)
   add_test(NAME coro_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:coro_example> ${coro_frames_key})
-  set_tests_properties(coro_frames PROPERTIES LABELS "build-target:coro_example" TIMEOUT 60
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:coro_elide_test> ${coro_frames_key})
+  set_tests_properties(coro_frames PROPERTIES LABELS "build-target:coro_elide_test" TIMEOUT 60
     SKIP_RETURN_CODE 77)
   # coro_exception_test awaits tasks and a when_all from tasks.
   add_test(NAME coro_inline_awaits COMMAND ${Python3_EXECUTABLE}

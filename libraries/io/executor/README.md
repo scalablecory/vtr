@@ -141,8 +141,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   interrupt lines, one per bit of the widest always-lock-free word (64 on 64-bit targets,
   32 on Cortex-M; decision 0038).
 - Frames of `with_scope`, `exec::when_all(calls)`, `when_any(calls)` and `first_answer`:
-  one around each task beside the task's own (`executor_cost` counts them): 88, 88 and 80
-  bytes with GCC, 72, 72 and 64 with Clang, the last for both races. They come from the
+  one around each task beside the task's own (`executor_cost` counts them): 80, 80 and 72
+  bytes with GCC, 64, 64 and 56 with Clang, the last for both races. They come from the
   default pool or, with `std::allocator_arg` and an allocator in front, from there. They
   have none of their own: what they keep lies in the awaiting coroutine. A scope takes the
   one around the task that its call returned, too.

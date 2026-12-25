@@ -61,10 +61,10 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   links throw-trace's capture, and the chain case prints its exception's awaited frames
   (decision 0107 item 3), checked in the image and named offline from the ELF.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
-  without throw-trace's capture pays for the async frame header: `coro_example`'s detached
-  starter's and `when_all` child's frames no larger than with no header (`frames.json`),
-  and no checking `await_suspend<P>` of `task` or `when_all` out of line in
-  `coro_exception_test`.
+  without throw-trace's capture pays for the async frame header: in `coro_elide_test` the
+  frames of the detached starter and of `when_all`'s children, with and without a result,
+  no larger than with no header (`frames.json`), and no checking `await_suspend<P>` of
+  `task` or `when_all` out of line in `coro_exception_test`.
 
 ## Measurements
 
