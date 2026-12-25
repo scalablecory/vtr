@@ -2686,7 +2686,17 @@ Done:
   `tools/compliance/`, given an RFC's number and a word, prints each sentence that has the
   word and a MUST, SHOULD or MAY, with its section; and `compliance.py` names the sections
   with such a sentence that no row of the matrix cites. Today a MUST without a row is
-  reported by nothing, and one was missing from a question to the owner.
+  reported by nothing, and one was missing from a question to the owner. Would it be built
+  as described? The first half yes, the second as a list to ask for and not as a check
+  (tools batch 13, tried on four RFCs with a scratch script, 2026-12-25). By word: for
+  6762 and `.local`, section 3's MUST comes first, and the list has section 21's MUST NOT
+  on the search suffix `.local.`, which no row, record or library cites. With
+  `--section N` the same script is the rfc.py that N12 asks for. It prints lower-case
+  "must" too for an RFC older than 2119 (1035 has no others), and says so. Sections
+  without a row: 11 of 6762's 42 with a MUST, both of the above among them; but 24 of
+  8446's 64, many of them appendices and section introductions, and 29 of 9293's 30, whose
+  matrix cites the RFC's own numbers (MUST-60) and not sections. So it leaves out a matrix
+  that cites no sections, and says that it did.
 - [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done: its `release` step did already, once a component has more than three files, and a
   test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
