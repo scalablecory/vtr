@@ -5,13 +5,14 @@ Status: experimental (0.1.0). Decision 0048.
 Names: target `vtr::http2`, include `<vtr/http2/...>`, namespace `vtr::http2`.
 
 HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
-client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). HTTP/2 over TLS waits for
-ALPN from the TLS library. Like `http`, it depends only on `http` (for its field type,
+client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). Over TLS, the composition
+chooses it by ALPN and hands it the TLS stream (`platforms/web-host`). Like `http`, it depends only on `http` (for its field type,
 handler types and prepared-set rules), `field-coding` (HPACK's integers, string literals
 and Huffman code, which QPACK shares: decision 0125), `core`, `coro`, `time`, `buffer`,
 `pools`, `charconv` and the `async-io` concepts: no executor, TCP, `uring`, TLS or
 platform code. An application that serves only HTTP/1.1 links none of it, and one that
 serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
+[USAGE.md](USAGE.md) shows it in use.
 
 - `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table in caller storage (a FIFO byte region compacted in place,
   entries addressed through a ring of slots), the decoder and the encoder. The decoder
@@ -286,97 +287,22 @@ Every limit is a template argument or a config value; the defaults:
   `EncoderTable` enables one).
 
 ## Verification
-- `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
-  for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
-  compaction and the self-evicting name of 4.4; size update rules; an HPACK bomb counted,
-  not stored; the hpack-test-case corpus (decision 0048: stories 00 to 03 of each encoder
-  vendored in `tests/hpack-test-case`, MIT; the whole corpus when installed in
-  `~/.local/opt/hpack-test-case`), each story decoded, re-encoded by ours and decoded again.
-- `http2_connection_test`: 45 frame-error cases, each checked as a connection error
-  (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
-  on acknowledgement; windows at 2^31-1 and one past, negative windows after a SETTINGS
-  change; CONTINUATION in and out; the abuse limits; GOAWAY in both roles; 22 malformed
-  requests and 8 response cases; RFC 9218 ordering; `config::valid` and a connection
-  built with an invalid config. `http2_priority_test`,
-  `http2_prepared_test` and the compile-fail `http2_prepared_refused_*`.
-- `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
-  one field by field (an unlisted head beside a listed one keeps its own fields), and both
-  decode to the fields the run-time head has, in order; without an encoder table the image
-  is the run-time block byte for byte.
-- `http2_adapter_test` (the simulated twin): server and client over simulated streams,
-  with chunked delivery, partial writes and three seeds; concurrent streams, bodies past
-  the windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout,
-  an HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
-  `valid()` and their refusals (the accept loop, a connection, `exchange`); the arenas
-  (pages taken and given back, taken past the connection, a memory refusing everything,
-  refusing at each allocation site of a request (503) and of a response, a handler that
-  frees the arena it took: a HEAD answered without content, in a forked child; a throw
-  giving `on_failure` an empty head; a pulling handler's trailers after an early take),
-  with request and response trailers sent by a peer driven frame by frame; a connection
-  whose task's frame is refused closed and counted, the next one served.
-- `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
-  streams setting, past `read_timeout`, stopped by a reset, a close and the server's
-  stop, a reset stream's slot refusing the next), both kinds' failure boundary, and
-  a handler's `always_fields` on handler, error and limit answers.
-- `http2_streaming_test`: pulled bodies, the client driven frame by frame: a body many
-  times the connection buffer through the streaming and the pulling kinds, the mixed kind
-  (a claimed request streamed beside a buffered or pulled one; its stop at a reset and at
-  the peer's close), a slow reader's window held closed while other streams on the
-  connection complete (their completion order pinned), 413 mid-body, a reset and a close
-  mid-body, 408, DATA parked before our SETTINGS were acknowledged (stored once the reader
-  takes room, or its stream reset; another stream's response written during the park
-  flushed then), a response longer than a response buffer, a streamed response's trailers
-  (six, after a 40,000-byte body finished at once or flushed in pieces, or after no body;
-  dropped for HEAD; a section over `response_room` resetting the stream; a CR LF and a
-  `content-length` refused), a throw before and after the head, `failure_response`
-  answering a throw before the head (its HPACK set, a HEAD's length, after a failed body,
-  the buffer of the unsent piece, none free: a bare 500; not after the head or an
-  `abort()`), and a handler that took the arena into a local and freed it (a HEAD's writes
-  dropped; a throw, after a take at once or at the body's end, giving `on_failure` an
-  empty head); a streamed response with more added fields than `inline_fields`; the
-  whole-request deadline (`request_timeout`): a body trickled in before each
-  `read_timeout` answered 408 at it for the buffered, streaming and mixed kinds beside
-  streams answered as usual, none when unset, a deadline left by an ended request not
-  ending the connection, and a negative one refused.
-- `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
-  services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
-  the origin lower case without port 443 (another port and an IPv6 literal kept), an
-  authority it cannot name skipped for the next request's, the authority length at its
-  limit and one past, an empty value or no `alt_svc()` sending none, the peer's frame size
-  at its limit and one past, an output buffer one octet short.
-- `http2_told_test` (1 case): a handler's `stream_started` before each call, and its
-  `response_written` per stream only after the write that carried its END_STREAM, the
-  small response told before the large one's last frame.
-- `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
-  taken in pieces with a whole frame's checks.
-- `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
-  connection hold; a dry pool answered at once: a connection closed (its half pair given
-  back), a request's missing output buffer closing its connection, its body refused with
-  REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
-  are back. `http2_streaming_test` has the pulled body's 503.
-- `http2_bodies_test` (8 cases): a 60 KiB body to a buffered and to an awaited handler
-  (gathered past its buffer), a 100 KiB buffered response and its HEAD, twenty added
-  fields in one HEADERS and more than the server's own field table holds, a gathered
-  body's memory refused (503), and a body over `max_body` (413).
-- `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
-  on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
-  (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
-  tool that is not installed is skipped, never passed. `http2_stream_interop` runs the
-  same against `http2_stream_hello`, a streaming handler reading each body as its DATA
-  arrives, so h2spec's flow-control cases meet windows reopened only as it reads.
-- Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
-  pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the awaited
-  kind's wake, stop, drop and refusal, the failure boundary, `always_fields`; a request's
-  fields and trailers reaching the handler, each arena check (a refusal of the memory at
-  each site of a request, a full client arena at each site of a response, given back once
-  the HEADERS are written), the configs' `valid()` and where each is refused, the
-  rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
-  the connection and stream window overflow checks, the stream receive window, the
-  SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
-  streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,
-  STREAM_CLOSED after a reset, whitespace in values we send, size updates over the
-  setting, eviction, `max_request_buffers`, and 413.
+
+Each test and what it covers is in [`tests/README.md`](tests/README.md).
+- HPACK against RFC 7541 Appendix C and the hpack-test-case corpus (`http2_hpack_test`).
+- Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
+  limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
+  (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); prepared sets and
+  heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
+- The server and the client over simulated streams with partial writes and seeds (the
+  twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
+  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); dry
+  pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
+  `http2_altsvc_test`) and the written-stream hook (1 case of `http2_told_test`).
+- h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
+  `http2_stream_interop`).
+- Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
+  (`http2_first_runs`, `http2_test_runs`). Mutations: `tests/mutations.json`.
 - Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
 
 ## Benchmarks

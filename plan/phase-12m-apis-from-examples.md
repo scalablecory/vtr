@@ -906,6 +906,25 @@ Each batch of 12l appends its components' items under its own heading below.
         compile: "non-constant condition for static assertion", from
         `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
         fine). It is `web`'s, the Linux lead's.
+- [ ] `http2` ([guide](../libraries/net/http2/USAGE.md)): a client whose response bodies are
+      read in pieces, as `http`'s are, over the same buffers as the server; one call that
+      serves a handler over both versions.
+      Target example: examples/http2_target.cpp (new): the station served over HTTP/1.1
+      and HTTP/2 by one call, and asked for a log of a million rows by the client, read as
+      it comes, with no storage sized in advance and no buffer size chosen for the client.
+      - `vtr::http2::serve(*h2, executor, executor, connections, answers, handler, h2_config,`
+        breaks 1: wanted `http2::serve(listener, handler)`, the rest defaulted (as `http`'s
+        item).
+      - `executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,`
+        breaks 1: wanted one call for both versions, given a TLS listener.
+      - `std::vector<std::byte> room(paths.size() * 65536); // each body's, 64 KiB` breaks
+        4: wanted a response body read in pieces, as `http::client::read` does.
+      - `vtr::paged_buffer_pool<> client_buffers{16384 + 9}; // a whole frame and its header`
+        breaks 5: wanted the client taking frames in pieces as the server does, or a
+        failure that says why.
+      - `const char* said(http2::outcome result) {` breaks 2: wanted `to_string(outcome)`.
+      - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
+        a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.

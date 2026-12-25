@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the usage guide (USAGE.md) and its examples: a weather station served over
+  HTTP/2 and HTTP/1.1 by one streaming handler (`examples/http2_first.cpp`, asked by
+  curl), and asked by this library's client over simulated streams
+  (`examples/http2_test.cpp`). The interop servers moved from examples/hello.cpp and
+  examples/stream_hello.cpp to `tests/http2_hello_server.cpp` and
+  `tests/http2_stream_hello_server.cpp` (their targets unchanged); the per-test evidence
+  moved from the README to `tests/README.md`.
 - Added: a handler's `response_written(std::uint32_t)` is told each stream once its last
   frame (END_STREAM, or the reset of an orphaned task) has been written to the transport,
   up to eight streams held for one flush (past that they are told a flush early), and
