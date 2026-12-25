@@ -178,4 +178,13 @@ peers, by hand: `tests/README.md`.
 ## Benchmarks
 `net_config_bench`: `now()` of an address object that has its address, IPv4 and IPv6. Each
 waiter takes one whenever something may have changed, a few times an hour: nothing here is
-in a packet's path. No numbers yet: they need a quiet machine.
+in a packet's path.
+
+2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2, clang 20
+optimized (linux-clang), fastest of 5 runs under the measurement lock at a 1-minute load
+average of 0.95 to 1.12.
+
+| Benchmark | ns/op |
+|---|---|
+| `any_address`: `now()` | 2.2 |
+| `any_address6`: `now()`, of three addresses on the stack | 17.0 |

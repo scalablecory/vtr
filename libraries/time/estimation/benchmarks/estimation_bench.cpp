@@ -3,6 +3,7 @@
 #include <vector>
 
 #include <vtr/bench/bench.hpp>
+#include <vtr/estimation/clock_filter.hpp>
 #include <vtr/estimation/clock_model.hpp>
 #include <vtr/estimation/kalman.hpp>
 #include <vtr/estimation/regression.hpp>
@@ -59,6 +60,20 @@ BENCHMARK("estimation: RLS with 3 parameters", n) {
     z += 0.001;
   }
   vtr::bench::do_not_optimize(est);
+}
+
+BENCHMARK("estimation: clock_filter, one minute and one reading", n) {
+  namespace timebase = vtr::timebase;
+  clock_filter clock({.kind = plain_crystal,
+                      .offset_within = timebase::s(1),
+                      .rate_within = timebase::per_million(100)});
+  for (std::uint64_t i = 0; i < n; ++i) {
+    clock.pass(timebase::s(60));
+    const double ms = static_cast<double>(i * 7 % 11) - 5; // readings that jitter by 3 ms
+    vtr::bench::do_not_optimize(clock.add(timebase::ahead(timebase::ms(ms)), //
+                                          {.jitter = timebase::ms(3)}));
+  }
+  vtr::bench::do_not_optimize(clock);
 }
 
 VTR_BENCH_MAIN

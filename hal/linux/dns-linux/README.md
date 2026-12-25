@@ -123,5 +123,15 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Benchmarks
 
-`dns_linux_bench`: a name searched in a hosts file of 13 lines and in one of 100,000, and
-a lookup that the hosts file answers. No numbers yet: they need a quiet machine.
+`dns_linux_bench`, 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under
+WSL2, clang 20 optimized (linux-clang), fastest of 5 runs under the measurement lock at a
+1-minute load average of 0.95 to 1.12.
+
+| Benchmark | Time |
+|---|---|
+| search a hosts file of 13 lines | 283 ns |
+| search a hosts file of 100,000 lines | 2.65 ms |
+| resolve a name of a short hosts file | 440 ns |
+
+A search of the long file keeps its core for those 2.65 ms: nothing else runs on the
+executor meanwhile.

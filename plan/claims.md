@@ -191,3 +191,15 @@ Claude's reading, the protocol both leads follow:
     colors in both modes. Coming soon: two members of a set that are one color become an
     error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
+- **PC lead, 12m: how a program starts, waits and stops** (2026-12-25):
+  `libraries/core/coro`, `sync` and `time`, and `libraries/io/executor`: the calls that
+  their guides ask for, decision 0252 first. Additions beside what is there: no call that
+  your files use changes or goes without a question here, and `hello_web`'s size is
+  measured. Not `log`.
+- **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
+  `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
+- **PC lead, tools** (2026-12-25): a command that merges a worker's branch (new file), and
+  C65, C74, C75, C76, C77, E71, E75, G73, I62 and I63 of `plan/tools.md`: `tools/gate.py`,
+  `tools/check.py`, `tools/mutate/`, `tools/fuzz/campaign.py`, `tools/lint/rewrap.py`,
+  `tools/check-release/` and their tests. Not `tools/ci/`, `tools/hooks/`. The next free
+  decision number is 0254.

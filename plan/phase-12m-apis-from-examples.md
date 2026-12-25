@@ -488,6 +488,19 @@ Each batch of 12l appends its components' items under its own heading below.
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
+        Measured again after decision 0251 (2026-12-25, load 1.0, three runs;
+        `results-2026-12-25.txt`): the same picture. In random order, GCC 14, pool, `new`
+        and `gheap`: 1000 alive, 18.0, 9.7 and 10.1 for 20 bytes, 18.7, 19.5 and 19.2 for
+        1500; 100,000 alive, 49.7, 27.3 and 19.6, and 115.4, 85.4 and 68.8.
+  - [x] The times of `arena_bench` and `pools_bench` before and after decision 0251
+        (`1a7571b73` against `c6da6d28b`; 2026-12-25, Ryzen 9 5950X, linux-clang, load
+        0.93 to 1.11): no cost shown. The arena's inline calls and `rewind` are within
+        1.1%, a page 11.0 and 11.3 ns, a run 15.2 and 14.6. In `pools_bench` the short
+        loops moved both ways (a fixed pool's buffer 3.6 and 4.4 ns, a paged one's 5.3 and
+        4.7, an object 5.3 and 5.7, an empty pool's refusal 1.3 and 1.5), but every
+        function they run has the same instructions in both programs, 32 bytes further
+        along in the second. Claude's reading: that is the code's place, not 0251; a run
+        with the place held equal was not made.
   - [x] `fixed_buffer_pool<0, N>` does not compile, and a pool made with a size of 0
         panics; the first use divided by zero (found by a reader, 2026-12-24).
   - [x] A buffer that is handed out starts with the free list's words, the address of
@@ -1042,8 +1055,10 @@ and is not changed, so nothing that is new here is used by an image yet.
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
         text, as `net::machine_name` throws, with the same conversion.
-      - [ ] Numbers from a quiet machine: `mdns_bench` (a flood of invented services),
-        `net_config_bench` and `net_config_testing_bench`.
+      - [x] Numbers from a quiet machine, in the READMEs: `mdns_bench` (a flood of
+            invented
+        services, 573 ns each), `net_config_bench` and `net_config_testing_bench`
+        (2026-12-25).
       - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
         second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
@@ -1209,8 +1224,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] The guides of `flash` and `block` teach no store of their own: `flash` compares
             writing over the settings with `kept`, `block` writes a system image that never
             starts by half (`block_image_test`).
-      - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
-            machine.
+      - [x] `kept_bench` is measured on a quiet machine (its README, "Benchmarks").
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
             `spi-nor` chip's model, a card's, or a disk of QEMU's.
       - Holds 2: each failure is thrown, with a text that says what to do.
@@ -1683,6 +1697,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         three times is within its `good_to` 97 times in 100 or more in ten situations.
       - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
         `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
+      - [x] Why `gpsdo_bench`'s "discipline update" takes 102.1 ns on a Ryzen 9 5950X and
+        1,352 ns on the i7-4810MQ (2026-12-16): `fmath::sqrt` was an integer root until
+        2026-12-23. The sources of 2026-12-16 take 518 ns on the 5950X, and 114 ns with
+        today's `fmath`; "ensemble update" 1,027 and 395 ns. No subnormal number is in it.
+      - [ ] `gpsdo_bench`'s "discipline update" ramps its phase and does not follow the
+        steering, so the loop goes round lock, holdover and recovery instead of the locked
+        second that the name says. Close the loop as "clock, one second" does, and measure.
+      - [ ] What a second of `gpsdo::clock` costs a microcontroller is not measured. With
+        doubles in software its roots are the integer ones, 4 of 5 parts of the old
+        discipline update on the 5950X.
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
@@ -2394,7 +2418,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
         them, or encryption here too.
       - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
         network a test may change.
-      - [ ] Numbers from a quiet machine: `dns_windows_bench`.
+      - [x] Numbers from a quiet machine, in the README: `dns_windows_bench` (2026-12-25).
       - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
         code.
       - Holds 1: a line to make, and one for a lookup.
@@ -2414,7 +2438,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
         cluster, so the target example fails there. Waits for the owner (0248 item 10).
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
-      - [ ] Numbers from a quiet machine: `dns_linux_bench`.
+      - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
+      - [ ] A hosts file of 100,000 lines, as those that block advertisements have, keeps
+        the executor's core for 2.65 ms at each lookup (`dns_linux_bench`): wanted an index
+        made when the file is read, or a search in steps.
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that
         names it.

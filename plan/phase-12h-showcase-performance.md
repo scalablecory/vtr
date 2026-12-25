@@ -1090,8 +1090,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       qemu-aarch64-kernel.
     - [ ] And two frames from the pool for each sector that is not cached: `exfat`'s `stat`
       in a directory of 1000 names +2.8 to 3.9% instructions, `fat`'s operations up to
-      +1.8% (linux-clang, a device in memory; GCC's `exfat_bench` is unchanged). Its time
-      is not measured: it needs a quiet machine.
+      +1.8% (linux-clang, a device in memory; GCC's `exfat_bench` is unchanged). In time
+      `exfat`'s `stat` takes 3.8 to 5.4% longer: the last of 1000 names of one length 130.7
+      us, not 124.4; of mixed length 98.1 us, not 93.1; the 64th long name 6.98 us, not
+      6.73 (2026-12-25, linux-clang, a Ryzen 9 5950X under WSL2, quiet at a load of 1.6 at
+      most, pinned, the median of three alternating runs of `exfat_bench --filter stat`;
+      the runs after the change differ by up to 7%). `fat`'s time is not measured.
   - [ ] Libraries whose operations change something in steps, and which nobody has tried
     with each coroutine frame refused in turn: `usb`, `sd`, `dhcp`, `dns`, `executor`. A
     frame refused half way is where `exfat` left two names for one file, and each device

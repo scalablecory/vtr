@@ -254,7 +254,8 @@ conversion boundary for FAT and the partition reader.
 - The reset wait is bounded (`reset_polls`, one million reads). The MAC is read at most
   100 times while the configuration generation changes (`config_read_attempts`, then
   `init_error::config_unstable`).
-- No request has a time limit: the caller bounds its wait and ends it with `shutdown()`.
+- A request to a `blk_device` has no time limit: the caller bounds its wait and ends it
+  with `shutdown()`. `timed_disk` has one.
 - No coroutines: operations are awaiters and take no frames.
 
 ## Known hazards
@@ -344,6 +345,19 @@ A notification is a function call here and a VM exit in an image. QEMU is near t
 device (the same day, KVM nested under Hyper-V, exits from QEMU's `info stats vcpu`): an
 answer of three frames had 1.00 notifications with one connection and 0.05 with 24, and a
 long stream without segmentation one for every 9.5 frames.
+
+A request to the disk, one at a time (`virtio_blk_bench`, 2026-12-25, the same machine and
+compiler, not pinned, fastest of 5 runs, load average 0.83 to 0.97). The simulated
+device's copy is in it, and `timed_disk`'s clock stands still, so reading a real one is
+not:
+
+| ns for each 4 KiB | read | write |
+|---|---|---|
+| `blk_device` | 178.6 | 207.2 |
+| `timed_disk` | 186.2 | 204.6 |
+
+The limit made the read 7.6 ns slower and the write 2.6 ns faster, so its cost is a few
+nanoseconds at most; one run does not show it closer.
 
 The measurements of each feature, and the first ones, are in `tests/README.md`
 ("Measurements").
