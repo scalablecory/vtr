@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
@@ -77,8 +78,28 @@ public:
   }
   // Whether open found a display.
   [[nodiscard]] bool opened() const noexcept { return sink_.has_value(); }
-  // The status bar's columns (with a display).
-  [[nodiscard]] std::uint32_t columns() const noexcept { return sink_->status_columns(); }
+  // The columns to format the status line in (with a display): the bar's, and room for the
+  // requests' count, which without_requests then takes out.
+  [[nodiscard]] std::uint32_t columns() const noexcept {
+    return sink_->status_columns() + static_cast<std::uint32_t>(requests_columns);
+  }
+  // `line` (web_host::format_status's text) without its "  requests N": the bar's right
+  // side counts what was served and what is in flight, as the zones show them, so a second
+  // count beside them, kept otherwise, would disagree with it.
+  [[nodiscard]] static std::string_view without_requests(std::span<char> line,
+                                                         std::size_t used) noexcept {
+    constexpr std::string_view lead = "  requests ";
+    const std::string_view text(line.data(), used);
+    const std::size_t at = text.find(lead);
+    if (at == std::string_view::npos)
+      return text;
+    std::size_t end = at + lead.size();
+    while (end < used && line[end] >= '0' && line[end] <= '9')
+      ++end;
+    for (std::size_t from = end; from < used; ++from)
+      line[at + from - end] = line[from];
+    return {line.data(), used - (end - at)};
+  }
   // The paint task over the sink (with a display), its status from `status`.
   template <class Status>
   vtr::task<void> paint(exec::executor& ex, Status& status, io::cancel_token stop) {
@@ -86,6 +107,8 @@ public:
   }
 
 private:
+  // "  requests " and up to ten digits.
+  static constexpr std::size_t requests_columns = 21;
   std::optional<canvas::zoned_sink> sink_; // the display's sink; open sets it
 };
 

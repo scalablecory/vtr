@@ -17,12 +17,13 @@ vtr.local's claim run at once, the claim's probes and announcement shown as they
 time.local and pool.ntp.org resolve to the lab's NTP servers (one chronyd on the host, at
 two addresses), their queries follow, and the clock moves from the RTC's time to NTP's,
 the times turning to UTC. Then two live-log streams stay open, pinned live at the Web
-zone's foot, while HTTP/1.1 requests come in interleaved with HTTP/2 ones on one TLS
-connection (one handshake line, then its requests) and HTTP/3 ones over QUIC, JSON posted
-and read, a 404, a 400 and the two failing routes with a cross. Each frame is a QMP
-screendump, exact to the pixel
-([still](../examples/hello-web/docs/event-log.png); the build is in
-[docs/README.md](../examples/hello-web/docs/README.md)).*
+zone's foot, while three clients send requests at once: HTTP/1.1, HTTP/2 on one TLS
+connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
+read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
+ms to each round trip, as for a client a wide-area hop away: on the lab's LAN every
+exchange ends in microseconds, too soon to be seen in flight. Each frame is a QMP
+screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
+build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ## The whole application
 
@@ -247,8 +248,9 @@ of them is passed.
 
 **`web::zoned_display{hello_web::display_look}`** draws the event log's operations on the
 screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
-the operations in flight and served, a waterfall of the last seconds with a lane per
-subsystem, each operation a bar from its start to its end that grows while it waits, and
+the address, the time and NTP's state, and the operations in flight and the requests
+served, a waterfall of the last seconds with a lane per subsystem, each operation a bar
+from its start to its end that grows while it waits (a short one a rounded mark), and
 zones (web, network, time) of lines that evolve: an anti-aliased ring while the operation
 is live, then a check, a cross or a dash, with its start, category, label, state and a
 duration that ticks. A line still live when newer ones would scroll it away stays pinned

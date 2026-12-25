@@ -90,8 +90,10 @@ A surface's sides are at most `surface::max_side` (32,768); text scales 1 to `ma
 (16); a rounded rectangle with an edge past 2^30 draws nothing. The zoned sink needs at
 least `min_width` by `min_height` (640 by 400), holds at most `max_lanes` (8) lanes and
 `max_zones` (4) zones, `zone_lines` (32) lines per zone and `lane_bars` (48) bars per
-lane, and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state. A zone
-shows at most `zone_lines` rows. The sink's object holds all of it (about 29 KiB on
+lane, and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state, a longer
+text cut at a character's boundary to end in an ellipsis. A bar is at least
+`bar_min_width` (8) pixels wide at scale 1, so an operation of microseconds is a mark. A
+zone shows at most `zone_lines` rows. The sink's object holds all of it (about 29 KiB on
 64-bit); the back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a
 frame at most every `frame_interval` (50 ms) while something moves and asks for the status
 every `zoned_status_period` (1 s); a still screen wakes once a second for the status
@@ -119,9 +121,10 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   clipped at every edge and at the integer limits, the clip, text pixels per font bit and
   scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
   untouched.
-- `canvas_zoned_test` (14 cases): records into lines (start, progress, done, failed,
+- `canvas_zoned_test` (17 cases): records into lines (start, progress, done, failed,
   cancelled, event, drops), operations live at once among events counted in flight, an
-  end's text without its start's repeated, pinning, slots run out, counts, the marks'
+  end's text without its start's repeated, long labels cut with an ellipsis, a bar's least
+  width and its place at the window's edge, pinning, slots run out, counts, the marks'
   pixels, repaint only of what changed, and the paint task's timing.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.

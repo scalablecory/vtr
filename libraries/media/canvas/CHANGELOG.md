@@ -16,6 +16,9 @@ unlicensed (decision 0001).
 - A line's state drops the start's text when a progress or end message repeats it (a
   request's end, "GET / HTTP/1.1 200", shows "200"); `zoned_sink::scale()` gives the
   scale its layout chose, for a host's start-up line.
+- A label or state longer than its bytes ends in an ellipsis, cut at a character's
+  boundary; a waterfall bar is at least `bar_min_width` wide with rounded ends, moved left
+  at the window's right edge to show whole.
 - `USAGE.md`, the usage guide, with its tested example `zoned_display`.
 - Known hazards: a zone with every slot live counts later operations without a line; an
   end whose start the sink never saw changes no line; bars of one lane overlap.

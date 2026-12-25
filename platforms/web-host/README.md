@@ -532,7 +532,9 @@ an image on this host for a file that calls `run_services` itself.
 - `{linux,sim,uefi}/include/vtr/web_host/host_zoned_display.hpp`: each host's part for
   `web::zoned_display` (none on Linux, an empty part on the twin: neither has a display);
   on UEFI, `zoned_screen`, the zoned sink over the firmware's framebuffer with its back
-  buffer from the page heap, which the event log's part draws instead of its grid.
+  buffer from the page heap, which the event log's part draws instead of its grid; its
+  status bar is the status line less the requests' count (the bar counts the requests
+  served beside the operations in flight).
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,

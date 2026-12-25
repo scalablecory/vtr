@@ -58,9 +58,12 @@ inline constexpr std::size_t max_lanes = 8;
 inline constexpr std::size_t max_zones = 4;
 inline constexpr std::size_t zone_lines = 32;
 inline constexpr std::size_t lane_bars = 48;
-// The bytes a line keeps of its label and of its state; longer texts are cut.
+// The bytes a line keeps of its label and of its state; a longer text is cut at a
+// character's boundary and ends in an ellipsis (U+2026) within them.
 inline constexpr std::size_t label_bytes = 64;
 inline constexpr std::size_t state_bytes = 48;
+// A waterfall bar's least width in pixels at scale 1, so a short operation is a mark.
+inline constexpr std::int32_t bar_min_width = 8;
 
 // The colours the display draws with, 0xRRGGBB: the host's theme gives them (each a role
 // of vtr::theme in hello-web).

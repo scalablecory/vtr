@@ -156,6 +156,15 @@ STATUS_LINE = re.compile(
     r'vtr  192\.168\.100\.\d+  (?P<utc>[0-2]\d:[0-5]\d:[0-5]\d) UTC  requests (\d+)  '
     r'ntp(?: stratum \d+)?  offset -?(?:\d{1,3} ns|\d{1,3}\.\d{3} (?:us|ms))  '
     r'synced \d+ s ago(?P<server> from (?:192\.168\.100\.1|fd00:76:74::1))?$')
+# The zoned display's status bar: STATUS_LINE without the requests' count, which the zoned
+# host takes out (zoned_screen::without_requests in
+# platforms/web-host/uefi/include/vtr/web_host/host_zoned_display.hpp: change both), as the
+# bar's own "M served" counts them. A line wider than the bar ends in an ellipsis
+# (AArch64's 800 pixels): it is checked through its UTC, and what follows must begin the
+# NTP part.
+ZONED_STATUS_LINE = re.compile(STATUS_LINE.pattern.replace(r'UTC  requests (\d+)  ', 'UTC  '))
+ZONED_STATUS_HEAD = re.compile(
+    r'vtr  192\.168\.100\.\d+  (?P<utc>[0-2]\d:[0-5]\d:[0-5]\d) UTC(?P<rest>.*)…$')
 # The columns of " from SERVER" (either server the line may name: both are as long).
 STATUS_SERVER_COLUMNS = len(' from 192.168.100.1')
 # How far the status line's UTC may be behind the host's when read: the paint task's status
@@ -166,18 +175,29 @@ STATUS_BEHIND_S = 15
 class TimedStatus:
     """STATUS_LINE whose UTC is the host's (chronyd serves the host's clock), at most
     STATUS_BEHIND_S behind it, naming its server wherever the display's `columns` hold it:
-    what screen_text.check matches the status line with."""
-    pattern = STATUS_LINE.pattern
+    what screen_text.check matches the status line with; with ZONED, the zoned bar's
+    (ZONED_STATUS_LINE, or a line it cut: ZONED_STATUS_HEAD)."""
 
-    def __init__(self, columns):
+    def __init__(self, columns, zoned=False):
         self.problem = None
         self.columns = columns
+        self.whole = ZONED_STATUS_LINE if zoned else STATUS_LINE
+        self.pattern = self.whole.pattern
 
     def match(self, text):
-        found = STATUS_LINE.match(text)
-        if not found:
+        found = self.whole.match(text)
+        if not found and self.whole is ZONED_STATUS_LINE:
+            found = ZONED_STATUS_HEAD.match(text)
+            rest = found.group('rest') if found else None
+            if rest is None or not ('  ntp'.startswith(rest) or rest.startswith('  ntp')):
+                return None
+            whole = False
+        elif not found:
             return None
-        if not found.group('server') and len(text) + STATUS_SERVER_COLUMNS <= self.columns:
+        else:
+            whole = True
+        if whole and not found.group('server') and \
+                len(text) + STATUS_SERVER_COLUMNS <= self.columns:
             self.problem = ('the status line names no server, with room for it in %d columns: '
                             '%r' % (self.columns, text))
             return None
@@ -705,8 +725,11 @@ def check_screen_shows(out, tmp, line, status):
     if before is None:
         return 'the console never went quiet for a screendump'
     if st.zoned_shape(before):
-        # The zoned display: the 503's line ended with a cross (a 5xx fails its operation).
-        return check_zoned(st, before, ppm, status, r' GET /now HTTP/1\.1$', 'failed')
+        # The zoned display: the 503's line ended with a cross (a 5xx fails its operation),
+        # under the zoned bar's status (no requests' count: ZONED_STATUS_LINE).
+        zoned = re.compile(status.pattern.replace(r'  requests \d+', '')) \
+            if isinstance(status, re.Pattern) else status
+        return check_zoned(st, before, ppm, zoned, r' GET /now HTTP/1\.1$', 'failed')
     if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
                     status=status):
         return 'the screendump is not the event log the console shows'
@@ -999,7 +1022,8 @@ def check_screen(out, tmp, image, display, save, wanted, rtc=True):
     if st.zoned_shape(before):
         # The zoned display (web::zoned_display): its status bar, and the requests' lines
         # ended with a check.
-        problem = check_zoned(st, before, ppm, TimedStatus((width - 320 * scale) // (8 * scale)),
+        problem = check_zoned(st, before, ppm,
+                              TimedStatus((width - 320 * scale) // (8 * scale), zoned=True),
                               r' GET /\S* HTTP/[12](\.1)?$', 'done')
         if problem:
             return problem

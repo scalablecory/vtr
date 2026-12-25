@@ -168,7 +168,83 @@ TEST_CASE("zoned: an end that repeats its start's text shows only what it adds; 
   CHECK_EQ(text(first.text), "200");
   const zoned_sink::row_view second = s.foot(0);
   REQUIRE(second.id == put.id().value);
-  CHECK_EQ(text(second.text), (std::string(peer) + " PUT /y HTTP/1.1 404").substr(0, state_bytes));
+  const std::string whole = std::string(peer) + " PUT /y HTTP/1.1 404";
+  REQUIRE(whole.size() > state_bytes);
+  CHECK_EQ(text(second.text), whole.substr(0, state_bytes - 3) + "\xe2\x80\xa6");
+}
+
+TEST_CASE("zoned: a label past its bytes ends in an ellipsis, cut before a character it "
+          "would split, and its end still shows only what it adds") {
+  screen s;
+  // 60 bytes, then a two-byte character over the cut, then more (a literal: the log cuts a
+  // long string field itself).
+  constexpr std::string_view long_label =
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3\xa9"
+      "bbbbbbbbbbbbbbbbbbbb";
+  static_assert(long_label.size() > label_bytes);
+  auto op = s.lg.start<log::cat::ntp,
+                       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3\xa9"
+                       "bbbbbbbbbbbbbbbbbbbb">();
+  s.paint();
+  CHECK_EQ(text(s.foot(2).label), std::string(60, 'a') + "\xe2\x80\xa6");
+  // A short label is kept whole.
+  auto short_op = s.lg.start<log::cat::ntp, "{label}">(std::string_view("short"));
+  s.paint();
+  CHECK_EQ(text(s.foot(2).label), "short");
+  op.done<"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3\xa9"
+          "bbbbbbbbbbbbbbbbbbbb 200">();
+  short_op.done<"ok">();
+  s.paint();
+  const zoned_sink::row_view ended = s.sink.shown(2, s.sink.zone_rows(2) - 2);
+  REQUIRE(ended.id == op.id().value);
+  CHECK_EQ(text(ended.text), std::string(long_label.substr(60)) + " 200");
+}
+
+TEST_CASE("zoned: an operation of no duration draws a bar of the least width in the "
+          "waterfall") {
+  screen s;
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  op.done<"200">();
+  s.at(2000); // the bar in the window's middle
+  s.paint();
+  REQUIRE(s.sink.scale() == 1);
+  // The HTTP lane's track, through its middle: from its first pixel of the track's colour
+  // to its last, the pixels of another colour are the bar's.
+  const std::int32_t y = 78 + 3 + 7;
+  std::int32_t first = -1, last = -1;
+  for (std::int32_t x = 0; x < 1024; ++x)
+    if (s.pixel(x, y) == config.palette.track) {
+      first = first < 0 ? x : first;
+      last = x;
+    }
+  REQUIRE(first >= 0);
+  std::int32_t bar = 0;
+  for (std::int32_t x = first; x <= last; ++x)
+    bar += s.pixel(x, y) == config.palette.track ? 0 : 1;
+  CHECK(bar >= bar_min_width);
+  CHECK(bar <= bar_min_width + 2);
+}
+
+TEST_CASE("zoned: a bar that ends at the window's right edge moves left to show whole") {
+  screen s;
+  s.at(1000);
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  op.done<"200">();
+  s.paint(); // ended now: at the track's right end
+  REQUIRE(s.sink.scale() == 1);
+  const std::int32_t y = 78 + 3 + 7;
+  std::int32_t last = -1;
+  for (std::int32_t x = 0; x < 1024; ++x)
+    if (s.pixel(x, y) == config.palette.track)
+      last = x;
+  REQUIRE(last >= 0);
+  // After the track's last pixel of its own colour: the bar, under the now mark at its
+  // right, then the row's ground.
+  std::int32_t shown = 0;
+  for (std::int32_t x = last + 1; x < 1024 && s.pixel(x, y) != config.palette.ground; ++x)
+    ++shown;
+  CHECK(shown >= bar_min_width);
+  CHECK(shown <= bar_min_width + 2);
 }
 
 TEST_CASE("zoned: a failed operation is a cross, a cancelled one a dash, and only a done "

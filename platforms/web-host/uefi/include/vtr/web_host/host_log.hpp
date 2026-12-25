@@ -152,7 +152,8 @@ public:
         events_.ntp_status(now), v6, marks, grid_->layout().columns));
   }
   // With web::zoned_display, the zoned paint task's (canvas::zoned_status_source): the same
-  // status, in the status bar's columns.
+  // status without its requests' count (zoned_screen::without_requests), in the bar's
+  // columns.
   template <class Sink>
     requires(zoned && !std::is_base_of_v<text_grid::log_sink, Sink>)
   void refresh(Sink& sink, time::instant now) noexcept {
@@ -164,9 +165,10 @@ public:
     web_host::ntp_marks marks;
     if constexpr (rtc)
       marks = events_.ntp_marks_at(now, holdover_);
-    sink.status(web_host::format_status(text, running_->stack.interface().address,
-                                        now - time::instant{}, events_.requests(),
-                                        events_.ntp_status(now), v6, marks, screen_.columns()));
+    const std::string_view line = web_host::format_status(
+        text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
+        events_.ntp_status(now), v6, marks, screen_.columns());
+    sink.status(screen_.without_requests(text, line.size()));
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }

@@ -8,25 +8,42 @@
 namespace vtr::canvas {
 
 namespace {
-// Copies `text` into `out`, cut to its size; the bytes used.
+constexpr std::string_view ellipsis = "\xe2\x80\xa6"; // U+2026 in UTF-8
+
+// Copies `text` into `out`; the bytes used. A text longer than `out` keeps what fits before
+// an ellipsis, cut where no UTF-8 continuation byte follows, then the ellipsis.
 template <std::size_t N>
 std::uint8_t keep(char (&out)[N], std::string_view text) noexcept {
-  const std::size_t n = std::min(text.size(), N);
+  static_assert(N > ellipsis.size() && N <= 255);
+  if (text.size() <= N) {
+    std::memcpy(out, text.data(), text.size());
+    return static_cast<std::uint8_t>(text.size());
+  }
+  std::size_t n = N - ellipsis.size();
+  while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xc0u) == 0x80u)
+    --n;
   std::memcpy(out, text.data(), n);
-  return static_cast<std::uint8_t>(n);
+  std::memcpy(out + n, ellipsis.data(), ellipsis.size());
+  return static_cast<std::uint8_t>(n + ellipsis.size());
 }
-// `rec`'s message with its fields, into `out`; the bytes used.
+// The longest message a line formats before keep cuts it: a label's and a state's together.
+constexpr std::size_t message_bytes = label_bytes + state_bytes;
+// `rec`'s message with its fields, into `out` (keep: cut with an ellipsis); the bytes used.
 template <std::size_t N>
 std::uint8_t message_into(char (&out)[N], const log::record& rec) noexcept {
-  return static_cast<std::uint8_t>(log::format_message(rec, std::span<char>(out, N)).size());
+  char whole[message_bytes];
+  return keep(out, log::format_message(rec, whole));
 }
 // `rec`'s message as `entry`'s state: what it adds to the label when it starts with the
-// whole label (an end that repeats its request line shows its status), else all of it.
+// whole label (an end that repeats its request line shows its status; a label keep cut,
+// less its ellipsis), else all of it.
 template <class Line>
 void state_into(Line& entry, const log::record& rec) noexcept {
-  char whole[label_bytes + state_bytes];
+  char whole[message_bytes];
   std::string_view text = log::format_message(rec, whole);
-  const std::string_view label{entry.label, entry.label_used};
+  std::string_view label{entry.label, entry.label_used};
+  if (label.ends_with(ellipsis))
+    label.remove_suffix(ellipsis.size());
   if (!label.empty() && text.size() > label.size() && text.starts_with(label)) {
     text.remove_prefix(label.size());
     while (!text.empty() && text.front() == ' ')

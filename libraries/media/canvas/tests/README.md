@@ -29,7 +29,10 @@ The evidence behind the Verification summary in `../README.md`.
   ring's drop warning making the open line unknown and its later end ending it; the
   check's and the cross's colours in the framebuffer, and the framebuffer equal to the
   back buffer; a still screen painting nothing, a live line repainting its row alone, the
-  waterfall's last frame once its bars leave the window; the status bar's text and counts;
+  waterfall's last frame once its bars leave the window; a label past its bytes ending in
+  an ellipsis before a character it would split, and its end still showing what it adds;
+  a bar of no duration at the least width, and one ending at the window's right edge
+  moved left to show whole; the status bar's text and counts;
   the paint task drawing a frame each interval while a line is live and sleeping until the
   status when nothing moves.
 - `canvas_zoned_fuzz`: any sequence of starts, progress, ends, events, drop warnings and

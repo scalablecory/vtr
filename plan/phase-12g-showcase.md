@@ -1996,6 +1996,17 @@ line), each part's absence still proven by a footprint gate.
             display's by the status bar's corner; the dashboard run waits for the log
             panel's last line to change (it keeps 200). showcases/hello-web.md and the
             README describe the new screen.
+        - [ ] The lead's review of that GIF: (1) almost no concurrency shows, one live
+              HTTP bar and every other operation a 1-pixel tick; (2) the status bar's
+              "requests 3" disagreed with "4 served"; (3) a Time zone label cut mid-word
+              with no ellipsis. Fixed in the tree: a bar is at least `bar_min_width`
+              wide with rounded ends, moved left at the window's right edge; the zoned
+              bar drops the status line's requests' count (zoned_screen::without_requests),
+              leaving "M served"; a label or state past its bytes is cut at a character's
+              boundary and ends in an ellipsis (the label had been cut at 64 bytes); the
+              scenario runs its HTTP/1.1, HTTP/2 and HTTP/3 clients at once
+              (drive_together) over a lab link with `LAB_DELAY_MS` (150 ms) of netem
+              delay, which the captions state. To land: the retake.
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a

@@ -226,8 +226,11 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
       shown = true;
       live += open ? 1 : 0;
       const time::instant begin = b.started < from ? from : b.started;
-      const std::int32_t left = x_of(begin);
-      const std::int32_t width = std::max(x_of(end) - left, 2 * scale);
+      // A bar is at least bar_min_width wide, so an operation of microseconds reads as a
+      // rounded mark, not a hairline; one that ends at the window's right edge moves left to
+      // stay whole.
+      const std::int32_t width = std::max(x_of(end) - x_of(begin), bar_min_width * scale);
+      const std::int32_t left = std::min(x_of(begin), track.right() - width);
       const rect shape{left, track.top + 2 * scale, width, 10 * scale};
       color fill_ink = ink;
       unsigned alpha = 140;
@@ -355,7 +358,8 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     state_ink = colors.warning;
   std::string_view words{shown->text, shown->text_used};
   char open[state_bytes + 3];
-  if (state == line_state::live) { // a live state ends in an ellipsis: it is going on
+  // A live state ends in an ellipsis (it is going on), unless keep's cut gave it one.
+  if (state == line_state::live && !words.ends_with("\xe2\x80\xa6")) {
     std::memcpy(open, shown->text, shown->text_used);
     std::memcpy(open + shown->text_used, "\xe2\x80\xa6", 3);
     words = {open, shown->text_used + 3u};

@@ -125,6 +125,12 @@ OUT = os.path.join(ROOT, 'examples', 'hello-web', 'docs')
 HOST = 'vtr.local'
 # Seconds between the traffic's steps: each line scrolls in on a frame of its own.
 STEP_PAUSE_S = 0.4
+# The lab link's added round trip, in ms: netem's delay on tap0 toward the image, as a
+# client one wide-area hop away sees it. On the lab's LAN every exchange (a request, a
+# handshake, a lookup, an NTP query) ends in microseconds and draws as a mark; at this delay
+# handshakes, lookups and queries last long enough to be seen in flight together. The
+# showcase's and the README's captions say so.
+LAB_DELAY_MS = 150
 ATTEMPTS = 2  # boots, again when the first adjustment's line is missing from the console
 # The animation plays this many times faster than the run took (the owner, 2026-12-15):
 # boot and background NTP convergence at BOOT_SPEED, driven HTTP at PLAYBACK_SPEED.
@@ -171,8 +177,8 @@ TRAFFIC = [
 SHOTS = [
     ('event-log.gif', 'animation',
      'The event log\'s operations on the QEMU display from boot (web::zoned_display): the '
-     'status bar (address, uptime then UTC, requests, NTP stratum and offset, the '
-     'operations in flight and served), the waterfall of the last seconds with a bar per '
+     'status bar (address, uptime then UTC, NTP stratum and offset, the operations in '
+     'flight and the requests served), the waterfall of the last seconds with a bar per '
      'operation in its subsystem\'s lane, and the Web, Network and Time zones of lines '
      'that evolve, a ring while live, a check, a cross or a dash at the end, the '
      'duration ticking: the lease, mDNS\'s probes and announcements, DNS and NTP, the '
@@ -180,10 +186,12 @@ SHOTS = [
      'hostname resolution, per-server queries, ensemble acquisition and later '
      'refinement; HTTP starts after the first clock adjustment, before refinement. Boot '
      'and background convergence play at 4x, driven HTTP at 2x. The live log\'s stream '
-     'stays open through the traffic, pinned live at the Web zone\'s foot; HTTP/1.1 '
-     'requests interleaved with HTTP/2 ones on one TLS connection (one handshake, then '
-     'its requests) and HTTP/3 ones over QUIC, JSON GETs and POSTs, a 404, a 400, and '
-     'the two failing routes with a cross.'),
+     'stays open through the traffic, pinned live at the Web zone\'s foot; three clients '
+     'at once: HTTP/1.1, HTTP/2 on one TLS connection (one handshake, then its requests) '
+     'and HTTP/3 over QUIC, JSON GETs and POSTs, a 404, a 400, and the two failing routes '
+     'with a cross. The lab\'s link adds a round trip of about %d ms, as a client a '
+     'wide-area hop away sees: on the lab\'s LAN every exchange ends in microseconds, and '
+     'nothing would be seen in flight.' % LAB_DELAY_MS),
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
@@ -293,6 +301,37 @@ def drive(traffic, h1_request, h2_requests, h3_requests=None,
                     kind, request[0], request[1], status, request[3]))
         pause()
     return kept
+
+
+def drive_together(traffic, h1_request, h2_requests, h3_requests):
+    """Runs TRAFFIC's HTTP/1.1, HTTP/2 and HTTP/3 steps as three clients at once, a thread
+    each, every client's steps in TRAFFIC's order and checked as drive checks them: the
+    operations of the three are in flight together. {file: body} of all the kept bodies;
+    once every client ended, the first client's error, if any, is raised."""
+    kept, errors = {}, []
+
+    def client(steps):
+        try:
+            kept.update(drive(steps, h1_request, h2_requests, h3_requests))
+        except Exception as e:  # raised below, once the other clients ended
+            errors.append(e)
+
+    clients = [threading.Thread(target=client, args=(steps,)) for steps in
+               ([step for step in traffic if step[0] == kind] for kind in ('h1', 'h2', 'h3'))
+               if steps]
+    for c in clients:
+        c.start()
+    for c in clients:
+        c.join()
+    if errors:
+        raise errors[0]
+    return kept
+
+
+def delay_link(sh, device='tap0', delay_ms=LAB_DELAY_MS):
+    """Adds DELAY_MS to every packet DEVICE sends (netem as its root queue), through SH
+    (netns.sh's form: the command's words)."""
+    sh('tc', 'qdisc', 'add', 'dev', device, 'root', 'netem', 'delay', '%dms' % delay_ms)
 
 
 class Http1:
@@ -585,11 +624,13 @@ def drive_before_ensemble(out, args, addr, secure, quic):
     # The live log's stream stays open through the traffic, and a second one through its
     # second half: operations in flight the whole time beside the requests (on a zoned
     # display, live lines pinned at the foot, and their bars growing in the waterfall).
+    # Each half's HTTP/1.1, HTTP/2 and HTTP/3 clients run at once (drive_together).
     half = len(TRAFFIC) // 2
     with HeldStream(addr, '/log'):
-        kept = drive(TRAFFIC[:half], request, secure.requests, quic.requests)
+        kept = drive_together(TRAFFIC[:half], request, secure.requests, quic.requests)
         with HeldStream(addr, '/log'):
-            kept.update(drive(TRAFFIC[half:], request, secure.requests, quic.requests))
+            kept.update(drive_together(TRAFFIC[half:], request, secure.requests,
+                                       quic.requests))
     traffic_end = time.monotonic()
     if args.live_ntp or args.lan_tap:
         wait_for(out, r' ntp  ensemble acquired: ', 120)
@@ -788,6 +829,7 @@ def take(args, optimizer):
     if not args.lan_tap:
         lab.netns.reexec_in_netns(mount=True)
         lab.netns.setup_tap('tap0', lab.HOST_ADDR + '/24')
+        delay_link(lab.netns.sh)
         if not peers:
             lab.netns.sh('ip', 'addr', 'add', LOCAL_NTP_ADDR + '/24', 'dev', 'tap0')
     extra = [
