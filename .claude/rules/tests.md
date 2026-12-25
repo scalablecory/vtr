@@ -147,6 +147,10 @@ to 4). This file is how tests are written here.
 - A test that asserts an arena peak or a pool's allocation count first lists every
   allocation on the path (a decoded value, a coroutine frame, the block itself), so the
   check fails when the one it is about moves.
+- A test that counts the bytes of `operator new` checks its counter first, in a case of its
+  own, and runs on windows-clang: Microsoft's allocator adds 39 bytes to a piece of 4096 or
+  more, and its `monotonic_buffer_resource` takes its blocks from there
+  (`json_memory_test.cpp`).
 - An adapter between two concepts is tested over a scripted implementation of its source
   concept (`vtr/io/testing/scripted_stream.hpp`) before a contract suite runs
   through it: a real implementation hides the forms it does not use.
@@ -351,7 +355,8 @@ Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target's
 checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
 of the same component includes and unit-tests (`json_fuzz_check_test`); other components
-never include it.
+never include it. A check of an answer gives it room for the longest input, or names the
+answer given when it does not fit.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan sees only

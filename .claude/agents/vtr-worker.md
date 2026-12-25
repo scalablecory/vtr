@@ -33,6 +33,12 @@ the lead's messages are lost with it. This file stays.
   gate each group as it is finished with `--only lint,tests,release`, and in the closing
   call whatever changed since. A component in which only `testing/` changed:
   `--only lint,release`, and its tests on one compiler.
+- **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
+  `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
+  its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
+  fault until its end. A fuzz target whose program is built may run beside the mutations.
+- **Keep the documents for the waits:** the plan's lines, the CHANGELOG and the report are
+  written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
 - **A finished item is committed** before the next one begins, its tests green, also when

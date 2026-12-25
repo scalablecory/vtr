@@ -1,15 +1,52 @@
 // Fuzzes the Huffman decoder, the string-literal reader and both integer widths. The decoder
 // accepts, refuses and decodes as one without tables does; a string that decodes re-encodes
 // to the same octets (the code is canonical and its padding unique), and an integer that
-// decodes re-encodes to a value that decodes the same.
+// decodes re-encodes to a value that decodes the same. read_text agrees with read_string and
+// stays in its room, and the writer's bytes read back as the text and stay in their span.
 #include "huffman_reference.hpp"
 #include <cstdint>
 #include <cstring>
 #include <vector>
 #include <vtr/field_coding/huffman.hpp>
 #include <vtr/field_coding/integer.hpp>
+#include <vtr/field_coding/writer.hpp>
 
 namespace fc = vtr::field_coding;
+
+namespace {
+// read_text into a room of exactly `most` characters, and what it read written again by the
+// writer, into a span of exactly the size and into one a byte short.
+void read_back(std::span<const std::byte> in, std::size_t most) {
+  std::vector<char> room(most);
+  std::size_t at = 0;
+  std::size_t end = 0;
+  const auto text = fc::read_text(in, at, room);
+  const auto literal = fc::read_string(in, end);
+  if (!text) {
+    // Too long: whole, and the position is behind it. Broken: the position has not moved.
+    const bool moved = text.error() == fc::text_error::too_long;
+    if (at != (moved ? end : 0) || (moved && !literal))
+      __builtin_trap();
+    return;
+  }
+  if (!literal || at != end || text->size() > most)
+    __builtin_trap();
+  const std::size_t size = fc::string_size(*text);
+  std::vector<std::byte> bytes(size);
+  fc::writer out(bytes);
+  out.string(*text);
+  std::vector<char> again(text->size());
+  std::size_t from = 0;
+  const auto same = fc::read_text(out.written(), from, again);
+  if (out.needed() != size || !same || *same != *text || from != size)
+    __builtin_trap();
+  std::vector<std::byte> less(size - 1);
+  fc::writer none(less);
+  none.string(*text);
+  if (none.fits() || !none.written().empty() || none.needed() != size)
+    __builtin_trap();
+}
+} // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   if (size < 1 || size > (1 << 16))
@@ -63,6 +100,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (v32 && (!v64 || v64->value != v32->value))
     __builtin_trap(); // the wider width reads all the narrower one does
 
+  // read_integer agrees with it and moves by what it took.
+  std::size_t behind = 1;
+  const auto same = fc::read_integer(in, behind, prefix);
+  if (same.has_value() != v32.has_value() || behind != (v32 ? 1 + v32->used : 1) ||
+      (v32 && *same != v32->value))
+    __builtin_trap();
+
   // A string literal at each prefix QPACK and HPACK use.
   std::size_t at = 0;
   const auto lit = prefix == 3   ? fc::read_string<3>(rest, at)
@@ -75,5 +119,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::vector<char> text(lit->raw.size() * 8 / 5 + 1);
     (void)fc::decode_string(*lit, text);
   }
+  read_back(rest, size / 2);
   return 0;
 }

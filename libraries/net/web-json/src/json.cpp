@@ -3,6 +3,7 @@
 // not be written.
 #include <cstddef>
 #include <string_view>
+#include <vtr/web/detail/json_problem.hpp>
 #include <vtr/web/json.hpp>
 
 namespace vtr::web::json_detail {
@@ -122,27 +123,7 @@ void write_coded(http::response& rs) noexcept {
 }
 
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept {
-  rs.clear_body();
-  rs.status = 400;
-  response_writer<1> out{response_sink{&rs}}; // the results' writer: one in the program
-  out.begin_object();
-  out.key("title");
-  out.value("Bad Request");
-  out.key("status");
-  out.value(400);
-  out.key("detail");
-  out.value(vtr::json::describe(failure.code));
-  if (!failure.pointer_lost) {
-    out.key("pointer");
-    out.value(failure.pointer);
-  }
-  out.end_object();
-  if (out.complete()) {
-    rs.content_type = "application/problem+json";
-    return;
-  }
-  rs.clear_body(); // RFC 9457's body does not fit: the status alone, with its phrase
-  (void)rs.write("Bad Request\n");
+  write_as_problem<400>(rs, "Bad Request\n", failure);
 }
 
 void write_too_large(http::response& rs) noexcept {

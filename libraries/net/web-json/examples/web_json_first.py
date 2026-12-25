@@ -13,11 +13,13 @@ try:
         print(f'{method} {path} {body if body and not say else ""}{say}'.rstrip())
         connection.request(method, path, body, {'Content-Type': kind} if body else {})
         answer = connection.getresponse()
-        print(f'  {answer.status} {answer.read().decode().rstrip()}')
+        print(f'  {answer.status} {answer.read().decode()}'.rstrip())
 
     call('GET', '/rooms')
     call('POST', '/rooms', '{"name": "bath", "wanted": 23}')
     call('PUT', '/rooms/0', '{"name": "kitchen", "wanted": 18.5}')
+    call('POST', '/readings',
+         '{"list": [{"room": 0, "celsius": 20}, {"room": 1, "celsius": 17.5}]}')
     call('GET', '/rooms')
     call('GET', '/rooms/7')
     print()

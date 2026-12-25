@@ -1,7 +1,7 @@
 [
- {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "std::convertible_to<T, double> && (character<T>", "to": "std::integral<T> && (character<T>", "test": "json_writer_test", "why": "a 128-bit integer is refused with -std=c++23 too, where std::integral does not hold for it"},
- {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 4);", "to": "character<T>;", "test": "json_gnu_test", "why": "a 128-bit integer is refused, not written through value(double)"},
- {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 4);", "to": "(character<T> || sizeof(T) > 8);", "test": "json_writer_test", "why": "an enumeration of 64 bits is refused, not rounded to a double"},
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "std::convertible_to<T, double> &&\n    (character<T>", "to": "std::integral<T> &&\n    (character<T>", "test": "json_writer_test", "why": "a 128-bit integer is refused with -std=c++23 too, where std::integral does not hold for it"},
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 8 || (sizeof(T) > 4 && !std::floating_point<T>));", "to": "character<T>;", "test": "json_gnu_test", "why": "a 128-bit integer is refused, not written through value(double)"},
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 8 || (sizeof(T) > 4 && !std::floating_point<T>));", "to": "(character<T> || sizeof(T) > 8);", "test": "json_writer_test", "why": "an enumeration of 64 bits is refused, not rounded to a double"},
  {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "!character<T> && sizeof(T) <= 8;", "to": "!character<T>;", "test": "json_gnu_test", "why": "a 128-bit integer is no member of a described type"},
  {
   "file": "libraries/formats/json/include/vtr/json/fields.hpp",
@@ -91,32 +91,24 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string)",
-  "to": "    } else if constexpr (std::same_as<M, std::string_view>) {\n      if (first != token::string && first != token::number)",
+  "from": "      if (first != token::string)",
+  "to": "      if (first != token::string && first != token::number)",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
-  "why": "a number is not a borrowed string"
+  "why": "a number is no text"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    } else if constexpr (is_text<M>) {\n      if (first != token::string)",
-  "to": "    } else if constexpr (is_text<M>) {\n      if (first != token::string && first != token::number)",
-  "test": "json_fields_test",
-  "filter": "a value of the wrong type",
-  "why": "a number is not bounded text"
- },
- {
-  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (!decoded.has_value()) // the reader checked the escapes: only the room is left\n        return fail(error::too_long);",
-  "to": "      if (false)\n        return fail(error::too_long);",
+  "from": "    if (!decoded.has_value()) // the reader checked the escapes: only the room is left\n      return fail(error::too_long);",
+  "to": "    if (false)\n      return fail(error::too_long);",
   "test": "json_fields_test",
   "filter": "an array or string over its bound",
   "why": "a string past the bounded text's capacity is refused"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      out.resize(decoded->size(), true);",
-  "to": "      out.resize(decoded->size() - (decoded->size() > 0), true);",
+  "from": "    out.resize(decoded->size(), true);",
+  "to": "    out.resize(decoded->size() - (decoded->size() > 0), true);",
   "test": "json_fields_test",
   "filter": "a whole described type reads",
   "why": "the decoded length is the text's length"
@@ -131,16 +123,16 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (first != token::begin_object)",
-  "to": "      if (first != token::begin_object && first != token::number)",
+  "from": "      if (first != token::begin_object)\n        return fail(error::wrong_type);\n      return object(out);",
+  "to": "      if (first != token::begin_object && first != token::number)\n        return fail(error::wrong_type);\n      return object(out);",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "an array is not an object"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    if (!r_.escaped()) {",
-  "to": "    if (true) {",
+  "from": "    if (!r_.escaped()) {\n      out = r_.text();",
+  "to": "    if (true) {\n      out = r_.text();",
   "test": "json_fields_test",
   "filter": "escaped strings decode into the store",
   "why": "an escaped string is decoded, not borrowed"
@@ -155,8 +147,8 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (out.full())\n        return fail(error::too_long);",
-  "to": "      if (false)\n        return fail(error::too_long);",
+  "from": "        if (out.full())\n          return fail(error::too_long);",
+  "to": "        if (false)\n          return fail(error::too_long);",
   "test": "json_fields_test",
   "filter": "an array or string over its bound",
   "why": "an array past the bounded container's capacity is refused"
@@ -212,8 +204,8 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      f.pointer_lost = true;",
-  "to": "      (void)0;",
+  "from": "        out.pointer_lost = true;\n        return out;",
+  "to": "        return out;",
   "test": "json_fields_test",
   "filter": "a full store refuses an escaped string",
   "why": "a pointer the store could not hold is reported lost"
@@ -610,8 +602,8 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "    if (bound == 0)\n      return f;",
-  "to": "    if (false)\n      return f;",
+  "from": "      if (bound == 0)\n        return out;",
+  "to": "      if (false)\n        return out;",
   "test": "json_fields_test",
   "expect": "survives",
   "why": "defensive: the whole text's pointer asks the store for 0 bytes, which every store grants, so the pointer is the same empty one"
@@ -712,5 +704,32 @@
  {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n", "to": "  if (false && pos_ == end_ && depth_ > 0)\n", "test": "json_reader_test", "filter": "may have cut off is not handed out", "why": "a number that ends with the text inside a container is not handed out"},
  {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n", "to": "  if (pos_ == end_)\n", "test": "json_reader_test", "filter": "a number that is the whole text", "why": "a number that is the whole text is one"},
  {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::unexpected_end);", "to": "  if (pos_ == end_ && depth_ > 0)\n    return fail(error::unexpected_end, pos_);", "test": "json_reader_test", "filter": "comma or close is due names the container", "why": "the end of the text after a number names the container, as after any value"},
- {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::unexpected_end);", "to": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::invalid_number);", "test": "json_reader_test", "filter": "may have cut off is not handed out", "why": "a number that the end of the text may have cut is unexpected_end"}
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::unexpected_end);", "to": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::invalid_number);", "test": "json_reader_test", "filter": "may have cut off is not handed out", "why": "a number that the end of the text may have cut is unexpected_end"},
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "    !standard_floating<T> && std::convertible_to<T, double> &&", "to": "    !std::floating_point<T> && std::convertible_to<T, double> &&", "test": "json_gnu_test", "why": "a floating type of 128 bits is refused, not rounded in silence"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "    n = n < fit ? n : fit;", "to": "    (void)fit;", "test": "json_memory_test", "why": "commas alone reserve no memory: elements need text"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "    return n < Limit ? n : Limit;", "to": "    return n;", "test": "json_memory_test", "filter": "at_most refuses before it takes memory", "why": "a list with at_most reserves no more than that"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "        out.reserve(n);", "to": "        out.reserve(0 * n);", "test": "json_memory_test", "filter": "a list takes its elements' room once", "why": "a list takes its memory in one piece"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "        if (r_.text().size() > Limit && decoded_size(r_.text()) > Limit)", "to": "        if (r_.text().size() > Limit)", "test": "json_containers_test", "filter": "at_most is the last length", "why": "at_most counts a text's bytes after its escapes"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "      if (!added)\n        return fail(error::duplicate_member);", "to": "      if (false)\n        return fail(error::duplicate_member);", "test": "json_containers_test", "filter": "a refusal inside a container", "why": "a name that a map has already is refused"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "        if constexpr (std::get<I>(desc.items).keeps_default)", "to": "        if constexpr (false)", "test": "json_containers_test", "filter": "or_default keeps", "why": "or_default: an absent member keeps the struct's value"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "      return typename M::key_type(map.get_allocator());", "to": "      return (void)map, typename M::key_type();", "test": "json_containers_test", "filter": "a container that names its memory", "why": "a map's names use the map's memory"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "    out.clear();\n    out.resize(size);", "to": "    out.resize(size + 1);", "test": "json_containers_test", "filter": "strings, lists and maps", "why": "a string with escapes has the length it decodes to"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  return p == end_ || *p != (top_is_object() ? '}' : ']');", "to": "  return p != end_ && *p != (top_is_object() ? '}' : ']');", "test": "json_one_call_test", "filter": "a loop on more() ends", "why": "a text that ends too early gives one more round, whose error the caller sees"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "  if (name.empty() || (name.size() > 1 && name[0] == '0'))", "to": "  if (name.empty())", "test": "json_one_call_test", "filter": "read_at says what is not there", "why": "RFC 6901 4: an index has no leading zero"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "        names_.back() += pointer[i] == '0' ? '~' : '/';", "to": "        names_.back() += pointer[i] == '0' ? '/' : '~';", "test": "json_one_call_test", "filter": "read_at follows a JSON Pointer", "why": "RFC 6901 3: ~0 is ~ and ~1 is /"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "    if (got.has_value() && !way.finish())", "to": "    if (got.has_value() && false)", "test": "json_one_call_test", "filter": "read_at checks the whole text", "why": "a text that is broken behind the value is refused"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "      again_ = true;\n      return false;", "to": "      again_ = true;", "test": "json_one_call_test", "filter": "refuses a name on its way that is there twice", "why": "a name on the way that is there twice is refused"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "  if (length == 0 || *p < 0x20 || *p == 0x7f)\n    return \"?\";", "to": "  if (length == 0)\n    return \"?\";", "test": "json_one_call_test", "filter": "explain shows the place", "why": "explain hands no control character to a terminal"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "  if (line.empty()) // the place says it all\n    return out;", "to": "  if (false)\n    return out;", "test": "json_one_call_test", "filter": "explain shows the place", "why": "an empty line is not shown"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "  now_ = way_.take();\n  if (!now_.has_value())\n    state_ = state::last;", "to": "  now_ = way_.take();", "test": "json_one_call_test", "filter": "a mistake is each's last round", "why": "a mistake in an element is the last round"},
+ {"file": "libraries/formats/json/include/vtr/json/place.hpp", "from": " & 0xc0) != 0x80) {", "to": " & 0xc0) != 0xff) {", "test": "json_one_call_test", "filter": "place_of counts", "why": "a column counts characters, not bytes"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "          return std::min(most, all);", "to": "          return (void)all, most;", "test": "json_memory_test", "filter": "at_most refuses before it takes memory", "why": "the limits that a type states lower most_memory"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "      if (size == Limit)\n        return fail(error::too_long);", "to": "      if (false)\n        return fail(error::too_long);", "test": "json_one_call_test", "filter": "a list in the store", "why": "at_most holds for a list in the store"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "        (point >= 0x2060 && point <= 0x206f) || point == 0xfeff)", "to": "        point == 0xfeff)", "test": "json_one_call_test", "filter": "explain shows the place", "why": "explain hands no character that turns the reading direction to a terminal"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    return multiply(2, n); // one piece, at most twice the characters it is for", "to": "    return n / 2;", "test": "json_memory_test", "filter": "the dearest texts", "why": "most_memory counts a string's text"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    return 3 + shortest_text<typename M::mapped_type>() + 1;", "to": "    return 9 + shortest_text<typename M::mapped_type>() + 1;", "test": "json_memory_test", "filter": "the dearest texts", "why": "most_memory counts a map's smallest entry"},
+ {"file": "libraries/formats/json/include/vtr/json/read.hpp", "from": "detail::growing_text<std::remove_const_t<S>>)", "to": "detail::growing_text<S>)", "test": "json_containers_test", "filter": "which types are read, written and own", "why": "a const std::string that ends with the line is refused as the text of a loop, too"},
+ {"file": "libraries/formats/json/include/vtr/json/bind.hpp", "from": "    !detail::anywhere<detail::grows, T>() && !detail::anywhere<detail::throws, T>();", "to": "    !detail::anywhere<detail::grows, T>();", "test": "json_memory_test", "filter": "a default value that throws reaches the caller", "why": "read is not noexcept for a struct whose default value may throw"},
+ {"file": "libraries/formats/json/include/vtr/json/read.hpp", "from": "    check_member<T, T>();\n", "to": "    (void)0;\n", "test": "json_fields_refused_13", "why": "the compiler's message names the struct and the type of the member that no JSON is read into"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "store_.allocate(room * sizeof(E), alignof(E))", "to": "store_.allocate((room + 1) * sizeof(E), alignof(E))", "test": "json_memory_test", "filter": "at_most refuses before it takes memory", "why": "a refused list in the store takes room for the elements its text shows, and no more"}
 ]

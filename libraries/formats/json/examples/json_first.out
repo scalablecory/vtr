@@ -1,7 +1,14 @@
 example.org, port 8080, 4 workers
 café.example, port 443, 16 workers
-settings/port: number out of range
-settings/port: value of the wrong type
-settings/prot: unknown member
-settings/port: required member missing
-settings: unexpected character
+settings:1:33: number out of range (/port)
+  {"host": "example.org", "port": 80800}
+                                  ^
+settings:1:33: value of the wrong type (/port)
+  {"host": "example.org", "port": "8080"}
+                                  ^
+settings:1:25: unknown member (/prot)
+  {"host": "example.org", "prot": 8080}
+                          ^
+settings:1:23: required member missing (/port)
+  {"host": "example.org"}
+                        ^

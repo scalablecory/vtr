@@ -4,6 +4,9 @@ to /mnt/disk, for 30 days
 type.json:5:30: value of the wrong type (/folders/1/skip)
       {"path": "/etc", "skip": "*.tmp"}
                                ^
+typo.json:1:25: unknown member (/keep_day)
+  {"target": "/mnt/disk", "keep_day": 7, "folders": []}
+                          ^
 missing.json:4:21: required member missing (/folders/0/skip)
       {"path": "/home"}
                       ^
@@ -14,3 +17,15 @@ half.json:3:8: unexpected end of text
     "fold
          ^
 empty.json:1:1: unexpected end of text
+{
+  "target": "/mnt/disk",
+  "keep_days": 30,
+  "folders": [
+    {
+      "path": "/home",
+      "skip": [
+        "*.o"
+      ]
+    }
+  ]
+}

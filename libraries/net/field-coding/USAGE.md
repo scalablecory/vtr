@@ -30,8 +30,7 @@ This is the first request of appendix C.4 of RFC 7541, as a capture shows it:
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/field_coding/huffman.hpp>
-#include <vtr/field_coding/integer.hpp>
+#include <vtr/field_coding/writer.hpp>
 
 namespace fc = vtr::field_coding;
 
@@ -53,26 +52,21 @@ bool print_headers(std::span<const std::byte> in) {
     const bool whole = (first & 0x80) != 0; // 1xxxxxxx: the number of a name and a value
     if (!whole && (first & 0x40) == 0)      // 01xxxxxx: the number of a name, then a value
       return false;
-    const auto number = fc::decode_integer(in.subspan(at), whole ? 7 : 6);
-    if (!number || number->value == 0 || number->value > std::size(known))
+    const auto number = fc::read_integer(in, at, whole ? 7 : 6); // moves `at` behind it
+    if (!number || *number == 0 || *number > std::size(known))
       return false;
-    at += number->used;
-    const header& found = known[number->value - 1];
+    const header& found = known[*number - 1];
     if (whole) {
       std::println("{} = {}", found.name, found.value);
       continue;
     }
-    const auto sent = fc::read_string(in, at); // moves `at` behind it
-    if (!sent)
+    char room[256];
+    const auto value = fc::read_text(in, at, room);
+    if (!value)
       return false;
-    char text[256];
-    const auto size = fc::decode_string(*sent, text);
-    if (!size || *size > sizeof text)
-      return false;
-    const std::string_view value(text, *size);
-    if (std::ranges::any_of(value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+    if (std::ranges::any_of(*value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
       return false; // a line break or the like, which could forge a line
-    std::println("{} = {}", found.name, value);
+    std::println("{} = {}", found.name, *value);
   }
   return true;
 }
@@ -106,103 +100,108 @@ broken
 Four headers in 17 bytes: three are only a number each, and one is a number and a text.
 
 - **A number begins in the last bits of a byte.** The bits before them say what it belongs
-  to, and are yours to look at. `decode_integer(bytes, 7)` takes the last 7 bits, and more
-  bytes when the number is too large for them. `value` is the number, and `used` how many
-  bytes it took.
+  to, and are yours to look at. `read_integer(in, at, 7)` takes the last 7 bits, and more
+  bytes when the number is too large for them, and moves `at`, a `std::size_t`, behind it.
 - **A text is its length, its bytes, and one bit that says whether they are packed.**
-  `read_string` finds it and moves `at`, a `std::size_t`, behind it. It copies nothing, so
-  keep the bytes until `decode_string` has unpacked the text, or copied one that was sent
-  as it is.
-- **`decode_string` never writes past the end of `text`,** and gives the whole length also
-  when that is more than `text` holds. Then `text` has the beginning. So compare before
-  you use it, as above.
+  `read_text` puts it unpacked into `room` and moves `at`, too. The result is a view into
+  `room`: use it before you read the next text into that.
+- **When there is no text for you, there is an error,** and what is then in `room` is of
+  no use. `text_error::too_long` is a good text that is longer than `room`; `at` is behind
+  it, so you can leave it out and go on. After `text_error::broken`, or any error of a
+  number, nothing that follows can be read. `fc::describe(number.error())` says why in
+  words, for both.
 
 Bytes that end between two headers are not broken, only fewer headers, as you see. The
 frame around them says how long they have to be.
 
-A program like this one cannot read what any peer sends: it leaves out 54 of the 61 known
-headers, and the table that grows with the connection.
+A program like this one cannot read what any peer sends. It leaves out 54 of the 61 known
+headers, names that are sent as a text, headers that are not to be kept (`0000xxxx` and
+`0001xxxx`, as the next section writes them), the table that grows with the connection,
+and changes of its size (`001xxxxx`).
 
-Link `vtr::field-coding`. The two headers of the first program have all there is.
+Link `vtr::field-coding`. `<vtr/field_coding/writer.hpp>` has all that this page uses.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Write a header
 
-To write, there is no buffer that grows. You ask for the size first, and then write:
+A `writer` puts numbers and texts one behind the other into your room, and never leaves
+it:
 
 <!-- example: examples/field_coding_write.cpp#http2 -->
 ```cpp
 // Writes a header for HTTP/2 whose name is in appendix A of RFC 7541, as number `name`, 1 to
 // 61. A `secret` one is marked, so that no proxy on the way keeps it in its table.
-// Empty: `out` is too small.
-std::span<std::byte> write_known(std::span<std::byte> out, std::uint32_t name,
-                                 std::string_view value, bool secret) {
-  constexpr int prefix = 4; // 000sxxxx: the number of the name in the last 4 bits
-  if (fc::integer_size(name, prefix) + fc::string_size(value) > out.size())
-    return {};
-  std::size_t n = fc::encode_integer(out.data(), name, prefix, secret ? 0x10 : 0x00);
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+// Empty: `room` is too small.
+std::span<const std::byte> write_known(std::span<std::byte> room, std::uint32_t name,
+                                       std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.integer(name, 4, secret ? 0x10 : 0x00); // 000sxxxx: the number in the last 4 bits
+  out.string(value);
+  return out.written();
 }
 
 // The same for any other name. Number 0 says that the name follows as a text.
-std::span<std::byte> write_named(std::span<std::byte> out, std::string_view name,
-                                 std::string_view value, bool secret) {
-  if (1 + fc::string_size(name, true) + fc::string_size(value) > out.size())
-    return {};
-  out[0] = secret ? std::byte{0x10} : std::byte{0x00};
-  std::size_t n = 1;
-  n += fc::encode_string(out.data() + n, name, true); // true: in small letters
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+std::span<const std::byte> write_named(std::span<std::byte> room, std::string_view name,
+                                       std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.integer(0, 4, secret ? 0x10 : 0x00);
+  out.string(name, {.lowercase = true});
+  out.string(value);
+  return out.written();
 }
 ```
 
-**`encode_integer` and `encode_string` do not check the room that they write to.** The
-line with `integer_size` and `string_size` is what keeps you inside it, so it always
-stands before them. The prefix, `4` here, and what follows the text have to be the same in
-both: `string_size(name, true)` goes with `encode_string(out, name, true)`.
+**When something does not fit, nothing after it is written either, and `written()` is
+empty.** So there is one check, at the end, and never a header with a hole in it.
+`out.fits()` says the same, and `out.needed()` how many bytes all of it takes, for a
+second try with more room.
 
-What follows the text are two switches. The first, `false` when left out, turns capitals
-into small letters, which HTTP/2 and HTTP/3 require of a name. The second, `true` when
-left out, allows packing: a text is packed unless that would make it longer. Ordinary
-header text shrinks to about three quarters; rare characters take up to 30 bits each.
+`integer(value, 4, 0x10)` begins in the last 4 bits of a byte, and `0x10` are the bits in
+front of them. `.lowercase` turns capitals into small letters, which HTTP/2 and HTTP/3
+require of a name. A text is packed unless that would make it longer; `.pack = false`
+sends it as it is. Ordinary header text shrinks to about three quarters; rare characters
+take up to 30 bits each.
 
 HTTP/3 has other bits in front, and there the length of a text may begin in the same byte.
-That is the number in `encode_string<3>`; without one it is 7, as everywhere in HTTP/2:
+`.prefix` says in how many bits; without it there are 7, as everywhere in HTTP/2:
 
 <!-- example: examples/field_coding_write.cpp#http3 -->
 ```cpp
-// Writes a header with a name of its own for HTTP/3 (RFC 9204, 4.5.6).
-std::span<std::byte> write_named_h3(std::span<std::byte> out, std::string_view name,
-                                    std::string_view value, bool secret) {
-  if (fc::string_size<3>(name, true) + fc::string_size(value) > out.size())
-    return {};
-  std::size_t n = fc::encode_string<3>(out.data(), name, true);
-  out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx
-  n += fc::encode_string(out.data() + n, value);
-  return out.first(n);
+// Writes a header with a name of its own for HTTP/3 (RFC 9204, 4.5.6): 001shxxx, where the
+// length of the name begins in the last 3 bits.
+std::span<const std::byte> write_named_h3(std::span<std::byte> room, std::string_view name,
+                                          std::string_view value, bool secret) {
+  fc::writer out(room);
+  out.string(name, {.prefix = 3, .bits = secret ? 0x30 : 0x20, .lowercase = true});
+  out.string(value);
+  return out.written();
 }
 ```
 
-`encode_string` leaves the bits before the length at zero, and they are put in afterwards.
-To read such a text, `read_string<3>`. The numbers of the known names are others than in
-HTTP/2, and begin at 0. A block of headers in HTTP/3 begins with two bytes more, which are
-both zero as long as you do not use the table of the connection.
+The bit above the prefix is the text's own and says whether it is packed, so `.bits` are
+the ones above that. To read such a text, `fc::read_text(in, at, room, 3)`. The numbers of
+the known names are others than in HTTP/2, and begin at 0; the bits in front of them are
+in [section 4.5 of RFC 9204](https://www.rfc-editor.org/rfc/rfc9204#section-4.5). A block
+of headers in HTTP/3 begins with two bytes more, which are both zero as long as you do not
+use the table of the connection.
 
 ## Make a header while compiling
 
-What never changes can be ready in the program. Writing is `constexpr`:
+What never changes can be ready in the program. Writing is `constexpr`, and with no room
+at all it only counts, which gives the array its size:
 
 <!-- example: examples/field_coding_write.cpp#constant -->
 ```cpp
-constexpr std::string_view server = "vtr";
-constexpr std::uint32_t server_name = 54; // HTTP/2's number for "server"
+constexpr auto write_server = [](std::span<std::byte> room) {
+  fc::writer out(room);
+  out.integer(54, 4); // HTTP/2's number for "server"
+  out.string("vtr");
+  return out.needed();
+};
 constexpr auto server_header = [] {
-  std::array<std::byte, fc::integer_size(server_name, 4) + fc::string_size(server)> out{};
-  const std::size_t n = fc::encode_integer(out.data(), server_name, 4, 0x00);
-  fc::encode_string(out.data() + n, server);
+  std::array<std::byte, write_server({})> out{};
+  write_server(out);
   return out;
 }();
 ```
@@ -243,30 +242,43 @@ no room, 0 bytes:
 
 From its third byte on, the first line is the date in appendix C.6.1 of RFC 7541, and the
 two texts of `custom-key` are those of C.4.3, so this was not only checked against itself.
-Reading is `constexpr` for numbers and for `read_string`, and not for `decode_string`.
+Reading is `constexpr` for numbers, and not for texts.
+
+**In a codec where each byte of the program counts,** there are smaller calls beside
+`writer`: `integer_size` and `string_size` for the sizes, `encode_integer` and
+`encode_string` to write. **These write to a pointer and do not check the room,** so the
+sum of the sizes is compared with it first. `encode_string` leaves the bits in front of a
+text at zero: OR yours into its first byte afterwards. `read_string` finds a text and
+leaves it where it is, and `decode_string` unpacks it, and gives the whole length also
+when that is more than the room holds. A program with a number and two texts in it was 1
+to 2 KB smaller with them, on x86-64 (`-Os`).
 
 ## When it goes wrong
 
-Whatever the bytes are, reading ends, and gives a `std::expected` with a value or one of
-three errors:
+Whatever the bytes are, reading ends, and never outside of them. A text is `broken` or
+`too_long`, as above. `read_integer`, and the two calls below, say more:
 
-| `field_coding::error` | It means |
-|---|---|
-| `truncated` | the bytes end inside a number or a text |
-| `integer_overflow` | a number too large, or one with more than 5 bytes after the first (9 for 64 bits) |
-| `huffman` | the packed text does not end as it has to, or holds the sign for "end" |
+| `field_coding::error` | From | It means |
+|---|---|---|
+| `truncated` | `read_integer`, `read_string` | the bytes end inside a number or a text, or before it |
+| `integer_overflow` | the same two | a number too large, or one with more than 5 bytes after the first (9 for 64 bits) |
+| `huffman` | `decode_string` | the packed text does not end as it has to, or holds the sign for "end" |
 
-After an error from `read_string`, do not use `at` again.
+After an error from `read_string`, do not use `at` again; `read_integer` leaves it.
 
-What nobody checks for you:
+**A mistake that only the program can make ends it,** also in a release build: a prefix
+outside 1 to 8, or 1 to 7 for a text; for a `writer` also a number that is negative or
+over 2^62 - 1, and `bits` that are not above the prefix, and for a text not above the bit
+that says whether it is packed. So check a number that a peer chose before you write it.
+The calls under these do not look: with `decode_integer`, a prefix of 0 or 9 gives
+nonsense.
 
-- **How many bits a number begins with is 1 to 8,** and for a text 1 to 7. For a text the
-  compiler sees to it; for a number a 0 or a 9 gives nonsense. What you put before a
-  number must leave its bits at zero.
-- **Numbers are 32 bits wide, or 64.** `decode_integer` gives a `std::uint32_t`, enough
-  for HTTP/2. HTTP/3 has numbers up to 2^62 - 1, for which there is
-  `decode_integer<std::uint64_t>`; the length of a text is 32 bits there, too. Writing
-  takes either type, but no plain `int`: write `54u`.
+Two things to know:
+
+- **Numbers are 32 bits wide, or 64.** `read_integer` gives a `std::uint32_t`, enough for
+  HTTP/2, and `integer_overflow` for a larger one. HTTP/3 has numbers up to 2^62 - 1, for
+  which there is `read_integer<std::uint64_t>`; the length of a text is 32 bits there,
+  too.
 - **What the text holds.** A text of n bytes unpacks to up to 1.6 times n characters, and
   those may be any, a line break or a zero byte included. That is why the first program
   looks at them before it prints.
@@ -277,29 +289,14 @@ These are functions from bytes to a value, so a test needs no network. Appendix 
 7541 has whole requests and answers as bytes, with what they mean, and appendix B of RFC
 9204 has shorter pieces for HTTP/3. Then give your reader every beginning of a good
 request, and a good request with each byte changed. It may say no, or give fewer headers,
-others or even the same ones; it must not read past the end, nor run on. AddressSanitizer
-sees the first.
+more, others or even the same ones; it must not read past the end, nor run on. Copy each
+beginning into a `std::vector` of just that size: then AddressSanitizer sees the first,
+which it does not in a part of a longer array.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Both codecs of vtr stand on it, and its unpacking was compared with a second, slower one
 that goes bit by bit. It is experimental. Unpacking the 70 characters of a browser's name
 takes about 145 ns on a desktop computer of 2020 ([measured](README.md#benchmarks)).
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `n += fc::encode_string(out.data() + n, value);` breaks 1: writing is pointers and sums,
-  and one forgotten size check writes past the end. Wanted: a writer over a
-  `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does not
-  fit.
-- `n += fc::encode_string(out.data() + n, name, true); // true: in small letters` breaks
-  2: nobody can tell what `true` is without the comment. Wanted: a word, such as
-  `fc::lowercase`.
-- `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3: for a
-  number the bits before it are an argument, and for a text they are put in afterwards.
-  Wanted: the same for both.
-- `if (!size || *size > sizeof text)` breaks 2: a text that is too long is no error, and
-  who forgets the second half reads past the end of `text`. Wanted: a function that gives
-  the `std::string_view`, or an error.

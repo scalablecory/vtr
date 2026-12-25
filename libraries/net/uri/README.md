@@ -1,14 +1,23 @@
 # uri
 
-Status: experimental (0.1.0). Decision 0100.
+Status: experimental (0.1.0). Decisions 0100 and 0255.
 
 Names: target `vtr::uri`, include `<vtr/uri/...>`, namespace `vtr::uri`.
 
-URI references as RFC 3986 defines them: parsing, percent-decoding, normalization and
-resolution, for HTTP's request targets and for any other scheme. It is freestanding and
-allocates nothing of its own: what it parses borrows from the text, and what it writes
-goes into the caller's arena. It is not the WHATWG URL standard (no IDNA, no lenient
-browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in use.
+Web addresses (RFC 3986's URI references) taken apart, put together, compared and
+explained: for links, forms and redirects, for HTTP's request targets, and for any other
+scheme. One header, `vtr/uri/text.hpp`, gives `std::string`s; without it the library is
+freestanding and allocates nothing of its own: what it parses borrows from the text, and
+what it writes goes into the caller's arena. It is not the WHATWG URL standard (no IDNA,
+no lenient browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in use.
+
+- `resolve_same_origin`: a link that a stranger wrote, as a whole address on the own site,
+  or refused; `same_origin` for two addresses. Held to a table of what a browser does.
+- `with_query` and `with_path` put names and values into an address, encoded; `encode`
+  does one, for a path, a query or a form.
+- `form`: a form's or query's values by name, decoded.
+- `explain` says for a person what is wrong with an address, without repeating a name and
+  password in it; `find_mistake` gives the place.
 
 - Parsing of a URI-reference against RFC 3986's whole grammar, escapes included, into
   scheme, authority, path, query and fragment, telling absent from empty.
@@ -22,27 +31,30 @@ browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in use.
 - Dot-segment removal, strict reference resolution and syntax-based normalization
   (case, percent-encoding, dot segments; http's and https's empty path and default port).
 
-API: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`,
-`split_absolute_target`, `origin_parts`), `vtr/uri/percent.hpp` (`decode`, `decodes_to`,
-`escapes`, `path_segments`, `query_params`), `vtr/uri/normalize.hpp`
-(`remove_dot_segments`, `resolve`, `normalize`).
+API: `vtr/uri/text.hpp` (`with_query`, `with_path`, `form`, `explain`, and `encode`,
+`decode`, `resolve`, `normalize`, `resolve_same_origin` as `std::string`s), which includes
+the rest: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`,
+`split_absolute_target`, `origin_parts`), `vtr/uri/origin.hpp` (`same_origin`,
+`resolve_same_origin`, `stays_on`, `usual_port`), `vtr/uri/encode.hpp` (`encode`,
+`encoded_size`, `encode_into`), `vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`,
+`path_segments`, `query_params`), `vtr/uri/normalize.hpp` (`remove_dot_segments`,
+`resolve`, `normalize`), `vtr/uri/mistake.hpp` (`find_mistake`, `describe`).
 
 ```cpp
-const auto t = uri::parse_target(rq.target(), rq.method()); // nullopt: answer 400
-for (std::string_view raw : uri::path_segments(t->ref.path)) {
-  const auto seg = uri::decode(raw, arena); // borrowed unless it holds an escape
-  if (!seg) // outcome::invalid_escape: 400; outcome::no_room: 500
-    return;
-}
-const auto page = uri::query_params(t->ref.query).find("page");
+const std::string login = uri::with_query("https://shop.example/login", {{"next", page}});
+
+const uri::form sent(query);
+const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
+redirect(next ? *next : home); // never the link itself
 ```
 
 Examples: `examples/uri_first.cpp` (where a link goes), `examples/uri_links.cpp` (the
 pages of its own site that a page links to), `examples/uri_login.cpp` (a form read, and a
 redirect kept on the site), `examples/uri_files.cpp` (a request's path to a file).
 
-Standards: RFC 3986 (STD 66, January 2005); RFC 9112 3.2 (request-target); the WHATWG URL
-standard's application/x-www-form-urlencoded parsing for query parameters.
+Standards: RFC 3986 (STD 66, January 2005); RFC 6454 4 and 5 (origins); RFC 9112 3.2
+(request-target); the WHATWG URL standard's application/x-www-form-urlencoded parsing for
+query parameters, and its serializer for a form (`plus::space`).
 
 Untrusted input: URI references and request targets from peers; fuzzed by `uri_fuzz`.
 Footprint gate: `uri_footprint`.
@@ -52,10 +64,19 @@ Footprint gate: `uri_footprint`.
   parsers and recomposition.
 - `include/vtr/uri/percent.hpp`: decoding, `path_segments`, `query_params`.
 - `include/vtr/uri/normalize.hpp`: `remove_dot_segments`, `resolve`, `normalize`.
+- `include/vtr/uri/encode.hpp`: percent-encoding, into an arena or a buffer.
+- `include/vtr/uri/origin.hpp`: `same_origin`, `resolve_same_origin`, `stays_on`,
+  `usual_port`.
+- `include/vtr/uri/mistake.hpp`: `find_mistake`, the place where `parse` stops.
+- `include/vtr/uri/text.hpp`: the calls that give a `std::string`, `form` and `explain`.
+- `include/vtr/uri/detail/text_impl.hpp`: their bodies.
 - `include/vtr/uri/detail/chars.hpp`: the character-class table of RFC 3986's grammar.
 - `src/uri.cpp`: the reference, authority, host and target parsers.
 - `src/percent.cpp`: decoding and comparison.
 - `src/normalize.cpp`: dot-segment removal, resolution and normalization.
+- `src/encode.cpp`: percent-encoding and the form serializer.
+- `src/origin.cpp`: origins, and a reference's host, port and userinfo.
+- `src/mistake.cpp`: the search for the leftmost fault.
 
 ## Ownership, cancellation, allocation
 
@@ -64,21 +85,30 @@ outlive it. `decode`, `resolve` and `normalize` write into the `alloc::arena&` t
 passes (`vtr::arena`, decision 0114), one allocation each, and the result lives until that
 arena is released or rewound to before it: `decode` exactly the decoded size (nothing when
 the text needs no decoding, or holds an invalid escape), `resolve` at most
-`base.size() + ref.size() + 3` bytes, `normalize` at most `text.size() + 3`. Nothing else
+`base.size() + ref.size() + 3` bytes, `normalize` at most `text.size() + 3`.
+`resolve_same_origin` takes two pieces, at most `2 * (home.size() + link.size()) + 9`
+bytes, and `encode` exactly the encoded size, nothing for a text that needs no encoding.
+The calls of `text.hpp` allocate their `std::string` from the heap. Nothing else
 allocates, and nothing suspends.
 
 ### Errors
 
-Nothing throws, and every function is `noexcept`. A text that does not match the grammar
-is `std::nullopt` (the parsers) or `outcome::malformed`; an invalid escape is
-`outcome::invalid_escape`: both are input a peer sends as often as it likes (decision 0096
-item 4.3). An arena whose memory refuses the result is `outcome::no_room`, with nothing
-written: the arena is the caller's, over the caller's memory, so the caller decides what
-it means (a server's 500). There is no conversion boundary.
+Only `text.hpp` throws: `std::bad_alloc` from each call when the heap is full, and
+`malformed_data` (`malformed`) from `with_query` and `with_path` for an address that is
+none, which is the program's own, not the stranger's; and `invalid_argument` from
+`with_path` for a name that no path can hold ("", "." and ".."). Every other function is
+`noexcept`, and what a stranger wrote is always answered with a value. A text that does
+not match the grammar is `std::nullopt` (the parsers) or `outcome::malformed`; an invalid
+escape is `outcome::invalid_escape`: both are input a peer sends as often as it likes
+(decision 0096 item 4.3). An arena whose memory refuses the result is `outcome::no_room`,
+with nothing written, but that `resolve_same_origin` may have taken the first of its two
+pieces: rewind. The arena is the caller's, over the caller's memory, so the caller decides
+what it means (a server's 500). There is no conversion boundary.
 
 ## Limits and frames
 
-No fixed limit: the sizes are the input's. No coroutines.
+No fixed limit: the sizes are the input's. `explain` repeats at most 40 bytes of an
+address, and cuts there. No coroutines.
 
 ## Known hazards
 
@@ -99,7 +129,13 @@ No fixed limit: the sizes are the input's. No coroutines.
   segment "%2E%2E".
 - A browser finds a host where RFC 3986 has none: `parse` takes "https:/a.example" and
   "https:a.example" as a path (`parse_target` refuses both), and a browser goes to
-  a.example.
+  a.example, unless the page that has the link is itself an https one. For a redirect take
+  `resolve_same_origin`, and send what it returns, never the link that it was asked about.
+- `same_origin` says no for two spellings of one host that only a browser knows for one
+  ("127.1" and "127.0.0.1", "[::1]" and "[0:0:0:0:0:0:0:1]"). Its yes holds for a browser
+  too.
+- `same_origin` does not look at a name and password in front of a host;
+  `resolve_same_origin` refuses a link that has them.
 - `host` is only checked for its characters and comes as written: "127.1" and "2130706433"
   are names here and 127.0.0.1 to a browser, "ex%61mple.com" is not decoded, and an IPv6
   address keeps its brackets. `normalize` takes a whole reference: given a host alone, it
@@ -112,8 +148,10 @@ No fixed limit: the sizes are the input's. No coroutines.
 - Internationalized names (IRIs, RFC 3987; IDNA): non-ASCII bytes are refused unless
   percent-encoded.
 - Scheme-based normalization (6.2.3) beyond http and https; protocol-based (6.2.4).
-- Encoding (the reverse of decoding): `reference::write` joins parts that are already
-  escaped, and checks none of them.
+- An address built from a `reference`: `reference::write` joins parts that are already
+  escaped, and checks none of them. `with_query` and `with_path` encode what they add.
+- Public suffixes: whether two hosts belong to one owner (`a.example.co.uk` and
+  `b.example.co.uk`) is not asked, only whether the origin is the same.
 
 ## Verification
 
@@ -122,6 +160,10 @@ What each test covers is in [tests/README.md](tests/README.md).
 - The grammar at its edges, every host kind and request-target form: `uri_test`.
 - Every example of RFC 3986 5.4.1, 5.4.2 and 5.2.4, and Go's `net/url` table of 53 more
   resolutions, with no deviation: `uri_resolve_test`.
+- Links and origins against a table of what a browser does with each: `uri_origin_test`;
+  the table against a real browser, where there is one: `uri_browser_test`.
+- Encoding, `with_query`, `with_path`, `form`, and `explain` with names and passwords that
+  it must not repeat: `uri_text_test`.
 - Properties over every entry point (what is recomposed is the input, normalizing twice is
   normalizing once, two readings of IPv6 agree), each allocation of exactly its size:
   `uri_fuzz`.

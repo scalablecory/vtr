@@ -1,5 +1,8 @@
-/login?user=J%C3%BCrgen+M&next=%2Fcart%3Fpay%3Dnow
-  Jürgen M goes to https://shop.example/cart?pay=now
+/find?q=fish%20%26%20chips&page=2
+https://shop.example/files/J%C3%BCrgen/50%25%20off.pdf
+https://shop.example/login?next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips
+/login?user=J%C3%BCrgen+M&next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips
+  Jürgen M goes to https://shop.example/find?q=fish%20%26%20chips
 /login?user=ann
   ann goes to https://shop.example/
 /login?user=ann&next=https%3A%2F%2Fevil.example%2F
@@ -7,6 +10,8 @@
 /login?user=ann&next=//evil.example
   ann goes to https://shop.example/
 /login?user=ann&next=%2F%5Cevil.example
+  ann goes to https://shop.example/
+/login?user=ann&next=https%3Aevil.example
   ann goes to https://shop.example/
 /login?user=ann&next=%2F.%2F%2Fevil.example
   ann goes to https://shop.example//evil.example
