@@ -434,6 +434,8 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] An arena over a fixed pool fell back to the heap in silence when the pool was
         empty (found by a reader, 2026-12-24). The two are named apart: `then_heap` and
         `only`, with no default.
+  - [ ] The guide says that clang-tidy warns falsely when an `arena_array` is returned as a
+        `std::span`; and `arena_test.cpp` (994 lines) is split before it gets more cases.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
       call, the pool says how many are out, and old bytes do not look new. Decision 0251.
       Target example: examples/pools_example.cpp, the guide's first.
@@ -1209,6 +1211,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `drive.list("/logs")`.
       - Holds 2: each failure is thrown, with a text for the person at the machine.
       - Holds 5: no example reaches inside the library or works around a defect of it.
+  - [ ] A compile check, for each block device in the tree, that a drive finds its medium:
+        `sd::high_speed_card` lacked `find_medium()`, and only a QEMU run showed it.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.

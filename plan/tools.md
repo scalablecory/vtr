@@ -651,6 +651,15 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C75.** `check.py gate` prints an estimate of its time first, and skips a component
+  whose inputs have not changed since its last passing gate. A gate of seven components took
+  22 min 36 s, of a limit of 20. (From the drive-for-exfat self-review, 2026-12-25.)
+- [ ] **C76.** `check.py test` marks each test over 60 s, on every preset:
+  `audio_meter_loudness_test` took 115.7 s on linux-aarch64 and nothing said so. (From the
+  12m audio self-review, part three, 2026-12-24.)
+- [ ] **C77.** The release check names a component that has only headers and that no
+  freestanding probe includes: `stability` had never compiled for 32 bits. (From the 12m
+  time-readings self-review, 2026-12-25.)
 - [ ] **C74.** `check.py gate` names at its end the files that its formatter changed: it said
   "all steps passed" and left one uncommitted. (From the 12m drivers-one-call self-review,
   2026-12-24.)
@@ -1205,7 +1214,9 @@ Done:
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
 - [ ] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
   fail to compile, as the outer tier's tidy does. `theme`'s CMake file has an object target
-  that is never built, only to satisfy it. (From the theme library's report, 2026-12-24.)
+  that is never built, only to satisfy it. The arena batch met it too: its self-review
+  (2026-12-24) has the fix in `tools/gate.py`'s `tidy_coverage` and its three test cases.
+  (From the theme library's report, 2026-12-24.)
 - [ ] **E72.** `check.py gate` and `precheck` refuse a file that git ignores inside a
   component's directory, by name and with the ignoring line: 14 test certificates (`*.pem`)
   were never committed, so every gate passed in the worker's tree and two tests failed in
@@ -1820,8 +1831,8 @@ Done:
   2026-12-24.)
 - [ ] **G73.** `rewrap.py` leaves alone a line that begins with a README field that
   `check_release.py` reads (`Untrusted input:`, `Footprint gate:`, `Compliance matrices`) and a
-  changelog's "Versions follow", and checks its arguments before it writes a file. Two batches
-  met it. (From the 12m dns-windows and kept-and-drive self-reviews, 2026-12-24.)
+  changelog's "Versions follow", and checks its arguments before it writes a file. Three batches
+  met it. (From the 12m dns-windows, kept-and-drive and time-readings self-reviews.)
 - [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
   that were still needed. (From the 12m time self-review, 2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
@@ -2127,6 +2138,9 @@ Done:
 - [ ] **I62.** `campaign.py` keeps an earlier crash when it starts again, and does not merge its
   finds into the corpus unless asked: one run left 1,409 files beside 7. (From the 12m time and
   kept-and-drive self-reviews, 2026-12-24.)
+- [ ] **I63.** `campaign.py` warns when a target ran too few inputs to mean much:
+  `audio_rate_fuzz` managed 1,887 in 120 s, and should convert fewer frames for each input.
+  (From the 12m audio self-review, part three, 2026-12-24.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
