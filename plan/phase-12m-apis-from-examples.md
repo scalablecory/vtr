@@ -753,7 +753,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
       - Holds 5: nothing is worked around.
   - [ ] `std::format("{}", wide::text(x))` needs `.view()`, as `charconv`'s texts do.
-- [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
+- [x] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
       from the statistics, and `float` (decision 0253 items 18 to 21). Target example:
       examples/fmath_dice.cpp, the die in one call; fmath_poll.cpp is the poll, and
       fmath_tilt.cpp for a chip without `double`.
@@ -762,15 +762,10 @@ Each batch of 12l appends its components' items under its own heading below.
         option is asked for: the bounds hold without it, and are tested so.
       - Holds 3: the same functions work in constants, hosted and in an image, for lists of
         any type of number.
-      - "a test for the difference between two shares" breaks 4, as it is missing: wanted
-        `compare_shares(52, 100, 61, 100)`. All else is there: C's functions for `double`
-        and for `float`, and two answers that the standard library does not have.
+      - Holds 4: C's functions for `double` and for `float`, and three answers that the
+        standard library does not have. The third, `compare_shares`, was "Not now" in the
+        record until the guide's second reader called the guide unfinished without it.
       - Holds 5: nothing is worked around.
-  - [ ] The difference between two shares, which decision 0253 has under "Not now". It was
-        built and taken out: reverting c1d2acab8 brings back `compare_shares`, tested, 703
-        bytes. The guide's second reader's reason for it: "someone who measures a share
-        soon wants to compare two". With it the reader called the guide shippable, without
-        it an informed demo. It waits for a real user.
   - [ ] Student's t distribution, for the average of a few measurements and for the range
         of a fit's answer.
   - [ ] `fmath.hpp` split by topic, before anything else is added to it.

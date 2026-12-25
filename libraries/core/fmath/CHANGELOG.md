@@ -4,8 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `<vtr/fmath/statistics.hpp>` (decision 0253): `chi2_test` and `share_interval` give an
-  answer or none, in place of formulas in the caller's program.
+- `<vtr/fmath/statistics.hpp>` (decision 0253): `chi2_test`, `share_interval` and
+  `compare_shares` give an answer or none, in place of formulas in the caller's program.
 - `<vtr/fmath/single.hpp>`: C's fifteen functions for `float`, in whole-number arithmetic,
   within 0.65 units in the last place and with the same bits everywhere. New
   hazard named: "`-ffast-math` gives wrong results,".
