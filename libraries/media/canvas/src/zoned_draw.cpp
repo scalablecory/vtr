@@ -277,14 +277,15 @@ bool zoned_sink::step_lanes(time::instant now) noexcept {
   for (std::size_t lane = 0; lane < lanes; ++lane) {
     lane_rows_[lane] = static_cast<std::uint8_t>(rows[lane]);
     std::int32_t& shown = lane_shown_[lane];
-    shown -= std::clamp(shown - pitch_of(rows[lane]), 0, step);
+    shown -= std::clamp<std::int32_t>(shown - pitch_of(rows[lane]), 0, step);
     used += shown;
   }
   bool moving = false;
   for (std::size_t lane = 0; lane < lanes; ++lane) {
     const std::int32_t target = pitch_of(rows[lane]);
     std::int32_t& shown = lane_shown_[lane];
-    const std::int32_t grow = std::clamp(target - shown, 0, std::min(step, budget - used));
+    const std::int32_t grow =
+        std::clamp<std::int32_t>(target - shown, 0, std::min(step, budget - used));
     shown += grow;
     used += grow;
     moving = moving || shown != target;
