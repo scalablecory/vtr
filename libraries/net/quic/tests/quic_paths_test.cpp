@@ -1,0 +1,287 @@
+// Paths (RFC 9000 8.2, 9): the size of path validation's datagrams, what moves the
+// connection and what does not, the state a new host starts again, the previous path's
+// validation after a peer moves, and the end of a connection with no path left.
+#include <vtr/quic/testing/harness.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include "peer.hpp"
+
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
+using namespace quic_test;
+
+namespace {
+
+// One datagram each way, as the tap saw it, with what its 1-RTT packets carried.
+struct seen {
+  dir way;
+  std::size_t size;
+  instant at;
+  path_address to; // to_client: where the server sent it
+  std::uint8_t local;
+  bool challenge = false, response = false, probing_only = true;
+};
+
+// Opens both directions' 1-RTT packets and records each datagram; `dark` loses those to
+// one address of the client's.
+struct path_log {
+  sniffer up, down;
+  std::vector<seen> all;
+  std::optional<path_address> dark;
+
+  template <class E>
+  explicit path_log(E& e) : up(sniff(e, dir::to_server)), down(sniff(e, dir::to_client)) {
+    e.h.tap = [this, &e](dir d, std::vector<std::byte>& b) {
+      auto& s = d == dir::to_server ? up : down;
+      const std::size_t before = s.packets.size();
+      (void)s(d, b);
+      seen x{d, b.size(), e.h.now, e.h.tap_to, e.h.tap_local};
+      for (std::size_t i = before; i < s.packets.size(); ++i)
+        for (const auto& f : s.packets[i].frames()) {
+          x.challenge |= f.type == frame_type::path_challenge;
+          x.response |= f.type == frame_type::path_response;
+          x.probing_only &= is_probing(f.type);
+        }
+      all.push_back(x);
+      return !(d == dir::to_client && dark && e.h.tap_to == *dark);
+    };
+  }
+  path_log(const path_log&) = delete;
+  path_log& operator=(const path_log&) = delete;
+};
+
+bool moved_to(const harness& h, const path_address& a) { return h.server.peer_address() == a; }
+
+// The client's next 1-RTT datagram (one byte on stream 0), taken off the wire.
+template <class E>
+std::vector<std::byte> next_packet(E& e) {
+  std::vector<std::byte> copy;
+  auto inner = e.h.tap;
+  e.h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_server && copy.empty() && !b.empty() && !is_long_header(b[0])) {
+      copy = b;
+      return false;
+    }
+    return inner(d, b);
+  };
+  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.run_until([&] { return !copy.empty(); }, time::seconds(1)));
+  e.h.tap = inner;
+  return copy;
+}
+
+} // namespace
+
+TEST_CASE("quic paths: datagrams with PATH_CHALLENGE or PATH_RESPONSE are at least 1200 "
+          "bytes (8.2.1, 8.2.2)") {
+  established<> e;
+  path_log log(e);
+  REQUIRE(e.h.client.migrate(1));
+  REQUIRE(e.h.run_until([&] { return e.h.client.local_path() == 1; }, time::seconds(10)));
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  std::size_t challenges = 0, responses = 0;
+  for (const auto& x : log.all) {
+    if (!x.challenge && !x.response)
+      continue;
+    challenges += x.challenge;
+    responses += x.response;
+    CHECK(x.size >= 1200u);
+  }
+  CHECK(challenges >= 2u); // the client's of its new path, the server's of the new address
+  CHECK(responses >= 2u);
+}
+
+TEST_CASE("quic paths: a PATH_CHALLENGE to an unvalidated address stays within 3x what came "
+          "from it (8.2.1)") {
+  established<> e;
+  path_log log(e);
+  const auto rebound = addr(9, 40000);
+  e.h.client_addr[0] = rebound; // a NAT rebinding
+  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.run_until([&] { return moved_to(e.h, rebound); }, time::seconds(2)));
+  REQUIRE(e.h.settle(time::milliseconds(5)));
+  // The client's datagram from there is small: the server's challenge there cannot be
+  // padded to 1200 bytes, only to what three times it allows.
+  std::size_t from_there = 0, to_there = 0;
+  bool small_challenge = false;
+  for (const auto& x : log.all) {
+    if (x.way == dir::to_server) {
+      from_there += x.size;
+      continue;
+    }
+    if (!(x.to == rebound))
+      continue;
+    to_there += x.size;
+    small_challenge |= x.challenge && x.size < 1200;
+    CHECK(to_there <= 3 * from_there);
+  }
+  REQUIRE(from_there > 0u);
+  CHECK(from_there * 3 < 1200u);
+  CHECK(small_challenge);
+  CHECK(to_there > 0u);
+}
+
+TEST_CASE("quic paths: a server following a client to a new host starts congestion control "
+          "and the RTT estimate again (9.4)") {
+  for (const bool new_host : {true, false}) {
+    established<> e;
+    // Grow the server's window and take RTT samples.
+    const auto id = *e.h.server.open_stream(stream_kind::uni);
+    transfer down{e.h.server, e.h.client, id, pattern(30'000)};
+    REQUIRE(e.h.run_until([&] { return down.pump(); }, time::seconds(5)));
+    REQUIRE(e.h.settle(time::milliseconds(100)));
+    // RFC 9002 7.2: min(10 max_datagram_size, max(14720, 2 max_datagram_size)).
+    const std::uint64_t initial_window = 10 * 1200;
+    REQUIRE(e.h.server.congestion().window() > initial_window);
+    REQUIRE(e.h.server.rtt().has_sample());
+    const auto window = e.h.server.congestion().window();
+    const auto moved = new_host ? addr(9, 40000) : addr(1, 40000); // the old host is 10.0.0.1
+    e.h.client_addr[0] = moved;
+    REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(e.h.run_until([&] { return moved_to(e.h, moved); }, time::seconds(2)));
+    if (new_host) {
+      CHECK_EQ(e.h.server.congestion().window(), initial_window);
+      CHECK(!e.h.server.rtt().has_sample());
+      CHECK(e.h.server.rtt().smoothed() == initial_rtt);
+    } else {
+      CHECK_EQ(e.h.server.congestion().window(), window);
+      CHECK(e.h.server.rtt().has_sample());
+    }
+  }
+}
+
+TEST_CASE("quic paths: neither side migrates before the handshake is confirmed (9)") {
+  harness h;
+  bool hold = true;
+  // The client's Handshake packets (its Finished) are lost while `hold`.
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    header hd;
+    return !(hold && d == dir::to_server && parse_header(b, 8, hd) == header_status::ok &&
+             hd.type == packet_type::handshake);
+  };
+  REQUIRE(h.start());
+  REQUIRE(
+      h.run_until([&] { return h.client.state() == conn_state::established; }, time::seconds(2)));
+  REQUIRE(!h.client.handshake_confirmed());
+  CHECK(!h.client.migrate(1));
+  // The client's Finished comes from a new address: the server does not follow.
+  const auto old = h.client_addr[0];
+  h.client_addr[0] = addr(9, 40000);
+  hold = false;
+  REQUIRE(
+      h.run_until([&] { return h.server.statistics().migration_refused > 0; }, time::seconds(5)));
+  CHECK(h.server.peer_address() == old);
+  CHECK(!h.server.handshake_confirmed());
+  // Back at its address, the Finished goes again and the handshake completes.
+  h.client_addr[0] = old;
+  REQUIRE(h.run_until([&] { return h.client.handshake_confirmed(); }, time::seconds(10)));
+  CHECK(h.server.peer_address() == old);
+  CHECK_EQ(h.server.statistics().migrations, 0u);
+}
+
+TEST_CASE("quic paths: only a non-probing packet moves the server, and only the highest "
+          "numbered (9.1, 9.3)") {
+  established<> e;
+  const auto old = e.h.client_addr[0];
+  const auto other = e.h.client_addr[1];
+  const std::array<std::byte, 8> data{std::byte{1}, std::byte{2}};
+  const auto probe = frames([&](writer& w) {
+    write_path_frame(w, frame_type::path_challenge, data);
+    for (int i = 0; i < 1200; ++i)
+      w.u8(0);
+  });
+  const auto ping = hex("01");
+  // Probing frames alone from a new address: answered there, but no move.
+  e.to_server(probe, 0, 1);
+  CHECK(e.h.server.peer_address() == old);
+  CHECK_EQ(e.h.server.statistics().migrations, 0u);
+  // A non-probing packet from there moves it.
+  const std::uint64_t first = e.pn;
+  e.pn = first + 2;
+  e.to_server(ping, 0, 1);
+  CHECK(e.h.server.peer_address() == other);
+  CHECK_EQ(e.h.server.statistics().migrations, 1u);
+  // A reordered older one from the old address does not move it back.
+  e.pn = first + 1;
+  e.to_server(ping, 0, 0);
+  CHECK(e.h.server.peer_address() == other);
+  CHECK_EQ(e.h.server.statistics().migrations, 1u);
+  // A newer one does.
+  e.pn = first + 3;
+  e.to_server(ping, 0, 0);
+  CHECK(e.h.server.peer_address() == old);
+  CHECK_EQ(e.h.server.statistics().migrations, 2u);
+}
+
+TEST_CASE("quic paths: after an apparent migration the server validates the previous path, "
+          "whose answer moves it back (9.3.3)") {
+  established<> pair;
+  const auto real = pair.h.client_addr[0];
+  const auto attacker = pair.h.client_addr[1]; // the real client never sends from here
+  path_log log(pair);
+  log.dark = attacker; // the attacker cannot answer what the server sends it
+  // An off-path attacker forwards a copy of the client's next packet, which arrives
+  // first; the original is then a duplicate.
+  const auto copy = next_packet(pair);
+  auto& h = pair.h;
+  h.inject(dir::to_server, copy, 1);
+  h.inject(dir::to_server, copy, 0);
+  REQUIRE(h.server.peer_address() == attacker);
+  const instant moved = h.now;
+  REQUIRE(h.run_until([&] { return moved_to(h, real); }, time::seconds(5)));
+  // Back long before the attacker's path could fail validation (8.2.4: three PTOs at
+  // least): the real client answered a PATH_CHALLENGE on its own path.
+  CHECK(h.now - moved < time::milliseconds(200));
+  bool challenged_real = false, answered = false;
+  for (const auto& x : log.all) {
+    challenged_real |= x.way == dir::to_client && x.challenge && x.to == real;
+    // 9.3.3: the answer on the active path carries a non-probing frame.
+    answered |= x.way == dir::to_server && x.response && !x.probing_only;
+  }
+  CHECK(challenged_real);
+  CHECK(answered);
+  CHECK(h.server.state() == conn_state::established);
+  CHECK_EQ(h.server.statistics().migrations, 2u);
+}
+
+TEST_CASE("quic paths: a duplicate from the peer's own address moves nothing and challenges "
+          "nothing") {
+  established<> pair;
+  const auto real = pair.h.client_addr[0];
+  path_log log(pair);
+  const auto copy = next_packet(pair);
+  pair.h.inject(dir::to_server, copy, 0);
+  pair.h.inject(dir::to_server, copy, 0);
+  REQUIRE(pair.h.settle(time::seconds(2)));
+  CHECK(pair.h.server.peer_address() == real);
+  CHECK_EQ(pair.h.server.statistics().migrations, 0u);
+  for (const auto& x : log.all)
+    CHECK(!x.challenge);
+}
+
+TEST_CASE("quic paths: a server with no validated path left ends the connection silently with "
+          "NO_VIABLE_PATH (9.3.2)") {
+  established<> e;
+  path_log log(e);
+  const auto old = e.h.client_addr[0];
+  const auto rebound = addr(9, 40000);
+  e.h.client_addr[0] = rebound;
+  // Nothing reaches the client any more: neither its new address nor its old one answers.
+  bool dark = true;
+  auto inner = e.h.tap;
+  e.h.tap = [&](dir d, std::vector<std::byte>& b) {
+    return inner(d, b) && (d == dir::to_server || !dark);
+  };
+  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.run_until([&] { return moved_to(e.h, rebound); }, time::seconds(2)));
+  REQUIRE(
+      e.h.run_until([&] { return e.h.server.state() == conn_state::closed; }, time::seconds(10)));
+  const auto& why = e.h.server.close_reason();
+  CHECK_EQ(why.code, static_cast<std::uint64_t>(transport_error::no_viable_path));
+  CHECK(!why.app);
+  CHECK(e.h.server.statistics().path_failures >= 2u); // the new address and the old one
+  // Silently: no CONNECTION_CLOSE went to either address.
+  CHECK(log.down.of(frame_type::connection_close).empty());
+  (void)old;
+}
