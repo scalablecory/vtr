@@ -2119,7 +2119,11 @@ line), each part's absence still proven by a footprint gate.
               Web zone saying idle were ended bars, drawn at the alpha a live one nearly
               had: an ended bar is now fainter and a live one has a bright head at its
               growing end, so the lane and the zone agree (canvas_zoned_test's "a live bar
-              has a bright head ...").
+              has a bright head ..."). A trial retake then showed a live NET bar hidden in
+              "+2" behind two ended ones (the waterfall busy, each lane one sub-row): a live
+              bar past the drawn sub-rows now takes an ended bar's row, never a live one's
+              ("a live bar past a lane's drawn sub-rows takes the row of an ended one",
+              "... takes no row a live bar holds").
         - [x] Part 2's leftovers: the UEFI host's zoned sink is built in pages of its own
               when the display opens (`zoned_screen`, placement new; given back with the
               back buffer at its end), not in a `std::optional` in .bss; `srgb_of` is 1 KB

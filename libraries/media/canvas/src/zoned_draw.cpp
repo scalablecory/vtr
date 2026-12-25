@@ -55,7 +55,7 @@ constexpr std::int32_t lane_pitch_for(std::int32_t sub_rows) noexcept {
 constexpr std::int32_t lane_step = 3;
 // An ended bar's coverage over its track (a live bar's is whole, with a bright head): faint
 // enough that a finished bar never reads as one in flight.
-constexpr unsigned ended_bar_alpha = 90;
+constexpr unsigned ended_bar_alpha = 56;
 } // namespace
 
 void zoned_sink::lay_out() noexcept {
@@ -342,6 +342,27 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
           ? std::min(10 * scale, track.height - 4 * scale)
           : std::clamp((track.height - (drawn_rows + 1) * scale) / drawn_rows, scale, 10 * scale);
   const std::int32_t first_top = track.top + (drawn_rows <= 1 ? 2 : 1) * scale;
+  // A live bar whose sub-row is not drawn takes a drawn row no live bar holds, and the ended
+  // bars there go to "+N", so the lane never hides an operation in flight behind finished
+  // ones: `held` marks the rows live bars hold, `given` those handed to a live bar without
+  // one (the same rows, in the same order, in both loops).
+  std::array<bool, lane_slots> held{}, given{};
+  for (const bar& b : bars_[lane])
+    if (b.id != 0 && !b.tick && b.state == line_state::live && b.sub_row < drawn_rows)
+      held[b.sub_row] = true;
+  std::int32_t free_row = 0;
+  const auto next_free = [&]() noexcept {
+    while (free_row < drawn_rows && held[static_cast<std::size_t>(free_row)])
+      ++free_row;
+    return free_row < drawn_rows ? free_row++ : drawn_rows;
+  };
+  for (const bar& b : bars_[lane])
+    if (b.id != 0 && !b.tick && b.state == line_state::live && b.sub_row >= drawn_rows) {
+      const std::int32_t row = next_free();
+      if (row < drawn_rows)
+        given[static_cast<std::size_t>(row)] = true;
+    }
+  free_row = 0;
   std::uint32_t live = 0, over = 0;
   bool shown = false;
   for (const bar& b : bars_[lane]) {
@@ -357,7 +378,12 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
       continue;
     }
     live += open ? 1 : 0;
-    if (b.sub_row >= drawn_rows) {
+    std::int32_t row = b.sub_row;
+    if (open && row >= drawn_rows)
+      row = next_free();
+    else if (!open && row < drawn_rows && given[static_cast<std::size_t>(row)])
+      row = drawn_rows; // its row went to a live bar
+    if (row >= drawn_rows) {
       ++over;
       continue;
     }
@@ -367,7 +393,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     // stay whole.
     const std::int32_t width = std::max(x_of(end) - x_of(begin), bar_min_width * scale);
     const std::int32_t left = std::min(x_of(begin), track.right() - width);
-    const rect shape{left, first_top + b.sub_row * (bar_height + scale), width, bar_height};
+    const rect shape{left, first_top + row * (bar_height + scale), width, bar_height};
     color fill_ink = ink;
     unsigned alpha = ended_bar_alpha;
     if (b.state == line_state::failed)

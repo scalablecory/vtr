@@ -43,7 +43,9 @@ shows.
   screen is read back; its NTP end gives the offset alone, as the web host's does.
 - A live waterfall bar has a bright head at its growing end, and an ended bar is drawn
   fainter than before, so a finished request's bar no longer reads as one in flight
-  beside a zone whose header says it is idle.
+  beside a zone whose header says it is idle. A live bar whose sub-row is not drawn (its
+  lane at its share of a busy waterfall) takes the row of an ended bar, which goes to the
+  "+N" count, so a lane never shows finished operations while hiding one in flight.
 
 Usage guide unchanged: the bars' look changes no call and no text the guide shows.
 - `srgb_of` is 1 KB (1024 entries, a linear value's top 10 bits), and `srgb_code` refines
