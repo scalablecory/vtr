@@ -466,7 +466,18 @@ given back. What was shown:
 - an idle program is woken by nothing but its devices: with nothing running each object's
   `next_deadline()` is never.
 
-FOOTPRINT
+What steps 3 to 6 cost, against main at 4b8a162f2 (`tools/footprint/footprint.py diff`):
+
+| image | code | read-only data | data and zeroed |
+|---|---|---|---|
+| `hello_web`, `web_app_rpi_3b_lan`, `kernel_sd_pci_demo` | +0 | +0 | +0 |
+| `kernel_usb_kbd_demo` (no new object; a keyboard's `run`) | +0 | +80 | +24 |
+| `kernel_guides_usb_demo`, now on `pi::usb_port` and an interrupt | +6144 | +3128 | +400 |
+| `kernel_guides_sd_demo`, now on `pi::card_slot` and an interrupt | +8312 | +3560 | +440 |
+
+In `hello_web` no symbol differs. In the two AArch64 images of the first row the symbols are
+36 bytes smaller, within the sections' padding: `platform::bind_irq` is a template now, and
+its work is in one function that is not.
 
 Not shown: what `fat::drive` of decision 0245 does on these; the processor's wake-ups on
 QEMU, which nothing counts there.
