@@ -125,6 +125,23 @@ class Symbolize(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn('#0 0x10    ??', out)
 
+    def test_an_address_before_the_image_is_unknown_and_the_others_are_named(self):
+        # An image's walk can end in a frame at 0; the image starts at `base`.
+        base = 0x7f0000000
+        log = ('image: build %s at 0x%x\n  #0 0x%x\n  #1 0x0\n  #2 0x%x\n  #3 0x%x (awaited)\n'
+               % (self.build_id, base, self.returns - 0x400100 + base, base, base - 1))
+        status, out, err = self.run_tool([self.elf], log)
+        self.assertEqual((status, err), (0, ''))
+        self.assertRegex(out, r'#0 0x[0-9a-f]+    route\(int\) at ')
+        self.assertIn('#1 0x0    ??\n', out)
+        self.assertRegex(out, r'#2 0x7f0000000    \?\?\n')  # its call is before the image
+        self.assertRegex(out, r'#3 0x[0-9a-f]+ \(awaited\)    \?\?\n')
+
+    def test_a_number_that_is_no_address_is_unknown(self):
+        status, out, err = self.run_tool([self.elf], '  #0 0x1%s\n' % ('0' * 16 + '1'))
+        self.assertEqual((status, err), (0, ''))
+        self.assertTrue(out.endswith('    ??\n'), out)
+
     def test_another_builds_id_is_refused(self):
         other = ('0' if self.build_id[0] != '0' else '1') + self.build_id[1:]
         log = 'image: build %s at 0x1000\n  #0 0x%x\n' % (other, self.returns)
