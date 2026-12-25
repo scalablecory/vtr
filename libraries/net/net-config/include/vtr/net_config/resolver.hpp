@@ -53,6 +53,8 @@ namespace vtr::net {
 // What a resolver is made with.
 struct resolver_config {
   random::key seed; // of the questions' numbers: from the platform's source of entropy
+  // As the other configs of net-config have it; any seed will do.
+  [[nodiscard]] constexpr bool valid() const noexcept { return true; }
 };
 
 // leased_address, any_address and any_address6 are such: they know of name servers.

@@ -39,6 +39,11 @@ using reply = server_script::reply;
 
 namespace {
 
+// The README names the size; an arm64 Linux may have another.
+#if defined(__x86_64__)
+static_assert(sizeof(dns::system_resolver) <= 3728);
+#endif
+
 // A network of this process alone, with its loopback up, where it may take port 53. Made
 // once, before the first ring.
 bool network_of_our_own() {

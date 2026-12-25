@@ -160,14 +160,30 @@ private:
   std::function<void(vtr::time::instant, std::string_view, std::uint64_t, std::uint64_t)> sink_;
 };
 
-// The world's clock, satisfying vtr::time::clock.
+// The world's clock, satisfying vtr::time::clock. It stands still between two events, which a
+// real one never does: code that reads the time twice and needs both readings to agree (a
+// question "due at now()" that is compared with a second now()) works on it, and fails or
+// spins on a machine. move_at_each_reading makes such code fail here.
 class virtual_clock {
 public:
   explicit virtual_clock(world& w) noexcept : w_(&w) {}
-  [[nodiscard]] vtr::time::instant now() const noexcept { return w_->now(); }
+  [[nodiscard]] vtr::time::instant now() const noexcept {
+    ++readings_;
+    ahead_ += step_;
+    return w_->now() + ahead_;
+  }
+  // From now on each reading is `step` later than the time that passed since the one before;
+  // zero ends that. The clock stays ahead of the world by the steps it made, so what waits for
+  // a moment of this clock wakes that much late, and a run still repeats.
+  void move_at_each_reading(vtr::time::duration step) noexcept { step_ = step; }
+  // How often it was read: a loop that spins reads it without end.
+  [[nodiscard]] std::uint64_t readings() const noexcept { return readings_; }
 
 private:
   world* w_;
+  vtr::time::duration step_{};
+  mutable vtr::time::duration ahead_{}; // all steps so far
+  mutable std::uint64_t readings_ = 0;
 };
 
 static_assert(vtr::time::clock<virtual_clock>);

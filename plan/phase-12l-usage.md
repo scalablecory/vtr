@@ -527,7 +527,10 @@ parts of the same area, each closed as a batch.
         `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
         later piece of the same packet starts a new one, which its IPv6 half no longer
         does (RFC 5722).
-- [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+- [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
+      `net-config`.
+  - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
+        `dns-linux`, an informed demo.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:

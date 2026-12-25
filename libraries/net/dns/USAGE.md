@@ -7,20 +7,38 @@ on, you can give it up at any moment, and it runs over the sockets you have, on 
 in an image without an operating system. It asks the name servers of your network; it is
 not one itself.
 
-**It knows only what a name server says.** On an ordinary system `getaddrinfo` finds more
-names, and you will miss these:
+**You may want one of its two finished forms.** Both are a line to make, and are called as
+the resolver of this page is:
 
-- `localhost` and the names in `/etc/hosts`;
-- a bare `printer`, which the search list of `/etc/resolv.conf` would complete. Of that
-  file only the servers are read, three at most, and not its options. A server with a
-  link-local IPv6 address is skipped;
-- anything but addresses: it asks for A and AAAA records only.
+- on Linux, `dns::system_resolver resolver(ring, loop, chance);` of
+  [dns-linux](../../../hal/linux/dns-linux/USAGE.md) asks whom your system asks, and knows
+  `/etc/hosts`;
+- on the native stack, `net::resolver names(machine, loop, {.seed = secret}, address);` of
+  [net-config](../net-config/USAGE.md#ask-for-a-name-of-the-internet) asks the servers
+  that came with the machine's address.
 
-It does not check DNSSEC signatures, nor use EDNS, with which larger answers come in one
-packet. So for a program that runs on Linux desktops and must find every name that the
-user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other kinds of
-records c-ares. Take this library when your program runs on `vtr`'s loop and asks for
-names that a name server knows, or when there is no operating system to ask.
+Make a `dns::resolver` yourself, as here, when the servers, the sockets or the memory are
+yours to choose. What each of them knows, beside the C library with its usual settings:
+
+| | `getaddrinfo` | `system_resolver` | `net::resolver` | `dns::resolver` |
+|---|---|---|---|---|
+| Whom it asks | `/etc/resolv.conf`, 3 at most | the same; again when the file changes | the DHCP and DHCPv6 servers' and the routers', 3 at most | whom you say, 3 at most |
+| A server that says nothing | is asked first each time | is asked last for 5 minutes | the same | is asked first, or last with `silent_last` |
+| `/etc/hosts` | yes | yes | there is none | no; `find_in_hosts` reads a text |
+| `localhost` | if `/etc/hosts` has it | yes | yes | asks a server |
+| A bare `printer` | tries the search domains | asks for `printer` | the same | the same |
+| The file's `options` | yes | no | there are none | `config` |
+| `grinder.local` | with a plugin, if installed | says `local_name`; ask [mdns](../mdns/USAGE.md) | the same; `machine_name::find` finds it | asks a server |
+| `.invalid`, `.onion` | asks a server | do not exist | do not exist | asks a server |
+| Remembers answers | no | yes, 8 | yes, 8 | yes, as many as you say |
+| Addresses of one name | all | 4 at most | 4 at most | 4 at most |
+| An answer too long for a packet | asks again over TCP | the same | the same | the same, if you give it `streams` |
+
+None of the three on the right checks DNSSEC signatures, uses EDNS, with which larger
+answers come in one packet, asks for anything but addresses, or asks a server with a
+link-local IPv6 address. So for a program on Linux desktops that must find every name that
+the user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other kinds of
+records c-ares.
 
 ## A first program
 
@@ -46,35 +64,13 @@ A small `host`: it prints the addresses of the names on its command line.
 namespace dns = vtr::dns;
 namespace io = vtr::io;
 
-const char* in_words(dns::status code) {
-  switch (code) {
-  case dns::status::no_such_name:
-    return "there is no such name";
-  case dns::status::no_data:
-    return "it has no IPv4 address";
-  case dns::status::bad_name:
-    return "that is not a name";
-  case dns::status::no_servers:
-    return "/etc/resolv.conf has no server with an IPv4 address";
-  case dns::status::timed_out:
-    return "no server gave a usable answer in time";
-  case dns::status::no_resources:
-    return "this machine has no socket or memory left";
-  default:
-    return "the servers could not say";
-  }
-}
-
 vtr::task<void> look_up(auto& resolver, std::span<char*> names) {
   for (const char* name : names) {
-    const dns::result found = co_await resolver.resolve(name, dns::type_a);
+    const dns::result found = co_await resolver.resolve(name, dns::family::ipv4);
     if (found.code != dns::status::ok)
-      std::printf("%s: %s\n", name, in_words(found.code));
-    for (std::size_t i = 0; i < found.count; ++i) {
-      char address[16] = {};
-      io::format(found.v4(i), address);
-      std::printf("%s has address %s\n", name, address);
-    }
+      std::printf("%s: %s\n", name, describe(found.code));
+    for (std::size_t i = 0; i < found.count; ++i)
+      std::printf("%s has address %s\n", name, io::text(found.v4(i)).c_str());
   }
 }
 
@@ -114,20 +110,19 @@ www.example.com has address 192.0.2.10
 www.example.com has address 192.0.2.11
 $ dns_first nowhere.example.com ipv6-only.example.com www..com
 nowhere.example.com: there is no such name
-ipv6-only.example.com: it has no IPv4 address
+ipv6-only.example.com: it has no address of this kind
 www..com: that is not a name
 $ dns_first 192.0.2.53
 192.0.2.53 has address 192.0.2.53
 ```
 
-The `code` of the result tells how it went, also when a server lies or says nothing.
-`resolve` throws only when there is no memory for its coroutine frame. For IPv6 addresses
-ask for `dns::type_aaaa` and read `found.v6(i)`; other types end with `bad_name`. At most
+The `code` of the result tells how it went, also when a server lies or says nothing, and
+`describe` has the words. `resolve` throws only when there is no memory for its coroutine
+frame. For IPv6 addresses ask for `dns::family::ipv6` and read `found.v6(i)`. At most
 four addresses come back. An answer is kept for as long as its server allows, a day at
 most, and until then the same name is not asked for again (`found.from_cache` tells).
 
-An address as text is its own answer, so a user can type either. An empty text is a name
-too, that of the root of all names, which has no address.
+An address as text is its own answer, so a user can type either.
 
 To ask other servers than the machine's, fill `servers` yourself:
 `io::parse_ipv4("192.0.2.53")` gives an address, or nothing for a text that is none.
@@ -141,27 +136,23 @@ test, which runs the program in a network of its own with a small name server.
 ## Ask for several things at once
 
 One resolver serves all coroutines of its loop at the same time. So a name's IPv4 and IPv6
-addresses can be under way together, with one time limit for both:
+addresses can be under way together, each with a time limit:
 
 <!-- example: examples/dns_both.cpp#both -->
 ```cpp
-vtr::task<void> ask(auto& resolver, std::string name, std::uint16_t type, io::cancel_token stop,
-                    dns::result& found) {
-  found = co_await resolver.resolve(name.c_str(), type, stop);
+vtr::task<void> ask(auto& resolver, std::string_view name, dns::family kind, dns::result& found) {
+  found = co_await resolver.resolve(name, kind, vtr::time::seconds(4));
 }
 
-vtr::task<void> show_addresses(auto& resolver, vtr::exec::executor& loop, std::string name) {
-  io::cancel_source stop;
-  vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));
+vtr::task<void> show_addresses(auto& resolver, std::string name) {
   dns::result four, six;
-  co_await vtr::when_all(ask(resolver, name, dns::type_a, stop.token(), four),
-                         ask(resolver, name, dns::type_aaaa, stop.token(), six));
+  co_await vtr::when_all(ask(resolver, name, dns::family::ipv4, four),
+                         ask(resolver, name, dns::family::ipv6, six));
 
-  char address[48] = {};
   for (std::size_t i = 0; i < four.count; ++i)
-    std::printf("  %.*s\n", static_cast<int>(io::format(four.v4(i), address)), address);
+    std::printf("  %s\n", io::text(four.v4(i)).c_str());
   for (std::size_t i = 0; i < six.count; ++i)
-    std::printf("  %.*s\n", static_cast<int>(io::format(six.v6(i), address)), address);
+    std::printf("  %s\n", io::text(six.v6(i)).c_str());
   if (four.count + six.count == 0)
     std::printf("  no address\n");
 }
@@ -178,9 +169,9 @@ one that does not:
   after 4 s
 ```
 
-When the time is up, a lookup that waits ends with `canceled`. If its servers used up
-their own time before that, it ends with `timed_out`, so expect either. A cached answer is
-given even when the time is up already.
+When the time is up, the lookup ends with `timed_out`. To give it up for another reason,
+pass an `io::cancel_token` as the last argument, with or without a limit: the lookup ends
+with `canceled` when you request it.
 
 A lookup that is under way uses the resolver, and the resolver its sockets, loop and
 buffers. Three rules follow:
@@ -190,8 +181,8 @@ buffers. Three rules follow:
   started with `loop.spawn`. A lookup left over like that uses freed memory, or ends the
   program with `assertion failed: stats_.live_bytes == 0`, from the buffer pool.
   `when_all` waits, so prefer it.
-- **The name is read at the `co_await`**, not at the call. With both in one line, as here,
-  anything will do. If you keep the task to await it later, keep the text too.
+- **The name is copied at the call.** Only the older form, `resolve(text, dns::type_a)`,
+  reads it at the `co_await`: whoever keeps that task keeps the text too.
 - **One thread only.** The resolver has no locks: a second thread needs a loop and a
   resolver of its own.
 
@@ -223,7 +214,7 @@ vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buf
 
   auto made = co_await connector.connect(host, port, stop.token());
   if (made.status != dns::connect_status::connected) {
-    std::printf("%s: %s\n", host, in_words(made.status));
+    std::printf("%s: %s\n", host, describe(made.status));
     co_return;
   }
   char address[48] = {};
@@ -269,9 +260,9 @@ $ dns_banner silent.example.com 25 1
 connected to ::ffff:192.0.2.28, addresses tried: 1
 no whole line: the time is up
 $ dns_banner old.example.com 25
-old.example.com: none of its addresses takes the connection
+old.example.com: nothing at the name's addresses took the connection
 $ dns_banner nowhere.example.com 25
-nowhere.example.com: there is no such name, or it has no address
+nowhere.example.com: no address was found for the name
 ```
 
 The mail server has an IPv6 address, where nobody listens, and an IPv4 one (printed in its
@@ -377,13 +368,14 @@ you cancel after 1.5 s:            canceled       after 1.5 s
 
 - **Silence takes six seconds.** A server gets 2 seconds, and in a second round 4; each
   further silent server adds as much. `config::timeout` and `config::attempts` (three
-  rounds at most) change that, or bound the whole with a deadline, as `show_banner` does:
-  the lookup ends with `canceled`.
+  rounds at most) change that, or give `resolve` a limit for the whole.
 - **`timed_out` is not always silence.** It means that no usable answer came in time. The
   servers may have sent garbage, or more than eight aliases one after the other, or your
   network interface is down and no question got out.
 - **A dead first server slows every new name.** The resolver always starts with the first
-  one and does not remember that it was silent.
+  one and does not remember that it was silent. With `dns::silent_last` as its sixth
+  template argument, which the finished forms have, it does: two lookups pay, and then the
+  dead one is asked last for five minutes.
 - **Forged answers are dropped.** To be believed, an answer needs the server's address,
   the question, and two numbers that are drawn at random for each query: its ID and the
   port it was sent from. A stranger who guesses is right once in almost two billion tries,
@@ -414,12 +406,9 @@ time:
 <!-- example: examples/dns_app_test.cpp#code -->
 ```cpp
 // The code under test: where the printer is, or nothing when that is not known in 3 seconds.
-vtr::task<std::optional<io::ipv4_address>> find_printer(auto& resolver, auto& loop) {
-  using deadline = typename std::remove_reference_t<decltype(loop)>::deadline;
-  io::cancel_source stop;
-  deadline limit(loop, stop, loop.now() + vtr::time::seconds(3));
+vtr::task<std::optional<io::ipv4_address>> find_printer(auto& resolver) {
   const dns::result found =
-      co_await resolver.resolve("printer.office.example", dns::type_a, stop.token());
+      co_await resolver.resolve("printer.office.example", dns::family::ipv4, vtr::time::seconds(3));
   if (found.code != dns::status::ok)
     co_return std::nullopt;
   co_return found.v4(0);
@@ -439,11 +428,9 @@ vtr::task<void> name_server(vtr::net::stack& host, server_script& script, io::ca
 
 vtr::task<void> check(const char* what, test_network& office) {
   const double start = office.seconds();
-  const auto printer = co_await find_printer(office.resolver, office.loop);
-  char address[16] = "nowhere";
-  if (printer)
-    io::format(*printer, address);
-  std::printf("%-17s %-10s after %.0f s\n", what, address, office.seconds() - start);
+  const auto printer = co_await find_printer(office.resolver);
+  std::printf("%-17s %-10s after %.0f s\n", what, printer ? io::text(*printer).c_str() : "nowhere",
+              office.seconds() - start);
 }
 
 bool run(const char* what, server_script script) {
@@ -487,44 +474,26 @@ Link `vtr::netstack` and `vtr::simulation`.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The lookups themselves are ready for work: silence, garbage and forgeries end in a value
-within a time you can compute, and nothing is allocated that you cannot place. What is
-missing is around them: a short way to set one up, texts for its outcomes, and the names
-that only your machine or your network knows.
+within a time you can compute, and nothing is allocated that you cannot place. The two
+finished forms are short to set up. What is missing is around the resolver that you make
+yourself: sources of sockets that need no wrapping, and a network for its tests.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const char* in_words(dns::status code) {` breaks 2: the outcomes have no texts, so
-  every program begins with a switch like this one, or prints a number. Wanted:
-  `dns::describe(found.code)`.
-- `const std::size_t count = dns::parse_resolv_conf(text, addresses);` breaks 1: reading a
-  file, two arrays and a loop, to ask whom everybody on this machine asks. Wanted:
-  `resolver.set_servers(vtr::system_name_servers());`.
 - `vtr::uring::legacy::udp_socket_source sockets{vtr::uring::udp_socket_source{&ring}};`
   breaks 1: a source of sockets is wrapped in another one, in a namespace called `legacy`.
   Wanted: `vtr::uring::udp_socket_source sockets(ring);`.
-- `return "the name servers could not say, or this machine has no socket or memory left";`
-  breaks 2: a connector has one status for two causes, of which only one is yours to
-  mend. Wanted: `dns::connect_status::no_resources`.
-- "a record type other than" breaks 3: `dns::type_srv` and `dns::type_txt` are there and
-  compile, for the messages of `mdns`, and `resolve` refuses them while it runs. Wanted:
-  `resolver.resolve(name, dns::family::ipv4)`.
 - "Lookups must end before their resolver" breaks 2: one that does not is found by the
   buffer pool, whose message names neither the lookup nor the resolver. Wanted: the
   resolver says `a lookup of www.example.com is still under way`.
-- `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: `resolve` takes
-  a C string and reads it late. Wanted: `resolver.resolve(name, type, stop)` with a
-  `std::string_view`, copied at the call.
-- `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
-  breaks 1: a time limit takes two objects and a sum. Wanted:
-  `resolver.resolve(name, type, vtr::time::seconds(4))`.
-- `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: with a dead
-  first server, every new name takes two seconds more. Wanted: the resolver starts with
-  the server that answered last.
+- `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));`
+  breaks 1: a connect's time limit takes two objects and a sum. Wanted:
+  `connector.connect(host, port, vtr::time::seconds(10))`.
 - `struct test_network {` breaks 4: a test needs a network, and has to build it. Wanted:
   `dns::testing::network office;`.
-- "search lists, `/etc/hosts`" breaks 4: `localhost`, a bare `printer` and the names an
-  administrator put into that file go to the name server, which may never have heard of
-  them. Wanted: `resolver.add_host("printer", address)`, and a reader for the file.
+- "search lists and the options of" breaks 4: a bare `printer` is asked for as it is,
+  where the rest of the system tries `printer.office.example`. Wanted: `system_resolver`
+  reads the `search` line.
 - "merging concurrent identical lookups" breaks 3: coroutines that need the same name at
   the same time send a query each, and each query helps a forger. Wanted: the later ones
   wait for the first one's answer.

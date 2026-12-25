@@ -3,9 +3,10 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12m (batch 5)
-- Governs: `libraries/io/async-io/`, `libraries/net/dhcp/`, `libraries/net/dhcp6/`,
-  `libraries/net/dns/`, `libraries/net/linklocal/`, `libraries/net/mdns/`,
-  `libraries/net/net-config/`, `libraries/net/net-config-testing/`, `libraries/net/netstack/`
+- Governs: `hal/linux/dns-linux/`, `libraries/io/async-io/`, `libraries/net/dhcp/`,
+  `libraries/net/dhcp6/`, `libraries/net/dns/`, `libraries/net/linklocal/`,
+  `libraries/net/mdns/`, `libraries/net/net-config/`, `libraries/net/net-config-testing/`,
+  `libraries/net/netstack/`
 
 ## Context
 
@@ -145,12 +146,14 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   the loop and the source of chance. It reads `/etc/resolv.conf` and `/etc/hosts` when it
   is made, and owns the sockets, for TCP too, and the buffers. It answers `localhost`
   itself (RFC 6761 6.3) and refuses `.local` with `status::local_name` instead of telling
-  a server (RFC 6762 22.1). `dns::find_in_hosts(text, name, family)` is in `dns`, and
-  fuzzed from its first commit. A lookup first looks whether the files are the ones that
-  were read, by time, size and number, at most once a second, and reads what is new. That
-  is two short system calls that block the loop, as glibc's lookups do, and is as slow as
-  the disk where `/etc` is not in memory. A file that can no longer be read leaves the old
-  answers and is counted. `reload()` does the same at once, and throws.
+  a server (RFC 6762 22.1). `.invalid` and `.onion` do not exist for it (RFC 6761 6.4, RFC
+  7686), and no server is told of them. `net::resolver` does the same with all these
+  names. `dns::find_in_hosts(text, name, family)` is in `dns`, and fuzzed from its first
+  commit. A lookup first looks whether the files are the ones that were read, by time,
+  size and number, at most once a second, and reads what is new. That is two short system
+  calls that block the loop, as glibc's lookups do, and is as slow as the disk where
+  `/etc` is not in memory. A file that can no longer be read leaves the old answers and is
+  counted. `reload()` does the same at once, and throws.
 - **11. A silent server is asked last.** It is an option of the resolver's type, which
   `system_resolver` and `net::resolver` have, and one without it has none of its fields.
   The order is the program's otherwise, because a company's first server knows names that
@@ -235,13 +238,12 @@ their size is part of its frame:
 | `any_address6` | 1,440 (1,264): the client is 760 | the same |
 | `machine_name` | 1,720 (1,536), and 2,992 (2,760) with a service: the responder is 1,328 or 2,560 | the same |
 | `service_browser` | 464 (432): the type's name, the questions' times. A lone one has its socket too: 704 (576) | about 450 for each service found, from the frame pool |
-| `net::resolver` | 3.4 KB: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
-| `system_resolver` | 3.6 KB | the same, and the two files' text |
+| `net::resolver` | 3,440, and 3,512 with IPv6: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
+| `system_resolver` | 3,728 | the same, and the two files' text |
 
-All but the two resolvers are measured, on x86-64 and on `qemu-cortex-m`. The addresses are a
-third larger than was estimated: the copy of the host name, the two copies of the counters
-that the trouble is judged by, and for IPv6 the routers' name servers. `dns::resolver` was
-measured for its guide, and the last two sums are estimates.
+All are measured on x86-64, and all but the two resolvers on `qemu-cortex-m`. The addresses
+are a third larger than was estimated: the copy of the host name, the two copies of the
+counters that the trouble is judged by, and for IPv6 the routers' name servers.
 
 ### Memory, and what a stranger can do
 
@@ -250,7 +252,7 @@ measured for its guide, and the last two sums are estimates.
 | the addresses | the client, its socket and a pool that grows by pages | as today: whoever answers first as a DHCP server is believed |
 | `machine_name` | the same; four bytes and a copy of each service more than the responder | can take the name; it then becomes "coffee-2" |
 | `service_browser` | 32 places at most, so 14 KB on a crowded network and none on an empty one; `.most = 8` for a small chip | below |
-| `system_resolver` | the resolver, two texts of at most 1 MB each | who writes `/etc/hosts` is the administrator |
+| `system_resolver` | the resolver, two texts of at most 8 MiB each (a list against advertisements has some megabytes) | who writes `/etc/hosts` is the administrator |
 | `net::resolver` | the resolver | who gives the address gives the name server too, as on every network |
 
 A flood of invented services fills the places and no more. Who goes when they are full:
@@ -355,12 +357,15 @@ Built and measured:
   namespace without a way out, against BusyBox udhcpd and Avahi 0.8: each found what the
   other told, in both directions, with the goodbyes. The first run found a browser that
   never asked and never slept: it compared two readings of the clock, and the simulator's
-  clock stands still between two. `net_config_test` has a clock that moves now.
+  clock stands still between two. `sim::virtual_clock::move_at_each_reading` is a clock that
+  moves, for every test, and `net_config_test` uses it;
+- `any_address6` and `net::resolver` likewise against dnsmasq 2.91: what happened is in
+  `net-config`'s `tests/README.md`;
+- a lookup with a dead first server, three times: 2 s, 2 s and then none (`dns_order_test`,
+  and on Linux the example `host`). One lost packet, and a name that only the first server
+  knows: `dns_order_test`;
+- a flood of invented services: at most six questions a second (`mdns_browse_test`).
+  `mdns_browse_fuzz` and `dns_hosts_fuzz` are the two new parsers' fuzz targets.
 
-Still to be measured, each before its part is called done:
-
-- the option of item 11 and the calls of item 9: +0 in the same images;
-- the browser: a flood of 10,000 invented services, its time for each message and its
-  questions for each second; and its fuzz target;
-- a lookup with a dead first server, three times: 2 s, 2 s and then none; one lost packet,
-  and a name that only the first server knows.
+Still to be measured: the time that the browser takes for each invented service
+(`mdns_bench`), and that a search in a hosts file takes (`dns_linux_bench`).

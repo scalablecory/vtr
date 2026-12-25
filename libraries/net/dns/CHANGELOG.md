@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `resolve(name, family, limit, stop)` (decision 0248): the name is a `std::string_view`
+  copied at the call, `family` is `ipv4` or `ipv6`, and `limit` or `stop` or both may be left
+  out. An empty name, one with a NUL and one that is too long are `bad_name` there.
+- `describe` for `status` and `connect_status`.
+- `silent_last`, a sixth template parameter of `resolver` (`Order`, `as_given` by default): a
+  server that is silent twice in a row is asked last for five minutes.
+- `hosts.hpp`: `find_in_hosts`, the addresses of a name in a hosts(5) text (new fuzz target
+  `dns_hosts_fuzz`), and `known_here`, the names that no server is asked for: `localhost`,
+  `.local`, `.invalid`, `.onion`. `names_a_server` in `resolv_conf.hpp`.
+- **Changed**: new values at the end of two enumerations, which a `switch` without a `default`
+  has to name: `status::local_name`, which only `known_here` gives, and
+  `connect_status::no_resources`, which was `resolver_failure`.
 - **Changed**: a failed lookup (`server_failure`, `timed_out`) is remembered (RFC 9520,
   decision 0236): for `config::failure_ttl` (1 s), doubling to `config::max_failure_ttl`
   (30 s) while it goes on failing. Until `result::expires` the same lookup gives the same

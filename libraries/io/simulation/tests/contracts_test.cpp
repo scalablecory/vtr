@@ -517,6 +517,35 @@ TEST_CASE("sim: virtual clock contract") {
   CHECK(r == nullptr);
 }
 
+TEST_CASE("sim: a clock that moves at each reading never shows one time twice, nor goes back") {
+  sim::world w;
+  sim::virtual_clock c(w);
+  const auto start = c.now();
+  CHECK(c.now() == start); // it stands still unless asked to move
+  CHECK_EQ(c.readings(), 2u);
+  c.move_at_each_reading(vtr::time::microseconds(1));
+  auto last = c.now();
+  for (int i = 0; i < 5; ++i) {
+    const auto next = c.now();
+    CHECK_EQ(next.ns - last.ns, 1000);
+    last = next;
+  }
+  CHECK_EQ(c.readings(), 8u);
+  // The world's time passes on it whole, and it does not go back when the steps end.
+  w.after(vtr::time::microseconds(2), [] {});
+  w.wait(vtr::time::instant::max());
+  CHECK_EQ((c.now() - last).ns, 3000);
+  c.move_at_each_reading({});
+  CHECK_EQ((c.now() - last).ns, 3000);
+  CHECK_EQ((c.now() - w.now()).ns, 7000);
+  // It passes the contract too.
+  c.move_at_each_reading(vtr::time::nanoseconds(1));
+  CHECK(io::testing::clock_contract(c, [&](vtr::time::duration d) {
+          w.after(d, [] {});
+          w.wait(vtr::time::instant::max());
+        }) == nullptr);
+}
+
 TEST_CASE("sim: faulty provider passes the contract and injects failures") {
   alignas(4096) static std::byte mem[64 * 1024];
   alloc::span_provider inner(mem);
