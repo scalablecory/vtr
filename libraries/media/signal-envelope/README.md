@@ -27,8 +27,8 @@ API: `vtr/signal_envelope/follower.hpp` (`follower`, `times`),
 Examples: `examples/envelope_first.cpp` (a level meter's needle),
 `examples/envelope_needle.cpp` (stereo in blocks, and the beats in it),
 `examples/envelope_beats.cpp` (beats and tempo of a drum loop),
-`examples/envelope_knob.cpp` (a volume that glides), `examples/envelope_picture.cpp` (the
-guide's picture).
+`examples/envelope_knob.cpp` (a volume that glides), `examples/envelope_ahead.cpp` (a drum
+turned down before it is heard), `examples/envelope_picture.cpp` (the guide's picture).
 
 Untrusted input: none.
 Footprint gate: `signal-envelope_footprint`.

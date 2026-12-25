@@ -16,5 +16,7 @@ vtr_example(NAME envelope_needle SOURCES examples/envelope_needle.cpp DEPS signa
   OUTPUT examples/envelope_needle.out)
 vtr_example(NAME envelope_beats SOURCES examples/envelope_beats.cpp DEPS signal-envelope
   OUTPUT examples/envelope_beats.out)
+vtr_example(NAME envelope_ahead SOURCES examples/envelope_ahead.cpp DEPS signal-envelope
+  OUTPUT examples/envelope_ahead.out)
 vtr_example(NAME envelope_knob SOURCES examples/envelope_knob.cpp DEPS signal-envelope
   OUTPUT examples/envelope_knob.out)

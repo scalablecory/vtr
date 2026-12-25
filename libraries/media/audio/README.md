@@ -51,8 +51,8 @@ effect of the program's), `examples/audio_presets.cpp` (settings changed while i
 `examples/audio_master.cpp` (a recording as loud as the others), `examples/audio_call.cpp`
 (a live sound at another rate), `examples/audio_picture.cpp` (the guide's picture).
 
-Untrusted input: samples, and the form of a file; fuzzed by `audio_chain_fuzz`,
-`audio_rate_fuzz` and `audio_player_fuzz`. Footprint gate: `audio_footprint`.
+Untrusted input: samples, and the form of a file; fuzzed by `audio_chain_fuzz`, `audio_rate_fuzz` and `audio_player_fuzz`.
+Footprint gate: `audio_footprint`.
 
 ## Files
 
