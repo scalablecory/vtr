@@ -18,12 +18,13 @@
   lines printed as logged though the wall clock was set during their send.
 - `log_cores_test.cpp`: the merge and its ties, per-core drop reports, a group's room and
   refusal per core, two producer threads against the drain.
-- `log_operation_test.cpp` (15 cases): an operation's start, progress and end records and
+- `log_operation_test.cpp` (16 cases): an operation's start, progress and end records and
   what ties them (its id, its parent's, its start's instant), per-core ids, the token's
   ends (its destructor, a move, an assignment over an open one, `cancel`), `release` and
   `resume`, a start the ring drops, the run-time levels (by category, off, all, past the
   slots) and an operation that outlives its category's turning off, a compiled-out
-  operation as an empty token, the console's operation lines and their colours.
+  operation as an empty token, the console's operation lines and their colours, and a
+  status: a progress record the console leaves out.
 - `log_refused.cpp`: `log_refused_1` to `_9`, malformed templates and argument counts, and
   an operation's message of six fields, do not compile (`log_refused_0`, a right one,
   does).

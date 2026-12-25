@@ -15,7 +15,7 @@ The evidence behind the Verification summary in `../README.md`.
   5:6:5, packed 24-bit and 3:3:2, at scale 2, with stride padding untouched; painting
   independent of the framebuffer's old contents; dirty rows only.
 - `text_grid_log_test`: a record's display line equal to the console's, its colours part by
-  part, escaping, UTC and uptime times, the marked sink's approximate UTC equal to the
+  part, escaping, no row for a status (either sink), UTC and uptime times, the marked sink's approximate UTC equal to the
   marked console's, a record logged before a change of the wall clock drawn as logged (as
   the console printed it, marked or plain), the status attribute, and the paint task's
   first paint, status period, wake on a record, coalescing of a burst into one paint per

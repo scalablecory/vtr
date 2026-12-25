@@ -44,6 +44,8 @@ int main() {
       if (bed == 2) // the gardener wants to see the flow too
         (void)night.set_level(valves, log::level::debug);
       auto valve = night.start<valves, "bed {bed} open">(round.id(), bed);
+      // Its state now, for a screen that draws a line per operation; the console skips it.
+      valve.status<"flowing">();
       clock.at += time::seconds(40);
       night.debug<valves, "bed {bed}: {litres} l so far">(bed, 2.5);
       clock.at += time::seconds(50);

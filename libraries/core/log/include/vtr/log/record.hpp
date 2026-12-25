@@ -137,6 +137,10 @@ constexpr bool ends_operation(kind what) noexcept {
 // (vtr/log/message.hpp makes one static `site` per distinct call). Records point at it.
 struct site {
   level lvl = level::info;
+  // A status (operation::status, decision 0244 amendment A2): a progress record that states
+  // its line's current state, which the line-per-record sinks (the console, text_grid's
+  // log sink) leave out; only kind::progress sites have it.
+  bool quiet = false;
   const category* cat = nullptr;
   std::string_view text;
   std::uint8_t field_count = 0;

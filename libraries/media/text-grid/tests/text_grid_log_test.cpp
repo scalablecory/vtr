@@ -207,6 +207,38 @@ TEST_CASE("log sink: an operation's lines are the console's: mark, number, paren
   CHECK_EQ(row_text(b.fx.screen, 6), std::string());
 }
 
+TEST_CASE("log sink: an operation's status draws no row, as the console prints no line") {
+  both b;
+  auto display_op = b.display.start<log::cat::net, "HTTP client">();
+  display_op.status<"HTTP/1.1 · {n} requests">(2u);
+  display_op.done<"closed">();
+  auto console_op = b.console.start<log::cat::net, "HTTP client">();
+  console_op.status<"HTTP/1.1 · {n} requests">(2u);
+  console_op.done<"closed">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+0.000 I net  > #1 HTTP client"));
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string("+0.000 I net  < #1 (0 us) closed"));
+  CHECK_EQ(row_text(b.fx.screen, 3), std::string());
+  CHECK_EQ(b.console_text, row_text(b.fx.screen, 1) + "\n" + row_text(b.fx.screen, 2) + "\n");
+}
+
+TEST_CASE("log sink: a marked sink draws no row for a status either") {
+  manual_clock clock;
+  std::vector<std::byte> pixels(std::size_t{640} * 480 * 4);
+  const framebuffer_view at{pixels.data(), 640, 480, 640, bgrx_8888};
+  std::vector<cell> cells(cells_needed(at));
+  grid screen(at, cells);
+  marked_log_sink sink(screen, {.uptime_origin = {}});
+  log::logger<log::config, log::sinks<marked_log_sink&>> lg{time::clock_ref(clock),
+                                                            log::sinks<marked_log_sink&>(sink)};
+  auto op = lg.start<log::cat::net, "HTTP client">();
+  op.status<"HTTP/1.1">();
+  op.done<"closed">();
+  lg.drain_some(8);
+  CHECK_EQ(row_text(screen, 1), std::string("+0.000 I net  > #1 HTTP client"));
+  CHECK_EQ(row_text(screen, 2), std::string("+0.000 I net  < #1 (0 us) closed"));
+}
+
 TEST_CASE("log sink: an operation's mark takes its kind's colour, its number is plain") {
   both b;
   request_with_lookup(b.display, b.clock);
