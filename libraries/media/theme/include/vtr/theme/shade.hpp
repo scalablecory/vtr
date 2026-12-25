@@ -170,8 +170,19 @@ inline constexpr bool is_wide_color = false;
 template <class Gamut>
 inline constexpr bool is_wide_color<basic_shade<Gamut>> = gamut_of<Gamut> > gamut::srgb;
 
+// A wide color in the bytes of sRGB: what a page, a picture or a screen without its gamut makes
+// of it, each channel cut and then rounded to 8 bits.
+template <class Color>
+struct cut_to_bytes {
+  // Rounding moves a luminance plus 0.05 by less than 0.8 %, and so a contrast by at most 1.6 %.
+  static constexpr double room = 1.02;
+  static constexpr double in_bytes(const Color& value) noexcept {
+    return luminance(value.rounded());
+  }
+};
+
 template <>
-struct screens_of<p3_shade> {
+struct screens_of<p3_shade> : cut_to_bytes<p3_shade> {
   using linear = color::display_p3_linear;
   static constexpr lights<2> light(const p3_shade& value) noexcept {
     const auto exact = value.as<color::srgb_linear>();
@@ -179,7 +190,7 @@ struct screens_of<p3_shade> {
   }
 };
 template <>
-struct screens_of<rec2020_shade> {
+struct screens_of<rec2020_shade> : cut_to_bytes<rec2020_shade> {
   using linear = color::rec2020_linear;
   static constexpr lights<3> light(const rec2020_shade& value) noexcept {
     const auto exact = value.as<color::srgb_linear>();

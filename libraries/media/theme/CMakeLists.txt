@@ -75,7 +75,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(theme_wide_refused_expect "compiles" "compiles" "compiles"
     "dark theme for P3 screens: accent-text oklch.0[.]59863 .*: contrast 4[.]43, needs 4[.]5"
     "brand: no screen has this color, not even one of Rec[.] 2020. the nearest here is #"
-    "to accept them, [.]expect.0xb41fdb71"
+    "to accept them, [.]expect.0xc8630d9e"
     "give the whole theme to write_wide_css, or say srgb_alone"
     "write them with write_wide_css_properties, and these with srgb_alone"
     "rec2020_on_hdr is for a theme with colors beyond P3, and this one has none"

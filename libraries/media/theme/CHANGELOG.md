@@ -49,4 +49,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards: "Compiling a theme takes seconds", "A remark is not an error", "WCAG's
   ratio is not the whole of readability", "A new version may give other colors", "Fused
   multiply-add can change a color made at run time", "A browser may show a wide theme in
-  sRGB" and "A contrast can end at 4.49 on an sRGB screen that was sent the P3 colors".
+  sRGB", "A wide color on a P3 screen of 8 bits can miss its contrast by a rounding" and
+  "Two wide colors can be a little too near where they are cut to sRGB".

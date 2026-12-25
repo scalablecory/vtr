@@ -105,6 +105,9 @@ await set("#as-on", "2");
 say("as on this one", accent() === here);
 await go("#seed=6d28d9");
 say("a theme of sRGB has no such choice", find("#as-on-row").hidden);
+await go("#seed=6d28d9&light.second=oklch-0.7-0.22-150");
+await click('[data-form="0"] .btn.second');
+say("a part's own color", hex());
 
 // The style sheet of a wide theme.
 await go("#seed=oklch-0.7-0.22-150");
@@ -122,6 +125,14 @@ say("patches without a color", empty);
 say("switches", ["#oklch-row", "#pixel-row", "#hdr-row"].map((each) => !find(each).hidden).join(" "));
 await click("#pixel");
 say("without the pixel", `${(await sheet()).includes("base64")}, in the address: ${page.location.hash}`);
+await click("#tab-cpp");
+const snippet = await sheet();
+await click("#paste");
+find("#pasted").value = snippet;
+send(find("#pasted"), "InputEvent", "input", { inputType: "insertFromPaste" });
+await drawn();
+say("and with a snippet pasted", `${find("#pixel").checked}, ${page.location.hash}`);
+await click("#tab-css");
 // The browser takes the sheet: the first color of the theme is the wide one.
 const trial = document.createElement("iframe"); // outside the studio, whose policy allows no such style
 document.body.append(trial);

@@ -87,7 +87,14 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
   moves; that no color differs by less than an eye sees between two gamuts.
 - A wide color for one role in one mode; a wide partner; a set, which has its sRGB colors.
 - The compiler's colors and the program's; the unrounded theme; the fingerprint.
-- Findings and remarks on a wide screen, and `repair` looking at every kind of screen.
+- 6,000 palettes from 3,000 seeds, a quarter at high contrast: each contrast measured again
+  on the 24 bits that remain of the colors where they are cut to sRGB, without slack. That a
+  fill has one text for the color and for its bytes; a ninth ground; surfaces that follow a
+  given one.
+- That the theme for Rec. 2020 starts from the one for P3, and that a partner is as light in
+  a wider theme as in sRGB's, for 72 hues on both kinds of screen.
+- Findings and remarks on a wide screen, and `repair` looking at every kind of screen: the
+  mended theme passes on each, and a way out of one finding brings no other.
 
 ## theme_wide_css_test
 

@@ -379,9 +379,10 @@ private:
 
   constexpr void examine_contrast(int a, int b, double needed) noexcept {
     const Color first = colors_.value[a], second = colors_.value[b];
-    const double got = contrast(first, second);
-    if (got >= needed || exempt(a, b))
+    const double of_light = contrast_of(light_of(first), light_of(second));
+    if (has_contrast(first, second, needed, of_light) || exempt(a, b))
       return;
+    const double got = rounded_by_screens<Color> ? contrast(first, second) : of_light;
     finding found{.what = kind::contrast,
                   .first = colors_.who[a],
                   .second = colors_.who[b],

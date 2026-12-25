@@ -124,7 +124,7 @@ private:
       if (fill < 0 || (how.how == rule::kind::step && out_.value[fill] != narrower_->value[fill]))
         return false;
       const Color other = how.how == rule::kind::ink ? out_.value[fill] : read(how.to, member);
-      if (contrast(before, other) < for_text.at(out_.wanted))
+      if (!has_contrast(before, other, for_text.at(out_.wanted)))
         return false;
     }
     if (how.needs.count == 0)
@@ -269,7 +269,7 @@ private:
     };
     const auto fits = [&](double way, double most) {
       const double lightness = (way > 0 && from[0] < black ? black : from[0]) + way;
-      return lightness >= black && lightness <= most && contrast(moved(way), on) >= needed;
+      return lightness >= black && lightness <= most && has_contrast(moved(way), on, needed);
     };
     const double up = out_.shown == mode::light ? -1 : 1;
     for (const double way : {up, -up})
@@ -295,7 +295,9 @@ private:
       hue = from[1] < trace ? blue : clear_of_danger(from[2], from[2]);
       from[1] = full;
     }
-    // Of sRGB in every theme, so that a wider one has it as light, and stronger.
+    // A wider theme has it as light as the narrower, whose second color it is, and stronger.
+    if constexpr (is_wide)
+      return Color::fitted({tone_of(narrower_->value[1])[0], from[1], hue});
     double strongest = 0.5, chroma = 0;
     for (double lightness = 0.5; lightness < 0.86; lightness += 0.05)
       if (const double now = color::max_chroma<color::srgb>(lightness, hue); now > chroma)
@@ -355,7 +357,8 @@ private:
     Color later{};
     for (const need& each : how.needs)
       for (const Color& other : named_by(each.other, member, later))
-        if (contrast_of(light, light_of(other)) < each.contrast_at(out_.wanted))
+        if (!has_contrast(start, other, each.contrast_at(out_.wanted),
+                          contrast_of(light, light_of(other))))
           return false;
     return true;
   }

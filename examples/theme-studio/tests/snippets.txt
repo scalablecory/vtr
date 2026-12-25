@@ -407,14 +407,14 @@ constexpr auto look = theme::from(0xd97706)
         .clear_of({success, warning, danger, info})
         .readable_on(surface, theme::for_marks));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&made=b41fdb71
+@ 0 seed=oklch-0.70165-0.22602-158.12&made=c8630d9e
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
 
 constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&harmony=triad&contrast=high&series=4&css=oklch&made=2a9ca05d
+@ 0 seed=oklch-0.70165-0.22602-158.12&harmony=triad&contrast=high&series=4&css=oklch&made=a404e84a
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
@@ -429,13 +429,13 @@ constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12))
         .clear_of({success, warning, danger, info})
         .readable_on(surface, theme::for_marks));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.69989-0.31889-158.136&pin=1&hdr=rec2020&made=c2b6ac13
+@ 0 seed=oklch-0.69989-0.31889-158.136&pin=1&hdr=rec2020&made=1a9b7294
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
 
 constexpr auto look = theme::from(theme::oklch(0.69989, 0.31889, 158.136))
-    .expect(0xc2b6ac13);
+    .expect(0x1a9b7294);
 constexpr theme::checked<look> colors;
 @ 0 seed=6d28d9&second=oklch-0.71474-0.23756-43.517&pixel=no&made=125b5dbb
 #include <vtr/theme/checked.hpp>
@@ -473,7 +473,7 @@ constexpr auto look = theme::from(0x1e88e5)
     .contrast(theme::level::high)
     .with(theme::light, success, theme::oklch(0.69989, 0.31889, 158.136));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&light.accent=oklch-0.61165-0.19702-158.12&made=b41fdb71
+@ 0 seed=oklch-0.70165-0.22602-158.12&light.accent=oklch-0.61165-0.19702-158.12&made=c8630d9e
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
@@ -482,7 +482,7 @@ using namespace theme::roles;
 constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12))
     .with(theme::light, accent, theme::oklch(0.61165, 0.19702, 158.12));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&leave=accent.ground&leave=accent.surface&leave=accent.raised&made=b41fdb71
+@ 0 seed=oklch-0.70165-0.22602-158.12&leave=accent.ground&leave=accent.surface&leave=accent.raised&made=c8630d9e
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
@@ -493,7 +493,7 @@ constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12))
     .exempt(accent, surface)
     .exempt(accent, raised);
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.51165-0.16481-158.12&made=b41fdb71
+@ 0 seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.51165-0.16481-158.12&made=c8630d9e
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;
@@ -571,7 +571,7 @@ constexpr auto look = theme::from(0x0f766e)
     .with(theme::light, success, 0xb91c1c)
     .with(theme::dark, focus, 0x0e1a19);
 constexpr theme::checked<look> colors;
-@ 3 seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12&made=b41fdb71
+@ 3 seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12&made=c8630d9e
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;

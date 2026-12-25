@@ -1,8 +1,10 @@
 // Themes for screens with more colors than sRGB (given.hpp, derive_wide, wide.hpp): what a color
 // given is on each kind of screen, that a theme holds on all of them, and that it differs from
 // the plain one where a person sees it.
+#include <cmath>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -73,6 +75,21 @@ int missed(const theme::basic_palette<Color>& of) {
       for (const theme::role& other : each.others)
         out += least_contrast(*of.find(each.first), *of.find(other)) <
                each.least.at(of.wanted) - 5e-3; // the slack of a color at the edge
+  return out;
+}
+
+// The same of the 24 bits that remain of a color where every channel is cut to sRGB: as they are,
+// without any slack.
+template <class Color>
+int missed_in_bytes(const theme::basic_palette<Color>& of) {
+  const auto bytes = [&](const theme::role& who) {
+    return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(of.find(who)->exact()))};
+  };
+  int out = 0;
+  for (const theme::requirement& each : theme::core_requirements)
+    if (each.what == theme::requirement::kind::contrast)
+      for (const theme::role& other : each.others)
+        out += theme::contrast(bytes(each.first), bytes(other)) < each.least.at(of.wanted);
   return out;
 }
 
@@ -164,6 +181,92 @@ TEST_CASE("many wide themes are good, and readable where a screen has fewer colo
   }
 }
 
+TEST_CASE("a wide theme is readable in the 24 bits that sRGB has of it") {
+  std::mt19937 any(7);
+  int of_p3 = 0, of_rec2020 = 0;
+  while (of_p3 < 1500 || of_rec2020 < 1500) {
+    const auto code = static_cast<std::uint32_t>(any() & 0xffffff);
+    const given_color seed = of_p3 < 1500 ? theme::p3(code) : theme::rec2020(code);
+    if (seed.widest != (of_p3 < 1500 ? gamut::p3 : gamut::rec2020))
+      continue;
+    ++(of_p3 < 1500 ? of_p3 : of_rec2020);
+    auto from = theme::from(seed).partner(static_cast<theme::harmony>(any() & 3));
+    if (any() % 4 == 0)
+      from = from.contrast(theme::level::high);
+    const auto all = theme::derive_wide(from);
+    for (const theme::mode shown : {light, dark}) {
+      CHECK_EQ(missed_in_bytes(all[shown].p3), 0);
+      if (seed.widest == gamut::rec2020) {
+        CHECK_EQ(missed_in_bytes(all[shown].rec2020), 0);
+        CHECK(theme::check(from, all[shown].rec2020).ok());
+      } else {
+        CHECK(theme::check(from, all[shown].p3).ok());
+      }
+    }
+  }
+}
+
+TEST_CASE("a fill has one text for the color itself and for its bytes in sRGB") {
+  // White is readable on the first and black on the second, and neither on both.
+  const p3_shade fill = theme::p3(0xdb1700).in<p3_shade>();
+  const hex cut = fill.rounded();
+  const p3_shade white(hex{0xffffff}), black(hex{0x000000});
+  REQUIRE(theme::contrast(cut, hex{0xffffff}) < 4.5);
+  REQUIRE(theme::contrast(cut, hex{0x000000}) >= 4.5);
+  REQUIRE(theme::contrast(white, fill) < 4.5);
+  REQUIRE(theme::contrast(black, fill) < 4.5);
+  CHECK(!theme::detail::carries_text(fill, 4.5));
+  const auto from = theme::from(theme::p3(0xdb1700));
+  const auto of = theme::derive_wide(from, light);
+  CHECK(theme::check(from, of.p3).ok());
+}
+
+TEST_CASE("the contrast of two wide colors is that of their bytes where that is less") {
+  int less = 0;
+  std::mt19937 any(9);
+  for (int i = 0; i < 200; ++i) {
+    const p3_shade one = theme::p3(static_cast<std::uint32_t>(any() & 0xffffff)).in<p3_shade>();
+    const p3_shade other = theme::p3(static_cast<std::uint32_t>(any() & 0xffffff)).in<p3_shade>();
+    const double bytes = theme::contrast(one.rounded(), other.rounded());
+    CHECK(theme::contrast(one, other) <= bytes);
+    less += theme::contrast(one, other) == bytes;
+  }
+  CHECK(less > 20);
+}
+
+TEST_CASE("a shade is readable on more grounds than are kept, in their bytes too") {
+  std::mt19937 any(13);
+  p3_shade grounds[theme::detail::needed_contrasts<p3_shade>::kept + 1];
+  for (p3_shade& each : grounds)
+    each = p3_shade(hex{0xffffff});
+  for (int i = 0; i < 300; ++i) {
+    const p3_shade like = theme::p3(static_cast<std::uint32_t>(any() & 0xffffff)).in<p3_shade>();
+    // The last is the hardest, for a color that is darker than all.
+    grounds[theme::detail::needed_contrasts<p3_shade>::kept] =
+        theme::p3(0xc0c0c0 | static_cast<std::uint32_t>(any() & 0x3f3f3f)).in<p3_shade>();
+    const p3_shade found =
+        theme::detail::readable_shade(like, std::span<const p3_shade>(grounds), 4.5);
+    for (const p3_shade& each : grounds)
+      CHECK(theme::contrast(found.rounded(), each.rounded()) >= 4.5);
+  }
+}
+
+TEST_CASE("wide surfaces that follow a given one leave room for a text, rounding and all") {
+  std::mt19937 any(17);
+  std::uniform_real_distribution<double> part(0, 1);
+  for (int i = 0; i < 1500; ++i) {
+    const given_color page =
+        theme::oklch(0.5 + 0.3 * part(any), 0.4 * part(any), 360 * part(any)).in<p3_shade>();
+    // Of a few pages the color itself takes white and its bytes black, and no text is right.
+    if (page.widest != gamut::p3 || !theme::detail::carries_text(page.in<p3_shade>(), 4.5))
+      continue;
+    const theme::mode shown = any() & 1 ? light : dark;
+    const auto from = theme::from(green).with(shown, ground, page);
+    for (const auto& each : theme::check(from, theme::derive_wide(from, shown).p3))
+      CHECK(each.first != text);
+  }
+}
+
 TEST_CASE("a fill keeps the color that was given, and its text gives way") {
   std::mt19937 any(5);
   int fills = 0, kept = 0;
@@ -238,19 +341,21 @@ TEST_CASE("the theme for Rec. 2020 differs from that for P3 by no trace either")
 }
 
 TEST_CASE("the partner of a wide color is as light as in sRGB, and stronger") {
-  // Seeds whose partner has a hue that is strongest at another lightness in P3.
-  for (const double hue : {60.0, 75.0, 105.0, 195.0}) {
-    const auto of =
-        theme::derive_wide(theme::from(theme::oklch(0.6, 0.4, hue).in<p3_shade>()), dark);
-    const double wide = of.p3.find(partner)->exact()[0],
-                 plain = theme::tone_of(*of.srgb.find(partner))[0];
-    CHECK(wide - plain < 0.01 && plain - wide < 0.01);
-  }
+  // Among the hues are those of a partner that is strongest at another lightness in P3, or whose
+  // seed has a slightly other hue as the nearest color of sRGB.
+  for (int hue = 0; hue < 360; hue += 5)
+    for (const bool beyond : {false, true}) {
+      const given_color strongest = theme::oklch(0.6, 0.4, hue);
+      const auto of = theme::derive_wide(beyond ? theme::from(strongest.in<rec2020_shade>())
+                                                : theme::from(strongest.in<p3_shade>()),
+                                         dark);
+      const double plain = theme::tone_of(*of.srgb.find(partner))[0];
+      CHECK(std::abs(of.p3.find(partner)->exact()[0] - plain) < 1e-4);
+      if (of.widest == gamut::rec2020)
+        CHECK(std::abs(of.rec2020.find(partner)->exact()[0] - plain) < 1e-4);
+    }
   const auto of = theme::derive_wide(look, light);
-  const theme::tone wide = of.p3.find(partner)->exact(),
-                    plain = theme::tone_of(*of.srgb.find(partner));
-  CHECK(wide[1] > plain[1] + 0.03);
-  CHECK(wide[0] > plain[0] - 0.05 && wide[0] < plain[0] + 0.05);
+  CHECK(of.p3.find(partner)->exact()[1] > theme::tone_of(*of.srgb.find(partner))[1] + 0.03);
 }
 
 TEST_CASE("the partner of the widest theme is had without the theme") {
@@ -347,8 +452,8 @@ TEST_CASE("the fingerprint covers the wider themes of the seeds, and is as befor
   // Not an override: only what comes from the seeds.
   CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9).with(danger, green)), 0x7d9e8796u);
   // The compiler has the same, or this would not compile.
-  CHECK_EQ(theme::fingerprint(look), 0xb41fdb71u);
-  static constexpr auto saved = theme::from(green).expect(0xb41fdb71);
+  CHECK_EQ(theme::fingerprint(look), 0xc8630d9eu);
+  static constexpr auto saved = theme::from(green).expect(0xc8630d9e);
   constexpr theme::checked<saved> kept;
   CHECK_EQ(kept[brand][light].code, green.value.code);
 }

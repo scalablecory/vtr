@@ -91,7 +91,7 @@ private:
 
   // What readable_on, carries and seen_on ask; `as_mark`, with the contrast of one too.
   constexpr bool is_seen(const Color& value, bool as_mark = false) const noexcept {
-    if (!(as_mark ? marks_ : contrasts_).met_by(light_of(value)))
+    if (!(as_mark ? marks_ : contrasts_).met_by_color(value))
       return false;
     if (fills_ == 0)
       return true;

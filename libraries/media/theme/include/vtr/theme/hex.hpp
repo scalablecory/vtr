@@ -125,14 +125,45 @@ constexpr auto light_of(const Color& value) noexcept {
 constexpr double contrast_of(double one, double other) noexcept {
   return color::contrast_of_luminance(one, other);
 }
+// Whether a color is written finer than the bytes that screens of 8 bits get of it (a wide one).
+// A contrast must hold for those bytes too, and they are much work: the light of one that has
+// `room` times what is needed decides alone.
+template <class Color>
+concept rounded_by_screens = requires(const Color& value) {
+  screens_of<Color>::in_bytes(value);
+  screens_of<Color>::room;
+};
 } // namespace detail
 
 // The same for two colors of another type.
 template <detail::shown_color Color>
 [[nodiscard]] constexpr double contrast(const Color& one, const Color& other) noexcept {
   using detail::contrast_of; // and what a wide color has of its own
-  return contrast_of(detail::light_of(one), detail::light_of(other));
+  const double exact = contrast_of(detail::light_of(one), detail::light_of(other));
+  if constexpr (detail::rounded_by_screens<Color>) {
+    using screens = detail::screens_of<Color>;
+    const double rounded = contrast_of(screens::in_bytes(one), screens::in_bytes(other));
+    return rounded < exact ? rounded : exact;
+  }
+  return exact;
 }
+
+namespace detail {
+// Whether two colors have a contrast of `needed`, given that of their light_of.
+template <class Color>
+constexpr bool has_contrast(const Color& one, const Color& other, double needed,
+                            double of_light) noexcept {
+  if constexpr (rounded_by_screens<Color>)
+    if (of_light >= needed && of_light < needed * screens_of<Color>::room)
+      return contrast_of(screens_of<Color>::in_bytes(one), screens_of<Color>::in_bytes(other)) >=
+             needed;
+  return of_light >= needed;
+}
+template <class Color>
+constexpr bool has_contrast(const Color& one, const Color& other, double needed) noexcept {
+  return has_contrast(one, other, needed, contrast_of(light_of(one), light_of(other)));
+}
+} // namespace detail
 
 // The color as `who` sees it on the screen.
 [[nodiscard]] constexpr hex seen_by(hex value, vision who) noexcept {

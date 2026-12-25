@@ -113,7 +113,16 @@ namespace detail {
 template <class Color>
 constexpr bool carries_text(const Color& fill, double ratio) noexcept {
   const auto light = light_of(fill);
-  return contrast_of(light, 1) >= ratio || contrast_of(light, 0) >= ratio;
+  if constexpr (rounded_by_screens<Color>) {
+    // One text for every screen.
+    const double bytes = screens_of<Color>::in_bytes(fill);
+    for (const double text : {1.0, 0.0})
+      if (contrast_of(light, text) >= ratio && contrast_of(bytes, text) >= ratio)
+        return true;
+    return false;
+  } else {
+    return contrast_of(light, 1) >= ratio || contrast_of(light, 0) >= ratio;
+  }
 }
 
 // The shade of `like` nearest to it that satisfies `enough`, darker or lighter; `likely` is
@@ -163,6 +172,8 @@ public:
   // calls, as many as a rule has needs.
   constexpr void add(std::span<const Color> grounds, double ratio) noexcept {
     for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1)) {
+      if constexpr (rounded_by_screens<Color>)
+        ground_[count_] = &grounds.front();
       light_[count_] = light_of(grounds.front());
       ratio_[count_++] = ratio;
     }
@@ -175,6 +186,22 @@ public:
   template <class Light>
   [[nodiscard]] constexpr bool met_by(const Light& light, double margin = 1) const noexcept {
     return least_part(light, margin) >= margin;
+  }
+  // Whether a color has every contrast, on screens that round it too.
+  [[nodiscard]] constexpr bool met_by_color(const Color& value) const noexcept {
+    const auto light = light_of(value);
+    if (!met_by(light))
+      return false;
+    if constexpr (rounded_by_screens<Color>) {
+      for (std::size_t i = 0; i < count_; ++i)
+        if (!has_contrast(*ground_[i], value, ratio_[i], contrast_of(light_[i], light)))
+          return false;
+      for (std::size_t i = 0; i < lists_; ++i)
+        for (const Color& ground : more_[i].grounds)
+          if (!has_contrast(ground, value, more_[i].ratio))
+            return false;
+    }
+    return true;
   }
   // Where text on these grounds finds more contrast: 1 for lighter, 0 for darker.
   [[nodiscard]] constexpr double roomier_end() const noexcept {
@@ -207,6 +234,8 @@ private:
   list more_[kept]{};
   decltype(light_of(Color{})) light_[kept]{};
   double ratio_[kept]{};
+  // The colors of light_, for the screens that round them; without such, nothing.
+  const Color* ground_[rounded_by_screens<Color> ? kept : 1]{};
   std::size_t count_ = 0, lists_ = 0;
 };
 
@@ -216,18 +245,18 @@ constexpr Color readable_shade(const Color& like, std::span<const Color> grounds
                                double ratio) noexcept {
   const needed_contrasts<Color> needed(grounds, ratio);
   return nearest_shade(like, needed.roomier_end(),
-                       [&](const Color& value) { return needed.met_by(light_of(value)); });
+                       [&](const Color& value) { return needed.met_by_color(value); });
 }
 template <class Color>
 constexpr Color ink_for(const Color& fill, double ratio) noexcept {
   const Color white(hex{0xffffff}), black(hex{0x000000});
-  if (contrast(white, fill) >= ratio)
+  if (has_contrast(white, fill, ratio))
     return white;
   const tone from = tone_of(fill);
   constexpr double dark_lightness = 0.2, dark_chroma = 0.035;
   const Color dark =
       Color::fitted({dark_lightness, from[1] < dark_chroma ? from[1] : dark_chroma, from[2]});
-  if (contrast(dark, fill) >= ratio)
+  if (has_contrast(dark, fill, ratio))
     return dark;
   return contrast(white, fill) > contrast(black, fill) ? white : black;
 }

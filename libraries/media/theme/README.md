@@ -213,14 +213,17 @@ color, and are reported as outside sRGB.
   is not affected.
 - **A browser may show a wide theme in sRGB.** Chromium paints a page in sRGB unless a
   picture on it has more colors, whatever the style sheet says. `css_options::wide_pixel`
-  adds such a picture of one pixel. It was seen to work in one version of Edge on one
-  screen, and nothing promises that it will; a content security policy without `data:` for
-  pictures leaves it out.
-- **A contrast can end at 4.49 on an sRGB screen that was sent the P3 colors.** What is
-  checked is the color cut to sRGB in full precision. Rounded to 24 bits after that, 1,880
-  of 6,000 P3 themes had a text at 4.49 for the 4.5 that is asked, and in 120 a pair that
-  has to be 0.050 apart was 0.048 apart. Screens that say they have sRGB get the sRGB
-  theme, which is checked on its 24 bits.
+  adds such a picture of one pixel. It was seen to work on one HDR monitor (2026-12-25,
+  Edge 159 on Windows; no other browser), and nothing promises that it will. A part of a
+  page to which the browser gives a layer of its own may stay in sRGB, and a content
+  security policy without `data:` for pictures leaves the pixel out.
+- **A wide color on a P3 screen of 8 bits can miss its contrast by a rounding.** A wide
+  theme holds every contrast for its decimals, and for the 24 bits that sRGB has of them.
+  Rounded to 8 bits in P3 instead, 4,514 of 6,000 palettes had a text short by up to 1 %:
+  4.46 for 4.5. The same happens to any color of an sRGB page on such a screen.
+- **Two wide colors can be a little too near where they are cut to sRGB.** In 120 of 6,000
+  P3 palettes a pair that has to be 0.050 apart was 0.048 apart after that. Screens that
+  say they have sRGB get the sRGB theme, which is checked on its 24 bits.
 
 ## Not supported
 Colors that not even Rec. 2020 has (refused, with the nearest); stronger categories on
@@ -242,9 +245,9 @@ cases) checks that run time gives the colors of compile time, for a usual theme 
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
 included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
 each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (22 cases) checks themes beyond sRGB: that the theme for sRGB is
+sheet. `theme_wide_test` (27 cases) checks themes beyond sRGB: that the theme for sRGB is
 the one of the nearest color, that a fill keeps its color, that every contrast holds cut
-to each narrower gamut, and `repair` on every kind of screen. `theme_wide_css_test` (10
+to each narrower gamut and in the bytes of sRGB, and `repair` on every kind of screen. `theme_wide_css_test` (10
 cases) checks their sheet: what each screen gets, both options, and the calls for a page
 with a switch of its own. `theme_wide_refused_0` to `theme_wide_refused_9` are three
 themes that compile, one of them the hardest for Rec. 2020 that was found, and seven that

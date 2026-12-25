@@ -63,14 +63,19 @@ Claude's reading:
       - [x] the rules and the checks as templates over the color, with today's output;
       - [x] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
         from their colors measured, and the hardest theme within Clang's step limit;
-        - [ ] a contrast can end at 4.49 for 4.5 where a P3 theme is cut to sRGB and then
-          rounded to 8 bits (1,880 of 6,000 palettes; the README's Known hazards);
+        - [x] each contrast holds in the 24 bits that sRGB has of a wide color
+          (`theme_wide_test`);
+        - [ ] a contrast can end 1 % short where a screen of 8 bits rounds a color in P3,
+          and a pair can be 0.048 apart for 0.050 after a cut to sRGB (the README's Known
+          hazards);
       - [x] the sheet of an sRGB theme in `oklch()`, as it was before it was rounded to 24
         bits (items 11 to 13), with its switch on the page (part of item 25);
       - [x] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
         (items 14 to 17);
-        - [ ] the owner's one look at that sheet on a page of its own, with a part that
-          has its own layer and a Rec. 2020 color beside its cut to P3: made, not looked at;
+        - [x] the owner's one look at that sheet on a page of its own (2026-12-25): the P3
+          green is seen with the pixel, and not without it;
+          - [ ] not confirmed by eye: that a part with its own layer, and a Rec. 2020 color
+            in CSS, are cut there, as Chromium's source has it; and no browser but Edge 159;
       - [ ] light above white (items 18 to 21);
       - [ ] the studio with all of that (items 22 to 29);
         - [x] a wide theme picked, seen as on each kind of screen, and exported (items 22 to

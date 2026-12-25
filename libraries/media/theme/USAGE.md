@@ -289,10 +289,18 @@ a screen that says it has P3 and then cuts the color.
 On an sRGB screen you cannot see whether this worked. On a P3 screen, Edge and Chrome may
 still show the page in sRGB, until a picture on it has more colors than that. Put
 `theme::css_options{.wide_pixel = true}`, as a `constexpr` variable, among the arguments
-of `css_sheet`, and the sheet brings such a picture, of one pixel. We saw it work in one
-version of Edge on one screen. It uses `:root::after`, and your content security policy
-must allow `data:` for pictures. Many HDR monitors say that they have P3 when they can
-show more; `.rec2020_on_hdr = true` sends them the colors for Rec. 2020.
+of `css_sheet`, and the sheet brings such a picture, of one pixel. Turn it on when the
+page has no wide picture of its own and the strong color matters to you. It uses
+`:root::after`, and your content security policy must allow `data:` for pictures.
+
+We tried it with a square of the nearest sRGB green inside a field of the P3 green, on an
+HDR monitor, in Edge 159 on Windows and in no other browser. The person who looked said on
+2026-12-25: "i see the duller pixel in 1, and it goes away when taking the pixel away".
+From Chromium's source, a part of the page that has a layer of its own, such as one that
+is being animated, may still be cut to sRGB; nobody has confirmed that by eye.
+
+Many HDR monitors say that they have P3 when they can show more; `.rec2020_on_hdr = true`
+sends them the colors for Rec. 2020.
 
 A program that draws by itself reads the same colors with `on`:
 

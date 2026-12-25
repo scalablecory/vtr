@@ -65,14 +65,21 @@ Three things make this more than a second set of numbers:
   what a browser or a screen does at worst. Text stays readable where a wide gamut is only
   claimed. Where such a rule fails, the text on a fill gives way first, then the text of
   that hue, and a fill that was given keeps its color. A finding that only such a cut
-  brings says so: "contrast 4.30 on a screen with fewer colors, needs 4.5".
+  brings says so: "contrast 4.30 on a screen with fewer colors, needs 4.5". It must hold
+  for the bytes too that sRGB has of the color, cut and then rounded to 24 bits. Not for
+  the bytes of P3 itself: the alternative moved three times as many colors and by more
+  (below), for a rounding that an sRGB page meets on that screen as well.
 - **7. Close colors stay**: a role that comes out within 0.02 (Oklab, what an eye can just
   tell) of its color in the next narrower theme keeps that one, when it still meets all
   that it must. The themes differ where a person sees it, and not by a trace in each grey.
   A role that takes the color of another as it is (`like`) keeps it to the digit, so a
   given color stays the one that was given. Between the roles of the library, two colors
   that must be 0.050 apart may be 0.045 apart in a wider theme: the alternative moved a
-  given fill for a difference that nobody sees.
+  given fill for a difference that nobody sees. A partner that the theme finds is as light
+  as in the narrower theme. Sought anew it was darker or lighter by more than 0.02 in 303
+  of 3,000 P3 themes, by up to 0.129 (0.034 for the seed that showed it): the nearest that
+  sRGB has to a seed has a slightly other hue, and the lightness at which the partner's
+  hue is strongest is sought in steps of 0.05, so a little hue could turn a whole step.
 - **8. Sets keep their sRGB colors** in every theme: derived again, a lane that was blue
   on one screen was green on another. If they do not pass beside a wide color, the check
   says so.
@@ -201,8 +208,8 @@ inline constexpr theme::checked<look> colors;
   sheets byte by byte, the compile time and the footprint of a program, before and after.
 - Item 6 takes some brilliance from wide colored text, and next to none from fills (the
   numbers are below).
-- The cut that item 6 checks is not rounded. A screen that rounds the cut color to 8 bits
-  can end at 4.49 for 4.5.
+- A screen of 8 bits that has P3 rounds a color by itself, and can end 1 % short of a
+  contrast (item 6).
 - The hardest theme beyond P3 must compile without a flag for a compiler's step limit,
   with items 6, 7 and 12 in: a snippet compiles when the page says so. So a wide theme is
   derived, checked and written in parts, each a constant expression of its own.
@@ -233,8 +240,15 @@ inline constexpr theme::checked<look> colors;
 - **The pixel** (item 17), the same screen: the two greens differ in CSS too as long as
   the page has a picture in P3, and no longer after. Eight forms of it did that, down to
   one black pixel of 8 bits, as a CSS background, nearly transparent, or out of sight. A
-  gradient in P3 did not, nor did three controls. Not tried there: the very sheet that the
-  library will write, and a page with several layers.
+  gradient in P3 did not, nor did three controls.
+- **The library's own sheet** (2026-12-25, an HDR monitor, Edge 159 on Windows, no other
+  browser), with `wide_pixel`, on a page with three green fields that each hold a square
+  of a duller green, and a button that takes the pixel away. The first field lies on the
+  page itself. The owner: "for three greens: i see the duller pixel in 1, and it goes away
+  when taking the pixel away". So the page shows the P3 accent with the pixel, and cuts it
+  to sRGB without. The owner said nothing of the second field, a part with a layer of its
+  own, nor of the third, a Rec. 2020 color beside its cut to P3. Claude's reading: no
+  square was there, as Chromium's source has it; that is not confirmed by eye.
 - **Why**, in Chromium's source of 2026-12-25 (fc10ae1046df). `UnionColorVolumeInto` in
   `cc/paint` counts pictures, and neither plain colors nor gradients.
   `cc/tiles/tile_manager.cc` takes the color space of a tile from the count of its layer.
@@ -278,8 +292,19 @@ inline constexpr theme::checked<look> colors;
 
   Measured before `like` kept its color to the digit (item 7), which can only lower
   `accent`'s and `focus`'s.
-- **After the cut, rounded**: 1,880 of 6,000 P3 palettes had a contrast at 4.49, and 120 a
-  pair 0.048 apart for 0.050. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing
+- **After the cut, rounded**: checked in full precision alone, 2,082 of 6,000 P3 palettes
+  and 3,258 of 6,000 for Rec. 2020 were short of a contrast in the bytes of sRGB, by up to
+  0.05 where 7 was asked. Checked in bytes too, none is, and none has a finding. For that
+  1.5 % of the P3 colors moved, by 0.0007 (the median) and in 95 of 100 by less than
+  0.0015, and 2.6 % of those for Rec. 2020. 31 of 252,000 moved by 0.02 or more: of 8
+  palettes the partner has black or white text now where it had the other, which 4.49 does
+  not carry. A P3 fill that was given stayed in all 5,237 palettes that had kept it. For
+  Rec. 2020 it moved in 6 of 5,117, where neither white nor black is readable both on the
+  color and on its bytes. With the bytes of P3 asked for as well, 4.5 % of the P3 colors
+  moved, 3,882 of them by 0.005 or more; without, 4,510 of the 6,000 palettes are short
+  there, by up to 0.07 of 7.
+- **The distances after the cut**: 120 of 6,000 P3 palettes had a pair 0.048 apart for
+  0.050. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing
   that one cut straight to sRGB kept (3,000 themes).
 - **Clang's step limit**: the hardest recipe found for Rec. 2020 compiles with 950,000
   steps, below the default of 1,048,576; its checked theme takes 22 s of Clang and 12 s of
