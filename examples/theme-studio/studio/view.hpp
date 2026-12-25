@@ -1,10 +1,10 @@
-// The page as somebody else sees it: each color of it, the field's too, goes through here.
+// The gradients of the page, the field and the sliders, as somebody else sees them.
 //
 // What a color-blind person sees of a strong color is often beyond what a screen has. A clip, as
-// theme::seen_by has it for its measures, stops a channel at 0, and in a field of colors that is
-// an edge that nobody's eyes have, and it makes the color brighter. Here a color comes near the
-// screen's limit slowly instead, along the line to the gray of its luminance, which it keeps. A
-// color at the limit itself loses about a tenth of its strength for that.
+// theme::seen_by has it for its measures and the page for its samples, stops a channel at 0. In
+// a field of colors that is an edge that nobody's eyes have. Here a color comes near the screen's
+// limit slowly instead, along the line to the gray of its luminance, which it keeps. A color at
+// the limit itself loses about a tenth of its strength for that.
 #pragma once
 
 #include <vtr/color/gamut.hpp>

@@ -198,10 +198,9 @@ TEST_CASE("field: the sliders reach pure blue and what is beside it") {
       const double along = std::round(color_field::place_of(wanted[2]) * 10000) / 10000;
       const double hue = color_field::hue_at(along);
       const double lightness = std::round(wanted[0] * 1000) / 1000;
-      const double limit = color_field::limit(on, lightness, hue);
-      const double part = std::min(1.0, std::round(wanted[1] / limit * 1000) / 1000);
-      const double strength = field->pull(on, lightness, hue, part);
-      CHECK(std::abs(field->part_of_limit(on, {hue, lightness, strength}) - part) < 1e-9);
+      const double handle =
+          color_field::along(field->spot_of(on, {lightness, wanted[1], hue}).strength);
+      const double strength = color_field::strength_at(std::round(handle * 1000) / 1000);
       const theme::hex found =
           color_field::nearest(field->color_at(on, {hue, lightness, strength}));
       const auto lab_of = [](theme::hex value) {
@@ -210,6 +209,27 @@ TEST_CASE("field: the sliders reach pure blue and what is beside it") {
       };
       CHECK(apart(lab_of(found), lab_of(theme::hex(code))) < 0.006);
     }
+}
+
+TEST_CASE("field: the strength slider has the field, and in its last part the way to the limit") {
+  const auto field = std::make_unique<color_field>();
+  for (const screen on : {screen::srgb, screen::p3})
+    for (int hue = 0; hue < 360; hue += 6)
+      for (const double lightness : {0.3, 0.45, 0.6, 0.85}) {
+        double before = -1;
+        for (int i = 0; i <= 100; ++i) {
+          const double strength = color_field::strength_at(i / 100.0);
+          CHECK(std::abs(color_field::along(strength) - i / 100.0) < 1e-12);
+          const theme::tone at = field->color_at(on, {hue * 1.0, lightness, strength});
+          CHECK(at[1] >= before);
+          before = at[1];
+          if (i == 90)
+            CHECK(std::abs(at[1] - field->edge(on, lightness, hue)) < 1e-9);
+        }
+        CHECK(std::abs(before - color_field::limit(on, lightness, hue)) < 1e-9);
+        // The strongest color of a screen is at the end, where the field has all of it too.
+        CHECK_EQ(field->spot_of(on, {lightness, before, hue * 1.0}).strength, 2.0);
+      }
 }
 
 TEST_CASE("field: the knob lies on a color like its own wherever the field has it") {

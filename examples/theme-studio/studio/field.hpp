@@ -23,8 +23,8 @@ namespace theme = vtr::theme;
 // What the screen can show.
 enum class screen { srgb, p3 };
 
-// A place among the colors, as a person moves through them. `strength` is a part of the field's
-// edge there: 1 is what the field shows at full strength, and more goes towards the limit.
+// A place among the colors, as a person moves through them. `strength` is up to 1 a part of the
+// field's edge there, and from 1 to 2 it goes on from the edge to the screen's limit.
 struct spot {
   double hue = 0, lightness = 0, strength = 0;
 };
@@ -52,9 +52,15 @@ public:
   // The color at a spot, and the spot of a color.
   [[nodiscard]] theme::tone color_at(screen on, const spot& at) noexcept;
   [[nodiscard]] spot spot_of(screen on, const theme::tone& color) noexcept;
-  // The strength as a part of the screen's limit, 0 to 1, as a slider has it, and the way back.
-  [[nodiscard]] double part_of_limit(screen on, const spot& at) noexcept;
-  [[nodiscard]] double pull(screen on, double lightness, double hue, double part) noexcept;
+  // A strength's place on a slider, 0 to 1, and the way back: up to `field_end` it has what the
+  // field shows, and the rest goes on to the limit.
+  static constexpr double field_end = 0.9;
+  [[nodiscard]] static constexpr double along(double strength) noexcept {
+    return strength < 1 ? strength * field_end : field_end + (strength - 1) * (1 - field_end);
+  }
+  [[nodiscard]] static constexpr double strength_at(double x) noexcept {
+    return x < field_end ? x / field_end : 1 + (x - field_end) / (1 - field_end);
+  }
 
   // The pixels at a strength of 0 to 1, red, green, blue and 255, in sRGB or in Display P3: one
   // of each `step` in a row, and of each `step` rows one, as `who` sees them. `out` has room for

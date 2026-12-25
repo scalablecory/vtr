@@ -185,7 +185,7 @@ function placeKnob() {
   }
   $("hue").setAttribute("aria-valuetext", `${hue} degrees`);
   $("lightness").setAttribute("aria-valuetext", `${lightness} percent`);
-  const values = [across, spot.lightness * 100, module.call("part_of_limit", ...spotNow()) * 100];
+  const values = [across, spot.lightness * 100, module.call("along", spot.strength) * 100];
   ["hue", "lightness", "strength"].forEach((id, which) => {
     $(id).value = values[which];
     $(id).style.setProperty("--track", `linear-gradient(90deg, ${module.ask("track", "", which, ...spotNow())})`);
@@ -193,7 +193,8 @@ function placeKnob() {
   });
   const end = module.call("srgb_end", spot.hue, spot.lightness);
   $("srgb-end").hidden = end >= 0.995;
-  $("srgb-end").style.setProperty("--srgb", end);
+  $("ends").style.setProperty("--srgb", end);
+  $("ends").style.setProperty("--field", module.call("along", 1));
   $("strength").setAttribute("aria-valuetext", `${Math.round(values[2])} percent` +
     ($("srgb-end").hidden ? "" : `, sRGB ends at ${Math.round(end * 100)}`));
 }
@@ -662,13 +663,13 @@ function listen() {
     };
     $(id).onkeyup = (event) => event.key.startsWith("Arrow") && settle();
   };
-  const pullTo = (part) => (spot.strength = module.call("pull", spot.hue, spot.lightness, within(part)));
+  const pullTo = (x) => (spot.strength = module.call("strength_at", within(x)));
   slider("hue", (value) => (spot.hue = module.call("hue_at", value / 100)),
     (by) => (spot.hue = Math.min(360, Math.max(0, spot.hue + by))));
   slider("lightness", (value) => (spot.lightness = value / 100),
     (by) => (spot.lightness = within(spot.lightness + by / 100)));
   slider("strength", (value) => pullTo(value / 100),
-    (by) => pullTo(module.call("part_of_limit", ...spotNow()) + by / 100));
+    (by) => pullTo(module.call("along", spot.strength) + by / 100));
 
   $("hex").oninput = () => {
     const code = module.tell("read_color", $("hex").value.trim());

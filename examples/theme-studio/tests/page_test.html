@@ -173,6 +173,8 @@ await type("#eyes", "2");
 const greenBlind = looks();
 say("seen by others", changed(usual, greenBlind));
 say("what stays", `the theme: ${theirs === await snippet()}, ${find("#hex").value}, ${find("#knob").getAttribute("aria-valuetext").slice(0, 7)}`);
+// As theme::seen_by has it, which the findings are measured with.
+say("the samples are the library's", `${greenBlind.chip}, ${greenBlind.knob}, ${styleOf('[data-form="1"]').getPropertyValue("--brand")}`);
 say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .top').innerText.split("\n")[0]}`);
 const middle = find("#field").getBoundingClientRect();
 await choose("#eyes-back");

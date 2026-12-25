@@ -14,5 +14,6 @@ hue: along the field as along the slider: stays
 hue: the height stays
 lightness: the place from left to right stays
 strength: the place stays
+the strength's handle while the hue or the lightness moves: stays, stays, stays, stays
 black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
 stopped: false

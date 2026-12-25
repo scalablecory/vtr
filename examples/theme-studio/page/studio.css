@@ -73,11 +73,14 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 input[type=range] { appearance: none; flex: 1; min-width: 90px; height: 14px; border-radius: 7px; margin: 5px 0; background: var(--track, var(--border)); box-shadow: inset 0 0 0 1px #8886; cursor: pointer }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
-/* The strength where sRGB ends, on a screen that goes on. The thumb's middle stops 11 px from
-   either end. */
+/* The strength where sRGB ends, on a screen that goes on, and the one where the field ends. The
+   thumb's middle stops 11 px from either end. */
 .ends { display: flex; flex: 1; position: relative }
-.srgb-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
-.srgb-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
+.srgb-end, .field-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
+.field-end { left: calc(11px + (100% - 22px) * var(--field)); top: 6px; bottom: 6px; width: 1px; box-shadow: 0 0 0 .5px #0008 }
+.srgb-end small, .field-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
+.field-end small { top: 20px }
+.ends:has(.srgb-end:not([hidden])) .field-end small { visibility: hidden } /* one at a time */
 .ends:hover small, .ends:focus-within small { display: block }
 /* It has its room always, so that the page does not jump when a part is chosen. */
 .role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }

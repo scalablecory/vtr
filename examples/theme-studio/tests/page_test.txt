@@ -33,6 +33,7 @@ high: true
 sheet: true, true, true
 seen by others: form field track knob chip partner snippet button
 what stays: the theme: true, #dc2626, #dc2626
+the samples are the library's: rgb(143, 128, 27), rgb(143, 128, 27), #8f801b
 the page says so: true, This page as green-blind people see it, Dark, green-blind
 the way back: none, true, 0, true
 a note lends its eyes: none, 2, Now, green-blind
@@ -41,6 +42,7 @@ hue: along the field as along the slider: stays
 hue: the height stays
 lightness: the place from left to right stays
 strength: the place stays
+the strength's handle while the hue or the lightness moves: stays, stays, stays, stays
 black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
 the hue's track: 37 colors, as the field has them: true
 a telephone, no part chosen: the field in sight: false, as wide as the window: true

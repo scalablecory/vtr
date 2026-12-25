@@ -37,6 +37,16 @@ export async function sliders(page, find, drawn) {
   await start();
   lines.push(`strength: the place ${await farthest("#strength", (value, at) => Math.hypot(at.x - from.x, at.y - from.y))}`);
 
+  // The handle of the strength, in the field's part of its slider and in the last one.
+  const handle = [];
+  for (const strength of [70, 100])
+    for (const id of ["#hue", "#lightness"]) {
+      await start();
+      await move("#strength", strength);
+      handle.push(await farthest(id, () => Math.abs(Number(find("#strength").value) - strength)));
+    }
+  lines.push(`the strength's handle while the hue or the lightness moves: ${handle.join(", ")}`);
+
   // Black, white and the grays have no hue of their own: the page keeps the one it had.
   const kept = [];
   for (const [id, value] of [["#lightness", 0], ["#lightness", 100], ["#strength", 0]]) {

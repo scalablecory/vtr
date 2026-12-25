@@ -181,22 +181,20 @@ double color_field::edge(screen on, double lightness, double hue) noexcept {
 }
 
 theme::tone color_field::color_at(screen on, const spot& at) noexcept {
-  const double most = limit(on, at.lightness, at.hue);
-  const double wanted = at.strength * edge(on, at.lightness, at.hue);
+  const double most = limit(on, at.lightness, at.hue), field = edge(on, at.lightness, at.hue);
+  const double wanted =
+      at.strength <= 1 ? at.strength * field : field + (at.strength - 1) * (most - field);
   return {at.lightness, wanted < most ? wanted : most, at.hue};
 }
 
 spot color_field::spot_of(screen on, const theme::tone& color) noexcept {
-  return {color[2], color[0], color[1] / edge(on, color[0], color[2])};
-}
-
-double color_field::part_of_limit(screen on, const spot& at) noexcept {
-  const double most = limit(on, at.lightness, at.hue);
-  return most <= 0 ? 0 : color_at(on, at)[1] / most;
-}
-
-double color_field::pull(screen on, double lightness, double hue, double part) noexcept {
-  return part * limit(on, lightness, hue) / edge(on, lightness, hue);
+  constexpr double close = 2e-4; // to the limit, below a step of 8 bits
+  const double most = limit(on, color[0], color[2]), field = edge(on, color[0], color[2]);
+  const double strength = most <= close || color[1] < field - close ? color[1] / field
+                          : color[1] >= most - close                ? 2
+                          : color[1] < field                        ? 1
+                                             : 1 + (color[1] - field) / (most - field);
+  return {color[2], color[0], strength};
 }
 
 void color_field::draw(screen on, double strength, int step, std::span<std::uint8_t> out,

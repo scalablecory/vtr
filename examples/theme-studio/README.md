@@ -38,7 +38,7 @@ code run natively.
 - `studio/field.hpp`: the field of colors, for a screen of sRGB and one of Display P3: how
   strong it is at each place, without the jump that sRGB has beside pure blue.
 - `studio/outline.hpp`: the line in it where sRGB ends.
-- `studio/view.hpp`: a color of the page as a color-blind person sees it.
+- `studio/view.hpp`: the field and the sliders as a color-blind person sees them.
 - `studio/link.hpp`: a design as the last part of an address, and back.
 - `studio/snippet.hpp`: a design as C++, each line with the part that it writes.
 - `studio/notes.hpp`: the library's findings and remarks as sentences, and the ways out.
@@ -70,9 +70,14 @@ content security policy allows its own files only.
   a page, on any screen.
 - The view for the color blind is of a person who has no cones of one kind, the strongest
   form. Every color of the page is seen through it; the theme, the snippet, the codes and
-  the address stay as they are. What it puts beyond the screen comes a little grayer
-  (`studio/view.hpp`), so a strong color differs there from the one that the library
-  measures its findings with (`theme::seen_by`).
+  the address stay as they are. A sample, the knob too, is what the library measures its
+  findings with (`theme::seen_by`). In the field and along the sliders, what it puts
+  beyond the screen comes a little grayer (`studio/view.hpp`), since a clip has edges
+  there. So the knob differs visibly (by more than 0.02 in Oklab) from the field under it
+  in 5 to 8 of 100 places, the strongest colors.
+- The strength slider has the field up to nine tenths, and in the rest goes on to the most
+  that the screen shows. Only near pure blue is that much more; elsewhere the last tenth
+  does little or nothing.
 - Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors of Display P3, a
   snippet pasted back, hello-web's display, a guide on the page, and a check with a screen
   reader.
@@ -81,7 +86,7 @@ content security policy allows its own files only.
 
 - `studio_core_test` (15 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures.
-- `studio_field_test` (14 cases): on both screens, a bound on the difference of
+- `studio_field_test` (15 cases): on both screens, a bound on the difference of
   neighboring columns in every row, through the eyes of the color blind too; how strong
   the field is at each hue; that a color comes back from the knob to the bit, and that the
   sliders reach pure blue; the outline of sRGB.
@@ -99,7 +104,8 @@ content security policy allows its own files only.
   P3): the field, the line and the sentence there, and a window that moves to a screen
   without it and back.
 - Both have `tests/sliders.js`: each slider alone from end to end, and that the knob goes
-  along the field as the hue's handle goes along its slider, and otherwise stays.
+  along the field as the hue's handle goes along its slider, and otherwise stays, and so
+  does the strength's handle.
 - `studio_link_fuzz`: what `read_link` takes, it writes and reads back unchanged.
 
 Mutations are in `tests/mutations.json`. When a snippet changes on purpose,

@@ -8,6 +8,7 @@
 #include "field.hpp"
 #include "outline.hpp"
 #include "page_text.hpp"
+#include "view.hpp"
 
 namespace color = vtr::color;
 namespace theme = vtr::theme;
@@ -20,16 +21,26 @@ studio::screen shown_on = studio::screen::srgb;
 bool is_srgb(const theme::tone& wanted) noexcept {
   return studio::color_field::shows(studio::screen::srgb, wanted);
 }
-// The color as this screen shows it, through `eyes`. Through others than most people's, one that
-// sRGB has is written as a P3 color too, which the clip of the simulation may have made it.
-void add_color(page_text& out, const theme::tone& wanted) noexcept {
+// The color as this screen shows it, through `eyes`: a sample of it, or a part of a gradient.
+// Through others than most people's, one that sRGB has is written as a P3 color too, since they
+// may see it as one that sRGB does not have.
+enum class shown_as { sample, gradient };
+void add_color(page_text& out, const theme::tone& wanted, shown_as what) noexcept {
   const bool usual = eyes == theme::vision::normal;
   if (shown_on == studio::screen::srgb || (usual && is_srgb(wanted))) {
     const theme::hex nearest = studio::color_field::nearest(wanted);
-    out.add(seen(nearest).css());
+    out.add((what == shown_as::sample
+                 ? seen(nearest)
+                 : theme::hex{color::encode<color::b8g8r8x8>(
+                       studio::seen_on<color::srgb>(nearest.as<color::srgb>(), eyes))})
+                .css());
     return;
   }
-  const auto shown = studio::seen_on<color::display_p3>(wanted, eyes);
+  const auto light = color::convert<color::display_p3::parent>(wanted);
+  const auto shown =
+      what == shown_as::gradient
+          ? studio::seen_on<color::display_p3>(wanted, eyes)
+          : color::convert<color::display_p3>(usual ? light : color::simulate(light, eyes));
   out.add("color(display-p3");
   for (const double part : shown.c)
     out.add(" ").add_decimal(part < 0 ? 0 : part > 1 ? 1 : part, 4);
@@ -78,21 +89,24 @@ VTR_WASM_EXPORT(is_outside) int is_outside(double hue, double lightness, double 
 // The color at a spot, for the knob.
 VTR_WASM_EXPORT(paint) unsigned paint(unsigned, double hue, double lightness, double strength) {
   page_text out;
-  add_color(out, field.color_at(shown_on, {hue, lightness, strength}));
+  add_color(out, field.color_at(shown_on, {hue, lightness, strength}), shown_as::sample);
   return answer(out);
 }
 
-// The strength slider goes to the screen's limit: its place, the strength at a place, and the
-// place where sRGB ends, 1 on an sRGB screen.
-VTR_WASM_EXPORT(part_of_limit) double part_of_limit(double hue, double lightness, double strength) {
-  return field.part_of_limit(shown_on, {hue, lightness, strength});
+// Between a strength and its place on the slider, 0 to 1: the same for every color, so that the
+// slider's handle stays while the hue or the lightness moves.
+VTR_WASM_EXPORT(along) double along(double strength) {
+  return studio::color_field::along(strength);
 }
-VTR_WASM_EXPORT(pull) double pull(double hue, double lightness, double part) {
-  return field.pull(shown_on, lightness, hue, part);
+VTR_WASM_EXPORT(strength_at) double strength_at(double x) {
+  return studio::color_field::strength_at(x);
 }
+// The place on it where sRGB ends, 1 on an sRGB screen.
 VTR_WASM_EXPORT(srgb_end) double srgb_end(double hue, double lightness) {
-  const double most = studio::color_field::limit(shown_on, lightness, hue);
-  return most <= 0 ? 1 : studio::color_field::limit(studio::screen::srgb, lightness, hue) / most;
+  const double most = studio::color_field::limit(studio::screen::srgb, lightness, hue);
+  if (most >= 0.995 * studio::color_field::limit(shown_on, lightness, hue))
+    return 1;
+  return along(field.spot_of(shown_on, {lightness, most, hue}).strength);
 }
 
 // The colors along a slider, for a gradient: 0 the hue, 1 the lightness, 2 the strength. The
@@ -100,18 +114,18 @@ VTR_WASM_EXPORT(srgb_end) double srgb_end(double hue, double lightness) {
 // goes to the limit.
 VTR_WASM_EXPORT(track)
 unsigned track(unsigned, int which, double hue, double lightness, double strength) {
-  constexpr int stops[] = {36, 10, 8};
+  constexpr int stops[] = {36, 10, 10}; // one of the last ten is where the field ends
   const double within = strength < 1 ? strength : 1;
   page_text out;
   const int count = stops[which < 0 || which > 2 ? 2 : which];
   for (int i = 0; i <= count; ++i) {
     const double t = static_cast<double>(i) / count;
-    const studio::spot at =
-        which == 0   ? studio::spot{studio::color_field::hue_at(t), lightness, within}
-        : which == 1 ? studio::spot{hue, t, within}
-                     : studio::spot{hue, lightness, field.pull(shown_on, lightness, hue, t)};
+    const studio::spot at = which == 0
+                                ? studio::spot{studio::color_field::hue_at(t), lightness, within}
+                            : which == 1 ? studio::spot{hue, t, within}
+                                         : studio::spot{hue, lightness, strength_at(t)};
     out.add(i == 0 ? "" : ",");
-    add_color(out, field.color_at(shown_on, at));
+    add_color(out, field.color_at(shown_on, at), shown_as::gradient);
   }
   return answer(out);
 }
