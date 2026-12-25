@@ -30,6 +30,22 @@ SOURCE = ('extern "C" __attribute__((noinline, noreturn)) void fail() {\n'  # li
           'extern "C" int _start() { route(1); return 0; }\n')
 
 
+class Paths(unittest.TestCase):
+    def test_a_file_is_named_from_the_root_whichever_checkout_compiled_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = os.path.join(directory, 'here')
+            for at in ('hal/x', '.claude/worktrees/one/hal/x'):
+                os.makedirs(os.path.join(root, at))
+                with open(os.path.join(root, at, 'a.cpp'), 'w', encoding='utf-8'):
+                    pass
+            for path in (root + '/hal/x/a.cpp', root + '/build/../hal/x/a.cpp',
+                         root + '/.claude/worktrees/one/hal/x/a.cpp',
+                         '/gone/elsewhere/hal/x/a.cpp'):
+                self.assertEqual(symbolize.shorten(path, root), 'hal/x/a.cpp')
+            for path in ('/usr/include/c++/14/vector', '/gone/hal/x/b.cpp', '/gone/a.cpp'):
+                self.assertEqual(symbolize.shorten(path, root), path)
+
+
 class Offline(unittest.TestCase):
     def test_the_symbolizer_gets_no_debuginfod_server(self):
         seen = {}

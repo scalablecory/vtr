@@ -148,5 +148,8 @@ Claude's reading:
   - [ ] A tier runs the two when only a guide, a board's page or the program changed:
     today it does when the website itself changed, or with the whole tree. It is one
     question with the tier above.
+- [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
+  riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
+  the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
 
 **Reached when** both parts' items are done and the owner has what they need to turn it on.

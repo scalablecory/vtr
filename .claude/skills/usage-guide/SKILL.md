@@ -13,7 +13,8 @@ Read first: `plan/phase-12l-usage.md` ("What each component gets", "The rubric")
 `.claude/skills/new-library/usage-template.md`, `.claude/rules/readme.md`, and one
 finished guide of the same kind (`libraries/USAGE.md` lists them). Take its shape, not its
 sentences: the voice is yours. A component in the phase's "Short form" list takes the
-template's short form.
+template's short form. The title's words stand alone in lists (`libraries/USAGE.md`, the
+website): they name the thing before any image, so that a stranger knows what it is.
 `tools/usage/usage.py status NAME` says what is left, with reasons, at any point.
 
 ## 1. Find the tasks

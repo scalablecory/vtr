@@ -19,6 +19,9 @@ it but for a link back.
   them.
 - No request to another host, no cookie, nothing stored.
 
+A new page begins with the sentence "a visitor comes here to ...". If it can only end with
+watching or playing, the page is not built.
+
 ## Build and open it
 
 ```sh
