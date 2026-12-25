@@ -237,9 +237,10 @@ erased may read as a 1 now and as a 0 later. This is how flash surprises people:
 **Sixteen equal readings are no proof.** The chip in memory decides anew at each reading,
 and there they are enough. A real cell may read the same all day and differ tomorrow. We
 tried that too, with cells that change only at a restart, and then 126 of 4800 double cuts
-lost everything. The opposite can happen as well: one wrong reading makes good settings
-look broken. If you cannot live with that, take three units in turn, so that a save never
-erases one of the two newest copies.
+lost everything. To try it yourself, give the chip
+`.unspecified = vtr::flash::unspecified_reads::settle_at_start`. The opposite can happen
+as well: one wrong reading makes good settings look broken. If you cannot live with that,
+take three units in turn, so that a save never erases one of the two newest copies.
 
 A save erases one of the two units, and a unit wears out. Look in your chip's data sheet
 for how many erases it stands. With 100,000, for example, two units last for more than 20

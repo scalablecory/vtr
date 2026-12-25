@@ -30,8 +30,8 @@ The target programs are written out in full, before the library:
 `libraries/storage/flash/examples/flash_target.cpp`,
 `libraries/storage/block/examples/block_target.cpp`,
 `libraries/storage/sd/examples/sd_target.cpp` and
-`libraries/storage/fat/examples/fat_target.cpp`. The first two move to the new component when
-it is there.
+`libraries/storage/fat/examples/fat_target.cpp`. The first two move to the new component
+when it is there.
 
 ## What others do
 

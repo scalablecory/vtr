@@ -1269,14 +1269,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
         `flash::simulated_chip chip({.units = 2});`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
-      - [ ] `memory_device` draws the value of a half written cell anew at each reading, which
-            is the easiest case for a store that reads several times. With cells that keep
-            their value until the next start, 126 of 4800 double cuts lost the guide's
-            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`, about
-            20 lines in the model. A cure of the settings, by reasoning and not tried: a mark
-            in a program unit of its own, written once the settings' program has succeeded.
-            It costs one more program for each save and about 15 lines, and still loses to
-            some orders of three cuts. Three erase units in turn cost no program.
+      - [x] `memory_device` draws the value of a half written cell anew at each reading, which
+            is the easiest case for a store that reads several times. Wanted: cells that keep
+            their value until the next start (`unspecified_reads::settle_at_start`).
+      - [ ] With such cells 126 of 4800 double cuts lost the guide's settings. The cure is
+            `kept`, with the marks of decision 0245 item 3, whose rule holds at three broken
+            saves in a row (sketched outside the tree, not built).
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
