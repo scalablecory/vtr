@@ -2180,9 +2180,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `peak_db()`.
       - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
             finds up to 1.3 dB more in noise up to half of the rate.
-      - [ ] `audio_meter_loudness_test` takes 115.7 s on linux-aarch64, under emulation
-            (3.0 s on windows-clang): under a minute there, with the full sweep kept on the
-            host presets.
+      - [x] `audio_meter_loudness_test` takes 39.5 s on linux-aarch64 under emulation, where
+            it took 115.7 (2026-12-25); the host presets run the full sweep.
+      - [x] `loudness` at 96 kHz takes 809,200 instructions for 10 ms, where it took 3,030,310
+            (2026-12-25): the standard's low-pass, several samples at a time and without the
+            taps that are 0. The README says why that rate costs more.
+      - [ ] MEASURE: `collect.py --runs 5 --filter loudness audio_meter_bench`, under a
+            minute: the time at 96 kHz in the README is from a busy machine.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
