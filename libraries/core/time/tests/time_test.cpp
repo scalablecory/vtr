@@ -38,6 +38,57 @@ TEST_CASE("time: unit constructors and counts") {
   CHECK(duration{} == duration::zero());
 }
 
+namespace {
+template <class V>
+concept counts_nanoseconds = requires(V v) { nanoseconds(v); };
+template <class V>
+concept counts_microseconds = requires(V v) { microseconds(v); };
+template <class V>
+concept counts_milliseconds = requires(V v) { milliseconds(v); };
+template <class V>
+concept counts_seconds = requires(V v) { seconds(v); };
+template <class V>
+concept multiplies = requires(duration d, V v) { d * v; };
+template <class V>
+concept divides = requires(duration d, V v) { d / v; };
+
+// One check for each call, so that a failure names the one it is about.
+template <class V>
+void refuses_a_fraction() {
+  CHECK(!counts_nanoseconds<V>);
+  CHECK(!counts_microseconds<V>);
+  CHECK(!counts_milliseconds<V>);
+  CHECK(!counts_seconds<V>);
+  CHECK(!multiplies<V>);
+  CHECK(!divides<V>);
+}
+template <class V>
+void takes_whole_numbers() {
+  CHECK(counts_nanoseconds<V>);
+  CHECK(counts_microseconds<V>);
+  CHECK(counts_milliseconds<V>);
+  CHECK(counts_seconds<V>);
+  CHECK(multiplies<V>);
+  CHECK(divides<V>);
+}
+} // namespace
+
+TEST_CASE("time: a floating value is no count of a duration, and does not scale one") {
+  refuses_a_fraction<float>();
+  refuses_a_fraction<double>();
+  refuses_a_fraction<long double>();
+}
+
+TEST_CASE("time: a whole number of any type counts and scales a duration") {
+  takes_whole_numbers<int>();
+  takes_whole_numbers<unsigned>();
+  takes_whole_numbers<std::uint8_t>();
+  takes_whole_numbers<std::size_t>();
+  takes_whole_numbers<std::int64_t>();
+  CHECK_EQ(seconds(std::uint8_t{200}).count_ms(), 200'000);
+  CHECK_EQ((seconds(1) * 3u / std::uint8_t{2}).count_ms(), 1500);
+}
+
 TEST_CASE("time: duration arithmetic and ordering") {
   duration d = milliseconds(10);
   CHECK(d + milliseconds(5) == milliseconds(15));
@@ -144,6 +195,25 @@ TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
 }
 
 // timer_heap
+
+namespace {
+struct named_node : timer_node {
+  int name = 0;
+};
+template <class N>
+void stays_where_it_is() {
+  CHECK(!std::is_copy_constructible_v<N>);
+  CHECK(!std::is_move_constructible_v<N>);
+  CHECK(!std::is_copy_assignable_v<N>);
+  CHECK(!std::is_move_assignable_v<N>);
+  CHECK(std::is_default_constructible_v<N>);
+}
+} // namespace
+
+TEST_CASE("time: a node is neither copied nor moved, and nor is a type that derives from it") {
+  stays_where_it_is<timer_node>();
+  stays_where_it_is<named_node>();
+}
 
 TEST_CASE("time: an empty heap has no deadline and pops nothing") {
   timer_heap h;
