@@ -48,6 +48,10 @@ what the work is for, and two changes to the calls came only from them.
 - The guide's example gave up its `when_all` without results, and `coro_frames` measured
   that example: the first gate failed on it. It measures `coro_elide_test` now. A check
   of a size should not hang on a program that is there to be read.
+- **A name that a user already had.** `time::minutes` made every call of the web app's
+  twin ambiguous, which has its own beside `using namespace vtr::time`. I had noted the
+  risk when I wrote the function and left it to the last sweep. A `git grep` of the new
+  name takes a second and belongs before the declaration.
 - 0210 was cited in `executor` without its Governs line. The commit check found it.
 
 ## The work product
@@ -69,8 +73,8 @@ what the work is for, and two changes to the calls came only from them.
   It answers "does this break a caller" for a header that most of the tree includes, in
   minutes and without a build of the tree. Worth a place as `tools/check.py callers`.
 - `check.py test` takes no `-k`, while `build` and `gate` do.
-- `frames.py list BINARY REGEX --instances` already gives what my scratch program for frame
-  sizes gave, but for the allocations of a whole call.
+- `frames.py list BINARY REGEX --instances` already gives what my scratch program for
+  frame sizes gave, but for the allocations of a whole call.
 - A background command that ends in `echo` reports exit 0 for a failed gate.
 
 ## Instructions

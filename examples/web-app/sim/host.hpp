@@ -77,8 +77,6 @@ using namespace vtr::time;
 using net::testing::addr;
 
 namespace m1_sim {
-constexpr duration minutes(std::int64_t v) noexcept { return seconds(v * 60); }
-constexpr duration hours(std::int64_t v) noexcept { return seconds(v * 3600); }
 constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
 using network = net::testing::sim_network;

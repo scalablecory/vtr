@@ -7,7 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Lengths as they are said (decision 0252): `12_min`, `2_h`, `30_s`, `250_ms`, `10_us`,
   `50_ns`, whole numbers worked out by the compiler, after `using namespace vtr`; and
   `minutes()` and `hours()`. A literal with a fraction or beyond a duration's range does
-  not compile.
+  not compile. A program that has a `minutes()` or `hours()` of its own that takes a
+  number, beside a `using namespace vtr::time`, has to drop it: its calls are ambiguous.
 - `system_clock` (`system_clock.hpp`): the standard library's monotonic clock and a sleep
   on it, for Linux and Windows. The library has a source for it, which an image does not
   build.
