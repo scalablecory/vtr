@@ -71,8 +71,9 @@ only what `parse` checked.
 - `include/vtr/devicetree/board.hpp`: `memory`, `memory_range`, `memory_pieces`,
   `memory_error`, `cpu`, `cpu_state`, `cpu_list`, `console_port`.
 - `include/vtr/devicetree/error.hpp`: `error` and `describe`.
-- `include/vtr/devicetree/detail/board_impl.hpp`, `references_impl.hpp`: the bodies of the
-  questions about the board, and of those about interrupts and clocks.
+- `include/vtr/devicetree/detail/board_impl.hpp`: the bodies of the questions about the
+  board; `include/vtr/devicetree/detail/references_impl.hpp`: of those about interrupts
+  and clocks.
 
 ## Ownership, cancellation, allocation
 

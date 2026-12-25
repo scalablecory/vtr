@@ -276,7 +276,7 @@ its texts go". Name the parts that your drivers ask for: `has_dma`, `has_console
 interrupts there is one concept more, `interrupt_lines`; the README lists the boards that
 have each.
 
-## Map by hand
+### Map by hand
 
 `transfers` is for one buffer at a time, handed over and got back. A ring of descriptors
 that driver and device share all the time is mapped once, with `map_static(span)` of the
