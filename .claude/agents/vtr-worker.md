@@ -167,7 +167,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack alone: its three presets take about 9 minutes, so with other components
   the gate passes the 20-minute tier. A retake of screenshots or a GIF that you will
-  commit comes after trial frames read with `screen_text` show what the item claims. After
+  commit comes after trial frames read with `screen_text` show what the item claims, and
+  after every item of the batch that draws into the pictures (a page, a status bar, a
+  caption's subject): a retake taken earlier is taken again. After
   changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
   blocks from it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
