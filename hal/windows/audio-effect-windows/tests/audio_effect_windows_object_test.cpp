@@ -111,7 +111,7 @@ struct fixture {
     how.APOInit = {.cbSize = sizeof how, .clsid = id};
     how.pServiceProvider = &services;
     how.pDeviceCollection = &devices;
-    how.nSoftwareIoDeviceInCollection = fake::fake_devices::output_place;
+    how.nSoftwareIoDeviceInCollection = fake::fake_devices::software_place;
     return face<IAudioProcessingObject>()->Initialize(sizeof how, reinterpret_cast<BYTE*>(&how));
   }
   HRESULT lock(media_type& in, media_type& out, unsigned most_in = 2048, unsigned most_out = 2048) {
@@ -352,7 +352,7 @@ TEST_CASE("object: Windows 10's structure is not read as Windows 11's, though it
   how.APOInit = {.cbSize = sizeof(APOInitSystemEffects2), .clsid = id};
   how.pServiceProvider = &f.services;
   how.pDeviceCollection = &f.devices;
-  how.nSoftwareIoDeviceInCollection = fake::fake_devices::output_place;
+  how.nSoftwareIoDeviceInCollection = fake::fake_devices::software_place;
   static_assert(sizeof(APOInitSystemEffects2) > sizeof how);
   std::vector<BYTE> bytes(sizeof(APOInitSystemEffects2));
   std::memcpy(bytes.data(), &how, sizeof how);
@@ -371,7 +371,7 @@ TEST_CASE("object: an output without a store is no failure, and the log says it"
     fake::fake_devices others{other};
     how.pServiceProvider = &f.services;
     how.pDeviceCollection = what == 0 ? nullptr : what == 1 ? &others : &f.devices;
-    how.nSoftwareIoDeviceInCollection = what == 2 ? 7u : 1u;
+    f.devices.empty = what == 2;
     CHECK(f.face<IAudioProcessingObject>()->Initialize(sizeof how, reinterpret_cast<BYTE*>(&how)) ==
           S_OK);
     CHECK(f.logged("no stored settings"));
