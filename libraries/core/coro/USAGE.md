@@ -270,7 +270,9 @@ inline auto ask(event_loop& loop, int milliseconds, int answer) {
 ```
 
 `done.fail` takes one of the kinds in `<vtr/core/failure.hpp>`, or for an exception of
-your own a `std::exception_ptr`: `done.fail(std::make_exception_ptr(my_error()))`.
+your own a `std::exception_ptr`: `done.fail(std::make_exception_ptr(my_error()))`. `done`
+itself throws nothing: an answer that cannot be made, such as a `std::string` without
+memory, is thrown from the `co_await` too.
 
 <!-- example: examples/coro_errors.cpp#catch -->
 ```cpp

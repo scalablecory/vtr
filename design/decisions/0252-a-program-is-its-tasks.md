@@ -204,7 +204,8 @@ itself.
 - **14. `vtr::callback<T>(begin)`** calls `begin(done)` and waits until somebody calls
   `done(value)`, or `done.fail(connection_failure(errc::timed_out))`, which the await
   throws; `fail` takes a kind of vtr's or a `std::exception_ptr`. Called within `begin`,
-  it does not suspend. The first call counts.
+  it does not suspend. The first call counts. When making the T from `value` throws, the
+  await throws that, and `done` nothing: the source has nobody to tell.
 
   *How `done` knows that the coroutine has gone.* It is no pointer but a number of 64
   bits: a place in a table of its thread, and the turn of that place. A wait takes a place

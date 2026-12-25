@@ -188,6 +188,79 @@ TEST_CASE("callback: what begin throws comes out of the await, and its done is d
   CHECK_EQ(undone, 0);
 }
 
+namespace {
+// A value that cannot always be made.
+struct fragile {
+  int number;
+  explicit fragile(int n) : number(n) {
+    if (n < 0)
+      throw std::runtime_error("no room for the answer");
+  }
+};
+// Calls `done` as a source does; true when that threw.
+bool throws_at_the_source(const vtr::callback_done<fragile>& done, int n) {
+  try {
+    done(n);
+  } catch (const std::runtime_error&) {
+    return true;
+  }
+  return false;
+}
+} // namespace
+TEST_CASE("callback: an answer that cannot be made is thrown from the await, not at the source") {
+  kept<fragile> source;
+  int undone = 0;
+  outcome<fragile> later, at_once, fine;
+  const auto keep = [&](auto done) {
+    source = done;
+    return [&undone]() noexcept { ++undone; };
+  };
+  vtr::start_detached(wait_for<fragile>(keep, later));
+  CHECK(!throws_at_the_source(*source, -1));
+  CHECK(later.ended);
+  CHECK_EQ(later.thrown, std::string("no room for the answer"));
+  CHECK(!later.value.has_value());
+  CHECK_EQ(undone, 0); // it was answered
+
+  bool thrown_in_begin = true;
+  vtr::start_detached(wait_for<fragile>(
+      [&](auto done) { thrown_in_begin = throws_at_the_source(done, -1); }, at_once));
+  CHECK(!thrown_in_begin);
+  CHECK(at_once.ended);
+  CHECK_EQ(at_once.thrown, std::string("no room for the answer"));
+
+  vtr::start_detached(wait_for<fragile>(keep, fine));
+  (*source)(4);
+  REQUIRE(fine.value.has_value());
+  CHECK_EQ(fine.value->number, 4);
+}
+
+namespace {
+// An undo that must stay where `begin` made it.
+struct fixed_undo {
+  int* undone;
+  explicit fixed_undo(int& count) : undone(&count) {}
+  fixed_undo(fixed_undo&& other) : undone(other.undone) { throw std::runtime_error("moved"); }
+  void operator()() noexcept { ++*undone; }
+};
+} // namespace
+TEST_CASE("callback: the undo is not moved, so the source is never asked without one") {
+  kept<int> source;
+  int undone = 0;
+  outcome<int> out;
+  auto running = vtr::make_detached(wait_for<int>(
+      [&](auto done) {
+        source = done;
+        return fixed_undo(undone);
+      },
+      out));
+  running.resume();
+  CHECK_EQ(out.thrown, std::string());
+  REQUIRE(!out.ended);
+  running.destroy();
+  CHECK_EQ(undone, 1);
+}
+
 TEST_CASE("callback: more waits at once than a row of the table holds, each with its answer") {
   constexpr std::size_t n = 200;
   std::vector<kept<int>> sources(n);
@@ -242,6 +315,13 @@ TEST_CASE("callback: begin takes a done, and an undo that throws nothing") {
   CHECK((vtr::begins_callback<decltype(nothing), int>));
   CHECK((vtr::begins_callback<decltype(undo), int>));
   CHECK((!vtr::begins_callback<decltype(throwing), int>));
+  // Kept by a copy, which may throw when the source has been asked already.
+  struct quiet {
+    std::string text;
+    void operator()() noexcept {}
+  };
+  CHECK((!vtr::begins_callback<const quiet& (*)(vtr::callback_done<int>), int>));
+  CHECK((vtr::begins_callback < quiet && (*)(vtr::callback_done<int>), int >));
   CHECK((!vtr::begins_callback<decltype(number), int>));
   CHECK((!vtr::begins_callback<decltype(other), int>));
   CHECK((std::is_invocable_v<vtr::callback_done<int>, int>));

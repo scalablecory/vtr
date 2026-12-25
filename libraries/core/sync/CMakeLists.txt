@@ -15,14 +15,17 @@ if(TARGET sync_take_test AND NOT WIN32)
   set(sync_dropped_definitions "$<TARGET_PROPERTY:sync_take_test,COMPILE_DEFINITIONS>")
   file(GENERATE OUTPUT ${sync_dropped_flags} CONTENT
     "-I$<JOIN:${sync_dropped_includes},\n-I>\n$<$<BOOL:${sync_dropped_definitions}>:-D$<JOIN:${sync_dropped_definitions},\n-D>>\n")
-  foreach(n RANGE 0 3)
+  foreach(n RANGE 0 4) # 4: a channel of values whose move may throw, which is an error
     add_test(NAME sync_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -Wall -Werror
       -c -o ${CMAKE_CURRENT_BINARY_DIR}/sync_dropped_${n}.o -DVTR_CASE=${n}
       @${sync_dropped_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_dropped.cpp)
     set_property(TEST sync_dropped_${n} APPEND PROPERTY LABELS
       "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_dropped.cpp" build-nothing)
     set_tests_properties(sync_dropped_${n} PROPERTIES TIMEOUT 60)
-    if(NOT n EQUAL 0)
+    if(n EQUAL 4)
+      set_tests_properties(sync_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "their move must be noexcept")
+    elseif(NOT n EQUAL 0)
       set_tests_properties(sync_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION
         "Werror[=,]-?W?unused-result")
     endif()

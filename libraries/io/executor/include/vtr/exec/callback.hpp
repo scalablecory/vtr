@@ -53,7 +53,7 @@ public:
     node_.handle = waiter;
     stop_.register_callback(*this, &canceled);
   }
-  // Throws: what `done.fail` was given.
+  // Throws: what `done.fail` was given, or what making the T threw.
   io::result<T> await_resume() {
     if (stopped_)
       return std::unexpected(io::error::canceled);

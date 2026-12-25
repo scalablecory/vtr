@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `co_await vtr::callback<int>([&](auto done) { shop.ask(done); })` waits for anything that
   calls back, without an awaiter of the program's own and without an allocation (decision
-  0252). `done.fail(...)` is thrown from the await; a second or a late call does nothing.
+  0252). `done.fail(...)` is thrown from the await, and so is what making the answer throws;
+  a second or a late call does nothing.
   Known hazard (README): A `done` belongs to the thread that awaits.
 - `vtr::start(task, handler)` starts a task that nobody waits for: what it throws goes to
   the handler, and a refused frame is thrown, as the task's own is.

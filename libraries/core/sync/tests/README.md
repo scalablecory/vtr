@@ -23,8 +23,9 @@ of the queue, and when it throws; a stop, before and during the wait; a turn mov
 early and put over another; the waiting task destroyed after it was handed one, and the
 semaphore; a limit around a task that locks, around a lock alone and around a turn; and
 `try_send`'s three answers with a value that can only be moved. `tests/sync_dropped.cpp` is
-compiled with `-Werror` four times: `sync_dropped_0` uses each answer and compiles, and in
-`_1` to `_3` a lock, a turn and a send are dropped.
+compiled with `-Werror` five times: `sync_dropped_0` uses each answer and compiles, in `_1`
+to `_3` a lock, a turn and a send are dropped, and in `_4` a channel's values have a move
+that may throw.
 
 ## sync_rings_test
 
