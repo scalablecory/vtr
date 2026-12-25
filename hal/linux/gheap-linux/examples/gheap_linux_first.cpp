@@ -17,15 +17,13 @@ using place = std::vector<thing, on_heap<thing>>;
 
 place build(int things) {
   place made;
+  made.reserve(static_cast<std::size_t>(things));
   for (int i = 0; i < things; ++i)
     made.emplace_back(100 + i * 7 % 1901, '.'); // 100 to 2,000 bytes
   return made;
 }
 
-void show(const char* when) {
-  const auto memory = heap::stats().store;
-  std::printf("%-26s %3zu MiB\n", when, (memory.held - memory.returned) >> 20);
-}
+void show(const char* when) { std::printf("%-26s %3zu MiB\n", when, heap::footprint() >> 20); }
 
 int main() {
   using clock = std::chrono::steady_clock;

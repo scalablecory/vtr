@@ -1,6 +1,6 @@
 # core
 
-Status: preview (0.4.0). Decisions 0039, 0096.
+Status: preview (0.4.0). Decisions 0039, 0096, 0256.
 
 Names: target `vtr::core`, include `<vtr/core/...>`, namespace `vtr`.
 
@@ -12,10 +12,11 @@ Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
 - `VTR_ASSERT` and `vtr::panic` for broken invariants.
 - One root exception, `vtr::failure`, with eight kinds, a code for each failure and a
   library's own codes beside it; `vtr::raise` throws them.
-- An intrusive list, and a first-in, first-out queue that can say whether an object is in
-  it.
-- Big- and little-endian loads and stores on unaligned bytes, usable at compile time, and
-  numbers of arrays of bytes with the length checked by the compiler.
+- An intrusive list, with a hook that leaves it by itself, and a first-in, first-out queue
+  that can say whether an object is in it.
+- Big- and little-endian loads and stores on unaligned bytes, usable at compile time, at a
+  place that is checked or through a pointer that is not, and numbers of arrays of bytes
+  with the length checked by the compiler.
 - Physical, bus and DMA addresses as types that do not convert into one another.
 - A printf subset for consoles without a C library, and a test for overlapping memory.
 - The CRC-32 of zlib, gzip and GPT, against accidents and not against people.
@@ -40,16 +41,19 @@ Footprint gate: `core_footprint`.
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`; on Windows `panic_hook`.
 - `include/vtr/core/failure.hpp`: `errc` (`io::error` is its alias), `errc_name`,
   `to_string`, `error_domain`, the `library_error` concept (a library's enum with
-  `domain_of` and `to_errc`), `failure` and its kinds (`io_failure`, `connection_failure`,
-  `protocol_failure`, `malformed_data`, `authentication_failure`, `state_conflict`,
-  `invalid_argument`, `out_of_space`), the `failure_kind` concept and `raise`.
-- `include/vtr/core/intrusive.hpp`: `list_hook`, `intrusive_list`, `queue_hook`,
-  `intrusive_queue`.
+  `domain_of` and `to_errc`), `error_list` and the `listed_error` concept (an enum with
+  `errors_of`, its codes and their texts), `failure` and its kinds (`io_failure`,
+  `connection_failure`, `protocol_failure`, `malformed_data`, `authentication_failure`,
+  `state_conflict`, `invalid_argument`, `out_of_space`), the `failure_kind` concept and
+  `raise`.
+- `include/vtr/core/intrusive.hpp`: `list_hook`, `auto_unlink_hook`, `intrusive_list`,
+  `queue_hook`, `intrusive_queue`.
 - `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap on a
   flat-address machine (no dereference, no overflowing end address; an empty range
   overlaps nothing).
-- `include/vtr/core/endian.hpp`: `load_be16/32`, `store_be16/32`, `load_le16/32/64`
-  and `store_le16/32/64`, constexpr (no 64-bit big-endian form).
+- `include/vtr/core/endian.hpp`: `load_be16/32/64`, `load_le16/32/64`, `store_be16/32/64`
+  and `store_le16/32/64`, constexpr, each at a pointer (unchecked) and at a place in a
+  span (checked).
 - `include/vtr/core/crc32.hpp`: `crc32`, and the same in pieces: `crc32_init`,
   `crc32_update`, `crc32_final`.
 - `include/vtr/core/bytes.hpp`: `from_be`, `from_le`, `to_be` and `to_le` between an
@@ -63,10 +67,12 @@ Footprint gate: `core_footprint`.
 ## Ownership, cancellation, allocation
 
 Intrusive containers never own their elements: an element stays at one address while it is
-linked, and is unlinked before it is destroyed. Loads and stores take raw pointers, and
-their callers check lengths first. Nothing waits or can be cancelled, and nothing is
-synchronized: one owner at a time. Only a throw allocates: one `malloc` in the hosted
-runtime, a slot of the exception pool in an image.
+linked, and is unlinked before it is destroyed, by its owner or its `auto_unlink_hook`.
+The links are its place and not its value: a copy is in no list, and an assignment leaves
+them. A loop over a list may take out the element it is at, and no other. Loads and stores
+at a pointer check nothing, and those at a place in a span panic outside it. Nothing waits
+or can be cancelled, and nothing is synchronized: one owner at a time. Only a throw
+allocates: one `malloc` in the hosted runtime, a slot of the exception pool in an image.
 
 A hosted panic prints and calls `abort()`; on Windows it first asks `panic_hook`, if one
 is set, whether to print (`log-windows` sets it; decision 0214). A freestanding one calls
@@ -75,13 +81,15 @@ is set, whether to print (`log-windows` sets it; decision 0214). A freestanding 
 ### Errors
 
 Nothing here throws but `raise`, whose purpose it is: `raise<Kind>(code)` throws `Kind`
-with an `errc`, `raise<Kind>(e)` with a library's code (its `to_errc`, its domain and the
-value as the detail). A kind is at most 24 bytes beside its `std::exception` (24 in all on
-64-bit Linux, 12 on 32-bit), owns nothing and copies without failing (`failure_kind`), so
-it fits one slot of the no-OS exception pool and outlives any arena the throwing code
-used. `what()` is a static string (the domain's description, else the code's name), never
-written to a peer. Which failures throw and which stay values is decision 0096 item 4; how
-to use these is `.claude/rules/errors.md`.
+with an `errc`, `raise<Kind>()` with the kind's usual one (`state_conflict` and
+`connection_failure` have none), and `raise<Kind>(e)` with a library's code (its
+`to_errc`, or for a listed code the usual one, its domain and the value as the detail). A
+kind is at most 24 bytes beside its `std::exception` (24 in all on 64-bit Linux, 12 on
+32-bit), owns nothing and copies without failing (`failure_kind`), so it fits one slot of
+the no-OS exception pool and outlives any arena the throwing code used. `what()` is a
+static string (the domain's description, else the code's name), never written to a peer.
+Which failures throw and which stay values is decision 0096 item 4; how to use these is
+`.claude/rules/errors.md`.
 
 ## Limits and frames
 
@@ -91,25 +99,24 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 
 ## Known hazards
 
-- **Unchecked loads and stores.** The byte-order helpers take raw pointers and do no
-  bounds checks; every caller checks lengths first (the parsers are fuzzed).
+- **Unchecked loads and stores.** The byte-order helpers that take a pointer do no bounds
+  checks; every caller checks lengths first (the parsers are fuzzed).
+- **A checked load ends the program.** `load_be32(bytes, at)` panics when the place is not
+  in the bytes. Input from a stranger can be short: check its length first and refuse it,
+  or the stranger ends your program.
+- **A code that its library forgot to list** compiles, and reads "unknown error".
 - **A Windows program can hang in a panic.** A console that is stuck (its user selects
   text, or nobody reads it) never takes the message, and the process does not end. A
   program with `log-windows`'s console output does not.
-- **Intrusive elements must be unlinked before destruction.** A list asserts it is
-  empty when destroyed, but an element destroyed while linked is not detected.
-- **A copied element copies its links.** The copy of an object that is in a list says that
-  it is linked, although no list has it: erasing it cuts the list at the original's
-  neighbors. Assigning to a linked object overwrites its links. Delete the copy
-  constructor and the copy assignment of a type that has a hook.
-- **A queue destroyed with objects in it says nothing**, unlike a list: each of them goes
-  on saying that it is queued.
+- **Intrusive elements must be unlinked before destruction.** A list or a queue asserts
+  that it is empty when destroyed, but an element destroyed while linked is not detected.
+  `auto_unlink_hook` takes it out of a list; a queue has no such hook.
 
 ## Not supported
 
 - Containers that own or allocate (by design; see `pools` and `allocators`).
 - Hooks for several threads or cores (the queues of `sync` cross cores).
-- Iterators: `intrusive_list` has `for_each`, and the queue has neither.
+- Going through a queue without taking its elements out, and through a list backwards.
 - Big-endian hosts (the loads and stores are written for any host, but only
   little-endian ones are built and tested).
 
@@ -117,8 +124,11 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 
 - `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
   windows, `memory_overlaps`, `crc32`, and that a misused list panics.
+- `tests/core_intrusive_test.cpp`: elements copied, assigned, destroyed and taken out in a
+  loop.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
-  text, and `is()` between two libraries.
+  text, and `is()` between two libraries. `tests/core_failure_refused.cpp`: what does not
+  compile.
 - `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and
   back, in each size and order, and what does not compile.
 - `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's

@@ -129,11 +129,11 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`, `x509-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`,
-`x509-linux`;
-and `malloc-shim`, which a program is started with and does not call. From batch 14
-`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
-buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
-chip is found, and no board here starts with it yet.
+`x509-linux`; `gheap-windows`, from phase 12m's batch 1, whose use `gheap`'s guide
+teaches; and `malloc-shim`, which a program is started with and does not call. From batch
+14 `sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins
+and buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is
+how the chip is found, and no board here starts with it yet.
 
 ## Who does it
 

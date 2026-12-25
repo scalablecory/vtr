@@ -17,13 +17,19 @@ picks. Header-only and freestanding.
 - Bucketed pools with per-CPU state, the default for coroutine frames.
 - A single-instance pool for a coroutine called in a loop.
 - Adapters to and from standard and pmr allocators.
+- Two allocators as one, the second for what the first has no room for.
+- An allocator with a limit, for what strangers make a program allocate.
+- For tests, an allocator that counts and refuses.
 
 API: `vtr/allocators/allocator.hpp` (the concept, `create`, `destroy`),
 `vtr/allocators/pool.hpp` (`default_pool`), `vtr/allocators/std_adapter.hpp`,
-`vtr/allocators/heap.hpp`, `vtr/allocators/pages.hpp`, `vtr/allocators/provider.hpp`,
-`vtr/allocators/single_instance.hpp`. Each header's comments are the reference.
+`vtr/allocators/first_of.hpp`, `vtr/allocators/limited.hpp`, `vtr/allocators/heap.hpp`,
+`vtr/allocators/pages.hpp`, `vtr/allocators/provider.hpp`,
+`vtr/allocators/single_instance.hpp`,
+`vtr/allocators/testing/counting.hpp`. Each header's comments are the reference.
 
 Examples: `examples/allocators_example.cpp` (sounds in fast memory while there is room),
+`examples/allocators_upload.cpp` (a limit for what strangers send),
 `examples/allocators_playlist.cpp` (a class that takes its memory from anywhere),
 `examples/allocators_jobs.cpp` (a list in the pool, and what the pool counts),
 `examples/allocators_speed.cpp` (the pool beside `malloc`) and
@@ -64,7 +70,12 @@ Each header opens with its contract; these lines say only what lives where.
   provider that also says its page sizes, takes a request for huge pages and decommits;
   `may_take_pages<P>`, false for one that says it never decommits; `page_size_set`;
   `mapped_provider<Inner, Map>`, which makes a no-OS provider one.
-- `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`.
+- `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`, which
+  is an allocator of the family too.
+- `include/vtr/allocators/first_of.hpp`: `first_of<First, Second>`, `global<object>` and
+  the concept `knows_its_own` (`owns(p)`).
+- `include/vtr/allocators/limited.hpp`: `limited<Memory, Sync>`, at most so many bytes
+  out.
 - `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
   `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,
   `allocator_ref`, the `concurrent` and `local` sync policies.
@@ -87,6 +98,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
+- `include/vtr/allocators/testing/counting.hpp`: `counting<Memory>`, which counts blocks
+  and bytes and refuses past `allow(n)`.
 - `include/vtr/allocators/testing/free_blocks.hpp`: `take_free_blocks`, which tells how much
   of the default pool an operation used (the examples `*_cost.cpp` of the storage libraries).
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
@@ -107,11 +120,12 @@ undefined (the page heap asserts its range). Nothing waits, so nothing can be ca
 
 ### Errors
 
-Nothing here throws. A provider answers `alloc_error` as a value, and an allocator
-`nullptr`: running out is the caller's to answer. `from_pmr` and `from_std` are such
-allocators, and a conversion boundary: whatever the resource or allocator under them
-throws from its `allocate` is a refusal, `nullptr`. The other way there is no such answer:
-`std_allocator` and `memory_resource_adapter` panic when their allocator refuses.
+A provider answers `alloc_error` as a value, and an allocator `nullptr`: running out is
+the caller's to answer. `from_pmr` and `from_std` are such allocators, and a conversion
+boundary: whatever the resource or allocator under them throws from its `allocate` is a
+refusal, `nullptr`. The other way the standard asks for an exception: `std_allocator` and
+`memory_resource_adapter` throw `std::bad_alloc` when their allocator refuses, and the
+first for a size past `max_request` too (decision 0256 item 20). Nothing else here throws.
 
 ### Concurrency
 
@@ -171,6 +185,8 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
 - **The free-list heap fragments.** It is first fit, so a long run of mixed sizes can
   leave a request failing with enough memory free in pieces. It is for setup and
   long-lived objects; no request path in the tree takes memory from it.
+- **A container on `std_allocator` may throw `std::bad_alloc`** from any call that makes it
+  larger, as with `std::allocator`. In a function that is `noexcept` that ends the program.
 - **Single-owner types are not thread-safe**: a heap, a `bucket_pool`, a
   `single_instance_pool` or a local chunk carver used from two threads, or from an
   interrupt handler, corrupts it.
@@ -224,11 +240,10 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   tables on QEMU (`paging_qemu` and its AArch64 counterparts).
 - **A concurrent chunk carver's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
-- **A single-instance pool held while its block is live** hands the same block out
-  again: one live allocation at a time (a child awaited in a loop, its frame gone before
-  the next call). Recursion, `when_all` children sharing one pool, or a task kept past
-  its iteration overlap their frames. Its free does nothing, by design, so nothing can
-  tell.
+- **A single-instance pool held while its block is live** hands the same block out again:
+  one live allocation at a time (a child awaited in a loop, its frame gone before the next
+  call). Recursion, `when_all` children sharing one pool, or a task kept past its
+  iteration overlap their frames. Its free does nothing, by design, so nothing can tell.
 - **A shared library can have a page heap of its own.** The heap is a variable that every
   file which uses it defines, and the dynamic linker makes them one. Where the library
   hides its symbols (`-fvisibility=hidden`) it cannot, and the program and the library then
@@ -247,8 +262,9 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   so.
 
 ## Verification
-- `allocators_test` (17 cases): the providers against the shared contract, and the heap
-  under a random load.
+- `allocators_test` (25 cases): the providers against the shared contract, the heap under
+  a random load of sizes and alignments, `first_of`, `limited` (four threads at once too),
+  the counting allocator, and a container that finds no memory.
 - `allocator_family_test`: every allocator of the family at sizes 1 to 40000 and
   alignments up to 64 KiB, exhaustion, four threads, and the adapters.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's

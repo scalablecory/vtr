@@ -82,6 +82,7 @@ unavoidable.
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
 | `hal/windows/audio-effect-windows` | `vtr::audio-effect-windows` | `<vtr/audio_effect/...>` | `vtr::audio_effect` |
 | `hal/windows/dns-windows` | `vtr::dns-windows` | `<vtr/dns/...>` | `vtr::dns` |
+| `hal/windows/gheap-windows` | `vtr::gheap-windows` | `<vtr/gheap/windows.hpp>` | `vtr::gheap` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
 | `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |

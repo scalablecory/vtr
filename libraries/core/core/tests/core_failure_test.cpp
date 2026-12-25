@@ -46,9 +46,38 @@ constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }
 constexpr vtr::errc to_errc(error) noexcept { return vtr::errc::exists; }
 } // namespace other
 
+namespace png {
+// A library that lists its codes with their texts; `loose` is a value it forgot to list.
+enum class error : std::uint8_t { not_png = 1, cut_short, loose };
+constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+  return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+}
+} // namespace png
+
+namespace shelf {
+// One that lists them and has an errc of its own for each.
+enum class error : std::uint16_t { missing = 300, taken = 1 };
+constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+  return {"shelf", {{error::missing, "no such book"}, {error::taken, "the book is lent"}}};
+}
+constexpr vtr::errc to_errc(error e) noexcept {
+  return e == error::missing ? vtr::errc::not_found : vtr::errc::exists;
+}
+} // namespace shelf
+
 static_assert(vtr::library_error<demo::error>);
 static_assert(!vtr::library_error<vtr::errc>);
 static_assert(!vtr::library_error<int>);
+static_assert(vtr::listed_error<png::error> && !vtr::library_error<png::error>);
+static_assert(vtr::listed_error<shelf::error>);
+static_assert(!vtr::listed_error<demo::error> && !vtr::listed_error<vtr::errc> &&
+              !vtr::listed_error<int>);
+
+// A kind without a usual code is not raised without one.
+template <class Kind>
+concept raised_without_a_code = requires { Kind::usual; };
+static_assert(!raised_without_a_code<vtr::state_conflict>);
+static_assert(!raised_without_a_code<vtr::connection_failure>);
 
 // Item 9's shape, for every kind.
 template <class... K>
@@ -167,6 +196,73 @@ TEST_CASE("failure: is() tells two libraries' codes of the same value apart by d
   CHECK(!s.other_exists);
   const seen full = observe(&raise_demo_full); // same domain, another code
   CHECK(!full.demo_exists);
+}
+
+TEST_CASE("failure: a listed code carries its text, its library and the kind's usual errc") {
+  bool png_not = false, png_cut = false;
+  void (*volatile fp)() = [] { vtr::raise<vtr::malformed_data>(png::error::cut_short); };
+  try {
+    fp();
+  } catch (const vtr::malformed_data& e) {
+    CHECK(std::strcmp(e.what(), "the file is cut short") == 0);
+    CHECK(e.code() == vtr::errc::malformed);
+    CHECK_EQ(e.detail(), 2);
+    REQUIRE(e.domain() != nullptr);
+    CHECK(std::strcmp(e.domain()->name, "png") == 0);
+    png_not = e.is(png::error::not_png);
+    png_cut = e.is(png::error::cut_short);
+    CHECK(!e.is(demo::error::full)); // 2 in another library, listed or not
+  }
+  CHECK(png_cut);
+  CHECK(!png_not);
+  const seen other = observe([] { vtr::raise<vtr::io_failure>(png::error::not_png); });
+  CHECK(other.code == vtr::errc::io_failure); // the kind that is thrown decides
+  CHECK(std::strcmp(other.what, "not a PNG file") == 0);
+  CHECK(!other.demo_exists); // 1 in another library
+}
+
+TEST_CASE("failure: is() with a listed code tells it from the same number of another library") {
+  bool other_listed = true, itself = false;
+  void (*volatile fp)() = [] { vtr::raise<vtr::malformed_data>(shelf::error::taken); };
+  try {
+    fp();
+  } catch (const vtr::malformed_data& e) {
+    CHECK_EQ(e.detail(), static_cast<std::uint16_t>(png::error::not_png)); // both are 1
+    other_listed = e.is(png::error::not_png);
+    itself = e.is(shelf::error::taken);
+  }
+  CHECK(itself);
+  CHECK(!other_listed);
+}
+
+TEST_CASE("failure: a listed code that has an errc of its own is thrown with that") {
+  const seen missing = observe([] { vtr::raise<vtr::state_conflict>(shelf::error::missing); });
+  CHECK(missing.code == vtr::errc::not_found);
+  CHECK_EQ(missing.detail, 300); // past 8 bits
+  CHECK(std::strcmp(missing.what, "no such book") == 0);
+  const seen taken = observe([] { vtr::raise<vtr::malformed_data>(shelf::error::taken); });
+  CHECK(taken.code == vtr::errc::exists); // and not malformed_data's usual one
+}
+
+TEST_CASE("failure: a code that its library forgot to list is an unknown error") {
+  const seen s = observe([] { vtr::raise<vtr::malformed_data>(png::error::loose); });
+  CHECK_EQ(s.detail, 3);
+  CHECK(std::strcmp(s.what, "unknown error") == 0);
+}
+
+TEST_CASE("failure: raise without a code throws the kind with its usual one") {
+  const auto usual = [](void (*f)()) {
+    const seen s = observe(f);
+    CHECK(s.domain == nullptr);
+    CHECK_EQ(s.detail, 0);
+    return s.code;
+  };
+  CHECK(usual([] { vtr::raise<vtr::io_failure>(); }) == vtr::errc::io_failure);
+  CHECK(usual([] { vtr::raise<vtr::protocol_failure>(); }) == vtr::errc::protocol_violation);
+  CHECK(usual([] { vtr::raise<vtr::malformed_data>(); }) == vtr::errc::malformed);
+  CHECK(usual([] { vtr::raise<vtr::authentication_failure>(); }) == vtr::errc::authentication);
+  CHECK(usual([] { vtr::raise<vtr::invalid_argument>(); }) == vtr::errc::invalid_argument);
+  CHECK(usual([] { vtr::raise<vtr::out_of_space>(); }) == vtr::errc::no_space);
 }
 
 TEST_CASE("failure: every code has a name, and a value outside the enum is unknown") {

@@ -6,9 +6,11 @@
 #include <vtr/testing/testing.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 
 using vtr::testing::reserved_addresses;
 
@@ -162,27 +164,258 @@ TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
   }));
 }
 
-TEST_CASE("buffer: share needs only the control block's size of headroom, and panics short of it") {
+TEST_CASE("buffer: prepend copies text and bytes in front of what is there") {
+  std::byte storage[16];
+  vtr::lease page = vtr::lease::borrow(storage);
+  page.clear(8);
+  page.append("body");
+  const std::string_view header = "two:";
+  const auto went = page.prepend(header);
+  CHECK(went.data() == storage + 4);
+  CHECK_EQ(text(went), header);
+  page.prepend("1:"); // without the literal's 0
+  const std::byte bytes[] = {std::byte{'<'}, std::byte{'>'}};
+  page.prepend(std::span<const std::byte>(bytes));
+  CHECK_EQ(text(page.bytes()), "<>1:two:body");
+  CHECK_EQ(page.headroom(), 0u);
+  CHECK_EQ(page.prepend("").size(), 0u);
+  CHECK_EQ(page.prepend(0).size(), 0u); // a count, not text
+  CHECK(vtr::testing::panics([&] { page.prepend("x"); }));
+}
+
+TEST_CASE("buffer: prepend refuses what append refuses") {
+  std::byte storage[16];
+  vtr::lease page = vtr::lease::borrow(storage);
+  page.clear(16);
+  static const char no_text[4] = {'a', 'b', 'c', 'd'};
+  CHECK(vtr::testing::panics([&] { page.prepend(no_text); }));
+  const auto takes_array = [](auto& to, char (&typed)[4]) {
+    return requires { to.prepend(typed); };
+  };
+  char typed[4] = {'a', 'b', 'c', 'd'};
+  CHECK(!takes_array(page, typed)); // how much of it is text is not known
+  // A length whose low 32 bits would fit.
+  const reserved_addresses space(std::size_t{1} << 32);
+  REQUIRE(space.data() != nullptr);
+  CHECK(vtr::testing::panics(
+      [&] { page.prepend(std::span<const std::byte>(space.data(), std::size_t{1} << 32)); }));
+}
+
+namespace {
+struct slot {
+  int back = 0;
+  std::byte memory[32];
+  void give_back() noexcept { ++back; }
+};
+struct may_throw {
+  void give_back() {}
+};
+struct settled {
+  void give_back() const noexcept {}
+};
+template <class Owner>
+concept can_lend =
+    requires(std::span<std::byte> memory, Owner& owner) { vtr::lease::lend(memory, owner); };
+} // namespace
+
+TEST_CASE("buffer: a lent lease calls its owner's give_back once, when it ends") {
+  slot mine;
+  {
+    vtr::lease lent = vtr::lease::lend(mine.memory, mine);
+    CHECK(lent.storage() == mine.memory);
+    CHECK_EQ(lent.capacity(), 32u);
+    CHECK_EQ(lent.size(), 0u);
+    const vtr::lease moved = std::move(lent);
+    CHECK_EQ(mine.back, 0);
+  }
+  CHECK_EQ(mine.back, 1);
+  CHECK(can_lend<slot>);
+  CHECK(!can_lend<may_throw>);     // a lease ends in destructors
+  CHECK(!can_lend<const settled>); // however its give_back() is declared
+  CHECK(can_lend<settled>);
+  CHECK(vtr::testing::panics([&] { // it would never be given back
+    [[maybe_unused]] auto none = vtr::lease::lend({}, mine);
+    vtr::testing::exit_child(0);
+  }));
+  const reserved_addresses space((std::size_t{1} << 32) + 1);
+  REQUIRE(space.data() != nullptr);
+  CHECK(vtr::testing::panics([&] {
+    [[maybe_unused]] auto cut = vtr::lease::lend({space.data(), (std::size_t{1} << 32) + 1}, mine);
+    vtr::testing::exit_child(0);
+  }));
+}
+
+namespace {
+// A camera that fills its next picture as soon as somebody has let go of the last one.
+template <class Holder>
+struct refilling {
+  Holder held;
+  int back = 0;
+  alignas(8) std::byte memory[2][64];
+  vtr::lease next() noexcept { return vtr::lease::lend(memory[back % 2], *this); }
+  void give_back() noexcept {
+    ++back;
+    if (back == 1) {
+      CHECK(!held);
+      fill();
+    }
+  }
+  void fill() noexcept {
+    vtr::lease picture = next();
+    picture.clear(48);
+    picture.append(back == 0 ? "one" : "two");
+    if constexpr (std::same_as<Holder, vtr::lease>)
+      held = std::move(picture);
+    else
+      held = vtr::share(std::move(picture));
+  }
+};
+struct ends_itself {
+  bool& gone;
+  std::byte memory[8];
+  explicit ends_itself(bool& tell) : gone(tell) {}
+  ~ends_itself() { gone = true; }
+  void give_back() noexcept { delete this; }
+};
+} // namespace
+
+TEST_CASE("buffer: what is let go of may be filled again by whoever gets it back") {
+  refilling<vtr::lease> of_leases;
+  of_leases.fill();
+  of_leases.held.reset();
+  CHECK_EQ(text(of_leases.held.bytes()), "two");
+  refilling<vtr::local_slice> of_slices;
+  of_slices.fill();
+  of_slices.held.reset();
+  CHECK_EQ(text(of_slices.held.bytes()), "two");
+  of_leases.back = of_slices.back = 7; // no more pictures
+}
+
+TEST_CASE("buffer: a lease that takes another has it when the first one goes back") {
+  struct looker {
+    vtr::lease held;
+    std::byte memory[8];
+    std::uint32_t seen = 0;
+    void give_back() noexcept { seen = held.size(); }
+  } owner;
+  std::byte other[8];
+  owner.held = vtr::lease::lend(owner.memory, owner);
+  vtr::lease next = vtr::lease::borrow(other);
+  next.append("four");
+  owner.held = std::move(next);
+  CHECK_EQ(owner.seen, 4u);
+  CHECK(owner.held.storage() == other);
+}
+
+TEST_CASE("buffer: an owner may end itself when its memory comes back") {
+  bool gone = false;
+  auto* const owner = new ends_itself(gone);
+  vtr::lease lent = vtr::lease::lend(owner->memory, *owner);
+  lent.reset();
+  CHECK(gone);
+}
+
+TEST_CASE("buffer: one character is no count of bytes") {
+  const auto takes = [](auto& to, auto what) {
+    return requires { to.append(what); } || requires { to.prepend(what); };
+  };
+  vtr::lease letter;
+  CHECK(!takes(letter, 'P'));
+  CHECK(!takes(letter, true));
+  CHECK(takes(letter, 80));
+  CHECK(takes(letter, std::uint32_t{80}));
+}
+
+#if SIZE_MAX > UINT32_MAX
+TEST_CASE("buffer: a count of 4 GiB and more is too large, and not its low 32 bits") {
+  std::byte memory[16];
+  vtr::lease letter = vtr::lease::borrow(memory);
+  letter.clear(4);
+  letter.append("four");
+  const std::size_t big = (std::size_t{1} << 32) + 2;
+  const auto refused = [](auto what) {
+    return vtr::testing::panics([&] {
+      what();
+      vtr::testing::exit_child(0);
+    });
+  };
+  CHECK(refused([&] { letter.append(big); }));
+  CHECK(refused([&] { letter.prepend(big); }));
+  CHECK(refused([&] { letter.commit(big); }));
+  CHECK(refused([&] { letter.clear(big); }));
+  CHECK(refused([&] { letter.trim_front(big); }));
+  CHECK(refused([&] { letter.trim_back(big); }));
+  std::byte block[64];
+  vtr::lease message = vtr::lease::borrow(block);
+  message.append("four");
+  auto slice = vtr::share(std::move(message));
+  REQUIRE(static_cast<bool>(slice));
+  CHECK(refused([&] { (void)slice.sub(big, 1); }));
+  CHECK(refused([&] { (void)slice.sub(0, big); }));
+  CHECK(refused([&] { slice.trim_front(big); }));
+}
+#endif
+
+TEST_CASE("buffer: storage that leases point into is neither copied nor moved") {
+  using room = vtr::static_storage<64>;
+  CHECK(!std::is_copy_constructible_v<room> && !std::is_move_constructible_v<room>);
+  CHECK(!std::is_copy_assignable_v<room> && !std::is_move_assignable_v<room>);
+  CHECK(std::is_trivially_default_constructible_v<room>);
+}
+
+// Every place for a message of 5 bytes, in storage of every size and alignment.
+TEST_CASE("buffer: share puts its count in front, or else behind, or leaves the lease") {
   using control = vtr::shared_control<vtr::local_count>;
   static_assert(vtr::share_headroom<vtr::local_count> >= sizeof(control));
   static_assert(vtr::share_headroom<vtr::local_count> % alignof(std::max_align_t) == 0);
-  alignas(64) static std::byte storage[128];
+  alignas(64) std::byte block[160];
+  const auto fits = [](std::byte* from, std::size_t room) { // aligned, and whole
+    const auto at = reinterpret_cast<std::uintptr_t>(from);
+    const auto place = (at + alignof(control) - 1) / alignof(control) * alignof(control);
+    return place - at + sizeof(control) <= room;
+  };
+  int wrong = 0;
+  int shared = 0;
+  int left = 0;
+  for (std::uint32_t skew = 0; skew < 8; ++skew)
+    for (std::uint32_t front = 0; front <= 56; ++front)
+      for (std::uint32_t behind = 0; behind <= 56; ++behind) {
+        std::memset(block, 0x5a, sizeof block);
+        std::byte* const storage = block + 16 + skew;
+        const std::uint32_t capacity = front + 5 + behind;
+        tracker t;
+        vtr::lease whole(storage, capacity, &tracker::release, &t);
+        whole.clear(front);
+        whole.append("hello");
+        const auto slice = vtr::share(std::move(whole));
+        const bool room = fits(storage, front) || fits(storage + front + 5, behind);
+        // NOLINTBEGIN(bugprone-use-after-move): a refused lease is still the caller's
+        bool right = static_cast<bool>(slice) == room && whole.empty() == room;
+        right &= text(room ? slice.bytes() : std::span<const std::byte>(whole.bytes())) == "hello";
+        // NOLINTEND(bugprone-use-after-move)
+        right &= storage[-1] == std::byte{0x5a} && storage[capacity] == std::byte{0x5a};
+        right &= !room || slice.backing_capacity() == capacity;
+        wrong += !right || t.releases != 0;
+        ++(room ? shared : left);
+      }
+  CHECK_EQ(wrong, 0);
+  CHECK(shared > 1000);
+  CHECK(left > 1000);
+  CHECK(!vtr::share(vtr::lease())); // what a pool gives that has none left
+}
+
+TEST_CASE("buffer: the last slice gives back storage whose count is behind the bytes") {
+  alignas(8) std::byte storage[64];
   tracker t;
-  {
-    vtr::lease l(storage, sizeof storage, &tracker::release, &t);
-    l.clear(sizeof(control)); // the bound share() asserts, below share_headroom when it rounds
-    put(l.append(5), "hello");
-    auto s = vtr::share<vtr::local_count>(std::move(l));
-    CHECK_EQ(text(s.bytes()), "hello"); // the control block did not overwrite the payload
-  }
+  vtr::lease message(storage, sizeof storage, &tracker::release, &t);
+  message.append("hello");
+  auto line = vtr::share(std::move(message));
+  auto copy = line;
+  line.reset();
+  CHECK_EQ(t.releases, 0);
+  copy.reset();
   CHECK_EQ(t.releases, 1);
-  CHECK(vtr::testing::panics([] {
-    vtr::lease l(storage, sizeof storage, nullptr, nullptr);
-    l.clear(sizeof(control) - 1);
-    put(l.append(1), "x");
-    [[maybe_unused]] auto s = vtr::share<vtr::local_count>(std::move(l));
-    vtr::testing::exit_child(0); // before s's destructor, whose panic would pass for share()'s
-  }));
+  CHECK(t.last == storage); // where the storage starts, and not the count
 }
 
 TEST_CASE("buffer: atomic slices share across copies") {
@@ -224,6 +457,8 @@ TEST_CASE("buffer: chain find, copy and consume across segments") {
   CHECK_EQ(t.releases, 1);
   CHECK_EQ(c.segments(), 1u);
   CHECK_EQ(c.size(), 6u);
+  CHECK_EQ(text(c.segment(0).bytes()), "/1.1\r\n");
+  CHECK(vtr::testing::panics([&] { (void)c.segment(1); }));
   c.consume(6);
   CHECK_EQ(t.releases, 2);
 }
@@ -266,7 +501,13 @@ struct lender {
   std::byte storage[4][16]{};
   vtr::lease lend(std::size_t which, std::string_view bytes) {
     vtr::lease l(storage[which], 16, &tracker::release, &given_back);
-    put(l.append(static_cast<std::uint32_t>(bytes.size())), bytes);
+    l.append(bytes);
+    return l;
+  }
+  alignas(8) std::byte large[64]{};
+  vtr::lease lend_large(std::string_view bytes) {
+    vtr::lease l(large, sizeof large, &tracker::release, &given_back);
+    l.append(bytes);
     return l;
   }
 };
@@ -347,11 +588,28 @@ TEST_CASE("buffer: a piece of no bytes takes no place in a chain") {
   CHECK_EQ(c.segments(), 0u);
 }
 
-TEST_CASE("buffer: io_vector is bounded") {
-  vtr::io_vector<2> v;
-  std::byte b[4]{};
-  CHECK(v.push_back(b));
-  CHECK(v.push_back(b));
-  CHECK(!v.push_back(b));
-  CHECK_EQ(v.total(), 8u);
+TEST_CASE("buffer: a full chain leaves the piece with the caller") {
+  lender from;
+  vtr::chain<vtr::lease, 1> full;
+  CHECK(full.push_back(from.lend(0, "ab")));
+  vtr::lease refused = from.lend(1, "cd");
+  CHECK(!full.push_back(std::move(refused)));
+  // NOLINTNEXTLINE(bugprone-use-after-move): a refused piece is still the caller's
+  CHECK_EQ(text(refused.bytes()), "cd");
+  CHECK_EQ(from.given_back.releases, 0);
+  full.consume(2);
+  CHECK(full.push_back(std::move(refused)));
+  CHECK(refused.empty()); // NOLINT(bugprone-use-after-move): the chain has it now
+  CHECK_EQ(full.size(), 2u);
+}
+
+TEST_CASE("buffer: a slice is copied into a chain by its name") {
+  lender from;
+  const auto line = vtr::share(from.lend_large("hello"));
+  vtr::chain<vtr::local_slice, 2> both;
+  CHECK(both.push_back(line));
+  CHECK(both.push_back(line));
+  CHECK_EQ(line.use_count(), 3u);
+  CHECK(!both.push_back(line));
+  CHECK_EQ(line.use_count(), 3u);
 }

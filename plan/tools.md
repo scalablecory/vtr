@@ -79,6 +79,15 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A70.** First of these. While `mutate.py` holds a mutant, `git add` and `git commit`
+  in that checkout stage it, and nothing refuses: `commit_checks.py` and the hook on shell
+  commands do, naming the running one. (From the 12m memory-and-the-core self-review,
+  2026-12-25: it happened, and was seen by luck.)
+- [ ] **A71.** `mutate.py` leaves out the syntax pass (2.5 to 3 s of an entry's 3.5 s and
+  more) for an entry that has compiled before at the same quoted lines, and then runs
+  several mutants of a library of headers at once, each through an include directory of
+  its own put in front. All 216 entries of `gheap` take 15 to 44 minutes, nearly all of it
+  compiling. (The same self-review.)
 - [ ] **A43.** After a CMakeLists edit, `mutate.py --since main` puts nearly every entry in
   build scope (482 of hello-web's, 100 minutes to 8.8 hours): limit the scope to the CMake
   targets whose lines changed. (From the 12g dashboard self-review, 2026-12-24.)
@@ -631,6 +640,10 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C78.** `check.py gate NAME --only early`: `precheck` and the standalone step of the
+  changed components in one call, for each component's commit. Two of three faults that a
+  batch's closing gate found would have shown in seconds. (From the 12m
+  memory-and-the-core self-review, 2026-12-25.)
 - [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
   failure, so the summary alone lists every failure: a worker read the last lines of a
   dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
@@ -2682,6 +2695,14 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N78.** Six tests fail on linux-aarch64 on an x86-64 machine, all through qemu-user or
+  the build for it and none by a fault of the library (the PC's lead, 2026-12-25; the same
+  at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line `qemu: uncaught target
+  signal` (`gheap_example_runs`, `gheap_misuse_runs`). `allocators_hosted_huge_test` and
+  three cases of `gheap_linux_test` skip, with the reason, where the kernel's answers about
+  huge pages and resident memory are not the program's. And `footprint.py
+  --atomics-only-in` knows the calls that `-moutline-atomics` puts in place of the
+  instructions (`gheap_heap_footprint`, `gheap_page_footprint` call themselves vacuous).
 - [ ] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names` prints
   every source or header with an error, not one and a count; for a header that most of the
   tree includes it checks one source of each component first, so that a run cut by its

@@ -21,10 +21,8 @@ public:
   }
   // Any thread may call this, at any time.
   void report(auto& emit) const {
-    const telemetry::metric numbers[] = {
-        {"visitors", visitors_.load(relaxed)},
-        telemetry::peak("biggest_group", biggest_group_.load(relaxed))};
-    emit("door", numbers);
+    emit("door", telemetry::counter("visitors", visitors_.load(relaxed)),
+         telemetry::peak("biggest_group", biggest_group_.load(relaxed)));
   }
 
 private:
@@ -51,9 +49,9 @@ int main() {
       open = false;
     });
     while (open)
-      north.report(look);
+      telemetry::report(look, north);
   }
-  north.report(look);
+  telemetry::report(look, north);
   std::printf("visitors: %d, and the number never fell: %s\n", static_cast<int>(seen),
               fell ? "no" : "yes");
 }

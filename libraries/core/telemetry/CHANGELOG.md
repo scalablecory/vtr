@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0256): a counter and a peak take an unsigned number, or a constant that
+  is not negative; a gauge takes any whole number. A signed variable as a count, or a
+  fraction, does not compile. No caller in the tree had one. `metric` has constructors now
+  and is no aggregate.
+- Changed: text format version 3. A gauge below zero has its sign, where it was printed as
+  a number near 2^64. A name is cut one byte earlier, at 99 with its group, for the sign.
+- Changed: `accumulate` is `[[nodiscard]]`, and adds gauges across zero.
+- New: `text(page)` appends the lines to a `std::string`; `emit(group, counter(...),
+  gauge(...))` names the numbers on the spot; `report` takes an object with a
+  `report(emit)` as well as a callable; `histogram` (`vtr/telemetry/histogram.hpp`).
+- Known hazard, in place of "A metric takes any number and keeps a `std::uint64_t`.":
+  "A gauge below zero keeps its distance from zero in `value`."
+- Known hazard: "A metric copies its value when it is built, and not its name."
 - A usage guide (`USAGE.md`) and six examples whose output is tested.
 - Known hazards, now in the README; the code is as it was:
   "A metric takes any number and keeps a `std::uint64_t`."

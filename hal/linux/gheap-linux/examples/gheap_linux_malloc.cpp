@@ -14,6 +14,7 @@ using clock_type = std::chrono::steady_clock;
 
 place build(int things) {
   place made;
+  made.reserve(static_cast<std::size_t>(things));
   for (int i = 0; i < things; ++i)
     made.emplace_back(100 + i * 7 % 1901, '.');
   return made;
