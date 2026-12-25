@@ -1536,20 +1536,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 8, time
 
-- [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
-      degrees and a point in time, each in one call.
-      Target example: examples/nmea_target.cpp (new): position, speed and time printed
-      from a serial port in ten lines, with no arithmetic and no nested optional.
-      - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
-        breaks 4: wanted `fix->latitude->degrees()`, in a header of its own, since the
-        firmware uses no floating point here.
-      - `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
-        breaks 1: wanted `if (const auto at = fix->position())`.
-      - `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: wanted
-        `nmea::decode<gga>(s)`.
-      - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
-        `fix->utc(released)`, which corrects the week rollover.
-      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+- [x] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): `nmea::receiver` gives a position
+      in degrees and a point in time, each in one call and with how good it is, from the
+      bytes and the pulse (decision 0249); `decode<gga>(s)`, `degrees`, and decoders for
+      VTG, GLL, GST and TXT. Examples: `nmea_where.cpp`, `nmea_clock.cpp`, `nmea_pulse.cpp`.
       - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.
@@ -1574,21 +1564,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
-- [ ] `servo` ([guide](../libraries/time/servo/USAGE.md)): a loop set up by names and
-      units, that says when it is at its limit and what it refused.
-      Target example: examples/servo_target.cpp (new): the first program with a time
-      constant in seconds of `std::chrono`, one limit, and a line of output when the
-      steering has been at its limit for a minute.
-      - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
-        breaks 3: made for a clock only, and bare numbers; wanted
-        `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
-      - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
-        breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
-        three days of one a second gave the wrong sign in three runs of nine); wanted
-        one that keeps what a new measurement says nothing about.
-      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
-        wanted `steering.limited()`, and a count of the measurements refused.
-      - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
+- [x] `servo` ([guide](../libraries/time/servo/USAGE.md)): `clock_steering` and
+      `controller`, a loop set up by names and units, that says for how long it is at its
+      limit and what it refused; `knob` and `between_steps` (decision 0249). Examples:
+      `steer.cpp`, `servo_valve.cpp`, `servo_knob.cpp`, `servo_between.cpp`.
+      - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
+        level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
       says how sure it is, and whose `phase_noise` can be set alone (today that makes it
@@ -1607,17 +1588,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         and more oscillators are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
-- [ ] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment that can be
-      printed, as a date and a time of day, in UTC or at a fixed offset from it.
-      Target example: examples/timebase_target.cpp (new): the first program without a
-      division or a modulo, and the clock of the timer printed to the nanosecond with no
-      cast.
-      - `of_day / 3600, of_day / 60 % 60,` breaks 1: wanted `timebase::civil(*utc)` with
-        `hour`, `minute` and `second`, or `timebase::format(*utc)`.
-      - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
-        `format`, with the number of digits.
+- [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
+      date and a time of day, in UTC or at a fixed offset from it; and four units whose
+      direction is a word (decision 0249). Examples: `timebase_first.cpp`, without a
+      division, and `timebase_wall.cpp`, a timer's moment to the nanosecond.
       - [x] A time that cannot be converted says why in words.
-      - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1649,41 +1624,30 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
-      of their kind, a step that says what each number is, and any number of outages.
-      Target example: examples/clocksim_target.cpp (new): the first program with no noise
-      parameter in it, and a year with an outage each month.
-      - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
-        breaks 1: wanted `clocksim::watch_crystal`, `tcxo` and `ocxo`, each with a source
-        for its numbers.
-      - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
-        `clock.step(1s, {.steered_by = loop.output()})`.
-      - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
-        without a word; wanted `bool`, as `add_jump` has.
+- [x] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
+      of their kind, each number with its source; `step(s(1), {.steered = rate})`; outages
+      that come again; and `clocksim::bench`, a whole board whose receiver can fail
+      (decision 0249). Examples: `clocksim_first.cpp`, `clocksim_board.cpp`.
+      - [x] `gps.add_outage(hour * 3600, hour * 3600 + 60)` says whether it was kept, and
+        the compiler insists on a look.
       - Holds 3: every noise, fault and receiver property is a field, and the program under
         test is the caller's own.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
-- [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
+- [x] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
-      Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
-      with no noise parameter and nothing for the caller to report back.
-      - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
-        breaks 1: wanted `gpsdo::quartz::ovenized`, and for one receiver what
-        `characterizer` does for several.
-      - `loop.applied(now.request);` breaks 1: wanted
-        `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
-      - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock up to three times a simulated day;
-        wanted `gpsdo::discipline loop(about, times)`.
-      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
-        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
-        to three times it; wanted a loop that estimates it from its innovations'
-        correlation, and reports it.
-      - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-        breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
-      - "receiver time-jump detection from receiver messages" breaks 4: wanted
-        `phase_sample::jumped`.
+      Example: `libraries/time/gpsdo/examples/gpsdo_three.cpp`, the ensemble's time, the
+      steered quartz's and the raw receiver's, each with how good it is.
+      - [x] `gpsdo::clock` (decision 0249): the first program names what stands on three
+        data sheets, the clock knows what the DAC did and the steps of its timer, and
+        finds a lasting error by itself. `good_to` holds in 28 of 30 situations; the guide
+        names the two others.
+      - [x] `gpsdo::ensemble_clock` (decision 0249): several receivers and second clocks
+        beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
+        one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
+        three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
+        `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
         `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
         `vtr/gpsdo/clock_ensemble.hpp member_config`,
@@ -1695,20 +1659,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `vtr/gpsdo/discipline.hpp discipline_config`,
         `vtr/gpsdo/ensemble.hpp ensemble_config`, `vtr/gpsdo/pps.hpp pps_config`,
         `tests/capture_test.cpp`, `tests/clock_ensemble_test.cpp`.
-- [ ] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md)): records that say what
-      they are, times in units, and a program for the Pi.
-      Target example: examples/hatproto_target.cpp (new): the first program without a type
-      check by hand and without a scale factor.
-      - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
-        breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
-      - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
-        `second.time_uncertainty.ns()`.
-      - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
-        for each, for a Pi with only the serial line.
-      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
-        for the Pi.
-      - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md), decision 0249): records
+      that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
+      they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
+      and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
+      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
+        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
 
 ### Batch 9, platform, the machine
 

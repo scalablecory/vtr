@@ -1,0 +1,9 @@
+2.00 h  no pulses: the clock goes on by itself
+2.17 h  the pulses are back
+3.00 h  a pulse was far from where it should be: it is left out
+3.00 h  the pulses have moved: they are left out until they are steady
+3.02 h  the pulses stay where they moved to: the clock goes there, slowly
+5.00 h  the receiver counts its seconds differently: the old count is kept for now
+5.01 h  the receiver counts its seconds as before
+6.00 h  the receiver counts its seconds differently: the old count is kept for now
+6.02 h  the receiver keeps to its other count of the seconds: the clock takes it

@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <optional>
 
+#include <vtr/fmath/fmath.hpp>
 #include <vtr/gpsdo/capture.hpp>
 #include <vtr/timebase/clock_map.hpp>
 
@@ -43,6 +44,10 @@ struct phase_sample {
   bool valid = false;
   std::int64_t second = 0; // GNSS second k
   double phase = 0.0;      // local minus GNSS, s
+
+  // Valid, and the phase is a number. What takes samples asks this: a NaN counts as no
+  // pulse.
+  [[nodiscard]] constexpr bool usable() const noexcept { return valid && fmath::isfinite(phase); }
 };
 
 template <unsigned CounterBits = 32>
@@ -82,7 +87,7 @@ public:
     started_ = false;
     refusing_ = false;
   }
-  // Edges refused as misnumbered since construction.
+  // Edges refused since construction: misnumbered, or with a qErr that is not finite.
   [[nodiscard]] constexpr std::uint64_t refused() const noexcept { return refused_; }
   // The variance of one counter-path capture's quantization (uniform over a count). The
   // TDC path's is the converter's (20 ps rms for the AS6500: 4e-22 s^2).
@@ -145,6 +150,10 @@ private:
     n_last_ = n;
     k_last_ = second;
     resid_last_ = residual;
+    if (qerr && !fmath::isfinite(*qerr)) { // the edge is good, its phase cannot be told
+      ++refused_;
+      return {false, second, 0.0};
+    }
     const double x =
         residual.periods() / static_cast<double>(c_.capture_hz) + qerr.value_or(0.0) - c_.delay;
     return {true, second, x};
