@@ -316,20 +316,6 @@ TEST_CASE("the compiler and the running program derive the same colors") {
   }
 }
 
-TEST_CASE("the compiler finds the room for a crowded set that the running program finds") {
-  static constexpr theme::role_set many{"many", 12};
-  static constexpr auto full =
-      theme::from(0x103b3a)
-          .contrast(theme::level::high)
-          .add(many, theme::distinct()
-                         .clear_of({danger, success, warning, info, accent, second, brand, partner})
-                         .readable_on(surface));
-  static constexpr theme::checked<full> colors;
-  const auto now = theme::derive(full);
-  CHECK_EQ(differing(colors.in_light.colors, now[light]), 0);
-  CHECK_EQ(differing(colors.in_dark.colors, now[dark]), 0);
-}
-
 TEST_CASE("one mode derived alone is the same as in both") {
   for (const auto& each : {theme::from(0x1e88e5).with(dark, danger, 0x7a0019), look}) {
     const auto both = theme::derive(each);

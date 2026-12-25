@@ -32,6 +32,10 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 - 1600 themes over the cube of brand colors, each harmony, and sets of two to eight that
   keep clear of one status color and of four, without a finding.
 
+## theme_checked_test
+
+- Twelve colors that keep clear of eight, by the compiler and as the program runs.
+
 ## theme_check_test
 
 - Each kind of finding from a recipe that breaks one thing, and its line of text;
