@@ -1632,24 +1632,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
 - [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
-      Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
-      with no noise parameter and nothing for the caller to report back.
-      - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
-        breaks 1: wanted `gpsdo::quartz::ovenized`, and for one receiver what
-        `characterizer` does for several.
-      - `loop.applied(now.request);` breaks 1: wanted
-        `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
-      - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock up to three times a simulated day;
-        wanted `gpsdo::discipline loop(about, times)`.
-      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
-        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
-        to three times it; wanted a loop that estimates it from its innovations'
-        correlation, and reports it.
+      Target example: examples/gpsdo_three.cpp (new): the ensemble's time, the steered
+      quartz's and the raw receiver's, each with how good it is.
+      - [x] `gpsdo::clock` (decision 0249): the first program names what stands on three
+        data sheets, the clock knows what the DAC did and the steps of its timer, and
+        finds a lasting error by itself. `good_to` holds in 28 of 30 situations; the guide
+        names the two others.
+      - `about.local = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38};` breaks 1: several
+        receivers still need their quartz in the filter's numbers; wanted
+        `gpsdo::ensemble<4> all({.quartz = gpsdo::quartz::ovenized, ...})`.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-        breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
+        breaks 2: wanted `gpsdo::receiver{.jitter = ns(2.1)}`.
       - "receiver time-jump detection from receiver messages" breaks 4: wanted
-        `phase_sample::jumped`.
+        `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
         `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
         `vtr/gpsdo/clock_ensemble.hpp member_config`,

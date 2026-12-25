@@ -9,6 +9,15 @@ The algorithms of a GPS-disciplined oscillator, independent of its hardware: wha
 PPS captures into a disciplined oscillator, an honest holdover and a judged GNSS source.
 NTP and PTP are not here; they consume the disciplined clock.
 
+- `clock.hpp`: `clock`, the ordinary case whole (decision 0249): a quartz by the name of
+  its kind (`quartz.hpp`), a receiver by its jitter, a timer that catches the pulse and a
+  DAC. One call a second; the code for the DAC comes out, and `status()`: the mode, what
+  happened, and `good_to`, how far it is off at most, 19 times in 20 against the
+  receiver's pulse. `time_at(count)` is the time of any count of the timer, `after(time)`
+  how far it would be off by then alone. It finds out how the DAC pulls
+  (`servo::knob`) and how large the receiver's lasting error is (`lasting.hpp`), and sees
+  to missed calls, a wrapped timer, a jump, and a receiver that miscounts its seconds. It
+  is made of the parts below.
 - `pps.hpp`: `pps_phase<Bits>` turns raw capture-counter values of the GNSS PPS into
   exact phase samples (local minus GNSS, s), with the receiver's qErr and the calibrated
   cable/receiver delay applied; counts are extended from the elapsed GNSS seconds, so
@@ -120,17 +129,25 @@ NTP and PTP are not here; they consume the disciplined clock.
 The caller owns the actuator: it turns `discipline_output::request` into an EFC code or
 NCO addend (`servo`) and reports what was realized with `applied()`.
 
-[USAGE.md](USAGE.md) shows it in use. Examples: `examples/gpsdo_first.cpp` (warm-up, lock,
-eight hours of holdover and recovery), `gpsdo_liar.cpp` (four references of which one
-drifts away, drawn), `gpsdo_learn.cpp` (`characterizer`), `gpsdo_dac.cpp` (from a timer's
-count to a DAC's code, with `servo`), `gpsdo_timer.cpp` (`pps_phase`), `gpsdo_trouble.cpp`
-(a step with one reference, and a drifting one among one to four) and `gpsdo_days.cpp`
-(false alarms and errors, counted over nine simulated days).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/gpsdo_first.cpp` (`clock`
+through warm-up, lock, eight hours of holdover and recovery), `gpsdo_events.cpp` (the same
+told by data sheets, with a receiver that fails in four ways), `gpsdo_liar.cpp` (four
+references of which one drifts away, drawn), `gpsdo_learn.cpp` (`characterizer`),
+`gpsdo_dac.cpp` (from a timer's count to a DAC's code, with `servo`), `gpsdo_timer.cpp`
+(`pps_phase`), `gpsdo_trouble.cpp` (a drifting reference among one to four) and
+`gpsdo_days.cpp` (false alarms and errors, counted over nine simulated days).
 
 Untrusted input: the converter's result registers (`decode_result` and the conversion after it, fuzzed by `gpsdo_capture_fuzz`); otherwise capture counts and measurements, not bytes.
 Footprint gate: `gpsdo_footprint`.
 
 ## Files
+- `include/vtr/gpsdo/clock.hpp`: `clock`, a whole clock with one receiver, one DAC and
+  one timer; `receiver`, `clock_config`, `clock_reading`, `clock_status`, `event`. Its
+  bodies are in `include/vtr/gpsdo/detail/clock_impl.hpp`.
+- `include/vtr/gpsdo/quartz.hpp`: `quartz::ovenized`, `quartz::tcxo`,
+  `quartz::data_sheet`.
+- `include/vtr/gpsdo/lasting.hpp`: `lasting_error`, the receiver's error that lasts, found
+  from the filter's surprises.
 - `include/vtr/gpsdo/capture.hpp`: `tdc_converter`, an AS6500 reading (REFID, TSTOP) to
   exact time against the reference oscillator; `code_density` calibration,
   `skew_calibration`, and the `input_phase` and `frequency_phase` channels.
@@ -146,10 +163,16 @@ Footprint gate: `gpsdo_footprint`.
   noise fits and weights.
 
 ## Ownership, cancellation, allocation
-Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows). A
+Values only; no allocation. A `clock` is about 5 KiB, a `discipline` about 4 of them (the
+monitor's windows). A
 `code_density<1024>` is 8 KiB (a histogram and a table of 4-byte entries per bin).
 
 ## Limits and frames
+- `clock`: a timer of up to 10 GHz that wraps after more than 4 s (`clock_config::valid`;
+  the constructor panics otherwise). A missed or doubled call of `second` is resolved from
+  the count if the next pulse comes within half a wrap; each missed one costs one update
+  of the loop then. The pulse has to stay within 1 ms, and 1e-4 of the time since the last
+  one, of its place in the second: after 60 that do not, the clock starts again there.
 - `pps_phase`: the oscillator's phase must move less than half a counter wrap between
   accepted edges (8.9 s for 32 bits at 240 MHz); `max_offset` bounds the believable
   frequency offset (default 1e-4).
@@ -194,6 +217,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   of its run starts a new run.
 
 ## Known hazards
+- **A quartz's name is a promise too.** `clock` counts on what cheap parts of the name
+  keep. One six times worse lay outside `good_to` in all four runs of 8 hours alone, and
+  inside it for 99% of a day with pulses. `quartz::data_sheet` takes the part's own
+  numbers.
 - **Capture quantization does not average when locked.** A locked oscillator barely moves
   against its own capture clock, so the ±half-count error becomes a slowly varying bias
   (a hanging bridge on the capture side): up to 2.1 ns at 240 MHz. Set
@@ -288,6 +315,9 @@ modelled; use qErr), and averaging times beyond the characterizer's ring.
   under 5 ns rms with qErr; holdover within its predicted bound and recovery; outliers
   and GNSS steps; the temperature bound, the feed-forward (tempco and aging), EFC
   calibration and the dither; the durations are seconds at any update interval.
+- `gpsdo_coverage_test`, 30 situations on `clocksim::bench`, 4 seeds each: how often the
+  truth lay within `good_to`; 95% or more but for the two that the guide names.
+- `gpsdo_clock_test`: the events of a bad day in order, missed calls, refused codes.
 - `gpsdo_ensemble_test`, clocksim oscillators with fixed seeds: each ensemble result
   against its closed form (groups, steering, gaps, step attribution) and the
   characterizer's fits.

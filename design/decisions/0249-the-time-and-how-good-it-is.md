@@ -167,18 +167,24 @@ does not grow by a byte.
     do not. `status().lasting` reports it. The loop allows the smaller of what it finds now
     and what it had found an hour ago, so that a receiver that begins to lie does not
     teach it to believe the lie. A program that knows the size says `.lasting = ns(1)`,
-    and then nothing is searched.
+    and then nothing is searched. A quartz can find it only if it is steadier than the
+    pulses for five minutes or more. A TCXO is not: the filter follows the lasting error,
+    and no surprise is left of it. There the clock always takes it to be as large as the
+    jitter.
   - *What it tells:* `status()` with the mode, `good_to`, the last event in words, how
     near the DAC is to its end, and `blind_below`, the size of a jump that it cannot see
-    now ("cannot see a jump under 3 ns"); `after(time)`, how far off it would be if GPS
-    went now;
+    now ("cannot see a jump under 18 ns"): what is allowed for the lasting error and the
+    timer's step, and five deviations, where a single pulse is refused. The filter takes
+    up a smaller jump before the monitor is sure of it: of 12 jumps of 10 ns one was
+    noticed, of 12 ns all. `after(time)`, how far off it would be if GPS went now;
     `time_at(count)`, the time of any count of its timer, for a time stamp.
   - *When the receiver goes away* it goes on, with the ageing that it learned, and
-    `good_to` grows. *When the pulse jumps* it is left out for a minute, and followed at
-    5 ns a second if it stays; `phase_sample::jumped`, for a receiver that says so itself,
-    leaves it out at once. *When only the number of the second is wrong* the pulse is
-    still good, and the steering uses it. The name changes after 60 seconds that agree
-    with each other, and the event says so.
+    `good_to` grows. *When the pulse jumps* it is left out for a minute, and followed at 5
+    ns a second if it stays. (A `jumped` in the reading, for a receiver that says so
+    itself, is not built: no receiver in the tree reports it, and a jump beyond
+    `blind_below` is refused at its first pulse anyway.) *When only the number of the
+    second is wrong* the pulse is still good, and the steering uses it. The name changes
+    after 60 seconds that agree with each other, and the event says so.
   - *The kinds of quartz* are what a cheap part of the name keeps, and not a good one:
 
     | | at 1 s | in the long run | from |
@@ -188,8 +194,8 @@ does not grow by a byte.
 
     `quartz::data_sheet({.at_1_s = 1e-12, .at_1000_s = 1e-12})` takes the part's own
     numbers, in the way that data sheets print them (the Allan deviation).
-  - The loop below it keeps its calls. `discipline::update(seen, set)` spares
-    `applied()`.
+  - The loop below it keeps its calls. An `update(seen, set)` that spares `applied()` is
+    not built: with `clock` there, only a program that wants the parts calls the loop.
 - **20. The three times apart: `gpsdo::ensemble`**, in `<vtr/gpsdo/ensemble_clock.hpp>`,
   is `clock_ensemble` in the same words, and it is the owner's own clock: "ensemble clock
   VS steered OCXO vs GNSS raw", as something better than picking the best of them.
@@ -306,8 +312,8 @@ says what the figure does not cover.
 | | bytes, estimated | grows with |
 |---|---|---|
 | `nmea::receiver` | 808 | the longest sentence |
-| `gpsdo::clock` | 4900, of which `discipline` 4232 | nothing |
-| the search for a lasting error in it | 60 | nothing |
+| `gpsdo::clock` | 4984 (measured, 64 bits), of which `discipline` 4232 | nothing |
+| the search for a lasting error in it | 80 | nothing |
 | `outliers<31>` | 800 | the window |
 | `steadiness<10'000>` | 263,000 | twice the longest span, to a power of two |
 | `left_alone<14'400, 3600>` | 1,312,000 | both, together, to a power of two |

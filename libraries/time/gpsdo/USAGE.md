@@ -5,9 +5,9 @@ each single pulse jitters, the antenna falls off the roof, and a receiver can be
 wrong. A good quartz is the opposite: smooth from second to second, and a little more off
 each day. Together they make a clock that is better than either.
 
-This library is the mathematics of such a clock. You bring the times of the pulses and
-something to steer the quartz with. It tells you how far to turn, whether to believe the
-receiver, and how far off you will be by tomorrow if the antenna is gone. And when you
+This library is that clock. You bring the pulses, and a voltage that pulls the quartz. It
+turns the voltage, decides whether to believe the receiver, and says how far off it is at
+most, now and by tomorrow if the antenna is gone. And when you
 have several receivers and one of them begins to lie, so slowly that no single pulse looks
 wrong, you still get the right time:
 
@@ -15,105 +15,122 @@ wrong, you still get the right time:
 
 ## A first program
 
-Fourteen hours of a clock, eight of them without GPS. The quartz and the receiver are
-simulated by [clocksim](../clocksim/USAGE.md). A real one runs the same loop; a timer and
-a DAC take their places [further down](#from-the-pulse-to-the-dac):
+[clocksim](../clocksim/USAGE.md) plays the board. Yours has the same functions: what the
+timer caught, what the receiver sent, and one that sets the DAC.
 
 <!-- example: examples/gpsdo_first.cpp -->
 ```cpp
-// Makes a quartz as good as GPS, takes the antenna away for eight hours, and compares how far off
-// the clock then is with what the library had promised. Quartz and receiver are simulated.
+// A clock that follows a GPS receiver, for fourteen hours, eight of them without it. The board is
+// simulated: a quartz in an oven, a DAC whose voltage pulls it, a timer that the quartz runs and
+// that catches the receiver's pulse, and a serial line for the receiver's sentences.
+#include <cmath>
 #include <cstdio>
-#include <vtr/clocksim/clocksim.hpp>
-#include <vtr/gpsdo/discipline.hpp>
+#include <vtr/clocksim/bench.hpp>
+#include <vtr/gpsdo/clock.hpp>
+#include <vtr/nmea/receiver.hpp>
 
-namespace clocksim = vtr::clocksim;
-namespace gpsdo = vtr::gpsdo;
+using namespace vtr;
+using timebase::ns, timebase::s;
 
 int main() {
-  clocksim::oscillator quartz({.y0 = 2e-8, .noise = {.q1 = 1e-24, .q2 = 1e-29}}, 7);
-  clocksim::gnss_receiver gps({}, 107);
-  const int hour = 3600;
-  if (!gps.add_outage(4 * hour, 12 * hour))
+  gpsdo::clock clock({
+      .quartz = gpsdo::quartz::ovenized,
+      .receiver = {.jitter = ns(5)}, // its data sheet, "1PPS accuracy"
+      .timer_hz = 240'000'000,
+      .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)}, // the DAC
+  });
+  nmea::receiver gps({.released = {2026, 12, 24}}); // no date that it sends can be older
+
+  clocksim::bench board({.quartz = clocksim::quartz::ocxo}, 7);
+  if (!board.gps().add_outage({.from = s(4 * 3600), .lasting = s(8 * 3600)}))
     return 1;
+  board.stop_after(s(14 * 3600));
 
-  gpsdo::discipline_config about;
-  about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared
-  about.measurement_variance = 2.1e-9 * 2.1e-9;         // a pulse is off by about 2 ns
-  gpsdo::discipline loop(about);
+  auto before = clock.status().mode;
+  while (board.next_second()) {
+    gps.feed(board.received(), board.now());
+    clock.second({.caught = board.caught(),
+                  .correction = board.correction(), // if your receiver reports one
+                  .name = gps.second(board.now())},
+                 [&](std::int64_t code) { return board.set_dac(code); });
 
-  auto mode = gpsdo::mode::warmup;
-  for (int second = 0; second < 14 * hour; ++second) {
-    // What you measure: the quartz's time at the pulse, less the time the pulse stands for.
-    const auto pulse = gps.pps(second);
-    const double seen = quartz.phase() + pulse.error + pulse.qerr;
-    const auto now = loop.update({.valid = pulse.valid, .second = second, .phase = seen});
-    loop.applied(now.request);
-
-    if (now.m != mode) {
-      const char* names[] = {"warming up", "closing in", "locked", "on its own", "coming back"};
-      std::printf("%2d:%02d  %-11s  off by %5.1f ns\n", second / hour, second % hour / 60,
-                  names[int(now.m)], (quartz.phase() + loop.output_offset()) * 1e9);
-      mode = now.m;
-    }
-    if (second == 4 * hour - 1)
-      std::printf("       if GPS goes now, in 8 hours it will be within %.0f ns\n",
-                  3 * loop.holdover_sigma(8 * hour) * 1e9);
-    quartz.step(1, 25, 0, loop.steering());
+    const auto& now = clock.status();
+    if (now.seconds == 4 * 3600)
+      std::printf("       alone for 8 hours it would be good to %.0f ns\n",
+                  clock.after(s(8 * 3600)).ns());
+    const auto time = clock.time_at(board.count());
+    if (now.mode != before && time)
+      std::printf("%2d:%02d  %-12s good to %6.1f ns, off by %6.1f ns\n", int(now.seconds / 3600),
+                  int(now.seconds / 60 % 60), describe(now.mode), now.good_to.ns(),
+                  std::fabs(board.off(*time).ahead().ns())); // which only a simulation knows
+    before = now.mode;
   }
 }
 ```
 
 <!-- output: examples/gpsdo_first.out -->
 ```text
- 0:10  closing in   off by  -0.2 ns
- 0:18  locked       off by   0.5 ns
-       if GPS goes now, in 8 hours it will be within 51 ns
- 4:00  on its own   off by   0.1 ns
-12:00  coming back  off by  -6.6 ns
-12:05  locked       off by  -2.6 ns
+ 0:42  closing in   good to   11.6 ns, off by    0.4 ns
+ 0:48  locked       good to   11.1 ns, off by    0.1 ns
+       alone for 8 hours it would be good to 2551 ns
+ 4:00  on its own   good to    4.7 ns, off by    1.4 ns
+12:00  coming back  good to  812.8 ns, off by  798.6 ns
+12:21  locked       good to   15.2 ns, off by   10.9 ns
 ```
 
-Once a second: how far the quartz is from the pulse goes in, and the change of frequency
-that you should make comes out. Make it with whatever turns your quartz, and tell with
-`applied` what you really did. When there is no pulse, call `update` all the same with
-`valid` false; it goes on steering for the ageing that it has learned.
+Call `second` once a second, also when there was no pulse. Then the clock goes on by
+itself, with the ageing that it has learned. It waits for the oven first, about forty
+minutes here. What the DAC does to the quartz, and which code is right, it finds out:
+`.pull` is how far the data sheet says the quartz goes from the middle of the range to its
+end, and half of that, or a half more, is fine, if it still reaches.
 
-`pulse.qerr` is what the receiver itself says about this pulse: it can only place one on a
-tick of its own clock, and many report by how much that missed. If yours does not, set
-`about.monitor.bias_allowance` to half such a tick, 4 ns here. Without either, this clock
-left the lock 4 to 15 times a day and was up to 12 ns off.
+What time is it? `clock.time_at(count)` answers for any count of the timer: that of a
+photon, a packet, or your own output. The answer is a
+[`timebase::instant`](../timebase/USAGE.md), or nothing as long as no pulse has had a
+name. [nmea](../nmea/USAGE.md) gives the name.
 
-A clock that starts more than 1 us off would take long to be steered right, so once,
-before the first lock, `now.phase_step` may ask you to move your output by that much
-instead. Go on measuring `seen` against the quartz as before, which has not moved: the
-library adds the step itself. The time at your output is that of the quartz plus
-`loop.output_offset()`.
-
-After eight hours alone the clock is 7 ns off. The promise of 51 is three times the
-expected error, and it is only as good as `about.ocxo`, the numbers that describe the
-quartz. Record yours for a day beside something better:
-[stability](../stability/USAGE.md) says how it wanders, and `fit_noise` of
-[estimation](../estimation/USAGE.md) makes these numbers from that. With several receivers
-the library [learns them itself](#ask-four-receivers-and-let-one-lie).
-
-`quartz.step` lets the simulated quartz run for a second, at 25 C, steered as the loop has
-asked so far; yours runs by itself. Link `vtr::gpsdo`, and `vtr::clocksim` for as long as
-you simulate.
-
-A good receiver like this one is refused by mistake about twice a year: 31 times in 6000
-simulated days. That needs an honest `measurement_variance`, so round the pulse error up:
-told 10% too small, the loop refused a good receiver once in 37 days, and told 20% too
-small, once in 1.7 days. Told too large, it only notices a real fault later.
-
-Also, each pulse here misses on its own. The error of a real receiver can also last, for
-minutes, as satellites come and go. With 1 ns of that, the loop refused GPS 66 to 82 times
-a day (`examples/gpsdo_days.cpp`). Set `bias_allowance` to three times such an error, and
-add its square to `measurement_variance`: then it never did in nine days. This has a
-price. With 3 ns allowed, a jump of 5 ns is still noticed within a minute and a half, but
-one of 2 ns is not, nor in most tries a drift of 0.01 ns each second.
-
+Link `vtr::gpsdo` and `vtr::nmea`, and `vtr::clocksim` for as long as you simulate.
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## What `good_to` promises
+
+`status().good_to` is how far the clock is off at most, 19 times in 20. It grows while
+there is no GPS, and `clock.after(time)` says how far it will have grown. What it does not
+know it assumes to be as in cheap parts, so the more you tell, the smaller it gets:
+
+<!-- example: examples/gpsdo_events.cpp#sheet -->
+```cpp
+gpsdo::clock clock({
+    .quartz = gpsdo::quartz::data_sheet({.at_1_s = 4e-11, .at_1000_s = 6e-12}),
+    .receiver = {.jitter = ns(2.1), .lasting = ns(1)},
+    .timer_hz = 240'000'000,
+    .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)},
+});
+```
+
+It is counted against the pulse. **A clock is as good as its one receiver is**: a receiver
+that drifts away slowly takes the clock with it, and so does the cable of its antenna, 5 ns
+for each metre. Say how long the cable is, `.cable = ns(50)` for ten metres. A receiver
+that reports no `correction` lets each pulse wait for the next tick of its clock: add half
+a tick to `.cable`.
+
+In simulated days the clock kept the promise in 28 of 30 situations, among them: the first
+hour, 8 hours alone, coming back from them, a receiver that jumps, a DAC that pulls half of
+what it should (`tests/gpsdo_coverage_test.cpp`). These two it did not keep:
+
+- **A quartz that is worse than its name.** `ovenized` and `tcxo` are what cheap parts of
+  that name keep. One six times worse was off by 2 to 9 times `good_to` after 8 hours alone.
+  With pulses the promise held. With the numbers of its data sheet, "short term stability"
+  or "Allan deviation", it holds again.
+- **A TCXO, and a receiver whose error lasts.** As satellites come and go, a receiver is off
+  by the same nanosecond or three for minutes. A quartz in an oven is steady enough to
+  notice, so the clock finds out how large that is, in some hours, and allows for it:
+  `status().lasting`. A TCXO is not, and its clock takes the lasting error to be as large as
+  the jitter. With 3 ns where it took 2.1, the promise held 94 times in 100. If you know
+  better, tell, as above.
+
+A jump of the receiver that is smaller than `status().blind_below` may be taken for the
+truth. That is some 20 ns, for the same reason: pulses that are off by a little are normal.
 
 ## Ask four receivers, and let one lie
 
@@ -212,16 +229,18 @@ Cables of different length make receivers disagree by 5 ns for each metre. Subtr
 you know. For the rest set `bias_variance`, the square of how large it may be in seconds,
 for all members but one; that one is what the others are measured by.
 
-## From the pulse to the DAC
+## The same clock from its parts
 
-On a board there is no `seen` and no quartz that takes a frequency. There is a timer that
-the pulse has caught, and a DAC whose voltage pulls the quartz. This is the whole way from
-the one to the other:
+`clock` is made of parts that you can have without it: when the quartz takes a frequency
+instead of a voltage, or when you know its noise better than any data sheet. `pps_phase`
+makes a time out of the timer's count, `discipline` says how to change the frequency, and
+[servo](../servo/USAGE.md) knows what the DAC does. You tell the loop what you really did,
+with `applied`:
 
 <!-- example: examples/gpsdo_dac.cpp#dac -->
 ```cpp
 gpsdo::discipline_config about;
-about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // the quartz, as in the first program
+about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared
 about.measurement_variance = 2.4e-9 * 2.4e-9;         // the pulse, and the timer's 4 ns steps
 about.monitor.bias_allowance = 2.1e-9;                // half such a step, see below
 about.max_steer = 1e-7;                               // the DAC can do no more
@@ -269,6 +288,14 @@ A timer at 240 MHz sees steps of 4 ns, and once the clock is locked, their error
 averages out, because each pulse falls on the same place between two ticks. That is what
 `bias_allowance` tells the loop. Without it, it left the lock up to three times in each of
 nine simulated days and was up to 6 ns off; with it, never, and up to 3.
+
+Two more things that `gpsdo::clock` sees to and that are yours here. An error of the
+receiver that lasts for minutes looks like a fault: with 1 ns of it the loop refused GPS 66
+to 82 times a day. Add three times that error to `bias_allowance` and its square to
+`measurement_variance`, and it never did in nine days (`examples/gpsdo_days.cpp`). And a
+clock that starts more than 1 us off would take long to be steered right, so once, before
+the first lock, `now.phase_step` asks you to move your output instead. Go on measuring as
+before: the time at your output is that of the quartz plus `loop.output_offset()`.
 
 ## Start from a timer
 
@@ -318,38 +345,70 @@ a chip that sees picoseconds, the AS6500.
 
 ## When it goes wrong
 
-**One receiver jumps, and there is no other.** Then there is nothing to compare it with:
+**The receiver fails.** `status().event` is what happened in the last second, and
+`describe` says it in words. This breaks a receiver in four ways:
 
-<!-- example: examples/gpsdo_trouble.cpp#jump -->
+<!-- example: examples/gpsdo_events.cpp#break -->
 ```cpp
-clocksim::oscillator quartz({.noise = wander}, 7);
-clocksim::gnss_receiver gps({}, 107);
-if (!gps.add_jump(7200, 1e-6)) // after two hours each pulse is 1 us late
-  return;
+const auto hour = [](int n) { return s(n * 3600); };
+auto& gps = board.gps();
+if (!gps.add_outage({.from = hour(2), .lasting = s(600)}))
+  return 1;
+if (!gps.add_jump({.from = hour(3), .later_by = timebase::us(1)}))
+  return 1;
+gps.miscount({.from = hour(5), .lasting = s(30), .by = 1});
+gps.leap_second_at(hour(6));
+board.stop_after(hour(7));
 
-gpsdo::discipline_config about;
-about.ocxo = wander;
-about.measurement_variance = pulse_variance;
-gpsdo::discipline loop(about);
-for (std::int64_t second = 0; second <= 10800; ++second) {
-  const auto pulse = gps.pps(second);
-  const auto now = loop.update({pulse.valid, second, quartz.phase() + pulse.error + pulse.qerr});
-  loop.applied(now.request);
-  if (second == 7199 || second == 7250 || second == 7500 || second == 10800)
-    std::printf("second %5lld: GPS is %s, off by %.0f ns\n", static_cast<long long>(second),
-                now.used ? "used" : "refused",
-                std::fabs(quartz.phase() + loop.output_offset()) * 1e9);
-  quartz.step(1, 25, 0, loop.steering());
+auto last = gpsdo::event::none;
+while (board.next_second()) {
+  from_gps.feed(board.received(), board.now());
+  clock.second({.caught = board.caught(),
+                .correction = board.correction(),
+                .name = from_gps.second(board.now())},
+               [&](std::int64_t code) { return board.set_dac(code); });
+
+  const auto& now = clock.status();
+  if (now.event != last && now.event != gpsdo::event::none)
+    std::printf("%.2f h  %s\n", double(now.seconds) / 3600, describe(now.event));
+  last = now.event;
 }
 ```
 
+<!-- output: examples/gpsdo_events.out -->
+```text
+2.00 h  no pulses: the clock goes on by itself
+2.17 h  the pulses are back
+3.00 h  a pulse was far from where it should be: it is left out
+3.00 h  the pulses have moved: they are left out until they are steady
+3.02 h  the pulses stay where they moved to: the clock goes there, slowly
+5.00 h  the receiver counts its seconds differently: the old count is kept for now
+5.01 h  the receiver counts its seconds as before
+6.00 h  the receiver counts its seconds differently: the old count is kept for now
+6.02 h  the receiver keeps to its other count of the seconds: the clock takes it
+```
+
+It refuses the new time for a minute. If the receiver stays with it, the clock goes there
+without a step, because it might as well be the old time that was wrong. It moves by at
+most 5 ns each second: a jump of some microseconds takes less than an hour, one of 100
+takes more than five. Meanwhile `good_to` contains the way that is left, and `status().off`
+is that way alone. If you would rather stop than follow, stop at `gpsdo::event::followed`.
+
+At hour 6 a leap second comes that the program has never heard of, and that looks like a
+receiver that miscounts and stays with it. Give `nmea::receiver` a table that has it.
+
+**The DAC cannot do it.** `status().knob_used` goes to 1 as the code goes to an end of the
+range, and there the event is `dac_at_its_end`. The quartz is too far off for its DAC, or
+has aged for too long.
+
+**It gets warm.** Give `second` the temperature of the quartz, `.celsius`, if you have it:
+while that changes, a clock without pulses promises less.
+
+**A receiver drifts away**, too slowly for any single pulse to look wrong. One receiver
+takes the clock with it, as far as this in an hour and a half:
+
 <!-- output: examples/gpsdo_trouble.out -->
 ```text
-second  7199: GPS is used, off by 0 ns
-second  7250: GPS is refused, off by 0 ns
-second  7500: GPS is used, off by 545 ns
-second 10800: GPS is used, off by 999 ns
-
 the worst of nine tries, in ns
 lie grows by  one receiver     two   three   four
 1.000 ns/s         5399.1     0.3     0.3    0.3
@@ -358,36 +417,24 @@ lie grows by  one receiver     two   three   four
 0.001 ns/s            5.7     5.6     0.7    0.5
 ```
 
-It refuses the new time for a minute. If the receiver stays with it, the library goes
-there without a step, because it might as well be the old time that was wrong. It moves by
-at most 5 ns each second: a jump of some microseconds takes less than an hour, one of 100
-takes more than five. If you would rather stop than follow, look at `now.phase` when the
-mode becomes `recovery`: it is how far the new time is from the old, 1 us here, and a few
-nanoseconds after a false alarm. `now.last_fault` alone does not tell the two apart;
-`describe` has its text for a log.
-
-**Two receivers disagree.** The table shows how far a lie gets in an hour and a half. With
-two, only the quartz can say which one moves, and it can say so only of a lie that is
+With two, only the quartz can say which one moves, and it can say so only of a lie that is
 faster than its own wandering. At 0.001 ns each second it could not: in 58 of 60 simulated
 days the answer ended more than 20 ns off. With a quartz ten times as restless as this
 one, a lie of 0.01 went through in 17 of 60 days, by up to 640 ns. So two are not enough
 for a clock that must be right. With four and the restless quartz, in 30 days with either
 lie, the answer stayed within 1 ns.
 
-**The quartz is not as good as you said.** Then its own wandering looks like a fault of
-GPS, and the loop refuses pulses again and again. Heat does this too. Give `update` the
-temperature as a second argument and set `tempco_bound`.
-
-A `clock_ensemble` whose configuration contradicts itself stops the program; ask
+A `clock` or a `clock_ensemble` whose configuration contradicts itself stops the program; ask
 `gpsdo::clock_ensemble<4>::valid(about)` first if the numbers come from a file.
 What you left out is not noticed: without `about.local` it takes the quartz to be perfect,
 and `discipline` without `measurement_variance` the pulses.
 
 ## Testing your program
 
-Put `clocksim` where the hardware goes, as all the programs here do, and break something:
-`add_outage`, `add_jump`, `jump_frequency`. The number of receivers that you need is a
-question you can answer the same way. The lower half of the table above comes from this:
+Put `clocksim` where the hardware goes, as all the programs here do, and break something.
+How often `good_to` is true for your quartz and your receiver you can count there. The
+number of receivers that you need is a question you can answer the same way. The table
+above comes from this:
 
 <!-- example: examples/gpsdo_trouble.cpp#worst -->
 ```cpp
@@ -429,21 +476,14 @@ only simulated quartzes and receivers, never a real one.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
-  breaks 1: nobody knows these for the quartz on the desk. Wanted:
-  `gpsdo::quartz::ovenized`, and for a clock with one receiver what `characterizer` does
-  for several.
-- `loop.applied(now.request);` breaks 1: forget it, and the loop does not know what you
-  did. Wanted: `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
-- `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows the steps of its
-  timer, and you have to say them again. Wanted: `gpsdo::discipline loop(about, times)`.
-- "An error that lasts looks like a fault" breaks 3: you have to know how large such errors
-  are, and no data sheet says it. Wanted: a loop that finds out while it runs, and says so.
+- `about.local = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38};` breaks 1: `clock` takes its
+  quartz by name, and several receivers still need it in the filter's numbers. Wanted:
+  `gpsdo::ensemble<4> all({.quartz = gpsdo::quartz::ovenized, ...})`.
 - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-  breaks 2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = 2.1e-9}`.
+  breaks 2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = ns(2.1)}`.
 - "receiver time-jump detection from receiver messages" breaks 4: a receiver that
   says it has moved its time is found out from its pulses only, after they were refused.
-  Wanted: `phase_sample::jumped`.
+  Wanted: `clock_reading::jumped`.
 - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`.
 - Held by the release check: `vtr/gpsdo/capture.hpp density_config`.
 - Held by the release check: `vtr/gpsdo/capture.hpp frequency_config`.

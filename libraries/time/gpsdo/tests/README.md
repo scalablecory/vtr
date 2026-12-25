@@ -5,6 +5,31 @@ mutations are in `mutations.json` (`tools/mutate.py --spec
 libraries/time/gpsdo/tests/mutations.json`), each killed by the `gpsdo_capture_test` case
 its filter names. The clock ensemble's and the disciplining loop's are still prose, below.
 
+## gpsdo_coverage_test and gpsdo_clock_test
+
+`tests/gpsdo_coverage_test.cpp` prints its table: how often the truth lay within `good_to`
+of a `gpsdo::clock` on `clocksim::bench`, every second of the hours in question, 4 seeds
+a row (linux-clang, a receiver with 2 ns of jitter):
+
+| | inside |
+|---|---|
+| the first hour, oven and TCXO | 100%, 100% |
+| hours 1 to 12: oven, a good one, a poor one; TCXO, a poor one | 100% each |
+| the same, a quartz six times worse than `ovenized` | 99.1% |
+| an error that lasts, oven: 1 ns, 3 ns, 3 ns told | 100%, 98.9%, 99.9% |
+| the same, TCXO: 1 ns, 3 ns told, 3 ns | 100%, 98.4%, **94.6%** |
+| 1 hour alone, oven and TCXO | 100%, 100% |
+| the eighth hour alone, oven, poor oven, poor TCXO | 100% each |
+| the same, the quartz worse than its name; told by its data sheet | **0%**, 100% |
+| two hours after 8 hours alone, oven and TCXO | 100%, 100% |
+| after a jump of 1 us, oven and TCXO; of 20 ns, oven | 100% each |
+| a 10 MHz timer; a DAC that pulls 1.33 or 0.5 of its data sheet; no corrections | 100% each |
+
+`tests/gpsdo_clock_test.cpp`: the events and modes of a day with an outage, a jump and a
+miscount, in order and nothing besides; no refusal in nine days with 0, 1 and 3 ns that
+last; 8 of 8 jumps of 1.1 times `blind_below` noticed and none of a quarter of it; the
+forecast of 8 hours within 5% of what came. Mutations of both: `mutations.json`.
+
 ## gpsdo_test
 
 `tests/gpsdo_test.cpp`, against the simulated twin (`clocksim`, fixed seeds):

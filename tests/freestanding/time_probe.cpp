@@ -1,8 +1,10 @@
 // The time libraries' templates and inline code, compiled freestanding for every no-OS
 // preset, the 32-bit ones included (decision 0249).
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
+#include <vtr/gpsdo/clock.hpp>
 #include <vtr/nmea/receiver.hpp>
 #include <vtr/servo/between_steps.hpp>
 #include <vtr/servo/clock_steering.hpp>
@@ -34,6 +36,19 @@ double clock_steered(double behind_ms) {
   knob.learn(20'000, rate);
   return static_cast<double>(dac.next(knob.setting_for(rate)) + knob.code_for(rate));
 }
+double clock_kept(std::uint64_t caught) {
+  using namespace vtr::gpsdo;
+  vtr::gpsdo::clock kept(
+      {.quartz = quartz::ovenized,
+       .receiver = {.jitter = timebase::ns(5)},
+       .timer_hz = 240'000'000,
+       .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)}});
+  std::int64_t set = 0;
+  kept.second({.caught = caught}, [&](std::int64_t code) { set = code; });
+  const auto time = kept.time_at(caught);
+  return kept.status().good_to.ns() + kept.after(timebase::s(60)).ns() +
+         static_cast<double>(set + (time ? 1 : 0));
+}
 std::size_t moment_shown(const timebase::utc_time& utc) {
   return timebase::format(utc, {.digits = 9, .minutes_east = 60}).view().size();
 }
@@ -41,6 +56,7 @@ std::size_t moment_shown(const timebase::utc_time& utc) {
 
 extern "C" double vtr_time_probe(const timebase::utc_time* utc);
 extern "C" double vtr_time_probe(const timebase::utc_time* utc) {
-  return units_read() + clock_steered(static_cast<double>(utc->posix)) +
-         static_cast<double>(moment_shown(*utc)) + receiver_asked("$GPRMC,1*00\r\n", {utc->posix});
+  return units_read() + clock_kept(static_cast<std::uint64_t>(utc->posix)) +
+         clock_steered(static_cast<double>(utc->posix)) + static_cast<double>(moment_shown(*utc)) +
+         receiver_asked("$GPRMC,1*00\r\n", {utc->posix});
 }

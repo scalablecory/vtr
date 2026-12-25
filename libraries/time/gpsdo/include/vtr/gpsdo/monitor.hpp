@@ -132,6 +132,8 @@ public:
     return v;
   }
 
+  // From now on another monitor_config::bias_allowance.
+  void allow(double bias) noexcept { c_.bias_allowance = bias; }
   [[nodiscard]] source_state state() const noexcept { return state_; }
   // The caller re-aligned after a reacquire: back to healthy.
   void accept() noexcept {

@@ -1,11 +1,11 @@
-// Shows what a receiver that jumps does to one clock, and how many receivers it takes to notice.
+// Shows how far a receiver that drifts away takes the time with it, and how many receivers it
+// takes to notice.
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vtr/clocksim/clocksim.hpp>
 #include <vtr/gpsdo/clock_ensemble.hpp>
-#include <vtr/gpsdo/discipline.hpp>
 
 namespace clocksim = vtr::clocksim;
 namespace gpsdo = vtr::gpsdo;
@@ -13,30 +13,6 @@ namespace gpsdo = vtr::gpsdo;
 namespace {
 constexpr vtr::estimation::clock_noise wander{.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38};
 constexpr double pulse_variance = 2.1e-9 * 2.1e-9;
-
-void jump() {
-  // guide: jump
-  clocksim::oscillator quartz({.noise = wander}, 7);
-  clocksim::gnss_receiver gps({}, 107);
-  if (!gps.add_jump(7200, 1e-6)) // after two hours each pulse is 1 us late
-    return;
-
-  gpsdo::discipline_config about;
-  about.ocxo = wander;
-  about.measurement_variance = pulse_variance;
-  gpsdo::discipline loop(about);
-  for (std::int64_t second = 0; second <= 10800; ++second) {
-    const auto pulse = gps.pps(second);
-    const auto now = loop.update({pulse.valid, second, quartz.phase() + pulse.error + pulse.qerr});
-    loop.applied(now.request);
-    if (second == 7199 || second == 7250 || second == 7500 || second == 10800)
-      std::printf("second %5lld: GPS is %s, off by %.0f ns\n", static_cast<long long>(second),
-                  now.used ? "used" : "refused",
-                  std::fabs(quartz.phase() + loop.output_offset()) * 1e9);
-    quartz.step(1, 25, 0, loop.steering());
-  }
-  // guide: end
-}
 
 // guide: worst
 // How far one liar among `Receivers`, `rate` seconds further off each second, moves the answer.
@@ -76,8 +52,7 @@ double worst_of_nine(double rate) {
 } // namespace
 
 int main() {
-  jump();
-  std::puts("\nthe worst of nine tries, in ns\nlie grows by  one receiver     two   three   four");
+  std::puts("the worst of nine tries, in ns\nlie grows by  one receiver     two   three   four");
   for (const double rate : {1e-9, 1e-10, 1e-11, 1e-12})
     std::printf("%5.3f ns/s %14.1f %7.1f %7.1f %6.1f\n", rate * 1e9, worst_of_nine<1>(rate),
                 worst_of_nine<2>(rate), worst_of_nine<3>(rate), worst_of_nine<4>(rate));

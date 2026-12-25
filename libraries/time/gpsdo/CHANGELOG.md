@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `clock` (`clock.hpp`, decision 0249): a whole clock with one receiver, one DAC and one
+  timer, told in the words of three data sheets. `status().good_to` holds 19 times in 20;
+  the two situations found in which it does not are in the guide. With it `quartz`
+  (`quartz.hpp`), `lasting_error` (`lasting.hpp`), and `describe` for a `mode` and an
+  `event`. The guide begins with it, and `gpsdo_events` is new.
+- `discipline` gained `expect`, `doubt_frequency` and `source`, and `source_monitor`
+  gained `allow`, all for `clock`. What was there gives the same results.
+- Hazard named in the README: "A quartz's name is a promise too".
 - A sample whose phase is a NaN or an infinity counts as no pulse in `discipline`,
   `clock_ensemble` and `ensemble`; it became the clock's phase for good
   before, in a loop that went on saying that it was locked. `discipline::not_finite()`
