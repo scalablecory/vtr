@@ -587,8 +587,18 @@ function(vtr_example)
     set(command ${A_NAME})
     if(A_OUTPUT)
       set(driver "")
+      set(program ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
       if(A_DRIVER)
         set(driver ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${A_DRIVER})
+        if(CMAKE_CROSSCOMPILING_EMULATOR)
+          # One word that runs the program, so that no driver has to tell where the
+          # emulator's words end and its own arguments begin.
+          set(program ${CMAKE_CURRENT_BINARY_DIR}/emulated/${A_NAME})
+          list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "' '" emulator)
+          file(GENERATE OUTPUT ${program}
+            CONTENT "#!/bin/sh\nexec '${emulator}' '$<TARGET_FILE:${A_NAME}>' \"$@\"\n"
+            FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        endif()
       endif()
       set(status "")
       if(DEFINED A_STATUS)
@@ -596,8 +606,7 @@ function(vtr_example)
       endif()
       # ctest puts the emulator only before a command that is itself a target.
       set(command ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/usage/run_example.py ${status}
-        ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver}
-        ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
+        ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver} ${program})
     endif()
     add_test(NAME ${A_NAME}_runs COMMAND ${command} ${A_ARGS})
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
