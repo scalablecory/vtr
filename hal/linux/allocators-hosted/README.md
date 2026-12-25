@@ -82,7 +82,8 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 ## Verification
 
 - `tests/mmap_provider_test.cpp`: the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`) and large alignments.
+  (`vtr/allocators/testing/provider_contract.hpp`), large alignments, and threads that share
+  a provider.
 - `allocators_hosted_huge_test` (10 cases): both providers against the provider and paging
   contracts on the running kernel; decommitted pages gone from the resident set; the
   requests made with transparent huge pages on, off and refused, that setting read once a

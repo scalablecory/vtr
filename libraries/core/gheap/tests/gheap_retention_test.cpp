@@ -21,6 +21,13 @@ using timed =
     gheap::heap_policy<alloc::concurrent, gheap::hardened, gheap::huge_page_shape, test_clock>;
 using untimed = gheap::heap_policy<alloc::concurrent, gheap::hardened>;
 
+// std::shuffle in one order for all: the standard libraries' own differ, and the counts here
+// depend on it.
+void shuffle(std::vector<void*>& blocks, std::mt19937_64& random) {
+  for (std::size_t left = blocks.size(); left > 1; --left)
+    std::swap(blocks[left - 1], blocks[random() % left]);
+}
+
 // One heap, and the blocks a program has of it.
 template <class Policy = timed>
 struct program : one_heap<Policy> {
@@ -39,7 +46,7 @@ struct program : one_heap<Policy> {
     }
   }
   void shrink(std::size_t count) { // whichever go
-    std::shuffle(blocks.begin(), blocks.end(), random);
+    shuffle(blocks, random);
     for (; blocks.size() > count; blocks.pop_back())
       this->heap.deallocate(blocks.back());
   }
@@ -296,7 +303,7 @@ TEST_CASE("gheap retention: what other heaps freed is bounded once the owner col
   program one;
   gheap::heap other(one.store);
   one.grow(full);
-  std::shuffle(one.blocks.begin(), one.blocks.end(), one.random);
+  shuffle(one.blocks, one.random);
   for (; one.blocks.size() > full / 10; one.blocks.pop_back())
     other.deallocate(one.blocks.back());
   other.collect(); // hands over the chain it holds
@@ -323,7 +330,7 @@ TEST_CASE("gheap retention: each of eight heaps keeps within its own bound") {
   }
   std::size_t segments = 0;
   for (std::size_t i = 0; i < 8; ++i) {
-    std::shuffle(blocks[i].begin(), blocks[i].end(), random);
+    shuffle(blocks[i], random);
     for (; blocks[i].size() > 20; blocks[i].pop_back())
       heaps[i]->deallocate(blocks[i].back());
     segments += heaps[i]->stats().segments;

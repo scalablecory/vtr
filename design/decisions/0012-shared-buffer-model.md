@@ -14,7 +14,8 @@
   lease's headroom, so sharing never allocates. `local_count` is a plain integer (one
   core); `atomic_count` uses acquire/release atomics for cross-core sharing.
 - `chain<Slice, N>`: bounded segment list with find, copy-out and consume across
-  boundaries. `io_vector<N>`: bounded scatter/gather list of borrowed spans.
+  boundaries. (Decision 0256 took out the scatter/gather list that stood here, which had
+  no user, lets `share()` use the room behind the bytes too, and adds `line_reader`.)
 - `buffer_pool`: fixed-size buffers carved from caller memory, LIFO reuse, per-buffer state
   byte catching double release, live/cached/reserved accounting.
 - DMA and registered memory are hooks only (`dma_mapper` concept, `device_address`); the

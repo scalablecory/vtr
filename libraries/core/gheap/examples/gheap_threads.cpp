@@ -10,7 +10,7 @@
 using heap = vtr::gheap::general_heap;
 
 static void show(const char* when) {
-  std::printf("%-34s %3zu MiB from the system\n", when, heap::stats().store.held >> 20);
+  std::printf("%-34s %3zu MiB from the system\n", when, heap::footprint() >> 20);
 }
 
 int main() {

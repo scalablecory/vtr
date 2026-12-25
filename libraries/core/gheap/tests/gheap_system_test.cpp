@@ -16,7 +16,9 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/std_adapter.hpp>
+#include <vtr/gheap/heap_over.hpp>
 #include <vtr/gheap/system_heap.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -49,8 +51,78 @@ TEST_CASE("gheap system: nothing is taken from the system before the first alloc
   CHECK(heap::collect() == gheap::more::none);
   CHECK_EQ(heap::stats().heaps, 0u);
   CHECK_EQ(heap::stats().store.held, 0u);
+  CHECK_EQ(heap::footprint(), 0u);
   heap::deallocate(heap::allocate(100));
   CHECK_EQ(heap::stats().heaps, 1u);
+}
+
+TEST_CASE("gheap system: the footprint is what the system gave, tables too, less what went back") {
+  using heap = shared_heap<16>;
+  void* const small = heap::allocate(100);
+  const std::size_t start = heap::footprint();
+  CHECK(start > heap::stats().store.held); // the tables
+  std::vector<void*> blocks;
+  for (int i = 0; i < 2000; ++i)
+    blocks.push_back(heap::allocate(4000));
+  CHECK(heap::footprint() >= start + 4 * mib);
+  for (std::size_t i = 0; i < blocks.size(); ++i)
+    if (i % 500 != 0)
+      heap::deallocate(blocks[i]);
+  heap::give_back();
+  const auto store = heap::stats().store;
+  CHECK(store.returned > mib); // free pages between the blocks that stay
+  CHECK_EQ(heap::footprint(), store.held + store.overhead - store.returned);
+  for (std::size_t i = 0; i < blocks.size(); i += 500)
+    heap::deallocate(blocks[i]);
+  heap::deallocate(small);
+}
+
+namespace {
+struct board_pages { // a plain provider: no page sizes, no decommit
+  std::expected<std::span<std::byte>, alloc::alloc_error> allocate(std::size_t bytes,
+                                                                   std::size_t align) noexcept {
+    if (bytes > 32 * mib)
+      return std::unexpected(alloc::alloc_error::out_of_memory);
+    return alloc::pages_provider().allocate(bytes, align);
+  }
+  void deallocate(std::span<std::byte> run, std::size_t align) noexcept {
+    alloc::pages_provider().deallocate(run, align);
+  }
+  static constexpr std::size_t page_size() noexcept { return 4096; }
+};
+struct board_entropy {
+  static inline int draws = 0;
+  static bool fill(std::span<std::byte> out) noexcept {
+    ++draws;
+    std::memset(out.data(), 0x5a, out.size());
+    return true;
+  }
+};
+struct no_entropy {
+  static bool fill(std::span<std::byte>) noexcept { return false; }
+};
+} // namespace
+
+TEST_CASE("gheap system: heap_over makes a heap of a plain provider and an entropy source") {
+  using heap = gheap::heap_over<board_pages, board_entropy>;
+  CHECK_EQ(board_entropy::draws, 0);
+  void* const block = heap::allocate(5000);
+  REQUIRE(block != nullptr);
+  CHECK_EQ(board_entropy::draws, 1);
+  std::memset(block, 1, 5000);
+  CHECK(heap::allocate(33 * mib) == nullptr);
+  CHECK(heap::footprint() >= 2 * mib);
+  heap::deallocate(block);
+  heap::give_back();
+  CHECK(heap::footprint() < mib);
+  using gheap::heap_over_detail::paged;
+  CHECK(!alloc::may_take_pages<paged<board_pages>::type>);
+  // One that can take pages back is used as it is, or it would never be asked to.
+  CHECK(std::is_same_v<paged<recording_provider>::type, recording_provider>);
+}
+
+TEST_CASE("gheap system: heap_over without entropy panics at its first use") {
+  CHECK(testing::panics([] { (void)gheap::heap_over<board_pages, no_entropy>::allocate(100); }));
 }
 
 TEST_CASE("gheap system: a dead thread's heap is taken over, with its blocks and frees") {
@@ -259,6 +331,7 @@ TEST_CASE("gheap system: collect says now until this heap and all without a thre
       heap::deallocate(block);
 }
 
+#ifndef _WIN32 // there the heap's hook goes last, so no thread allocates after it
 TEST_CASE("gheap system: collect says later while a heap without a thread keeps an empty page") {
   using heap = shared_heap<15>;
   static void* left = nullptr;
@@ -277,6 +350,7 @@ TEST_CASE("gheap system: collect says later while a heap without a thread keeps 
   CHECK(heap::collect() == gheap::more::none);
   heap::deallocate(left);
 }
+#endif
 
 TEST_CASE("gheap system: give_back asks this thread's heap and all without a thread at once") {
   using heap = shared_heap<9>;

@@ -13,8 +13,7 @@ using frugal_heap = vtr::gheap::system_heap<frugal_system>;
 
 template <class Heap>
 void show(const char* when) {
-  const auto memory = Heap::stats().store;
-  std::printf("  %-22s %3zu MiB\n", when, (memory.held - memory.returned) >> 20);
+  std::printf("  %-22s %3zu MiB\n", when, Heap::footprint() >> 20);
 }
 
 // 200,000 visitors come, and one in a hundred stays.

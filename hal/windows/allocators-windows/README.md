@@ -7,8 +7,9 @@ Names: target `vtr::allocators-windows`, include `<vtr/allocators_windows/...>`,
 
 `vtr::alloc::virtual_provider` (`vtr/allocators_windows/virtual_provider.hpp`): the
 Windows memory provider, private committed memory with any power-of-two alignment, passing
-the provider contract of `allocators`. It is the counterpart of `allocators-hosted`'s
-`mmap_provider`. [USAGE.md](USAGE.md) shows it in use.
+the provider contract of `allocators`, and its paging contract: a part of a region can
+leave the process and be written again (`decommit`). It is the counterpart of
+`allocators-hosted`'s `mmap_provider`. [USAGE.md](USAGE.md) shows it in use.
 
 It is also every Windows program's system page source (decision 0113 item 5): the two
 functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
@@ -36,6 +37,11 @@ A region may go back in pieces, each starting on a page. A piece's memory goes b
 once; the addresses stay reserved until the last piece, because Windows releases only
 whole allocations. Giving back memory that is not in use panics.
 
+`decommit` is `DiscardVirtualMemory`: the pages leave the process's memory at once, what
+was in them is lost, and the next write finds other pages there. The span stays allocated.
+No call that Windows could refuse stands before that write, because the pages stay
+charged: `MEM_DECOMMIT` would give the charge back too, and need a commit that can fail.
+
 A chunk given back to the system page source is decommitted past its first page and kept
 on a reuse list threaded through that page: a pop that read a stale head may still read
 its side table (`chunk_heap.hpp`). A take of one chunk serves the list first and commits
@@ -52,26 +58,26 @@ request over 2^45 bytes is refused without asking. No coroutines, no frames.
 
 - **Memory is charged when it is allocated**, not when it is first touched as on Linux: a
   large region that is mostly unused still counts against the commit limit, and is refused
-  when it does not fit.
+  when it does not fit. What `decommit` sends back still counts, until its region goes.
 - **A small region takes 64 KiB of addresses**, the granularity of Windows' address space.
 - **The system page source keeps the address space of its peak**, and one committed page
   for each chunk on its reuse list.
 
 ## Not supported
 
-- Huge pages and giving pages back inside a live run (`paging_provider`). Large pages need
-  a privilege an ordinary account lacks, and a decommitted page must be committed again
-  before use, which can fail where the contract promises it does not.
+- Large pages, which need a privilege that an ordinary account lacks: `allocate_huge`
+  gives pages of 4 KiB, aligned as asked, and says so.
 - NUMA placement, locked memory.
 
 ## Verification
 
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset.
 
-- `allocators_windows_test` (5 cases): the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`); alignments above 64 KiB; a region past
-  the commit limit refused; an allocation returned in pieces; a second free, and one off a
-  page, panic.
+- `allocators_windows_test` (8 cases): threads that share a provider; the provider and
+  paging contracts (`vtr/allocators/testing/provider_contract.hpp`); the process's working
+  set and commit charge around a `decommit`, and one of part of a page, which panics;
+  alignments above 64 KiB; a region past the commit limit refused; an allocation returned
+  in pieces; a second free, and one off a page, panic.
 - `allocators_windows_pages_test` (4 cases): a chunk aligned to its size and taken again
   first once given back; the list's order; a larger run aligned and released; the system
   page heap over it growing and giving chunks back. Mutations: `tests/mutations.json`.

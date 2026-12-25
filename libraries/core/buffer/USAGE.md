@@ -4,7 +4,7 @@ A camera, a network card or a pool lends you some memory. The bytes in it then g
 five functions and wait in two queues, and someone has to give the memory back, once, at
 the end, on each path. With `vtr::lease` the memory and the duty travel together: whoever
 has the lease has the bytes, and when the lease goes, the memory goes back to where it
-came from. It never copies the bytes and allocates nothing.
+came from. Moving it moves no bytes, and it allocates nothing.
 
 If your bytes come from `new` and stay in one place, `std::vector` and `std::string` do
 all this and more.
@@ -19,9 +19,7 @@ goes in front.
 // A web server knows how long a page is when the page is written, and the header that says so
 // goes in front of it.
 #include <cstdio>
-#include <cstring>
 #include <format>
-#include <string>
 #include <vtr/buffer/lease.hpp>
 
 int main() {
@@ -31,11 +29,7 @@ int main() {
 
   for (const char* item : {"tea", "bread", "apples"})
     page.append(std::format("<li>{}</li>\n", item));
-
-  const std::string header =
-      std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", page.size());
-  const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));
-  std::memcpy(front.data(), header.data(), header.size());
+  page.prepend(std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", page.size()));
 
   std::fwrite(page.bytes().data(), 1, page.size(), stdout); // one piece, ready to send
 }
@@ -51,37 +45,41 @@ Content-Length: 44
 <li>apples</li>
 ```
 
-`clear(100)` empties the lease and leaves 100 bytes in front. `append` copies a text
-behind what is there; given a number, it hands you that many bytes to write yourself.
-`prepend` does the same in front, for a number only. The page did not move, and the
-network gets one piece. Each layer of a protocol can put its header in front in the same
-way, as long as `clear` left room for all of them.
+`clear(100)` starts with no bytes in use and leaves 100 bytes in front. `append` copies a
+text behind what is there, and `prepend` one in front of it; given a number, they hand you
+that many bytes to write yourself. The page did not move, and the network gets one piece.
+Each layer of a protocol can put its header in front in the same way, as long as `clear`
+left room for all of them.
 
 When you do not know the length before you write, as with a read from a file, write into
-`spare()`, all the room that is left, and then say how much it was with `commit(n)`. All
-sizes are 32 bits wide.
+`spare()`, all the room that is left, and then say how much it was with `commit(n)`. Look
+first whether the read failed: its -1 is no number of bytes.
 
 `borrow` makes a lease that gives nothing back, because `memory` is a variable of `main`.
-Link `vtr::buffer`.
+It must live as long as the lease. A `static_storage` cannot be copied or moved, so a
+lease of it never points to where it was. Link `vtr::buffer`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Lend out memory that must come back
 
-A camera at a front door has memory for three pictures. It lends each picture out and says
-what to do when the lease ends:
+A camera at a front door has memory for three pictures. It lends each one out, and
+`give_back` is called when the lease ends:
 
 <!-- example: examples/buffer_camera.cpp#camera -->
 ```cpp
 class camera {
 public:
-  // The next picture, or an empty lease while all three are in use.
+  camera() = default;
+  camera(const camera&) = delete; // the pictures point into this one
+
+  // The next picture, or a lease without memory while all three are in use.
   vtr::lease take() {
     for (slot& s : slots_) {
       if (s.in_use)
         continue;
       s.in_use = true;
-      vtr::lease picture(s.pixels, sizeof s.pixels, &give_back, &s);
+      vtr::lease picture = vtr::lease::lend(s.pixels, s); // calls s.give_back() when it ends
       std::memset(picture.append(sizeof s.pixels).data(), ++taken_, sizeof s.pixels);
       return picture;
     }
@@ -92,9 +90,8 @@ private:
   struct slot {
     bool in_use = false;
     alignas(64) std::byte pixels[320 * 240];
+    void give_back() noexcept { in_use = false; }
   };
-  static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }
-
   slot slots_[3];
   int taken_ = 0;
 };
@@ -135,10 +132,16 @@ The second picture went back at the end of its `if`, and the others when the vec
 cleared. A lease can be moved and not copied, so two owners cannot both give it back.
 
 `std::unique_ptr` with a deleter does this for the memory alone. A lease also knows which
-part of the memory is in use, and its type is the same whoever lent it: 40 bytes, with a
-plain function and a pointer for the way home. The function must be `noexcept`, and the
-camera must live longer than its pictures. For a pool of equal buffers you need no class
-of your own: [`vtr::pools`](../pools/README.md) has pools that hand out leases.
+part of the memory is in use, and its type is the same whoever lent it: 40 bytes.
+`give_back` must be `noexcept`, and the camera must live longer than its pictures. It is
+called after the lease has let go, so it may lend the same memory out again. Fresh from
+`lend` a lease counts none of its memory as in use, whatever is in it: here `append` took
+all of it to write the picture, and for memory that is full already there is `commit(n)`.
+
+`give_back` runs on the thread where the lease ends. This camera is for one thread: before
+you hand its pictures to a second one that saves them, make `in_use` an atomic. For a pool
+of equal buffers you need no class of your own: [`vtr::pools`](../pools/README.md) has
+pools that hand out leases.
 
 ## Give one message to many
 
@@ -161,10 +164,9 @@ std::string text(const vtr::local_slice& s) {
 <!-- example: examples/buffer_chat.cpp#share -->
 ```cpp
 vtr::lease message(new std::byte[1024], 1024, &free_message, nullptr);
-message.clear(vtr::share_headroom<vtr::local_count>);
 message.append("anna: lunch at 12");
 
-vtr::local_slice line = vtr::share<vtr::local_count>(std::move(message));
+vtr::local_slice line = vtr::share(std::move(message));
 std::deque<vtr::local_slice> ben{line}, chris{line};
 vtr::local_slice sender = line.sub(0, 4);
 line.reset();
@@ -188,19 +190,99 @@ the name "anna" keeps 1024 bytes
   (its memory is free again)
 ```
 
-A slice is 16 bytes. The copies are counted at the start of the message's own memory, in
-the 48 bytes that `clear` left free, so that memory must be aligned to 8 bytes, as `new`
-aligns it. A slice has no way to write, so the readers cannot spoil the text for one
-another. Only you still can, through a span that you kept from `append`: let go of it.
+A slice is 16 bytes, and nothing was allocated for the copies: they are counted in 40
+bytes of the message's own memory that the text does not use, all in front of it or all
+behind, and up to 7 more to align them. When neither side has the room, `share` gives a
+slice of nothing and you still have the lease. Look with `if (!line)`, wherever a message
+may fill its memory, or make sure of the room with
+`message.clear(vtr::share_headroom<>)` before you write; add the length of any header that
+you will `prepend`.
+
+A slice has no way to write, so the readers cannot spoil the text for one another. Only
+you still can, through a span that you kept from `append`: let go of it.
 
 - **A small slice keeps all of its memory.** The four letters of the name held 1024 bytes
   until they went, which `backing_capacity()` tells you. Copy what you want to keep.
-- **One thread only.** If slices go to other threads, share with `vtr::atomic_count`, and
-  the type is `vtr::shared_slice`. The memory then goes back on whichever thread drops the
-  last one, so the function that takes it back must bear that. The camera's does not.
+- **One thread only.** If slices go to other threads, write
+  `vtr::share<vtr::atomic_count>(...)`, and the type is `vtr::shared_slice`. The memory
+  then goes back on whichever thread drops the last one, so the function that takes it
+  back must bear that. The camera's does not.
 
 Without memory that has to go back somewhere, a `std::shared_ptr<const std::string>` does
 the same and is simpler.
+
+## Read lines from strangers
+
+A chat server reads lines from people it does not know. The network cuts them wherever it
+likes, so a packet can end in the middle of a word. And somebody sends a line that never
+ends, to see how much memory the server will spend on it. A `vtr::line_reader`, from
+`<vtr/buffer/line_reader.hpp>`, gives you whole lines and stops at the longest that you
+allow:
+
+<!-- example: examples/buffer_lines.cpp#client -->
+```cpp
+struct client {
+  vtr::static_storage<64> room; // nobody may send a longer line
+  vtr::line_reader lines{room.borrow()};
+
+  // Whether to go on listening.
+  bool hear(std::string_view packet) {
+    auto rest = std::as_bytes(std::span(packet));
+    while (const auto said = lines.next(rest))
+      std::printf("\"%.*s\"\n", static_cast<int>(said->size()), said->data());
+    return !lines.too_long();
+  }
+};
+```
+
+<!-- example: examples/buffer_lines.cpp#use -->
+```cpp
+client anna;
+for (const auto packet : {"hello\r\nis lun", "ch at", " 12?\r", "\nbye\r\n"})
+  anna.hear(packet);
+
+client somebody;
+for (const auto packet : {"hi\r\n", "I have so much to tell you, and I will not press Enter",
+                          ", ever, ever", ", and"})
+  if (!somebody.hear(packet)) {
+    std::puts("too long: hung up");
+    break;
+  }
+```
+
+<!-- output: examples/buffer_lines.out -->
+```text
+"hello"
+"is lunch at 12?"
+"bye"
+"hi"
+too long: hung up
+```
+
+The lines and the refusals are the same however the packets were cut, one letter to a
+packet included. A line ends with a line feed, or a carriage return and a line feed, and
+comes to you without them. The room is a lease like any other, and its size is the limit:
+64 letters here, a final carriage return among them.
+
+- **A client costs its room** and 48 bytes, however slowly it types. A `client` cannot be
+  copied or moved, because its `room` cannot: keep them in a `std::list`, or in an array
+  that does not grow. When `next` has said that there is no further
+  line, the packet's memory can go: what was left of a line is in the room by then.
+- **A line is a view**, into the packet when it lies whole in it and into the room when it
+  was cut. It is good until the next call of `next`, and no longer than the packet and the
+  reader. Copy what you keep.
+- **After a line that is too long nothing more comes.** `too_long()` stays true. Hang up:
+  where the next line would start is not known.
+- **At the end of the input** ask `unfinished()` for a last line that nobody ended. A
+  carriage return at its end is still there.
+- **A line can hold any other byte**: a 0, a carriage return in its middle, what makes a
+  terminal change color. Check before you show it or pass it on.
+
+When you pass lines on, as in HTTP and mail, the next program may see their ends
+elsewhere: one takes a line feed alone for an end and another does not, and some take a
+carriage return. A sender can use that to hide a line from one of the two. So refuse the
+sender when `bare_line_feed()` says that the line just given had no carriage return before
+its line feed, and when the line has a carriage return in it.
 
 ## Read across packets without putting them together
 
@@ -214,7 +296,7 @@ several packets and lets you read them as one:
 class incoming_photo {
 public:
   // Takes the packet out of your lease. When eight wait already, it leaves it with you.
-  bool add(vtr::lease& packet) { return !packets_.full() && packets_.push_back(std::move(packet)); }
+  bool add(vtr::lease& packet) { return packets_.push_back(std::move(packet)); }
   // The photo's size, once its four bytes are here.
   [[nodiscard]] std::optional<std::size_t> size() const {
     std::array<std::byte, 4> four{};
@@ -277,22 +359,26 @@ whose memory goes back with its last byte. Bytes after the photo stay for the ne
 
 **A chain counts packets, not bytes.** Here a ninth does not fit, however little is in the
 eight, so the same photo is taken or refused depending on how it was cut. That is right
-for a camera of yours that fills its packets. It is wrong for lines of text from
-strangers, where somebody who types sends one letter to a packet: for those, append each
-packet to a `std::string`, give its memory back at once, and limit the string's length.
+for a camera of yours that fills its packets. It is wrong for strangers, who may send one
+byte to a packet: for their lines there is the `line_reader` above. For something else of
+theirs, copy each packet behind the last into one lease of the largest size that you
+allow, and give the packet back at once.
 
 ## When it goes wrong
 
 - **There is not enough room.** `append`, `prepend` and `commit` end the program when you
   ask for more than there is: `vtr panic: assertion failed: n <= tailroom()`. For bytes
   that a stranger sends, compare with `tailroom()` or `headroom()` first.
-- **There is no room to share.** `share` needs 40 bytes in front of the text on a 64-bit
-  machine, and ends the program when there are fewer: `assertion failed: l.headroom() >=
-  sizeof(shared_control<Counter>)`. `share_headroom`, 48, keeps the text aligned too.
-- **There is no buffer.** The lease is empty and `if (lease)` is false. That is an answer
-  and not an error: do something else, and ask again when a buffer may have come back.
-- **The chain is full.** `push_back` returns false, but the packet that you moved into it
-  is gone, with its bytes. Ask `full()` first, as `incoming_photo` does.
+- **There are not enough bytes.** `sub`, `trim_front`, `trim_back`, `consume` and
+  `segment` end the program too when you ask past the end. A stranger's "hi" has no
+  `sub(0, 4)`: compare with `size()` first.
+- **There is no room to share.** The slice is false and the lease is still yours: copy the
+  message into a larger one, or send it to one reader after the other.
+- **There is no buffer.** The lease has no memory and `if (lease)` is false. That is an
+  answer and not an error: do something else, and ask again when a buffer may have come
+  back. A lease that has memory and no bytes in use is true, and its `size()` is 0.
+- **The chain is full.** `push_back` returns false, and the packet is still yours, though
+  you wrote `std::move`.
 - **A packet has no bytes in it.** The chain gives its memory back at once and says true,
   so `segment(0)` always has something to read while `size()` is not 0.
 - **You kept a span.** What `bytes()` returned is no longer yours when the lease has gone.
@@ -353,26 +439,9 @@ took 8 packets; complete: no; the next is still mine: 1 byte
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Leases carry every packet and disk block in vtr, from the drivers up. Slices and chains
-have tests and no user yet inside vtr. Text is the weak spot: each program here writes its
-own way of putting a string in.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));` breaks 1:
-  text goes behind in one call, and in front in two lines with a cast. Wanted:
-  `page.prepend(header);`.
-- `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
-  breaks 1: the way home is a function with a `void*` to cast. Wanted:
-  `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
-- `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: one must know before
-  writing that the message will be shared, and name the counter twice. Wanted:
-  `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-- `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5: without
-  the question first, a refused packet is lost. Wanted:
-  `return packets_.push_back(std::move(packet));`, which leaves it with the caller.
-- "A chain of more than its N pieces" breaks 4: lines from a stranger cannot be read with
-  a chain. Wanted: a `vtr::line_reader` with a limit in bytes, the same however the text
-  is cut.
+Leases carry every packet and disk block in vtr, from the drivers up. Slices, chains and
+the line reader are tested, but no program of ours uses them yet. The line reader reads
+what strangers send, so it is also tried with random input against a second, simpler
+reader.

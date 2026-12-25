@@ -1,48 +1,34 @@
-// A heap made of memory and entropy of the program's own choice, as a program without an
-// operating system makes one.
+// A heap in an array, as a program without an operating system makes one: pictures come in,
+// and most are thrown out again.
+#include <cstddef>
 #include <cstdio>
-#include <vtr/allocators/pages.hpp>
-#include <vtr/allocators/paging.hpp>
-#include <vtr/core/panic.hpp>
-#include <vtr/gheap/system_heap.hpp>
-#include <vtr/random/entropy.hpp>
-#include <vtr/random/getrandom.hpp>
+#include <map>
+#include <random>
+#include <vector>
+#include <vtr/allocators/std_adapter.hpp>
+#include <vtr/gheap/heap_over.hpp>
+#include <vtr/gheap/pages_in.hpp>
+#include <vtr/random/system.hpp>
 
-// guide: system
-struct board_system {
-  // Where the memory comes from: vtr's page heap, whose memory is mapped in pages of 4 KiB
-  // and 2 MiB.
-  using provider = vtr::alloc::mapped_provider<vtr::alloc::pages_provider,
-                                               vtr::alloc::page_size_set{4096, 2 << 20}>;
-  static provider& memory() noexcept {
-    static constinit vtr::alloc::pages_provider pages;
-    static constinit provider mapped(pages);
-    return mapped;
-  }
-
-  // The checks and the threading of this build: a heap for each thread, or for each CPU.
-  using policy = vtr::gheap::heap_policy<>;
-
-  // What the checks are keyed with. On a board, `source` is its random number generator.
-  static policy::hardening::seed keys() noexcept {
-    vtr::random::getrandom_source source;
-    policy::hardening::seed drawn(0, 0);
-    if (!vtr::random::make_key(source, drawn))
-      vtr::panic("no entropy for the heap");
-    return drawn;
-  }
-};
-using heap = vtr::gheap::system_heap<board_system>;
+// guide: heap
+// The memory that the heap may use, and where its key comes from. On a board that is its
+// random number generator; here it is Linux's.
+alignas(2 << 20) std::byte memory[400 << 20];
+using heap = vtr::gheap::heap_over<vtr::gheap::pages_in<memory>, vtr::random::system_source>;
 // guide: end
+using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;
 
 int main() {
-  void* const table = heap::allocate(300'000);
-  void* const name = heap::allocate(12);
-  if (table == nullptr || name == nullptr)
-    return 1;
-  std::printf("two blocks out, %zu KiB from the pages\n", heap::stats().store.held >> 10);
-  heap::deallocate(table);
-  heap::deallocate(name);
+  std::minstd_rand random; // the same sizes each time
+  std::map<int, picture> cache;
+  for (int number = 0; number < 2000; ++number)
+    cache.emplace(number, picture(1'000 + random() % 300'000)); // 1 to 300 kB
+  std::printf("2,000 pictures:    %3zu MiB\n", heap::footprint() >> 20);
+
+  std::erase_if(cache, [](const auto& entry) { return entry.first % 10 != 0; });
+  std::printf("nine of ten gone:  %3zu MiB\n", heap::footprint() >> 20);
+
+  cache.clear();
   heap::give_back();
-  std::printf("both back, %zu KiB from the pages\n", heap::stats().store.held >> 10);
+  std::printf("all gone:          %3zu MiB\n", heap::footprint() >> 20);
 }

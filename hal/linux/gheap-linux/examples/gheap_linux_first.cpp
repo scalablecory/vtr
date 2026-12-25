@@ -22,10 +22,7 @@ place build(int things) {
   return made;
 }
 
-void show(const char* when) {
-  const auto memory = heap::stats().store;
-  std::printf("%-26s %3zu MiB\n", when, (memory.held - memory.returned) >> 20);
-}
+void show(const char* when) { std::printf("%-26s %3zu MiB\n", when, heap::footprint() >> 20); }
 
 int main() {
   using clock = std::chrono::steady_clock;

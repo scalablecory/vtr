@@ -59,6 +59,11 @@ int main() {
 give a region back in parts that start at a page. Giving back what you no longer have ends
 the program.
 
+A part that you will want again you can empty instead: `windows.decommit(part)` takes its
+pages out of the process's memory, and you may write there again at any time, with no
+answer to check. What was in it is lost, and it goes on counting against the limit.
+[`gheap-windows`](../gheap-windows/USAGE.md), a heap for a whole program, is made that way.
+
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
@@ -71,5 +76,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `windows.deallocate(*got, 1 << 21);` breaks 1: the caller gives back by hand, and
   repeats the alignment. Wanted: `const vtr::alloc::region memory(1 << 20, 1 << 21);`,
   which gives itself back.
-- "Huge pages and giving pages back inside a live run" breaks 4: a large heap on Windows
-  cannot use pages of 2 MiB. Wanted: large pages, where the account may have them.
+- "Large pages, which need a privilege" breaks 4: a large heap on Windows cannot use pages
+  of 2 MiB. Wanted: large pages, where the account may have them.

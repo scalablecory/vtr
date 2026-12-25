@@ -46,7 +46,7 @@ public:
       return std::unexpected(alloc::alloc_error::out_of_memory);
     }
     auto* const base = static_cast<std::byte*>(
-        std::aligned_alloc(align < base_page ? base_page : align, alloc::align_up(bytes, align)));
+        aligned(align < base_page ? base_page : align, alloc::align_up(bytes, align)));
     if (base == nullptr) {
       ++refused;
       return std::unexpected(alloc::alloc_error::out_of_memory);
@@ -71,7 +71,7 @@ public:
       vtr::panic("a run came back otherwise than it was given");
     held_ -= run.size();
     out_.erase(found);
-    std::free(run.data());
+    free_aligned(run.data());
   }
   bool decommit(std::span<std::byte> pages) noexcept {
     VTR_ASSERT(alloc::whole_pages(pages, base_page));
@@ -97,6 +97,17 @@ public:
   }
 
 private:
+#ifdef _WIN32
+  static void* aligned(std::size_t align, std::size_t bytes) noexcept {
+    return ::_aligned_malloc(bytes, align);
+  }
+  static void free_aligned(void* base) noexcept { ::_aligned_free(base); }
+#else
+  static void* aligned(std::size_t align, std::size_t bytes) noexcept {
+    return std::aligned_alloc(align, bytes);
+  }
+  static void free_aligned(void* base) noexcept { std::free(base); }
+#endif
   struct one_run {
     std::size_t bytes, align;
   };

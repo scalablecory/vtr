@@ -40,10 +40,7 @@ place build(int things) {
   return made;
 }
 
-void show(const char* when) {
-  const auto memory = heap::stats().store;
-  std::printf("%-26s %3zu MiB\n", when, (memory.held - memory.returned) >> 20);
-}
+void show(const char* when) { std::printf("%-26s %3zu MiB\n", when, heap::footprint() >> 20); }
 
 int main() {
   using clock = std::chrono::steady_clock;
@@ -299,8 +296,6 @@ best case is memory that comes and goes in large lots.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const auto memory = heap::stats().store;` breaks 2: what the program holds is a
-  difference that one has to know. Wanted: `heap::stats().in_use`.
 - `using thing = std::basic_string<char, std::char_traits<char>, on_heap<char>>; // a chest, a door`
   breaks 1: a string on this heap takes a line that few know by heart. Wanted:
   `using thing = vtr::gheap::string;`.

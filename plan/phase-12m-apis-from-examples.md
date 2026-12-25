@@ -144,23 +144,14 @@ Each batch of 12l appends its components' items under its own heading below.
         are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
         in a hosted build (decision 0113 item 5; `tests/consumer/`).
-- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
-      and a heap over one's own memory in one line. Target example:
-      examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
-      the program's own pages, its memory in use read from one number, and most of it back
-      without `give_back()` once most pictures are gone (the defects in phase 13i, "Memory
-      return").
-      - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
-        breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
-        `allocators`' choice for every heap, so its item decides it.
-      - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: wanted
-        `heap::stats().in_use`.
-      - `static provider& memory() noexcept {` breaks 3: wanted
-        `using heap = vtr::gheap::heap_over<my_pages, my_entropy>;`.
-      - "A ready-made heap anywhere but on Linux" breaks 4: wanted
-        `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
-        there.
-      - A question for its design (batch 13a, 2026-12-24): what should bound the memory kept
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): what it has from the system is
+      one number, a heap over one's own memory is one line, and Windows has a ready heap
+      (decision 0256 items 24 to 26). What is left is the memory that a few small blocks
+      keep.
+      Target example: examples/gheap_cache.cpp.
+      - "Small blocks that stay cost more" breaks 4: wanted a bound that sees the bytes in
+        use and a `give_back()` that returns the 4 KiB pages on which nothing is left. The
+        question for its design (batch 13a, 2026-12-24): what should bound the memory kept
         when a few small blocks stay? One in a hundred of 200,000 blocks of 100 to 1,999
         bytes stays (examples/gheap_linux_frugal.cpp of `gheap-linux`): 1.9 MiB of blocks
         keep 198 of 228 MiB, and 103 after `give_back()`; glibc keeps 12 to 15 after
@@ -174,8 +165,23 @@ Each batch of 12l appends its components' items under its own heading below.
         blocks that stay touch 2,243 of them, 9 MiB), whose free list then has to be
         rebuilt, since it lies in the free blocks.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
-        make or pass, and Linux's heap needs no setting up.
+        make or pass, and the ready heaps need no setting up.
+      - Holds 2: a container without memory throws `std::bad_alloc`, and `footprint()` is
+        what the heap has now.
+      - Holds 3: any pages and any source of entropy make a heap in one line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `gheap-windows` ([guide](../hal/windows/gheap-windows/USAGE.md)): the ready heap for
+      a Windows process, new with decision 0256.
+      Target example: examples/gheap_windows_burst.cpp.
+      - "Large pages of 2 MiB" breaks 4: wanted large pages, where the account may have
+        them; with `allocators-windows`' item.
+      - Holds 1: the heap has a name and needs no setting up.
+      - Holds 2: a refusal is a null pointer or `std::bad_alloc` when it is asked for, and
+        `footprint()` is what the heap has in memory.
+      - Holds 3: other `store_options` go in a type derived from `windows_heap_system`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] Its benchmark beside `malloc` (`gheap_windows_bench`) waits for a quiet machine; the
+        README has a first look on a machine at work.
 - [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
       once, loads that know where their bytes end, and an object that leaves its list by
       itself (decision 0256 items 1 to 8). Target example: examples/core_example.cpp, with
@@ -219,35 +225,31 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource
         or allocator under them throws, whatever it throws, as the concept promises. A
         full `monotonic_buffer_resource` ended the program before.
-- [ ] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
-      lease in one call, and a lease is shared without planning for it. Target example:
-      examples/buffer_target.cpp (new): the page with its header and the chat message,
-      with no `memcpy`, cast or length written by hand.
-      - `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));`
-        breaks 1: wanted `page.prepend(header);`, as `append` has.
-      - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
-        breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
-      - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
-        `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
-        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
-        packet with the caller.
-      - "A chain of more than its N pieces" breaks 4: wanted a `vtr::line_reader`.
+- [x] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
+      lease at either end in one call, a lease is shared without planning for it, and lines
+      from strangers have a reader (decision 0256 items 28 to 34).
+      Target example: examples/buffer_example.cpp.
+      - Holds 1: a header in front, memory that finds its way home and a message for many
+        are one line each.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+      - Holds 4: a camera, a chat, a photo in packets and lines from strangers are each
+        shown and tested.
+      - Holds 5: what is refused stays with the caller, and no example works around a
+        defect.
   - [x] `message.append("anna: lunch at 12")` and `page.append(line)`: text and bytes go
         into a lease in one call (decision 0251 item 8).
-  - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
-        one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
-        the same bytes get the same answer however they are cut, one letter to a packet
-        and empty packets included; the limit is in bytes, exact, and checked before a
-        packet is kept; one-letter packets do not hold a buffer each; an exhausted pool,
-        and buffers smaller than the limit, are refused and do not end the program, with
-        the packet left to the caller; the most memory it holds is said and tested.
-  - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
-        (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
-        where a body is sent to many or a head arrives in pieces, or remove them.
+  - [x] A `line_reader` for lines from strangers. The same bytes get the same answer
+        however they are cut; the limit is in bytes and exact; it holds the one lease it is
+        made with, and never a packet; made without room it refuses every line and says so.
+        Every text of up to seven letters is tried cut in every way, and `line_reader_fuzz`
+        tries longer ones against the same plain reference.
+  - [ ] No library, driver or application uses `share`, `chain` or `line_reader`
+        (`git grep`, 2026-12-25; `io_vector` had no user either and is gone): only
+        `lease.hpp` is included outside `buffer`. Use them where a body is sent to many, a
+        head arrives in pieces or a peer sends lines, or remove them. hello-web's log page
+        is no such place (decision 0256 item 30).
   - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
         (found by a reader, 2026-12-24, as a read past the array in `consume`).
   - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says
@@ -2515,9 +2517,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `gheap-linux` ([guide](../hal/linux/gheap-linux/USAGE.md)): a heap with other limits
       in one line, and names for the containers on it.
       Target example: examples/gheap_linux_target.cpp (new): the game server on a heap for a
-      container of 64 MiB, declared in one line, whose memory in use is one number.
-      - `const auto memory = heap::stats().store;` breaks 2: wanted `heap::stats().in_use`,
-        as in `gheap`'s item.
+      container of 64 MiB, declared in one line.
+      - Holds 2: the heap says what to do next (`more`), and what it has from Linux
+        (`footprint()`).
       - `using thing = std::basic_string<char, std::char_traits<char>, on_heap<char>>; // a chest, a door`
         breaks 1: wanted `vtr::gheap::string`, and `vector`, for the ready-made heap.
       - `static vtr::gheap::store_options options() noexcept { return {.memory_target = 64 << 20}; }`
@@ -2728,8 +2730,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `windows.deallocate(*got, 1 << 21);` breaks 1: wanted
         `const vtr::alloc::region memory(1 << 20, 1 << 21);`. In `allocators`, over any
         provider.
-      - "Huge pages and giving pages back inside a live run" breaks 4: wanted large pages,
-        where the account may have them.
+      - "Large pages, which need a privilege" breaks 4: wanted large pages, where the
+        account may have them.
       - Holds 2: a refusal is a value that says why.
       - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.

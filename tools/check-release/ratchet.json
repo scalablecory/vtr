@@ -43,7 +43,6 @@
   }},
   "freestanding": {"held": {
     "clocksim": ["only headers, and no freestanding probe or board example includes one"],
-    "gheap": ["only headers, and no freestanding probe or board example includes one"],
     "sciosense": ["only headers, and no freestanding probe or board example includes one"],
     "sdio": ["only headers, and no freestanding probe or board example includes one"],
     "sifive": ["only headers, and no freestanding probe or board example includes one"],

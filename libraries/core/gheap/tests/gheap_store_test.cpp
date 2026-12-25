@@ -250,6 +250,34 @@ TEST_CASE("gheap store: memory given back serves the next request until its dela
   CHECK_EQ(one.provider.runs(), 0u);
 }
 
+TEST_CASE("gheap store: a refusal gives up what is cached, the oldest first, and no more") {
+  test_clock::now = 0;
+  one_heap<timed> one({.purge_delay_ms = 50});
+  for (const std::size_t bytes : {4 * mib, 6 * mib, 10 * mib}) // none serves the next
+    one.heap.deallocate(one.heap.allocate(bytes));
+  REQUIRE(one.store.stats().cached == 20 * mib);
+  one.provider.refuse_one = one.provider.requests;
+  void* const block = one.heap.allocate(16 * mib);
+  CHECK(block != nullptr);
+  CHECK_EQ(one.store.stats().cached, 16 * mib); // the 4 MiB went, and that was enough
+  CHECK_EQ(one.store.stats().refusals, 0u);
+  one.provider.fail_after = 0;
+  CHECK(one.heap.allocate(32 * mib) == nullptr);
+  CHECK_EQ(one.store.stats().cached, 0u);
+  CHECK_EQ(one.store.stats().refusals, 1u);
+  one.heap.deallocate(block);
+}
+
+TEST_CASE("gheap store: large blocks alone give back what has waited") {
+  test_clock::now = 0;
+  one_heap<timed> one({.purge_delay_ms = 50});
+  one.heap.deallocate(one.heap.allocate(8 * mib));
+  test_clock::now = 50;
+  void* const other = one.heap.allocate(32 * mib);
+  CHECK_EQ(one.store.stats().cached, 0u);
+  one.heap.deallocate(other);
+}
+
 TEST_CASE("gheap store: an idle loop that heeds collect's answer returns all, in few calls") {
   test_clock::now = 0;
   one_heap<timed> one({.purge_delay_ms = 50});
@@ -378,8 +406,9 @@ TEST_CASE("gheap store: memory going back to the provider keeps nobody waiting w
 }
 
 TEST_CASE("gheap store: the provider gets one call at a time, whichever they are") {
+  test_clock::now = 0; // where it stays: what is cached waits
   watched_provider provider;
-  gheap::segment_store<watched_provider, untimed> store(provider, test_seed<untimed>());
+  gheap::segment_store<watched_provider, timed> store(provider, test_seed<timed>());
   const std::size_t uncached = 65 * mib;
   const auto waits = [&](auto slow_call, auto other_call) {
     const auto [in_time, overlapped] =

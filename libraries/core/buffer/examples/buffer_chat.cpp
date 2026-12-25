@@ -19,10 +19,9 @@ std::string text(const vtr::local_slice& s) {
 int main() {
   // guide: share
   vtr::lease message(new std::byte[1024], 1024, &free_message, nullptr);
-  message.clear(vtr::share_headroom<vtr::local_count>);
   message.append("anna: lunch at 12");
 
-  vtr::local_slice line = vtr::share<vtr::local_count>(std::move(message));
+  vtr::local_slice line = vtr::share(std::move(message));
   std::deque<vtr::local_slice> ben{line}, chris{line};
   vtr::local_slice sender = line.sub(0, 4);
   line.reset();
