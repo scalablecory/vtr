@@ -22,8 +22,8 @@ gives C++ nothing of the browser: a page passes the module what it needs. How to
 Entry points: `VTR_WASM_EXPORT` and `text_buffer` in `<vtr/wasm/module.hpp>`; `Module` in
 `page/module.js`; `vtr_wasm_module` and `vtr_browser_test` in `cmake/vtr-wasm.cmake`.
 
-Untrusted input: none parsed here; the bytes of `text_buffer::received` are for the module
-to check. Footprint gate: `wasm_footprint`.
+Untrusted input: none parsed here; the module checks what `received` gives it.
+Footprint gate: `wasm_footprint`.
 
 ## Files
 - `include/vtr/wasm/module.hpp`: the mark for an export, and `text_buffer`.
