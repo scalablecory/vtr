@@ -22,9 +22,9 @@ struct passage {
   double steepest;
   int across;
 };
-// For each screen, as soft as it takes for no step to be larger than those of other hues: softer
+// For each gamut, as soft as it takes for no step to be larger than those of other hues: softer
 // than that only makes the blues dull. The limit of P3 falls more gently.
-constexpr passage passages[] = {{0.010, 1}, {0.013, 0}};
+constexpr passage passages[] = {{0.010, 1}, {0.013, 0}, {0.010, 0}};
 
 double less(double a, double b) noexcept { return a < b ? a : b; }
 
@@ -39,7 +39,8 @@ constexpr primaries primaries_of() noexcept {
   };
   return {hue(1, 0), hue(0, 1)};
 }
-constexpr primaries purest[] = {primaries_of<color::srgb>(), primaries_of<color::display_p3>()};
+constexpr primaries purest[] = {primaries_of<color::srgb>(), primaries_of<color::display_p3>(),
+                                primaries_of<color::rec2020>()};
 
 // Where the limit is smoothed, and how much of that is taken: beside pure blue all, and at the
 // green of the screen, where the slope turns sharply, half. Every other crease of the limit is
@@ -56,12 +57,14 @@ double smoothed_part(screen on, double hue) noexcept {
 // Whether the screen's nearest color differs from this one by less than an eye sees. At the hue
 // and the lightness of #0000ff the edge of sRGB bends in: from a chroma of 0.266 to 0.313 the
 // colors are outside, but by 0.001 at most, and a limit at 0.266 would leave out pure blue.
+// Clipped in the light of the screen, which is the same as in its numbers and takes no curve:
+// a field asks this some 300,000 times.
 template <class Space>
-bool nearly_in(const theme::tone& wanted) noexcept {
+bool nearly_in(const color::color<color::oklab, double>& wanted) noexcept {
   constexpr double unseen = 0.0025;
-  const auto shown = color::clip(color::convert<Space>(wanted));
-  return color::delta_e_ok(color::convert<color::oklab>(shown),
-                           color::convert<color::oklab>(wanted)) < unseen;
+  using light = color::rgb_linear<typename Space::definition>;
+  const auto shown = color::clip(color::convert<light>(wanted));
+  return color::delta_e_ok(color::convert<color::oklab>(shown), wanted) < unseen;
 }
 
 template <class Space>
@@ -69,15 +72,23 @@ double most_of(double lightness, double hue) noexcept {
   double inside = color::max_chroma<Space>(lightness, hue);
   if (inside <= 0)
     return 0;
+  const double a = fmath::cos(hue * pi / 180), b = fmath::sin(hue * pi / 180);
+  const auto has = [&](double chroma) {
+    return nearly_in<Space>({lightness, a * chroma, b * chroma});
+  };
   constexpr double step = 0.008, precision = 1e-5;
   double outside = inside + step;
-  while (nearly_in<Space>({lightness, outside, hue})) {
+  if (!has(inside)) {
+    outside = inside; // next to black max_chroma goes a little beyond what is told from black
+    inside = 0;
+  }
+  while (has(outside)) {
     inside = outside;
     outside += step;
   }
   while (outside - inside > precision) {
     const double middle = (inside + outside) / 2;
-    (nearly_in<Space>({lightness, middle, hue}) ? inside : outside) = middle;
+    (has(middle) ? inside : outside) = middle;
   }
   return inside;
 }
@@ -108,11 +119,15 @@ void smooth(const double (&row)[color_field::wide], int across,
 
 double color_field::limit(screen on, double lightness, double hue) noexcept {
   return on == screen::srgb ? most_of<color::srgb>(lightness, hue)
-                            : most_of<color::display_p3>(lightness, hue);
+         : on == screen::p3 ? most_of<color::display_p3>(lightness, hue)
+                            : most_of<color::rec2020>(lightness, hue);
 }
 
 bool color_field::shows(screen on, const theme::tone& wanted) noexcept {
-  return on == screen::srgb ? nearly_in<color::srgb>(wanted) : nearly_in<color::display_p3>(wanted);
+  const auto lab = color::convert<color::oklab>(wanted);
+  return on == screen::srgb ? nearly_in<color::srgb>(lab)
+         : on == screen::p3 ? nearly_in<color::display_p3>(lab)
+                            : nearly_in<color::rec2020>(lab);
 }
 
 theme::hex color_field::nearest(const theme::tone& wanted) noexcept {
@@ -134,9 +149,8 @@ void color_field::fill(screen on) noexcept {
     double most[wide], row[wide], soft[wide];
     for (int x = 0; x < wide; ++x)
       most[x] = row[x] = limit(on, lightness_at((y + 0.5) / high), hues[x]);
-    if (on == screen::srgb)
-      for (int x = 0; x < wide; ++x)
-        srgb_limit_[y][x] = static_cast<float>(most[x]);
+    for (int x = 0; x < wide; ++x)
+      limit_[which][y][x] = static_cast<float>(most[x]);
     // No steeper than the step, seen from either side; twice around, since the hues are a circle.
     for (int x = 1; x < 2 * wide; ++x)
       row[x % wide] = less(row[x % wide], row[(x - 1) % wide] + step);
@@ -187,43 +201,83 @@ spot color_field::spot_of(screen on, const theme::tone& color) noexcept {
   return {color[2], color[0], strength};
 }
 
-void color_field::draw(screen on, double strength, int step, std::span<std::uint8_t> out,
-                       theme::vision who) noexcept {
+theme::given_color color_field::picked(screen on, const spot& at, bool finer) noexcept {
+  const theme::tone wanted = color_at(on, at);
+  if (!finer && shows(screen::srgb, wanted))
+    return nearest(wanted);
+  const theme::given_color out = wanted;
+  if (out.widest <= on)
+    return out;
+  // Clipped, not mapped: a map takes the pure blues, beside which the edge bends in, far away.
+  return on == screen::srgb ? theme::given_color(color::clip(color::convert<color::srgb>(wanted)))
+         : on == screen::p3
+             ? theme::given_color(color::clip(color::convert<color::display_p3>(wanted)))
+             : theme::given_color(color::clip(color::convert<color::rec2020>(wanted)));
+}
+
+template <class Take>
+void color_field::each_sample(screen of, screen shown_on, double strength, int step,
+                              Take take) noexcept {
   VTR_ASSERT(step > 0 && wide % step == 0 && high % step == 0);
-  VTR_ASSERT(out.size() >= static_cast<std::size_t>(wide / step * (high / step) * 4));
-  fill(on);
+  const bool cut = of > shown_on;
+  fill(of);
+  if (cut)
+    fill(shown_on);
   double hue_cos[wide], hue_sin[wide];
   for (int x = step / 2; x < wide; x += step) {
     const double angle = hue_at((x + 0.5) / wide) * pi / 180;
     hue_cos[x] = fmath::cos(angle);
     hue_sin[x] = fmath::sin(angle);
   }
+  for (int y = step / 2; y < high; y += step)
+    for (int x = step / 2; x < wide; x += step) {
+      double chroma = strength * static_cast<double>(edge_[static_cast<int>(of)][y][x]);
+      if (cut)
+        chroma = less(chroma, static_cast<double>(edge_[static_cast<int>(shown_on)][y][x]));
+      take(color::color<color::oklab, float>{static_cast<float>(lightness_at((y + 0.5) / high)),
+                                             static_cast<float>(chroma * hue_cos[x]),
+                                             static_cast<float>(chroma * hue_sin[x])});
+    }
+}
+
+void color_field::draw(screen of, screen shown_on, double strength, int step,
+                       std::span<std::uint8_t> out, theme::vision who) noexcept {
+  VTR_ASSERT(shown_on != screen::rec2020);
+  VTR_ASSERT(out.size() >= static_cast<std::size_t>(wide / step * (high / step) * 4));
   const auto code_in = [&]<class Space>(Space, const color::color<color::oklab, float>& wanted) {
     if (who == theme::vision::normal)
       return color::encode<color::b8g8r8x8>(color::convert<Space>(wanted));
     return color::encode<color::b8g8r8x8>(seen_on<Space>(wanted, who));
   };
   std::size_t at = 0;
-  for (int y = step / 2; y < high; y += step)
-    for (int x = step / 2; x < wide; x += step) {
-      const double chroma = strength * edge_[static_cast<int>(on)][y][x];
-      const color::color<color::oklab, float> wanted{
-          static_cast<float>(lightness_at((y + 0.5) / high)),
-          static_cast<float>(chroma * hue_cos[x]), static_cast<float>(chroma * hue_sin[x])};
-      const std::uint32_t code = on == screen::srgb ? code_in(color::srgb{}, wanted)
-                                                    : code_in(color::display_p3{}, wanted);
-      out[at++] = static_cast<std::uint8_t>(code >> 16);
-      out[at++] = static_cast<std::uint8_t>(code >> 8);
-      out[at++] = static_cast<std::uint8_t>(code);
-      out[at++] = 255;
-    }
+  each_sample(of, shown_on, strength, step, [&](const auto& wanted) {
+    const std::uint32_t code = shown_on == screen::srgb ? code_in(color::srgb{}, wanted)
+                                                        : code_in(color::display_p3{}, wanted);
+    out[at++] = static_cast<std::uint8_t>(code >> 16);
+    out[at++] = static_cast<std::uint8_t>(code >> 8);
+    out[at++] = static_cast<std::uint8_t>(code);
+    out[at++] = 255;
+  });
 }
 
-double color_field::inside_srgb(double strength, int column, int row) noexcept {
-  fill(screen::srgb);
-  fill(screen::p3);
-  return static_cast<double>(srgb_limit_[row][column]) -
-         strength * static_cast<double>(edge_[static_cast<int>(screen::p3)][row][column]);
+void color_field::draw_wide(screen of, double strength, int step, std::span<float> out,
+                            theme::vision who) noexcept {
+  VTR_ASSERT(out.size() >= static_cast<std::size_t>(wide / step * (high / step) * 4));
+  std::size_t at = 0;
+  each_sample(of, screen::rec2020, strength, step, [&](const auto& wanted) {
+    const auto shown = color::convert<color::display_p3>(seen_on<color::rec2020>(wanted, who));
+    for (const double part : shown.c)
+      out[at++] = static_cast<float>(part);
+    out[at++] = 1;
+  });
+}
+
+double color_field::inside(screen narrower, screen of, double strength, int column,
+                           int row) noexcept {
+  fill(narrower);
+  fill(of);
+  return static_cast<double>(limit_[static_cast<int>(narrower)][row][column]) -
+         strength * static_cast<double>(edge_[static_cast<int>(of)][row][column]);
 }
 
 } // namespace studio

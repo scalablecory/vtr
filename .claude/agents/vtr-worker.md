@@ -27,11 +27,12 @@ the lead's messages are lost with it. This file stays.
   minutes for a loop while developing, 20 for the whole end of a batch. A run that would
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
-  tests; mutations, footprints and repeats run once, at the end. So does the gate: one
-  call that names all components, since each call repeats the deps step (100 s and more).
-  With more than four, gate each group as it is finished with `--only lint,tests,release`,
-  and in the closing call whatever changed since. A component in which only `testing/`
-  changed: `--only lint,release`, and its tests on one compiler.
+  tests, a new mutation entry beside the test that kills it; reruns of older entries,
+  footprints and repeats run once, at the end. So does the gate: one call that names all
+  components, since each call repeats the deps step (100 s and more). With more than four,
+  gate each group as it is finished with `--only lint,tests,release`, and in the closing
+  call whatever changed since. A component in which only `testing/` changed:
+  `--only lint,release`, and its tests on one compiler.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
 - **Early checks:** `check.py gate NAME --only lint` after a component's first code
@@ -247,8 +248,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   launching it; a named test alone does not guarantee a narrow build.
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
-- Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. A new or changed library is also built on a 32-bit preset
+- Build a changed header template, and a changed test file, on linux-gcc and linux-clang
+  both at its first build: their warnings differ. A promise about what somebody sees or
+  receives is tested on the last form that the program gives out (the bytes, not the
+  full-precision value before them). A new or changed library is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
   a header-only template is built there only if a file in `tests/freestanding/`
   instantiates it (the release check names one that none includes). A test that takes

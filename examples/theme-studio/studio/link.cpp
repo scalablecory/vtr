@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <vtr/charconv/hex.hpp>
 
+#include "color_text.hpp"
 #include "names.hpp"
 
 namespace studio {
@@ -72,10 +73,10 @@ bool take_part(linked& to, std::string_view part) noexcept {
   theme::recipe& look = what.look;
   const std::string_view key = cut(part, '='), value = part;
   if (key == "second") {
-    const auto code = read_code(value, 6);
-    if (!code || look.has_second || look.turn != usual_harmony)
+    const auto color = from_address(value);
+    if (!color || look.has_second || look.turn != usual_harmony)
       return false;
-    look = look.partner(theme::given_color(*code));
+    look = look.partner(*color);
     return true;
   }
   if (key == "harmony") {
@@ -108,6 +109,16 @@ bool take_part(linked& to, std::string_view part) noexcept {
     what.unrounded = true;
     return fits;
   }
+  if (key == "pixel") {
+    const bool fits = value == "no" && !what.no_pixel;
+    what.no_pixel = true;
+    return fits;
+  }
+  if (key == "hdr") {
+    const bool fits = value == "rec2020" && !what.rec2020_on_hdr;
+    what.rec2020_on_hdr = true;
+    return fits;
+  }
   if (key == "made") {
     const auto code = read_code(value, 8);
     if (!code || *code == 0 || to.made != 0)
@@ -123,14 +134,14 @@ bool take_part(linked& to, std::string_view part) noexcept {
   std::string_view name = key;
   const auto in = read_where(cut(name, '.'));
   const named_role* const who = find_role(name);
-  const auto code = read_code(value, 6);
-  if (!in || who == nullptr || !code || look.replacements.count == look.replacements.most)
+  const auto color = from_address(value);
+  if (!in || who == nullptr || !color || look.replacements.count == look.replacements.most)
     return false;
   const bool now[2] = {*in != where::dark, *in != where::light};
   for (const theme::replacement& each : look.replacements)
     if (each.who == who->who && each.in[0] == now[0] && each.in[1] == now[1])
       return false;
-  look.replacements.add({who->who, theme::hex(*code), {now[0], now[1]}});
+  look.replacements.add({who->who, *color, {now[0], now[1]}});
   return true;
 }
 
@@ -150,11 +161,9 @@ std::string_view name_of(theme::harmony which) noexcept {
 link_text write_link(const design& what, std::uint32_t made) noexcept {
   const theme::recipe& look = what.look;
   link_text out;
-  out.add("seed=");
-  add_code(out, look.seed.value.code, 6);
+  out.add("seed=").add(as_address(look.seed));
   if (look.has_second) {
-    out.add("&second=");
-    add_code(out, look.second_seed.value.code, 6);
+    out.add("&second=").add(as_address(look.second_seed));
   } else if (look.turn != usual_harmony) {
     out.add("&harmony=").add(name_of(look.turn));
   }
@@ -162,8 +171,7 @@ link_text write_link(const design& what, std::uint32_t made) noexcept {
     out.add("&contrast=high");
   for (const theme::replacement& each : look.replacements) {
     out.add(!each.in[1] ? "&light." : !each.in[0] ? "&dark." : "&both.");
-    out.add(each.who.name).add("=");
-    add_code(out, each.color.value.code, 6);
+    out.add(each.who.name).add("=").add(as_address(each.color));
   }
   if (what.charted != 0)
     out.add("&series=").add_number(static_cast<std::uint64_t>(what.charted));
@@ -173,6 +181,10 @@ link_text write_link(const design& what, std::uint32_t made) noexcept {
     out.add("&pin=1");
   if (what.unrounded)
     out.add("&css=oklch");
+  if (what.no_pixel)
+    out.add("&pixel=no");
+  if (what.rec2020_on_hdr)
+    out.add("&hdr=rec2020");
   out.add("&made=");
   add_code(out, made, 8);
   return out;
@@ -183,11 +195,11 @@ std::optional<linked> read_link(std::string_view text) noexcept {
     return std::nullopt;
   std::string_view first = cut(text, '&');
   const std::string_view key = cut(first, '=');
-  const auto seed = read_code(first, 6);
+  const auto seed = from_address(first);
   if (key != "seed" || !seed)
     return std::nullopt;
   std::optional<linked> out(std::in_place);
-  out->what.look = theme::from(theme::given_color(*seed));
+  out->what.look = theme::from(*seed);
   while (!text.empty())
     if (!take_part(*out, cut(text, '&')))
       return std::nullopt;

@@ -28,6 +28,13 @@ struct traced_hex {
     out.from_tone = true;
     return out;
   }
+  // A color given as finer than a hex, or the nearest that sRGB has to it.
+  constexpr explicit traced_hex(const given_color& given) noexcept : value(given.value) {
+    if (given.fine) {
+      before = given.in<shade>().exact();
+      from_tone = true;
+    }
+  }
   template <class Space>
   [[nodiscard]] constexpr auto as() const noexcept {
     return value.as<Space>();

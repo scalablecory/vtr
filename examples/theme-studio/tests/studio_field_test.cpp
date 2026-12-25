@@ -22,6 +22,12 @@ namespace theme = vtr::theme;
 using studio::color_field;
 using studio::screen;
 
+constexpr screen every_gamut[] = {screen::srgb, screen::p3, screen::rec2020};
+struct on_less { // a field of more colors than the screen has
+  screen of, on;
+};
+constexpr on_less wider_fields[] = {
+    {screen::p3, screen::srgb}, {screen::rec2020, screen::srgb}, {screen::rec2020, screen::p3}};
 constexpr int wide = color_field::wide, high = color_field::high;
 using lab = std::array<double, 3>;
 
@@ -29,20 +35,31 @@ double apart(const lab& a, const lab& b) {
   return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
-// The pixels as Oklab.
+// The pixels as Oklab: of the field of the screen's own colors, or of a wider one.
 std::vector<lab> drawn(color_field& field, screen on, double strength,
-                       theme::vision who = theme::vision::normal) {
-  std::vector<std::uint8_t> pixels(wide * high * 4);
-  field.draw(on, strength, 1, pixels, who);
+                       theme::vision who = theme::vision::normal, screen of = screen::srgb) {
+  of = std::max(of, on);
   std::vector<lab> out;
-  const auto add = [&]<class Space>(Space, std::size_t at) {
-    const color::color<Space, double> read{pixels[at] / 255.0, pixels[at + 1] / 255.0,
-                                           pixels[at + 2] / 255.0};
-    const auto seen = color::convert<color::oklab>(read);
+  const auto add = [&]<class Space>(Space, double red, double green, double blue) {
+    const auto seen = color::convert<color::oklab>(color::color<Space, double>{red, green, blue});
     out.push_back({seen[0], seen[1], seen[2]});
   };
-  for (std::size_t at = 0; at < pixels.size(); at += 4)
-    on == screen::srgb ? add(color::srgb{}, at) : add(color::display_p3{}, at);
+  if (on == screen::rec2020) {
+    std::vector<float> pixels(wide * high * 4);
+    field.draw_wide(on, strength, 1, pixels, who);
+    for (std::size_t at = 0; at < pixels.size(); at += 4)
+      add(color::display_p3{}, static_cast<double>(pixels[at]), static_cast<double>(pixels[at + 1]),
+          static_cast<double>(pixels[at + 2]));
+    return out;
+  }
+  std::vector<std::uint8_t> pixels(wide * high * 4);
+  field.draw(of, on, strength, 1, pixels, who);
+  for (std::size_t at = 0; at < pixels.size(); at += 4) {
+    const double red = pixels[at] / 255.0, green = pixels[at + 1] / 255.0,
+                 blue = pixels[at + 2] / 255.0;
+    on == screen::srgb ? add(color::srgb{}, red, green, blue)
+                       : add(color::display_p3{}, red, green, blue);
+  }
   return out;
 }
 
@@ -66,15 +83,26 @@ jumps largest(const std::vector<lab>& pixels) {
 // blue, which a person saw as an edge, and that of P3 one of 0.033. Beside yellow, in a row or
 // two, a limit falls fast, too; there the field is as bright as the screen, and nobody has seen
 // an edge.
-TEST_CASE("field: no row jumps in the blues, or anywhere, on either screen") {
+//
+// The colors of Rec. 2020 are stronger by up to a quarter than those of P3, and so are its
+// differences; no field of it has been seen on a screen that shows it.
+TEST_CASE("field: no row jumps in the blues, or anywhere, on any screen") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3})
+  for (const screen on : every_gamut)
     for (const double strength : {1.0, 0.75, 0.5, 0.25}) {
       const jumps found = largest(drawn(*field, on, strength));
-      CHECK(found.blue < (on == screen::srgb ? 0.0155 : 0.019));
-      CHECK(found.elsewhere < 0.022);
-      CHECK(found.near_white < 0.045);
+      const bool widest = on == screen::rec2020;
+      CHECK(found.blue < (on == screen::p3 ? 0.019 : 0.0155));
+      CHECK(found.elsewhere < (widest ? 0.0255 : 0.022));
+      CHECK(found.near_white < (widest ? 0.0525 : 0.045));
     }
+  // A field of more colors than the screen has: at its edge it is the screen's own.
+  for (const auto& [of, on] : wider_fields) {
+    const jumps found = largest(drawn(*field, on, 1, theme::vision::normal, of));
+    CHECK(found.blue < (on == screen::srgb ? 0.0155 : 0.019));
+    CHECK(found.elsewhere < 0.022);
+    CHECK(found.near_white < 0.045);
+  }
 }
 
 // How sharply the colors turn along a row, from four columns before to four after, where the
@@ -82,11 +110,13 @@ TEST_CASE("field: no row jumps in the blues, or anywhere, on either screen") {
 // screen turns by 0.039 to 0.054 there, which is seen as an edge.
 TEST_CASE("field: no edge appears in it through the eyes of a color-blind person") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3})
+  for (const screen on : every_gamut)
     for (const auto who : {theme::vision::protan, theme::vision::deutan, theme::vision::tritan}) {
       const std::vector<lab> pixels = drawn(*field, on, 1, who);
       const jumps found = largest(pixels);
-      CHECK(found.blue < 0.013); // blue to red within 40 degrees, for one who sees no blue
+      const bool widest = on == screen::rec2020;
+      // Blue to red within 40 degrees, for one who sees no blue.
+      CHECK(found.blue < (widest ? 0.0165 : 0.013));
       CHECK(found.elsewhere < 0.022);
       double sharpest = 0;
       for (int y = 8; y < high; ++y)
@@ -97,7 +127,7 @@ TEST_CASE("field: no edge appears in it through the eyes of a color-blind person
                                                    before[1] - 2 * at[1] + after[1],
                                                    before[2] - 2 * at[2] + after[2]));
         }
-      CHECK(sharpest < 0.036);
+      CHECK(sharpest < (widest ? 0.046 : 0.036));
     }
 }
 
@@ -124,7 +154,7 @@ TEST_CASE("view: grays stay, colors that the screen has nearly do, and none gets
 
 TEST_CASE("field: each hue is as strong as the screen has it, but beside blue and at green") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3})
+  for (const screen on : every_gamut)
     for (int hue = 0; hue < 360; ++hue) {
       double strongest = 0, most = 0;
       for (int y = 0; y < high; ++y) {
@@ -135,8 +165,10 @@ TEST_CASE("field: each hue is as strong as the screen has it, but beside blue an
         strongest = std::max(strongest, edge);
         most = std::max(most, limit);
       }
-      const bool blue = hue >= 260 && hue <= 272, green = hue >= 136 && hue <= 148;
-      const double at_blue = on == screen::srgb ? 0.79 : 0.93;
+      const bool widest = on == screen::rec2020;
+      const bool blue = widest ? hue >= 245 && hue <= 248 : hue >= 260 && hue <= 272;
+      const bool green = hue >= 136 && hue <= 148;
+      const double at_blue = on == screen::srgb ? 0.79 : widest ? 0.87 : 0.93;
       CHECK(strongest > (blue ? at_blue : green ? 0.92 : 0.945) * most);
     }
 }
@@ -162,7 +194,7 @@ TEST_CASE("field: every degree of the hue is as wide as another, and a place giv
 
 TEST_CASE("field: the spot of a color gives the color back, to the bit") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3}) {
+  for (const screen on : every_gamut) {
     int others = 0;
     const auto look = [&](std::uint32_t code) {
       const auto spot = field->spot_of(on, theme::tone_of(theme::hex(code)));
@@ -182,7 +214,7 @@ TEST_CASE("field: the spot of a color gives the color back, to the bit") {
 // and 0.1 of a percent for the others.
 TEST_CASE("field: the sliders reach pure blue and what is beside it") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3})
+  for (const screen on : every_gamut)
     for (const std::uint32_t code : {0x0000ffu, 0x0000fau, 0x0505ffu}) {
       const theme::tone wanted = theme::tone_of(theme::hex(code));
       const double along = std::round(color_field::place_of(wanted[2]) * 10000) / 10000;
@@ -203,7 +235,7 @@ TEST_CASE("field: the sliders reach pure blue and what is beside it") {
 
 TEST_CASE("field: the strength slider has the field, and in its last part the way to the limit") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3})
+  for (const screen on : every_gamut)
     for (int hue = 0; hue < 360; hue += 6)
       for (const double lightness : {0.3, 0.45, 0.6, 0.85}) {
         double before = -1;
@@ -222,9 +254,48 @@ TEST_CASE("field: the strength slider has the field, and in its last part the wa
       }
 }
 
+TEST_CASE("field: no slider goes beyond the colors of the range, near black either") {
+  const auto field = std::make_unique<color_field>();
+  for (const screen on : every_gamut) {
+    int beyond = 0;
+    for (const double lightness : {0.0, 0.001, 0.004, 0.02, 0.1, 0.5, 0.9, 0.99, 0.999, 1.0})
+      for (int hue = 0; hue < 360; hue += 9)
+        for (const double strength : {0.7, 1.0, 2.0})
+          beyond += !color_field::shows(on, field->color_at(on, {hue * 1.0, lightness, strength}));
+    CHECK_EQ(beyond, 0);
+  }
+}
+
+TEST_CASE("field: a picked color is one of the range, as near as no eye sees, a hex in sRGB") {
+  const auto field = std::make_unique<color_field>();
+  for (const screen on : every_gamut)
+    for (const bool finer : {false, true}) {
+      int beyond = 0, elsewhere = 0, hexes = 0, past_srgb = 0;
+      for (const double lightness : {0.0, 0.004, 0.1, 0.45, 0.7, 0.9, 0.99, 1.0})
+        for (int hue = 0; hue < 360; hue += 6)
+          for (const double strength : {0.0, 0.5, 1.0, 1.9, 2.0}) {
+            const studio::spot at{hue * 1.0, lightness, strength};
+            const theme::given_color got = field->picked(on, at, finer);
+            const theme::tone wanted = field->color_at(on, at);
+            beyond += got.widest > on;
+            // A hex can lie half of a step of 8 bits away, which near black is more.
+            const double most = got.fine ? 0.003 : lightness < 0.11 ? 0.05 : 0.006;
+            const theme::tone held = got.fine ? got.exact.exact() : theme::tone_of(got.value);
+            elsewhere += color::delta_e_ok(color::convert<color::oklab>(wanted),
+                                           color::convert<color::oklab>(held)) > most;
+            hexes += !got.fine;
+            past_srgb += got.widest > screen::srgb;
+          }
+      CHECK_EQ(beyond, 0);
+      CHECK_EQ(elsewhere, 0);
+      CHECK(finer ? hexes == 0 : hexes > 0);
+      CHECK_EQ(past_srgb > 0, on != screen::srgb);
+    }
+}
+
 TEST_CASE("field: the knob lies on a color like its own wherever the field has it") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3}) {
+  for (const screen on : every_gamut) {
     const std::vector<lab> pixels = drawn(*field, on, 0.7);
     double most = 0;
     for (int y = 1; y < high; y += 7)
@@ -247,10 +318,13 @@ TEST_CASE("field: the line where sRGB ends has sRGB on one side of it alone") {
       const double lightness = color_field::lightness_at((y + 0.5) / high);
       const double chroma = field->color_at(screen::p3, {hue, lightness, 0.85})[1];
       const double limit = color_field::limit(screen::srgb, lightness, hue);
-      const double inside = field->inside_srgb(0.85, x, y);
+      const double inside = field->inside(screen::srgb, screen::p3, 0.85, x, y);
+      const double wider = field->color_at(screen::rec2020, {hue, lightness, 0.85})[1];
+      CHECK(std::abs(field->inside(screen::p3, screen::rec2020, 0.85, x, y) -
+                     (color_field::limit(screen::p3, lightness, hue) - wider)) < 0.003);
       CHECK(std::abs(inside - (limit - chroma)) < 0.003);
       ++(inside < 0 ? out : in);
-      CHECK(field->inside_srgb(0.5, x, y) > 0);
+      CHECK(field->inside(screen::srgb, screen::p3, 0.5, x, y) > 0);
     }
   CHECK(in > 100);
   CHECK(out > 100);
@@ -288,7 +362,7 @@ TEST_CASE("outline: an island of four cells has no line, one of five has, on eit
 TEST_CASE("outline: the line of a field stands between sRGB and what is beyond") {
   const auto field = std::make_unique<color_field>();
   const auto line = std::make_unique<studio::outline>();
-  line->read(*field, 0.9);
+  line->read(*field, screen::srgb, screen::p3, 0.9);
   const int all = beyond(*line);
   line->drop_scraps();
   CHECK(std::abs(beyond(*line) - all) < 20); // scraps alone
@@ -310,12 +384,39 @@ TEST_CASE("outline: the line of a field stands between sRGB and what is beyond")
 TEST_CASE("field: while the strength moves it draws one sample of each step") {
   const auto field = std::make_unique<color_field>();
   std::vector<std::uint8_t> all(wide * high * 4), few(wide / 3 * (high / 3) * 4);
-  field->draw(screen::srgb, 0.8, 1, all);
-  field->draw(screen::srgb, 0.8, 3, few);
+  field->draw(screen::srgb, screen::srgb, 0.8, 1, all);
+  field->draw(screen::srgb, screen::srgb, 0.8, 3, few);
   int others = 0;
   for (int y = 0; y < high / 3; ++y)
     for (int x = 0; x < wide / 3 * 4; ++x)
       others +=
           few[y * (wide / 3) * 4 + x] != all[(y * 3 + 1) * wide * 4 + (x / 4 * 3 + 1) * 4 + x % 4];
   CHECK_EQ(others, 0);
+}
+
+TEST_CASE("field: what the screen does not have is as strong as the screen's own field") {
+  const auto field = std::make_unique<color_field>();
+  constexpr double strength = 0.9;
+  for (const auto& [of, on] : wider_fields) {
+    const std::vector<lab> own = drawn(*field, on, 1),
+                           shown = drawn(*field, on, strength, theme::vision::normal, of);
+    int beyond = 0, inside = 0;
+    double most = 0;
+    for (int y = 0; y < high; y += 3)
+      for (int x = 0; x < wide; x += 3) {
+        const double hue = color_field::hue_at((x + 0.5) / wide);
+        const double lightness = color_field::lightness_at((y + 0.5) / high);
+        const auto wanted =
+            color::convert<color::oklab>(field->color_at(of, {hue, lightness, strength}));
+        const std::size_t at = static_cast<std::size_t>(y * wide + x);
+        const bool more = field->inside(on, of, strength, x, y) < 0;
+        ++(more ? beyond : inside);
+        most =
+            std::max(most, apart(shown[at], more ? own[at] : lab{wanted[0], wanted[1], wanted[2]}));
+      }
+    CHECK(beyond > 100);
+    CHECK(inside > 100);
+    // Beside pure blue and at green the own field stays a little inside the limit.
+    CHECK(most < 0.05);
+  }
 }

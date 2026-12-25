@@ -63,6 +63,11 @@ public:
   [[nodiscard]] constexpr bool holds(const Color& value) noexcept {
     return is_seen(value) && is_apart(value);
   }
+  // Takes `room` off the distances that the needs so far ask of apart_from.
+  constexpr void allow(double room) noexcept {
+    for (std::size_t i = 0; i < apart_; ++i)
+      others_[i].least -= room;
+  }
 
 private:
   constexpr Color nearest(bool as_mark) noexcept {
@@ -86,7 +91,7 @@ private:
 
   // What readable_on, carries and seen_on ask; `as_mark`, with the contrast of one too.
   constexpr bool is_seen(const Color& value, bool as_mark = false) const noexcept {
-    if (!(as_mark ? marks_ : contrasts_).met_by(luminance(value)))
+    if (!(as_mark ? marks_ : contrasts_).met_by_color(value))
       return false;
     if (fills_ == 0)
       return true;
@@ -109,7 +114,7 @@ private:
     const auto light = value.template as<color::srgb_linear>();
     for (int step = 0; step < sights::kinds; ++step) {
       const int who = (hardest_ + step) % sights::kinds;
-      if (!is_apart_to(sight(light, sights::each[who]), who)) {
+      if (!is_apart_to(sight<typename screens_of<Color>::linear>(light, sights::each[who]), who)) {
         hardest_ = who;
         return false;
       }
@@ -122,8 +127,7 @@ private:
       if (color::delta_e_ok(here, others_[i].first.by[who]) < others_[i].least)
         return false;
       for (const Color& each : others_[i].rest)
-        if (color::delta_e_ok(here, sight(each.template as<color::srgb_linear>(),
-                                          sights::each[who])) < others_[i].least)
+        if (color::delta_e_ok(here, sight_of(each, sights::each[who])) < others_[i].least)
           return false;
     }
     return true;

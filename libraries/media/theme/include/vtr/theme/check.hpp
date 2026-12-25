@@ -15,7 +15,7 @@
 //   the colors of a set are from each other only where the program gave a color or a distance,
 //   for a theme never fails for what the library chose;
 // - the recipe's own requirements;
-// - that every given color is one sRGB has;
+// - that every given color is one Rec. 2020 has, so that some screen can show it;
 // - that the recipe makes sense: names that exist, no role given twice, nothing too long;
 // - that the seeds still give what they gave when the recipe was saved, if it says so.
 //
@@ -306,8 +306,10 @@ template <class Color>
   for (int part = 0; part + 1 < parts; ++part)
     (void)work.run(part);
   basic_report<Color> out = work.run(parts - 1);
-  if (from.expected != 0)
-    detail::check_fingerprint(out, from);
+  // One fingerprint covers all kinds of screen, and is said once.
+  if constexpr (!detail::is_wide_color<Color>)
+    if (from.expected != 0)
+      detail::check_fingerprint(out, from);
   return out;
 }
 
