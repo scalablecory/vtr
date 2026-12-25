@@ -10,6 +10,29 @@ each names the case it fails. The whole twin test takes 7 seconds on linux-gcc.
 SPI, against a FIFO of the PL022's depth: a frame longer than the FIFO arrives in order,
 and the pump says when bytes still wait (ATTN stays up).
 
+## gpsdo_hat_pi_test
+
+`tests/rp2350_gpsdo_hat_pi_test.cpp`: what the board and the Pi say to each other, read by
+`hatproto`'s `text_reader` as a program on the Pi reads it.
+
+- the count of each of 7,199 seconds is within 0.76 ns of the simulator's own count;
+- a clock that stops gives no count, and begins again from 0;
+- a clock of another frequency than the one agreed gives none, and nor does a second in
+  which a converter lost edges;
+- every command, each bound of its argument, and each reason for a refusal; what is no
+  command is not answered;
+- a delay longer by 500 ns: the time told moves by 499.9 ns at once and the output by
+  502.8 ns as the loop steers, the loop stays locked, and no receiver is blamed;
+- the outputs' controller gets the read-backs of the second that ended.
+
+Not covered: a clock that is off by a multiple of 100 Hz (`pi_clock.hpp` says why it passes
+for the right one), and the board's own UART and PIO.
+
+## gpsdo_hat_commands_fuzz
+
+`fuzz/commands_fuzz.cpp`: the Pi's bytes into `command_lines` and the parser. Each line that
+comes out stands in the input, and the same lines come out however the bytes are cut.
+
 ## gpsdo_hat_twin_test
 
 `tests/twin_test.cpp` (linux-gcc), from power-on, each scenario its own seed; the bounds

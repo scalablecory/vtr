@@ -16,7 +16,9 @@
 //     into codes;
 //   - the N-clock ensemble (gpsdo::clock_ensemble: GNSS and the TCXO against the OCXO)
 //     runs alongside, told the loop's steering, for the host's epoch report and the
-//     ensemble outputs (item L6).
+//     ensemble outputs (item L6);
+//   - the Pi's clock is counted (pi_clock.hpp), and where the count stood when the second
+//     began in ensemble time goes to the host.
 // The L8 findings it applies: the actuator learns its ratio only in warm-up and lock (the
 // pull-in biases the fit), and the CUSUM threshold and the TCXO's untrained variance of
 // config.hpp.
@@ -32,6 +34,7 @@
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/pps.hpp>
 #include <vtr/gpsdo_hat/config.hpp>
+#include <vtr/gpsdo_hat/pi_clock.hpp>
 #include <vtr/servo/two_dac.hpp>
 
 namespace vtr::gpsdo_hat {
@@ -49,6 +52,14 @@ struct second_report {
   gpsdo::ensemble_time ensemble{};
   bool ensemble_valid = false;
   double local_phase = 0.0; // the loop's estimate of the OCXO less GNSS time, s
+  // The count of the Pi's clock when the second began, in ensemble time: whole cycles and
+  // the fraction in 2^-32 of one (pi_clock.hpp).
+  std::optional<gpsdo::ref_time> pi_count;
+
+  // The OCXO less ensemble time, s: the ensemble's estimate once it runs, the loop's before.
+  [[nodiscard]] double time_phase() const noexcept {
+    return ensemble_valid ? ensemble.phase : local_phase;
+  }
 };
 
 // Counters, for the host's status and the tests.
@@ -73,7 +84,7 @@ public:
       : c_(c), conv_{gpsdo::tdc_converter(c.converter), gpsdo::tdc_converter(c.converter)},
         cal_{gpsdo::code_density<1024>(c.density), gpsdo::code_density<1024>(c.density)},
         pps_(pps_config(c)), tcxo_(tcxo_config(c)), disc_(loop_config(c)), act_(actuator_config(c)),
-        ens_(ensemble_config(c)) {}
+        ens_(ensemble_config(c)), pi_(pi_clock_config(c), c.pi_clock_hz) {}
 
   // The PIO count of reference index 0's edge, recorded when RSTIDX was released. Reference
   // time counts from the first one: after a later release the converters count from another
@@ -102,6 +113,8 @@ public:
       ++n_.refused;
       if (in == input::gnss_pps)
         pps_failed_ = true;
+      if (in == input::pi_clock) // later than a period of the clock after the arm
+        pi_.doubt();
       return;
     }
     const gpsdo::ref_time time = *since_index + index_zero_;
@@ -132,11 +145,24 @@ public:
       if (readbacks_ < max_readbacks)
         readback_[readbacks_++] = {in, time};
       break;
-    case input::clk_out:
     case input::pi_clock:
+      pi_.edge(time);
+      break;
+    case input::clk_out:
     case input::marker:
-      break; // measured; their users (the Pi clock's cross timestamps) are not composed yet
+      break; // measured; nothing uses them yet
     }
+  }
+
+  // The delay of the PPS's path from now on, s (the antenna's cable is most of it). The
+  // loop and the ensemble are told, so no receiver is blamed; the outputs follow as slowly
+  // as the loop steers.
+  void set_pps_delay(double seconds) noexcept {
+    const double change = c_.pps_delay - seconds;
+    c_.pps_delay = seconds;
+    pps_.set_delay(seconds);
+    disc_.zero_moved(change);
+    ens_.zero_moved(change);
   }
 
   // The second's end: the receiver's qErr for the second's PPS (if it reported one) and
@@ -209,19 +235,25 @@ public:
       const double at = after.periods() / static_cast<double>(hz);
       r.ocxo_pps_offset = at >= 0.5 ? at - 1.0 : (at < -0.5 ? at + 1.0 : at);
     }
+    if (const auto now_at = second_begins(second_))
+      r.pi_count = pi_.at(*now_at);
+    if (const auto next = second_begins(second_ + 1))
+      pi_.expect(*next);
     // The next second starts empty.
     pps_time_.reset();
     pps_seen_ = pps_failed_ = false;
     tcxo_phase_.reset();
     reanchored_ = false;
     ocxo_pps_.reset();
+    ended_readbacks_ = readbacks_;
     readbacks_ = 0;
     return r;
   }
 
-  // The read-back edges measured since the last end_second (valid until then).
+  // The read-back edges of the second that the last end_second ended (valid until the next
+  // edge).
   [[nodiscard]] std::span<const readback> readbacks() const noexcept {
-    return {readback_.data(), readbacks_};
+    return {readback_.data(), ended_readbacks_};
   }
 
   [[nodiscard]] const measurement_counters& counters() const noexcept { return n_; }
@@ -235,6 +267,17 @@ public:
   [[nodiscard]] const second_report& last() const noexcept { return report_; }
 
 private:
+  // When a second begins in ensemble time, as reference time. Nothing before the first PPS,
+  // or while the estimate is no use.
+  [[nodiscard]] std::optional<gpsdo::ref_time> second_begins(std::int64_t second) const noexcept {
+    const auto grid = pps_.grid(second);
+    const double phase = report_.time_phase();
+    if (!grid || !(phase > -1.0 && phase < 1.0))
+      return std::nullopt;
+    const double periods = phase * static_cast<double>(c_.reference_hz);
+    return *grid + gpsdo::ref_time::from_q32(static_cast<std::int64_t>(periods * 0x1p32));
+  }
+
   firmware_config c_;
   std::array<gpsdo::tdc_converter, 2> conv_;
   std::array<gpsdo::code_density<1024>, 2> cal_;
@@ -243,6 +286,7 @@ private:
   gpsdo::discipline disc_;
   servo::two_dac_actuator<1> act_;
   gpsdo::clock_ensemble<2> ens_;
+  pi_clock_counter pi_;
   gpsdo::discipline_output out_{};
   measurement_counters n_{};
   second_report report_{};
@@ -262,7 +306,7 @@ private:
   std::uint32_t tcxo_segment_ = 0;
   double tcxo_last_ = 0.0;
   std::array<readback, max_readbacks> readback_{};
-  std::size_t readbacks_ = 0;
+  std::size_t readbacks_ = 0, ended_readbacks_ = 0;
 };
 
 } // namespace vtr::gpsdo_hat

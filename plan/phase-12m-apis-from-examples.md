@@ -1663,8 +1663,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
       they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
       and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
-      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
-        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [x] The board's firmware sends `$PVTRX` ("PPS was at your clock X"), within 1 ns of
+        the simulator's own count over two hours, and does what `$PVTRC` asks with `BAUD`,
+        `DELAY` and `OUTPUT`.
+      - [ ] The firmware refuses `SAVE`, `SURVEY` and the two 10 MHz outputs, sends no
+        `cross` record and no marker, and reads no `config` records:
+        `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [ ] `rp2350_board::release_rstidx()` takes index 0 to be one period after the
+        timer's value at the release. Every coarse window needs it exact, and the timer is
+        not known to a tick against the reference's edge. The twin gives it exactly, so
+        only the board on the chip's register models (item F5), or a bench, can show it.
 
 ### Batch 9, platform, the machine
 

@@ -284,10 +284,16 @@ does not grow by a byte.
   write standard output, so that they need no code for a port. The wire has one standard
   deviation. The records' `good_to()` gives 19 times in 20, and the raw field gets "sigma"
   into its name. `hatproto_watch` prints what the owner asked for by name, "PPS was at your
-  clock X" (`$PVTRX`), from a recorded file; its guide says that the firmware does not send
-  that line yet.
+  clock X" (`$PVTRX`).
 - **19. The firmware** keeps its two DACs, its converters and its integer path. Of item 18
-  it takes the fields' names and no code: it writes records, and the Pi reads them.
+  it takes the fields' names and no code: it writes records, and the Pi reads them. It
+  sends `$PVTRX` each second, and answers the Pi's commands. The count is the one at which
+  the second began, not the one at the pulse of an output: that pulse is late or early by
+  an offset which the board tells anyway, and one instant serves every pulse. A count is
+  told only without doubt: after a gap it begins again at 0, and a guess of the cycles
+  that were missed is never made. A new delay is told to the loop as a zero that moved, so
+  that it blames nobody (the alternative, to let it follow as after a jump of the receiver,
+  leaves the clock without pulses for the time of the doubt).
   `gpsdo::clock` is not for it: it is for one DAC and one timer. Its twin holds the
   promise: the truth lies within the `good_to()` that the host reads 95 times in 100 or
   more.

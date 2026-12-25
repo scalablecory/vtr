@@ -15,6 +15,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -49,8 +50,32 @@ constexpr input input_of(hat_input i) noexcept {
     return input::tcxo;
   case hat_input::ocxo_pps:
     return input::ocxo_pps;
+  case hat_input::pi_clock:
+    return input::pi_clock;
   }
   return input::marker;
+}
+
+// The hardware: the HAT as designed (hat_defaults()), with a salvaged OCXO whose EFC gain
+// is 15% below the 1 ppm/V the firmware assumes.
+inline clocksim::hat_params hardware() {
+  clocksim::hat_params p = clocksim::hat_defaults();
+  p.efc_gain = 0.85e-6;
+  return p;
+}
+
+// The unit's calibration as the firmware stores it: the PPS channel's delay (the twin's
+// receiver bias and TDC1.1's delay, as a calibration against a reference would find), and
+// the stored coarse centre from the factory's EFC voltage, 20 mV off (a year's aging,
+// 1.7e-8 at the true gain: beyond the recentring trigger, so the coarse DAC has to move).
+inline firmware_config unit_config(const clocksim::hat_params& p) {
+  firmware_config c;
+  c.pps_delay = p.receiver.bias + p.tdc[0].offset / static_cast<double>(p.reference_hz);
+  const double a = c.coarse_weight;
+  const double v = p.efc_nominal + 20e-3;
+  c.coarse_centre =
+      std::llround((v - (1 - a) * p.efc.vref * 32768.0 / 65536.0) / (a * p.efc.vref) * 65536.0);
+  return c;
 }
 
 // SPI1's chip selects (interfaces.md: TDC1_CS_N, TDC2_CS_N, DACC_CS_N, DACF_CS_N).
@@ -128,6 +153,18 @@ public:
     }
     return n;
   }
+  std::size_t host_read(std::span<std::uint8_t> out) noexcept {
+    std::size_t n = 0;
+    while (n < out.size() && !from_pi_.empty()) {
+      out[n++] = static_cast<std::uint8_t>(from_pi_.front());
+      from_pi_.pop_front();
+    }
+    return n;
+  }
+  bool host_baud(std::uint32_t rate) noexcept {
+    baud = rate;
+    return true;
+  }
   void host_text(std::string_view s) noexcept { text.emplace_back(s); }
   void host_frame(std::span<const std::byte> f) noexcept {
     frames.emplace_back(f.begin(), f.end());
@@ -140,10 +177,12 @@ public:
     windows_[static_cast<std::size_t>(in)].push_back(w);
   }
   void receiver_bytes(std::string_view s) { rx_.append(s); }
+  void pi_writes(std::string_view s) { from_pi_.insert(from_pi_.end(), s.begin(), s.end()); }
   spi_bus& spi_controller() noexcept { return spi_bus_; }
   i2c_bus& i2c_controller() noexcept { return i2c_bus_; }
 
   bool pi_booted = true;
+  std::uint32_t baud = 115'200; // the rate the firmware asked for
   bool ocxo_on = false;
   // In reference periods since the PIO began to count: now, and when RSTIDX was last
   // released. The converters count from there.
@@ -157,6 +196,7 @@ private:
   std::array<std::deque<gpsdo::coarse_window>, input_count> windows_{};
   std::string rx_;
   std::size_t rx_pos_ = 0;
+  std::deque<char> from_pi_;
 };
 
 // The receiver's sentences for one second of the twin, written as the LC99T does.
@@ -243,7 +283,11 @@ struct rig {
       auto& m = b.tdc_model[ch.tdc - 1];
       if (m.level(ch.channel - 1) >= m.depth() / 2) // the INTERRUPT is served
         fw.service_converters();
-      b.add_window(in, {e.earliest + before * 15, e.span});
+      std::int64_t span = e.span;
+      // The board opens the window for the clock that was agreed, whatever the Pi sends.
+      if (const auto hz = fw.core().config().pi_clock_hz; in == input::pi_clock && hz > 0)
+        span = static_cast<std::int64_t>(fw.core().config().system_hz / hz) + 4;
+      b.add_window(in, {e.earliest + before * 15, span});
       const auto raw = gpsdo::decode_result(std::span<const std::uint8_t, 6>(e.result),
                                             fw.core().config().converter);
       if (!raw && raw.error() == gpsdo::capture_error::empty)

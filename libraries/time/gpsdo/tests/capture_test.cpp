@@ -322,6 +322,21 @@ TEST_CASE("capture: pps_phase's TDC path matches the counter path on whole count
   CHECK(f.add(ref_time{n + 20'000'000, 1u << 30}, 2, std::nullopt).valid);
 }
 
+TEST_CASE("capture: pps_phase says where a second begins, and takes a new delay") {
+  pps_phase<24> p(pps_config{10'000'000, 50e-9, 1e-4});
+  CHECK(!p.grid(7).has_value());
+  p.add(ref_time{123, 1u << 31}, 7, std::nullopt);
+  CHECK(p.grid(7) == ref_time{123, 1u << 31});
+  CHECK(p.grid(9) == ref_time{20'000'123, 1u << 31});
+  CHECK(p.grid(6) == ref_time{-9'999'877, 1u << 31});
+  const auto old = p.add(ref_time{10'000'123, 1u << 31}, 8, std::nullopt);
+  p.set_delay(80e-9);
+  const auto now = p.add(ref_time{20'000'123, 1u << 31}, 9, std::nullopt);
+  CHECK_EQ(old.phase, -50e-9);
+  CHECK_EQ(now.phase, -80e-9);
+  CHECK(p.grid(9) == ref_time{20'000'123, 1u << 31}); // the count did not move
+}
+
 // End to end: GNSS PPS edges (a clock 1e-9 fast sweeps the edge through 20 reference
 // periods in 2000 s) through the flawed converter, its coarse window and pps_phase. With
 // the table the residual is the converter's noise; without, the gain error and INL.

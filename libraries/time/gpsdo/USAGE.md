@@ -511,6 +511,11 @@ A `clock` or a `clock_ensemble` whose configuration contradicts itself stops the
 What you left out is not noticed: without `about.local` it takes the quartz to be perfect,
 and `discipline` without `measurement_variance` the pulses.
 
+**You correct the cable's delay while it runs.** To a `clock_ensemble` or a `discipline`
+that looks as if the receiver had jumped. Tell `pps_phase` with `set_delay`, and the other
+two with `zero_moved` by how much the phases change: a delay that is longer by 10 ns makes
+them smaller by 10 ns. Then nobody is blamed, and `discipline` steers the way that is left.
+
 ## Testing your program
 
 Put `clocksim` where the hardware goes, as all the programs here do, and break something.

@@ -22,33 +22,13 @@
 using namespace vtr;
 using namespace vtr::gpsdo_hat;
 using clocksim::hat_params;
+using twin::hardware;
 using twin::rig;
+using twin::unit_config;
 
 namespace {
 
 constexpr double ref_hz = 10e6;
-
-// The hardware: the HAT as designed (hat_defaults()), with a salvaged OCXO whose EFC gain
-// is 15% below the 1 ppm/V the firmware assumes.
-hat_params hardware() {
-  hat_params p = clocksim::hat_defaults();
-  p.efc_gain = 0.85e-6;
-  return p;
-}
-
-// The unit's calibration as the firmware stores it: the PPS channel's delay (the twin's
-// receiver bias and TDC1.1's delay, as a calibration against a reference would find), and
-// the stored coarse centre from the factory's EFC voltage, 20 mV off (a year's aging,
-// 1.7e-8 at the true gain: beyond the recentring trigger, so the coarse DAC has to move).
-firmware_config unit_config(const hat_params& p) {
-  firmware_config c;
-  c.pps_delay = p.receiver.bias + p.tdc[0].offset / ref_hz;
-  const double a = c.coarse_weight;
-  const double v = p.efc_nominal + 20e-3;
-  c.coarse_centre =
-      std::llround((v - (1 - a) * p.efc.vref * 32768.0 / 65536.0) / (a * p.efc.vref) * 65536.0);
-  return c;
-}
 
 std::unique_ptr<rig> power_on(std::uint64_t seed, const hat_params& p = hardware()) {
   return std::make_unique<rig>(p, seed, unit_config(p));

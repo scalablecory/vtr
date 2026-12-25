@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `pps_phase::set_delay`, and `zero_moved` in `discipline` and `clock_ensemble`: a cable's
+  delay corrected while the clock runs, without a fault that nobody made.
 - `pps_phase::grid`: where a second begins on the count, to compare another pulse with it.
 - `clock` (`clock.hpp`, decision 0249): a whole clock with one receiver, one DAC and one
   timer, told in the words of three data sheets. `status().good_to` holds 19 times in 20;

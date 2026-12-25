@@ -18,6 +18,7 @@
 #include <vtr/clocksim/clocksim.hpp>
 #include <vtr/gpsdo/characterize.hpp>
 #include <vtr/gpsdo/clock_ensemble.hpp>
+#include <vtr/gpsdo/discipline.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -789,5 +790,45 @@ TEST_CASE("clock ensemble: characterization skips gaps and removes the local ste
   for (std::size_t k = 0; k < 3; ++k) {
     const double a = ch->pair_avar(0, 1, k), b = steered->pair_avar(0, 1, k);
     CHECK(std::fabs(b / a - 1) < 1e-3);
+  }
+}
+
+// Two of the same, one of which is told that its zero moved: they differ by that and by
+// nothing else, so nothing was taken for a fault.
+TEST_CASE("clock ensemble: a zero that moved moves the time and blames no member") {
+  constexpr double r = 9e-18, moved = 2e-6;
+  clock_ensemble_config<2> c;
+  c.local = {0.0, 1e-22, 0.0, 0.0};
+  c.members = {reference(r), oscillator(1e-22, 1e-22)};
+  clock_ensemble<2> still(c), told(c);
+  discipline_config d;
+  d.ocxo = c.local;
+  d.measurement_variance = r;
+  discipline loop_still(d), loop_told(d);
+  clocksim::oscillator local(clock(1e-22), 61), other(clock(1e-22), 62);
+  clocksim::normal_source noise(63);
+  for (std::int64_t k = 0; k < 2000; ++k) {
+    local.step(1.0);
+    other.step(1.0);
+    const double z = local.phase() + std::sqrt(r) * noise.normal();
+    const auto second = at(true, k, local.phase() - other.phase());
+    const double by = k < 1000 ? 0.0 : moved;
+    if (k == 1000) {
+      told.zero_moved(moved);
+      loop_told.zero_moved(moved);
+    }
+    still.update({at(true, k, z), second});
+    told.update({at(true, k, z + by), second});
+    CHECK(std::fabs(told.time().phase - still.time().phase - by) < 1e-14);
+    CHECK(std::fabs(told.member(1).phase - still.member(1).phase - by) < 1e-14);
+    CHECK(told.status(0).kind == still.status(0).kind);
+    CHECK(told.status(1).kind == still.status(1).kind);
+    if (k <= 1000) { // from here on the loop steers what moved away
+      const auto a = loop_still.update(at(true, k, z)), b = loop_told.update(at(true, k, z + by));
+      CHECK(std::fabs(b.phase - a.phase - by) < 1e-14);
+      CHECK_EQ(a.used, b.used);
+      loop_still.applied(a.request);
+      loop_told.applied(b.request);
+    }
   }
 }

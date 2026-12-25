@@ -156,6 +156,10 @@ public:
   void expect(std::size_t i, double value) noexcept { expected_[i] = value; }
   // Known steering of the local oscillator: its frequency changed by `change`.
   void applied_local(double change) noexcept;
+  // From now on every reference's samples are `change` seconds more than they would have
+  // been (a delay in their path was corrected). The clocks go on as they were; only what
+  // is called zero moved, and no member is blamed for it.
+  void zero_moved(double change) noexcept;
   // From now on a member's samples have this variance (s^2) and this bias_allowance (s). A
   // member that starts again has the configuration's allowance until the next call.
   void expect_noise(std::size_t which, double variance, double bias_allowance) noexcept;
