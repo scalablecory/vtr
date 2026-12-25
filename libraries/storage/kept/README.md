@@ -183,7 +183,8 @@ erase unit, a type with pointers, and a medium on which a half written copy cann
   that nothing else is touched. Its format cases hold the bytes above, with checksums from
   zlib.
 - `kept_power_test`: the sweeps of "What a broken save leaves", in flash with program
-  units of 1, 16 and 256 bytes, on `memory_device` with cells that settle at a start.
+  units of 1, 16 and 256 bytes, on `memory_device` with cells that settle at a start; a
+  quarter of the runs without optimization.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
 - `kept_refused_test`: no memory for a call.
@@ -194,5 +195,6 @@ erase unit, a type with pointers, and a medium on which a half written copy cann
 ## Benchmarks
 
 `kept_bench` measures what `kept` costs beside the medium: the devices are in memory, and
-take no time. Clang 20 on a Ryzen 9 5950X under WSL2, not pinned, at a load of 9: 0.76 us
-to load 64 bytes from blocks, 0.93 us to save them; 2.5 us and 4.0 us in flash.
+take no time. Clang 20 on a Ryzen 9 5950X (32 threads) under WSL2, not pinned, beside
+other builds at a load of 19: 0.79 us to load 64 bytes from blocks, 0.99 us to save them;
+2.6 us and 3.9 us in flash. A quiet machine has not measured it yet.

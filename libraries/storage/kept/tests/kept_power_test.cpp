@@ -16,6 +16,14 @@ using namespace vtr;
 
 namespace {
 
+// A build without optimization, the component's own, does a quarter of the runs: all of them take
+// it 55 s.
+#ifdef __OPTIMIZE__
+constexpr unsigned share = 1;
+#else
+constexpr unsigned share = 4;
+#endif
+
 struct counted {
   std::uint32_t number = 0;
   std::uint32_t twice = 0;
@@ -138,7 +146,7 @@ tally flash_sweep(const part& what, unsigned deep, unsigned rounds, unsigned see
   for (unsigned i = 0; i < deep; ++i)
     ways *= flash_steps;
   for (unsigned at = 0; at < ways; ++at)
-    for (unsigned seed = 0; seed < seeds; ++seed)
+    for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       flash_run(what, deep, at, rounds, at * 1009ull + seed + 1, all);
   std::printf("  flash, programmed by %3u bytes, pages of %3u: %u runs, %u cuts, %u lost\n",
               what.program_unit, what.page, all.runs, all.cuts, all.lost);
@@ -295,7 +303,7 @@ tally block_sweep(unsigned deep, unsigned seeds) {
   for (unsigned i = 0; i < deep; ++i)
     ways *= block_troubles;
   for (unsigned at = 0; at < ways; ++at)
-    for (unsigned seed = 0; seed < seeds; ++seed)
+    for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       block_run<T>(deep, at, at * 1009ull + seed + 1, all);
   std::printf("  blocks, %4zu bytes, %u in a row: %u runs, %u failed saves, %u lost\n", sizeof(T),
               deep, all.runs, all.cuts, all.lost);

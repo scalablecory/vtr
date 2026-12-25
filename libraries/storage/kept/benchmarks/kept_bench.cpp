@@ -22,20 +22,24 @@ struct rig {
   exec::executor ex{time::clock_ref(clock)};
 };
 
-task<void> save_n(auto& kept, std::uint64_t n) {
+// The devices answer at once, so nothing here waits: without a turn of the loop between two
+// calls, GCC's stack grows with each await unless it optimizes for speed.
+task<void> save_n(auto& kept, exec::executor& ex, std::uint64_t n) {
   co_await kept.claim();
   settings now{};
   for (std::uint64_t i = 0; i < n; ++i) {
     now[0] = static_cast<std::uint32_t>(i + 1);
     co_await kept.save(now);
+    co_await ex.yield();
   }
 }
-task<void> load_n(auto& kept, std::uint64_t n) {
+task<void> load_n(auto& kept, exec::executor& ex, std::uint64_t n) {
   co_await kept.claim();
   co_await kept.save(settings{1});
   for (std::uint64_t i = 0; i < n; ++i) {
     const settings now = co_await kept.load_or(settings{});
     bench::do_not_optimize(now);
+    co_await ex.yield();
   }
 }
 
@@ -45,7 +49,7 @@ void on_blocks(Work work) {
   std::vector<std::byte> media(16 * 512);
   block::memory_device<> disk({.volatile_cache = false}, media, {}, {});
   auto kept = kept::value<settings>(disk, {.at = 0, .name = "bench"});
-  exec::run(r.ex, work(kept), disk);
+  exec::run(r.ex, work(kept, r.ex), disk);
 }
 template <class Work>
 void in_flash(Work work) {
@@ -55,22 +59,22 @@ void in_flash(Work work) {
   flash::memory_device chip(r.ex, cells, units,
                             {.program_unit = 16, .page_time = {}, .erase_time = {}});
   auto kept = kept::value<settings>(chip, {.name = "bench"});
-  exec::run(r.ex, work(kept), r.world);
+  exec::run(r.ex, work(kept, r.ex), r.world);
 }
 
 } // namespace
 
 BENCHMARK("kept: load 64 bytes from blocks (memory device)", n) {
-  on_blocks([n](auto& kept) { return load_n(kept, n); });
+  on_blocks([n](auto& kept, auto& ex) { return load_n(kept, ex, n); });
 }
 BENCHMARK("kept: save 64 bytes on blocks (memory device)", n) {
-  on_blocks([n](auto& kept) { return save_n(kept, n); });
+  on_blocks([n](auto& kept, auto& ex) { return save_n(kept, ex, n); });
 }
 BENCHMARK("kept: load 64 bytes from flash (memory device)", n) {
-  in_flash([n](auto& kept) { return load_n(kept, n); });
+  in_flash([n](auto& kept, auto& ex) { return load_n(kept, ex, n); });
 }
 BENCHMARK("kept: save 64 bytes in flash (memory device)", n) {
-  in_flash([n](auto& kept) { return save_n(kept, n); });
+  in_flash([n](auto& kept, auto& ex) { return save_n(kept, ex, n); });
 }
 
 VTR_BENCH_MAIN
