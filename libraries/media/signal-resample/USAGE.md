@@ -1,17 +1,17 @@
 # signal-resample: the same sound at another sample rate
 
-A song has 44,100 samples for each second, and the sound card wants 48,000. Play it as it is,
-and everybody sings too high and too fast. Drop or repeat samples, and there are whistles in it
-that nobody recorded. This library makes the samples that belong there, for any two rates,
-while the sound plays.
+A song has 44,100 samples for each second, and the sound card wants 48,000. Play it as it
+is, and everybody sings too high and too fast. Drop or repeat samples, and there are
+whistles in it that nobody recorded. This library makes the samples that belong there, for
+any two rates, while the sound plays.
 
-**For music in a chain or a file, look at [`audio`](../audio/USAGE.md) first.** For a file from
-the command line, [SoX](https://sourceforge.net/projects/sox/) and
+**For music in a chain or a file, look at [`audio`](../audio/USAGE.md) first.** For a file
+from the command line, [SoX](https://sourceforge.net/projects/sox/) and
 [FFmpeg](https://ffmpeg.org) do it in one line. A program in C that wants a choice between
-speed and quality has [libsamplerate](https://libsndfile.github.io/libsamplerate/). What you get
-here: one quality, whose traces are far below what anybody can hear; memory that you
-place yourself, 3.6 KB in stereo; exact counts, so that a callback never has to guess; and no
-allocation, lock or wait, on a board without an operating system too.
+speed and quality has [libsamplerate](https://libsndfile.github.io/libsamplerate/). What
+you get here: one quality, whose traces are far below what anybody can hear; memory that
+you place yourself, 3.6 KB in stereo; exact counts, so that a callback never has to guess;
+and no allocation, lock or wait, on a board without an operating system too.
 
 ## A first program
 
@@ -66,13 +66,13 @@ resampled    -6.0 dB  -162.4 dB
 every third  -6.0 dB   -10.5 dB
 ```
 
-Someone whistles at 13,000 Hz while a voice speaks. 16,000 samples a second cannot hold that
-whistle. Take every third sample, and it is still there, at 3,000 Hz, in the middle of the
-voice: this is called aliasing. The resampler takes it out first.
+Someone whistles at 13,000 Hz while a voice speaks. 16,000 samples a second cannot hold
+that whistle. Take every third sample, and it is still there, at 3,000 Hz, in the middle
+of the voice: this is called aliasing. The resampler takes it out first.
 
 `resampler<1>` is for one channel; `resampler<2>` takes left and right side by side.
-`process` reads one block and writes another, and stops when either is used up. It returns how
-many frames it has `taken` and `given`.
+`process` reads one block and writes another, and stops when either is used up. It returns
+how many frames it has `taken` and `given`.
 
 Link `vtr::signal-resample`.
 
@@ -80,8 +80,8 @@ Link `vtr::signal-resample`.
 
 ## Feed a sound card
 
-A sound card at 48,000 asks for 480 samples, or for 512. At 44,100 that is 441, or 470 at one
-time and 471 at another. You need not know:
+A sound card at 48,000 asks for 480 samples, or for 512. At 44,100 that is 441, or 470 at
+one time and 471 at another. You need not know:
 
 <!-- example: examples/resample_card.cpp#card -->
 ```cpp
@@ -96,8 +96,8 @@ const auto callback = [&](std::span<float> block) { // from the sound card
 };
 ```
 
-`process` takes what it needs from `left`. When the music has ended, `end` gives what is still
-on its way, and then 0:
+`process` takes what it needs from `left`. When the music has ended, `end` gives what is
+still on its way, and then 0:
 
 <!-- output: examples/resample_card.out -->
 ```text
@@ -110,37 +110,37 @@ block 10: needs 441, takes 0, gives 0
 ```
 
 A tenth of a second stays a tenth of a second. If your samples come from somewhere else, a
-network or a decoder, `needed(480)` says before the call how many to fetch, to the sample. The
-first block needs more, because the resampler looks ahead: 2.5 milliseconds here, and
-`window_seconds()` says how much for your two rates. For a sound in memory that is no delay. For
-a microphone it is.
+network or a decoder, `needed(480)` says before the call how many to fetch, to the sample.
+The first block needs more, because the resampler looks ahead: 2.5 milliseconds here, and
+`window_seconds()` says how much for your two rates. For a sound in memory that is no
+delay. For a microphone it is.
 
-`process`, `end` and `needed` are made for a callback: they allocate nothing, take no lock and
-throw nothing. All they work with is in the object, 1.8 KB for each channel. A program that
-converts also has 60 KB of constants, the filter.
+`process`, `end` and `needed` are made for a callback: they allocate nothing, take no lock
+and throw nothing. All they work with is in the object, 1.8 KB for each channel. A program
+that converts also has 60 KB of constants, the filter.
 
-## What it does to the sound
+### What it does to the sound
 
-Nothing, as far as 20 kHz: every pitch up to 0.458 of the lower rate (20.2 kHz at 44,100) is as
-loud as before, to a millionth of a decibel. Beside a tone as loud as possible, everything
-that was not there before is at least 141 dB lower. The noise of 16 bits is at 98 dB. From
-20.2 to 22 kHz, pitches get softer; what is higher and does not fit is gone.
+Nothing, as far as 20 kHz: every pitch up to 0.458 of the lower rate (20.2 kHz at 44,100)
+is as loud as before, to a millionth of a decibel. Beside a tone as loud as possible,
+everything that was not there before is at least 141 dB lower. The noise of 16 bits is at
+98 dB. From 20.2 to 22 kHz, pitches get softer; what is higher and does not fit is gone.
 ([How this is measured](README.md#limits-and-frames).)
 
-A click is the hardest sound for it. This is a single sample, seen between the samples (the
-line), and the samples that a card at 48,000 gets (the dots):
+A click is the hardest sound for it. This is a single sample, seen between the samples
+(the line), and the samples that a card at 48,000 gets (the dots):
 
 ![A click that swings a little before and after itself](examples/resample_picture.svg)
 
-The swing before the click is the price for leaving every other pitch in its place. It is at the
-edge of what the lower rate can hold, 21 kHz here, and nearly no grown-up hears that. Between
-low rates it is lower and longer: at 16,000 it is at 7.7 kHz, up to 7 milliseconds before, and a
-very sharp click can sound a little softened.
+The swing before the click is the price for leaving every other pitch in its place. It is
+at the edge of what the lower rate can hold, 21 kHz here, and nearly no grown-up hears
+that. Between low rates it is lower and longer: at 16,000 it is at 7.7 kHz, up to 7
+milliseconds before, and a very sharp click can sound a little softened.
 
 ## When it goes wrong
 
-Two rates that cannot be are refused. Where they come from a file or a person, ask `refused`
-first:
+Two rates that cannot be are refused. Where they come from a file or a person, ask
+`refused` first:
 
 <!-- example: examples/resample_refused.cpp#ask -->
 ```cpp
@@ -161,23 +161,23 @@ for (const auto& [from, to] : typed) {
 100 to 48000: one sample rate is more than 256 times the other
 ```
 
-The constructor throws `vtr::invalid_argument` for the same reasons. A sample that is no number
-becomes silence, and `replaced()` counts them: look at it when a sound has holes.
+The constructor throws `vtr::invalid_argument` for the same reasons. A sample that is no
+number becomes silence, and `replaced()` counts them: look at it when a sound has holes.
 
-Between two samples a wave can be higher than at any of them, and the new samples may lie just
-there. So a sound that touches full scale can come out a little above it. That is no matter for
-floats; turn it down before you make 16 bits of it.
+Between two samples a wave can be higher than at any of them, and the new samples may lie
+just there. So a sound that touches full scale can come out a little above it. That is no
+matter for floats; turn it down before you make 16 bits of it.
 
 ## Testing your program
 
-Send a tone whose pitch you know, and compare what comes out with the same tone at the new rate:
-sample 480 at 48,000 is where sample 441 was at 44,100, because nothing is shifted. Leave out
-the first and last 2.5 milliseconds, where the tone begins and ends with a click. Any blocks give
-the same samples, bit for bit, so a test needs only one size.
+Send a tone whose pitch you know, and compare what comes out with the same tone at the new
+rate: sample 480 at 48,000 is where sample 441 was at 44,100, because nothing is shifted.
+Leave out the first and last 2.5 milliseconds, where the tone begins and ends with a
+click. Any blocks give the same samples, bit for bit, so a test needs only one size.
 
 ## Where it stands
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Two rates in, two calls, and the sound is as it was. Two sound cards whose clocks drift apart
-need a ratio that moves while it runs, which this does not have.
+Two rates in, two calls, and the sound is as it was. Two sound cards whose clocks drift
+apart need a ratio that moves while it runs, which this does not have.

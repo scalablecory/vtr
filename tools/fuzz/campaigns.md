@@ -46,6 +46,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `mdns_browse_fuzz` | messages and time steps into the table of a service browser | `mdns` |
 | `audio_chain_fuzz` | any form, settings and samples, in any pieces, through a chain of effects | `audio` |
 | `audio_player_fuzz` | sounds of any form and samples, and presses at any time, against a player that is asked in other pieces | `audio` |
+| `audio_rate_fuzz` | any two rates and samples through a chain that changes the rate between two limiters, whole and in pieces, with little memory | `audio` |
 | `signal_resample_fuzz` | any two rates and samples, cut in any way, against a second resampler | `signal-resample` |
 | `audio_meter_fuzz` | any form and samples through the loudness, the peak and the meter, in two ways of cutting | `audio-meter` |
 | `contour_enhancer_fuzz` | any rate, knobs, presses and samples through Contour and a held band | `contour` |

@@ -1,5 +1,7 @@
 // WAV files by name: what is there after a call that worked, and after one that did not.
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -10,6 +12,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/wav/file.hpp>
 namespace wav = vtr::wav;
+namespace audio_sample = vtr::audio_sample;
 namespace fs = std::filesystem;
 using wav::problem, wav::file_error;
 
@@ -77,6 +80,40 @@ TEST_CASE("wav file: a sound that is saved is loaded again") {
   REQUIRE(song->each_block(
       [&](std::span<float> block) { heard.insert(heard.end(), block.begin(), block.end()); }));
   CHECK(heard == what.samples);
+}
+TEST_CASE("wav file: a sound is loaded at the rate that the program has, with every channel") {
+  const folder here;
+  for (const unsigned channels : {1u, 2u, 3u}) {
+    // Each channel has a tone of its own.
+    const auto tones = [&](double rate, std::size_t frames) {
+      wav::sound made;
+      made.rate = rate;
+      made.channels = channels;
+      for (std::size_t i = 0; i < frames * channels; ++i)
+        made.samples.push_back(
+            static_cast<float>(0.5 * std::sin(1000.0 * static_cast<double>(1 + i % channels) *
+                                              static_cast<double>(i / channels) / rate)));
+      return made;
+    };
+    REQUIRE(wav::save(here / "a.wav", tones(44100, 4410)));
+    const auto song = wav::load(here / "a.wav", {.rate = 48000});
+    REQUIRE(song);
+    CHECK(song->form() == wav::sound(audio_sample::layout<3>{48000, channels}, 0).form());
+    REQUIRE(song->frames() == 4800);
+    const auto right = tones(48000, 4800);
+    double off = 0;
+    for (std::size_t i = 200 * channels; i < 4600 * channels; ++i)
+      off = std::max(off, std::fabs(static_cast<double>(song->samples[i] - right.samples[i])));
+    CHECK(off < 1e-6);
+  }
+  const auto what = ramp(1000, 2);
+  REQUIRE(wav::save(here / "a.wav", what));
+  const auto same = wav::load(here / "a.wav", {.rate = 8000});
+  REQUIRE(same);
+  CHECK(same->samples == what.samples);
+  CHECK(wav::load(here / "a.wav", {.rate = 0}) == refused(file_error::rate));
+  CHECK(wav::load(here / "a.wav", {.rate = 3e6}) == refused(file_error::rate));
+  CHECK(wav::load(here / "none.wav", {.rate = 8000}) == refused(file_error::not_found));
 }
 TEST_CASE("wav file: each thing that is in the way has its own name") {
   const folder here;

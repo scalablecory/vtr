@@ -54,28 +54,28 @@ stack) go together.
       called.
       - The form, the same everywhere:
         `[[nodiscard]] constexpr const char* describe(error why) noexcept`, directly below
-        its enumeration, in the same header and namespace, so that `describe(x.error())` is
-        found by its argument. It returns a static text that ends in 0, never a null
-        pointer: `printf` and an `error_domain` take it as it is, so when 13j's E9 makes the
-        errors throw, the domain calls the same function. A `switch` with a case for each
-        value and no `default`, so that a new value without a text is a compiler warning
-        (an error here), and "unknown error" after it. A value that means that nothing went
-        wrong ("none", "ok") has the text "no error".
+        its enumeration, in the same header and namespace, so that `describe(x.error())`
+        is found by its argument. It returns a static text that ends in 0, never a null
+        pointer: `printf` and an `error_domain` take it as it is, so when 13j's E9 makes
+        the errors throw, the domain calls the same function. A `switch` with a case for
+        each value and no `default`, so that a new value without a text is a compiler
+        warning (an error here), and "unknown error" after it. A value that means that
+        nothing went wrong ("none", "ok") has the text "no error".
       - The words: for the person who runs the program. What happened, then, if it is
         known, what to look at: "nobody answers at this address: check the wiring and the
-        address pins". A cause that is not certain is asked or offered, not stated. One line
-        without a full stop, no component's name in front (the caller knows whom it asked),
-        no name of a register or of a value of the enumeration.
-      - The cost: nothing until it is called. In an object file that includes the header and
-        handles the error without the call there is neither the function nor a text
+        address pins". A cause that is not certain is asked or offered, not stated. One
+        line without a full stop, no component's name in front (the caller knows whom it
+        asked), no name of a register or of a value of the enumeration.
+      - The cost: nothing until it is called. In an object file that includes the header
+        and handles the error without the call there is neither the function nor a text
         (clang 20 and GCC 14, `-O0`, `-Og` and `-O2`).
       - The test, in the component's own: each value has a text of its own, and a value
         outside the enumeration gives "unknown error".
       - [x] `wav`, `audio-sample`, `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
             `adc`,
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
-        `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
-        one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+        `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in
+        each one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
       - [x] The `init` errors of `e1000`, `nvme`, `virtio`, `xhci`, `dwc2`, `sdhci` and
             `cadence` have it, and their guides' own `why()` functions are gone.
       - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
@@ -90,19 +90,22 @@ stack) go together.
       Done for `phy`: `<vtr/phy/testing/sim_mdio.hpp>`.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
       rule for a model that a second component uses (`.claude/rules/drivers.md`).
-      - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
+      - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in
+            their
         `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
-      - [x] The models of `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci`, `cadence` and `lan95xx`
-            are there too.
+      - [x] The models of `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci`, `cadence` and
+            `lan95xx` are there too.
       - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
-        `.claude/rules/drivers.md` names that path as its example. Its sentence should name
-        `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
+        `.claude/rules/drivers.md` names that path as its example. Its sentence should
+        name `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that
+        commit.
       - [ ] The five components' models keep public members of one letter (`s`, a block's
-        registers), which `tools/lint/ratchet.json` holds: their tests and examples use them.
+        registers), which `tools/lint/ratchet.json` holds: their tests and examples use
+        them.
       - The form: include/vtr/NAME/testing/PART_model.hpp (a simulated device keeps its
-        name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
-        comment, a line under the README's "Files". No header of the driver includes one.
-        First the pure move in a commit of its own, then the rest.
+        name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its
+        header comment, a line under the README's "Files". No header of the driver
+        includes one. First the pure move in a commit of its own, then the rest.
 
 Each batch of 12l appends its components' items under its own heading below.
 
@@ -150,19 +153,19 @@ Each batch of 12l appends its components' items under its own heading below.
       - "A ready-made heap anywhere but on Linux" breaks 4: wanted
         `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
         there.
-      - A question for its design (batch 13a, 2026-12-24): what should bound the memory kept
-        when a few small blocks stay? One in a hundred of 200,000 blocks of 100 to 1,999
-        bytes stays (examples/gheap_linux_frugal.cpp of `gheap-linux`): 1.9 MiB of blocks
-        keep 198 of 228 MiB, and 103 after `give_back()`; glibc keeps 12 to 15 after
-        `malloc_trim(0)`. Decision 0205's item 10 holds as written, because it counts
-        pages and not bytes. The blocks that stay lie on 1,534 pages of 64 KiB (95 MiB),
-        each of which is in use, and that allows as many free ones again. Items 11 and 19
-        say how pages go back and at what cost a call, and do not see inside a page. Two
-        parts, each to be measured first: count the bytes in use in the bound, which would
-        keep some 111 MiB here and return pages sooner in a load that swings; and let
-        `give_back()` return the 4 KiB pages inside a page on which every block is free (the
-        blocks that stay touch 2,243 of them, 9 MiB), whose free list then has to be
-        rebuilt, since it lies in the free blocks.
+      - A question for its design (batch 13a, 2026-12-24): what should bound the memory
+        kept when a few small blocks stay? One in a hundred of 200,000 blocks of 100 to
+        1,999 bytes stays (examples/gheap_linux_frugal.cpp of `gheap-linux`): 1.9 MiB of
+        blocks keep 198 of 228 MiB, and 103 after `give_back()`; glibc keeps 12 to 15
+        after `malloc_trim(0)`. Decision 0205's item 10 holds as written, because it
+        counts pages and not bytes. The blocks that stay lie on 1,534 pages of 64 KiB (95
+        MiB), each of which is in use, and that allows as many free ones again. Items 11
+        and 19 say how pages go back and at what cost a call, and do not see inside a
+        page. Two parts, each to be measured first: count the bytes in use in the bound,
+        which would keep some 111 MiB here and return pages sooner in a load that swings;
+        and let `give_back()` return the 4 KiB pages inside a page on which every block is
+        free (the blocks that stay touch 2,243 of them, 9 MiB), whose free list then has
+        to be rebuilt, since it lies in the free blocks.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
         make or pass, and Linux's heap needs no setting up.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -302,8 +305,8 @@ Each batch of 12l appends its components' items under its own heading below.
         logger whose type does not name its sinks, and no `template`.
       - "Changing the level or categories at run time" breaks 2: wanted a level per
         category that can change, for those who choose it.
-      - Holds 4: a console, a UART, a display, a recording and one's own sink are all here,
-        and what a remote one needs (`send`) is.
+      - Holds 4: a console, a UART, a display, a recording and one's own sink are all
+        here, and what a remote one needs (`send`) is.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [ ] A logger with a sending sink cannot be flushed (found by a reader, 2026-12-24):
         `drain_some` does not compile with one ("no matching function"), and `log::drain`
@@ -316,12 +319,12 @@ Each batch of 12l appends its components' items under its own heading below.
         from each of two threads that both say 0. Check the range (one compare, in
         programs with `cores` above 1 only), and in a debug build remember which thread
         uses which ring. The guide's example checks the range itself.
-  - [ ] Whether a `__float128` is a field depends on the compiler's options (found with the
-        `__int128` fix, 2026-12-24). `std::floating_point<std::remove_cvref_t<T>> ||` in
-        `field_arg` holds for it with `-std=gnu++23`, where `out.real` rounds it, and not
-        with `-std=c++23`, where the call does not compile. Wanted: one answer. `json` has
-        the same (Batch 3); a concept that names `float`, `double` and `long double` may
-        serve both.
+  - [ ] Whether a `__float128` is a field depends on the compiler's options (found with
+        the `__int128` fix, 2026-12-24). `std::floating_point<std::remove_cvref_t<T>> ||`
+        in `field_arg` holds for it with `-std=gnu++23`, where `out.real` rounds it, and
+        not with `-std=c++23`, where the call does not compile. Wanted: one answer. `json`
+        has the same (Batch 3); a concept that names `float`, `double` and `long double`
+        may serve both.
 - [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
       where they are named, a page into a string, and how long things took. Target
       example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
@@ -330,10 +333,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
       - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: wanted
         `telemetry::text(page)`.
-      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a negative
-        number or a fraction does not compile.
-      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
-        the answer is dropped (`[[nodiscard]]`).
+      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a
+        negative number or a fraction does not compile.
+      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning
+        when the answer is dropped (`[[nodiscard]]`).
       - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
         lines of the same format.
       - Holds 2: any sink, any emitter and any source can be the program's own.
@@ -387,8 +390,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `time::text(took)`, which says `2.500 ms`.
       - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
         `first()` that shows the next pot and leaves it in (a newcomer searched for it).
-      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
-        wanted `time::system_clock`.
+      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks
+        4: wanted `time::system_clock`.
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
@@ -490,14 +493,15 @@ Each batch of 12l appends its components' items under its own heading below.
       starting, ending and limiting them takes a line each. Target example:
       examples/executor_target.cpp (new): the valve and the beacon with `exec::run(task)`,
       `exec::within` and no machine of their own.
-      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on Windows
-        and on a board.
+      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on
+        Windows and on a board.
       - `exec::executor ex{time::clock_ref(machine)};` breaks 1: wanted
         `exec::executor ex(machine);`.
       - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: wanted
         `co_await exec::within(ex, seconds(5), [&](auto stop) { ... })`.
       - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks
-        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with results, which gives the winner's.
+        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with
+        results, which gives the winner's.
       - `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
         breaks 1: wanted a `run` that returns what the task returns.
       - `exec::drain(ex, world);                   // returns when the beacon is off, too`
@@ -521,30 +525,31 @@ Each batch of 12l appends its components' items under its own heading below.
           live tasks in the executor, which a program that did not ask would pay for.
   - [x] `exec::run`, `world::run` and `sim_network::run` throw `out_of_space` when their
         starter's frame is refused. `run` waited for ever.
-    - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
-          and `ioring` end when `start_detached` finds no memory. They waited for a task
-          that never began. No test refuses them a frame.
+    - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`,
+          `rio` and `ioring` end when `start_detached` finds no memory. They waited for a
+          task that never began. No test refuses them a frame.
     - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
           `uring`'s `udp_echo.cpp` still ignore its answer.
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
-  - [x] A lone task that computes and yields held up timers. A yield now ends the pass once
-        those that were ready have run: 324 ms became 9 ms, with 5 ms between the yields.
-        A pass that resumes one task costs 1 % more under Clang and less under GCC.
+  - [x] A lone task that computes and yields held up timers. A yield now ends the pass
+        once those that were ready have run: 324 ms became 9 ms, with 5 ms between the
+        yields. A pass that resumes one task costs 1 % more under Clang and less under
+        GCC.
     - [ ] With 64 and more such tasks the 1 ms sleep is as late as before (639 ms at 64,
           5.3 s at 1,000), since each ready task has its turn first. Letting a woken timer
           go before the queue would change the order every test's trace depends on.
-- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
-      true and gets the seed that breaks it, with its story. Target example:
+- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must
+      be true and gets the seed that breaks it, with its story. Target example:
       examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
       `sim::search`, and no printing of its own.
       - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
         with the world, the clock, the devices, a network and an executor in it.
       - `for (std::uint64_t seed = 1; seed <= 1000; ++seed) {` breaks 1: wanted
         `sim::search(1000, evening_is_good)`.
-      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person can
-        read; today no datagram's loss is in it (only `udp.send`).
+      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person
+        can read; today no datagram's loss is in it (only `udp.send`).
       - `sim::datagram_network air(devices, weather);` breaks 4: wanted a live `config()`,
         as `ethernet_segment` has.
       - `memory.fail_after = 0; // the pool finds none for its first message` breaks 2:
@@ -563,10 +568,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/sim/devices.hpp link_config`.
       - Held by the release check: `tests/contracts_test.cpp`.
       - Held by the release check: `tests/lifetime_test.cpp`.
-- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
-      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
-      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
-      line with file and line number where the program has its debug information.
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints
+      where an exception was thrown. Target example: examples/throw_trace_target.cpp
+      (new): the bakery's order with `vtr::throw_trace::print(e);` and no header of its
+      own, each line with file and line number where the program has its debug
+      information.
       - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
         wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
         also says when a trace was cut and which file a function without a name is in.
@@ -580,11 +586,12 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: wanted a `find` for the exception that is being handled, whatever its
         type.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
-      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for
+        tasks.
   - [ ] `trace_names.py` classes some of an application's functions as the platform's
         (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
-        "Function start filename", which for a function that begins with an inlined call is
-        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
+        "Function start filename", which for a function that begins with an inlined call
+        is the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
         gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
         `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
         `main`'s address shows it). hello-web's error page shades frames by this class.
@@ -601,8 +608,8 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
         and fails a link with `-s`, each at build time. Wanted: a CMake error, at
         configure time, that names the package.
-  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
-        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
+  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds
+        and `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
 - [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
       handler reaches the code that was interrupted, on every target. Target example:
@@ -639,9 +646,10 @@ Each batch of 12l appends its components' items under its own heading below.
       clock with no array, length or cast.
       - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
         `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
-      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
-        that the compiler does not let you drop.
-      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
+      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a
+        result that the compiler does not let you drop.
+      - "a `float` converts through `double`" breaks 4: wanted
+        `cc::format_float(0.1f, text)`.
       - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
         depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
         them against an image's size.
@@ -649,12 +657,12 @@ Each batch of 12l appends its components' items under its own heading below.
         around.
 - [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
       bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
-      a `run` that decides one thing and returns. `http`'s request head is its only user in
-      the tree and pays for each instruction: measure there first.
+      a `run` that decides one thing and returns. `http`'s request head is its only user
+      in the tree and pays for each instruction: measure there first.
       - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
         decision, which `run_segments` calls again.
-      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
-        says what is missing.
+      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error
+        that says what is missing.
       - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
         compiler or the library keeps, so that only a wrong grammar is a wrong parser.
       - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
@@ -683,13 +691,13 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `share_interval(52, 100)`.
       - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
         the option along, as an interface option of its target.
-      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
-        wanted the same functions for `float`.
+      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks
+        4: wanted the same functions for `float`.
       - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
         nothing is worked around.
-- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
-      that say when they are none. Target example: examples/linalg_target.cpp (new): the
-      scale with `fit_line`, an optional and a limit in grams.
+- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and
+      answers that say when they are none. Target example: examples/linalg_target.cpp
+      (new): the scale with `fit_line`, an optional and a limit in grams.
       - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
         `fit_polynomial<2>`.
       - `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: wanted a
@@ -709,8 +717,8 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 3, the web stack
 
 - [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
-      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
-      that knows its line. Target example: examples/json_target.cpp (new): today's
+      line, with `std::string` and `std::vector` in it where there is a heap, and a
+      mistake that knows its line. Target example: examples/json_target.cpp (new): today's
       `json_where.cpp` in half the lines, its settings in standard containers with their
       defaults beside them.
       - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
@@ -726,7 +734,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
         breaks 1: wanted `json::fields<settings>()`.
       - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
-      - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
+      - [x] The reader hands a number out only when what ends it is there; `-3` of a
+            cut-off
         `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`). A reader
         of the guide found it.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -815,22 +824,25 @@ and is not changed, so nothing that is new here is used by an image yet.
       `hello_minimal` and `hello_web`.
       - [ ] `make_isn`, `make_ts_offset` and `isn_hash6`: `tcp::make_first_numbers`.
       - [ ] `send_reset6` and its IPv4 twin: `tcp::refusal`.
-      - [ ] The pseudo-header sums in `stack_udp6.cpp` and `stack_tcp6.cpp`: `udp::finish`,
+      - [ ] The pseudo-header sums in `stack_udp6.cpp` and `stack_tcp6.cpp`:
+            `udp::finish`,
         `udp::write_header`, and `tcp::parse` and `tcp::write_packet`.
       - [ ] The source checks before an ICMP error: `can_answer`.
       - [ ] The ARP steps of `send_ipv4`: `ethernet::resolver`, by its `find_hop`.
-      - [ ] Both reassembly tables: `ip::fragment_table` with a store of leases, once it costs
+      - [ ] Both reassembly tables: `ip::fragment_table` with a store of leases, once it
+            costs
         less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
         `hello_web` (decision 0240, "Evidence").
       - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
-- [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
-      way to an IPv4 neighbour another; IPv6 has none yet. Target example:
+- [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and
+      the way to an IPv4 neighbour another; IPv6 has none yet. Target example:
       `examples/ethernet_send.cpp`.
       - "`resolver` is for IPv4 only" breaks 4: wanted a resolver for IPv6 with the same
         calls (RFC 4861 7.2 and 7.3: solicitations, unreachability detection, router
         flags). `netstack` has one inside.
       - Holds 1: an answer, a question and a packet are one call each.
-      - [x] `write_arp_reply`, `write_arp_frame` and `write_frame` write the whole frame and
+      - [x] `write_arp_reply`, `write_arp_frame` and `write_frame` write the whole frame
+            and
         refuse a buffer that is too short (2026-12-24).
       - [x] `ethernet::resolver` says "send to this machine", "wait" or why not, and gives
         the questions to send (2026-12-24).
@@ -848,14 +860,14 @@ and is not changed, so nothing that is new here is used by an image yet.
         `stack_frames.cpp` drops the frame of an address that was refused, and the one in
         `stack_input.cpp` finds nothing.
       - Holds 2: the fields are named as people name them, and a refusal has one meaning.
-      - Holds 3: the size and the times are a number and a `config`, and the caller has the
-        clock and the device.
+      - Holds 3: the size and the times are a number and a `config`, and the caller has
+        the clock and the device.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/ethernet/ethernet.hpp config`.
 - [ ] `ip` ([guide](../libraries/net/ip/USAGE.md)): graded shippable (2026-12-24): whole
       packets and pings of both families by the same names, and nothing left to know by
-      offset. Target example: `examples/ip_ping.cpp`. Open are a test in `netstack` and what
-      the release check holds.
+      offset. Target example: `examples/ip_ping.cpp`. Open are a test in `netstack` and
+      what the release check holds.
       - [x] `parse_echo`, `write_echo`, `quoted_echo` and `icmp::seal` in place of message
         bytes (2026-12-24).
       - [x] `ip::verify` in place of `true`, and one `ip::error` with `describe`
@@ -892,7 +904,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         `make_first_numbers` (2026-12-24).
       - [x] `ts_offset` has no default, so that forgetting it does not compile
         (2026-12-24).
-      - [x] `tcp::write_packet(room, connection, out, from, to)`, and `tcp::refusal(segment)`
+      - [x] `tcp::write_packet(room, connection, out, from, to)`, and
+            `tcp::refusal(segment)`
         (2026-12-24).
       - [x] A connection that ended has no timer left, whichever way it ended, and `abort`
         sends one reset; a second `abort` no longer takes back a reset that was not taken
@@ -919,8 +932,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - [ ] The include paths to `libraries/net/phy/tests` in `hal/cadence/CMakeLists.txt`
         and `examples/web-app/cmake/kernel.cmake`, and their two entries in
         `tools/check-deps/foreign-includes.json`, are needed no more.
-      - "Vendor registers, PHY interrupts" breaks 4: wanted a place for a board's own step,
-        when the first board needs one (phases 15 and later).
+      - "Vendor registers, PHY interrupts" breaks 4: wanted a place for a board's own
+        step, when the first board needs one (phases 15 and later).
       - [x] The link before a restart of negotiation is not reported after it, though the
         PHY's registers hold it until the new one has begun (2026-12-24).
       - Holds 1: finding a PHY and starting it are one call each.
@@ -930,10 +943,11 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 5, the network services
 
-- [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that asks
-      whom the machine asks, outcomes with texts, and no waiting for a server that is known
-      to be dead. Target example: examples/dns_target.cpp (new): the `host` of today's
-      first program in fifteen lines, `localhost` and the names of `/etc/hosts` included.
+- [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that
+      asks whom the machine asks, outcomes with texts, and no waiting for a server that is
+      known to be dead. Target example: examples/dns_target.cpp (new): the `host` of
+      today's first program in fifteen lines, `localhost` and the names of `/etc/hosts`
+      included.
       - `const char* in_words(dns::status code) {` breaks 2: wanted
         `dns::describe(found.code)`, as the first shared item has it for errors. First,
         because it weighs most: every guide with outcomes opens with such a switch, which
@@ -952,17 +966,18 @@ and is not changed, so nothing that is new here is used by an image yet.
       - "Lookups must end before their resolver" breaks 2: wanted the resolver's own
         assertion, which names the lookup, in place of the buffer pool's.
       - `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: wanted
-        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the call.
+        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the
+        call.
       - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
         breaks 1: wanted `resolver.resolve(name, type, vtr::time::seconds(4))`.
-      - "merging concurrent identical lookups" breaks 3: wanted one query, for whose answer
-        the later lookups wait. It is a security item, in phase 11d.
-      - "in which the Linux sockets wait for TCP": wanted no frame from the default pool in
-        a connect whose frames are the caller's. `uring::connect`
+      - "merging concurrent identical lookups" breaks 3: wanted one query, for whose
+        answer the later lookups wait. It is a security item, in phase 11d.
+      - "in which the Linux sockets wait for TCP": wanted no frame from the default pool
+        in a connect whose frames are the caller's. `uring::connect`
         (`hal/linux/uring/include/vtr/uring/net.hpp`) is a coroutine that takes no
         allocator.
-      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a
-        resolver that starts with the server that answered last.
+      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted
+        a resolver that starts with the server that answered last.
       - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
       - "search lists, `/etc/hosts`" breaks 4: wanted
         `resolver.add_host("printer", address)`, and a reader for the file.
@@ -971,15 +986,16 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
 - [ ] `dhcp` ([guide](../libraries/net/dhcp/USAGE.md)): a client that a program can ask to
       wait for an address, and why there is none. Target example:
-      `libraries/net/net-config/examples/coffee_machine.cpp`: the coffee machine of today's
-      test, with its test, in sixty lines: no class for the address, no counters compared, no
-      server written.
-      - [x] On the native stack `net::leased_address` (decision 0248) waits, says why there is
+      `libraries/net/net-config/examples/coffee_machine.cpp`: the coffee machine of
+      today's test, with its test, in sixty lines: no class for the address, no counters
+      compared, no server written.
+      - [x] On the native stack `net::leased_address` (decision 0248) waits, says why
+            there is
         no address, clears its hook, copies the host name and brings a server for tests
         (2026-12-24; `net_config_test`). The client did not change.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
-        wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
-        the client converts to decision 0096 (phase 13j, E9).
+        wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`,
+        once the client converts to decision 0096 (phase 13j, E9).
       - `{.seed = secret, .hostname = "coffee-machine"});` breaks 2: wanted a copy of the
         name's 63 bytes.
       - `start("the server has lost its records:");` breaks 3: wanted
@@ -988,17 +1004,20 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
-      address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
-      (new): one coffee machine for both families, with its test, in fifty lines, no server
-      or router written.
-      - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
-        be used, says why there is none, has the routers' name servers too, clears its hooks
-        and brings a server and a router for tests (2026-12-24; `net_config_test`,
-        `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
-      - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
-        wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
+      address may be used, and why there is none. Target example:
+      examples/dhcp6_target.cpp (new): one coffee machine for both families, with its
+      test, in fifty lines, no server or router written.
+      - [x] On the native stack `net::any_address6` (decision 0248) waits until the
+            address may
+        be used, says why there is none, has the routers' name servers too, clears its
+        hooks and brings a server and a router for tests (2026-12-24; `net_config_test`,
+        `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not
+        change.
+      - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks
+        1: wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
-      - Holds 2: what the client meets has a counter with a name, and `net-config` the words.
+      - Holds 2: what the client meets has a counter with a name, and `net-config` the
+        words.
       - Holds 3: the socket, clock, host, buffers and frames are the program's to choose.
         Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
@@ -1008,25 +1027,29 @@ and is not changed, so nothing that is new here is used by an image yet.
       `libraries/net/net-config/examples/coffee_and_neighbors.cpp`: a coffee machine that
       gives itself a name, finds the grinder and follows the printers, with its test, in
       sixty lines, no class for the name or the search written.
-      - [x] On the native stack (decision 0248) `net::machine_name` binds the port, joins the
+      - [x] On the native stack (decision 0248) `net::machine_name` binds the port, joins
+            the
         group, copies the services, throws with the `mdns::text_error` of a bad text, says
-        why there is no name, and finds a neighbor's address. `net::service_browser` tells of
-        each service that comes, moves or goes. The office for tests has neighbors that are
-        switched off or lose their power (2026-12-24; `net_config_test`,
+        why there is no name, and finds a neighbor's address. `net::service_browser` tells
+        of each service that comes, moves or goes. The office for tests has neighbors that
+        are switched off or lose their power (2026-12-24; `net_config_test`,
         `mdns_browse_test`). Of the responder only the hook `heard` is new.
-      - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
+      - [x] `config::reclaim_after` is refused in decision 0248: two machines with one
+            name
         would take turns.
       - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
-      - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
-        text, as `net::machine_name` throws, with the same conversion.
+      - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names
+        the text, as `net::machine_name` throws, with the same conversion.
       - [ ] Numbers from a quiet machine: `mdns_bench` (a flood of invented services),
         `net_config_bench` and `net_config_testing_bench`.
-      - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
+      - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look
+            each
         second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
-      - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
-        bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
-        `net-config` looks at its lease first). The Linux lead's.
+      - [ ] `receive_from` of the native stack with an empty lease takes the datagram,
+            gives no
+        bytes of it and says success, where `no_buffer_space` is expected (found
+        2026-12-24; `net-config` looks at its lease first). The Linux lead's.
       - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0248,
         "Not now".
       - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
@@ -1035,9 +1058,10 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
       or one's own, in one object. Target example:
-      `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router
-      that comes and goes, in twenty lines, no class written.
-      - [x] `net::any_address` (decision 0248), which also tells the server to answer to all
+      `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a
+      router that comes and goes, in twenty lines, no class written.
+      - [x] `net::any_address` (decision 0248), which also tells the server to answer to
+            all
         (2026-12-24; `net_config_test`). The guide's own class is gone.
       - [ ] `platforms/web-host` still has its copy (`native_link_local.hpp`,
         `link_local_dhcp_host`): the Linux lead's, with decision 0248's table "What waits
@@ -1050,7 +1074,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         `vtr::net::address_loss_report` does.
       - Holds 1: the agent alone is an object, a hook and one `run`.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
-      - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
+      - Holds 4: the agent claims, defends and replaces; beside a server,
+        `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
 ### Batch 6, security
@@ -1059,18 +1084,19 @@ and is not changed, so nothing that is new here is used by an image yet.
       message checked in one line each, in which the nonce, the comparison and the source
       of chance are nobody's choice. Target example: examples/crypto_backup.cpp, and
       examples/crypto_webhook.cpp: both are the programs that this item asked for.
-      - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
-            draws it (0242 item 2), and a key cannot be empty (item 1).
+      - [x] `if (!chance.fill(nonce))` broke 5:
+            `crypto::box(key, chance).lock(name, content)` draws it (0242 item 2), and a
+            key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
-      - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
-        the caller gives.
+      - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose
+        memory the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
         missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
             `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
-      - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it
-            is (0242 item 5).
+      - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as
+            it is (0242 item 5).
       - [x] `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` broke 3:
             `ed25519::key::generate(chance)` and `view()`, of which a signer is made (0242
             item 1).
@@ -1087,16 +1113,16 @@ and is not changed, so nothing that is new here is used by an image yet.
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
         `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
         `tests/x25519_test.cpp`.
-      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in a
-            quiet window, at cfca41241 against 36a483949: the check for overlapping bytes
-            (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
+      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in
+            a quiet window, at cfca41241 against 36a483949: the check for overlapping
+            bytes (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
-      lies on the disk, errors that name the certificate, and a device's own certificate in
-      one call. Target example: examples/x509_first.cpp, and examples/x509_device.cpp: both
-      are the programs that this item asked for.
+      lies on the disk, errors that name the certificate, and a device's own certificate
+      in one call. Target example: examples/x509_first.cpp, and examples/x509_device.cpp:
+      both are the programs that this item asked for.
       - [x] "reading PEM files (only DER)" broke 4: `x509::read_pem(text)`, and
-            `x509::system_anchors()` in the new `x509-linux` and `x509-windows` (0242 items
-            14 and 15).
+            `x509::system_anchors()` in the new `x509-linux` and `x509-windows` (0242
+            items 14 and 15).
       - "A revoked certificate validates until it expires" breaks 4: wanted a decision
         first: decision 0046 leaves revocation out.
       - [x] `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
@@ -1141,69 +1167,72 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 7, storage
 
-Decision 0245 (proposed) has the design for the frictions about a place that a program owns,
-a card with its volume, and a file kept whole. Where it differs from a wish below, it says why.
+Decision 0245 (proposed) has the design for the frictions about a place that a program
+owns, a card with its volume, and a file kept whole. Where it differs from a wish below,
+it says why.
 
-- [ ] `kept` ([guide](../libraries/storage/kept/USAGE.md)): keep a log in flash or on a disk
-      as easily as one value.
-      Target example: examples/kept_log.cpp (new): the lift's log, with no checksum, padding
-      or erase in sight.
-      - [x] One value: `vtr::kept::value<T>(medium, {.name = "..."})` with `load`, `save` and
-            `claim`, on blocks and in flash. Three broken saves in a row lose nothing, in a
-            model of the cells (`kept_power_test`, `kept_search.py`).
+- [ ] `kept` ([guide](../libraries/storage/kept/USAGE.md)): keep a log in flash or on a
+      disk as easily as one value. Target example: examples/kept_log.cpp (new): the lift's
+      log, with no checksum, padding or erase in sight.
+      - [x] One value: `vtr::kept::value<T>(medium, {.name = "..."})` with `load`, `save`
+            and `claim`, on blocks and in flash. Three broken saves in a row lose nothing,
+            in a model of the cells (`kept_power_test`, `kept_search.py`).
       - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
         breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
-      - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
-      - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
-            chip (a phase with hardware).
-      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
-            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
-            would hide that a newer one may be lost: decide which, for disks first.
-      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
-            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
-            first programs need another task: the log, and a power cut in a reader's own code.
-      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
-            machine.
+      - "Many keys, a log" breaks 4: wanted
+        `kept::log<entry> box(chip, {.name = "rides"});`.
+      - [ ] The promise in flash rests on a model of half written cells. Cut the power of
+            a real chip (a phase with hardware).
+      - [ ] A medium that answers a read of a half written copy with a failure stops
+            `load()` and `save()` until `claim()`, which loses the good copy beside it.
+            Using that copy would hide that a newer one may be lost: decide which, for
+            disks first.
+      - [ ] The guides of `flash` and `block` still teach a store of their own
+            (`settings.hpp`, `scores.hpp`), which decision 0245 wants gone, and point to
+            `kept` meanwhile. Their first programs need another task: the log, and a power
+            cut in a reader's own code.
+      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a
+            quiet machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
             `spi-nor` chip's model, a card's, or a disk of QEMU's.
       - Holds 2: each failure is thrown, with a text that says what to do.
       - Holds 3: the same three calls on every block device and every flash device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
-- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
-      cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the game's score, kept through every
-      cut of a run, with no buffer, lease, loop or count of writes.
+- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a
+      power cut at each of its writes in three lines, and write a block in one. Target
+      example: examples/block_target.cpp (new): the game's score, kept through every cut
+      of a run, with no buffer, lease, loop or count of writes.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted
         `co_await disk.write(block, next);`.
-      - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 16});`.
+      - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks
+        1: wanted `block::simulated_disk disk({.blocks = 16});`.
       - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
         no compile-time size that load can reach, and no wait for room), and a result that
         the compiler does not let a program drop.
       - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
         breaks 4: wanted `disk.run(play(disk))`.
       - `for (unsigned write = 1; write <= 10; ++write)` breaks 4: wanted
-        `block::at_every_cut(play, look)`, which counts the writes, checks that there was a
-        cut and that the task ended, and refuses a log that ran full.
+        `block::at_every_cut(play, look)`, which counts the writes, checks that there was
+        a cut and that the task ended, and refuses a log that ran full.
       - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
         `block::slice::of(file, 100, 2)`, which throws.
       - `throw std::runtime_error("no score of this game is here, and something else may be");`
-        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns its two
-        blocks. `best.save(next)` refuses blocks without its name, `best.claim()` takes them,
-        for a person to ask for. The name, the number and the checksum are the library's. The
-        guide's 12 bytes have a checksum and no name, so another program with the same layout
-        would pass for the game.
+        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns
+        its two blocks. `best.save(next)` refuses blocks without its name, `best.claim()`
+        takes them, for a person to ask for. The name, the number and the checksum are the
+        library's. The guide's 12 bytes have a checksum and no name, so another program
+        with the same layout would pass for the game.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
-            (`memory_options::failed_flush_loses`), and a cut tears the write on its way also
-            without a write cache (`block_power_test`).
+            (`memory_options::failed_flush_loses`), and a cut tears the write on its way
+            also without a write cache (`block_power_test`).
       - Holds 3: the disk under the code can be a file, a card or a drive.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
-      name and open it in one line each, and make a card's table on the card.
-      Target example: examples/partition_target.cpp (new): the device's settings partition,
+- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by
+      its name and open it in one line each, and make a card's table on the card. Target
+      example: examples/partition_target.cpp (new): the device's settings partition,
       found, opened and made, with no buffer or wrapper.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
@@ -1214,94 +1243,97 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `co_await partition::read_table(disk)`.
       - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
         `partition::read_table(file)`. Without the wrapper the program compiles, and a
-        failed read of the first copy leaves by an exception before the second is tried; it
-        goes with 13j's E9.
+        failed read of the first copy leaves by an exception before the second is tried;
+        it goes with 13j's E9.
       - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
         breaks 4: wanted `table.find(u8"settings")`.
       - `found.emplace(disk, part.first, part.count);` breaks 4: wanted `part.on(disk)`.
-      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: wanted
-        `part.type_name()`.
+      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4:
+        wanted `part.type_name()`.
       - "Writing tables to a device" breaks 4: wanted
         `co_await partition::write_gpt(disk, parts)`.
       - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
       - [x] Two sound copies of a GPT with other partitions are reported:
             `table::copies_differ`.
-      - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
-            volume were both found (`whose_disk_test`).
-      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
-            of another disk. A program should not offer a repair for a failed read.
-      - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and a
-            type of zeros, with nothing written.
+      - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and
+            the volume were both found (`whose_disk_test`).
+      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable
+            or of another disk. A program should not offer a repair for a failed read.
+      - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and
+            a type of zeros, with nothing written.
       - [ ] `build_mbr` drops a fifth entry without a word, and checks none of the four
             (tried).
       - [ ] Between dropped partitions no overlap is looked for (the README says so).
       - Holds 3: how many partitions are kept is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
-      and go, without knowing what a controller wants.
-      Target example: examples/sd_target.cpp (new): the weather station, which waits for a
-      card and writes to it, with one kind of error.
+- [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it
+      come and go, without knowing what a controller wants. Target example:
+      examples/sd_target.cpp (new): the weather station, which waits for a card and writes
+      to it, with one kind of error.
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
       - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
         buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
         plain way to write it fails there only.
-      - `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1: wanted
-        `sd::card` under a file system; it goes with 13j's E9.
+      - `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1:
+        wanted `sd::card` under a file system; it goes with 13j's E9.
       - `vtr::task<part_type> find_card(card_type& card) {` breaks 4: wanted
         `co_await fat::first_of(card)`.
-      - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
-        4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
-        true only from the second failure on, also for the same card when it could not be
-        read just then, and false again after an `init` that failed.
+      - `if (!card.ready()) { // what the program remembers is of a card that is gone`
+        breaks 4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone
+        misleads: it is true only from the second failure on, also for the same card when
+        it could not be read just then, and false again after an `init` that failed.
       - `struct never_idle {` breaks 4: wanted one in the library.
       - "SPI mode, card removal events" breaks 4: wanted both.
-      - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has it.
+      - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has
+        it.
       - [x] A locked card is `read_only` where the slot's owner says that it has the wire:
             `sd::obeys_lock`, over `sdhci::host::write_protected()`. The SDHOST controller
             has no register for it.
       - Holds 3: the controller is the program's to choose.
-      - Holds 5: no example reaches inside the library or works around a defect of its code.
-- [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip
-      with its registers and frames, and leave the starting anew to the library.
-      Target example: examples/sdio_target.cpp (new): the frames of the guide, with no lease,
-      no dropped result and no loop around `start`.
+      - Holds 5: no example reaches inside the library or works around a defect of its
+        code.
+- [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio
+      chip with its registers and frames, and leave the starting anew to the library.
+      Target example: examples/sdio_target.cpp (new): the frames of the guide, with no
+      lease, no dropped result and no loop around `start`.
       - `(void)co_await bus.start(); // could only say "canceled", and nobody can cancel here`
         breaks 1: wanted `co_await bus.start();`.
       - `const vtr::exec::executor::deadline until(loop, wait.source(),` breaks 4: wanted
         `co_await bus.wait_interrupt(mask, 1s, stop)`.
       - `(void)co_await radio.read(frames_at, sdio::addressing::fixed, 2, vtr::lease::borrow(head));`
         breaks 1: wanted `co_await radio.read<std::uint16_t>(frames_at)`.
-      - `vtr::task<void> receive(vtr::exec::executor& loop, bus_type& bus, Take take,` breaks
-        4: wanted `sdio::keep_running(bus, receive_once)`.
+      - `vtr::task<void> receive(vtr::exec::executor& loop, bus_type& bus, Take take,`
+        breaks 4: wanted `sdio::keep_running(bus, receive_once)`.
       - `struct never_idle {` breaks 4: wanted one in the library.
-      - "It is not a driver of any function" breaks 4: wanted a driver for the Raspberry Pi's
-        Wi-Fi chip.
+      - "It is not a driver of any function" breaks 4: wanted a driver for the Raspberry
+        Pi's Wi-Fi chip.
       - "high speed (50 MHz)" breaks 4: wanted the faster modes.
       - [ ] The simulated card is kinder than a real one with a lost answer to a read: it
-            sends no data then, so its queue keeps the frame. A real card may have sent it.
-            `damage_block` shows the worse case: a frame of 1799 bytes that never was, out of
-            two real ones (tried).
+            sends no data then, so its queue keeps the frame. A real card may have sent
+            it. `damage_block` shows the worse case: a frame of 1799 bytes that never was,
+            out of two real ones (tried).
       - [x] A token that has already stopped ends every operation with nothing sent, also
             when the bus is free.
-      - Holds 2: a failure is thrown, and its text tells a card that is gone, one that did not
-        answer in time and one that refused apart.
+      - Holds 2: a failure is thrown, and its text tells a card that is gone, one that did
+        not answer in time and one that refused apart.
       - Holds 3: how a chip's frames look is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep settings and a log in raw
-      flash through any power cut, in one line each.
-      Target example: examples/flash_target.cpp (new): the thermostat's settings and the
-      lift's log on one chip, with no checksum, padding or erase in sight.
+- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep settings and a log in
+      raw flash through any power cut, in one line each. Target example:
+      examples/flash_target.cpp (new): the thermostat's settings and the lift's log on one
+      chip, with no checksum, padding or erase in sight.
       - `vtr::task<settings> look(Flash& flash, std::uint64_t offset) {` breaks 4: wanted
-        `flash::settings<thermostat> kept(flash); co_await kept.save(next);`. The page of code
-        in the guide was wrong or too weak in five places that three readers and sweeps
-        found; most programs will copy it all the same.
+        `flash::settings<thermostat> kept(flash); co_await kept.save(next);`. The page of
+        code in the guide was wrong or too weak in five places that three readers and
+        sweeps found; most programs will copy it all the same.
       - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
-      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings` and
-        `flash::log` own their erase units: they take blank ones, refuse others by an error
-        that says so, and have a `claim()` for a person to ask for. It is 12 lines in each of
-        the two examples, and it cannot tell a program of somebody else from a first save that
-        the power broke off: that needs a name in a unit of its own, written before the rest.
+      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings`
+        and `flash::log` own their erase units: they take blank ones, refuse others by an
+        error that says so, and have a `claim()` for a person to ask for. It is 12 lines
+        in each of the two examples, and it cannot tell a program of somebody else from a
+        first save that the power broke off: that needs a name in a unit of its own,
+        written before the rest.
       - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
@@ -1310,22 +1342,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
         `flash::simulated_chip chip({.units = 2});`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
-      - [x] `memory_device` draws the value of a half written cell anew at each reading, which
-            is the easiest case for a store that reads several times. Wanted: cells that keep
-            their value until the next start (`unspecified_reads::settle_at_start`).
-      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
-            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
+      - [x] `memory_device` draws the value of a half written cell anew at each reading,
+            which is the easiest case for a store that reads several times. Wanted: cells
+            that keep their value until the next start
+            (`unspecified_reads::settle_at_start`).
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The
+            guide's own settings lost 126 of 4800 double cuts there; the guide says so and
+            points to `kept`.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
-      chip and check it, on any board with a bus.
-      Target example: examples/spi_nor_target.cpp (new): the board's new program, written and
-      checked, with no buffer pool and one kind of error.
-      - `vtr::paged_buffer_pool<> buffers{vtr::spi_nor::whole_page_buffer};` breaks 1: wanted
-        `spi_nor::device chip(loop, line);`.
-      - `const auto opened = co_await chip.open();` breaks 2: wanted `co_await chip.open();`,
-        which throws.
-      - `inline const char* maker(std::uint8_t code) {` breaks 4: wanted `chip.id().maker()`.
+- [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a
+      flash chip and check it, on any board with a bus. Target example:
+      examples/spi_nor_target.cpp (new): the board's new program, written and checked,
+      with no buffer pool and one kind of error.
+      - `vtr::paged_buffer_pool<> buffers{vtr::spi_nor::whole_page_buffer};` breaks 1:
+        wanted `spi_nor::device chip(loop, line);`.
+      - `const auto opened = co_await chip.open();` breaks 2: wanted
+        `co_await chip.open();`, which throws.
+      - `inline const char* maker(std::uint8_t code) {` breaks 4: wanted
+        `chip.id().maker()`.
       - `vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::byte> image) {`
         breaks 4: wanted `co_await flash::write_checked(chip, offset, image)`.
       - `struct never_idle {` breaks 4: wanted one in the library.
@@ -1334,20 +1369,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] An operation that an `open` cuts in two ends with `state_conflict` (`closed`),
             also when the new `open` has succeeded by then, and sends nothing to a wrong
             place (`spi_nor_reopen_test`).
-      - [ ] A chip over 16 MiB without commands for four address bytes is left in that mode by
-            `open` alone, so the board cannot start from it until it was without power.
-            Wanted: a way to leave the mode, and the board's reset wired to it.
-      - [x] Bit 5 of the status register alone is no protection on the W25Q128JV, by its data
-            sheet; `protection()` gives the bits.
-      - [ ] Other parts where bit 5 says "the other end" are still read-only with it, until
-            the program leaves the bit out of `protection_bits`: no other sheet was read.
+      - [ ] A chip over 16 MiB without commands for four address bytes is left in that
+            mode by `open` alone, so the board cannot start from it until it was without
+            power. Wanted: a way to leave the mode, and the board's reset wired to it.
+      - [x] Bit 5 of the status register alone is no protection on the W25Q128JV, by its
+            data sheet; `protection()` gives the bits.
+      - [ ] Other parts where bit 5 says "the other end" are still read-only with it,
+            until the program leaves the bit out of `protection_bits`: no other sheet was
+            read.
       - Holds 3: the bus, the board and the place on the chip are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
-      or replace a file safely, in one line each, on a volume that needs nothing but its
-      card.
-      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
-      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a
+      file, or replace a file safely, in one line each, on a volume that needs nothing but
+      its card. Target example: examples/fat_target.cpp (new): the station's log and its
+      settings on a card, dated, repaired after a power cut, with no buffer, lease or
+      error switch.
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
         breaks 1: wanted `co_await log.append(line);`.
       - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
@@ -1355,76 +1391,82 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
       - `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2:
-        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
-        is there, `fat::describe`).
+        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the
+        text is there, `fat::describe`).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
         `co_await volume.mount(fat::first_of(card))`.
-      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
-        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
-        whose `format` was cut short, or another file system.
+      - `std::puts("This card has no FAT file system. It may hold something else.");`
+        breaks 2: wanted an error that says what stands there: nothing, a FAT volume that
+        was damaged or whose `format` was cut short, or another file system.
       - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat` too
-        (nothing of it is tried):
-        - When it returns, the file holds exactly these bytes and they are safe. It writes a
-          file beside it, syncs, renames and syncs, so a power cut leaves the old or the new.
-        - The caller holds the bytes, borrowed until it returns. So the volume needs no memory
-          for them, and their size has no limit but the free space.
+        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat`
+        too (nothing of it is tried):
+        - When it returns, the file holds exactly these bytes and they are safe. It writes
+          a file beside it, syncs, renames and syncs, so a power cut leaves the old or the
+          new.
+        - The caller holds the bytes, borrowed until it returns. So the volume needs no
+          memory for them, and their size has no limit but the free space.
         - It syncs once before it writes. If that says `writes_lost`, the loss is somebody
-          else's: it throws that, and has changed nothing. It cannot bring back what it was
-          not given.
-        - If its own sync says `writes_lost`, it does what the guide's loop does: `abandon()`,
-          mount, repair, write again, five times at most, then it throws. The volume keeps the
-          arguments of its mount for that, and the repair's bitmap is memory given at the mount.
-        - Open files of others have ended with that mount: their next use says so, as after
-          each `abandon()` (decision 0241). So no other operation may run during it, and a
-          caller may not call `abandon()` meanwhile.
-        - A log that grows is not served by it: that wants an append with the same promise.
+          else's: it throws that, and has changed nothing. It cannot bring back what it
+          was not given.
+        - If its own sync says `writes_lost`, it does what the guide's loop does:
+          `abandon()`, mount, repair, write again, five times at most, then it throws. The
+          volume keeps the arguments of its mount for that, and the repair's bitmap is
+          memory given at the mount.
+        - Open files of others have ended with that mount: their next use says so, as
+          after each `abandon()` (decision 0241). So no other operation may run during it,
+          and a caller may not call `abandon()` meanwhile.
+        - A log that grows is not served by it: that wants an append with the same
+          promise.
       - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
-      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
-        wanted `co_await volume.mount(card, {.repair = true})`.
+      - `if (on.volume.needs_repair()) { // the power went while the card was in use`
+        breaks 1: wanted `co_await volume.mount(card, {.repair = true})`.
       - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
         `co_await volume.replace("/settings", bytes);`, and `rename`.
       - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
-      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
-        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
-      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
-        and a scan's names are copied from frame to frame.
+      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do.
+        Today `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
+      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most.
+        `entry_info` and a scan's names are copied from frame to frame.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
-      - Holds 5: no example reaches inside the library or works around a defect of its code.
+      - Holds 5: no example reaches inside the library or works around a defect of its
+        code.
 - [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
       asks for it (`repair_options`); the plain `repair()` does not. The programs and
-      numbers are in `research/fat-torn-sector/` and `libraries/storage/fat/tests/README.md`.
-      - [x] A log whose size was torn (`lost`): `repair_report::tails` and `tail_bytes` count
-            the files whose chain was longer than their size, a `repair_note` names each,
-            and `keep_tails` keeps the bytes. An append that was never synced leaves the
-            same trace, and nothing on the volume tells the two apart.
-      - [x] A new file in a deleted one's slot (`blocked`): the slot's old claim is cleared
-            in a write and flush of its own, only when it has one, whoever deleted the file.
-      - [x] A first cluster that is itself mixed (`mixed`): `shared_clusters::copy` settles
-            every case of the sweep with all older files intact.
+      numbers are in `research/fat-torn-sector/` and
+      `libraries/storage/fat/tests/README.md`.
+      - [x] A log whose size was torn (`lost`): `repair_report::tails` and `tail_bytes`
+            count the files whose chain was longer than their size, a `repair_note` names
+            each, and `keep_tails` keeps the bytes. An append that was never synced leaves
+            the same trace, and nothing on the volume tells the two apart.
+      - [x] A new file in a deleted one's slot (`blocked`): the slot's old claim is
+            cleared in a write and flush of its own, only when it has one, whoever deleted
+            the file.
+      - [x] A first cluster that is itself mixed (`mixed`): `shared_clusters::copy`
+            settles every case of the sweep with all older files intact.
       - [x] A cut during `format` leaves nothing that mounts and is not clean.
-      - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to ask
-            for.
+      - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to
+            ask for.
       - [x] `mixed` no longer happens under this library: a cluster's number reaches the
             device while its entry claims nothing (size 0, or deleted), for a write and a
-            flush more at the first bytes of a file, a new directory and a truncation to 0,
-            none for an append. 0 of 5000 cuts cross-linked or refused in each of ten
+            flush more at the first bytes of a file, a new directory and a truncation to
+            0, none for an append. 0 of 5000 cuts cross-linked or refused in each of ten
             sweeps, which gave up to 68 before.
-      - [x] Entries behind a directory's end mark, left there by a cut that lost the sector
-            before them, do not come back when new files move the end.
+      - [x] Entries behind a directory's end mark, left there by a cut that lost the
+            sector before them, do not come back when new files move the end.
       - [ ] A repair of an entry damaged by something else than a power cut writes a new
             cluster and size in one write, so a second cut, during that repair, can still
             mix the number. Not seen in a sweep: found by reading `check_settle.hpp`.
       - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
             at all: the synced bytes past it are hidden and no report counts them.
-      - [x] After `format` over an exFAT volume, whole or cut short, `exfat` finds no backup
-            boot sector of the old volume (`fat_exfat_format_test`). With one FAT and a short
-            root directory it mounted the old volume over the new one, after a whole format
-            too.
+      - [x] After `format` over an exFAT volume, whole or cut short, `exfat` finds no
+            backup boot sector of the old volume (`fat_exfat_format_test`). With one FAT
+            and a short root directory it mounted the old volume over the new one, after a
+            whole format too.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
       - [x] A `mount()` whose coroutine frame was refused can be called again.
@@ -1435,24 +1477,23 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
 - [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
       through a power cut and replace a file safely, in one line each, on a volume that
-      needs nothing but its card.
-      Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
-      night on one card, dated, repaired after a power cut, with no buffer, lease, table of
-      letters, record format or error switch.
+      needs nothing but its card. Target example: examples/exfat_target.cpp (new): the
+      camera's clips and the recorder's night on one card, dated, repaired after a power
+      cut, with no buffer, lease, table of letters, record format or error switch.
       - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
         breaks 1: wanted `exfat::volume volume(card);`.
       - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
         `co_await clip.append(second);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a thrown
-        `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
-        `exfat::describe`).
+      - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a
+        thrown `vtr::failure` that says `no space` by itself (E9 as well; the text is
+        there, `exfat::describe`).
       - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The hazard
-        of a rename that was broken off (the README's) has to be answered first.
-      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
-        `std::optional` at the end.
+        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The
+        hazard of a rename that was broken off (the README's) has to be answered first.
+      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an
+        empty `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
         `co_await volume.mount(exfat::first_of(card))`.
       - `if (volume.needs_repair()) {` breaks 1: wanted
@@ -1465,41 +1506,44 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
-        What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB, against
-        19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is copied from
-        frame to frame, and `open`, `create_entry` and `search` each hold one or more.
-      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
-            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
-            the card's format decides. Find out whether it can go over the volume in parts,
-            in as many passes as the memory asks for.
-      - Holds 5: no example reaches inside the library or works around a defect of its code.
-- [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
-      `libraries/storage/exfat/tests/README.md`.
-      - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
-            byte and an end that is not sure; `repair_report::recovered` and a `repair_note`
-            say so. A lookup before the repair fails with `corrupt`.
+      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at
+        most. What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB,
+        against 19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is
+        copied from frame to frame, and `open`, `create_entry` and `search` each hold one
+        or more.
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB
+            for a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB,
+            which the card's format decides. Find out whether it can go over the volume in
+            parts, in as many passes as the memory asks for.
+      - Holds 5: no example reaches inside the library or works around a defect of its
+        code.
+- [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are
+      in `libraries/storage/exfat/tests/README.md`.
+      - [x] A set whose checksum alone is wrong comes back in `repair()`, with every
+            synced byte and an end that is not sure; `repair_report::recovered` and a
+            `repair_note` say so. A lookup before the repair fails with `corrupt`.
       - [x] The same for a directory whose set was updated in place.
-      - [x] Sets behind a directory's end mark do not come back when new files move the end.
+      - [x] Sets behind a directory's end mark do not come back when new files move the
+            end.
       - [x] A cut during `format` leaves nothing that mounts and is not clean.
       - [x] A file marked read-only is not written; `set_time()` holds over a mount and
             refuses a time that exFAT cannot write.
       - [ ] A length damaged otherwise than by a torn write can be too short, and a file
             without a chain then loses what lies past it in `repair()`; before, the whole
             file went. Nothing on the volume tells the two apart.
-      - [x] `mount()` takes the backup boot region only while sector 0 has exFAT's name, as
-            `fsck.exfat` does: not when another file system, a partition table or zeros
+      - [x] `mount()` takes the backup boot region only while sector 0 has exFAT's name,
+            as `fsck.exfat` does: not when another file system, a partition table or zeros
             stand there, over a card whose old backup in sector 12 is still sound.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
-      - [x] A repair's coroutine frames fit a board with 64 KB: 14 KB with Clang, which took
-            58 (phase 12h, "The same cause in storage").
+      - [x] A repair's coroutine frames fit a board with 64 KB: 14 KB with Clang, which
+            took 58 (phase 12h, "The same cause in storage").
       - [x] A `rename`, or a directory's growth, that a device error or a refused frame
             breaks off leaves no file under two names on a volume that takes writes
             (`exfat_step_test`); a `mount()` broken off can be called again.
       - [ ] That cost an image that creates files 1,132 bytes of symbols
-            (`kernel_xhci_storage_demo`, qemu-aarch64-kernel; `.text` +2,048, which grows in
-            steps of 2 KB).
+            (`kernel_xhci_storage_demo`, qemu-aarch64-kernel; `.text` +2,048, which grows
+            in steps of 2 KB).
       - [ ] An operation broken off so leaves clusters that no file has, or a chain longer
             than its file, until a `repair()`: of the failed requests, 18 of 24 of an
             append, 9 of 12 of a truncate, 6 of 8 of a `remove`; of GCC's refused frames,
@@ -1517,22 +1561,23 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       `sd::obeys_lock`.
 - [x] `fat` and `exfat`: a `sync()` that succeeds after a failed one is true (decision
       0241): the volume writes again what it still has, and says `writes_lost` when it has
-      not. Before, the file was gone after the second, good `sync()` and a power cut in 102
-      of 640 runs (`fat`) and 72 of 448 (`exfat`). The dirty flag is on the disk while the
-      volume takes writes (`fat_flush_test`, `exfat_flush_test`).
+      not. Before, the file was gone after the second, good `sync()` and a power cut in
+      102 of 640 runs (`fat`) and 72 of 448 (`exfat`). The dirty flag is on the disk while
+      the volume takes writes (`fat_flush_test`, `exfat_flush_test`).
       - [ ] A volume does not hear of a flush that failed for another volume on the same
             device, unless the program calls `other_flush_failed()`. `partition::slice`
             could pass it on (decision 0241, item 9).
-      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
-            keeps two copies in files and starts again meanwhile, believes it: no cure is
-            known (both guides, "When `sync` fails").
+      - [ ] After a failed flush a device may show what it lost. A repair, or a program
+            that keeps two copies in files and starts again meanwhile, believes it: no
+            cure is known (both guides, "When `sync` fails").
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds
       the disk, or after a cut at most one. It found an MBR over a FAT or exFAT volume.
       - [ ] `sd` has no test with `exfat` or with a partition table.
 - [x] `take_free_blocks`, which was copied in five cost examples, is one helper of
-      `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the pool.
+      `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the
+      pool.
 
 ### Batch 8, time
 
@@ -1549,7 +1594,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `nmea::decode<gga>(s)`.
       - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
         `fix->utc(released)`, which corrects the week rollover.
-      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for
+        each.
       - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.
@@ -1586,8 +1632,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
         three days of one a second gave the wrong sign in three runs of nine); wanted
         one that keeps what a new measurement says nothing about.
-      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
-        wanted `steering.limited()`, and a count of the measurements refused.
+      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks
+        4: wanted `steering.limited()`, and a count of the measurements refused.
       - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
@@ -1602,7 +1648,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
         for each oscillator, with four statistics of which the choice reads one; wanted
         only what `choose` needs.
-      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
+      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an
+        argument.
       - Holds 3: with or without a thermometer, with forgetting, another span or window
         and more oscillators are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1639,10 +1686,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       within ten readings.
       - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
         breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
-      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
-        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
-        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
-        a refusal that cannot be missed.
+      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2:
+        squares, and a refusal (a variance of 0) is a `bool` that a caller misses, after
+        which the filter is certain of 0; wanted
+        `{.offset_within = 1.0, .rate_within = 1e-4}`, and a refusal that cannot be
+        missed.
       - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
         `clock.update_unless_absurd(reading)`.
       - "Extended and unscented filters" breaks 4: wanted the extended filter.
@@ -1660,8 +1708,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `clock.step(1s, {.steered_by = loop.output()})`.
       - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
         without a word; wanted `bool`, as `add_jump` has.
-      - Holds 3: every noise, fault and receiver property is a field, and the program under
-        test is the caller's own.
+      - Holds 3: every noise, fault and receiver property is a field, and the program
+        under test is the caller's own.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
 - [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
@@ -1705,8 +1753,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `second.time_uncertainty.ns()`.
       - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
         for each, for a Pi with only the serial line.
-      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
-        for the Pi.
+      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line
+        program for the Pi.
       - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
 
@@ -1879,10 +1927,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
       - Holds 3: the bus and the delay are types that the caller gives.
       - Holds 5: the simulated bus calls a chip as a wire would, faults included.
-  - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract said
-        (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
-        says only that the controller issues the STOP and flushes its FIFO, not that the
-        lines are free. A device that still held SDA made the next transaction fail.
+  - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract
+        said (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet
+        (12.2.10.4) says only that the controller issues the STOP and flushes its FIFO,
+        not that the lines are free. A device that still held SDA made the next
+        transaction fail.
 - [x] Shared: a bus's operation has no program around it (decision 0243, rule 2;
       `vtr/exec/run.hpp`). `exec::run` takes the task, the event sources and, where there
       is one, the executor, and gives back the task's result. It moves the time of the
@@ -1899,8 +1948,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             does what the guides do (`hal/rp2350/examples/rp2350_house.cpp` on the models,
             `rp2350_house_pico2.cpp` for the chip).
       - [x] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
-            answers `bus_stuck` (`bcm2835_bsc_lines_test`), for a program that gives it the
-            lines. Without them a Pi 3 whose SDA is held low reads zeros.
+            answers `bus_stuck` (`bcm2835_bsc_lines_test`), for a program that gives it
+            the lines. Without them a Pi 3 whose SDA is held low reads zeros.
       - [ ] There is no `rp2350::board`, as 0246's `raspberry-pi` has for a Pi. A person
             with both boards meets these differences: 1. a Pico 2 program begins with some
             25 lines of addresses, reset bits and clocks; 2. a start that fails is `false`
@@ -1909,9 +1958,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
-      - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
-            while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
-            survived there.
+      - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that
+            begins while a wait for high ends. The one of `rp2350` lacked it too, and a
+            mutant survived there.
       - [ ] 63 of the entries in `hal/rp2350/tests/mutations.json` were not run since they
             were moved; three of the 31 that were run had proved nothing before.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
@@ -1933,14 +1982,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
   - [x] The Pi's BSC says `late` when `poll()` came too late for a repeated START
         (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`), and `missed_restarts()` tells it from
         other faults. It was a success, with another register's bytes from a chip that
-        forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
-        that do not mind; QEMU needs it. A read that ended before any poll saw how it began
-        is `late` too, since nothing shows whether a STOP came before it.
-- [x] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer are one
-      line, `co_await spi::command<3>(flash, 0x9f)`, and a command with its data another
-      (decision 0243; `vtr/spi/chip.hpp`). `chip_at` binds a chip to the bus and to a pool
-      that has its buffers, and `silent` tells an answer that no chip sent. The guide's
-      programs are written with them.
+        forgets its register at a STOP. `restart_may_become_stop_start` allows it for
+        chips that do not mind; QEMU needs it. A read that ended before any poll saw how
+        it began is `late` too, since nothing shows whether a STOP came before it.
+- [x] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer are
+      one line, `co_await spi::command<3>(flash, 0x9f)`, and a command with its data
+      another (decision 0243; `vtr/spi/chip.hpp`). `chip_at` binds a chip to the bus and
+      to a pool that has its buffers, and `silent` tells an answer that no chip sent. The
+      guide's programs are written with them.
       - [ ] A display's command with a picture behind it, larger than one buffer: "a chip
             select held across transactions" breaks 4: wanted `chip.hold()`.
       - [ ] `auto converter = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});`
@@ -1952,9 +2001,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
-- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
-      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
-      function that fills or looks at frames of numbers, with no buffer and no second task.
+- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of
+      frames. Target example: examples/i2s_target.cpp (new): the tone and the meter, each
+      as a function that fills or looks at frames of numbers, with no buffer and no second
+      task.
       - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
         `co_await i2s::stream(port, memory, fill)`.
       - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
@@ -1976,7 +2026,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
-      - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
+      - Holds 3: a capability that a chip lacks does not compile, and a write is one
+        store.
       - Holds 5: an edge between two waits is kept.
 - [x] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform is said as people
       say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
@@ -2000,11 +2051,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.
-- [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in one
-      call. Target example: examples/usb_target.cpp (new): what is typed on a keyboard that
-      comes and goes, directly in the port or behind a hub, in one loop over keys.
-      - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
-        wanted `const auto device = co_await usb::meet(host, time, stop);`.
+- [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in
+      one call. Target example: examples/usb_target.cpp (new): what is typed on a keyboard
+      that comes and goes, directly in the port or behind a hub, in one loop over keys.
+      - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks
+        1: wanted `const auto device = co_await usb::meet(host, time, stop);`.
       - `while (host.port().enabled && !stop.requested()) {` breaks 4: wanted `keys.run()`
         that returns `not_connected`.
       - `while (const auto key = keys.next())` breaks 1: wanted
@@ -2013,15 +2064,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
         brings its own.
-      - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
-        and another for a reader without a card.
+      - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty
+        port and another for a reader without a card.
       - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
       - Holds 3: the same task runs on a board's controller and a simulated one.
       - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
-      - [x] A device in any socket, directly or behind hubs, comes to the program by itself
-            (`usb::sockets`), and a stick in any of them is one block device (`usb::stick`),
-            over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
-            `dwc2_sockets_test`).
+      - [x] A device in any socket, directly or behind hubs, comes to the program by
+            itself (`usb::sockets`), and a stick in any of them is one block device
+            (`usb::stick`), over `xhci` and `dwc2` alike (`usb_sockets_test`,
+            `xhci_sockets_test`, `dwc2_sockets_test`).
         - [ ] No real hub or stick has been used with them, no QEMU image runs them yet,
               and no hub of USB 3 was tried but the model's.
         - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
@@ -2030,8 +2081,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         pulled out (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`). It kept
         them, and the first press of such a key was lost.
   - [x] On a Raspberry Pi 1 to 3 the DWC2 waits for its writes to memory before a transfer
-        counts as done. The BCM2835 ARM Peripherals manual (15.2, USB_GAHBCFG) gives bit 4 as
-        "Wait for all outstanding AXI writes to complete before signalling (internally)
+        counts as done. The BCM2835 ARM Peripherals manual (15.2, USB_GAHBCFG) gives bit 4
+        as "Wait for all outstanding AXI writes to complete before signalling (internally)
         that DMA is done", and bits 2:1 as an inverted burst length; the driver wrote
         Synopsys's burst type there, which left the wait off and made bursts of 1.
     - [ ] Not seen on a board: QEMU ignores these bits. Phase 15's first Pi runs the USB
@@ -2043,8 +2094,8 @@ Decision 0247 has the design for the eleven audio and signal components, a twelf
 `audio`, on top of them, the two parts it is built in, and which of the wishes below it
 does not follow. Not `color`, `theme` and `text-grid`.
 
-- [x] Part one of 0247, items 1 to 13 (2026-12-24): units, files, named filters, effects and
-      the chain.
+- [x] Part one of 0247, items 1 to 13 (2026-12-24): units, files, named filters, effects
+      and the chain.
 - [x] Part two of 0247, items 14 to 20 (2026-12-24): loudness by BS.1770-6 and the peak
       between the samples, the player, `switcher`, `hold_back` and `contour::enhancer`.
       `contour_wav` keeps the lower calls; the record says why.
@@ -2083,11 +2134,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - "Compiling a theme takes seconds" breaks 4: wanted under half a second. Most of it
         is Oklch arithmetic in `fmath`, step by step in the compiler's interpreter.
       - Holds 2: one object has both modes, and `colors[accent][now]` reads as what it is.
-      - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is one
-        more call on the recipe. Holds 5: no example works around anything.
+      - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is
+        one more call on the recipe. Holds 5: no example works around anything.
 - [x] `wav` ([guide](../libraries/media/wav/USAGE.md)): graded shippable (2026-12-24): a
-      sound to a file and back in one call, a recording of any length, a long file block by
-      block, and all of it without files too (0247 item 6; the target program is
+      sound to a file and back in one call, a recording of any length, a long file block
+      by block, and all of it without files too (0247 item 6; the target program is
       `examples/wav_chime.cpp`).
       - [x] `load`, `save`, `open` and `create`; `input` and `output` over a source and a
             sink of the program's; `from_bytes` and `to_bytes`.
@@ -2102,26 +2153,24 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
-      plays or a whole recording (0247 items 1, 12, 13 and 16 to 19). Target example:
-      `examples/audio_fade.cpp`: a garden that fades from rain to birds.
+- [x] `audio` ([guide](../libraries/media/audio/USAGE.md)): graded shippable (2026-12-24):
+      effects by name, for a sound that plays or a whole recording (0247 items 1, 12, 13,
+      16 to 19, 23 to 25 and 27; the target program is `examples/audio_fade.cpp`, a garden
+      that fades from rain at one sample rate to birds at another).
       - [x] `loudness_of`, `true_peak_of`, `player` and `hold_back`.
-      - "A limiter that turns down only the peaks" breaks 4: wanted
-        `limiter{.ceiling = -1_dB}`. It is in no record yet.
-      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
-        `resampler`.
-      - Holds 1: an effect is a line, and nothing is bound or prepared.
-      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
-      - Holds 3: another effect is another argument, and one of the program's own a function.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - [x] `limiter{.ceiling = -1_dB}`, which turns down only the peaks.
+      - [x] `to_rate(48_kHz)`, and a `player` that takes sounds of any rate.
+      - [ ] Echo and reverb want memory of the caller's in a chain (0247, "Not now").
+      - Held by the release check: `tests/audio_chain_test.cpp`.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
       turned during the song, and the fuzz as a function given to it.
-      - [x] `workspace<Sections, Channels>` holds the memory (0247 item 19). As one object with
-            knobs, the telephone is a chain of `audio`.
+      - [x] `workspace<Sections, Channels>` holds the memory (0247 item 19). As one object
+            with knobs, the telephone is a chain of `audio`.
       - `if (!effect.bind(telephone, 1, memory, 1, 2.5)) // all of it, 2.5 times as loud`
-        breaks 2: wanted `bind(telephone, {.channels = 1, .strength = 1, .gain = 2.5}, memory)`.
+        breaks 2: wanted
+        `bind(telephone, {.channels = 1, .strength = 1, .gain = 2.5}, memory)`.
       - `bool aliases(const void*, std::size_t) const noexcept { return false; } // and borrows nothing`
         breaks 1: wanted a stage that is only `process`, or only a function.
       - `const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was`
@@ -2152,6 +2201,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       items 14 and 15; the target program is `examples/meter_match.cpp`).
       - [x] `loudness` by BS.1770-6, `true_peak`, and `meter<N>` with `rms_db()` and
             `peak_db()`.
+      - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
+            finds up to 1.3 dB more in noise up to half of the rate.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2162,45 +2213,49 @@ does not follow. Not `color`, `theme` and `text-grid`.
         and counted, as in `audio`.
       - [x] The switcher works out from the filter how long it runs unheard, by
             `signal-filter`'s `time_constant`, as `audio`'s chain does.
-      - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
+      - Holds 1: two calls are all there is, `play` and `process`, and the memory is
+        inside.
       - Holds 2: a strength, a gain, a fade and a shape are named fields.
-      - Holds 4: a wish at any time, several filters, any effect of the program's own by way
-        of `processor`, and fades for like and for unlike sounds.
+      - Holds 4: a wish at any time, several filters, any effect of the program's own by
+        way of `processor`, and fades for like and for unlike sounds.
       - Held by the release check: `tests/test.cpp`.
 - [x] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): graded shippable
       (2026-12-24): a level in, a factor out, silence included (0247 item 11; the target
       program is `examples/curve_voice.cpp`).
-      - [x] `leveler`: `gain(level)`, with `.makeup_db` in its settings. A type of its own,
-            since `audio-dynamics` keeps a `compression` for each band and has no use for a
-            make-up gain.
+      - [x] `leveler`: `gain(level)`, with `.makeup_db` in its settings. A type of its
+            own, since `audio-dynamics` keeps a `compression` for each band and has no use
+            for a make-up gain.
       - Held by the release check: `tests/test.cpp`.
 - [x] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): graded
       shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
       10; the target program is `examples/envelope_needle.cpp`).
       - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
+      - [x] `ahead`, the gain of a limiter as a part of its own (0247 item 26).
       - Held by the release check: `tests/test.cpp`.
-- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and graded
-      shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
-      and 22; the target program is `examples/resample_card.cpp`).
-      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
+- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and
+      graded shippable (2026-12-24): a signal at another sample rate, block by block (0247
+      items 21 and 22; the target program is `examples/resample_card.cpp`).
+      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory
+            inside.
       - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
       - [ ] A processor without a floating-point unit wants a shorter filter.
       - Held by the release check: `tests/signal_resample_test.cpp`.
-- [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
-      (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
-      `examples/filter_heart.cpp`).
+- [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded
+      shippable (2026-12-24): a filter that keeps its own state (0247 item 9; the target
+      program is `examples/filter_heart.cpp`).
       - [x] `chain<N>`: `clean(sample)`, and `change(sections)` while it runs.
       - Held by the release check: `tests/section_test.cpp`.
-- [x] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): graded shippable
-      (2026-12-24): the filters that people ask for by name, and a look at what they do
-      (0247 item 8; the target program is `examples/design_equalizer.cpp`).
+- [x] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): graded
+      shippable (2026-12-24): the filters that people ask for by name, and a look at what
+      they do (0247 item 8; the target program is `examples/design_equalizer.cpp`).
       - [x] The filters by name with named fields, `butterworth_low_pass<4>` and its like,
             `bilinear` told the pitch to keep, and `response_db`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
       are a listener's. Target example: `examples/contour_first.cpp`: a recording made
       better, 5 dB of bass and 4 of treble, held back when loud, in one line.
-      - [x] `enhancer`, with its two knobs in decibels, `hold`, and `range` (0247 item 20).
+      - [x] `enhancer`, with its two knobs in decibels, `hold`, and `range` (0247 item
+            20).
       - `{"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};`
         breaks 4: wanted a `hold` that knows how loud the song is.
       - Holds 1: one line in a chain, or around a whole file.
@@ -2209,9 +2264,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
         each an argument or a type.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.
-  - [ ] How the two knobs and `hold` should sound is not settled: it needs the owner's ears
-        (`examples/contour_listen.cpp` writes a file to hear). Phase 13d, section 5, has it.
-        `controls` of `prepare` stay resistances, where `treble` of 0 gives the most.
+  - [ ] How the two knobs and `hold` should sound is not settled: it needs the owner's
+        ears (`examples/contour_listen.cpp` writes a file to hear). Phase 13d, section 5,
+        has it. `controls` of `prepare` stay resistances, where `treble` of 0 gives the
+        most.
 - [ ] `text-grid` ([guide](../libraries/media/text-grid/USAGE.md)): text at a place, more
       letters, and what was drawn. Target example: examples/grid_target.cpp (new): a
       thermostat on a small display, its temperature changed in place, "Küche" in its
@@ -2257,7 +2313,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         `io::time_limit stop(loop, vtr::time::milliseconds(200), closing.token());`.
       - `const std::jthread other([&] {` breaks 4: wanted
         `co_await iocp::run_elsewhere(port, cook);`.
-      - `std::signal(SIGINT, &on_signal);` breaks 4: wanted `co_await iocp::ctrl_c(port);`.
+      - `std::signal(SIGINT, &on_signal);` breaks 4: wanted
+        `co_await iocp::ctrl_c(port);`.
       - "It does no name resolution" breaks 4: wanted
         `co_await iocp::connect(port, "example.com", 443);`.
       - No option of `udp_options` for the receive buffer's size breaks 4: `rio`'s example
@@ -2297,29 +2354,30 @@ does not follow. Not `color`, `theme` and `text-grid`.
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
       - `char text[32] = {};` breaks 1: wanted `io::text(address).c_str()`. In `async-io`.
-      - "Word of a change of the name servers alone" breaks 4: wanted a call for that, too.
+      - "Word of a change of the name servers alone" breaks 4: wanted a call for that,
+        too.
       - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
         virtual machine whose network it may change.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
       - Holds 3: the default connection, a VPN's included, takes no option, and one that
         the user names is another call that gives the same number.
 - [ ] `gheap-linux` ([guide](../hal/linux/gheap-linux/USAGE.md)): a heap with other limits
-      in one line, and names for the containers on it.
-      Target example: examples/gheap_linux_target.cpp (new): the game server on a heap for a
-      container of 64 MiB, declared in one line, whose memory in use is one number.
-      - `const auto memory = heap::stats().store;` breaks 2: wanted `heap::stats().in_use`,
-        as in `gheap`'s item.
+      in one line, and names for the containers on it. Target example:
+      examples/gheap_linux_target.cpp (new): the game server on a heap for a container of
+      64 MiB, declared in one line, whose memory in use is one number.
+      - `const auto memory = heap::stats().store;` breaks 2: wanted
+        `heap::stats().in_use`, as in `gheap`'s item.
       - `using thing = std::basic_string<char, std::char_traits<char>, on_heap<char>>; // a chest, a door`
         breaks 1: wanted `vtr::gheap::string`, and `vector`, for the ready-made heap.
       - `static vtr::gheap::store_options options() noexcept { return {.memory_target = 64 << 20}; }`
         breaks 3: wanted the options as a template argument of a `linux_heap`.
-      - "NUMA placement; a heap for each CPU" breaks 4: wanted memory from the thread's own
-        socket.
+      - "NUMA placement; a heap for each CPU" breaks 4: wanted memory from the thread's
+        own socket.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `allocators-hosted` ([guide](../hal/linux/allocators-hosted/USAGE.md)): a region that
-      gives itself back and chooses its own page.
-      Target example: examples/mmap_target.cpp (new): the radio, with a region that takes a
-      size and nothing else.
+- [ ] `allocators-hosted` ([guide](../hal/linux/allocators-hosted/USAGE.md)): a region
+      that gives itself back and chooses its own page. Target example:
+      examples/mmap_target.cpp (new): the radio, with a region that takes a size and
+      nothing else.
       - `from_linux.deallocate(sound->memory, page);` breaks 1: wanted
         `const vtr::alloc::region sound(64 << 20);`, the same as for `allocators-windows`.
       - `const std::size_t page = std::max(from_linux.page_size(),` breaks 1: wanted
@@ -2330,10 +2388,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
         provider for Windows take the same calls.
       - Holds 4: any alignment, large pages, and memory given back inside a region.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): a logger to standard error in
-      one line, which outlives its reader.
-      Target example: examples/stderr_log_target.cpp (new): the server whose reader stands
-      still, with a set-up of one line, and whose reader then goes.
+- [ ] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): a logger to standard error
+      in one line, which outlives its reader. Target example:
+      examples/stderr_log_target.cpp (new): the server whose reader stands still, with a
+      set-up of one line, and whose reader then goes.
       - `log::sinks<console>(console(fd_out::never_blocking(to),` breaks 1: wanted
         `log::logger lg(clock, log::linux_stderr::sink());`, as for `log-windows`.
       - "With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
@@ -2341,23 +2399,23 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: waiting or not is one word, and any descriptor will do.
       - Holds 4: pipes, terminals, sockets and files, with colours where they belong.
-- [ ] `malloc-shim` ([guide](../hal/linux/malloc-shim/USAGE.md)): a message that says which
-      block was misused.
-      Target example: examples/malloc_shim_target.py (new): the notebook, whose message has
-      the block's size.
-      - `vtr panic: gheap: a freed block was written to (page.hpp:...)` breaks 2: wanted the
-        block's size, and who freed it. In `gheap`, so for every program on it.
+- [ ] `malloc-shim` ([guide](../hal/linux/malloc-shim/USAGE.md)): a message that says
+      which block was misused. Target example: examples/malloc_shim_target.py (new): the
+      notebook, whose message has the block's size.
+      - `vtr panic: gheap: a freed block was written to (page.hpp:...)` breaks 2: wanted
+        the block's size, and who freed it. In `gheap`, so for every program on it.
       - "The C library's other calls about its heap (tuning, statistics)" breaks 4: wanted
         this heap's numbers from `mallinfo2`.
       - [ ] `malloc_shim_bench` has one thread only. With eight, a loop that is not in the
-        tree gave 14.7 ns a pair against glibc's 12.3: put it in the benchmark, then see why.
+        tree gave 14.7 ns a pair against glibc's 12.3: put it in the benchmark, then see
+        why.
       - Holds 1: the program changes in nothing, and one variable starts it.
       - Holds 3: preloaded or linked, it is the same heap.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): a generator that cannot
-      be used before it has its secret.
-      Target example: examples/getrandom_target.cpp (new): the passwords, with no key of
-      zeros and no `if`.
+- [ ] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): a generator that
+      cannot be used before it has its secret. Target example:
+      examples/getrandom_target.cpp (new): the passwords, with no key of zeros and no
+      `if`.
       - `vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded`
         breaks 2: wanted `auto luck = vtr::random::generator::from(linux_source);`, as for
         `random-windows`.
@@ -2383,22 +2441,22 @@ does not follow. Not `color`, `theme` and `text-grid`.
       that prints.
       - `void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further`
         breaks 1: wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
-      - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: wanted
-        a capture for it, as an image without an operating system has one.
+      - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3:
+        wanted a capture for it, as an image without an operating system has one.
       - Holds 2: a program that cannot have it does not link, or says so when it ends.
       - Holds 4: every throw is traced, those of the C++ library too.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `topology-linux` ([guide](../hal/linux/topology-linux/USAGE.md)): the machine as this
-      program may use it, a limit on time included.
-      Target example: examples/discover_target.cpp (new): the workers, with a loop over a
-      set of processors, and no more of them than the container has time for.
+- [ ] `topology-linux` ([guide](../hal/linux/topology-linux/USAGE.md)): the machine as
+      this program may use it, a limit on time included. Target example:
+      examples/discover_target.cpp (new): the workers, with a loop over a set of
+      processors, and no more of them than the container has time for.
       - `for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)` breaks 1: wanted
         `for (unsigned cpu : pc.one_per_core(node))`. In `topology`.
       - "A limit on CPU time" breaks 4: wanted `pc.time_limit`, in processors.
       - Held by the release check: `tests/linux_test.cpp`.
       - Holds 2: what Linux does not say is counted, and a refusal to pin is `false`.
-      - Holds 3: a machine that you do not have takes the same calls, from a description or
-        from a copy of its files.
+      - Holds 3: a machine that you do not have takes the same calls, from a description
+        or from a copy of its files.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
@@ -2429,13 +2487,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
-      the authority that is missing. New with batch 6 (0242 item 15).
-      Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.
-      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
-        an authority that it trusts and does not have yet. A decision first: it asks
+      the authority that is missing. New with batch 6 (0242 item 15). Target example:
+      examples/x509_windows_first.cpp as it is; only its answer gets truer.
+      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows
+        load an authority that it trusts and does not have yet. A decision first: it asks
         Microsoft's server, so it blocks, and tells it something.
-      - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
-        wanted that date beside the certificate, and `verify_chain` that heeds it.
+      - "Authorities that Windows trusts only for certificates from before a date" breaks
+        4: wanted that date beside the certificate, and `verify_chain` that heeds it.
       - "Not reviewed for production use" breaks 4: as for `crypto`.
       - Holds 1: one call without options.
       - Holds 2: its failure is an exception with a sentence, and never an empty list.
@@ -2453,43 +2511,43 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a refusal is a value that says why.
       - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the console
-      in one line, and the last lines after a crash.
-      Target example: examples/stderr_log_target.cpp (new): the four lines, with a set-up of
-      one.
+- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the
+      console in one line, and the last lines after a crash. Target example:
+      examples/stderr_log_target.cpp (new): the four lines, with a set-up of one.
       - `time::clock_ref(clock), log::sinks<console>(console(std::move(out), options)));`
         breaks 1: wanted `log::logger lg(clock, log::windows_console::sink());`.
-      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a handler
-        for crashes that writes them.
+      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a
+        handler for crashes that writes them.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: the handle, the buffer's size and the way to write are options, and a
         program without them takes none.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `throw-trace-windows` ([guide](../hal/windows/throw-trace-windows/USAGE.md)): a trace
-      printed by one call.
-      Target example: examples/throw_trace_windows_target.cpp (new): the bakery, without a
-      function that prints.
+- [ ] `throw-trace-windows` ([guide](../hal/windows/throw-trace-windows/USAGE.md)): a
+      trace printed by one call. Target example: examples/throw_trace_windows_target.cpp
+      (new): the bakery, without a function that prints.
       - `alignas(::SYMBOL_INFO) char room[sizeof(::SYMBOL_INFO) + 256] = {};` breaks 1:
         wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
       - "The C++ runtime as a DLL (`/MD`)" breaks 3: that is Visual Studio's setting for a
-        new program. Wanted a capture for it, or a reason in the message why there is none.
+        new program. Wanted a capture for it, or a reason in the message why there is
+        none.
       - Holds 2: a build that cannot have it is refused, with the reason.
-      - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
+      - Holds 4: every throw is traced, those of Microsoft's library too, with file and
+        line.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
-      take their own memory, and an adapter that comes back by itself.
-      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
-      line, and no size chosen by hand.
-      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
-        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
-        `read_host_time` the same.
+      take their own memory, and an adapter that comes back by itself. Target example:
+      examples/hyperv_target.cpp (new): the diary with a machine made in one line, and no
+      size chosen by hand.
+      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1:
+        wanted `controller.start(*offer, pages)`, with a page source as `vmbus` takes one,
+        and `read_host_time` the same.
       - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
         breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
         host's `hyperv_boot.hpp` and the demos write the same set-up.
-      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
-        processor and two equal rings unless the caller says otherwise.
-      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
-        of `virtio`.
+      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the
+        bus's processor and two equal rings unless the caller says otherwise.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the
+        item of `virtio`.
       - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
         answer in time" for the bus, the time service, a disk controller and an adapter
         alike; wanted a text that names the device.
@@ -2497,25 +2555,26 @@ does not follow. Not `color`, `theme` and `text-grid`.
         breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
       - "Of the integration services: all but the time (shutdown" breaks 4: wanted
         `co_await hv::shutdown_requested(...)`.
-      - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
-        the simulated host and in an image.
+      - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs
+        on the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a
         defect.
 - [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
-      program that needs no file of `memcpy`.
-      Target example: examples/uefi_target.cpp (new): the stick that tells what computer it
-      is in, with one file, and its greeting read from the stick.
+      program that needs no file of `memcpy`. Target example: examples/uefi_target.cpp
+      (new): the stick that tells what computer it is in, with one file, and its greeting
+      read from the stick.
       - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
         wanted `taken.memory`.
       - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
       - [x] The three `describe`s return one kind of text.
       - "Other boot services (events, file access" breaks 4: wanted
         `uefi::read_file(*firmware, image, u"settings.txt")`.
-      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
-        wanted a component with the C functions that compiled code calls, which
+      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks
+        5: wanted a component with the C functions that compiled code calls, which
         `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
       - Holds 3: the retry rules take any firmware, so a test scripts one.
-      - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
+      - Held by the release check: `tests/exit_boot_test.cpp`,
+        `tests/memory_map_test.cpp`.
 - [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
       disk that nobody waits for without end.
       Target example: examples/virtio_target.cpp (new): the start counter on a disk found
@@ -2524,13 +2583,14 @@ does not follow. Not `color`, `theme` and `text-grid`.
         `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
         belongs to `async-io`, and every program with one request at a time gains it.
       - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
-        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
+        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the
+        object.
       - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
         `virtio::is_disk(device)`. The web host and the storage demo write the same line.
       - [x] `describe(started.error())` says why a disk or a card does not start.
-      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
-        an MSI-X entry for the configuration change, as `net_config::config_vector` is.
-        Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
+      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`,
+        and an MSI-X entry for the configuration change, as `net_config::config_vector`
+        is. Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
       - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
         `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
       - Holds 3: the transport and the DMA domain are types that the caller gives, so the
@@ -2541,16 +2601,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
 ### Batch 14, CPUs and SoCs
 
 - [ ] `aarch64` ([guide](../hal/aarch64/USAGE.md)): a coroutine run on a bare board by one
-      call, and a crash that names its line.
-      Target example: examples/aarch64_target.cpp (new): the greenhouse in ten lines, whose
-      report says `watch` and the line of the bug.
+      call, and a crash that names its line. Target example: examples/aarch64_target.cpp
+      (new): the greenhouse in ten lines, whose report says `watch` and the line of the
+      bug.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `vtr::platform::run(watch(sensor));`, the same on every platform.
-      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
-        a `print` that knows its arguments, as `log` does.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1:
+        wanted a `print` that knows its arguments, as `log` does.
       - "naming the place of a fault" breaks 2: wanted the function and the line, from the
-        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
-        line with ELR as it reads the trace.
+        image's name table where it has one, and `tools/symbolize/symbolize.py` to read
+        the line with ELR as it reads the trace.
       - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
       - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
@@ -2558,20 +2618,22 @@ does not follow. Not `color`, `theme` and `text-grid`.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
         Design (Claude's, 2026-12-24; nothing is built):
         - One name, `vtr::platform::after_crash()`, `[[noreturn]]` and `noexcept`. It is
-          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in place
-          of `finish(1)`. The platform's own is a weak symbol that calls `finish(1)`, so a
-          program that says nothing keeps today's end, at the cost of one jump.
+          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in
+          place of `finish(1)`. The platform's own is a weak symbol that calls
+          `finish(1)`, so a program that says nothing keeps today's end, at the cost of
+          one jump.
         - A program chooses by defining it: `reset()`, then `finish(1)` in case the reset
           does not come. That is a choice at link time, so no flag is read in a crash.
-        - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a fault
-          restarts. An image under test keeps the default, or QEMU would boot for ever.
+        - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a
+          fault restarts. An image under test keeps the default, or QEMU would boot for
+          ever.
         - A crash at every start restarts for ever. A pause before the reset (5 s, the
           clock read with interrupts off) keeps the report readable and the power supply
           calm. A count of restarts needs memory that survives a reset, which no platform
           here promises: left out, and said in the guide.
-        - The report must be out before the reset. `finish` waits for nothing after its last
-          line, and a reset would cut what is still in the serial port's FIFO: the pause
-          covers it.
+        - The report must be out before the reset. `finish` waits for nothing after its
+          last line, and a reset would cut what is still in the serial port's FIFO: the
+          pause covers it.
         - Platforms without `reset()` get it first, or refuse the definition at link time.
         - Tests: on `virt`, an image that panics once and is seen to boot twice (QEMU
           without `-no-reboot`, ended by the test after the second banner); on `raspi3b`
@@ -2583,21 +2645,22 @@ does not follow. Not `color`, `theme` and `text-grid`.
         (`arm`'s guide) breaks 2: a binding cannot be undone, and a second one of the same
         interrupt gives false, so a function that opens a device works once. Wanted: a
         binding that ends with its owner.
-      - `a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here` (`arm`'s
-        guide) breaks 2: whoever forgets it leaves a pointer to a dead object, and the next
-        interrupt writes through it. Wanted: a sink that takes itself out, or `run` that
-        sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
+      - `a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here`
+        (`arm`'s guide) breaks 2: whoever forgets it leaves a pointer to a dead object,
+        and the next interrupt writes through it. Wanted: a sink that takes itself out, or
+        `run` that sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
       - Holds 3: another serial port, another interrupt controller and more cores are
         fields or one call.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
-      Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
+- [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one
+      call. Target example: examples/x86_64_target.cpp (new): the strobe light in ten
+      lines.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `vtr::platform::run(flash());`, as for `aarch64`.
-      - `const long long late = (executor.now() - due).ns;` breaks 1: wanted a `print` that
-        knows a duration.
+      - `const long long late = (executor.now() - due).ns;` breaks 1: wanted a `print`
+        that knows a duration.
       - "CPU hot-plug, a core stopping" breaks 4: wanted a core that can be stopped and
         started again.
       - Held by the release check: `tests/console_test.cpp`,
@@ -2610,21 +2673,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `cortex_m` ([guide](../hal/cortex_m/USAGE.md)): a chip that can be bought.
       Target example: examples/cortex_m_target.cpp (new): the door alarm with a clock that
       the board brings, SysTick for one.
-      - `cm::timer_clock clock;` breaks 3: wanted `setup` over a clock and a serial port of
-        the board's, as `aarch64` takes a serial port in two functions.
+      - `cm::timer_clock clock;` breaks 3: wanted `setup` over a clock and a serial port
+        of the board's, as `aarch64` takes a serial port in two functions.
       - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
         panic at the first interrupt without one.
-      - `cm::enable_line(meter_line); // the handler shut it` breaks 2: wanted that the next
-        `wait` on the line opens it, on every machine (`riscv`'s `enable_line`, `aarch64`'s
-        `rearm_spi`), so that nobody can forget it.
+      - `cm::enable_line(meter_line); // the handler shut it` breaks 2: wanted that the
+        next `wait` on the line opens it, on every machine (`riscv`'s `enable_line`,
+        `aarch64`'s `rearm_spi`), so that nobody can forget it.
       - `constexpr unsigned meter_line = 0;` breaks 4: wanted `route_device_lines`, as
         `platforms/riscv32-virt` has it; the lines are one range of eight inputs.
       - [x] A device that held its line re-entered the handler for ever, and no coroutine
         ran to serve it (a water meter without its clear ran into the 55 s of
         `cm_guides_qemu`). The handler shuts the line now, and `enable_line` opens it
         (`cm_held_line_qemu`).
-      - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
-        wanted `vtr::platform::run(house());`, as for `aarch64`.
+      - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks
+        1: wanted `vtr::platform::run(house());`, as for `aarch64`.
       - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
         address 0 and the program's code: a read through a null pointer gives a number
         today, and a write changes the program (seen in QEMU, 2026-12-24).
@@ -2647,24 +2710,26 @@ does not follow. Not `color`, `theme` and `text-grid`.
         macro and one function.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `arm` ([guide](../hal/arm/USAGE.md)): a serial port that brings its own interrupt,
-      and says where a character was lost.
-      Target example: examples/arm_target.cpp (new): the till on `virt` with a port that is
-      given its interrupt line and served by the run loop, in half the lines.
-      - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks
-        2: wanted an argument of the constructor.
+      and says where a character was lost. Target example: examples/arm_target.cpp (new):
+      the till on `virt` with a port that is given its interrupt line and served by the
+      run loop, in half the lines.
+      - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);`
+        breaks 2: wanted an argument of the constructor.
       - `while (co_await raised.wait(line, stop))` breaks 1: wanted a port that is served
         without a coroutine of the program's own.
-      - [x] `scanner = port.connect();` over an open stream gives an open one, where the move
-        assignment closed the port that both shared; an overrun counts once, not twice; and
-        `open` reads DR after it turned the FIFOs on, without which QEMU took no more
-        characters (`accept_input` in `hw/char/pl011.c`), so that `kernel_guides_virt_qemu`
-        hung in 1 of 5 runs under load (`arm_test`).
+      - [x] `scanner = port.connect();` over an open stream gives an open one, where the
+            move
+        assignment closed the port that both shared; an overrun counts once, not twice;
+        and `open` reads DR after it turned the FIFOs on, without which QEMU took no more
+        characters (`accept_input` in `hw/char/pl011.c`), so that
+        `kernel_guides_virt_qemu` hung in 1 of 5 runs under load (`arm_test`).
       - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
         then a value for it.
-      - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
+      - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and
+        CTS.
       - "parity and two stop bits" breaks 4: wanted them as fields of `open`.
-      - Holds 3: the registers, the clock and the device that moves the bytes are types that
-        the caller gives.
+      - Holds 3: the registers, the clock and the device that moves the bytes are types
+        that the caller gives.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `bcm2835` ([guide](../hal/bcm2835/USAGE.md)): a Raspberry Pi 3 as one object that
       hands out its parts, and a firmware that can be asked at any time.
@@ -2675,7 +2740,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
       - [x] `watchdog_start` refuses a time above `watchdog_max_ms` and starts nothing; it
         shortened it without a word.
-      - [x] After a lost answer one question waits for it, and the next ones are refused at
+      - [x] After a lost answer one question waits for it, and the next ones are refused
+            at
         once; a second `firmware` object with a buffer of its own can ask meanwhile.
       - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
         breaks 2: wanted a duration.
@@ -2686,14 +2752,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
         the mailbox's interrupt.
-      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
-        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
-        already (from the batch's intent review).
+      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at
+        work. Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu`
+        boots already (from the batch's intent review).
       - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
         `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
-        `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
-        `tests/dma_test.cpp`, `tests/firmware_test.cpp`, `tests/gpio_asm_probe.cpp`,
-        `tests/gpio_test.cpp`, `tests/soc_test.cpp`, `tests/spi0_test.cpp`.
+        `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`,
+        `tests/bsc_test.cpp`, `tests/dma_test.cpp`, `tests/firmware_test.cpp`,
+        `tests/gpio_asm_probe.cpp`, `tests/gpio_test.cpp`, `tests/soc_test.cpp`,
+        `tests/spi0_test.cpp`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `rp1` ([guide](../hal/rp1/USAGE.md)): the pins of a Pi 5 from one call.
       Target example: examples/rp1_target.cpp (new): the quiz, whose `main` opens the chip
@@ -2704,12 +2771,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
         `fixture.hpp`'s bus with one chip on it, in `testing/`.
       - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
-      - [x] A lost chip is told: the poll that finds it ends the waits with `fault`, a pin's
+      - [x] A lost chip is told: the poll that finds it ends the waits with `fault`, a
+            pin's
         `level()` gives `fault`, and `gpio_bank::present()` asks an idle bank.
       - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: `read()` is true
         when the link is lost, as an open button is, and generic code over `digital_input`
-        and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that can
-        say `fault`, on every bank that sits behind a bus.
+        and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that
+        can say `fault`, on every bank that sits behind a bus.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
@@ -2735,8 +2803,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
       Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
       when any one of the three barriers is taken out.
-      - "A missing `dma_rmb` is caught by no test" breaks 2: wanted a model of a device that
-        sees loads as well as stores, or a checker of the compiled driver.
+      - "A missing `dma_rmb` is caught by no test" breaks 2: wanted a model of a device
+        that sees loads as well as stores, or a checker of the compiled driver.
       - Holds 1: each barrier is one call without arguments.
       - Holds 3: there is nothing to replace; each processor has its own instruction.
       - Holds 4: the three are all that the nine DMA drivers here use.
@@ -2749,25 +2817,26 @@ does not follow. Not `color`, `theme` and `text-grid`.
         source makes a transfer of up to 8 bytes last to its bound, 2 ms, and a longer one
         `timeout`: read in `spi.hpp` (`next_due`, `step`), and shown by no test.
       - `auto flash = controller.attach({.chip_select = 0, .max_hz = 50'000'000});` breaks
-        2: wanted `chip_selects` without a default. It is 1, and a newcomer's program for a
-        device on chip select 1 compiled and was refused.
+        2: wanted `chip_selects` without a default. It is 1, and a newcomer's program for
+        a device on chip select 1 compiled and was refused.
       - "two and four data lines" breaks 4: wanted four, with `spi-nor`'s quad reads.
       - Holds 1: the block is a type, two numbers and a flag.
       - Holds 3: the registers and the clock are types that the caller gives.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [x] A `wait` that goes to sleep opens its line, on `cortex_m`, `riscv`'s PLIC, `aarch64`'s
-      level SPIs and the Pi's controller, where the program had to call `enable_line`,
-      `rearm_spi` or `rearm_irq` after each interrupt, and a forgotten call left the line
-      silent. Decision 0237 has the rule, its exceptions, what was rejected and the measured
-      cost. The wish is Claude's, from the friction of `cortex_m`'s guide.
-      - Each machine that shuts lines has a source of its own (`cortex_m::interrupt_source`
-        and so on). What makes a line one that is shut takes that type, so the plain
-        `exec::interrupt_source` does not compile there.
+- [x] A `wait` that goes to sleep opens its line, on `cortex_m`, `riscv`'s PLIC,
+      `aarch64`'s level SPIs and the Pi's controller, where the program had to call
+      `enable_line`, `rearm_spi` or `rearm_irq` after each interrupt, and a forgotten call
+      left the line silent. Decision 0237 has the rule, its exceptions, what was rejected
+      and the measured cost. The wish is Claude's, from the friction of `cortex_m`'s
+      guide.
+      - Each machine that shuts lines has a source of its own
+        (`cortex_m::interrupt_source` and so on). What makes a line one that is shut takes
+        that type, so the plain `exec::interrupt_source` does not compile there.
       - Held by `executor_interrupt_gate_test`, `executor_interrupt_spin_test`,
         `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bcm_raspi3b_qemu` and
         `kernel_level_spi_virt_qemu`.
-      - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
-            a line) is shown harmless, or to bring one empty interrupt at most. The
+      - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait
+            on a line) is shown harmless, or to bring one empty interrupt at most. The
             specification (1.0.0, "Interrupt Completion") does not say what a gateway does
             with it. QEMU's model accepts it; phase 15 has the board.
 
@@ -2782,18 +2851,19 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       the bus served by a task beside another one.
       - `{.clock_hz = clock_hz, .fifo_depth = 16}, wires);` breaks 1: wanted `rp2350` to
         hand out the block with its clock, its depth, its pins and its reset, as
-        `rp1::i2c_block` does in part. 13f has the port of `rp2350`'s own `i2c_master` onto
-        this driver, which is the place.
-      - `while (!now.has_value())` breaks 3: wanted one task that serves any bus driver: it
-        waits for the interrupt or `next_due()`, then calls `poll()`. Every driver of
+        `rp1::i2c_block` does in part. 13f has the port of `rp2350`'s own `i2c_master`
+        onto this driver, which is the place.
+      - `while (!now.has_value())` breaks 3: wanted one task that serves any bus driver:
+        it waits for the interrupt or `next_due()`, then calls `poll()`. Every driver of
         decision 0088 has this loop, and each program writes it.
-      - `std::puts(done.status.error() == spi::error::unsupported ? "  too long for this select"`
-        breaks 2: wanted an error that says too long, and the longest length from the device.
+      - `std::puts(done.status.error() == spi::error::unsupported ? " too long for this select"`
+        breaks 2: wanted an error that says too long, and the longest length from the
+        device.
       - "no public register list" breaks 4: wanted a run of the sound and DMA blocks on a
         board (phase 15).
       - Holds 5: no example reaches inside the library or works around a defect.
-      - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1 reads
-            0: `fifo_depth` in the configuration says what the block does not
+      - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1
+            reads 0: `fifo_depth` in the configuration says what the block does not
             (`designware_i2c_test`).
 - [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
       number, and a chip that says whether it is still there.
@@ -2807,23 +2877,23 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
             `sciosense_test`, `examples/sciosense_faults.cpp`).
       - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
             Before, each `drain` gave 68 edges at period 0.
-      - [x] The GPSDO HAT's firmware calls `check()` for a converter that gave no result in
-            a whole second, and starts one that lost its settings again
+      - [x] The GPSDO HAT's firmware calls `check()` for a converter that gave no result
+            in a whole second, and starts one that lost its settings again
             (`gpsdo_hat_twin_test`). It stayed silent until the image started again.
       - Holds 2: what the driver can see of a missing, restarted or held chip is an error
         with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
       - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
         on the model and on a board.
-      - Holds 4: every setting of the four inputs, the queues and the clock has a name, and
-        `gpsdo` goes on where a time scale is needed.
+      - Holds 4: every setting of the four inputs, the queues and the clock has a name,
+        and `gpsdo` goes on where a time scale is needed.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `skyworks` ([guide](../hal/skyworks/USAGE.md)): a plan taken from the export as it is,
-      and a chip that keeps itself running.
-      Target example: examples/skyworks_target.cpp (new): the chip started from an export's
-      text, polled from a loop, trimmed and slid in a line each.
-      - `auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6);` breaks 1: wanted
-        `chip.dco(0, 20e-6)`.
+- [ ] `skyworks` ([guide](../hal/skyworks/USAGE.md)): a plan taken from the export as it
+      is, and a chip that keeps itself running. Target example:
+      examples/skyworks_target.cpp (new): the chip started from an export's text, polled
+      from a loop, trimmed and slid in a line each.
+      - `auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6);` breaks 1:
+        wanted `chip.dco(0, 20e-6)`.
       - `return moving.transform([](double) {});` breaks 1: wanted
         `output->offset()` for what was set, and no result to drop.
       - "the program holds the plan as a list of registers" breaks 4: wanted
@@ -2837,12 +2907,12 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - Holds 3: the bus and the delay are types that the caller gives, and the same steps
         run at once or from a loop.
       - Holds 5: no half-written divider is made active, whatever the bus does.
-  - [x] A chip that lost its power is noticed by the next DCO step, which gives `restarted`
-        and writes no numerator (decision 0243, item 11). Before, the step reported success
-        and its bytes went to other registers. The look is DEVICE_READY and the sticky
-        SYSINCAL, which makes a step 8 transactions instead of 2 (`skyworks_test`,
-        `examples/skyworks_power.cpp`). That a real chip's start leaves the flag up is
-        phase 15b's to see.
+  - [x] A chip that lost its power is noticed by the next DCO step, which gives
+        `restarted` and writes no numerator (decision 0243, item 11). Before, the step
+        reported success and its bytes went to other registers. The look is DEVICE_READY
+        and the sticky SYSINCAL, which makes a step 8 transactions instead of 2
+        (`skyworks_test`, `examples/skyworks_power.cpp`). That a real chip's start leaves
+        the flag up is phase 15b's to see.
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.
@@ -2861,7 +2931,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       the model, on public headers.
       - [x] `describe(started.error())` says why the card does not start, the model is
             `<vtr/e1000/testing/sim_nic.hpp>` for a program's own tests, and `nic_config`
-            has `valid()` for its rings (the vectors depend on the chip: `init` checks them).
+            has `valid()` for its rings (the vectors depend on the chip: `init` checks
+            them).
       - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
         each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
         library, with the memory in its object.
@@ -2877,8 +2948,8 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
       the loading of a picture, without the guard, on public headers.
       - [x] `describe(started.error())` says why the drive does not start, the model is
-            `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and `config`
-            has `valid()`.
+            `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and
+            `config` has `valid()`.
       - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
         `drive.start(device, bridge, map, dma)`, with its memory in the object.
       - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
@@ -2901,20 +2972,20 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       the card in one type.
       Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
       public headers, with one card type.
-      - [x] `sd::card` says `not_connected` where nobody answers CMD8 and ACMD41, no longer
-            `unsupported`, so an empty slot without card detect is called one.
+      - [x] `sd::card` says `not_connected` where nobody answers CMD8 and ACMD41, no
+            longer `unsupported`, so an empty slot without card detect is called one.
       - `inline const char* why(vtr::io::error e) {` breaks 2: wanted
         `describe(met.error())`, the shared item on errors.
       - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
-        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out
-        `bcm2835_emmc` too: a program that leaves that name out works in QEMU, may fail on
-        the board, and nothing tells it.
+        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands
+        out `bcm2835_emmc` too: a program that leaves that name out works in QEMU, may
+        fail on the board, and nothing tells it.
       - `struct no_sleep { // the loop asks the slot again and again` breaks 4: wanted the
         interrupt in `init`, as `virtio` has it.
       - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
         breaks 4: gone when `fat` takes a converted device (13j's E9).
-      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
-        wanted `co_await log.append(line)`, in `fat`.
+      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks
+        1: wanted `co_await log.append(line)`, in `fat`.
       - [x] `describe` of an `sdhci::init_error` says why the slot does not start, and the
             model is `<vtr/sdhci/testing/sim_sdhci.hpp>` for a program's own tests.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
@@ -2928,10 +2999,10 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         breaks 1: wanted `hub.meet(socket)`, which takes a free address.
       - `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {`
         breaks 1: wanted `usb::keyboards keys(hub)`, for `xhci`'s ports too.
-      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: wanted
-        `pi::usb_port port(clock)`, in `bcm2835`.
-      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
-        in `init`, as `virtio` has it.
+      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1:
+        wanted `pi::usb_port port(clock)`, in `bcm2835`.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the
+        interrupt in `init`, as `virtio` has it.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
@@ -2939,54 +3010,56 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
         their errors, and `text()` of the examples is one `switch` over them.
       - Holds 3: the same `list_sockets` runs on the model and on QEMU's Pi.
-- [ ] `cadence` ([guide](../hal/cadence/USAGE.md)): a network card that sets its own speed,
-      and a serial port that a program can wait for.
-      Target example: examples/cadence_target.cpp (new): the list of a network's machines
-      on the model and on a board, on public headers.
+- [ ] `cadence` ([guide](../hal/cadence/USAGE.md)): a network card that sets its own
+      speed, and a serial port that a program can wait for. Target example:
+      examples/cadence_target.cpp (new): the list of a network's machines on the model and
+      on a board, on public headers.
       - `using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches`
         breaks 4: wanted the GEM over `noncoherent_dma`, as the Pi's drivers have it.
       - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
         wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
         transmit clock.
-      - [x] `describe(started.error())` says why the controller does not start, the model is
-            `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
-            has `valid()`.
+      - [x] `describe(started.error())` says why the controller does not start, the model
+            is `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and
+            `gem_config` has `valid()`.
       - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
         `co_await port.read_line(line)`, for every serial port.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
-- [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
-      finds its chip, its address and its cable by itself.
-      Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
-      without the card, the path and the keeper, on public headers.
+- [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object
+      that finds its chip, its address and its cable by itself. Target example:
+      examples/lan95xx_target.cpp (new): a PC woken over the network, without the card,
+      the path and the keeper, on public headers.
       - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
         breaks 1: wanted `pi::network_socket socket(usb, time);`, in `bcm2835`.
-      - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
-        plugged in without a hub has no path. Wanted the finder as a parameter, as
+      - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that
+        is plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
       - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
         breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
-      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
+      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the
+        firmware.
       - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
         `dwc2`'s item.
-      - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
-      - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
-            during an attempt, does not hold `no_buffer_space` when the pool had no scratch
-            buffer, and is never cleared after a start that succeeded.
-      - [ ] A chip that takes nothing of any frame (its transmitter answers NAK for good) is
-            never started again: only `tx_timeouts` counts it.
+      - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own
+            tests.
+      - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is
+            stopped during an attempt, does not hold `no_buffer_space` when the pool had
+            no scratch buffer, and is never cleared after a start that succeeded.
+      - [ ] A chip that takes nothing of any frame (its transmitter answers NAK for good)
+            is never started again: only `tx_timeouts` counts it.
       - [ ] `receive_room()` before the first start is smaller than after it (1526, then
             2048 at high speed), so a pool sized by it too early is refused later.
       - [ ] To check in the manual, or on a real Pi: MAC_CR.RCVOWN in half duplex (is it
             wanted set, so that the chip does not hear itself?), LED_GPIO_CFG (never
             written: do the socket's lamps work?), and HW_CFG.RXDOFF, which the driver
             expects to be 0 after a reset.
-      - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does not
-        start.
+      - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does
+        not start.
       - Holds 3: the same `wake` runs on the model and compiles for the board.
-- [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
-      a change of a port that a program can wait for.
-      Target example: examples/xhci_target.cpp (new): the watch, without its table of
-      ports, its pause or its addresses, on public headers.
+- [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call,
+      and a change of a port that a program can wait for. Target example:
+      examples/xhci_target.cpp (new): the watch, without its table of ports, its pause or
+      its addresses, on public headers.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/xhci/testing/sim_xhci.hpp>` for a program's own tests.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
@@ -3104,9 +3177,10 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
           that left during its try nothing is told.
         - `usb::place` is {the hub's address, 0 for the controller itself; the port}, two
           bytes, comparable, so that one sink can serve a hub's ports as well.
-        - [x] The devices behind hubs come to one place too: `usb::sockets` (decision 0246)
-              enumerates them, at an address of the bus below, and offers them to its takers
-              with those of the root ports. `hub_watcher` keeps its own sink.
+        - [x] The devices behind hubs come to one place too: `usb::sockets`
+              (decision 0246) enumerates them, at an address of the bus below, and offers
+              them to its takers with those of the root ports. `hub_watcher` keeps its own
+              sink.
         - Address 0 and the addresses are kept by one object, `usb::shared_bus`: which
           device is at address 0 (hub and port), whether an enumeration holds it, a
           disable that a hub still owes, and 128 bits for the addresses in use. It passes

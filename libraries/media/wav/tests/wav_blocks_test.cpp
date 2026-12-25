@@ -327,7 +327,7 @@ TEST_CASE("wav: a chunk behind the sound that ends one byte early is cut off") {
   CHECK(r.finish() == std::unexpected(error::truncated));
 }
 TEST_CASE("wav: a problem is what it was made of, in the same words") {
-  CHECK_EQ(vtr::testing::error_text_fault(file_error::not_found, file_error::short_block), "");
+  CHECK_EQ(vtr::testing::error_text_fault(file_error::not_found, file_error::rate), "");
   CHECK(std::string_view(describe(problem(error::truncated))) == describe(error::truncated));
   CHECK(std::string_view(describe(problem(file_error::same_file))) ==
         describe(file_error::same_file));

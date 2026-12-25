@@ -19,7 +19,7 @@ int main() {
 
   audio::player garden(audio::stereo(48000));
   if (const auto on = garden.play(*rain, {.again = true}); !on) {
-    std::printf("rain.wav: %s\n", describe(on.error())); // another sample rate, for example
+    std::printf("rain.wav: %s\n", describe(on.error())); // six channels, for example
     return 1;
   }
 
@@ -35,7 +35,8 @@ int main() {
     for (const float sample : block)
       loudest = std::max(loudest, std::fabs(sample));
     if (n % 100 == 99) {
-      std::printf("second %2d %s\n", n / 100 + 1, &"####################"[20 - int(20 * loudest)]);
+      const int marks = std::min(20, int(20 * loudest));
+      std::printf("second %2d %s\n", n / 100 + 1, &"####################"[20 - marks]);
       loudest = 0;
     }
   }

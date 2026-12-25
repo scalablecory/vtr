@@ -96,11 +96,12 @@ The order is the close-out's ("Limitations and recommended order of further work
       `research/projects/contour/api-follow-through.md`. Partial: the alias gap and
       the baselines.
 - [ ] The generic streaming contract and bounded serial runner (decision 0082,
-      `design/streaming-filters.md`). The 1:1 processors and homogeneous serial stages
-      are shipped and tested. The general graph runner and count-changing runner are
-      not. Add them through a reviewed caller (a resampler is the next one), not as
-      speculative machinery. Tests: storage, partial progress, backpressure, EOF and
-      tail, count-changing and nonconforming stages.
+      `design/streaming-filters.md`). The 1:1 processors and homogeneous serial stages are
+      shipped and tested. The general graph runner and count-changing runner are not. Add
+      them through a reviewed caller, not as speculative machinery. The resampler
+      (decision 0247 item 21) needed none: its `process` takes and gives as much as fits
+      in two blocks, and `end` gives the tail. Tests: storage, partial progress,
+      backpressure, EOF and tail, count-changing and nonconforming stages.
 - [ ] Prove the revised SF-01 to SF-04 contracts against the code. Put the review's
       counterexamples in the shared conformance suite.
 - [ ] The moving-window query and advance contract. Tests: partition equivalence,
@@ -169,11 +170,11 @@ The order is the close-out's ("Limitations and recommended order of further work
   - [ ] `controls` are the rheostats' resistances, so `treble` works backwards: relative
         to 1 kHz at 48 kHz, 0 gives 5.8 dB at 16 kHz and 1 gives 0.5 dB. `bass` has done
         most of its work by 0.1, and 0 is a cut of 12 dB at 60 Hz, not a flat response.
-        Everything comes out 20 dB softer, which each caller makes up
-        (12l, 2026-12-23). `contour::enhancer` gives the same circuit knobs in decibels and
-        keeps the middle (decision 0247 item 20); `prepare` and `contour_wav` are unchanged.
-  - [ ] `enhancer`'s two knobs and its `hold` (a band at 60 Hz, q 0.7, 3 to 1 above -25 dB, 6
-        dB at most) are a first proposal, measured and not listened to.
+        Everything comes out 20 dB softer, which each caller makes up (12l, 2026-12-23).
+        `contour::enhancer` gives the same circuit knobs in decibels and keeps the middle
+        (decision 0247 item 20); `prepare` and `contour_wav` are unchanged.
+  - [ ] `enhancer`'s two knobs and its `hold` (a band at 60 Hz, q 0.7, 3 to 1 above -25
+        dB, 6 dB at most) are a first proposal, measured and not listened to.
         `libraries/media/contour/examples/contour_listen.cpp` writes a file to hear.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound

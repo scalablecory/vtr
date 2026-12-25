@@ -16,7 +16,7 @@ others. For a plug-in in a music program, or a program with windows and knobs, t
 [miniaudio](https://miniaud.io). What is not here:
 
 - A loudspeaker or a microphone: this library changes samples, and the program moves them.
-- Echo, reverb, and a change of the sample rate or of the pitch.
+- Echo, reverb, and a change of the pitch.
 - Files other than WAV, which come from [`wav`](../wav/USAGE.md).
 
 What you get for it: headers alone, with nothing to install; effects of your own beside
@@ -130,6 +130,72 @@ takes one pitch out, here the hum of the mains, and its `10` says how little goe
 
 A whole recording and a block-wise one come out with the same bits, whatever the blocks.
 
+## Make it as loud as the others
+
+A quiet talk is to go into a film, and somebody claps in it. The film has 48,000 samples a
+second and the talk 44,100; and turned up as far as the words need, the clap would
+crackle. `song` is the talk, and `loudness` what `audio::loudness_of` says of it.
+
+<!-- example: examples/audio_master.cpp#master -->
+```cpp
+const auto done = audio::apply(song, audio::to_rate(48_kHz), audio::gain(-16_LUFS - *loudness),
+                               audio::limiter{.ceiling = -1_dB});
+```
+
+<!-- output: examples/audio_master.out -->
+```text
+as it was     -30.3 LUFS, peak  -7.2 dB, 44100 samples a second
+only the gain -16.0 LUFS, peak   7.1 dB, 44100 samples a second
+all three     -17.4 LUFS, peak  -1.0 dB, 48000 samples a second
+```
+
+Over 0 dB a loudspeaker crackles. `limiter` hears each peak before it comes, and turns the
+sound down for that moment and no longer: the words keep their loudness, and the clap
+keeps its form. No sample is above the ceiling, nor is the curve between two samples (true
+peak, as BS.1770 counts it). A meter that looks closer than the standard asks can find
+0.06 dB more, and 1.3 dB in noise that goes up to half of the rate. The limiter belongs at
+the end: what is made louder after it is over the ceiling again.
+
+`to_rate` makes the samples for another rate, any from 1 to 4,000,000. Up to 20 kHz a
+pitch is as loud as before, and nothing comes along that anybody could hear:
+[`signal-resample`](../signal-resample/USAGE.md) has the numbers, and the filter alone.
+The effects before it run at the old rate and those after it at the new one. It is the one
+effect for which `apply` needs memory. Where there is not enough, you get a refusal, and
+the sound is as it was.
+
+Both headers are apart: `<vtr/audio/limiter.hpp>` and `<vtr/audio/rate.hpp>`. A program
+that does not use `to_rate` does not carry its filter, 60 KB.
+
+A sound that is live has two blocks then, one for each rate. `needed` says how many
+samples the next block wants:
+
+<!-- example: examples/audio_call.cpp#call -->
+```cpp
+audio::chain call{audio::mono(8000), audio::high_pass(300_Hz), audio::to_rate(48_kHz),
+                  audio::limiter{}};
+
+void play(std::span<float, 480> block) noexcept {
+  // 80 samples each time, and for the first block `window_seconds()` more, which is 128.
+  std::array<float, 80 + 128> heard;
+  const auto voice = std::span(heard).first(call.needed(block.size()));
+  for (float& sample : voice)
+    sample = next_sample();
+  call.process(voice, block);
+}
+```
+
+<!-- output: examples/audio_call.out -->
+```text
+block 0 took 207 samples
+block 1 took 80 samples
+block 2 took 80 samples
+after a second: -1.0 dB, 15.8 ms ahead
+```
+
+Looking ahead takes time, and here it is 15.8 ms, most of them for the change from so low
+a rate. From 44,100 to 48,000 it is 2.5 ms. When the call is over, `end(block)` gives what
+is left.
+
 ## Put an effect of your own into a sound card's callback
 
 A voice on an old telephone: no lows, no highs, and a carbon microphone that distorts. The
@@ -182,7 +248,7 @@ left -0.15, right -0.15
 time. So once a chain is made, `process`, `set` and `set_strength` allocate nothing, take
 no lock, throw nothing, and do no more work for silence or for a broken sample than for
 music. The chain holds all its memory: put it where you like, `sizeof` says how large it
-is. It adds no delay.
+is. Only a `limiter` adds a delay, 1.8 ms, and `delay()` says it in frames.
 
 `process` returns how many samples were no numbers, or too large for a `float`. Those
 become silence, or the largest number there is, and the effects go on undisturbed: count
@@ -269,7 +335,7 @@ int main() {
 
   audio::player garden(audio::stereo(48000));
   if (const auto on = garden.play(*rain, {.again = true}); !on) {
-    std::printf("rain.wav: %s\n", describe(on.error())); // another sample rate, for example
+    std::printf("rain.wav: %s\n", describe(on.error())); // six channels, for example
     return 1;
   }
 
@@ -285,45 +351,78 @@ int main() {
     for (const float sample : block)
       loudest = std::max(loudest, std::fabs(sample));
     if (n % 100 == 99) {
-      std::printf("second %2d %s\n", n / 100 + 1, &"####################"[20 - int(20 * loudest)]);
+      const int marks = std::min(20, int(20 * loudest));
+      std::printf("second %2d %s\n", n / 100 + 1, &"####################"[20 - marks]);
       loudest = 0;
     }
   }
 }
 ```
 
-With rain and birds at 48000 samples a second, how loud each second gets, and with rain at
-44100:
+How loud each second gets, and what happens with a rain that has six channels:
 
 <!-- output: examples/audio_fade.out -->
 ```text
-both at 48000 samples a second:
-  second  1 #########
+rain at 44100 samples a second, birds at 48000:
+  second  1 ########
   second  2 #########
   second  3 #########
-  second  4 #########
-  second  5 #################
-  second  6 ####################
+  second  4 ########
+  second  5 ###############
+  second  6 ###################
   second  7 #################
   second  8 #################
   second  9 #################
   second 10 ###############
   second 11 ########
-rain at 44100:
-  rain.wav: this sound has another sample rate than the player
+rain for six loudspeakers:
+  rain.wav: this sound has other channels than the player: it needs as many, or one
 ```
 
 While one goes and the other comes, both together stay as loud as each alone. `play` takes
-over at once, in a hundredth of a second, so that nothing clicks; `stop` lets everything go.
-Press as often as you like, also in the middle of a fade: each sound goes on from the level
-that it has. A mono sound goes to every loudspeaker.
+over at once, in a hundredth of a second, so that nothing clicks; `stop` lets everything
+go. Press as often as you like, also in the middle of a fade: each sound goes on from the
+level that it has. A mono sound goes to every loudspeaker. A sound may have any sample
+rate: the rain is at 44,100 and the birds are at 48,000, and nobody has to know.
 
 `play`, `fade_to`, `stop` and `fill` keep the law of the callback, as a chain does. The
 player holds no copy of a sound, so `rain` and `birds` must live until they are no longer
-heard. It also does not change a sample rate: the rain at 44100 is refused, not played too
-fast. For two *songs*, make them [equally
+heard. For two *songs*, make them [equally
 loud](../audio-meter/USAGE.md#make-two-songs-equally-loud) first; `loudness_of` and
 `true_peak_of` in `<vtr/audio/loudness.hpp>` say by how much.
+
+**On a small chip, say `same_rate`.** The filter for other rates is 60 KB in the program,
+and the player for two loudspeakers has 15 KB of memory for it. On a PC that is nothing. A
+chip that rings a bell has sounds made for it, at the rate of its own loudspeaker:
+
+<!-- example: examples/audio_doorbell.cpp#doorbell -->
+```cpp
+constexpr double rate = 16000;
+
+// Made by the compiler: nothing is computed on the chip, and nothing copied to its memory.
+struct note {
+  std::array<float, 4000> samples{};
+  constexpr explicit note(double hz) {
+    for (int i = 0; i < 4000; ++i)
+      samples[i] = float(0.5 * (1 - i / 4000.0) * fmath::sin(2 * fmath::pi * hz * i / rate));
+  }
+  constexpr audio::form form() const { return {rate, 1}; }
+};
+constexpr note ding(660), dong(523);
+
+audio::player<1, audio::same_rate> bell(audio::mono(rate));
+static_assert(sizeof(bell) < 512); // bytes: all the memory that it needs
+
+void on_audio(std::span<float> block) noexcept { bell.fill(block); }
+```
+
+<!-- output: examples/audio_doorbell.out -->
+```text
+rang for 45 hundredths of a second
+```
+
+Such a player refuses a sound with another rate, by name (`other_rate`), and has none of
+the filter in it.
 
 ## Turn a knob while it plays
 
@@ -362,9 +461,9 @@ new filter first runs unheard until it has settled, and then the old one fades i
 for a high-pass at 100 Hz that is 36 ms after the press, for a very narrow notch it can
 take seconds. What is pressed meanwhile waits, and the last wish wins.
 
-Two more effects follow the sound: `hold_back` turns down one band while it is too loud, and
-`duck` a whole sound while a voice speaks. [`audio-dynamics`](../audio-dynamics/USAGE.md)
-shows both.
+Two more effects follow the sound: `hold_back` turns down one band while it is too loud,
+and `duck` a whole sound while a voice speaks.
+[`audio-dynamics`](../audio-dynamics/USAGE.md) shows both.
 
 `set(gain(-3_dB))` finds the effect by its type. All filters of one steepness are one
 type, so with two of them say which: `set<1>(audio::peak(1_kHz, 3_dB))`, the first being
@@ -385,7 +484,7 @@ in the telephone.
 
 Turned up too far, a sound is louder than a loudspeaker can go. The chain lets it through,
 because floats can hold it. The place where it becomes 16 bits is where it is cut, and
-`wav::save` counts what it cut.
+`wav::save` counts what it cut. A `limiter` at the end of the chain leaves nothing to cut.
 
 ## Testing your program
 
@@ -396,15 +495,8 @@ one with a `NaN` in it.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The effects that are here are ready: each is tested against the numbers that its name
-promises. They mend a voice, tune a room and fade a garden. For a whole mix you will miss
-some.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "A limiter that turns down only the peaks" breaks 4: one clap in a quiet talk keeps the
-  whole talk quiet. Wanted: `limiter{.ceiling = -1_dB}`.
-- "Echo, reverberation and a change of the sample rate" breaks 4: a player meets files of
-  44100 samples a second on a card that wants 48000. Wanted: a `resampler`.
+Each effect is tested against the numbers that its name promises. They mend a voice, tune
+a room, fade a garden and make a recording as loud as the others. For a whole mix you will
+miss echo and reverb.

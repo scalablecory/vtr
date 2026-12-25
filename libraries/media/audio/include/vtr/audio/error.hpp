@@ -11,7 +11,8 @@ namespace vtr::audio {
 // the chain has room for; `pitch`: a filter at half of the sample rate or above;
 // `setting`: a number that an effect cannot have (its declaration says which it can);
 // `partial_frame`: a sound whose samples are not whole frames; `other_rate` and
-// `other_channels`: a sound that a player for another form cannot play.
+// `other_channels`: a sound that a player for another form cannot play; `memory`: not enough of
+// it for a sound at its new rate.
 enum class error : std::uint8_t {
   rate,
   channels,
@@ -19,7 +20,8 @@ enum class error : std::uint8_t {
   setting,
   partial_frame,
   other_rate,
-  other_channels
+  other_channels,
+  memory
 };
 
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -38,6 +40,8 @@ enum class error : std::uint8_t {
     return "this sound has another sample rate than the player";
   case error::other_channels:
     return "this sound has other channels than the player: it needs as many, or one";
+  case error::memory:
+    return "there is not enough memory for this sound at its new sample rate";
   }
   return "unknown error";
 }
@@ -45,7 +49,9 @@ enum class error : std::uint8_t {
 inline constexpr error_domain audio_error_domain{
     "audio", [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
 constexpr const error_domain& domain_of(error) noexcept { return audio_error_domain; }
-constexpr errc to_errc(error) noexcept { return errc::invalid_argument; }
+constexpr errc to_errc(error why) noexcept {
+  return why == error::memory ? errc::no_buffer_space : errc::invalid_argument;
+}
 
 // What `chain_for` and `apply` could not make, and of which effect.
 struct refusal {
