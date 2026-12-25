@@ -130,7 +130,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   seccomp filter), a network with IPv6 switched off, neither family, and the sockets of
   either.
 - `host_runs`: the guide's program, with a hosts file, and with a dead first server.
-- `knock_runs`: a connect to a name of the hosts file, and to one of the server's.
+- `knock_runs`: a connect to a name of the hosts file, and to one of the server's. Both
+  are skipped where io_uring is refused, as under qemu-user.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: a kernel built without IPv6 (the filter stands for one), and a read that
   a signal interrupts.
