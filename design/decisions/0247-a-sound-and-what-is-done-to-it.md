@@ -455,6 +455,9 @@ Items 14 to 20 are built, with these (2026-12-24):
   for blocks of any size, and a change at any place of the sound.
 - **`enhancer`:** tones of 60 Hz, 1 kHz and the treble's pitch against what the knobs say,
   over both ranges at ten rates from 10 to 192 kHz.
+- **Any input:** three more fuzz targets, two minutes each, clean.
+- **Size:** `hello_web` does not change by a byte, and `contour_wav` has 32 bytes of code
+  less (linux-clang). The calls compile without a heap on the two 32-bit presets.
 
 How a changed filter settles was measured before item 13 was fixed (2026-12-24, 48 kHz, a
 fade of 20 ms, the worst of 24 moments). The number is the difference from the same filter
