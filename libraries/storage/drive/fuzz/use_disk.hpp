@@ -1,0 +1,100 @@
+// What drive_fuzz and drive_exfat_fuzz do with a stranger's disk. Whatever it holds, each call
+// ends, with a value or with a vtr failure, and:
+//  - holds() and load() on a closed drive write nothing;
+//  - after a keep() that returned, load() gives its bytes, and what is on the disk before it does
+//    not matter: a file beside, a table, a volume that needs a repair;
+//  - after an append() that returned, the file ends with its bytes;
+//  - the same after erase_and_format(), which then has to work.
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <vtr/block/memory_device.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/exec/run.hpp>
+
+namespace vtr::drive::fuzzing {
+
+inline constexpr std::size_t block_size = 512;
+inline constexpr const char* path = "/OURS.TXT";
+inline constexpr std::string_view kept = "what this program keeps\n";
+inline constexpr std::string_view added = "and a line\n";
+
+using device = block::memory_device<>;
+
+inline void check(bool holds) {
+  if (!holds)
+    __builtin_trap();
+}
+
+// Whether the call returned, and did not throw a vtr failure.
+template <class T>
+task<bool> tried(task<T> call, T& value) {
+  try {
+    value = co_await std::move(call);
+    co_return true;
+  } catch (const failure&) {
+  }
+  co_return false;
+}
+inline task<bool> tried(task<void> call) {
+  try {
+    co_await std::move(call);
+    co_return true;
+  } catch (const failure&) {
+  }
+  co_return false;
+}
+template <class T>
+bool returned(device& disk, task<T> call, T* value) {
+  return exec::run(tried(std::move(call), *value), disk);
+}
+inline bool returned(device& disk, task<void> call) {
+  return exec::run(tried(std::move(call)), disk);
+}
+
+template <class Drive>
+void keep_and_append(device& disk, Drive& drive, std::span<char> memory) {
+  std::optional<std::string_view> found;
+  if (returned(disk, drive.keep(path, kept))) {
+    check(returned(disk, drive.load(path, memory), &found));
+    check(found && *found == kept);
+  }
+  if (returned(disk, drive.append(path, added)) && returned(disk, drive.load(path, memory), &found))
+    check(found && found->ends_with(added));
+}
+
+// `Drive`: a drive over `device`. The disk is `media`, which it writes to.
+template <class Drive>
+void use_disk(std::span<std::byte> media) {
+  const std::vector<std::byte> before(media.begin(), media.end());
+  device disk({.block_size = block_size, .volatile_cache = false}, media, {}, {});
+  Drive drive(disk, {.ours = path});
+  std::vector<char> memory(100);
+
+  std::optional<std::string_view> found;
+  bool there = false;
+  const bool read = returned(disk, drive.load(path, memory), &found);
+  if (returned(disk, drive.holds(path), &there) && read && found)
+    check(there);
+  check(std::equal(before.begin(), before.end(), media.begin()));
+
+  keep_and_append(disk, drive, memory);
+  // On a drive that stays open, too.
+  if (returned(disk, drive.open())) {
+    keep_and_append(disk, drive, memory);
+    (void)returned(disk, drive.close());
+  }
+  (void)returned(disk, drive.repair());
+  if (returned(disk, drive.erase_and_format())) {
+    check(returned(disk, drive.keep(path, kept)));
+    check(returned(disk, drive.load(path, memory), &found));
+    check(found && *found == kept);
+  }
+}
+
+} // namespace vtr::drive::fuzzing

@@ -54,7 +54,7 @@ task<std::uint32_t> load(Kept& kept) {
 // What a sweep did and found.
 struct tally {
   unsigned runs = 0, cuts = 0, lost = 0;
-  unsigned alarms = 0; // blocks: loads after which may_be_older() was true
+  unsigned alarms = 0; // loads after which may_be_older() was true
 };
 
 // --- flash -----------------------------------------------------------------------------------
@@ -96,9 +96,12 @@ struct chip {
   }
   std::uint32_t load() {
     auto kept = place();
-    return exec::run(ex, ::load(kept), world);
+    const std::uint32_t seen = exec::run(ex, ::load(kept), world);
+    alarms += kept.may_be_older();
+    return seen;
   }
 
+  unsigned alarms = 0; // loads after which may_be_older() was true
   std::uint32_t page;
   sim::world world;
   sim::virtual_clock clock{world};
@@ -143,6 +146,7 @@ void flash_run(const part& what, unsigned deep, unsigned at, unsigned rounds, st
   }
   ++all.runs;
   all.lost += lost;
+  all.alarms += c.alarms;
 }
 
 tally flash_sweep(const part& what, unsigned deep, unsigned rounds, unsigned seeds) {
@@ -153,9 +157,12 @@ tally flash_sweep(const part& what, unsigned deep, unsigned rounds, unsigned see
   for (unsigned at = 0; at < ways; ++at)
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       flash_run(what, deep, at, rounds, at * 1009ull + seed + 1, all);
-  std::printf("  flash, programmed by %3u bytes, pages of %3u%s: %u runs, %u cuts, %u lost\n",
+  std::printf("  flash, programmed by %3u bytes, pages of %3u%s: %u runs, %u cuts, %u lost, "
+              "%u alarms\n",
               what.program_unit, what.page, what.can_fail ? ", reads can fail" : "", all.runs,
-              all.cuts, all.lost);
+              all.cuts, all.lost, all.alarms);
+  // A cut is no loss of a finished save, and only a copy that cannot be read passes for one.
+  CHECK_EQ(all.alarms != 0, what.can_fail);
   return all;
 }
 

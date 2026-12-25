@@ -319,6 +319,60 @@ TEST_CASE("kept: in flash a copy that cannot be read leaves the other one, and i
   }
 }
 
+TEST_CASE("kept: in flash a finished save whose bytes went bad is said, whichever of them it was") {
+  // The value of the largest size too, whose last marks are at the end of the unit.
+  const auto sweep = []<class T>(T first, T second, std::uint32_t program_unit) {
+    chip c(program_unit);
+    {
+      auto kept = c.place<T>();
+      CHECK(c.run(kept.save(first)).kind == thrown::none);
+      CHECK(c.run(kept.save(second)).kind == thrown::none);
+    }
+    const std::vector<std::byte> good = c.bytes;
+    // The name of the format, its number, the checksum, the size, the rank, our name, the value.
+    for (const std::size_t at : {0u, 7u, 8u, 12u, 14u, 16u, 32u, 64u, 71u}) {
+      for (const std::size_t area : {std::size_t{0}, chip::area}) { // the older one, the newer one
+        c.bytes[chip::first + area + at] ^= std::byte{0x10};
+        auto kept = c.place<T>();
+        const auto found = c.run(kept.load());
+        CHECK(found.kind == thrown::none);
+        REQUIRE(found.value.has_value());
+        CHECK(std::ranges::equal(std::as_bytes(std::span(&*found.value, 1)),
+                                 std::as_bytes(std::span(area == 0 ? &second : &first, 1))));
+        CHECK_EQ(kept.may_be_older(), area != 0);
+        // A save cures it.
+        if (area != 0) {
+          CHECK(c.run(kept.save(second)).kind == thrown::none);
+          CHECK(c.run(kept.load()).kind == thrown::none);
+          CHECK(!kept.may_be_older());
+        }
+        std::ranges::copy(good, c.bytes.begin());
+      }
+    }
+  };
+  using large = std::array<std::uint32_t, 432>;
+  large one{}, two{};
+  one.fill(30);
+  two.fill(31);
+  for (const std::uint32_t program_unit : {1u, 16u, 256u}) {
+    sweep(settings{.celsius = 30}, settings{.celsius = 31}, program_unit);
+    sweep(one, two, program_unit);
+  }
+}
+
+TEST_CASE("kept: in flash the only value that was ever saved is said to be lost, too") {
+  chip c;
+  auto kept = c.place<settings>();
+  CHECK(!c.run(kept.load()).value.has_value());
+  CHECK(!kept.may_be_older()); // a new chip
+  CHECK(c.run(kept.save({.celsius = 30})).kind == thrown::none);
+  CHECK_EQ(c.run(kept.load_or({})).value.celsius, 30);
+  CHECK(!kept.may_be_older()); // the other unit is as it was made
+  c.bytes[chip::first + 64] ^= std::byte{1};
+  CHECK(!c.run(kept.load()).value.has_value());
+  CHECK(kept.may_be_older());
+}
+
 TEST_CASE("kept: one failed read is tried again, and then nothing was lost") {
   for (unsigned from = 0; from < 3; ++from) {
     bad_disk d;

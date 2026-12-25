@@ -1,56 +1,50 @@
-// Ten rounds of a game, each of which saves the best score. The power goes during one of the
-// writes, a thousand times, and then the game looks at what is left on the disk.
-#include "scores.hpp"
+// A program writes a system to a disk and says "done". The power goes at each point of that, a
+// hundred times each, and then the computer looks whether it can start from the disk.
+#include "write_image.hpp"
 
 #include <cstdio>
 #include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/core/failure.hpp>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
 
 using disk_type = vtr::block::memory_device<>;
-using save_function = vtr::task<void> (*)(disk_type&, std::uint32_t);
 
-// `saved`: the last score that the game believes to be safe.
-vtr::task<void> play(disk_type& disk, save_function save, std::uint32_t& saved) {
+// Whether it came to its end.
+vtr::task<bool> write(disk_type& disk, std::span<std::byte> image, flushes how) {
   try {
-    for (std::uint32_t points = 100; points <= 1000; points += 100) {
-      co_await save(disk, points);
-      saved = points;
-    }
+    co_await write_image(disk, image, how);
+    co_return true;
   } catch (const vtr::io_failure&) { // the power is off
   }
+  co_return false;
 }
 
-vtr::task<void> look(disk_type& disk, scores::score& found) { found = co_await scores::load(disk); }
-
-void run(disk_type& disk, vtr::task<void> work) {
-  vtr::start_detached(std::move(work));
-  while (disk.poll()) { // brings each answer of the disk to the task that waits for it
-  }
-}
-
-void try_it(const char* name, save_function save) {
-  int kept = 0, older = 0, none = 0;
-  for (unsigned write = 1; write <= 10; ++write)
-    for (unsigned seed = 0; seed < 100; ++seed) {
+void try_it(const char* name, flushes how) {
+  std::vector<std::byte> image(8 * 512, std::byte{0x42});
+  int half = 0, said = 0, gone = 0, rounds = 0;
+  for (unsigned seed = 0; seed < 100; ++seed)
+    for (unsigned number = 1; number <= 9; ++number, ++rounds) { // it writes 8 times
       std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
       disk_type disk({}, media, cache, log); // 16 blocks, and a write cache as disks have
-      run(disk, scores::prepare(disk));
-      disk.cut_power_after_writes(write, {.seed = seed * 100 + write});
-
-      std::uint32_t saved = 0;
-      run(disk, play(disk, save, saved));
+      disk.cut_power_after_writes(number, {.seed = seed * 10 + number});
+      const bool done = vtr::exec::run(write(disk, image, how), disk);
+      if (done)
+        disk.power_cut({.seed = seed}); // right after it said "done"
       disk.power_on();
-      scores::score found;
-      run(disk, look(disk, found));
-      ++(found.points >= saved ? kept : found.points != 0 ? older : none);
+      const std::uint64_t first = vtr::exec::run(same_blocks(disk, 0, image), disk);
+      const std::uint64_t rest =
+          vtr::exec::run(same_blocks(disk, 1, std::span<const std::byte>(image).subspan(512)), disk);
+      half += first != 0 && rest != 7; // it says that it can start, and cannot
+      said += done;
+      gone += done && (first == 0 || rest != 7);
     }
-  std::printf("%-14s  the score is there %4d times, an older one %3d, none at all %3d\n", name,
-              kept, older, none);
+  std::printf("%-14s it said \"done\" %d times and was not %3d times; after %d cuts,\n"
+              "               half a system pretended to be a whole one %2d times\n",
+              name, said, gone, rounds, half);
 }
 
 int main() {
-  try_it("with flush", scores::save<disk_type>);
-  try_it("without flush", scores::store<disk_type>);
+  try_it("with flush", flushes::yes);
+  try_it("without flush", flushes::no);
 }

@@ -7,7 +7,8 @@ Names: target `vtr::drive`, include `<vtr/drive/...>`, namespace `vtr::drive`.
 A card, a stick or a disk with the volume on it, for a program that keeps a few files
 there. It looks for the medium, finds the volume, mounts it, and repairs what a power cut
 or a pull left of its own work. It names no file system: a program includes
-`vtr/fat/drive.hpp` and uses `fat::drive`. [fat's guide](../fat/USAGE.md) shows it in use.
+`vtr/fat/drive.hpp` and uses `fat::drive`, or `vtr/exfat/drive.hpp` and `exfat::drive`.
+The guides of [fat](../fat/USAGE.md) and [exfat](../exfat/USAGE.md) show them in use.
 
 - `append` adds to a file, `keep` replaces a whole one, `load` reads one. What they wrote
   is safe when they return, also when a flush failed on the way.
@@ -28,7 +29,7 @@ std::optional found = co_await drive.load("/cellar-weather.set", memory);
 
 Example: `examples/drive_choose.cpp` (which of several disks is the program's).
 
-Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz`.
+Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz` and `drive_exfat_fuzz`.
 Footprint gate: `drive_footprint`.
 
 ## Files
@@ -44,10 +45,12 @@ Header-only.
 - `include/vtr/drive/detail/page_memory.hpp`: memory from `alloc::pages`, given back.
 - `include/vtr/drive/detail/window.hpp`: the device in the old form that a volume wants,
   as a whole or one partition of it; it remembers the device's last failure.
-- `fuzz/drive_seeds.py`: writes the hand-made seeds of `drive_fuzz`.
+- `fuzz/drive_seeds.py`: writes the hand-made seeds of `drive_fuzz`; `fuzz/use_disk.hpp`:
+  what both fuzz targets do with a disk, and what has to hold.
+- `tests/kit.hpp`: the file system of a test. Each is built once for FAT and once for exFAT.
 
 What a file system has to bring is `fat::drive_system` in
-`libraries/storage/fat/include/vtr/fat/drive.hpp`.
+`libraries/storage/fat/include/vtr/fat/drive.hpp`, and `exfat::drive_system` beside it.
 
 ## Ownership, cancellation, allocation
 
@@ -57,7 +60,8 @@ panics, and so does `forget()` during one. A call cannot be canceled; its path, 
 memory stay as they are until it returns.
 
 An open drive has memory from `alloc::pages`: the volume's sectors, and 4096 bytes. That
-is two pages at blocks of 512 bytes, and nine at 4096. A repair takes two bits for each
+is two pages at blocks of 512 bytes, and nine at 4096; with exFAT it is two more, for its
+table of letters. A repair takes two bits for each
 cluster while it runs, 488 KB for a card of 32 GB. `erase_and_format()` takes 64 KB if it
 can get them, and else works with what it has. The default pool gives the coroutine
 frames.
@@ -90,9 +94,9 @@ frames.
 - More than eight files beside one name are `corrupt`: `keep()` leaves one or two. A
   `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
-- On an open drive over FAT an `append()` is two writes and two flushes, if the file does
-  not grow into a new cluster, and a `keep()` 11 flushes. Opening and closing takes three
-  more. A medium that is there gets no request to look for it.
+- On an open drive an `append()` is two writes and two flushes, if the file does not grow
+  into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. Opening and
+  closing takes two or three more. A medium that is there gets no request to look for it.
 - A step that looks up a name takes 7.3 KB of frames with an optimizing Clang, and gives
   them back; what waits around it takes about 1 KB. `tests/frames.json` has each
   coroutine's limit.
@@ -108,23 +112,27 @@ frames.
   has the file from the start.
 - **`erase_and_format()` on a damaged table** erases the whole disk, partitions too, when
   neither copy can be read, or the second one names no two that fit.
-- **A cut can cost lines that were safe.** On a card that leaves a sector half old and
-  half new, the size of a file that `append()` was changing can come out too small, and
-  the repair cuts the file there. `last_repair()` counts it in `tails`. `keep()` never
-  writes to the file that is in force.
+- **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
+  old and half new, the size of a file that `append()` was changing can come out too
+  small, and the repair cuts the file there. `last_repair()` counts it in `tails`.
+  `keep()` never writes to the file that is in force.
+- **A cut can put bytes behind the last safe line that are not the file's,** over exFAT,
+  on such a card: the repair gives the file too much and not too little. They can be a
+  deleted file's. `last_repair()` counts it in `notes`. Until that repair the file is
+  hidden: `load()` on a closed drive, which repairs nothing, throws `corrupt`, if `keep()`
+  has left no whole copy beside it.
 - **A card that cannot read a sector after a cut.** When that is a sector of the
   directory, the files in it are lost. `kept` holds one value on such a disk.
 - **After a cut a PC may show only `<name>.1A2B3C4D.new`**, with all of the bytes, until
-  the next `keep()` or `append()` to that file. A cut in the moment when that file is made
-  can also leave an empty one under a short name (`SETTIN~1.NEW`), which nothing removes.
+  the next `keep()` or `append()` to that file.
 - **Somebody who empties the file on a PC**, after such a cut and before the next
   `keep()`, gets the bytes back.
 - **`open({.read_only = true})` and then a change** throws the volume's `read_only`.
 - **A handle of `volume()` can end during a call.** After a failed flush the volume is
   mounted again. An old `file` then gives `invalid_argument`, and reaches no other file.
 - **A device that shut down with a request in flight** may still write to its buffer. The
-  drive never uses that memory again, nor gives it back: 8 KB at blocks of 512 bytes, for
-  each time that the device shuts down, and once more while it stays shut.
+  drive never uses that memory again, nor gives it back: 8 KB at blocks of 512 bytes, 16
+  with exFAT, for each time that the device shuts down, and once more while it stays shut.
 
 ## Not supported
 
@@ -136,22 +144,21 @@ that a drive makes by itself.
 
 ## Verification
 
-All over FAT, on `block::memory_device` in a slot that can be emptied and counts requests.
+On `block::memory_device` in a slot that can be emptied and counts requests. The `_exfat`
+tests are the same cases over exFAT.
 
-- `drive_test` (32 cases): which volume is taken, and what is said when none is; when a
-  volume is repaired; a card that is exchanged, or pulled at any request; `holds`, the
-  memory, and the codes.
-- `drive_files_test` (21 cases): the three calls; their writes and flushes counted; what a
-  stranger's disk can put beside a name; a write or flush that fails; a full card; 800
-  power cuts in each of two shapes of a torn sector, and a second cut in the next try. The
-  file is the old one or the new one, and no line of an earlier call is missing. (The
-  files are under 256 bytes, whose size is one byte and cannot be torn, so this does not
-  show the hazard above.)
-- `drive_step_test` (2 cases): each call broken off at each of its frames, also on a drive
-  that only reads.
-- `drive_refused_test` (4 cases): no pages, and none kept but a shut-down device's.
-- `drive_fuzz`: any disk. What only reads writes nothing, and what `keep` and `append`
-  returned for is there. `drive_frames`: the limits of the frames.
+- `drive_test` (32 cases), `drive_open_exfat_test`: which volume is taken, and what is
+  said when none is; when one is repaired; a card that is exchanged, or pulled at any
+  request; `holds`, the memory, and the codes.
+- `drive_files_test` (23 cases), `drive_files_exfat_test`: the three calls; their writes
+  and flushes counted; files beside a name on a stranger's disk; a write or flush that
+  fails; a full card; 520 to 840 power cuts in each of two shapes of a torn sector, and a
+  second one. The file is the old one or the new one, and has each line of an earlier
+  call. (The files are too short to show FAT's hazard above.)
+- `drive_step_test` (2 cases), `drive_step_exfat_test`: each call broken off at each frame.
+- `drive_refused_test` (4 cases), `drive_refused_exfat_test`: no pages, and none kept.
+- `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,
+  and what `keep` and `append` returned for is there. `drive_frames`: the frames' limits.
 - Mutation specs: `tests/mutations.json`.
 
 ## Benchmarks

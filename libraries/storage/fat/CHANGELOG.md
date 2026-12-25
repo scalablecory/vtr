@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `append`, `keep` and `load` find, mount and repair by themselves (library `drive`,
   decision 0245). The guide's log and station use it, and `fat_keep.cpp` and
   `fat_power.cpp`, which did the same by hand, are gone.
+- New: `volume::create(path)`, an empty file that a power cut leaves with its whole name or
+  not at all. One that `open` creates can be left under its short name.
 - Changed: `remove()` deletes a file's short entry first, with a sync of its own, and the
   parts of its long name after it. A power cut that tore the sector could delete the long
   name and leave the file under its short one (`STATIO~1.TXT`).

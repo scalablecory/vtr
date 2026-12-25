@@ -10,8 +10,8 @@ read and write, over any `io::block_device`: a whole disk, or a partition throug
 not exFAT, which cards over 32 GB usually have (`exfat`). [USAGE.md](USAGE.md) shows it in
 use.
 
-- Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
-  (extending, zero-filling a gap), truncate, mkdir, remove, rename, stat, list.
+- Files and directories by UTF-8 path: open (create, exclusive, truncate), create, read,
+  write (extending, zero-filling a gap), truncate, mkdir, remove, rename, stat, list.
 - mkfs: the type by size or as asked, two FATs, an optional label; FAT32 with FSInfo and
   a backup boot sector.
 - A read-only consistency check as `fsck.fat -n` makes it, and a repair (below).
@@ -41,7 +41,7 @@ Header-only.
   flag, the FAT and the chain walks.
 - `include/vtr/fat/detail/fat_dir_impl.hpp`: the bodies of the writes, directory
   entries and FSInfo.
-- `include/vtr/fat/detail/fat_rename_impl.hpp`: the bodies of `rename`, and of
+- `include/vtr/fat/detail/fat_rename_impl.hpp`: the bodies of `create`, `rename`, and of
   `delete_entry`, which `remove` uses too.
 - `include/vtr/fat/drive.hpp`: `drive`, and `drive_system`, FAT as the library `drive`
   wants a file system to be.
@@ -182,6 +182,9 @@ lost, torn or reordered):
     has bytes. An empty file can keep both. When a failed request breaks a rename off once
     the disk may have the second name, the volume asks for a repair (`needs_repair()`);
     before that the new entry is taken back.
+12. **A file made by `create()` has its whole name or is not there,** by the same way. One
+    that `open` makes can be left empty under its short name (`NOTES~1.TXT`) when a cut
+    tears the sector: that saves a `sync()`.
 
 ### Ownership and frames
 
@@ -328,8 +331,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
-- `fat_rename_test` (9 cases): point 11, with a cut at each write of five renames and the
-  sector torn; and a removal cut in the same way.
+- `fat_rename_test` (11 cases): points 11 and 12, with a cut at each write of five renames
+  and of `create()` and the sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a
