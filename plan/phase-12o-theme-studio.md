@@ -80,9 +80,14 @@ Claude's reading:
         - [ ] a lit mark (item 28);
       - [ ] charts keep sRGB colors on every screen (item 8);
     - [ ] hello-web's display as a fourth thing that wears the theme;
-    - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
-      frame's script took at most 9.5 ms and its style and layout 3.3 ms at the 95th
-      percentile, and frames came every 16.7 ms; paint was not measured.
+    - [x] the time of a frame in a quiet window (2026-12-25, load 0.5 to 1.0, headless):
+      while the field is dragged or the strength slid a frame's script takes 3.4 to 7.4 ms
+      (median) and 4.7 to 8.6 ms (95th percentile), the longest of 2,640 frames 15.6 ms,
+      and no frame came late;
+      - [ ] style, layout and paint each on its own: the time between frames holds them,
+        and a graphics card's work on a visible window is in none of it;
+      - [ ] the first field over a gamut takes 170 to 190 ms, one late moment at the start
+        and at each change of the range.
 
   What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;

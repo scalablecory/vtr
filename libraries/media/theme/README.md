@@ -256,16 +256,18 @@ nothing of the library. The freestanding link probe derives a theme on every ima
 More in `tests/README.md`, mutations in `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-24, AMD Ryzen 9 5950X (32 threads),
-Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned and without
-the machine lock, at a load average of 11:
+`benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),
+Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned, with the
+machine lock, at a load average of 1.0 to 1.6:
 
 | Operation | us |
 |---|---|
-| derive, one mode | 111.6 |
-| check, one mode | 51.8 |
-| derive with a role and 8 categories, both modes | 368.0 |
-| derive_unrounded, both modes (one run, load 10) | 698.0 |
+| derive, one mode | 114.1 |
+| derive_wide for P3, both modes | 433.2 |
+| derive_wide for Rec. 2020, both modes | 588.1 |
+| check, one mode | 47.4 |
+| derive with a role and 8 categories, both modes | 369.1 |
+| derive_unrounded, both modes | 640.1 |
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC

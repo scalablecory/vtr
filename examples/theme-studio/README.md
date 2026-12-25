@@ -104,10 +104,12 @@ sees it has P3.
   tenth does little or nothing.
 - Not there yet (`plan/phase-12o-theme-studio.md`): light above white, hello-web's
   display, a guide on the page, and a check with a screen reader.
-- The first field over a gamut takes 160 to 180 ms to work out, and a line needs that of
-  its own gamut too; after that a field takes 10 ms, or 23 ms where it goes beyond P3, a
-  change of the theme 1 to 3 ms and its sheet up to 2 ms (Edge, AMD Ryzen 9 5950X,
-  2026-12-25, load average 5).
+- The first field over a gamut takes 170 to 190 ms to work out, and a line needs that of
+  its own gamut too; after that a field takes 10 ms, or 24 ms where it goes beyond P3, a
+  change of the theme 1 to 4 ms and its sheet up to 2.4 ms. While the field is dragged or
+  the strength slid, a frame's script took 7.4 ms or less (the median of each of twelve
+  runs of 220 frames), 15.6 ms at most, and no frame came late (Edge, headless, AMD Ryzen
+  9 5950X, 2026-12-25, load average 0.5 to 1.0).
 
 ## Tests
 
