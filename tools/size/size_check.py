@@ -359,9 +359,10 @@ def missing(tracked, exceptions=None):
             if _owner(k) not in have]
 
 
-def tracked_sources(root=ROOT):
-    out = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=root, capture_output=True,
-                         text=True).stdout.split()
+def tracked_sources(root=ROOT, *options):
+    """The sources that git has; with `ls-files` options, those these choose."""
+    out = subprocess.run(['git', 'ls-files', *options, '*.cpp', '*.hpp'], cwd=root,
+                         capture_output=True, text=True).stdout.split()
     return [f for f in out if f.startswith(SOURCE_DIRS)]
 
 
@@ -398,11 +399,20 @@ def prune(root=ROOT, path=EXCEPTIONS, tracked=None, only=None):
     """Drops the entries that are no longer outliers and lowers each other to its size now.
     Never adds an entry or raises one. `tracked`: the files to measure (default: git's).
     `only`: paths (files or directories); the entries of files outside them are left as
-    they are, so a prune touches only the components a change is about."""
+    they are, so a prune touches only the components a change is about. Refused while such
+    files are untracked: the entries that a move gave them would go."""
+    if tracked is None:
+        new = [p for p in tracked_sources(root, '--others', '--exclude-standard')
+               if only is None or under(p, only)]
+        if new:
+            print('[FAIL] --prune: git does not have %d source(s), so their entries would be '
+                  'dropped; `git add` them first: %s' % (len(new), ', '.join(new[:5])))
+            return 1
+        tracked = tracked_sources(root)
     with open(path) as f:
         data = json.load(f)
     now = {}
-    for p in tracked_sources(root) if tracked is None else tracked:
+    for p in tracked:
         if only is not None and not under(p, only):
             continue
         with open(os.path.join(root, p), errors='replace') as f:

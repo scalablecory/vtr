@@ -652,6 +652,8 @@ def find_test(preset, name):
         print('[FAIL] no ctest test named %r in %s%s' % (
             name, preset, ('; similar: ' + ', '.join(close)) if close else
             ' (find names with: tools/check.py list SUBSTR)'))
+        if name + '_runs' in names:
+            print('    %s is a program; the test that runs it is %s_runs' % (name, name))
         elsewhere = preset_names() if name not in preset_names() else []
         elsewhere = [p for p in elsewhere if p != preset and name in listed_tests(p)]
         if elsewhere:
@@ -954,12 +956,21 @@ def test_preset(args, preset, several=None):
     if args.filter is not None and len(names) != 1:
         print('[FAIL] FILTER applies to one test binary; give one TEST with it')
         return 1
-    infos = []
-    for n in names:
-        info = find_test(preset, n)
-        if info is None:
-            return 1
-        infos.append((n, info))
+    found = [(n, find_test(preset, n)) for n in names]
+    unknown = [n for n, info in found if info is None]
+    infos = [i for i in found if i[1] is not None]
+    if not infos:
+        return 1
+    status = run_found(args, preset, infos, fresh, several)
+    if unknown:  # the last line: the others' results come after find_test's own
+        print('[FAIL] not run, for %s has no such test: %s' % (preset, ', '.join(unknown)))
+        return worst([status, 1])
+    return status
+
+
+def run_found(args, preset, infos, fresh, several):
+    """test_preset's second half: builds and runs `infos`, [(test, (its command, its
+    properties))]. `fresh`: the preset was not configured before this call."""
     without = {w for w in (getattr(args, 'without', None) or '').split(',') if w}
     out = [n for n, (_, props) in infos if without & set(test_labels(props))]
     if out:
@@ -1744,7 +1755,8 @@ def main():
     g.add_argument('--no-fix', action='store_true',
                    help='check formatting without rewriting files (CI)')
     g.add_argument('--only', metavar='STEP[,STEP]',
-                   help='run only these steps (%s): rerun what failed'
+                   help='run only these steps (%s): rerun what failed; `early`: the checks of '
+                        'precheck, and the standalone step of what changed'
                    % ', '.join(gate.GATE_STEPS))
     g.add_argument('--standalone', action='store_true',
                    help='run the standalone build even when nothing of the component, nor '

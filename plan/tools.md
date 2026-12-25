@@ -647,10 +647,12 @@ Done:
 
 ## C. check.py gate and lint
 
-- [ ] **C78.** `check.py gate NAME --only early`: `precheck` and the standalone step of the
-  changed components in one call, for each component's commit. Two of three faults that a
-  batch's closing gate found would have shown in seconds. (From the 12m
-  memory-and-the-core self-review, 2026-12-25.)
+- [x] **C78.** `check.py gate NAME --only early` runs `precheck`'s checks and the
+  standalone step of the named components in one call, for each component's commit; the
+  standalone step is left out where a whole gate leaves it out, and a check that fails
+  does not hide what the standalone step says. Two of three faults that a batch's closing
+  gate found would have shown so. (From the 12m memory-and-the-core self-review,
+  2026-12-25.)
 - [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
   failure, so the summary alone lists every failure: a worker read the last lines of a
   dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
@@ -1244,9 +1246,10 @@ Done:
   `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
   `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
   the same self-review.)
-- [ ] **E69.** `usage.py sync` and `check` refuse a `guide:` marker without a fence below it:
-  the block is silently absent. The formatter makes such cases, by joining a marker with a
-  long comment after it. (From the driver guides' self-review, 2026-12-24.)
+- [x] **E69.** `usage.py sync` and `check` refuse a guide's marker without a fence right
+  below it, whose block was silently absent, and an example's `// guide:` line with more
+  than a name, which the formatter makes by joining it with the comment after it. (From
+  the driver guides' self-review, 2026-12-24.)
 - [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
 - [ ] **E72.** `check.py gate` and `precheck` refuse a file that git ignores inside a
@@ -1256,8 +1259,8 @@ Done:
 - [ ] **E73.** `check.py gate` compiles each public header of a component alone, on both
   compilers: `own_certificate.hpp` did not, and only an example showed it. (From the security
   calls' self-review, 2026-12-24, as the next two.)
-- [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
-  others; for a target that has a test `NAME_runs`, the message says so.
+- [x] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for
+  the others; for a program that has a test `NAME_runs`, the message says so.
 - [ ] **E80.** `footprint.py diff` says that the base has no such target before it builds the
   base. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
@@ -1874,8 +1877,10 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
-- [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
-  that were still needed. (From the 12m time self-review, 2026-12-24.)
+- [x] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped
+  entries that were still needed. So does `size_check.py --prune`, which had the same
+  fault; with `--paths`, for the sources there. (From the 12m time self-review,
+  2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
   your own program", "The list below") when one stands beside it already. It inserted a
   second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
@@ -2657,13 +2662,14 @@ Done:
 - [ ] **N12.** Research tools: tools/research/fetch.py (files at a pinned revision, with a
   manifest), tools/research/pdf_text.py (columns kept apart; `pdftotext` interleaved a
   paper's two columns into a wrong section number), tools/research/cite_check.py (each
-  `file:line` cited from another project checked against a checkout at its pinned
-  commit; two documents had citations written from notes, both wrong),
+  `file:line` cited from another project checked against a checkout at its pinned commit;
+  two documents had citations written from notes, both wrong),
   tools/research/repo_facts.py (one line per repository: canonical name, licence with the
   LICENSE file as fallback, last release, last commit, on GitHub, GitLab and Codeberg),
-  and tools/rfc.py RFC SECTION (one section quoted verbatim; a second fetch was needed
-  for RFC 9110 9.3.6). (From the three research self-reviews, 2026-12-13; also 12f
-  decision-0106, 2026-12-14; test-suites research, 2026-12-22.)
+  and tools/rfc.py RFC SECTION (one section quoted verbatim; a second fetch was needed for
+  RFC 9110 9.3.6; done with N76: `tools/compliance/rfc.py NUMBER --section N`). (From the
+  three research self-reviews, 2026-12-13; also 12f decision-0106, 2026-12-14; test-suites
+  research, 2026-12-22.)
 - [ ] **N13.** Trace and page probes: a tools/web/probe_page.py that serves a hosted
   binary, requests a failing route and prints its error page's trace (rebuilt by hand
   several times); `trace_names.py --dump`, a table decoded into its rows with each row's
@@ -2703,35 +2709,34 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N78.** Six tests fail on linux-aarch64 on an x86-64 machine, all through qemu-user or
-  the build for it and none by a fault of the library (the PC's lead, 2026-12-25; the same
-  at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line `qemu: uncaught target
-  signal` (`gheap_example_runs`, `gheap_misuse_runs`). `allocators_hosted_huge_test` and
-  three cases of `gheap_linux_test` skip, with the reason, where the kernel's answers about
-  huge pages and resident memory are not the program's. And `footprint.py
-  --atomics-only-in` knows the calls that `-moutline-atomics` puts in place of the
-  instructions (`gheap_heap_footprint`, `gheap_page_footprint` call themselves vacuous).
-- [ ] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names` prints
-  every source or header with an error, not one and a count; for a header that most of the
-  tree includes it checks one source of each component first, so that a run cut by its
-  limit says more; the `headers alone` step does not take `[INCOMPLETE]` for a pass where
-  the header belongs to a component that this machine builds. And `prechecks` and
-  `windows_note` move out of `tools/gate.py` (893 lines) into a file of their own.
-- [ ] **N76.** From the self-review of the `.local` names (2026-12-25): a script in
-  `tools/compliance/`, given an RFC's number and a word, prints each sentence that has the
-  word and a MUST, SHOULD or MAY, with its section; and `compliance.py` names the sections
-  with such a sentence that no row of the matrix cites. Today a MUST without a row is
-  reported by nothing, and one was missing from a question to the owner. Would it be built
-  as described? The first half yes, the second as a list to ask for and not as a check
-  (tools batch 13, tried on four RFCs with a scratch script, 2026-12-25). By word: for
-  6762 and `.local`, section 3's MUST comes first, and the list has section 21's MUST NOT
-  on the search suffix `.local.`, which `dns` did not keep until then (row 66). With
-  `--section N` the same script is the rfc.py that N12 asks for. It prints lower-case
-  "must" too for an RFC older than 2119 (1035 has no others), and says so. Sections
-  without a row: 11 of 6762's 42 with a MUST, both of the above among them; but 24 of
-  8446's 64, many of them appendices and section introductions, and 29 of 9293's 30, whose
-  matrix cites the RFC's own numbers (MUST-60) and not sections. So it leaves out a matrix
-  that cites no sections, and says that it did.
+- [x] **N78.** Six tests failed on linux-aarch64 on an x86-64 machine, all through
+  qemu-user or the build for it and none by a fault of the library (the PC's lead,
+  2026-12-25; the same at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line
+  `qemu: uncaught target signal`, and only where qemu runs the program; `gheap_misuse.py`
+  does the same (`gheap_example_runs`, `gheap_misuse_runs`). One case of
+  `allocators_hosted_huge_test` and three of `gheap_linux_test` skip where
+  `/proc/self/smaps` does not show a mapping of the test's own as it is, which each finds
+  out by looking: qemu-user answers with a file of its own. And
+  `footprint.py --atomics-only-in` knows the calls that `-moutline-atomics` puts in place
+  of the instructions, in an object and in a linked program (`gheap_heap_footprint`,
+  `gheap_page_footprint` called themselves vacuous).
+- [x] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names`
+  prints every source or header with an error, not one and a count; it checks the header's
+  own component first and then one source of each other one, so that a run cut by its
+  limit says more; the `headers alone` step fails for a header that was not checked though
+  a preset of this machine builds its component. And `prechecks` and `windows_note` moved
+  out of `tools/gate.py` into `tools/gate_checks.py`.
+- [x] **N76.** From the self-review of the `.local` names (2026-12-25), where a MUST
+  without a row was missing from a question to the owner:
+  `tools/compliance/rfc.py NUMBER WORD` prints each sentence of an RFC that has the word
+  and a MUST, SHOULD or MAY, under its section, and `--section N` one section (which N12
+  asked for). For 6762 and `.local`, section 3's MUST comes first, and section 21's MUST
+  NOT on the search suffix is there. An RFC without capitals (1035) is searched for the
+  small letters, and that is said. `compliance.py uncited RFC` lists the sections with
+  such a sentence that no row of the matrix names: 10 of 6762's 52, 29 of 8446's 76, 34 of
+  1035's 47, and 3 of 9293's 35, whose rows cite the RFC's own numbers (MUST-60). It is a
+  list to ask for and no check, since many are appendices and introductions. A matrix that
+  names no section is left out, and that is said.
 - [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done: its `release` step did already, once a component has more than three files, and a
   test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)

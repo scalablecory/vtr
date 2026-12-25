@@ -38,15 +38,16 @@ LIMIT = 20 * 60
 
 def gate_steps(only):
     """The gate's steps to run: every one, or those `only` names (comma-separated). Raises
-    ValueError naming a step it does not know."""
+    ValueError naming a step it does not know. `early`, for the commits of an open batch, stands
+    for `precheck`'s checks and the standalone step."""
     if not only:
         return set(GATE_STEPS)
     steps = {s for s in only.split(',') if s}
-    unknown = sorted(steps - set(GATE_STEPS))
+    unknown = sorted(steps - set(GATE_STEPS) - {'early'})
     if unknown or not steps:
-        raise ValueError('unknown gate step %s (the steps: %s)' % (
+        raise ValueError('unknown gate step %s (the steps: %s, early)' % (
             ', '.join(unknown) or repr(only), ', '.join(GATE_STEPS)))
-    return steps
+    return steps - {'early'} | {'precheck', 'standalone'} if 'early' in steps else steps
 
 
 def cmake_dep_names(cdir, root=ROOT):
@@ -299,12 +300,13 @@ def cmd_gate(args):
     name = ','.join(names) or '--changed'
     # --only STEP[,STEP] reruns the steps that failed, not the whole gate (12g log
     # self-review); `standalone` named there runs whatever changed.
+    only = getattr(args, 'only', None) or ''
     try:
-        steps = gate_steps(getattr(args, 'only', None))
+        steps = gate_steps(only)
     except ValueError as e:
         print('[FAIL] gate: %s' % e)
         return 1
-    force_standalone = getattr(args, 'standalone', False) or bool(getattr(args, 'only', None))
+    force_standalone = getattr(args, 'standalone', False) or 'standalone' in only.split(',')
     left_out = {n: reach.tests_left_out(n) if reach and 'tests' in steps else None
                 for n in names}
     own_steps = {n: steps - {'tests'} if left_out[n] else steps for n in names}
@@ -315,18 +317,19 @@ def cmd_gate(args):
         reach.probe_left_out(probe) if reach else None
     own = {n: component_steps(n, dirs[n], args.presets, own_steps[n]) for n in names}
     whole = steps == set(GATE_STEPS)
+    early = whole or 'precheck' in steps  # the checks of precheck come first
     memory = Memory({n: own[n] for n in names if not left_out[n]}, dirs, force_standalone) \
         if 'tests' in steps else None
     again = getattr(args, 'again', False)
     same = memory.unchanged() if memory and whole and not again else {}
     # What the checks of precheck do for all components needs no step of its own.
-    done = gate_checks.PROBE_32_BIT if whole else ()
+    done = gate_checks.PROBE_32_BIT if early else ()
 
     def plan(n):
         return [step_name(kind, preset, n) for kind, preset in own[n]
-                if not (whole and kind == 'release')]
+                if not (early and kind == 'release')]
     progress = gate_progress.Progress(
-        ['precheck'] * whole + [s for s in ('lint', 'deps') if s in steps] +
+        ['precheck'] * early + [s for s in ('lint', 'deps') if s in steps] +
         [s for n in names if n not in same for s in plan(n)] +
         ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None and p not in done],
         getattr(args, 'keep_going', False))
@@ -350,18 +353,19 @@ def cmd_gate(args):
                                 capture_output=True, text=True).stdout.strip()
         if branch not in ('main', 'HEAD', ''):
             base = main_name()
-    ids = file_ids() if 'lint' in steps and not args.no_fix else {}
-    if whole:
+    ids = file_ids() if (early or 'lint' in steps) and not args.no_fix else {}
+    if early:
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
-        bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, probe_skip is None)
+        bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, bool(probe) and not (
+            reach and reach.probe_left_out(probe)))
         pre_ok = not bad
-        if bad:
+        if bad and whole:  # with `--only early` one call shows what the standalone step says too
             progress.stop('precheck (%s)' % ', '.join(bad))
     if 'lint' in steps and not progress.stopped:
         progress.start('lint')
         lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix,
-                                  tidy_only=whole and pre_ok)
+                                  tidy_only=early and pre_ok)
         lint_ok = check.cmd_lint(lint) == 0
         if not lint_ok:  # a lint finding alone once came after 34 minutes of tests
             progress.stop('lint')
@@ -399,7 +403,7 @@ def cmd_gate(args):
             print('[skip] tests %s: %s' % (n, left_out[n]))
         progress.built = {}
         verdicts.append((n, gate_component(
-            n, dirs[n], args.presets, own_steps[n] - ({'release'} if whole else set()),
+            n, dirs[n], args.presets, own_steps[n] - ({'release'} if early else set()),
             force_standalone, failed[n],
             getattr(args, 'slowest', 0) or 0, progress=progress)))
         if memory:
@@ -456,7 +460,7 @@ def cmd_gate(args):
             name, progress.stopped, changed))
         return 1
     if steps != set(GATE_STEPS):
-        ran = ', '.join(s for s in GATE_STEPS if s in steps)
+        ran = ', '.join(s for s in ('precheck', *GATE_STEPS) if s in steps)
         print('gate %s: %s' % (name, 'the steps %s passed (only these ran: the gate is the '
                                'whole run)' % ran if ok else verdict) + changed)
         return 0 if ok else 1

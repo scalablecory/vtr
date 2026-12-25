@@ -17,5 +17,6 @@
  {"file": "tools/check.py", "why": "a kept build log does not name its target", "from": "keep_failed(log, target='+'.join(named)[:60])", "to": "keep_failed(log)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
  {"file": "tools/check.py", "why": "kept logs that name a target are never removed", "from": "(?:\\.[\\w+-]+)?\\.log$', path)", "to": "\\.log$', path)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
  {"file": "tools/check.py", "why": "a failed configure's log is not kept", "from": "keep_failed(log) if st else log,\n           compiler", "to": "log,\n           compiler", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
- {"file": "tools/check.py", "why": "a passing configure leaves a kept log", "from": "keep_failed(log) if st else log,\n           compiler", "to": "keep_failed(log),\n           compiler", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"}
+ {"file": "tools/check.py", "why": "a passing configure leaves a kept log", "from": "keep_failed(log) if st else log,\n           compiler", "to": "keep_failed(log),\n           compiler", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
+ {"file": "tools/check.py", "why": "a program does not name the test that runs it", "from": "        if name + '_runs' in names:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"}
 ]

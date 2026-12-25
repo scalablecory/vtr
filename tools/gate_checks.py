@@ -100,6 +100,38 @@ DOCUMENT_CHECKS = (('docs', ['tools/check-deps/docs_check.py']),
 HEADER_JOBS, HEADER_SECONDS = 4, 60
 
 
+def built_here(header):
+    """Whether a preset of this machine builds the component of a public header: one that is
+    configured compiles a source of it, or one whose toolchain is here registers its tests."""
+    inside = header.split('/include/')[0] + '/'
+    for preset in sweep.PRESETS:
+        if any(source.startswith(inside) for source, _ in sweep.units_of(ROOT, preset)):
+            return True
+        try:
+            if not absent_here(preset) and any(
+                    (d + '/').startswith(inside)
+                    for d in cmake_tests.test_dirs(preset, ROOT).values()):
+                return True
+        except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+            continue
+    return False
+
+
+def headers_alone(headers):
+    """Whether each of the public `headers` compiles alone. One that could not be checked fails
+    where this machine builds its component; elsewhere the tests of another machine compile it,
+    and a line says so."""
+    unchecked = []
+    ok = sweep.alone(headers, HEADER_JOBS, time.monotonic() + HEADER_SECONDS,
+                     unchecked=unchecked) != 1
+    here = sorted(h for h in unchecked if built_here(h))
+    if here:
+        print('[FAIL] headers alone: not checked, though this machine builds their component; '
+              'configure and build it (`tools/check.py test --component-set NAME`): '
+              + ', '.join(here))
+    return ok and not here
+
+
 def cmd_precheck(args):
     """The checks a gate fails late or often on that need no test: the document checks of
     `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
@@ -140,10 +172,7 @@ def prechecks(names, dirs, base, fix, probe):
     step('tidy coverage', tidy_coverage(changed))
     headers = [f for f in check.changed_files(base) if f.startswith(inside)
                and sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
-    # 2, "not all could be checked here", is said on a line and fails nothing: the tests of
-    # another preset compile them.
-    step('headers alone', not headers or sweep.alone(
-        headers, HEADER_JOBS, time.monotonic() + HEADER_SECONDS) != 1)
+    step('headers alone', not headers or headers_alone(headers))
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
     for n in names:
         if n not in checked:
