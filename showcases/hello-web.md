@@ -178,7 +178,7 @@ int vtr::platform::app_main() noexcept {
     web::https{},
     web::h2{},
     web::h3{},
-    web::ntp("pool.ntp.org", {.local = "time.local"}),
+    web::ntp("pool.ntp.org", {.local = "time.home.arpa"}),
     web::stability{},
     web::metrics{},
     web::mdns("vtr"),
@@ -402,13 +402,14 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   `Alt-Svc: h3=":443"; ma=86400` (port 80 lists HTTP/2 too), so a browser that first
   came over TCP moves to it; an image without the option links none of QUIC, QPACK or
   HTTP/3.
-- `web::ntp("pool.ntp.org", {.local = "time.local"})`: finds independent pool servers
-  and the local chrony server through DNS, then filters, intersects, clusters and combines
-  their measurements into an ensemble clock. The dashboard reports the contributing
-  sources and their individual measurements, reach and packet counts. It keeps the clock set and
-  disciplined: a large error is stepped out, a small one slewed, and a server that refuses
-  service or disagrees with the others is replaced from the pool. In a UEFI image the
-  clock starts from the machine's real-time clock.
+- `web::ntp("pool.ntp.org", {.local = "time.home.arpa"})`: finds independent pool servers
+  and the home network's own time server (RFC 8375's `home.arpa`) through DNS, then
+  filters, intersects, clusters and combines their measurements into an ensemble clock.
+  The dashboard reports the contributing sources and their individual measurements, reach
+  and packet counts. It keeps the clock set and disciplined: a large error is stepped out,
+  a small one slewed, and a server that refuses service or disagrees with the others is
+  replaced from the pool. In a UEFI image the clock starts from the machine's real-time
+  clock.
 - `web::mdns("vtr")`: answers as `vtr.local` on the local network, and advertises the
   server through DNS-SD (`_http._tcp`, and `_https._tcp` with `web::https`), so `curl
   http://vtr.local/` works without any DNS setup.

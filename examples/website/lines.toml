@@ -38,7 +38,7 @@ rows = 'HTTP/3|QUIC'
 ["web::ntp("]
 says = "Finds time servers, weighs them against each other and keeps the clock set. In this recording it moved the clock from the machine's battery-backed one to NTP's."
 parts = ["NTP"]
-rows = '^NTP |time\.local|pool\.ntp\.org'
+rows = '^NTP |time\.home\.arpa|pool\.ntp\.org'
 where = "status"
 
 ["web::stability{}"]

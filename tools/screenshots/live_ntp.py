@@ -16,12 +16,14 @@ MAX_REQUESTS = 16
 # The client's iburst is 2 s. Leave room for scheduler/network jitter between arrivals.
 MIN_INTERVAL = 1.5
 MAX_SECONDS = 600
+# hello.cpp's web::ntp names (live_net.py's POOL and LOCAL): change all.
+POOL, LOCAL = 'pool.ntp.org', 'time.home.arpa'
 
 
 def resolve(lookup=socket.getaddrinfo):
-    """Three distinct pool addresses and the local chrony address (IPv4 for TAP)."""
+    """Three distinct pool addresses and the local server's address (IPv4 for TAP)."""
     peers = []
-    for name, count in [('time.local', 1), ('pool.ntp.org', 3)]:
+    for name, count in [(LOCAL, 1), (POOL, 3)]:
         answers = lookup(name, 123, socket.AF_INET, socket.SOCK_DGRAM)
         addresses = list(dict.fromkeys(answer[4][0] for answer in answers))
         addresses = [ip for ip in addresses if ip not in [p['address'] for p in peers]]
@@ -30,6 +32,14 @@ def resolve(lookup=socket.getaddrinfo):
                                (name, len(addresses), count))
         peers.extend({'name': name, 'address': ip} for ip in addresses[:count])
     return peers
+
+
+def by_name(peers):
+    """{name: [address, ...]} of PEERS (resolve's), as live_net.check_sources takes them."""
+    found = {}
+    for peer in peers:
+        found.setdefault(peer['name'], []).append(peer['address'])
+    return found
 
 
 def launch(argv, run=subprocess.run):

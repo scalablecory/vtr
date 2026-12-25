@@ -9,25 +9,24 @@ came from.
 usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
                                         [--display WxH] [--interval S] [--page-width PX]
                                         [--dashboard-width PX] [--dashboard-wait S]
-                                        [--live-ntp | --lan-tap IFACE]
+                                        [--live-net | --live-ntp | --lan-tap IFACE]
 
-README/showcase captures use --live-ntp: resolve pool.ntp.org (three distinct IPv4
-addresses) and time.local once on the host, then pass connected UDP sockets into the
-isolated lab. The guest resolves those names separately to their real addresses.
-Byte-for-byte UDP relays retain the real NTP packets and timestamps, with at most 16
-requests per peer, at least 1.5 seconds apart, within 10 minutes, and a single boot.
-The measured network delay includes the relay. ntp-capture.json records provenance,
-request counts and the final service status. Never invoke this mode from development
-tests; fixture mode remains the default and generates no production NTP traffic.
+README/showcase captures use --live-net (live_net.py): one boot on QEMU's user-mode
+network, NAT through the host's own connection, with host forwards for the driven HTTP/1.1,
+HTTP/2 and HTTP/3; no namespace, dnsmasq, chronyd, relay or netem. The guest resolves
+pool.ntp.org and time.home.arpa through QEMU's DNS forwarder (the host's resolver) and
+queries their real servers; the ordinary NTP poll schedule bounds the pool traffic. It
+refuses before booting unless both names resolve on the host, and after the traffic unless
+time.home.arpa and two pool sources had replies accepted. ntp-capture.json records the
+provenance and the final /ntp, LAN addresses redacted.
 
---lan-tap IFACE instead uses an existing TAP connected to the physical LAN, without
-starting fixture DHCP/DNS/NTP servers or entering a namespace. The guest gets a real
-DHCP lease and advertises its own mDNS service. The TAP must already be configured and
-accessible to this user; this tool never changes host interfaces or routing. A wired
-bridge is normally needed (ordinary Wi-Fi cannot bridge a guest MAC). The LAN's DNS
-must resolve time.local: the guest's NTP resolver currently uses unicast DNS. This
-mode also allows only one boot. Production pool traffic is bounded by the ordinary
-NTP poll schedule; unlike --live-ntp it has no relay request cap.
+--live-ntp resolves three pool addresses and time.home.arpa on the host and relays the NTP
+packets byte for byte into the isolated lab (live_ntp.py: at most 16 requests per peer, 1.5
+s apart, within 10 minutes); DHCP and mDNS stay in the lab. --lan-tap IFACE uses an
+existing TAP bridged onto the physical LAN (real DHCP, DNS, mDNS and NTP), which a wired
+bridge normally needs; this tool never changes host interfaces or routing. Both boot once.
+Never invoke a live mode from development tests: fixture mode, the default, sends no
+production NTP traffic.
 
 To retake fixtures (after a change to the event log's lines or colors, the status line, the error
 page, the dashboard, the routes): run it with no arguments (about five minutes, most of it the
@@ -39,13 +38,16 @@ takes the set in a quiet window, `measure` skill): the request times on the log 
 so a run under load shows them slow and uneven. docs/README.md records the load at the start and the
 end. --unlocked takes a draft without the lock, and docs/README.md says so: such a set is for
 looking at, not for committing. Then in an unprivileged network namespace (the lab of
-examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org, and
-as time.local at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it) boots it
+examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org,
+and as time.home.arpa at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for
+it, and netem's LAB_DELAY_MS on the link) or on the live mode's network, it boots it
 under QEMU with `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's web::zoned_display
 at scale 1, its waterfall and three zones with room for a dozen lines in the Web zone; an image with
 text_grid's log there has 50 rows). The live log's /log stream is held open through the traffic
 (HeldStream), an operation in flight beside the requests. From the display's first picture it takes
-a QMP screendump every --interval seconds (0.25). It waits for NTP's first adjustment, logged as the
+a QMP screendump every --interval seconds (0.25) during TRAFFIC, every --boot-interval (0.75)
+before it and every --settle-interval (4) after it, while NTP converges (pacing: MAX_GIF_BYTES
+holds about 50 frames). It waits for NTP's first adjustment, logged as the
 clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC follows the host's clock,
 so it is usually a slew). It then drives TRAFFIC; live modes wait for distinct-server queries and
 ensemble acquisition and refinement after the HTTP requests, before taking their final pictures.
@@ -75,8 +77,8 @@ losslessly by the first of oxipng, zopflipng and optipng found (tools/README.md 
 to get oxipng); with none the run refuses before booting. Needs chronyd, dnsmasq, KVM and
 QEMU (as hello_web_qemu does), and Playwright's headless Chromium shell for the dashboard. Its
 tests: tools/tests/test_screenshots.py, test_screenshots_png.py, test_screenshots_gif.py,
-test_screenshots_h2.py, test_screenshots_cdp.py and test_screenshots_dashboard.py (on fixtures;
-no QEMU run).
+test_screenshots_h2.py, test_screenshots_cdp.py, test_screenshots_dashboard.py,
+test_screenshots_live_ntp.py and test_screenshots_live_net.py (on fixtures; no QEMU run).
 """
 import argparse
 import datetime
@@ -84,8 +86,6 @@ import glob
 import os
 import re
 import shutil
-import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -102,10 +102,12 @@ import qemu_run  # noqa: E402  (hello_lab finds it)
 import self_signed_check  # noqa: E402
 import cdp  # noqa: E402
 import gif  # noqa: E402
-import h2  # noqa: E402
+import clients  # noqa: E402
+from clients import HeldStream, Http1, Http2, Http3  # noqa: E402
 import h3_fetch  # noqa: E402  (examples/hello-web/tests: aioquic's client, as hello_qemu_test)
 import png  # noqa: E402
 import importlib.util  # noqa: E402
+import live_net  # noqa: E402
 import live_ntp  # noqa: E402
 
 # tools/perf/lock.py by path: its module name `lock` is too plain to put on sys.path.
@@ -120,7 +122,6 @@ LOAD_ENV = 'VTR_SHOTS_LOAD'
 PRESET = 'kvm-x86_64'
 IMAGE = os.path.join(ROOT, 'build', PRESET, 'vtr', 'hello-web', 'hello_web.img')
 OUT = os.path.join(ROOT, 'examples', 'hello-web', 'docs')
-HOST = 'vtr.local'
 # Seconds between the traffic's steps: each line scrolls in on a frame of its own.
 STEP_PAUSE_S = 0.4
 # The lab link's added round trip, in ms: netem's delay on tap0 toward the image, as a
@@ -190,9 +191,7 @@ SHOTS = [
      'the Time zone ten whole lines of NTP\'s queries and clock changes; three clients '
      'at once: HTTP/1.1, HTTP/2 on one TLS connection (one handshake, then its requests) '
      'and HTTP/3 over QUIC, JSON GETs and POSTs, a 404, a 400, and the two failing routes '
-     'with a cross. The lab\'s link adds a round trip of about %d ms, as a client a '
-     'wide-area hop away sees: on the lab\'s LAN every exchange ends in microseconds, and '
-     'nothing would be seen in flight.' % LAB_DELAY_MS),
+     'with a cross. {network}'),
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
@@ -259,7 +258,12 @@ def parse_args(argv):
     ap.add_argument('--display', type=parse_size, default=(1280, 800),
                     help='the QEMU display, WxH (default: 1280x800)')
     ap.add_argument('--interval', type=float, default=0.25,
-                    help='seconds between the animation\'s screendumps (default: 0.25)')
+                    help='seconds between the animation\'s screendumps during the traffic '
+                    '(default: 0.25)')
+    ap.add_argument('--boot-interval', type=float, default=0.75,
+                    help='seconds between them before the traffic (default: 0.75)')
+    ap.add_argument('--settle-interval', type=float, default=4.0,
+                    help='seconds between them after the traffic (default: 4)')
     ap.add_argument('--page-width', type=int, default=760,
                     help='the browser\'s width for the error page, in pixels')
     ap.add_argument('--dashboard-width', type=int, default=800,
@@ -277,9 +281,12 @@ def parse_args(argv):
                     help='use balanced lossless PNG compression, still verifying every pixel')
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--live-ntp', action='store_true',
-                      help='real pool + time.local, bounded relays; opt-in capture mode')
+                      help='real pool + time.home.arpa, bounded relays; opt-in capture mode')
     mode.add_argument('--lan-tap', metavar='IFACE',
                       help='preconfigured LAN TAP: real DHCP, DNS, mDNS and NTP; one boot')
+    mode.add_argument('--live-net', action='store_true',
+                      help='the live network through QEMU\'s user-mode NAT: real DNS and NTP, '
+                      'no lab or added delay; one boot (live_net.py)')
     return ap.parse_args(argv)
 
 
@@ -339,83 +346,6 @@ def delay_link(sh, device='tap0', delay_ms=LAB_DELAY_MS):
     sh('tc', 'qdisc', 'add', 'dev', device, 'root', 'netem', 'delay', '%dms' % delay_ms)
 
 
-class Http1:
-    """HTTP/1.1 requests on one kept-alive connection to ADDR's port 80."""
-
-    def __init__(self, addr):
-        self.conn = http.client.HTTPConnection(addr, 80, timeout=20)
-
-    def request(self, method, path, body):
-        fields = {'Host': HOST, 'Accept': 'text/html'}
-        data = None
-        if body is not None:
-            data = json.dumps(body).encode()
-            fields['Content-Type'] = 'application/json'
-        self.conn.request(method, path, body=data, headers=fields)
-        response = self.conn.getresponse()
-        return response.status, response.read().decode('utf-8', 'replace')
-
-
-class Http2:
-    """HTTP/2 requests as streams of one connection to ADDR's port 443, opened at the
-    first call. The certificate is checked by its fingerprint, FINGERPRINT(der) against
-    WANTED (the one the console printed), on that connection's own handshake: a second
-    handshake to fetch it would put a line of its own on the screen."""
-
-    def __init__(self, addr, wanted, fingerprint):
-        self.addr, self.wanted, self.fingerprint, self.conn = addr, wanted, fingerprint, None
-
-    def requests(self, batch):
-        if self.conn is None:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE  # checked by its fingerprint below
-            context.minimum_version = ssl.TLSVersion.TLSv1_3
-            context.set_alpn_protocols(['h2'])
-            raw = socket.create_connection((self.addr, 443), timeout=20)
-            sock = context.wrap_socket(raw)
-            got = self.fingerprint(sock.getpeercert(binary_form=True))
-            if got != self.wanted:
-                raise RuntimeError('the certificate is %s, the console printed %s' %
-                                   (got, self.wanted))
-            if sock.selected_alpn_protocol() != 'h2':
-                raise RuntimeError('ALPN chose %r, not h2' % sock.selected_alpn_protocol())
-            self.conn = h2.Connection(sock, HOST)
-        streams = []
-        for method, path, body in batch:
-            fields = [('accept', 'application/json')]
-            data = None
-            if body is not None:
-                data = json.dumps(body).encode()
-                fields.append(('content-type', 'application/json'))
-            streams.append(self.conn.send(method, path, data, fields))
-        statuses = self.conn.wait(streams)
-        return [statuses[s] for s in streams]
-
-
-class Http3:
-    """HTTP/3 GETs, each batch at once on a QUIC connection of its own to ADDR's UDP port
-    443 (h3_fetch.fetch: h3_client.py run by INTERPRETER, aioquic's Python), the leaf's key
-    pinned to PIN, the one the console printed. Each asks for JSON, as Http2 does; a batch
-    names each path once (the client's answers are by path)."""
-
-    def __init__(self, addr, pin, interpreter, fetch=h3_fetch.fetch):
-        self.addr, self.pin, self.interpreter, self.fetch = addr, pin, interpreter, fetch
-
-    def requests(self, batch):
-        paths = []
-        for method, path, body in batch:
-            if method != 'GET' or body is not None:
-                raise RuntimeError('h3 %s %s: the HTTP/3 client sends only GETs' % (method, path))
-            paths.append(path + '|application/json')
-        if len(set(paths)) != len(paths):
-            raise RuntimeError('h3: a path twice in one batch: %r' % [p for _, p, _ in batch])
-        answers, why = self.fetch(self.interpreter, self.addr, 443, self.pin, paths)
-        if why:
-            raise RuntimeError('h3: %s' % why)
-        return [answers[p][0] for p in paths]
-
-
 def build_note(run=subprocess.run):
     """The build the pictures came from: the commit, and whether the tree had changes."""
     head = run(['git', '-C', ROOT, 'rev-parse', '--short=12', 'HEAD'], capture_output=True,
@@ -432,16 +362,18 @@ def start_note(locked, load):
         load)
 
 
-def captions(shots, build, display, page_width, day, sizes, load):
+def captions(shots, build, display, page_width, day, sizes, load, mode='fixture'):
     """docs/README.md: each picture named and captioned, with the build and run it came
-    from. SIZES: {file: bytes}; LOAD: the run's lock and load, as a phrase."""
+    from, a caption's {network} the network of MODE (live_net.network). SIZES: {file:
+    bytes}; LOAD: the run's lock and load, as a phrase."""
     lines = ['# hello-web screenshots', '',
              'Taken by `tools/screenshots/screenshots.py` (rerun it to retake them) on %s, '
              'from hello_web on %s built at %s: the display at %dx%d under QEMU, the error '
              'pages in a headless browser %d pixels wide; %s. Generated: do not edit by hand.'
              % (day, PRESET, build, display[0], display[1], page_width, load), '']
     for name, _, caption in shots:
-        lines += ['- `%s` (%d bytes): %s' % (name, sizes[name], caption)]
+        lines += ['- `%s` (%d bytes): %s' % (name, sizes[name], caption.replace(
+            '{network}', live_net.network(mode, LAB_DELAY_MS)))]
     return '\n'.join(lines) + '\n'
 
 
@@ -589,33 +521,30 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
-class HeldStream:
-    """GET PATH on port 80 of ADDR, its response head read and its body left unread, for as
-    long as the `with` lasts; closed at its end. A status other than 200 is a RuntimeError."""
-
-    def __init__(self, addr, path, connect=http.client.HTTPConnection):
-        self.addr, self.path, self.connect, self.conn = addr, path, connect, None
-
-    def __enter__(self):
-        self.conn = self.connect(self.addr, timeout=20)
-        self.conn.request('GET', self.path, headers={'Accept': 'text/event-stream'})
-        status = self.conn.getresponse().status
-        if status != 200:
-            self.conn.close()
-            raise RuntimeError('GET %s: %d' % (self.path, status))
-        return self
-
-    def __exit__(self, *exc):
-        self.conn.close()
-        return False
+def live(args):
+    """Whether ARGS take the pictures on a real network (any of the three live modes)."""
+    return bool(args.live_ntp or args.lan_tap or args.live_net)
 
 
-def drive_before_ensemble(out, args, addr, secure, quic):
-    """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
+def pacing(args, phase):
+    """Seconds between screendumps in PHASE ('boot', 'traffic' or 'settle'): ARGS'
+    --boot-interval, --interval or --settle-interval. Every frame costs about as much (the
+    waterfall and the status bar change on each, so its box is most of the screen), so
+    MAX_GIF_BYTES bounds their number: the traffic gets them most often."""
+    return {'boot': args.boot_interval, 'traffic': args.interval,
+            'settle': args.settle_interval}[phase]
+
+
+def drive_before_ensemble(out, args, addr, secure, quic, port=80, recorder=None):
+    """Drive ready HTTP services before waiting for the final NTP ensemble picture: the
+    HTTP/1.1 client and the held streams to ADDR's PORT, SECURE's and QUIC's requests;
+    RECORDER (a Recorder) at the traffic's pacing, then at the settling's."""
+    if recorder:
+        recorder.interval = pacing(args, 'traffic')
     traffic = time.monotonic()
     first_request = None
     first_response = None
-    client = Http1(addr)
+    client = Http1(addr, port)
 
     def request(*params):
         nonlocal first_request, first_response
@@ -631,16 +560,19 @@ def drive_before_ensemble(out, args, addr, secure, quic):
     # display, live lines pinned at the foot, and their bars growing in the waterfall).
     # Each half's HTTP/1.1, HTTP/2 and HTTP/3 clients run at once (drive_together).
     half = len(TRAFFIC) // 2
-    with HeldStream(addr, '/log'):
+    with HeldStream(addr, '/log', port=port):
         kept = drive_together(TRAFFIC[:half], request, secure.requests, quic.requests)
-        with HeldStream(addr, '/log'):
+        with HeldStream(addr, '/log', port=port):
             kept.update(drive_together(TRAFFIC[half:], request, secure.requests,
                                        quic.requests))
     traffic_end = time.monotonic()
-    if args.live_ntp or args.lan_tap:
+    if recorder:
+        recorder.interval = pacing(args, 'settle')
+    if live(args):
         wait_for(out, r' ntp  ensemble acquired: ', 120)
         wait_for(out, r' ntp  ensemble refined: ', 180)
-        queried = set(re.findall(r' ntp  (\S+) queried', lab.plain(out)))
+        # A query's start line (web-host's event_log.hpp: "query {server}").
+        queried = set(re.findall(r' ntp  > #\d+ query (\S+)', lab.plain(out)))
         if len(queried) < 2:
             raise RuntimeError('live capture needs query log lines for distinct servers')
     return kept, traffic, first_response, traffic_end, first_request
@@ -656,14 +588,17 @@ def boot(args, tmp, shell, interpreter):
     out = qemu_run.output_file()
     display = 'VGA,xres=%d,yres=%d' % args.display
     command = lab.boot_command(args.image, 'x86_64', tmp, display)
+    forwarded = live_net.ports() if args.live_net else None
     if args.lan_tap:
         pos = command.index('-netdev') + 1
         command[pos] = 'tap,id=n0,ifname=%s,script=no,downscript=no' % args.lan_tap
+    elif forwarded:
+        command[command.index('-netdev') + 1] = live_net.netdev(forwarded)
     boot_started = time.monotonic()
     guest = subprocess.Popen(command, stdout=out,
                              stderr=subprocess.STDOUT)
     recorder = Recorder(lambda path: lab.monitor(tmp, 'screendump ' + path), tmp,
-                        args.interval)
+                        pacing(args, 'boot'))
     try:
         # From the grid's first picture (the firmware's screen before it is not the log).
         # (text_grid's `display: WxH, N columns ...`, or web::zoned_display's `zoned`).
@@ -672,9 +607,9 @@ def boot(args, tmp, shell, interpreter):
         # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
         # the lease (DHCP's first message waits a random delay).
         addr = wait_for(out, r' dhcp address ([0-9.]+),', 60).group(1)
+        host, plain, tls, udp = live_net.reach(addr, forwarded)
         # NTP set the clock: the log's lines show UTC from then on.
-        wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ',
-                 120 if args.live_ntp or args.lan_tap else 60)
+        wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ', 120 if live(args) else 60)
         # NTP's first adjustment after the RTC's time (host_events::ntp_adjusted; mirrored in
         # hello_qemu_test.py's MOVED_LINE).
         if not re.search(r" I ntp  clock moved from the RTC's time to NTP's by ",
@@ -685,14 +620,14 @@ def boot(args, tmp, shell, interpreter):
         seen = self_signed_check.identity(lab.output(out))
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
-        secure = Http2(addr, seen[0], self_signed_check.fingerprint_of)
-        quic = Http3(addr, seen[1], interpreter)
+        secure = Http2(host, seen[0], self_signed_check.fingerprint_of, tls)
+        quic = Http3(host, seen[1], interpreter, port=udp)
         kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
-            out, args, addr, secure, quic)
+            out, args, host, secure, quic, plain, recorder)
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
                   'boot_to_ensemble_ready_s':
-                      time.monotonic() - boot_started if args.live_ntp or args.lan_tap else None}
+                      time.monotonic() - boot_started if live(args) else None}
         print('screenshots: timeline %s' % json.dumps(timing), flush=True)
         ppm = os.path.join(tmp, 'screen.ppm')
         ended = None
@@ -708,10 +643,11 @@ def boot(args, tmp, shell, interpreter):
             raise RuntimeError('the console never went quiet for a screendump')
         # The display is taken: the browser's own requests may scroll the log from here.
         with cdp.Browser(shell, args.dashboard_width, 600, os.path.join(tmp, 'profile')) as page:
-            kept['dashboard'] = shoot_dashboard(page, 'http://%s/' % addr, args.dashboard_width,
-                                                args.dashboard_wait, Http1(addr).request)
-        if args.live_ntp or args.lan_tap:
-            conn = http.client.HTTPConnection(addr, timeout=20)
+            kept['dashboard'] = shoot_dashboard(
+                page, 'http://%s:%d/' % (host, plain), args.dashboard_width,
+                args.dashboard_wait, Http1(host, plain).request)
+        if live(args):
+            conn = http.client.HTTPConnection(host, plain, timeout=20)
             try:
                 conn.request('GET', '/ntp', headers={'Accept': 'application/json'})
                 response = conn.getresponse()
@@ -725,21 +661,17 @@ def boot(args, tmp, shell, interpreter):
             if sum(s['state'] in ('selected', 'combined')
                    for s in kept['ntp']['sources']) < 2:
                 raise RuntimeError('live capture needs multiple contributing NTP sources')
-            if args.live_ntp:
-                local = next(p['address'] for p in json.loads(os.environ[live_ntp.ENV])
-                             if p['name'] == 'time.local')
-                if not any(s['server'] == local + ':123' and s.get('accepted', 0) > 0
-                           for s in kept['ntp']['sources']):
-                    raise RuntimeError('live capture needs an accepted time.local reply')
+            if args.live_net or args.live_ntp:
+                live_net.check_sources(kept['ntp'], args.resolved)
         return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
                 'traffic': traffic, 'traffic_end': traffic_end, 'timing': timing}
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
             f.write(lab.output(out))
-        if 'addr' in locals():
+        if 'host' in locals():
             try:
-                conn = http.client.HTTPConnection(addr, timeout=3)
+                conn = http.client.HTTPConnection(host, plain, timeout=3)
                 conn.request('GET', '/ntp', headers={'Accept': 'application/json'})
                 response = conn.getresponse()
                 with open(os.path.join(tmp, 'ntp-failed.json'), 'w') as f:
@@ -807,23 +739,25 @@ def http3_interpreter(traffic, find=lambda: h3_fetch.python()):
     return interpreter
 
 
-# In fixture mode, time.local's address: a second address of the lab's tap, where the same
-# chronyd answers as at pool.ntp.org's (HOST_ADDR), so the guest has a local NTP server as
-# the live modes do, and its lookup is not a DNS failure on the log. Outside dnsmasq's
+# In fixture mode, time.home.arpa's address: a second address of the lab's tap, where the
+# same chronyd answers as at pool.ntp.org's (HOST_ADDR), so the guest has a local NTP server
+# as the live modes do, and its lookup is not a DNS failure on the log. Outside dnsmasq's
 # DHCP range (netns.Dnsmasq's).
 LOCAL_NTP_ADDR = '192.168.100.3'
 
 
 def fixture_dns_records():
-    """dnsmasq's records for fixture mode's NTP names: pool.ntp.org at the lab's host and
-    time.local at LOCAL_NTP_ADDR (hello.cpp's web::ntp names)."""
-    return ['--host-record=pool.ntp.org,' + lab.HOST_ADDR,
-            '--host-record=time.local,' + LOCAL_NTP_ADDR]
+    """dnsmasq's records for fixture mode's NTP names (hello.cpp's web::ntp names,
+    live_net.POOL and LOCAL): the pool at the lab's host and the local server at
+    LOCAL_NTP_ADDR."""
+    return ['--host-record=%s,%s' % (live_net.POOL, lab.HOST_ADDR),
+            '--host-record=%s,%s' % (live_net.LOCAL, LOCAL_NTP_ADDR)]
 
 
 def take(args, optimizer):
-    """Boots the image in the lab (again while the console lacks NTP's first adjustment, up
-    to ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
+    """Boots the image in the lab, or on the network ARGS name (--lan-tap, --live-net),
+    again while the console lacks NTP's first adjustment (up to ATTEMPTS times, once in a
+    live mode), drives TRAFFIC and writes the pictures: {file: bytes}."""
     make, shell = browser(), headless_shell()
     if shell is None:
         raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
@@ -831,7 +765,9 @@ def take(args, optimizer):
     interpreter = http3_interpreter(TRAFFIC + DASHBOARD_TRAFFIC)
     peers = json.loads(os.environ.get(live_ntp.ENV, '[]'))
     peer = dns = transport = None
-    if not args.lan_tap:
+    # The lab's namespace, tap, delay, dnsmasq and chronyd: not on a real network.
+    in_lab = not (args.lan_tap or args.live_net)
+    if in_lab:
         lab.netns.reexec_in_netns(mount=True)
         lab.netns.setup_tap('tap0', lab.HOST_ADDR + '/24')
         delay_link(lab.netns.sh)
@@ -846,14 +782,14 @@ def take(args, optimizer):
         if peers:
             transport = live_ntp.Transport(peers)
             extra += live_ntp.dns_records(peers)
-        elif not args.lan_tap:
+        elif in_lab:
             lab.ntp_peer.own_run_chrony()
             peer = lab.ntp_peer.Chronyd(lab.HOST_ADDR, '192.168.100.0/24',
                                         also=(LOCAL_NTP_ADDR,))
             extra += fixture_dns_records()
-        if not args.lan_tap:
+        if in_lab:
             dns = lab.netns.Dnsmasq('tap0', dns_port=53, extra=extra)
-        attempts = 1 if args.live_ntp or args.lan_tap else ATTEMPTS
+        attempts = 1 if live(args) else ATTEMPTS
         for attempt in range(attempts):
             tmp = tempfile.mkdtemp(prefix='vtr-shots-')
             run = boot(args, tmp, shell, interpreter)
@@ -876,10 +812,15 @@ def take(args, optimizer):
     with open(os.path.join(args.out, 'capture-timing.json'), 'w') as f:
         json.dump(run['timing'], f, indent=2)
         f.write('\n')
-    if args.live_ntp or args.lan_tap:
-        audit = {'mode': 'lan-tap' if args.lan_tap else 'live-ntp-relay',
-                 'captured_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                 'transport': transport.report() if transport else [], 'ntp': run['kept']['ntp']}
+    if live(args):
+        captured = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if args.live_net:
+            audit = live_net.audit(args.resolved, run['kept']['ntp'], captured)
+        else:
+            audit = {'mode': 'lan-tap' if args.lan_tap else 'live-ntp-relay',
+                     'captured_utc': captured,
+                     'transport': transport.report() if transport else [],
+                     'ntp': run['kept']['ntp']}
         with open(os.path.join(args.out, 'ntp-capture.json'), 'w') as f:
             json.dump(audit, f, indent=2)
             f.write('\n')
@@ -928,6 +869,11 @@ def main(argv=None):
     if optimizer is None:
         sys.exit('screenshots: no PNG optimizer (oxipng, zopflipng or optipng): '
                  'tools/README.md says how to install oxipng')
+    if args.live_net:  # before the build and the lock, and again in the run under it
+        try:
+            args.resolved = live_net.resolve()
+        except RuntimeError as e:
+            sys.exit('screenshots: %s' % e)
     if not args.no_build and os.environ.get('VTR_IN_NETNS') != '1':
         subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check.py'), 'build',
                         '-p', PRESET, 'hello_web'], check=True)
@@ -939,26 +885,23 @@ def main(argv=None):
         os.environ[LOAD_ENV] = start_note(False, perf_lock.load())
     if args.live_ntp and live_ntp.ENV not in os.environ:
         sys.exit(live_ntp.launch([__file__] + list(argv) + ['--no-build']))
+    if args.live_ntp:  # the relayed peers, as the host resolved them (live_ntp.launch)
+        args.resolved = live_ntp.by_name(json.loads(os.environ[live_ntp.ENV]))
     try:
         sizes = take(args, optimizer)
     except RuntimeError as e:
         sys.exit('screenshots FAILED: %s' % e)
     day = datetime.date.today().isoformat()
     load = '%s and %.2f at the end' % (os.environ[LOAD_ENV], perf_lock.load())
+    mode = ('live-net' if args.live_net else 'lan-tap' if args.lan_tap else
+            'live-ntp' if args.live_ntp else 'fixture')
     text = captions(SHOTS, os.environ['VTR_SHOTS_BUILD'], args.display, args.page_width, day,
-                    sizes, load)
+                    sizes, load, mode)
     text += ('\nCapture timing: [capture-timing.json](capture-timing.json) records '
              'real boot-to-first-request and response seconds; ensemble readiness '
              'is null outside live modes. These are separate from GIF playback times.\n')
-    if args.live_ntp or args.lan_tap:
-        mode = ('the real LAN through a preconfigured TAP (DHCP, DNS, mDNS and NTP)'
-                if args.lan_tap else
-                'real pool.ntp.org peers and time.local through byte-for-byte UDP relays; '
-                'DHCP and mDNS remain in the isolated lab')
-        text += ('\nLive capture: %s. Peer addresses, request counts and the final /ntp '
-                 'response are in [ntp-capture.json](ntp-capture.json). No automatic '
-                 'live retries. Retake with `tools/screenshots/screenshots.py --live-ntp` '
-                 '(or `--lan-tap IFACE` on a prepared LAN).\n' % mode)
+    if live(args):
+        text += live_net.capture_note(mode)
     with open(os.path.join(args.out, 'README.md'), 'w') as f:
         f.write(text)
     print('screenshots: wrote %s' % ', '.join(os.path.join(args.out, n) for n in sizes))

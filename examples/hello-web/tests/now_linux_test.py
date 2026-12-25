@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """hello-web's /now on the Linux web host when its resolver gets no answer, a failure or a
 late answer for the NTP names (ctest hello_web_now_linux); hello_web_linux covers the names
-answered at once. hello.cpp's web::ntp asks for "time.local" and then "pool.ntp.org"
+answered at once. hello.cpp's web::ntp asks for "time.home.arpa" and then "pool.ntp.org"
 (ntp_service's name_type), each AAAA then A (dns::named_pool with web::ipv6). Five processes
 run at once in one unprivileged network namespace, each in a mount namespace of its own
 whose /etc/resolv.conf names its own name server (a DnsServer below, on lo), which answers
-time.local NXDOMAIN and pool.ntp.org as the run says:
+time.home.arpa NXDOMAIN and pool.ntp.org as the run says:
 
 - "nxdomain": NXDOMAIN (RFC 1035 4.1.1, RCODE 3), with --dns-timeout-ms 60000 (the most
   the option takes; the answers come at once);
@@ -59,7 +59,7 @@ import netns  # noqa: E402
 import run_dir  # noqa: E402
 
 TYPE_A, TYPE_AAAA = 1, 28
-LOCAL, POOL = 'time.local', 'pool.ntp.org'  # hello.cpp's web::ntp names: change both
+LOCAL, POOL = 'time.home.arpa', 'pool.ntp.org'  # hello.cpp's web::ntp names: change both
 # event_log.hpp's describe: change both.
 NXDOMAIN, TIMED_OUT, FAILED = 'no such name', 'timed out', 'server failure'
 NO_DATA = 'no records of the type'
@@ -129,7 +129,7 @@ def reply(msg, end, rcode, answer=None):
 
 
 class DnsServer:
-    """A name server on `addr` port 53 that answers time.local NXDOMAIN and pool.ntp.org as
+    """A name server on `addr` port 53 that answers time.home.arpa NXDOMAIN and pool.ntp.org as
     `pool` says (RUNS); questions() lists each (name, type) in arrival order, and
     pool_asked is set at the first pool.ntp.org question."""
 

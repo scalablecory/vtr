@@ -179,7 +179,7 @@ TEST_CASE("hello-web twin: the greeting and the items answer, an unknown item is
 
 TEST_CASE("hello-web twin: the local chrony name and pool form one four-source ensemble") {
   twin t(1, {}, hello_twin::four);
-  t.script.hosts[0].name = "time.local";
+  t.script.hosts[0].name = "time.home.arpa";
   REQUIRE(t.synchronize());
   REQUIRE(t.sim.run_until(
       [&] {
@@ -200,7 +200,7 @@ TEST_CASE("hello-web twin: the local chrony name and pool form one four-source e
 
 TEST_CASE("hello-web twin: local chrony can supply time when the pool name is missing") {
   twin t(1, {}, {ntp_role::answer});
-  t.script.hosts[0].name = "time.local";
+  t.script.hosts[0].name = "time.home.arpa";
   REQUIRE(t.synchronize());
   const auto status = t.status();
   CHECK_EQ(status.source_count, 1u);
@@ -881,7 +881,8 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
   CHECK(t.logged_line("W dns A pool.ntp.org:").starts_with("W dns A pool.ntp.org: no such name "));
-  CHECK(t.logged_line("W dns A time.local:").starts_with("W dns A time.local: no such name "));
+  CHECK(t.logged_line("W dns A time.home.arpa:")
+            .starts_with("W dns A time.home.arpa: no such name "));
   CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 

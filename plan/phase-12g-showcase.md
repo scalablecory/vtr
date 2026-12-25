@@ -1967,11 +1967,33 @@ line), each part's absence still proven by a footprint gate.
           change): DHCP and the DNS forwarder are QEMU's, every lookup and query goes out
           to the real network. What that mode does not carry (mDNS on the LAN, the LAN's
           IPv6) is said in the captions; `--lan-tap` stays for a wired bridge.
-      - [ ] `screenshots.py --live-net`: the user-mode network with host forwards for the
-            driven HTTP/1.1, HTTP/2 and HTTP/3 traffic; no lab, relay or netem; one boot;
-            the NTP request bound of the ordinary poll schedule; refuses when either name
-            does not resolve on the host first.
-      - [ ] hello.cpp, the lab fixtures and the tests name `time.home.arpa`.
+      - [x] `screenshots.py --live-net` (`tools/screenshots/live_net.py`): QEMU's user-mode
+            network with loopback forwards for the driven HTTP/1.1, HTTP/2 and HTTP/3
+            traffic (the clients moved to `clients.py`, each taking a port); no lab,
+            relay or netem; one boot; the NTP request bound of the ordinary poll schedule;
+            refuses before the build when either name does not resolve on the host, and
+            after the traffic unless time.home.arpa and two pool sources had replies
+            accepted (`check_sources`, which `--live-ntp` now uses too); ntp-capture.json
+            records the mode, the host's answers and the final /ntp with LAN addresses
+            redacted. The frames are paced by phase (`--boot-interval` 0.75 s,
+            `--interval` 0.25 s in the traffic, `--settle-interval` 4 s after it): a live
+            capture waits about a minute for the ensemble's refinement, and at one pace
+            the trial's GIF was 1,777,764 bytes, over the 1,000,000 cap. The live modes'
+            check for distinct servers' queries read the log's form before operations
+            (`N queried`) and now reads a query's start line. On this host's trial boot
+            QEMU's network left no warning: mDNS probes and announces with nobody to
+            answer, and the guest's second IPv6 address is QEMU's fec0::/64. Tests:
+            `test_screenshots_live_net.py` (17 cases), 13 new cases in
+            `test_screenshots.py` (the boot's forwards and pacing, the refusals, the
+            captions) and one in `test_screenshots_live_ntp.py`; 43 new mutation entries
+            in `tools/tests/screenshots_mutations.json`, all killed.
+      - [x] hello.cpp, the lab fixtures and the tests name `time.home.arpa`: hello.cpp,
+            the screenshots lab's dnsmasq record, the twin's cases, `now_linux_test.py`,
+            the live-ntp relay's names, the showcase's and README's excerpts, the website's
+            expected keys and its NTP rows.
+        - [ ] `libraries/core/log`'s operation test and `libraries/media/canvas`'s
+              zoned-display example, guide and screen fixture still show `time.local` as a
+              sample server name; they do not name hello.cpp's server, and were left.
       - [ ] The GIF, event-log.png and the dashboard retaken with it in a quiet window;
             captions in the README, the showcase and SHOTS say it is a live network,
             with real pool addresses and the local server, and no added delay.

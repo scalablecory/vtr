@@ -142,7 +142,7 @@ int vtr::platform::app_main() noexcept {
     web::https{},
     web::h2{},
     web::h3{},
-    web::ntp("pool.ntp.org", {.local = "time.local"}),
+    web::ntp("pool.ntp.org", {.local = "time.home.arpa"}),
     web::stability{},
     web::metrics{},
     web::mdns("vtr"),
