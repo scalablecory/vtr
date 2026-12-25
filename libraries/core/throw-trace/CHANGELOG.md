@@ -11,9 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   "A child of `fork()` starts with the entries that other threads had taken."
 - A usage guide (`USAGE.md`) and three examples whose output is tested, on Linux. The
   per-test list moved from the README to `tests/README.md`.
-- Known hazards, now in the README; the code is as it was:
+- Known hazard, now in the README; the code is as it was:
   "An address outside the program can get a wrong name."
-  "Some of an application's functions are classed as the platform's."
+- Fix (`trace_names.py`): a function that begins with an inlined call is classed by its
+  own file, so an application's `main` is the application's; and a coroutine without
+  parameters is `bill()` in GCC's builds too, not `bill(...)`.
 - On Windows every throw is traced as elsewhere, with `vtr::throw-trace-capture`, which links
   `throw-trace-windows` there (decision 0230). `hosted_slots` is 32 on Windows. `captures`
   is true everywhere.
