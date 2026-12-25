@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A Pi program names its SD controller now**: `sdhci::host<sdhci::bcm2835_emmc<Bus>>` in
+  place of `sdhci::host<Bus>`, for the chip's wait between two writes to a register. Without
+  the name it works in QEMU and may fail on a Pi 1 to 3 or Zero. Every program in the tree is
+  turned. The other controllers no longer have the wait: `web_app_rpi_3b` is 2 KB smaller.
+  `tmp117.hpp`'s `measure()` could give an earlier conversion as the new one; that is mended.
+- **Three rules that the driver batches suggest for `.claude/rules/drivers.md`**: on reset,
+  failure or shutdown a driver releases everything first and then resumes, by copied
+  identifiers, since a resumed caller may start a request or destroy the driver (four drivers
+  had it wrong); a workaround for one chip is a property of its bus or host type, so the
+  others pay nothing; and Linux's driver for the chip is read before its model is written.
 - **A `sync()` of `fat` or `exfat` that succeeds after a failed one is true now** (decision
   0241, auto-accepted): the volume writes again what it still holds, or says the new error
   `writes_lost` until `abandon()` and a new mount. A `switch` over either `error` needs a case

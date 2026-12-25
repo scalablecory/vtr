@@ -7,10 +7,13 @@ it frames, and it gives you the ones that arrive. On top you use frames yourself
 [network stack](../../libraries/net/netstack/README.md) there and have addresses and
 sockets.
 
-**On a Pi that runs Linux, use Linux.** Its driver, `smsc95xx`, has met millions of these
-chips. Without Linux, [Circle](https://github.com/rsta2/circle) and U-Boot have drivers
-for it that run on real Pis. Take this one for a program that uses this repository's
-coroutines or its network stack, or to run your program against a model on your PC first.
+When the chip fails, it is started again without your doing anything, and your tasks go on
+where they were waiting. And you can pull that cable at your PC, in a test, on a model of
+the Pi's network socket.
+
+That is for a program that has the Pi to itself. Linux's driver, `smsc95xx`, has met
+millions of these chips. Without Linux, [Circle](https://github.com/rsta2/circle) and
+U-Boot have drivers for it that run on real Pis.
 
 Where it works today:
 
@@ -184,6 +187,11 @@ vtr::task<bool> wake(Socket& socket, vtr::buffer_pool& buffers, vtr::exec::execu
 - **`when_any` runs all five until one ends.** It then asks the others to end, through
   `stop`, and waits until they have. So the program ends when a frame has come, or after
   the minute. A hub that does not answer can add five seconds.
+- **To send or receive allocates nothing,** but each task has its frame on the heap. While
+  all is quiet, the card's two hold about 1,600 and 400 bytes with Clang 20, and 1,700 and
+  630 with GCC 14. While the chip starts, `keeper` awaits `card.start()`, whose frame
+  alone has 3,808 and 1,248. `wake` itself has 2,592 and 288, and your three tasks at most
+  544 and 776 each.
 - **While the chip is gone, `receive` and `try_transmit` throw** a `vtr::failure`. That is
   so before the first start, too. Wait a little and try again, as `hear` does: the wait is
   needed, because a `receive` on a chip that is gone fails at once.

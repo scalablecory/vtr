@@ -8,10 +8,13 @@ that is in every Raspberry Pi up to the 3 and in the Zeros.
 [`usb`](../../libraries/platform/usb/USAGE.md) knows the keyboards, sticks and network
 adapters on top.
 
-**On a Pi that runs Linux, use Linux.** All of this is there, tried on millions of
-boards. Without Linux, [Circle](https://github.com/rsta2/circle) has a driver for this
-controller that has met real Pis for years. This one is for a program that uses this
-repository's coroutines, or wants its USB code tested on a PC.
+Your program meets a device in a few lines, one `co_await` after the other, and goes on
+with its other work while the device thinks. And you can plug in, type and pull out at
+your PC, in a test, on a model of the Pi's controller and hub.
+
+That is for a program that has the Pi to itself. Linux has all of this, tried on millions
+of boards. Without Linux, [Circle](https://github.com/rsta2/circle) has a driver for this
+controller that has met real Pis for years.
 
 Where it works today:
 
@@ -152,6 +155,10 @@ vtr::task<vtr::io::result<void>> start_hub(Hub& hub, vtr::usb::device& board) {
 - **Which functions take what:** what looks for a device takes the hub, and what then
   talks to it takes `hub.host()`, the controller. A program that uses the device
   afterwards keeps its `vtr::usb::device`, one for each.
+- **The controller's driver allocates nothing, and has no coroutines. `usb`'s calls are
+  coroutines:** their frames come from the heap, and go back when the call is done. The
+  largest here, `enumerate_port`'s, has 2,536 bytes with Clang 20. GCC 14 makes more and
+  smaller ones, of 816 bytes at most.
 - `not_connected` from a socket means that it is empty, or that the hub itself is lost.
   `hub.host().port()`, the controller's own port, tells the two apart.
 - `scratch` is memory from the pool. When there is no more, it is empty, and the call that
