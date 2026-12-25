@@ -35,8 +35,8 @@ foreach(example dhcp6_names dhcp6_app_test dhcp6_watch dhcp6_losses)
 endforeach()
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
 set(dhcp6_cost_output "")
-if(CMAKE_CXX_FLAGS OR WIN32)
-  # no output: a sanitizer's frames, or Windows'
+if(CMAKE_CXX_FLAGS OR WIN32 OR CMAKE_CROSSCOMPILING)
+  # no output: a sanitizer's frames, Windows', or another processor's
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
   set(dhcp6_cost_output OUTPUT examples/dhcp6_cost.gcc.out)
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
