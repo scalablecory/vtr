@@ -1,6 +1,7 @@
 // The handler of http2_first.cpp and http2_test.cpp: a weather station's reading, and its
 // log of as many rows as asked for, written as the client takes it. One handler for
-// HTTP/1.1 and HTTP/2 alike: `Body` and `Out` are each server's own types.
+// HTTP/1.1 and HTTP/2 alike: `Body` and `Out` are each server's own types. Mirrored in
+// libraries/net/http3/examples/station.hpp, which serves it over HTTP/3: change both.
 #pragma once
 
 #include <charconv>

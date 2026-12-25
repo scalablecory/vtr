@@ -14,7 +14,21 @@ vtr_test(NAME http3_pulled_test SOURCES tests/http3_pulled_test.cpp DEPS http3 r
 vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)
 vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
-vtr_example(NAME http3_hello SOURCES examples/hello.cpp DEPS http3 RUN FOOTPRINT http3)
+# HTTP/3 driven from a loop of one's own over quic's in-memory link: the footprint gate's
+# program.
+vtr_example(NAME http3_connection SOURCES examples/http3_connection.cpp DEPS http3
+  OUTPUT examples/http3_connection.out FOOTPRINT http3)
+# The guide's first program: a weather station over HTTP/3 on io_uring, asked by curl with
+# HTTP/3 (skipped without it).
+vtr_example(NAME http3_first SOURCES examples/http3_first.cpp examples/station.hpp
+  DEPS http3 http uring executor pools random-linux x509 OUTPUT examples/http3_first.out
+  DRIVER examples/http3_first.py)
+if(TARGET http3_first AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  set_tests_properties(http3_first_runs PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+# The same handler tested over simulated datagrams, the handshake's double and virtual time.
+vtr_example(NAME http3_test SOURCES examples/http3_test.cpp examples/station.hpp
+  DEPS http3 http executor pools simulation random OUTPUT examples/http3_test.out)
 vtr_fuzz(NAME http3_frame_fuzz SOURCES fuzz/http3_frame_fuzz.cpp DEPS http3
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # The server connection over quic's in-memory harness: what a client writes on its streams.

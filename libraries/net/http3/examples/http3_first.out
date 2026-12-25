@@ -1,0 +1,21 @@
+GET /reading
+  21.4 C, 48 %, 1013 hPa
+  3 200 text/plain; charset=utf-8 23 bytes
+GET /log?rows=3
+  0,15.0
+  1,16.1
+  2,17.2
+  3 200 text/csv 21 bytes
+GET /log?rows=100000
+  3 200 text/csv 1088890 bytes
+  every row as written: yes
+GET /log?rows=1000000 and /reading at once, on one connection
+  the log: 11888890 bytes
+  the reading ended first: yes
+  connections opened: 1
+GET /log?rows=many
+  404
+POST /reading
+  405 allow: GET
+GET /reading, not trusting the authority
+  curl exit 60: certificate refused
