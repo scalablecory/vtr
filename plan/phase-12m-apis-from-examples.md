@@ -773,6 +773,7 @@ Each batch of 12l appends its components' items under its own heading below.
         it an informed demo. It waits for a real user.
   - [ ] Student's t distribution, for the average of a few measurements and for the range
         of a fit's answer.
+  - [ ] `fmath.hpp` split by topic, before anything else is added to it.
   - [ ] Nobody has timed the functions for `float` on a chip without `double`; phase 15's
         boards can.
 - [x] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers

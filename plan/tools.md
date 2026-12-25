@@ -2675,6 +2675,12 @@ Done:
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
+  runs check-deps on the headers of a commit, and names a changed `.cpp` that no compile
+  command holds; `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
+  adds with both compilers at `-Os`, for decision records; `usage.py status` without a name
+  says that a name gives the reasons for a FAIL; `tools/README.md` shows
+  `check.py test --component-set A,B`, the changed components on a preset that has them.
 - [ ] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
   49 s for 938 headers with ten jobs, less for the changed ones, so it fits a gate.
   `consumer_every_library` includes them one after another, which hides what an earlier one
