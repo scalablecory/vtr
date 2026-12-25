@@ -684,18 +684,18 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
         `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
 - [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
-      image, and an exception that is too large found by the build. Target example:
-      examples/cxxabi_target.cpp (new): the coffee machine without exception classes of
-      its own.
+      image. Target example: examples/cxxabi_target.cpp (new): the coffee machine without
+      exception classes of its own.
       - `const char* what() const noexcept override { return "the pump does not turn"; }`
         breaks 4: wanted `throw std::runtime_error("the pump does not turn");`. libstdc++
         keeps its text in a counted string from the heap.
-      - "Throwing an object larger than" breaks 4: wanted a build that fails. The size is
-        an argument of `__cxa_allocate_exception`, a constant in the object code.
-      - "`slots_per_core` exceptions in flight" breaks 3: wanted a setting of the image.
       - Holds 1: it is the language; nothing of vtr's is in the example.
-      - Holds 2: a limit that is passed ends the program with its name.
+      - Holds 2: a throw with no memory and no slot left ends the program with that text.
+      - Holds 3: the number and the size of exceptions have no limit to set.
       - Holds 5: the example includes only `<exception>`.
+  - [x] An exception that is large, or thrown while others are kept, comes from memory,
+        and slots are left for when there is none (decision 0257 item 18), in place of a
+        setting for the slots and a build that refuses a large one.
 - [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
       call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
       charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line

@@ -41,6 +41,16 @@ void vtr::alloc::give_system_chunks(void* p, std::size_t bytes) noexcept {
   vtr::platform::memory().deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
 }
 
+// An exception's memory when it lies in no slot (vtr/cxxabi/runtime.hpp).
+// Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
+extern "C" void* vtr_exception_take(std::size_t bytes) noexcept {
+  return vtr::alloc::default_pool::allocate(bytes, 16);
+}
+extern "C" void vtr_exception_give(void* memory, std::size_t bytes) noexcept {
+  vtr::alloc::default_pool::deallocate(memory, bytes, 16);
+}
+
 namespace vtr::platform {
 frame_counters default_frames() noexcept {
   const auto s = alloc::default_pool::stats();

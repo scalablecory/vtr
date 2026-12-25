@@ -10,11 +10,10 @@
 // last one to finish resumes the parent. Separate header so code that does not use it
 // carries none of it.
 //
-// A task that throws (decision 0096 item 16): when_all keeps the first exception, still
-// waits for every task to finish, then rethrows it from the await; later exceptions are
-// released unseen, so it holds at most one of the core's exception slots. It owns no
-// cancellation source, so the other tasks run on. exec::when_all (vtr/exec/when_all.hpp)
-// hands them a token and stops them.
+// A task that throws (decision 0096 item 16): when_all keeps the first exception, still waits for
+// every task to finish, then rethrows it from the await; later exceptions are released unseen, so
+// it holds at most one exception. It owns no cancellation source, so the other tasks run on.
+// exec::when_all (vtr/exec/when_all.hpp) hands them a token and stops them.
 //
 // Allocates one frame for each task, beside the task's own: from the default pool, or, with
 // `when_all(std::allocator_arg, frames, ...)`, from `frames`. The tasks' own frames Clang

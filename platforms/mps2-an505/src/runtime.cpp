@@ -27,6 +27,15 @@ static_assert(
 // refers to a symbol nothing defines, and the image does not link.
 VTR_ALLOC_DEFINE_CONFIG;
 
+// An exception's memory when it lies in no slot (vtr/cxxabi/runtime.hpp).
+// Mirrored in platforms/uefi-common/src/runtime.cpp: change both.
+extern "C" void* vtr_exception_take(std::size_t bytes) noexcept {
+  return vtr::alloc::default_pool::allocate(bytes, 16);
+}
+extern "C" void vtr_exception_give(void* memory, std::size_t bytes) noexcept {
+  vtr::alloc::default_pool::deallocate(memory, bytes, 16);
+}
+
 namespace vtr::platform {
 namespace detail {
 // At reset, before any allocation (startup.cpp).

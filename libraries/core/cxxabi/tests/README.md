@@ -10,8 +10,9 @@ Over hand-written LSDAs (`cxxabi_*_test.cpp`): every header field and encoding, 
 call-site search at each boundary, action chains (stop, loop bound, displacements outside
 the table), type entries (pc-relative, indirect, catch-all zero), specifications at their
 bound, every truncation; the decision for each clause kind, order, foreign exceptions,
-forced unwinds and table failures; the pool, caught stack, reference counts, dependent
-exceptions, rethrow, foreign exceptions and the core check. `cxxabi_rtti_test` takes the
+forced unwinds and table failures; the slots, memory that a case may refuse, the caught
+list, reference counts, dependent exceptions, rethrow, foreign exceptions and the core
+check. `cxxabi_rtti_test` takes the
 RTTI case table's answers from libsupc++ and checks them in as `rtti_expected.hpp`.
 
 ## In images
@@ -23,12 +24,15 @@ RTTI case table's answers from libsupc++ and checks them in as `rtti_expected.hp
   unwinds, a thrown type-info whose name is an unmerged copy. It checks that three LSDA
   offsets that wrap a 32-bit `size_t` are refused, and runs the RTTI case table
   (`testing/rtti_cases.hpp`, 91 casts, `typeid`s and catches over 11 hierarchies).
-- Eight more images end in their panics: `std::terminate`, pool exhaustion, each bound of
-  the type-info walk, a cast of an object with no vtable, a throw through a frame with no
-  table.
+- Ten more images end in their panics: `std::terminate`, a fifth exception with no memory
+  left, one too large for a slot with no memory left, each bound of the type-info walk, a
+  cast of an object with no vtable, a throw through a frame with no table and one out of a
+  `noexcept` function.
 - `freestanding_link_probe` throws and catches in every no-OS preset.
 - `throw_causes_qemu` (throw-trace's) nests two `std::throw_with_nested` wraps on all five.
-- `throw_lifetime_capacity_refused` rejects, on all five, a six-slot accessor linked
-  against the five-slot stress archive
-  (`tests/freestanding/exception_capacity_refused.cpp`).
+- `throw_lifetime_qemu` (`tests/freestanding/throw_lifetime.cpp`), on all five: forty
+  exceptions held while others come and go, each thrown again; one of 1000 bytes; twelve
+  handlers inside each other; then every piece of the page heap taken, and small
+  exceptions, `std::bad_alloc` and a rethrow still have their slots; at the end nothing is
+  left over. Each has its trace throughout.
 - `guides_qemu` boots the usage guide's coffee machine on kvm-x86_64.

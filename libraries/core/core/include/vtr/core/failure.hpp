@@ -319,7 +319,7 @@ public:
 
 // What a kind must be to be thrown: one of the eight, nothing it owns, and at most 24 bytes
 // beside its std::exception (a vtable pointer, but in Microsoft's library), so that it
-// fits one slot of the no-OS exception pool with room to spare (decision 0096 item 9).
+// fits an image's exception slot, which is there when no memory is (decision 0257 item 18).
 template <class Kind>
 concept failure_kind =
     std::derived_from<Kind, failure> && std::is_final_v<Kind> &&

@@ -73,7 +73,8 @@ target_link_options(vtr_throw_trace_capture INTERFACE LINKER:--wrap=vtr_coro_kee
 if(VTR_FREESTANDING)
   target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace)
   target_link_options(vtr_throw_trace_capture INTERFACE
-    LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
+    LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception
+    LINKER:--wrap=vtr_exception_take LINKER:--wrap=vtr_exception_give)
 else()
   vtr_require(throw-trace-linux)
   target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace_linux_capture)

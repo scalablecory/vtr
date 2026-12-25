@@ -105,21 +105,24 @@ Footprint gate: `throw-trace_footprint`.
   Windows capture; not for applications.
 
 ## Ownership, cancellation, allocation
-Images have one static record per exception slot per configured core. Linux has
-`hosted_slots` (16) static records shared by all threads, and Windows 32, since a held or
-rethrown exception is a copy there with a record of its own. When all are taken, a throw
-takes a block of memory for more from the system (`mmap`, 16 KiB; `VirtualAlloc`, 64 KiB),
-which the process keeps. Neither recording nor printing takes memory from a heap, but for
-DbgHelp's on Windows. `print` calls the callable with no lock held. On Linux there is no
-lock, and a throw, `find` and an exception's release wait for no other thread: they work
-in a signal handler, whatever its thread was doing, and in a child of `fork()`, which has
-none of the other threads. (What the C++ runtime and `malloc` do in these places is
-theirs.) Windows' table is under a lock, held for a few steps. On Linux the throw installs
-a destructor trampoline only when it has a record; final release frees the entry before
-invoking the original destructor. Null destructors and destructors that themselves throw
-and catch are supported. `find` returns a copy, including when an exception_ptr crosses
-threads or outlives the thread that threw it. `cause_of` and `print` take no exception
-from the C++ runtime (in an image, no pool slot): they ask its type information, and on
+Images have one static record per exception slot per configured core. An exception that
+lies in no slot (`cxxabi`) has its record in the same piece of memory, so the trace comes
+and goes with it. Where the piece would have room only for the exception, it goes without
+a trace, and `stats::dropped` counts it. Linux has `hosted_slots` (16) static records
+shared by all threads, and Windows 32, since a held or rethrown exception is a copy there
+with a record of its own. When all are taken, a throw takes a block of memory for more
+from the system (`mmap`, 16 KiB; `VirtualAlloc`, 64 KiB), which the process keeps. Neither
+recording nor printing takes memory from a heap, but for DbgHelp's on Windows. `print`
+calls the callable with no lock held. On Linux there is no lock, and a throw, `find` and
+an exception's release wait for no other thread: they work in a signal handler, whatever
+its thread was doing, and in a child of `fork()`, which has none of the other threads.
+(What the C++ runtime and `malloc` do in these places is theirs.) Windows' table is under
+a lock, held for a few steps. On Linux the throw installs a destructor trampoline only
+when it has a record; final release frees the entry before invoking the original
+destructor. Null destructors and destructors that themselves throw and catch are
+supported. `find` returns a copy, including when an exception_ptr crosses threads or
+outlives the thread that threw it. `cause_of` and `print` take no exception from the C++
+runtime (in an image, neither memory nor a slot): they ask its type information, and on
 Windows the throw's own record, where the cause is. The cause it returns is the nest's own
 object, valid while the outer exception lives.
 
@@ -127,7 +130,7 @@ object, valid while the outer exception lives.
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
 throws what it was given. A stack the unwinder cannot walk past a frame ends the trace
 there (fewer frames, not an error). `find` answers `std::nullopt` for an exception never
-thrown, or for whose record a hosted throw found no memory. `print` and `print_uncaught`
+thrown, or for whose record the throw found no memory. `print` and `print_uncaught`
 are `noexcept`: what the callable throws ends the printing there and goes no further,
 since a log that fails must not replace the failure it reports. That `catch (...)`, in
 `print.hpp`, is the library's one conversion boundary.
@@ -135,10 +138,8 @@ since a log that fails must not replace the failure it reports. That `catch (...
 ## Limits and frames
 - `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`;
   a longer chain of awaiting coroutines likewise, `awaited_truncated`.
-- `slots` (4) records per core in ordinary images: the exception pool's four per core
-  (decision 0096 item 9). A test-only typed five-slot runtime provisions the lifetime
-  stress image; it does not change ordinary images.
-- On Linux and Windows the number of live traced exceptions is limited by memory alone. A
+- `slots` (4) static records per core in an image, as many as `cxxabi` has slots.
+- The number of live traced exceptions is limited by memory alone. A
   throw that finds none for its record goes on without a trace; `stats::dropped` counts
   it, and `print` says so. A lookup reads the records one after the other, so it takes
   longer the more exceptions the program has held at once.
@@ -194,15 +195,15 @@ since a log that fails must not replace the failure it reports. That `catch (...
   PDB (`throw-trace-windows`'s README says how `llvm-symbolizer` does it).
 
 ## Verification
-`tests/README.md` says what each test shows, and has the measurements of storage.
+`tests/README.md` says what each test shows.
 - Hosted: `throw_trace_print_test` (20 cases), `throw_trace_test` (17 cases),
   `throw_trace_awaited_test` (7 cases), `throw_trace_causes_test` (11 cases),
-  `throw_trace_image_test` (4 cases), `throw_trace_names_test` (13 cases) and
+  `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
   `throw_trace_lines_test` (8 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
 - In images, on five no-OS presets: `throw_print_detached_qemu`,
-  `throw_print_terminate_qemu`, `throw_causes_qemu`, `throw_lifetime_qemu`,
-  `throw_default_lifetime_qemu` and `coro_exceptions_qemu`.
+  `throw_print_terminate_qemu`, `throw_causes_qemu`, `throw_lifetime_qemu` and
+  `coro_exceptions_qemu`.
 - `throw_trace_needs_capture`: `find` without the capture does not link. A program that
   has no capture has none of its code: `web_footprint_unused`,
   `hello_minimal_footprint_no_trace`, `core_raise_footprint`.

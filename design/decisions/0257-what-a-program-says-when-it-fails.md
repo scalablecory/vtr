@@ -1,13 +1,15 @@
 # 0257: What a program says when it fails
 
 - Status: proposed (2026-12-25; the PC's lead agreed to build it, with changes to items 7,
-  9 and 14 and another design for 18 and 19; items 1 to 8, 10 and 11 are built)
+  9 and 14 and another design for 18 and 19; items 1 to 8, 10, 11, 18 and 19 are built)
 - Date: 2026-12-25
 - Phase: 12m
 - Governs: `libraries/core/throw-trace/`, `libraries/core/unwind/`,
   `libraries/core/cxxabi/`, `libraries/core/coro/`, `hal/linux/throw-trace-linux/`,
   `hal/windows/throw-trace-windows/`, `tools/image-builder/trace_names.py`, `cmake/`,
-  `CMakeLists.txt`, `tests/freestanding/`
+  `CMakeLists.txt`, `tests/freestanding/`, `platforms/uefi-common/src/runtime.cpp`,
+  `platforms/riscv32-virt/src/runtime.cpp`, `platforms/mps2-an505/src/runtime.cpp`,
+  `libraries/core/core/`
 
 ## Context
 
@@ -108,11 +110,12 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    (The first sketch demanded `noexcept`. The first sink that anybody writes did not
    compile.)
 3. **What it promises.** On Linux and in an image it takes no heap and no exception slot,
-   so it works for `std::bad_alloc` and with a full pool. A line is one write; no lock is
-   held across the callable, so a callable that prints does not hang. Not from a signal or
-   interrupt handler. On Windows DbgHelp takes memory: where it fails, the line has the
-   module and the offset. In an image it returns when the console has taken the text, and
-   nothing else on that core runs meanwhile, so a request path takes the callable form.
+   so it works for `std::bad_alloc` and with every slot taken. A line is one write; no
+   lock is held across the callable, so a callable that prints does not hang. Not from a
+   signal or interrupt handler. On Windows DbgHelp takes memory: where it fails, the line
+   has the module and the offset. In an image it returns when the console has taken the
+   text, and nothing else on that core runs meanwhile, so a request path takes the
+   callable form.
 4. **`print_uncaught()`**: from then on, an exception that ends the program is printed
    first, then the program ends as before. It covers what nobody catches, what leaves a
    `noexcept` function and what leaves a detached task. The heading is "terminate, with
@@ -197,11 +200,34 @@ A text from outside can therefore print neither a false frame nor a terminal's c
     its own type, and `what()` is "(no memory was left for this error's text)". A hosted
     runtime throws `std::bad_alloc` instead. Here the type decides which handler runs, and
     the first failure is the one to report. The answer comes at once (0124).
-18. **An exception that does not fit a slot, or finds none free, comes from the heap.**
-    The static slots stay: they are the fast way, and what a throw has when memory is out,
-    as libstdc++'s emergency pool is. So an image has no limit on the size or the number
-    of its exceptions but its memory, as 0124 wants. Not built yet; which heap, which core
-    gives the memory back, and what keeps a slot for `bad_alloc` are settled with it.
+18. **An exception that does not fit a slot, or finds none free, comes from memory.** An
+    image then has no limit on the size or the number of its exceptions but its memory, as
+    0124 wants.
+    - *Which memory.* The runtime calls two functions that a platform defines,
+      `vtr_exception_take` and `vtr_exception_give`; with none defined there are the slots
+      alone. The platforms take it from the page heap's `default_pool`, which every image
+      has for its coroutine frames. The general heap is not linked for this.
+    - *What stays for when memory is out.* A core has four slots, as before. One is the
+      fast way: a program that throws, catches and goes on never asks for memory. The next
+      exceptions ask for memory first, and take one of the other three slots only when
+      there is none. So exceptions that are kept use up memory, not slots, and with
+      forty of them held and no memory left, `bad_alloc` and small exceptions still have
+      three. Each is 64 bytes; the largest that hello_web throws has 24.
+    - *When both are gone* the program ends, with one of two lines: "no memory for an
+      exception, and every slot is taken" and "no memory for an exception too large for a
+      slot".
+    - *Which core.* An exception stays on the core that threw it (0096); that core gives
+      the memory back, and a release on another panics as before.
+    - *Where the heap may not be entered.* An interrupt handler does not throw. The heap
+      answers a refusal first and its caller throws `bad_alloc`, so no throw starts inside
+      it.
+    - *Dependents and foreign exceptions.* `std::rethrow_exception` needs a record of its
+      own, and so does another runtime's exception while it is caught. Both come the same
+      way. `std::current_exception` counts a reference and takes nothing.
+    - *Handlers inside each other* and, on Cortex-M, cleanups inside each other are lists
+      through the records now, so they have no depth limit either.
+    - *The trace* lies in the same piece, after the exception, so it comes and goes with
+      it. A piece that has room only for the exception is taken without a trace, counted.
 19. **Dropped: two settings for the slots, and a check of each throw's size at link
     time.** Both existed only to cope with the pool's limit, which item 18 takes away.
 
@@ -216,10 +242,8 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | `print_trace`, the stubs' tables | `unwind_image.cpp`, `interrupt_hook.cpp`; a crash report, if chosen |
 | `capture-static` | outside: a program shipped for many Linux versions |
 | the table that grows | outside: 32 threads that throw at once lose one trace in six today |
-| `<stdexcept>`, the size check | outside: an image's application code; the check also guards `hello_web`'s 20 throws |
-| `VTR_EXCEPTION_SLOTS`, `_BYTES` | outside: an image that keeps more than four failures |
-
-The size check has no failing program in the tree: its largest exception has 24 bytes.
+| `<stdexcept>` | outside: an image's application code |
+| exceptions from memory | every image; `coro_exceptions` keeps twenty failures of its tasks |
 
 ## What it costs
 
@@ -231,11 +255,10 @@ The size check has no failing program in the tree: its largest exception has 24 
 | detached task | 0 on Linux and in images; Windows: 8 bytes and a test | the printer |
 | interrupted frames | 0 | x86-64: 120 bytes of table |
 | exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
+| exceptions from memory | every image has it: hello_minimal's symbols grow by 865 bytes on x86-64 and 672 on 64-bit Arm | hello_web, with the capture: 2,063 and 1,672 bytes |
 | `<stdexcept>` | 0 | 0.8 KB for two classes as prototyped; 24 bytes an object |
-| the size check | no bytes; 1.7 s at hello_web's link, 7.8 s at the RISC-V test image's | the same |
 
 The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
-The build time needs work before it lands: 7.8 s is too much for one small image.
 
 ## Alternatives
 
@@ -257,6 +280,10 @@ The build time needs work before it lands: 7.8 s is too much for one small image
 - **Reading a function's instructions** to find the return address in a prologue on Arm:
   no table, but a decoder that must know what each compiler emits.
 - **`std::bad_alloc` when a text finds no memory**: see 17.
+- **All four slots before any memory** (18): simpler, but four kept failures would leave
+  nothing for a throw when memory is out.
+- **The general heap for exceptions**: an image without one would get 0205's heap for
+  this alone.
 
 ## Left out
 

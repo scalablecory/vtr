@@ -13,6 +13,7 @@
 #if !__STDC_HOSTED__
 #include <vtr/core/panic.hpp>
 #include <vtr/cxxabi/exception_slot.hpp>
+#include <vtr/cxxabi/runtime.hpp>
 #endif
 
 // The Itanium ABI's level I backtrace (section 1.6.2 of its unwinding interface): the
@@ -32,6 +33,10 @@ int _Unwind_Backtrace(vtr_trace_step step, void* argument);
 std::uintptr_t _Unwind_GetIP(_Unwind_Context* frame);
 [[noreturn]] void __real___cxa_throw(void* object, std::type_info* type, void (*destroy)(void*));
 void* __real___cxa_allocate_exception(std::size_t size) noexcept;
+#if !__STDC_HOSTED__
+void* __real_vtr_exception_take(std::size_t bytes) noexcept;
+void __real_vtr_exception_give(void* memory, std::size_t bytes) noexcept;
+#endif
 }
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
@@ -205,84 +210,114 @@ struct slot {
 #if VTR_ALLOC_MAX_CPUS > 1
 extern "C" unsigned vtr_cpu_index() noexcept;
 #endif
-#if defined(VTR_CXXABI_STRESS)
-constexpr std::size_t image_slots = 5;
-#else
-constexpr std::size_t image_slots = slots;
-#endif
-constinit slot ring[VTR_ALLOC_MAX_CPUS][image_slots];
-slot* current_slots() noexcept {
+// The trace of an exception that lies in no slot is in the same piece of memory, after it
+// (`__wrap_vtr_exception_take`), so it goes when the exception goes.
+struct memory_slot {
+  slot trace;
+  std::atomic<memory_slot*> next{nullptr}; // the same core's, taken earlier
+  const std::byte* memory = nullptr;       // the piece: the exception, then this
+};
+static_assert(slots == vtr::cxxabi::slots_per_core);
+constinit slot ring[VTR_ALLOC_MAX_CPUS][slots];
+constinit std::atomic<memory_slot*> in_memory[VTR_ALLOC_MAX_CPUS];
+std::size_t this_core() noexcept {
 #if VTR_ALLOC_MAX_CPUS > 1
   const unsigned core = vtr_cpu_index();
   VTR_ASSERT(core < VTR_ALLOC_MAX_CPUS);
-  return ring[core];
+  return core;
 #else
-  return ring[0];
+  return 0;
 #endif
 }
 constinit std::atomic<std::uint32_t> thrown{0};
 constinit std::atomic<std::uint32_t> torn{0};
-constinit std::atomic<std::uint32_t> dropped{0};
+constinit std::atomic<std::uint32_t> dropped{0}; // throws whose piece had no room for a trace
+
+// Calls `seen` with each of this core's slots until it answers true.
+template <class F>
+void each_slot(F seen) noexcept {
+  const std::size_t core = this_core();
+  for (slot& s : ring[core])
+    if (seen(s))
+      return;
+  for (memory_slot* m = in_memory[core].load(std::memory_order_acquire); m != nullptr;
+       m = m->next.load(std::memory_order_acquire))
+    if (seen(m->trace))
+      return;
+}
+
+void write(slot& s, const record& held) noexcept {
+  s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
+  s.held = held;
+  s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+}
 
 destructor keep(void* object, const record& captured, destructor destroy) noexcept {
-#if defined(VTR_CXXABI_STRESS)
-  slot& s = current_slots()[vtr::cxxabi::slot_of_exception<5>(object).index];
-#else
-  slot& s = current_slots()[vtr::cxxabi::slot_of_exception(object).index];
-#endif
-  s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
-  s.held = captured;
-  s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+  const vtr::cxxabi::exception_slot at = vtr::cxxabi::slot_of_exception(object);
+  if (at.index < slots) {
+    write(ring[at.core][at.index], captured);
+    return destroy;
+  }
+  // The piece that it lies in: usually the first, just taken.
+  for (memory_slot* m = in_memory[at.core].load(std::memory_order_acquire); m != nullptr;
+       m = m->next.load(std::memory_order_acquire))
+    if (m->memory < object && object < static_cast<const void*>(m)) {
+      write(m->trace, captured);
+      return destroy;
+    }
+  dropped.fetch_add(1, std::memory_order_relaxed);
   return destroy;
 }
 
 std::optional<record> copy_of(const void* object) noexcept {
-  slot* entries = current_slots();
-  for (std::size_t i = 0; i < image_slots; ++i) {
-    slot& s = entries[i];
+  std::optional<record> found;
+  each_slot([&](slot& s) {
     const std::uint32_t before = s.sequence.load(std::memory_order_acquire);
     if (before % 2 != 0)
-      continue; // being written: a later throw took it
+      return false; // being written: a later throw took it
     const record copy = s.held;
     std::atomic_thread_fence(std::memory_order_acquire);
     if (s.sequence.load(std::memory_order_relaxed) != before) {
       torn.fetch_add(1, std::memory_order_relaxed);
-      continue;
+      return false;
     }
     if (copy.object == object)
-      return copy;
-  }
-  return std::nullopt;
+      found = copy;
+    return found.has_value();
+  });
+  return found;
 }
 
 void attach(const void* object, const record& from) noexcept {
-  slot* entries = current_slots();
-  for (std::size_t i = 0; i < image_slots; ++i) {
-    slot& s = entries[i];
-    if (s.held.object == object) {
-      if (s.held.awaited != 0)
-        return; // an inner boundary already gave it its chain
-      s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
-      s.held.awaited = from.awaited;
-      for (std::size_t at = 0; at < from.awaited; ++at)
-        s.held.awaiters[at] = from.awaiters[at];
-      s.held.awaited_truncated = from.awaited_truncated;
-      s.sequence.fetch_add(1, std::memory_order_release); // even: whole
-      return;
-    }
-  }
+  each_slot([&](slot& s) {
+    if (s.held.object != object)
+      return false;
+    if (s.held.awaited != 0)
+      return true; // an inner boundary already gave it its chain
+    s.sequence.fetch_add(1, std::memory_order_acq_rel); // odd: being written
+    s.held.awaited = from.awaited;
+    for (std::size_t at = 0; at < from.awaited; ++at)
+      s.held.awaiters[at] = from.awaiters[at];
+    s.held.awaited_truncated = from.awaited_truncated;
+    s.sequence.fetch_add(1, std::memory_order_release); // even: whole
+    return true;
+  });
 }
 
 void forget(const void* object) noexcept {
-  slot* entries = current_slots();
-  for (std::size_t i = 0; i < image_slots; ++i) {
-    slot& s = entries[i];
-    if (s.held.object != object)
-      continue;
-    s.sequence.fetch_add(1, std::memory_order_acq_rel);
-    s.held.object = nullptr;
-    s.sequence.fetch_add(1, std::memory_order_release);
-  }
+  each_slot([&](slot& s) {
+    if (s.held.object == object) {
+      s.sequence.fetch_add(1, std::memory_order_acq_rel);
+      s.held.object = nullptr;
+      s.sequence.fetch_add(1, std::memory_order_release);
+    }
+    return false;
+  });
+}
+
+// Where the trace starts in the piece for an exception of `bytes`.
+constexpr std::size_t trace_offset(std::size_t bytes) noexcept {
+  return (bytes + alignof(memory_slot) - 1) / alignof(memory_slot) * alignof(memory_slot);
 }
 
 #endif
@@ -388,4 +423,37 @@ extern "C" void* __wrap___cxa_allocate_exception(std::size_t size) noexcept {
   vtr::throw_trace::forget(object);
   return object;
 }
+
+#if !__STDC_HOSTED__
+// The memory of an exception that lies in no slot (vtr/cxxabi/runtime.hpp), with room for its
+// trace. When that is more than there is, the exception has its memory without one.
+extern "C" void* __wrap_vtr_exception_take(std::size_t bytes) noexcept {
+  using namespace vtr::throw_trace;
+  constexpr std::size_t most = SIZE_MAX - alignof(memory_slot) - sizeof(memory_slot);
+  const std::size_t offset = bytes <= most ? trace_offset(bytes) : 0;
+  auto* const memory = static_cast<std::byte*>(
+      bytes <= most ? __real_vtr_exception_take(offset + sizeof(memory_slot)) : nullptr);
+  if (memory == nullptr)
+    return __real_vtr_exception_take(bytes);
+  auto* const mine = new (memory + offset) memory_slot;
+  mine->memory = memory;
+  std::atomic<memory_slot*>& first = in_memory[this_core()];
+  mine->next.store(first.load(std::memory_order_relaxed), std::memory_order_relaxed);
+  first.store(mine, std::memory_order_release);
+  return memory;
+}
+extern "C" void __wrap_vtr_exception_give(void* memory, std::size_t bytes) noexcept {
+  using namespace vtr::throw_trace;
+  std::atomic<memory_slot*>* link = &in_memory[this_core()];
+  while (memory_slot* const m = link->load(std::memory_order_relaxed)) {
+    if (m->memory == memory) {
+      link->store(m->next.load(std::memory_order_relaxed), std::memory_order_release);
+      __real_vtr_exception_give(memory, trace_offset(bytes) + sizeof(memory_slot));
+      return;
+    }
+    link = &m->next;
+  }
+  __real_vtr_exception_give(memory, bytes);
+}
+#endif
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)

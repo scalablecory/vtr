@@ -72,7 +72,8 @@ The links are its place and not its value: a copy is in no list, and an assignme
 them. A loop over a list may take out the element it is at, and no other. Loads and stores
 at a pointer check nothing, and those at a place in a span panic outside it. Nothing waits
 or can be cancelled, and nothing is synchronized: one owner at a time. Only a throw
-allocates: one `malloc` in the hosted runtime, a slot of the exception pool in an image.
+allocates: one `malloc` in the hosted runtime, a static slot or a piece of the page heap
+in an image.
 
 A hosted panic prints and calls `abort()`; on Windows it first asks `panic_hook`, if one
 is set, whether to print (`log-windows` sets it; decision 0214). A freestanding one calls
@@ -85,11 +86,11 @@ with an `errc`, `raise<Kind>()` with the kind's usual one (`state_conflict` and
 `connection_failure` have none), and `raise<Kind>(e)` with a library's code (its
 `to_errc`, or for a listed code the usual one, its domain and the value as the detail). A
 kind is at most 24 bytes beside its `std::exception` (24 in all on 64-bit Linux, 12 on
-32-bit), owns nothing and copies without failing (`failure_kind`), so it fits one slot of
-the no-OS exception pool and outlives any arena the throwing code used. `what()` is a
-static string (the domain's description, else the code's name), never written to a peer.
-Which failures throw and which stay values is decision 0096 item 4; how to use these is
-`.claude/rules/errors.md`.
+32-bit), owns nothing and copies without failing (`failure_kind`), so it fits an image's
+exception slot, which is there when no memory is, and outlives any arena the throwing code
+used. `what()` is a static string (the domain's description, else the code's name), never
+written to a peer. Which failures throw and which stay values is decision 0096 item 4; how
+to use these is `.claude/rules/errors.md`.
 
 ## Limits and frames
 

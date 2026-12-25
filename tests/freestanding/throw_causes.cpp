@@ -5,9 +5,8 @@
 // every line the QEMU test expects is printed only when its check holds.
 //
 // Checked: three levels, each of its type; each trace passes through the function that
-// threw it, and each cause's is deeper than the trace of what it caused; the nest holds three pool
-// slots while caught (cause_of takes none), and the pool is empty after the handler.
-#include <array>
+// threw it, and each cause's is deeper than the trace of what it caused; three exceptions
+// live while the nest is caught (cause_of makes none), and none after the handler.
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -50,7 +49,7 @@ void (*volatile load_fn)() = load;
 }
 void (*volatile serve_fn)() = serve;
 
-std::size_t pool_in_use() noexcept { return vtr::cxxabi::this_core_state().pool.in_use(); }
+std::size_t live_now() noexcept { return vtr::cxxabi::this_core_state().live(); }
 
 // Whether a return address lies in the code just after `fn`'s entry (Thumb's bit 0 cleared).
 bool passes(const trace::record& r, void (*fn)()) noexcept {
@@ -87,7 +86,7 @@ bool causes_case() noexcept {
   try {
     serve_fn();
   } catch (const std::exception& outer) {
-    const bool held = pool_in_use() == 3;
+    const bool held = live_now() == 3;
     const trace::cause middle = trace::cause_of(outer);
     const trace::cause inner =
         middle.exception != nullptr ? trace::cause_of(*middle.exception) : trace::cause{};
@@ -114,75 +113,20 @@ bool causes_case() noexcept {
       ok = ok && named;
     }
     if (!held)
-      vtr::platform::print("causes: %u pool slots held while caught, wanted 3\n",
-                           static_cast<unsigned>(pool_in_use()));
+      vtr::platform::print("causes: %u exceptions live while caught, wanted 3\n",
+                           static_cast<unsigned>(live_now()));
     ok = ok && held;
   }
-  const bool released = pool_in_use() == 0;
+  const bool released = live_now() == 0;
   if (released)
-    vtr::platform::print("causes: pool empty after the handler\n");
+    vtr::platform::print("causes: none left after the handler\n");
   return ok && released;
 }
-
-#if defined(VTR_THROW_DEFAULT_LIFETIME)
-// The ordinary four-slot owner can retain three primaries and still make fresh and
-// dependent throws. This complements the separate mandatory four-plus-eight fixture.
-bool default_lifetime_case() noexcept {
-  std::array<std::exception_ptr, 3> held;
-  std::array<trace::record, 3> original;
-  bool ok = true;
-  for (std::size_t i = 0; i < held.size(); ++i) {
-    try {
-      read_block_fn();
-    } catch (const vtr::io_failure& e) {
-      held[i] = std::current_exception();
-      const auto r = trace::find(e);
-      if (!r || r->count == 0 || r->object != static_cast<const void*>(&e))
-        return false;
-      original[i] = *r;
-    }
-  }
-  ok = ok && pool_in_use() == 3;
-  for (int i = 0; i < 8; ++i) {
-    try {
-      read_block_fn();
-    } catch (const vtr::io_failure& e) {
-      const auto r = trace::find(e);
-      ok = ok && r.has_value() && r->object == static_cast<const void*>(&e);
-      ok = ok && pool_in_use() == 4;
-    }
-    ok = ok && pool_in_use() == 3;
-  }
-  void (*volatile rethrow_ptr)(std::exception_ptr) = std::rethrow_exception;
-  for (std::size_t i = 0; i < held.size(); ++i) {
-    try {
-      rethrow_ptr(held[i]);
-    } catch (const std::exception& e) {
-      const auto r = trace::find(e);
-      if (!r)
-        return false;
-      ok = ok && r->object == original[i].object && r->count == original[i].count;
-      for (std::size_t at = 0; at < r->count; ++at)
-        ok = ok && r->frames[at] == original[i].frames[at];
-      ok = ok && pool_in_use() == 4;
-    }
-    ok = ok && pool_in_use() == 3;
-  }
-  held = {};
-  ok = ok && pool_in_use() == 0;
-  if (ok)
-    vtr::platform::print("causes: default lifetime survives later throws\n");
-  return ok;
-}
-#endif
 
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  bool ok = causes_case();
-#if defined(VTR_THROW_DEFAULT_LIFETIME)
-  ok = default_lifetime_case() && ok;
-#endif
+  const bool ok = causes_case();
   vtr::platform::print("throw causes %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
 }

@@ -119,7 +119,7 @@ TEST_CASE("throw-trace print: the type and what(), then each call with its file 
   // A function that the compiler inlined is a frame like the others.
   CHECK_EQ(find(out, {"  #1 shop::look", at_line(shop::look_line)}), 2);
   CHECK_EQ(find(out, {"  #2 shop::open_shop", at_line(shop::open_line)}), 3);
-  CHECK(find(out, {" main at "}) > 3);
+  CHECK(find(out, {" main"}) > 3);      // the harness's: with its line where that has -g too
   CHECK_EQ(find(out, {"image: "}), -1); // every frame has a name or a module
 }
 

@@ -4,12 +4,12 @@
 // `vtr::throw-trace-capture` (CMakeLists.txt; `--wrap` in an image, interposition on Linux through
 // hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
 // `__wrap___cxa_throw`, which walks the throwing core's machine stack with `_Unwind_Backtrace` (the
-// toolchain's unwinder when hosted, libraries/core/unwind's in an image) into static bounded
-// storage, then throws. Image records are indexed by primary exception pool slot per core; hosted
-// records share a table across threads (no lock on Linux). Every throw is observed: a `vtr::raise`,
-// an application's own `throw`, and the standard library's (libstdc++.so's own calls of
-// `__cxa_throw` bind to the program's interposed one). A program that does not opt in has no wrap
-// and none of this code; `vtr::raise` holds nothing for it.
+// toolchain's unwinder when hosted, libraries/core/unwind's in an image) into a record, then
+// throws. An image has a static record for each exception slot of a core, and for an exception in
+// memory one in the same piece; hosted records share a table across threads (no lock on Linux).
+// Every throw is observed: a `vtr::raise`, an application's own `throw`, and the standard library's
+// (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one). A program that
+// does not opt in has no wrap and none of this code; `vtr::raise` holds nothing for it.
 //
 // A catch finds the record of the exception it holds with `find`, by the thrown object's
 // address. A record lives until its exception's final release. A hosted program that holds
@@ -51,7 +51,8 @@ inline constexpr bool captures = true;
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;
-// Ordinary images reserve one record per primary exception pool slot per core.
+// The static records of each core of an image: one for each of its exception slots
+// (vtr/cxxabi/runtime.hpp, `slots_per_core`).
 inline constexpr std::size_t slots = 4;
 // The static records of a hosted process, for the exceptions that all its threads hold at a time;
 // for more it takes memory from the system. On Windows std::current_exception and

@@ -16,6 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `find` takes a `std::exception_ptr`, so also an exception that is no `std::exception`.
 - On Linux and Windows a throw has a trace however many exceptions are held: the table
   grows with memory from the system. `stats::dropped` counts a throw that finds no memory.
+- In an image an exception that lies in memory (cxxabi's change of decision 0257 item 18)
+  has its trace in the same piece. The traces of any number of held exceptions stay, and
+  `stats::dropped` counts a piece that had room for the exception alone.
 - `cause_of` no longer rethrows on Linux and in an image, so it takes no exception slot.
 - `line_table` (`vtr/throw_trace/lines.hpp`) reads the table of source lines.
 - Fix: a throw in a child of `fork()`, or a `find` in a signal handler, could wait for

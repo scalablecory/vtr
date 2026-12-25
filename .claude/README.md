@@ -16,7 +16,7 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 |---|---|---|
 | `CLAUDE.md` | always | the map, the invariants, the build commands and tiers, the working rules |
 | `rules/code.md` | `*.hpp`, `*.cpp`, `*.h`, `*.c` | correctness rules reviews keep catching; comments, names, outputs, constants |
-| `rules/errors.md` | `*.hpp`, `*.cpp` | decision 0096's how: classify, `raise`, signatures, `Throws:`, `noexcept`, handlers in coroutines, conversion boundaries, the exception pool |
+| `rules/errors.md` | `*.hpp`, `*.cpp` | decision 0096's how: classify, `raise`, signatures, `Throws:`, `noexcept`, handlers in coroutines, conversion boundaries, where an image's exceptions lie |
 | `rules/headers.md` | `**/include/**` | what goes in a public header, `detail/`, what is public |
 | `rules/tests.md` | `tests/`, `fuzz/`, `benchmarks/`, `tools/testing/` | the harness, cases, mutation, shared helpers, fuzz and bench |
 | `rules/drivers.md` | `hal/**` | registers, waits and DMA, register models |

@@ -12,23 +12,22 @@ base class; destructors on the way; `throw;`; `std::exception_ptr`, also across 
 `co_await`; `std::throw_with_nested`; `dynamic_cast` and `typeid`. There is nothing to
 call and nothing to include.
 
-Nothing comes from the heap. An exception lies in one of a few places that each processor
-has from the start, and that is where the limits are:
+You may keep as many exceptions as the image has memory for, of any size. And **a failure
+can still be thrown when memory is out**: each processor has places that are kept for
+that, for up to three exceptions of at most 64 bytes, `std::bad_alloc` among them. Only a
+throw that finds neither memory nor such a place ends the program, with `vtr panic: no
+memory for an exception, and every slot is taken`.
 
-- **Four exceptions at once** on a processor. One counts until its last handler has ended,
-  and until the last `std::exception_ptr` to it is gone. The fifth ends the program with
-  `vtr panic: exception pool exhausted`.
-- **64 bytes for each.** Throwing something larger ends the program too, with `vtr panic:
-  exception object larger than a pool slot`. As members, give it numbers and pointers to
-  constant texts, not a buffer.
+What is different from a hosted program:
+
 - **`<stdexcept>` does not compile** in an image, so there is no `std::runtime_error`.
   Derive from `std::exception`, as below, or throw one of
   [core's kinds of failure](../core/USAGE.md#say-which-thing-was-wrong), which have an
   error code.
 - **An exception stays on the processor that threw it.** Releasing its
   `std::exception_ptr` on another ends the program.
-- **An interrupt handler must not throw,** not even what it catches itself: the four
-  places belong to the code that it interrupted, which may be in the middle of a throw.
+- **An interrupt handler must not throw,** not even what it catches itself: the code that
+  it interrupted may be in the middle of a throw, or of taking memory.
   Mark it `noexcept`, and pass a failure on as a value.
 
 What nobody catches ends the program with `vtr panic: std::terminate`. That names neither
@@ -98,10 +97,10 @@ valve closed
 the pump does not turn
 ```
 
-**A panic runs no destructors.** The valve stays open when a fifth exception is thrown, or
-one that is too large, when a destructor lets one out, and when any check in the program
-fails. If open is dangerous, the hardware must close it: a valve that shuts when it has no
-power, or a watchdog that resets the board, whose pins then go back to their start.
+**A panic runs no destructors.** The valve stays open when a destructor lets an exception
+out, when nobody catches one, and when any check in the program fails. If open is
+dangerous, the hardware must close it: a valve that shuts when it has no power, or a
+watchdog that resets the board, whose pins then go back to their start.
 
 `print` is a parameter only so that this file needs no header of vtr's. Another test boots
 the same kinds of throw and catch on all five no-OS targets, 32-bit Arm and RISC-V among
@@ -112,14 +111,10 @@ them, and compares 91 casts and catches with what GCC's own runtime answers.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The language works, and vtr's own libraries throw through it. The standard library's
-exception classes with a text do not, and the limits are fixed.
+exception classes with a text do not.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `const char* what() const noexcept override { return "the pump does not turn"; }`
   breaks 4: each failure needs a class of its own. Wanted:
   `throw std::runtime_error("the pump does not turn");`.
-- "Throwing an object larger than" breaks 4: that is found when it is thrown, by a panic.
-  Wanted: a build that fails.
-- "`slots_per_core` exceptions in flight" breaks 3: nobody can choose another number for
-  an image. Wanted: a setting of the image, where many tasks keep a failure at once.
