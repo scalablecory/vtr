@@ -256,3 +256,11 @@ The calls that hand out a token beside the older forms, with tasks that end at o
 | `when_any` of two: over a source, of calls | 578.7, 496.7 | 2888.1, 2099.0 |
 | three tasks: `task_scope`, `with_scope` | 874.7, 877.7 | 2424.8, 2253.9 |
 | one task: alone, `within` a limit | 50.6, 212.7 | 440.7, 720.8 |
+
+Where the difference goes with Clang (`insn.py --by-function`): a task that a call makes
+has a frame of its own, which Clang puts into the caller when the task is awaited where it
+is made. That is some 55 instructions a task, allocation included, and all of the 109 that
+`when_all` of calls costs more. Its places for results cost nothing where no task returns
+anything: there are none. Of the 162 for a limit, 57 are that frame, 18 read the clock and
+24 take the timer out again; the other 63 put it in, link the token and hand the result
+on.
