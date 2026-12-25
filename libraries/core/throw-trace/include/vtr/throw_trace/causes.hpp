@@ -12,11 +12,10 @@
 //
 // Needs no capture: a program that only names causes links none of the capture's code.
 //
-// What it costs: a nest of N levels holds N exceptions in the C++ runtime (in an image, N
-// of the core's exception pool slots) for as long as the outermost lives, and `cause_of`
-// takes one more for its own duration (it reaches the cause by rethrowing it, the one
-// standard way to see a `std::exception_ptr`'s object); a full pool panics there as at
-// any throw. Who may wrap, and why library code does not, is `.claude/rules/errors.md`.
+// What it costs: a nest of N levels holds N exceptions in the C++ runtime for as long as the
+// outermost lives. `cause_of` takes none: it asks the runtime's type information which
+// `std::exception` a handler would get, without a throw. Who may wrap, and why library code
+// does not, is `.claude/rules/errors.md`.
 //
 // A `final` class cannot be a nest's outer exception: `std::throw_with_nested` throws such
 // an object as it is, with no cause. vtr's failure kinds are final, so a wrap is always an

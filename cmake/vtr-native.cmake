@@ -99,10 +99,11 @@ function(vtr_uefi_image)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/elf2efi.py
             $<TARGET_FILE:${A_NAME}> $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi ${app_sources}
+            $<$<BOOL:$<TARGET_PROPERTY:${A_NAME},VTR_TRACE_LINES>>:--lines> # vtr_throw_trace's
     COMMAND ${VTR_ROOT}/tools/image-builder/mkesp.sh
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
             ${VTR_UEFI_ARCH}
-    VERBATIM)
+    VERBATIM COMMAND_EXPAND_LISTS)
   if(A_NOT_BUILT)
     set_target_properties(${A_NAME} PROPERTIES EXCLUDE_FROM_ALL TRUE)
   else()

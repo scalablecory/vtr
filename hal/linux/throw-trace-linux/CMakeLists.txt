@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # throw-trace's capture on Linux (decision 0107 item 7): the runtime's ends of the capture,
 # reached by ELF interposition rather than the linker's --wrap.
-vtr_library(NAME throw-trace-linux KIND hosted DEPS throw-trace SOURCES src/interpose.cpp)
+vtr_library(NAME throw-trace-linux KIND hosted DEPS throw-trace
+  SOURCES src/interpose.cpp src/program.cpp)
 target_link_libraries(vtr_throw_trace_linux PUBLIC ${CMAKE_DL_LIBS})
 
 # What vtr::throw-trace-capture is on Linux (libraries/core/throw-trace's CMakeLists.txt):

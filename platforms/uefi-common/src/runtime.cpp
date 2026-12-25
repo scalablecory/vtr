@@ -267,9 +267,15 @@ bool panicking = false;
 }
 }
 
-// libstdc++ calls this when a noexcept boundary or a hardened precondition fails.
+// The text of throw_trace::print (libraries/core/throw-trace/src/image.cpp).
+extern "C" void vtr_console_write(const char* text, std::size_t size) noexcept {
+  vtr::platform::write(text, size);
+}
+
+// libstdc++ calls this when a noexcept boundary or a hardened precondition fails. Weak: an
+// image that calls throw_trace::print_uncaught has one that prints the exception first.
 namespace std {
-void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+[[gnu::weak]] void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
 } // namespace std
 
 // Library code does not use the general-purpose heap, but deleting destructors of

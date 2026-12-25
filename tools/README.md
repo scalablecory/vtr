@@ -224,8 +224,9 @@ Components:
   the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's
-  `vtr_trace_names`); tests `tools/tests/test_trace_names.py`, mutations
-  `tools/tests/trace_names_mutations.json` (50 entries, one expected survivor).
+  `vtr_trace_names`); with `--lines`, followed by the table of source lines (decision
+  0257); tests `tools/tests/test_trace_names.py`, mutations
+  `tools/tests/trace_names_mutations.json` (60 entries, one expected survivor).
   The size-only caller uses
   `trace_names.py IMAGE --check-size --max-bytes N`: it generates the same table in
   memory, prints its counts and size, and exits 1 over budget or on unreadable input.

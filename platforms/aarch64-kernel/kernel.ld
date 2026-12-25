@@ -49,5 +49,8 @@ SECTIONS {
   . = ALIGN(4096);
   __image_end = .;
   __image_size = __image_end - __image_start;
+  /* No name table is written into these images: the symbol names bytes that are none, so a
+     reader (throw-trace's src/image.cpp) finds no table there. */
+  PROVIDE(__trace_names = __image_start);
   /DISCARD/ : { *(.comment) *(.note*) *(.interp) }
 }

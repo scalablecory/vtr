@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `print` (`vtr/throw_trace/print.hpp`, decision 0257) writes an exception with its trace,
+  its causes and the tasks that waited, each function with file and line and those that
+  the compiler inlined: to standard error, a board's console, or a callable that takes a
+  line. The same call on Linux, on Windows and in an image.
+- `print_uncaught` prints the exception that ends the program: one that nobody catches,
+  one that leaves a `noexcept` function, and one that leaves a detached task.
+- `vtr_throw_trace(TARGET)` in CMake links the capture and gives the program its names and
+  lines. `vtr_trace_names` says when it configures which tool is missing, and that `-s`
+  leaves nothing to write.
+- `find` takes a `std::exception_ptr`, so also an exception that is no `std::exception`.
+- On Linux and Windows a throw has a trace however many exceptions are held: the table
+  grows with memory from the system. `stats::dropped` counts a throw that finds no memory.
+- `cause_of` no longer rethrows on Linux and in an image, so it takes no exception slot.
+- `line_table` (`vtr/throw_trace/lines.hpp`) reads the table of source lines.
 - Fix: a throw in a child of `fork()`, or a `find` in a signal handler, could wait for
   ever on Linux: the table's lock was held by a thread that the child does not have, or
   that the signal had interrupted. The table has no lock now. 32 threads that only throw

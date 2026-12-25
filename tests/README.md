@@ -31,12 +31,13 @@ the test that proves it.
 - `consumer/`: vtr in a project of someone else's, copied out of the repository, then
   configured, built and run (`consumer_include`, `consumer_subdirectories`,
   `consumer_package`), and programs with a page source of their own
-  (`consumer_own_pages`). `consumer_every_library` configures a project that requires all
-  that a hosted build has, fails on a target that is no library, and compiles every public
-  header that runs here, in one file, with the compiler's extensions on (CMake's default)
-  and off; the `windows-clang` preset configures it too, for what the registry lists for
-  Windows. Mutations: `consumer/mutations.json`. `include/CMakeLists.txt` is the text
-  shown in `libraries/USAGE.md`.
+  (`consumer_own_pages`). `consumer_traced` is throw-trace's guide's project, whose
+  program prints where it threw. `consumer_every_library` configures a project that
+  requires all that a hosted build has, fails on a target that is no library, and compiles
+  every public header that runs here, in one file, with the compiler's extensions on
+  (CMake's default) and off; the `windows-clang` preset configures it too, for what the
+  registry lists for Windows. Mutations: `consumer/mutations.json`.
+  `include/CMakeLists.txt` is the text shown in `libraries/USAGE.md`.
 - `hello-minimal/`: `minimal.cpp` (`hello_minimal`), hello-web's plain routes with no host
   option, built on the Linux and UEFI web hosts (decision 0108 item 31). Its
   `hello_minimal_footprint_no_<part>` gates prove that an application asking for none of

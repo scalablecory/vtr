@@ -120,6 +120,13 @@ class Symbolize(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertRegex(out, r'#4 0x[0-9a-f]+ \(awaited\)    route\(int\) at .*x\.cpp:4')
 
+    def test_a_frame_in_another_file_stays_as_it_is(self):
+        # Its address may well be one of this ELF's functions, when that has no image line.
+        line = '  #5 0x%x (libc.so.6+0x2a1ca)\n' % self.returns
+        status, out, _ = self.run_tool([self.elf], line)
+        self.assertEqual(status, 0)
+        self.assertEqual(out, line)
+
     def test_an_address_outside_every_function_is_unknown(self):
         status, out, _ = self.run_tool([self.elf], '  #0 0x10\n')
         self.assertEqual(status, 0)

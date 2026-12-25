@@ -54,9 +54,9 @@ inline const std::type_info* exception_type(const std::exception_ptr& failure) n
 #endif
 }
 
-// Panics for an exception that left a detached task with no hook to take it.
-[[noreturn, gnu::cold, gnu::noinline]] inline void
-escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
+// The panic of escaped_detached, below.
+[[noreturn, gnu::always_inline]] inline void
+panic_escaped(const char* name, const std::exception_ptr& failure) noexcept {
   char message[160];
   std::size_t at = 0;
   const auto append = [&](const char* text) noexcept {
@@ -73,6 +73,28 @@ escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
   message[at] = '\0';
   vtr::panic(message);
 }
+
+// Panics for an exception that left a detached task with no hook to take it. A program that
+// calls throw_trace::print_uncaught has the trace printed first
+// (libraries/core/throw-trace/src/uncaught.cpp, which has the other end of both forms): its
+// strong definition takes the place of this weak one at link time. A COFF linker refuses that
+// for a function in a header, so on Windows there is a pointer to set instead.
+#ifdef _WIN32
+inline constinit void (*before_escape_panic)(const std::exception_ptr&) noexcept = nullptr;
+[[noreturn, gnu::cold, gnu::noinline]] inline void
+escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
+  if (before_escape_panic != nullptr)
+    before_escape_panic(failure);
+  panic_escaped(name, failure);
+}
+#elifdef VTR_CORO_ESCAPED_DETACHED_ELSEWHERE // defined by that file alone
+[[noreturn]] void escaped_detached(const char* name, const std::exception_ptr& failure) noexcept;
+#else
+[[noreturn, gnu::cold, gnu::weak]] void
+escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
+  panic_escaped(name, failure);
+}
+#endif
 
 struct detached_starter {
   // The starter ends a chain (async_frame.hpp) with no header of its own, so a program

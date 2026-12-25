@@ -1,11 +1,13 @@
 # 0257: What a program says when it fails
 
-- Status: proposed (2026-12-25; nothing of it is built)
+- Status: proposed (2026-12-25; the PC's lead agreed to build it, with changes to items 7,
+  9 and 14 and another design for 18 and 19; items 1 to 8, 10 and 11 are built)
 - Date: 2026-12-25
 - Phase: 12m
 - Governs: `libraries/core/throw-trace/`, `libraries/core/unwind/`,
-  `libraries/core/cxxabi/`, `hal/linux/throw-trace-linux/`,
-  `hal/windows/throw-trace-windows/`, `tools/image-builder/trace_names.py`
+  `libraries/core/cxxabi/`, `libraries/core/coro/`, `hal/linux/throw-trace-linux/`,
+  `hal/windows/throw-trace-windows/`, `tools/image-builder/trace_names.py`, `cmake/`,
+  `CMakeLists.txt`, `tests/freestanding/`
 
 ## Context
 
@@ -77,7 +79,7 @@ std::invalid_argument: stod
 | Case | What is printed |
 |---|---|
 | No debug information, or an image without lines | `#3 add_up(...)`, from the name table |
-| No name table either | `#3 0x4011d6`, and once `image: BUILD-ID at 0x400000`, which `symbolize.py` reads |
+| No name table either | `#3 0x4011d6`, and once, before the first of these, `image: build ID at 0x400000`, which `symbolize.py` reads |
 | A shared library's function | `#0 0x7ffff7ca9277 (libstdc++.so.6+0xa9277)` |
 | More than 16 frames | `(and their callers: a trace holds 16)` |
 | More than 16 waiting tasks | `(and the tasks that wait for these)` |
@@ -118,7 +120,9 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    a current exception that is not its reason. A handler set earlier runs afterwards; one
    set later replaces it, and a second call puts it back. On Windows each thread has its
    own terminate handler. A callback at thread start sets it, so threads started after the
-   call are covered.
+   call are covered. Microsoft's runtime also names no current exception when one ends the
+   program on its way to a handler, in a `noexcept` function below it: the capture keeps
+   the throw that is on its way, and that is printed.
 5. **A detached task's panic has its trace** when `print_uncaught()` is called.
    `escaped_detached` in `libraries/core/coro/include/vtr/coro/detached.hpp` becomes a
    weak definition in the same header, which the printer's own replaces at link time; the
@@ -133,18 +137,25 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    there. The process reads that table, never DWARF or a PDB of its own: the reader checks
    every offset against the table's size, a parent comes before its child, so a damaged
    table gives wrong or missing lines and neither a crash nor a loop. Windows asks
-   DbgHelp, as its examples do today.
-   On by default for programs that call `vtr_trace_names`; an image asks for it (`LINES`),
-   because it is large there; `vtr_app` keeps names alone, so hello-web does not change.
+   DbgHelp, as its examples do today. One line of CMake asks for all of it,
+   `vtr_throw_trace(TARGET)`: the capture, `-g`, and the names and lines after the link.
+   `vtr_trace_names` alone writes names, and `vtr_app` keeps to that, so hello-web does
+   not change. Linking the capture cannot do it by itself. It is an `INTERFACE` library,
+   and CMake gives a step after the link (`add_custom_command(... POST_BUILD)`) to a
+   target, never to a library's users. A deferred call can reach a program only while its
+   directory is still being configured, which a library cannot know. A linker of our own
+   put in the link's way would have to work with each linker and each of its options.
 8. **The table of traces grows** in a hosted program: the first 16 (Windows 32) static as
-   now, then further blocks from the system, never given back, found without a lock. A
-   refusal is counted as today. That is 0124's "resources grow", instead of a number for
-   the user to choose.
+   now, then further blocks from the system (16 KiB, Windows 64 KiB), never given back, on
+   Linux found without a lock. A refusal is counted as today. That is 0124's "resources
+   grow", instead of a number for the user to choose.
 9. **A static C++ runtime on Linux** (`-static-libstdc++`, `-static`): the target
    `vtr::throw-trace-capture-static`, which wraps the throw at link time as an image does.
    Linked with a shared runtime by mistake, it says so and ends when the program starts.
-10. **`name_table` takes an address**, with the program's start and end, and refuses one
-    outside.
+10. **`print` compares an address with the program's start and end** before it asks a
+    table, so an address in a shared library never gets a function of the program's.
+    `name_table` keeps its offsets: a second call for addresses would have no caller but
+    `print`.
 11. **`vtr_trace_names` looks for its LLVM tools at configure time** and names the
     package, `llvm-20`. `-s` in the target's or the project's link options is refused
     there too.
@@ -164,10 +175,12 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 14. **The first and last instructions.** On x86-64 and RISC-V the tables the images have
     are exact in compiled code, but for four instructions of the x86-64 start-up. On
     64-bit Arm they are not: Clang describes the stack only after the prologue.
-    `-fasynchronous-unwind-tables` makes them exact and costs 48,372 bytes in hello_web,
-    so it is a CMake option, `VTR_ASYNC_UNWIND_TABLES`, off by default. Without it the
-    interrupted function is always named, and a caller can be missing or wrong when the
-    interrupt hits a prologue or an epilogue: 37 of 6,219 instructions in the probe.
+    `-fasynchronous-unwind-tables` makes them exact and costs 48,372 bytes in hello_web.
+    Without it the interrupted function is always named, and a caller can be missing or
+    wrong when the interrupt hits a prologue or an epilogue: 37 of 6,219 instructions in
+    the probe. The output therefore marks the frame after an interrupted function as one
+    that may be wrong, wherever the tables are not exact: a wrong line that looks right is
+    worse than none.
 15. **An image that crashes gains by it.** A page fault's report ends at the entry stub
     today. With item 13's object linked it names the function that failed and its callers.
     The platforms link it only with `print_trace()`; whether every image gets it is the
@@ -184,17 +197,13 @@ A text from outside can therefore print neither a false frame nor a terminal's c
     its own type, and `what()` is "(no memory was left for this error's text)". A hosted
     runtime throws `std::bad_alloc` instead. Here the type decides which handler runs, and
     the first failure is the one to report. The answer comes at once (0124).
-18. **An exception that is too large does not link.** A step after the link of each image
-    reads the code: the size is a constant in the first argument's register at each call
-    of `__cxa_allocate_exception`. It fails with "brew() throws
-    std::_Nested_exception<...>, 96 bytes; an exception slot has 64
-    (VTR_EXCEPTION_BYTES)". A size it cannot read fails as well, with the function's name;
-    the run-time panic stays. A check in the compiler cannot do this: the library cannot
-    see a plain `throw`.
-19. **`VTR_EXCEPTION_SLOTS` (4) and `VTR_EXCEPTION_BYTES` (64)** are CMake cache variables
-    of a build, since its images share one runtime library. The guide says what takes a
-    slot: each exception held, by a handler or an `exception_ptr`, and each cause, on its
-    core. With none left the image panics.
+18. **An exception that does not fit a slot, or finds none free, comes from the heap.**
+    The static slots stay: they are the fast way, and what a throw has when memory is out,
+    as libstdc++'s emergency pool is. So an image has no limit on the size or the number
+    of its exceptions but its memory, as 0124 wants. Not built yet; which heap, which core
+    gives the memory back, and what keeps a slot for `bad_alloc` are settled with it.
+19. **Dropped: two settings for the slots, and a check of each throw's size at link
+    time.** Both existed only to cope with the pool's limit, which item 18 takes away.
 
 ## Who uses it
 

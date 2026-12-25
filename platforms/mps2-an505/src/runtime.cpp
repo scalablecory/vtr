@@ -143,9 +143,15 @@ void __aeabi_memclr8(void* d, std::size_t n) noexcept { memset(d, 0, n); }
 }
 }
 
-// libstdc++ calls this when a noexcept boundary or a hardened precondition fails.
+// The text of throw_trace::print (libraries/core/throw-trace/src/image.cpp).
+extern "C" void vtr_console_write(const char* text, std::size_t size) noexcept {
+  vtr::platform::write(text, size);
+}
+
+// libstdc++ calls this when a noexcept boundary or a hardened precondition fails. Weak: an
+// image that calls throw_trace::print_uncaught has one that prints the exception first.
 namespace std {
-void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+[[gnu::weak]] void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
 } // namespace std
 
 // No heap: a class with a virtual destructor still names these from its deleting

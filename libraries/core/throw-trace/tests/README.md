@@ -1,14 +1,30 @@
 # throw-trace: what each test shows
 
-- `throw_trace_test` (16 cases): a raise through two named functions, an application's
-  own throw, `std::vector::at`'s throw from the standard library, a catch of a base at
-  another address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the
-  original throw's trace), a caught exception replaced by another (the replacement's), a
-  newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
-  retained record, four exceptions across eight later throws, bounded exhaustion and
-  restored capacity, null destructors, a reentrant original destructor, the counter.
-  linux-gcc, linux-clang (optimized), linux-asan, windows-clang; on Linux the standard
-  library's throw is libstdc++.so's own, reached by interposition.
+- `throw_trace_print_test` (20 cases): the text of `print` for a `std::exception`, for any
+  other type, for causes (and more than eight), for tasks that waited, for a stack deeper
+  than a trace, for no exception and for one never thrown; a text with control characters,
+  an empty one and one too long; a callable that throws; the lines on standard error. And
+  `print_uncaught` in child processes: a `noexcept` function, a thread, a detached task, a
+  handler set before, an end without an exception, an exception already handled, and a
+  program that does not ask. linux-gcc, linux-clang, linux-asan, windows-clang.
+- `throw_trace_lines_test` (8 cases) on the table `trace_names.py --fixture-lines` writes:
+  each call's file, line and inlined functions; an address that is no call's; a cut name;
+  bytes that are no table, and every byte of one damaged in turn. `throw_trace_lines_fuzz`
+  with its seeds.
+- `throw_print_detached_qemu`, `throw_print_terminate_qemu`
+  (`tests/freestanding/throw_print.cpp`): `print` on a board's console, with every
+  exception slot taken too, and what `print_uncaught` adds before the panic. The UEFI
+  presets name functions, files and lines; the others print addresses.
+- `throw_trace_test` (17 cases): a raise through two named functions, an application's own
+  throw, `std::vector::at`'s throw from the standard library, a catch of a base at another
+  address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the original
+  throw's trace), a caught exception replaced by another (the replacement's), a newer
+  throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
+  retained record, four exceptions across eight later throws, a thousand held at once each
+  with its trace, the trace of what an `exception_ptr` holds, null destructors, a
+  reentrant original destructor, the counter. linux-gcc, linux-clang (optimized),
+  linux-asan, windows-clang; on Linux the standard library's throw is libstdc++.so's own,
+  reached by interposition.
 - `throw_trace_awaited_test` (7 cases): the chain from three awaits deep, innermost first,
   ending at the detached starter, or at the top task when it is resumed by its handle; a
   `when_all` child's through the runner to the awaiting task; a `task_scope` child's up to

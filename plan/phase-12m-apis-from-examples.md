@@ -631,24 +631,24 @@ Each batch of 12l appends its components' items under its own heading below.
         component's to say, for every backend.
       - Holds 3: the same `greet` runs over io_uring and a scripted stream, unchanged.
       - Holds 5: no example reaches into `detail/` or works around a defect.
-- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
-      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
-      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
-      line with file and line number where the program has its debug information.
-      - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
-        wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
-        also says when a trace was cut and which file a function without a name is in.
-      - `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: wanted a
-        `name_table` that takes the address and refuses one outside the program.
-      - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
-        inlined functions too, with file and line.
-      - "Further throws have no trace" breaks 4: wanted a number of places that one can
-        choose, since 32 threads that throw at once lose one trace in six.
-      - `} catch (...) { // no std::exception: it has no trace that one can ask for`
-        breaks 4: wanted a `find` for the exception that is being handled, whatever its
-        type.
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints
+      where an exception was thrown. Target example: examples/throw_trace_target.cpp
+      (new): the bakery's order with `vtr::throw_trace::print(e);` and no header of its
+      own, each line with file and line number where the program has its debug
+      information. The API is decision 0257's.
+      - "A hosted program that opts in and links libstdc++ statically" breaks 4: wanted a
+        capture for it, `vtr::throw-trace-capture-static` (0257 item 9; tried in 12
+        combinations of compiler, linker and static form, not built).
+      - Holds 1: one call prints, and one line of CMake gives it the names and lines.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
-      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+      - Holds 3: the same calls work in an image, on Linux and on Windows, and for tasks.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `print(e)` and `print(e, line)` write the exception, its trace with files, lines
+        and inlined functions, its causes and its tasks, on Linux, on Windows and in an
+        image (`throw_trace_print_test`, `throw_print_detached_qemu`).
+  - [x] `print` and `find` take a `std::exception_ptr`, so any exception in `catch (...)`.
+  - [x] Every throw has a trace however many are held: the hosted table grows
+        (`throw_trace_test`, `throw_trace_linux_test`).
   - [x] A function that begins with an inlined call is classed by its own file, not by the
         inlined function's: `trace_names.py` takes the outermost entry of
         `llvm-symbolizer-20 --output-style=JSON`. In optimized Clang's
@@ -656,14 +656,14 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
         child of `fork()` that throws, and a signal handler that calls `find`, get on
         whatever other threads were doing (`throw_trace_linux_test`).
-  - [ ] An exception that leaves a detached task ends the program with `vtr panic:
-        exception escaped the detached task` and its type, but without its trace, even in
-        a program that has the capture (`escaped_detached`,
-        `libraries/core/coro/include/vtr/coro/detached.hpp`). Wanted: the frames and the
-        waiting tasks after that line, as an image's panic prints its own.
-  - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
-        and fails a link with `-s`, each at build time. Wanted: a CMake error, at
-        configure time, that names the package.
+  - [x] An exception that leaves a detached task, a `noexcept` function or a thread is
+        printed with its trace before the program ends, where the program calls
+        `print_uncaught()` (`throw_trace_print_test`, `throw_print_terminate_qemu`).
+  - [x] `vtr_trace_names` says when it configures that an LLVM tool is missing, with the
+        package's name, and that a link with `-s` leaves nothing to write.
+  - [ ] A 32-bit image prints addresses alone: it has no table of names and lines, which
+        `tools/image-builder/elf2efi.py` writes for UEFI images only. `symbolize.py` names
+        them afterwards.
   - [x] A coroutine without parameters is `bill()` in GCC's builds as in Clang's: GCC's
         clone takes the frame's pointer, and `trace_names.py` names the coroutine itself.
 
@@ -2714,8 +2714,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       printed by one call.
       Target example: examples/interpose_target.cpp (new): the bakery, without a function
       that prints.
-      - `void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further`
-        breaks 1: wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - Holds 1: one call prints, as for `throw-trace` (decision 0257).
       - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: wanted
         a capture for it, as an image without an operating system has one.
       - Holds 2: a program that cannot have it does not link, or says so when it ends.
@@ -2827,8 +2826,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       printed by one call.
       Target example: examples/throw_trace_windows_target.cpp (new): the bakery, without a
       function that prints.
-      - `alignas(::SYMBOL_INFO) char room[sizeof(::SYMBOL_INFO) + 256] = {};` breaks 1:
-        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - Holds 1: one call prints, as for `throw-trace` (decision 0257).
       - "The C++ runtime as a DLL (`/MD`)" breaks 3: that is Visual Studio's setting for a
         new program. Wanted a capture for it, or a reason in the message why there is none.
       - Holds 2: a build that cannot have it is refused, with the reason.

@@ -637,23 +637,63 @@ endfunction()
 # `n_sim` under TRACES has it), or the link fails (trace_names.py's Unclassable). `strip`
 # or `objcopy` on the result drops the table.
 # A project that only adds vtr's directories has none of vtr's variables in its own.
+# LINES, which vtr_throw_trace gives: the line table too, for throw-trace's `print`.
 function(vtr_trace_names)
-  cmake_parse_arguments(A "" "TARGET" "APP_SOURCES" ${ARGN})
+  cmake_parse_arguments(A "LINES" "TARGET" "APP_SOURCES" ${ARGN})
   get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
   get_property(python GLOBAL PROPERTY VTR_PYTHON)
   set(sources "")
-  foreach(s IN LISTS A_APP_SOURCES)
-    cmake_path(ABSOLUTE_PATH s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE s)
-    list(APPEND sources ${s})
+  if(A_APP_SOURCES)
+    set(sources --app-sources)
+    foreach(s IN LISTS A_APP_SOURCES)
+      cmake_path(ABSOLUTE_PATH s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE s)
+      list(APPEND sources ${s})
+    endforeach()
+    list(APPEND sources --source-root ${root})
+  endif()
+  if(A_LINES)
+    list(APPEND sources --lines)
+  endif()
+  foreach(tool cxxfilt symbolizer objdump)
+    if(NOT EXISTS /usr/bin/llvm-${tool}-20)
+      message(FATAL_ERROR "${A_TARGET}: writing the functions' names into the program needs "
+        "/usr/bin/llvm-${tool}-20. Install the package llvm-20.")
+    endif()
   endforeach()
+  get_target_property(options ${A_TARGET} LINK_OPTIONS)
+  separate_arguments(flags UNIX_COMMAND "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_CXX_FLAGS}")
+  if("${options};${flags}" MATCHES "(^|;)(-s|-Wl,-s|-Wl,--strip-all|LINKER:-s|LINKER:--strip-all)(;|$)")
+    message(FATAL_ERROR "${A_TARGET}: linked with -s it has no functions' names to write into "
+      "the program. Leave -s out: the names' table does not need the debug information.")
+  endif()
   set(tool ${root}/tools/image-builder/trace_names.py)
   target_compile_options(${A_TARGET} PRIVATE -g)
   add_custom_command(TARGET ${A_TARGET} POST_BUILD
-    COMMAND ${python} ${tool}
-      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${root}
-    VERBATIM)
+    COMMAND ${python} ${tool} --append $<TARGET_FILE:${A_TARGET}> ${sources} VERBATIM)
   # A change to the writer relinks, so the table is written again.
   set_property(TARGET ${A_TARGET} APPEND PROPERTY LINK_DEPENDS ${tool})
+endfunction()
+
+# vtr_throw_trace(TARGET)
+# Everything a program needs so that vtr::throw_trace::print can say where an exception was
+# thrown (decision 0257): links the capture and gives the program its names, files and lines.
+# On Linux and in an image they are written into the program after its link, on Windows they
+# are its .pdb file. A target from vtr_example or vtr_image, or any executable.
+# A function and not a property of the capture's target: a library cannot give its users a
+# step after their link.
+function(vtr_throw_trace target)
+  if(NOT TARGET vtr::throw-trace-capture)
+    message(FATAL_ERROR "vtr_throw_trace(${target}): add libraries/core/throw-trace first")
+  endif()
+  target_link_libraries(${target} PRIVATE vtr::throw-trace-capture)
+  if(WIN32)
+    target_compile_options(${target} PRIVATE -g)
+    target_link_options(${target} PRIVATE LINKER:/debug LINKER:/opt:ref)
+  elseif(VTR_FREESTANDING)
+    set_target_properties(${target} PROPERTIES VTR_TRACE_LINES ON) # read by vtr_uefi_image
+  else()
+    vtr_trace_names(TARGET ${target} LINES)
+  endif()
 endfunction()
 
 # libFuzzer target with VTR_FUZZ; otherwise a test that replays the corpus directory, which a

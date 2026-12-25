@@ -1,0 +1,84 @@
+// A program's table of source lines (decision 0257 item 7): for each call in it, the file, the
+// line and the functions that the compiler inlined there.
+//
+// tools/image-builder/trace_names.py writes it, right after the name table (names.hpp), from
+// the program's debug information; its comment gives the layout (change both). The process
+// therefore never reads debug information itself. Every offset and count is checked against
+// the table's size, and an inlined call's outer call always has a smaller number, so a damaged
+// table gives a wrong line or none, and neither a read outside it nor a loop.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace vtr::throw_trace {
+
+// A view of a table in memory, whose bytes outlive it.
+class line_table {
+public:
+  // A line of a source file, both by number; `inlined`, when not 0, is the number of the
+  // inlined call that the line lies in.
+  struct position {
+    std::uint32_t inlined = 0;
+    std::uint32_t file = 0;
+    std::uint32_t line = 0;
+  };
+  // An inlined call: where it stands, and which function was inlined there.
+  struct inlined_call {
+    position at;
+    std::uint32_t function = 0;
+  };
+
+  // The table at the start of `bytes`, which may run on past it; std::nullopt when the bytes
+  // do not start with a table of this version, or its parts do not fit its size or `bytes`.
+  [[nodiscard]] static std::optional<line_table> open(std::span<const std::byte> bytes) noexcept;
+  // The table at `at`, whose size its header gives: for an image's table, which the linker
+  // places and whose first `header_bytes` are readable.
+  [[nodiscard]] static std::optional<line_table> open_at(const std::byte* at) noexcept;
+  static constexpr std::size_t header_bytes = 32;
+
+  // Where the call stands that returns to `offset` (from the program's start); std::nullopt
+  // when the table has no such call.
+  [[nodiscard]] std::optional<position> call_returning_to(std::uint32_t offset) const noexcept;
+  // The inlined call `number`, whose own `at.inlined` is smaller; std::nullopt for 0 and for
+  // a number the table does not have.
+  [[nodiscard]] std::optional<inlined_call> inlined(std::uint32_t number) const noexcept;
+  // The name of an inlined function, and of a file (without its directory), into `out` (cut
+  // to its size); empty when there is none.
+  [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
+  [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
+
+  [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
+  [[nodiscard]] std::uint32_t calls() const noexcept { return calls_; }
+
+private:
+  // A part of the table: a word for each block of rows, where the block starts in the part,
+  // then the rows.
+  struct part {
+    std::uint32_t at = 0, size = 0;
+  };
+  // Reads on through a part, and says when it was asked for more than there is.
+  struct reader {
+    std::span<const std::byte> bytes;
+    bool past = false;
+    std::uint32_t number() noexcept;
+    std::int32_t difference() noexcept;
+  };
+  enum part_name : std::uint8_t { call_rows, inlined_rows, function_rows, file_rows, parts };
+
+  line_table() = default;
+  [[nodiscard]] reader block(part_name from, std::uint32_t index) const noexcept;
+  [[nodiscard]] std::string_view text(part_name from, std::uint32_t number,
+                                      std::span<char> out) const noexcept;
+
+  std::span<const std::byte> bytes_; // the whole table
+  std::uint32_t calls_ = 0;          // its rows of calls
+  std::uint32_t inlined_ = 0;        // its inlined calls, numbered from 1
+  std::array<part, parts> parts_{};
+};
+
+} // namespace vtr::throw_trace

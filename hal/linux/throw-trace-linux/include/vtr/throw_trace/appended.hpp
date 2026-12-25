@@ -21,6 +21,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vtr/throw_trace/lines.hpp>
 #include <vtr/throw_trace/names.hpp>
 
 namespace vtr::throw_trace::linux_runtime {
@@ -48,6 +49,8 @@ public:
 
   // The table, or std::nullopt when the file has none (the header comment).
   [[nodiscard]] const std::optional<name_table>& table() const noexcept { return table_; }
+  // The table of lines behind it, which trace_names.py writes with --lines.
+  [[nodiscard]] const std::optional<line_table>& lines() const noexcept { return lines_; }
 
 private:
   void map(int fd) noexcept {
@@ -74,15 +77,23 @@ private:
     const std::span<const std::byte> whole(static_cast<const std::byte*>(mapping), bytes);
     const auto table = whole.subspan(static_cast<std::size_t>(*at - from));
     table_ = name_table::open(table);
-    // The footer's size and the table's own must agree: a table that ends before the
-    // footer is not the one the footer describes.
-    if (table_ && table_->size_bytes() != table.size())
+    if (!table_)
+      return;
+    const auto rest = table.subspan(table_->size_bytes());
+    if (table_->lines_follow())
+      lines_ = line_table::open(rest);
+    // The footer's size and the tables' own must agree: tables that end before the footer
+    // are not those the footer describes.
+    if (rest.size() != (lines_ ? lines_->size_bytes() : 0)) {
       table_.reset();
+      lines_.reset();
+    }
   }
 
   void* mapping_ = nullptr;         // the mapped pages, or null; unmapped by the destructor
   std::size_t mapped_bytes_ = 0;    // their length
   std::optional<name_table> table_; // a view into the mapping
+  std::optional<line_table> lines_; // another, behind it
 };
 
 } // namespace vtr::throw_trace::linux_runtime

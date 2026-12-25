@@ -99,6 +99,11 @@ void __aeabi_memclr8(void* d, std::size_t n) noexcept { memset(d, 0, n); }
 }
 }
 
+// The text of throw_trace::print (libraries/core/throw-trace/src/image.cpp): this board has no
+// console, so only the form of `print` that takes a callable says anything here.
+extern "C" void vtr_console_write(const char*, std::size_t) noexcept {}
+
+// Weak: an image that calls throw_trace::print_uncaught has one that prints first.
 namespace std {
-void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+[[gnu::weak]] void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
 } // namespace std

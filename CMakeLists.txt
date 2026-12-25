@@ -306,6 +306,43 @@ if(VTR_FREESTANDING)
         "build-target:coro_exceptions_${name}")
     endforeach()
 
+    # throw_trace::print on a board's console (decision 0257), and what print_uncaught adds to
+    # the panic of a detached task and of a noexcept function. A UEFI image names its frames,
+    # with files and lines; the others print addresses.
+    foreach(fatal detached terminate)
+      set(number 1)
+      set(panic "exception escaped the detached task night_shift")
+      if(fatal STREQUAL "terminate")
+        set(number 2)
+        set(panic "std::terminate")
+      endif()
+      vtr_image(NAME throw_print_${fatal} SOURCES tests/freestanding/throw_print.cpp
+        DEPS ${VTR_PLATFORM} unwind cxxabi core coro throw-trace)
+      vtr_throw_trace(throw_print_${fatal})
+      target_compile_definitions(throw_print_${fatal} PRIVATE VTR_THROW_PRINT_FATAL=${number})
+      if(VTR_PLATFORM MATCHES "-uefi$")
+        set(at_shelf "#[0-9] shop::read_shelf\\(\\) at throw_print.cpp:28")
+        set(at_count "#[0-9] shop::count\\(...\\) at throw_print.cpp:36")
+        set(waits "  task shop::night_shift\\(\\)")
+      else()
+        set(at_shelf "#0 0x[0-9a-f]+")
+        set(at_count "\\nint\\r?\\n(image: [^\\n]*\\n)?  #0 0x[0-9a-f]+")
+        set(waits "#[0-9]+ 0x[0-9a-f]+ \\(awaited\\)")
+      endif()
+      set(ends "terminate, with this exception:" "vtr panic: ${panic}")
+      if(fatal STREQUAL "detached")
+        list(APPEND ends "${waits}")
+      endif()
+      vtr_qemu_test(NAME throw_print_${fatal}_qemu IMAGE throw_print_${fatal} TIMEOUT 60
+        ARGS --expect-status 35
+        EXPECT "shop::closed: no flour\\r?\\n    and no eggs" "caused by vtr::io_failure: "
+          "${at_shelf}" "\\[shop::closed: no flour\\]\\r?\\n\\[    and no eggs\\]\\r?\\nlines taken: 2"
+          "${at_count}" "  \\(no trace\\)" "no C\\+\\+ exception" "slots taken: 4"
+          "throw print ok" ${ends})
+      set_property(TEST throw_print_${fatal}_qemu APPEND PROPERTY LABELS
+        "build-target:throw_print_${fatal}")
+    endforeach()
+
     # A cause's trace (decision 0107 item 8): two wraps by std::throw_with_nested, each
     # level's trace found through throw-trace's capture and printed.
     vtr_image(NAME throw_causes SOURCES tests/freestanding/throw_causes.cpp

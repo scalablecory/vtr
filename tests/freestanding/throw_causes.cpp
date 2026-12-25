@@ -6,8 +6,7 @@
 //
 // Checked: three levels, each of its type; each trace passes through the function that
 // threw it, and each cause's is deeper than the trace of what it caused; the nest holds three pool
-// slots while caught (cause_of's rethrow takes the fourth, the pool's last, for its
-// duration), and the pool is empty after the handler.
+// slots while caught (cause_of takes none), and the pool is empty after the handler.
 #include <array>
 #include <cstddef>
 #include <cstdint>

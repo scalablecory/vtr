@@ -1,0 +1,9 @@
+std::invalid_argument: invalid stod argument
+...
+  #2 price_of at throw_trace_awaited.cpp:22
+  #3 std::coroutine_handle<...>::resume at coroutine:...
+  #4 main at throw_trace_awaited.cpp:45
+...
+  task price_of at throw_trace_awaited.cpp:20
+  task bill at throw_trace_awaited.cpp:25
+  task order_page at throw_trace_awaited.cpp:31
