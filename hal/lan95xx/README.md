@@ -32,7 +32,9 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
   receives `not_connected` until the next start, every transfer canceled and completed,
   bounded by `detach_limit`), `start()` again with the address the device had, and `run()`
   going on across the loss (it reads nothing while the device is down, or not started
-  yet). The Pi 3B's LAN9514 build uses it (`examples/web-app/rpi_usb.hpp`).
+  yet). The Pi 3B's LAN9514 build uses it (`examples/web-app/rpi_usb.hpp`). For a program
+  on a Pi, `pi::network_socket` (`hal/raspberry-pi`, decision 0246) does the same beside
+  keyboards and sticks on one hub.
 - The internal PHY: 10/100 auto-negotiation, link interrupts on the interrupt endpoint,
   duplex set from what both ends advertise.
 
@@ -40,8 +42,8 @@ API: `vtr/lan95xx/lan95xx.hpp` (`device`, its `tx_limit`; it includes `function.
 with `is_lan95xx`, `find_function`, `function_finder`, and `registers.hpp`); the
 contracts are in their comments.
 
-Examples: the guide's, `lan95xx_first` and `lan95xx_faults` on the model, and
-`lan95xx_pi`, the board's code, which is only compiled.
+Examples: the guide's, `lan95xx_first` and `lan95xx_faults` on a simulated Pi with the
+model, and `lan95xx_pi`, the board's code, which is only compiled.
 
 Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`.
 Footprint gate: `lan95xx_footprint`.

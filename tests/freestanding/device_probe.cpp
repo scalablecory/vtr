@@ -23,10 +23,13 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/raspberry_pi/board.hpp>
 #include <vtr/raspberry_pi/card_slot.hpp>
+#include <vtr/raspberry_pi/network_socket.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/usb/keyboards.hpp>
 #include <vtr/usb/sockets.hpp>
+#include <vtr/virtio/pci_transport.hpp>
+#include <vtr/virtio/timed_disk.hpp>
 #include <vtr/xhci/controller.hpp>
 
 namespace {
@@ -128,4 +131,34 @@ extern "C" bool vtr_freestanding_raspberry_pi(vtr::exec::executor& time, vtr::bu
   vtr::exec::on_line slot_line(lines, 1, slot);
   return usb_line.poll() && slot_line.poll() && time.spawn(first_key(usb, time, buffers)) &&
          time.spawn(meet_card(slot, time));
+}
+
+extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,
+                                                vtr::buffer_pool& buffers) {
+  static pi::board<same_memory> board(pi::pi3, time);
+  static pi::usb_port usb(board);
+  static pi::network_socket own(usb, board, time, buffers);
+  static pi::network_socket adapter(usb, board, time, buffers, pi::ecm_adapter{});
+  static vtr::usb::sockets sockets(usb, time, buffers, own, adapter);
+  own.start();
+  adapter.start();
+  return time.spawn(sockets.run({})) && time.spawn(own.run({})) && time.spawn(adapter.run({})) &&
+         time.spawn(first_frame(own, time, buffers)) &&
+         time.spawn(first_frame(adapter, time, buffers));
+}
+
+template <class Disk>
+vtr::task<void> first_sector(Disk& disk) {
+  alignas(4) static std::array<std::byte, 512> block;
+  (void)co_await disk.read_blocks(0, 1, vtr::lease::borrow(block));
+}
+
+extern "C" bool vtr_freestanding_timed_disk(vtr::virtio::pci_transport& registers,
+                                            vtr::machine::linear_dma_domain<same_memory>& dma,
+                                            vtr::exec::executor& time, std::span<std::byte> rings) {
+  static vtr::virtio::timed_disk<vtr::virtio::pci_transport,
+                                 vtr::machine::linear_dma_domain<same_memory>, vtr::exec::executor>
+      disk(time);
+  return disk.init(registers, dma, rings).has_value() && disk.poll() &&
+         time.spawn(first_sector(disk));
 }

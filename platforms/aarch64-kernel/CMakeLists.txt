@@ -420,6 +420,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --sd-pattern 4 --device usb-hub,port=1 --device usb-kbd,port=1.3
     --monitor --input "\\x01c${guides_bye}\\x01c" --input-after "the card: QEMU"
     EXPECT "the card: QEMU!, 4 MB" "typed: bye" "guides desk demo ok")
+  # The same guide's network: an address from QEMU's DHCP server, and two web requests to a server
+  # that answers one each (tests/library_server.py), over a USB network adapter (CDC-ECM, the only
+  # one that QEMU has) beside the keyboard whose keys they come from.
+  vtr_kernel_image(NAME kernel_guides_library_demo SOURCES demo/guides_library_demo.cpp
+    ${hal_guides}/raspberry-pi/examples/raspberry_pi_library_pi.cpp
+    DEPS aarch64-kernel aarch64 arena executor http net-config netstack pools raspberry-pi usb)
+  string(CONCAT guides_books "sendkey 1\\nsendkey 2\\nsendkey ret\\nsendkey 1\\nsendkey 3\\n"
+    "sendkey ret\\nsendkey ret\\n")
+  set(library_server ${CMAKE_CURRENT_LIST_DIR}/tests/library_server.py)
+  vtr_qemu_test(NAME kernel_guides_library_qemu IMAGE kernel_guides_library_demo TIMEOUT 60
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-net,netdev=n0,port=1.1
+    --device usb-kbd,port=1.3 --netdev
+    "user,id=n0,guestfwd=tcp:10.0.2.100:80-cmd:${Python3_EXECUTABLE} ${library_server}"
+    --monitor --input "\\x01c${guides_books}\\x01c" --input-after "the desk is open"
+    EXPECT "the desk is open, at 10.0.2.15" "The Odyssey: in the hall, shelf 3"
+    "the server knows nothing of /books/13" "guides library demo ok")
   # The board code of cadence's usage guide, on QEMU's own network of a router and a name server.
   vtr_kernel_image(NAME kernel_guides_cadence_demo SOURCES demo/guides_cadence_demo.cpp
     ${hal_guides}/cadence/examples/cadence_board.cpp
