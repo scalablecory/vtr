@@ -1387,6 +1387,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         wanted `co_await volume.mount(card, {.repair = true})`.
       - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
         `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - [x] `volume.rename(from, to)`: a power cut leaves one name or both, never neither
+            (`fat_rename_test`; decision 0245 item 16). A directory keeps its place.
       - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
       - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
         `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.

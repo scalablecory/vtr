@@ -47,10 +47,19 @@ using small_on = fs<fat::volume<Device, 4>, disk_of<Device>>; // the smallest ca
 struct on_fat {
   using disk = disk_of<failing>;
   using error = fat::error;
-  static constexpr bool renames = false;
+  static constexpr bool renames = true;
   struct volume : small_on<failing> {
     using small_on<failing>::small_on;
     bool sound() { return check().clean(); }
+    // As a program does it that looks for both names: a repair may have left one of them empty.
+    fat::result<void> rename(std::string_view from, std::string_view to) {
+      if (const auto moved = stat(to); moved && moved->size != 0)
+        return stat(from) ? remove(from) : fat::result<void>{};
+      else if (moved)
+        if (auto gone = remove(to); !gone)
+          return gone;
+      return small_on<failing>::rename(from, to);
+    }
     fat::result<fat::check_report> repair() {
       std::vector<std::uint64_t> bits(fat::repair_bitmap_words(vol.geometry()));
       return wait(drive.dev, fat::repair(vol, std::span(bits)));

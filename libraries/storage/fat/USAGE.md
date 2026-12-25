@@ -848,7 +848,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   every program that writes needs this, and one that forgets it works until the first
   power cut. Wanted: `co_await volume.mount(card, {.repair = true})`.
 - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: replacing a file
-  safely is left to you, and there is no `rename` to do it with. Wanted:
+  safely is left to you, and `rename` does not replace one. Wanted:
   `co_await volume.replace("/settings", bytes);`.
 - "timestamps from a clock" breaks 4: files get the date that you set last, so a station
   that runs for days has to set it again. Wanted: `fat::volume volume(card, clock);`.

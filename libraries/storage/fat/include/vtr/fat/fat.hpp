@@ -4,7 +4,7 @@
 // A volume<D, CacheSectors> mounts a block device (a whole disk or a partition through
 // block::slice), keeps a fixed sector cache in caller memory, and offers path-based
 // operations as coroutines: open (create, truncate, exclusive), read, write (extending,
-// with holes zero-filled), truncate, remove (files and empty directories), mkdir, stat,
+// with holes zero-filled), truncate, remove (files and empty directories), rename, mkdir, stat,
 // directory listing, sync and unmount. Names are UTF-8 in the API, stored as long names
 // (UTF-16) with a generated 8.3 short name, or as a short name alone when the name is one.
 //
@@ -22,7 +22,9 @@
 // size (the directory sectors twice, a flush after each); truncate() to 0 makes the size
 // durable before it takes the cluster's number away; mkdir() puts the number into the slot
 // before the name; and a create in a slot whose deleted entry names a cluster clears that
-// first. The last two make a sync of their own.
+// first. The last two make a sync of their own. rename() makes three: the new entry in a deleted
+// slot, the one byte that makes it count, and the old entry's. Between the last two the file has
+// two names: the one case in which two entries claim one cluster.
 //
 // While mounted for writing, the volume's dirty flag (FAT16, FAT32) is set on disk and
 // cleared by unmount().
@@ -44,8 +46,8 @@
 // of a few thousand cached slots overflowed it.
 //
 // The bodies are in detail/: fat_impl.hpp (the boot sector, mount, sync, paths and file
-// operations), fat_table_impl.hpp (the sector cache, the dirty flag, the FAT and chains)
-// and fat_dir_impl.hpp (writes, directory entries and FSInfo).
+// operations), fat_rename_impl.hpp, fat_table_impl.hpp (the sector cache, the dirty flag, the
+// FAT and chains) and fat_dir_impl.hpp (writes, directory entries and FSInfo).
 #pragma once
 
 #include <array>
@@ -323,6 +325,18 @@ public:
   // Removes a file or an empty directory. The entry's removal is made durable (a sync)
   // before its clusters are freed.
   task<result<void>> remove(std::string_view path);
+
+  // Gives `from` the name `to`, in the same directory or, for a file, in another (unsupported for
+  // a directory). `to` must not exist, except as `from` itself in another spelling. It is durable
+  // when this returns.
+  //
+  // A power cut during the call leaves the old name, the new one, or both, never neither. After
+  // both, and after an error with needs_repair() set, repair() (check.hpp) leaves the file under
+  // one of them, not always the new one, and an empty file under the other: a program looks for
+  // both names, and takes the one with bytes. After any other error, and when out_of_space is
+  // thrown for a refused frame without needs_repair(), the file still has its old name.
+  // A handle to the file is not to be used afterwards: open it again.
+  task<result<void>> rename(std::string_view from, std::string_view to);
 
   // --- directories -----------------------------------------------------------------------------
   // A handle for an entry next() listed (read-write unless the volume or the file is not).
@@ -616,6 +630,24 @@ private:
   task<result<entry_info>> create_entry(const file& dir, std::string_view name,
                                         std::uint8_t attributes, std::uint32_t cluster);
 
+  // The entry at `path`, with its directory and its name there, also when it is not_found.
+  [[gnu::noinline]] task<result<entry_info>> locate(std::string_view path, file& dir,
+                                                    std::string_view& leaf);
+  // The first byte of a slot, which says whether it counts.
+  task<result<void>> set_first_byte(slot_pos at, std::byte value);
+  // The entry a rename() makes for a file that has one. Leaving its scope before the rename is
+  // done (an error, a refused frame) takes it back while the device has nothing that counts.
+  // After that needs_repair() is set: with two entries, removing one name would free the
+  // clusters of the other, and a file that grew would leave two sizes, which a repair cannot
+  // tell apart.
+  struct second_entry {
+    volume* of; // null: settled
+    const entry_info& entry;
+    bool counts = false; // it has its first byte, in the cache
+    bool tried = false;  // a sync began to write that
+    ~second_entry();
+  };
+
   task<result<void>> write_fsinfo();
 
   D* dev_ = nullptr;
@@ -642,6 +674,7 @@ private:
 
 } // namespace vtr::fat
 
-#include <vtr/fat/detail/fat_dir_impl.hpp>   // IWYU pragma: export
-#include <vtr/fat/detail/fat_impl.hpp>       // IWYU pragma: export
-#include <vtr/fat/detail/fat_table_impl.hpp> // IWYU pragma: export
+#include <vtr/fat/detail/fat_dir_impl.hpp>    // IWYU pragma: export
+#include <vtr/fat/detail/fat_impl.hpp>        // IWYU pragma: export
+#include <vtr/fat/detail/fat_rename_impl.hpp> // IWYU pragma: export
+#include <vtr/fat/detail/fat_table_impl.hpp>  // IWYU pragma: export

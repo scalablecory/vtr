@@ -314,12 +314,18 @@ Read on 2026-12-24; nothing is copied.
 - **15. That answers `exfat`'s rename that was broken off.** Its repair keeps either of
   the two names, and nobody can say which. Here either is right, because the old file has
   gone before. The other cure, a rename that is atomic, neither file system can have.
-- **16. `fat` gets `rename`**, in `exfat`'s order. The new entry gets the cluster while
-  its size is still 0, then the size, then the old name goes. Between the last two steps
-  two entries name one chain, which `fat` has promised never to leave (README, point 5):
-  that promise gets this one exception. Its repair empties the entry that it finds second,
+- **16. `fat` gets `rename`**, in `exfat`'s order: the new entry, then the old one goes.
+  The new entry is written whole, with cluster, size and times, into a slot that still
+  says deleted. Then one byte makes it count, and then one byte deletes the old one, each
+  with a sync, so there is nothing in either that a torn sector could mix. (Giving a live
+  entry its size last, as a new file gets it, was the first plan. A torn size there would
+  leave two entries that differ, which a repair cannot settle.) Between the last two steps
+  two entries name one chain, which `fat` had promised never to leave (README, point 5):
+  that promise has this one exception. Its repair empties the entry that it finds second,
   and the rule of item 14 reads past an empty file. A program that calls `rename` itself
-  has to look for both names, and the README will say so.
+  has to look for both names, as the README says (point 11).
+  - A directory keeps its place: in another one its `..` would have to change, and could
+    be torn. `rename` refuses that with `unsupported`; nothing here needs it.
 - **17. The next `keep` tidies up.** When the path has bytes, a file beside it goes; when
   it has not, the rename is finished first. A person who changes the file on a PC wins,
   because the path comes first. The exception: somebody who empties it there, after a cut

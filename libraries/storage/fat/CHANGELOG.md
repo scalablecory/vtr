@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `volume::rename(from, to)`, for a file also into another directory. A power cut leaves
+  the old name, the new one or both, and a repair then one file with the bytes and perhaps
+  an empty one. A repair no longer refuses a file that has a name in each of two
+  directories. Hazard, wider than before: "Two handles to one file" also counts a handle to
+  a renamed file.
 - New: `domain_of` and `to_errc`, for a caller that throws an `error`.
 - Fixed: a `sync()` after a failed one could report success for lost data. What the volume
   still has is now written again; when it no longer has all of it, changes, `sync()` and

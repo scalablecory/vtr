@@ -120,6 +120,9 @@ struct fs {
   fat::result<fat::file> create(std::string_view p) { return open(p, {.create = true}); }
   fat::result<fat::file> mkdir(std::string_view p) { return wait(drive.dev, vol.mkdir(p)); }
   fat::result<void> remove(std::string_view p) { return wait(drive.dev, vol.remove(p)); }
+  fat::result<void> rename(std::string_view from, std::string_view to) {
+    return wait(drive.dev, vol.rename(from, to));
+  }
   fat::result<fat::entry_info> stat(std::string_view p) { return wait(drive.dev, vol.stat(p)); }
   fat::result<void> truncate(fat::file& f, std::uint64_t n) {
     return wait(drive.dev, vol.truncate(f, n));

@@ -1247,7 +1247,8 @@ TEST_CASE("fat: interop with mkfs.fat, fsck.fat and mtools") {
       expect_clean(f.check());
       // Ours, read by them.
       REQUIRE(f.mkdir("/Our Folder"));
-      REQUIRE(f.put("/Our Folder/Ours with a long name.txt", text("written by vtr\n")));
+      REQUIRE(f.put("/ours.txt.new", text("written by vtr\n")));
+      REQUIRE(f.rename("/ours.txt.new", "/Our Folder/Ours with a long name.txt"));
       REQUIRE(f.put("/OURS.TXT", pattern(8, 12345)));
       REQUIRE(f.remove("/their folder/A file with a long name.bin"));
       REQUIRE(f.unmount());
