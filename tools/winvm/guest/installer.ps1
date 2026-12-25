@@ -106,8 +106,8 @@ function Do-card_again($step) {
 # A line that the host waits for, to do something with the machine.
 function Do-say($step) { Say $step.words }
 
-# A tone over and over, and commands meanwhile. The player begins again behind them: its sound
-# may have ended with the output that it had.
+# A tone over and over, and commands meanwhile. Behind an installation and a removal the player
+# begins again: its sound ended with the output that it had.
 function Do-while_it_plays($step) {
   Copy-programs
   $player = New-Object System.Media.SoundPlayer "$Stick\tones\$($step.tone)"
@@ -116,11 +116,10 @@ function Do-while_it_plays($step) {
   Start-Sleep 5
   foreach ($words in $step.commands) {
     Say-of 'contour.exe' $words
-    Start-Sleep 5
+    if ($words -match '^(install|remove)') { $player.Stop(); $player.PlayLooping() }
+    Start-Sleep 6
   }
   $player.Stop()
-  Start-Sleep 1
-  $player.PlaySync()
 }
 
 function Engine {

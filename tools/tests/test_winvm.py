@@ -476,10 +476,14 @@ class FakeInstaller(FakeWindows):
 
 
 class Installer(InFolder):
-    def run_with(self, *bad, course=None):
+    # The seconds of a tone with Contour coming, off, on and going, some of them mixed.
+    TURNED = (None, -12.0, -12.0, None, -7.0, -7.0, -9.2, -12.0, -12.0, -7.0, -7.0, None, -12.0,
+              -12.0, -12.0)
+
+    def run_with(self, *bad, course=None, turned=TURNED):
         fake = FakeInstaller(mock.Mock(home=self.folder), bad)
-        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: course or
-                               [None, *[-7.0] * 8, None]), \
+        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: list(turned) if
+                               every == 1.0 else course or [None, *[-7.0] * 8, None]), \
                 mock.patch.object(installer.time, 'sleep'):
             installer.run(fake)
         return fake
@@ -537,6 +541,10 @@ class Installer(InFolder):
         self.assertEqual(sorted(wrong), sorted(
             f'{named}: keys 1, packages 2' for named in (*infs.NAMED, 'every list')
             if named not in ('efx', 'postmix')))
+
+    def test_a_tone_that_does_not_change_with_the_commands(self):
+        wrong = self.wrong(self.run_with(turned=[-12.0] * 4 + [-7.0] + [-12.0] * 9))
+        self.assertEqual(wrong, {'while it plays': ['heard: [-12]']})
 
     def test_an_hour_with_a_gap(self):
         for course in ([None, *[-7.0] * 4, None, *[-7.0] * 4], [-7.0] * 4 + [-8.0] * 4):

@@ -350,7 +350,18 @@ def playing(its):
     out = its.start('playing', step('while_it_plays', tone='soft-bass.wav', commands=[
         INSTALL, 'off', 'on', REMOVE]), REMAINS)
     course = sound.course(out.parent / 'sound.wav', BASS)
-    return {'wrong': refused(out) + left(remains(out)[0]), 'each second': course}
+    wrong = refused(out) + left(remains(out)[0])
+    heard = levels_of(course)
+    if heard != [-12, -7, -12, -7, -12]:  # before, installed, off, on, removed
+        wrong.append(f'heard: {heard}')
+    return {'wrong': wrong, 'each second': course}
+
+
+def levels_of(course):
+    """The levels, in whole dB, that stay for two seconds or more, one after another."""
+    whole_ones = [round(db) for db in course if db is not None]
+    stays = [one for one, after in zip(whole_ones, whole_ones[1:]) if one == after]
+    return [one for at, one in enumerate(stays) if at == 0 or stays[at - 1] != one]
 
 
 def asleep(its):
