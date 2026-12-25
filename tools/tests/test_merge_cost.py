@@ -108,7 +108,7 @@ class Estimate(unittest.TestCase):
 
     def test_what_another_preset_timed_stands_for_a_test_new_here(self):
         self.tree('p', {'a': 10})
-        self.tree('q', {'a': 70, 'b': 50})
+        self.tree('q', {'a': 200, 'b': 50})  # `a` has a time of p's own
         self.tree('r', {'b': 80})
         self.assertEqual(self.estimate(('p', 'x', 'ab')), [
             'estimate: p 80 s; side by side, the longest says when all are done'])
