@@ -45,7 +45,8 @@ int main() {
 ```
 
 `try_acquire` gives you a `vtr::lease`, which owns the envelope. It can be moved and not
-copied, like a `std::unique_ptr`, and `append` makes room for more bytes in it.
+copied, like a `std::unique_ptr`. `append` puts a text behind what is there already, and a
+text that does not fit ends the program, so compare a stranger's with `tailroom()` first.
 
 To write an address in front of a text that is already there, ask for the room when you
 borrow: `letter = envelopes.try_acquire(12);`, and later `letter.prepend(12)` gives you
@@ -116,9 +117,10 @@ inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& ma
 An empty pool is an answer and not an error, so nothing waits. Do not ask again in a loop:
 try when a buffer may have come back.
 
-The limit holds for what borrows from the pool. An arena that takes its pages from one
-goes on to the heap when the pool is empty;
-[its guide](../arena/USAGE.md#limit-what-strangers-can-take) shows how to stop that.
+An [arena](../arena/USAGE.md) can take its memory from the same pool, for many small things
+of all sizes. When you make one you say what happens once the pool is empty:
+`alloc::then_heap` goes on to the heap, and with `alloc::only` the limit holds for the arena
+too.
 
 ## Lend out objects
 
@@ -193,8 +195,8 @@ Each place is a multiple of 64 bytes, so small objects waste most of theirs, and
 
 ## When it goes wrong
 
-**A buffer comes back as it was.** Nobody cleans it, so the next one to borrow it can read
-what the last one wrote:
+**A buffer is never empty when you get it.** Nobody cleans it, so the next one to borrow it
+can read what the last one wrote:
 
 <!-- example: examples/pools_used.cpp#used -->
 ```cpp
@@ -214,10 +216,15 @@ std::printf("the envelope is empty: %s\n", empty ? "yes" : "no");
 the envelope is empty: no
 ```
 
-`append` only makes room. Write all of it before you send it, or somebody else's secret
-goes along. That is so even in a buffer that nobody used: its first bytes are an address
-of the pool's own, which tells a stranger where your memory lies. A member that an
-object's constructor leaves out shows old bytes in the same way.
+`append` with a number only makes room. Write all of it before you send it, or somebody
+else's secret goes along. That is so even in a buffer that nobody used: its first bytes are
+an address of the pool's own, which tells a stranger where your memory lies. A member that
+an object's constructor leaves out shows old bytes in the same way.
+
+To find such a mistake, make a Debug build (`-DCMAKE_BUILD_TYPE=Debug`). It overwrites each
+buffer that comes back with `0xdd`, and the address too, so what you forgot to write is
+garbage at once and not somebody's letter. The place of an object that is gone is
+overwritten in the same way.
 
 - **The pool is empty.** The lease is empty and `if (letter)` is false. If you do not
   look, `append` ends the program: `vtr panic: assertion failed: n <= tailroom()`.
@@ -264,8 +271,8 @@ too long: refused, first: taken, second: refused
 the text is right: yes, envelopes not back: 0
 ```
 
-Look at `available() == count()` at the end of each test: a buffer that is missing is
-still kept somewhere.
+Look at `in_use()` at the end of each test: when it is not 0, a buffer is still kept
+somewhere.
 
 ## Where it stands
 
@@ -276,13 +283,6 @@ good at reuse in order, and not yet at random order.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: a lease takes
-  no text, so length, cast and copy are written by hand. Wanted: `letter.append(text)`.
-- `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: how many are
-  out has to be worked out. Wanted: `envelopes.in_use()`, as an object pool has `live()`.
-- `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
-  breaks 3: old bytes look like new ones. Wanted: a debug build that overwrites what comes
-  back.
 - "An object pool is slow in random order." breaks 4: whoever hears of an object pool
   wants it for speed, whatever comes back first. Wanted: one that is never slower than the
   general heap.

@@ -1,4 +1,4 @@
-# json: JSON straight into your struct, in memory that you set aside
+# json: JSON straight into your struct, from memory that you name
 
 Somebody typed `80800` as the port, or `"8080"` with quotes, or `prot`. All three are
 perfectly good JSON. Here you say once what your struct looks like in JSON, and get either
@@ -35,7 +35,7 @@ faster. What you do not get here:
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/json/bind.hpp>
 
 namespace json = vtr::json;
@@ -50,8 +50,7 @@ struct settings {
 };
 
 void start(std::string_view text) {
-  std::byte room[256];
-  vtr::alloc::arena notes(room);
+  auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const auto wanted = json::read<settings>(text, notes);
   if (!wanted) {
     const std::string_view where = wanted.error().pointer;
@@ -96,19 +95,24 @@ has to be called `json`, like the namespace here; C++ keeps the two apart. `read
 - **`json::refuse_unknown` is what catches `prot`.** Without it, members that the struct
   does not have are skipped. That is what you want for answers from a service that may
   grow.
-- **`host` points into the text, or into `room`.** It is not copied, unless it has an
-  escape such as `\u00e9`: then the finished text is put into `room`. So keep both, the
-  text and `room`, as long as you use the struct. The `pointer` of an error is in `room`
+- **`host` points into the text, or into `notes`.** It is not copied, unless it has an
+  escape such as `\u00e9`: then the finished text is put into `notes`. So keep both, the
+  text and `notes`, as long as you use the struct. The `pointer` of an error is in `notes`
   too. A function that returns the struct or the error takes the arena from its caller,
   unless all texts in the struct are `json::bounded`, which hold their text themselves.
 
-A `room` of 100 bytes more than the text is long always holds the texts of one struct;
-most need far less, as only those with an escape go there. When it is too small, the error
-is `output buffer full`; when only the `pointer` has no room, `pointer` is empty and
-`pointer_lost` is true. One arena can serve several reads, whose needs add up.
+`notes` is an [arena](../../core/arena/USAGE.md): memory for many small things that go
+together. This one takes nothing before the first text with an escape, then a page from the
+heap, and gives it back at the end. One arena can serve several reads.
 
-Link `vtr::json` and, for the room, `vtr::arena`. `<vtr/json/bind.hpp>` includes all of
-this library that the guide uses.
+Where there is no heap, or a limit is wanted, give the arena a room of your own:
+`std::byte room[256]; vtr::alloc::arena notes(room);`. A room of 100 bytes more than the
+text is long always holds the texts of one struct. When it is too small, the error is
+`output buffer full`; when only the `pointer` has no room, `pointer` is empty and
+`pointer_lost` is true.
+
+Link `vtr::json` and `vtr::arena`. `<vtr/json/bind.hpp>` includes all of this library that
+the guide uses.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -186,8 +190,7 @@ void complain(const char* file, std::string_view text, const json::read_failure&
 }
 
 bool use(const char* file, std::string_view text) {
-  std::byte room[1024];
-  vtr::alloc::arena notes(room);
+  auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const auto wanted = json::read<settings>(text, notes);
   if (wanted)
     print(*wanted);
@@ -310,8 +313,7 @@ std::expected<hour, fault> coldest(std::string_view text) {
     if (last != json::token::end_object) // a text or a number in the list
       return std::unexpected(fault{json::error::wrong_type, start});
     const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);
-    std::byte room[256];
-    vtr::alloc::arena notes(room);
+    auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
     const auto next = json::read<hour>(element, notes);
     if (!next)
       return std::unexpected(fault{next.error().code, start + next.error().offset});
@@ -335,7 +337,7 @@ no forecast, byte 25: required member missing
 no forecast, byte 336: unexpected end of text
 ```
 
-`room` is new for each hour, so nothing may point into it later: `at` is a
+`notes` is new for each hour, so nothing may point into it later: `at` is a
 `json::bounded`, which holds its text itself. `sky` is not in the struct and is skipped.
 Every object is looked at twice, once to find its end and once to read it.
 
@@ -476,7 +478,7 @@ example with `json::error::too_long`. What a user meets most:
 | `unknown_member` | `unknown member` | a name that is not in the struct, with `json::refuse_unknown` |
 | `invalid_utf8` | `invalid UTF-8` | reading or writing text that was saved as Latin-1. What `read` gives you is always good UTF-8, and can be written again |
 | `too_deep` | `nesting too deep` | lists in lists in lists: for `read`, 16 levels more than the struct itself has are allowed; for a `json::reader`, 64 in all |
-| `overflow` | `output buffer full` | reading: `room` is too small. Writing: the array is, or your `write` gave `false`. A full disk often shows only at `fflush` or `fclose`, when `complete()` is already true: check those too, as `write_report` does |
+| `overflow` | `output buffer full` | reading: the arena has no more memory, as when its room is too small. Writing: the array is, or your `write` gave `false`. A full disk often shows only at `fflush` or `fclose`, when `complete()` is already true: check those too, as `write_report` does |
 | `not_finite` | `number is not finite` | writing a NaN or an infinity, which JSON does not have |
 
 A failed `read` gives you no half-filled struct, and all of the text is checked, also what
@@ -518,21 +520,22 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 What it does, it does completely and tested: reading into structs, naming the error,
 writing. vtr's web library takes and gives JSON through it. But a program has to bring
-much of its own: the room, the way to a member, the place where the text goes.
+much of its own: the arena, the way to a member, the place where the text goes.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::byte room[256];` breaks 1: a size to guess and an arena, in a program whose texts
-  need neither. Wanted: `const auto wanted = json::read<settings>(text);`, which keeps
-  what it needs beside the struct.
+- `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: an arena, in
+  a program whose texts need none. Wanted:
+  `const auto wanted = json::read<settings>(text);`, which keeps what it needs beside the
+  struct.
 - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
   breaks 1: every name stands there twice. Wanted: `json::fields<settings>()`, once
   compilers can list the members of a struct.
 - `wanted->workers.value_or(4)` breaks 3: the default is not where the member is. Wanted:
   `int workers = 4;` and a word in `json::fields` that lets it be absent.
-- `json::describe(wanted.error().code)` breaks 2: it says `output buffer full` when `room`
-  is too small for reading, and when your `write` gave `false`. Wanted: a text that names
-  which.
+- `json::describe(wanted.error().code)` breaks 2: it says `output buffer full` when the
+  arena has no more memory for reading, and when your `write` gave `false`. Wanted: a text
+  that names which.
 - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: every program that
   reads a file needs this function. Wanted: `json::place_of(text, wanted.error())`, with a
   line and a column.

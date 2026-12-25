@@ -190,7 +190,7 @@ record needs only its file; the record holds the full status.
 | [0247](0247-a-sound-and-what-is-done-to-it.md) | A sound, and what is done to it, in the words of a musician | auto-accepted |
 | [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md) | An address, a name and the neighbors in a line each | proposed |
 | [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | proposed |
-| [0251](0251-an-arena-says-where-its-memory-comes-from.md) | An arena says where its memory comes from | proposed |
+| [0251](0251-an-arena-says-where-its-memory-comes-from.md) | An arena says where its memory comes from | auto-accepted |
 
-Proposed, waiting on the owner (8): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md), [0249](0249-the-time-and-how-good-it-is.md), [0251](0251-an-arena-says-where-its-memory-comes-from.md).
+Proposed, waiting on the owner (7): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md), [0249](0249-the-time-and-how-good-it-is.md).
 <!-- end generated -->

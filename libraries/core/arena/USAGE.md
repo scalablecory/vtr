@@ -76,7 +76,7 @@ came from, without a word from you:
 |---|---|---|
 | the piece fits into a buffer (its size less 48 bytes) | from the pool | from the pool |
 | the piece is larger | from the heap, in a block of its own size | refused |
-| the pool is empty | from the heap, in a block of its own size | refused |
+| the pool is empty | from the heap, in a block as large as a buffer, which then serves the next small pieces too | refused |
 | who gives it back, and when | the arena: when it ends, at `release()`, and at a `rewind` to before the piece | the same |
 
 An empty pool matters only when the arena needs another buffer: what still fits into the
@@ -106,10 +106,10 @@ int main() {
     for (const std::size_t bytes : {1000, 100'000, 500}) {
       if (notes.allocate(bytes) == nullptr)
         return 1; // the computer has no more memory
-      std::printf("%zu bytes taken, buffers in use: %zu\n", bytes, buffers.in_use());
+      std::printf("%zu bytes taken, buffers in use: %u\n", bytes, buffers.in_use());
     }
   } // everything goes back, each block to where it came from
-  std::printf("buffers in use: %zu\n", buffers.in_use());
+  std::printf("buffers in use: %u\n", buffers.in_use());
 }
 ```
 
@@ -127,7 +127,7 @@ buffers in use: 0
 
 | | | |
 |---|---|---|
-| a buffer pool | `arena_from(buffers, alloc::then_heap)` | Best where a program has one anyway, as a server has for its packets. Each buffer is a page, and 48 bytes of it are the arena's own, so buffers of 2 to 4 KiB suit. From buffers of 64 bytes nearly everything would come from the heap, and with 48 or fewer the program ends |
+| a buffer pool | `arena_from(buffers, alloc::then_heap)` | Best where a program has one anyway, as a server has for its packets. Each buffer is a page, and 48 bytes of it are the arena's own, so buffers of 2 to 4 KiB suit. From buffers of 64 bytes nearly everything would come from the heap, and with smaller ones the program ends |
 | [`vtr::gheap`](../gheap/USAGE.md), or any heap of yours | `arena_from(heap)` | For everything else: pages of 4096 bytes, and a larger piece in a block of its own size |
 | the default heap | `arena_from(alloc::default_heap)` | The same, where you have not chosen a heap |
 | an object pool | no | It hands out finished objects, one at a time. But an object can hold the arena's first room: "Start on the stack", below, works with any bytes you own |
@@ -206,13 +206,15 @@ An arena cannot be copied or moved, so pass it by reference.
 | `arena_vector<T>`: `push_back`, `append`, `reserve` | a list that grows | `if (!list.push_back(x))`, and the list is as it was |
 
 For text that you want to change, take a `make_array<char>`, or an `arena_vector<char>`,
-whose `append` takes text. `used()` counts the bytes handed out, and `held()` those that
+whose `append` takes text: a literal, a `std::string`, a `string_view`. A `char` array that
+you fill yourself does not compile there, because nobody knows how much of it is text; pass
+a `string_view` of that much. `used()` counts the bytes handed out, and `held()` those that
 the arena has taken for it.
 
 A list grows where it is as long as it is the newest piece and the buffer has room. Else it
-moves to a place twice as large, and the old one stays taken until the arena ends: 100,000
-numbers pushed one by one held 1 MiB for 400 kB of them. Where you know how many will come,
-`reserve` avoids that.
+moves to a place twice as large, and the old one stays taken until the arena ends. A list
+can so hold up to four times its size: 100,000 numbers pushed one by one held 1 MiB for
+400 kB of them. Where you know how many will come, `reserve` avoids that.
 
 An allocation takes [about 12 instructions](README.md#benchmarks) with Clang 20, and giving
 all of them back one call. `std::pmr::monotonic_buffer_resource` is the standard's arena.
@@ -294,6 +296,9 @@ an order of 20000000 lines: refused
 8 pieces of 1000 bytes, and then no more
 ```
 
+`only` makes the pool the limit, so the pool must have one. A `paged_buffer_pool` grows, and
+with it the arena.
+
 ## When it goes wrong
 
 **Somebody keeps a piece after its arena has gone.** That is the one great danger:
@@ -321,17 +326,24 @@ the winner is Otto
 Copy what must live longer into a `std::string`, or into an arena that lives longer. To
 find such a mistake, make a Debug build (`-DCMAKE_BUILD_TYPE=Debug`): it overwrites all
 that goes back with `0xdd`, a room of your own included, so a late read shows garbage until
-somebody else writes there, and seldom looks right. AddressSanitizer does not report it,
-because the buffer is still in use.
+somebody else writes there, as Otto did here. AddressSanitizer does not report it, because
+the buffer is still in use.
 
 - **You put a `std::string` or a `std::vector` in.** It does not compile: "an arena runs
   no destructor". Put a `string_view` of a `copy` there, or a span from `make_array`.
 - **You rewind to a mark that the arena does not have**: of another arena, or from before a
   `release` or an earlier rewind. The program ends with `vtr panic: arena: rewind to a mark
-  the arena does not have`. One case is not noticed: within one buffer, a mark that an
-  earlier rewind has dropped. Pieces that you still use are then handed out again.
-- **You rewind past the growth of a list.** The list is gone then, as any piece is, and
-  nothing reports it. Give it an arena of its own, as above, or `reserve` before the mark.
+  the arena does not have`. Two cases are not always noticed, and then pieces that you
+  still use are handed out again. A mark of an arena that is gone, when the new one has the
+  same buffer or the same room: only a Debug build is sure to see it. And a mark that an
+  earlier rewind within the same buffer has dropped: nothing sees that.
+- **You use a list after its pieces went back**: after a `release()`, or a rewind to before
+  it last grew. Nothing reports it, and `clear()` does not help, because the list keeps its
+  old place. Make a new list. To keep one through a rewind, give it an arena of its own, as
+  above, or `reserve` before the mark.
+- **You `adopt`.** `b.adopt(a)` hands all that `a` holds to `b`, when both draw from the
+  same `pages_from`; two arenas from `arena_from` never do, and the program ends. A list
+  that was in `a` stays readable, but still grows from `a`.
 - **The room or the pages are gone before the arena.** The arena then reads and writes
   where something else may be. Only a pool that goes first ends the program.
 - **An arena lives as long as the program.** It never gets smaller by itself. Release it

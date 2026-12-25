@@ -209,7 +209,7 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    if (b == nullptr)\n      rewound_past();",
+  "from": "    if (b == nullptr)\n      not_its_mark();",
   "to": "    if (b == nullptr)\n      break;",
   "test": "arena_test",
   "filter": "rewinding to a position already rewound past panics",
@@ -233,32 +233,129 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (b != nullptr && b->serial != to.serial)",
-  "to": "  if (b != nullptr && b->serial != to.serial && false)",
+  "from": "  if ((b != nullptr ? b->serial : reinterpret_cast<std::size_t>(this)) != to.serial)",
+  "to": "  if (b == nullptr && reinterpret_cast<std::size_t>(this) != to.serial)",
   "test": "arena_test",
   "filter": "a position whose newest block went back panics even when a later block has its address",
   "why": "a position whose newest block's address a later block reuses is rewound to, restoring a page already given back"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  const std::size_t serial = ++memory.serial;",
-  "to": "  const std::size_t serial = memory.serial;",
-  "test": "arena_test",
-  "filter": "a position whose newest block went back panics even when a later block has its address",
-  "why": "blocks taken from the pool or the heap share a number, so a reused address passes"
+  "from": "  if ((b != nullptr ? b->serial : reinterpret_cast<std::size_t>(this)) != to.serial)",
+  "to": "  if (b != nullptr && b->serial != to.serial)",
+  "test": "arena_late_test",
+  "filter": "a rewind to a mark of another arena panics, empty or not",
+  "why": "a mark of another, empty arena drops all that this one holds"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, ++memory.serial};",
+  "from": "std::size_t next_serial(page_supply& memory) noexcept { return ++memory.serial; }",
+  "to": "std::size_t next_serial(page_supply& memory) noexcept { return memory.serial; }",
+  "test": "arena_late_test",
+  "filter": "one supply's arenas in the same page tell their marks apart in every build",
+  "preset": "linux-clang",
+  "why": "the blocks of one supply share a number, so a reused address passes"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "std::size_t next_serial(page_supply& memory) noexcept { return memory.serial = room_serial(); }",
+  "to": "std::size_t next_serial(page_supply& memory) noexcept { return ++memory.serial; }",
+  "test": "arena_late_test",
+  "filter": "only a Debug build notices the mark of an arena gone, for the same buffer",
+  "preset": "linux-gcc",
+  "why": "two supplies number their blocks alike in a Debug build too: a mark of an arena gone passes for the next one's"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      block{nullptr, &keep_room, nullptr, bytes, bytes, room_serial()};",
+  "to": "      block{nullptr, &keep_room, nullptr, bytes, bytes, 0 * room_serial()};",
+  "test": "arena_late_test",
+  "filter": "only a Debug build notices the mark of an arena gone, for the same buffer",
+  "preset": "linux-gcc",
+  "why": "all rooms have the number 0 in a Debug build too"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, next_serial(memory)};",
   "to": "      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, memory.serial};",
   "test": "arena_test",
   "filter": "a position whose newest block went back panics even when a later block has its address",
   "why": "a spare taken again keeps the number it had, so a position from before the release passes"
  },
  {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "        if (memory.pages != nullptr) [[unlikely]] {",
+  "to": "        if (memory.pages != nullptr && false) [[unlikely]] {",
+  "test": "arena_from_test",
+  "filter": "an empty pool's small pieces share pages from the heap",
+  "why": "a heap page in place of the pool's is kept as the spare, which a supply with a pool never takes"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      if (void* got = take_page(memory, page)) {",
+  "to": "      if (void* got = memory.pages != nullptr ? nullptr : take_page(memory, page)) {",
+  "test": "arena_from_test",
+  "filter": "an empty pool's small pieces share pages from the heap",
+  "why": "each small piece past an empty pool is a heap block of its own"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "      fill_room(newest);\n      return;",
+  "to": "      return;",
+  "test": "arena_late_test",
+  "filter": "overwrites a caller's room at a release, alone or not",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves the bytes of a room released alone"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    fill_room(room);",
+  "to": "    (void)0;",
+  "test": "arena_late_test",
+  "filter": "overwrites a caller's room at a release, alone or not",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves the bytes of a room released with other blocks"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "    fill_room(newest); // no field of the arena is touched from here",
+  "to": "    (void)0;",
+  "test": "arena_late_test",
+  "filter": "overwrites the page and the run that a release gives back",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves the bytes of a page that becomes the spare"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  fill_room(b);\n  if (b->ctx != heap_page) {",
+  "to": "  if (b->ctx != heap_page) {",
+  "test": "arena_late_test",
+  "filter": "overwrites the page and the run that a release gives back",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves the bytes of heap blocks given back"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "  vtr::fill_returned(cur,\n",
+  "to": "  if (false) vtr::fill_returned(cur,\n",
+  "test": "arena_late_test",
+  "filter": "overwrites what a rewind drops, and nothing before the mark",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves what a rewind drops within a page"
+ },
+ {
+  "file": "libraries/core/arena/src/arena.cpp",
+  "from": "(dropped_end != nullptr ? dropped_end : end_) - cur)",
+  "to": "(dropped_end != nullptr ? dropped_end : cur) - cur)",
+  "test": "arena_late_test",
+  "filter": "overwrites what a rewind drops, and nothing before the mark",
+  "preset": "linux-gcc",
+  "why": "a Debug build leaves what a rewind drops in a page that was no longer current"
+ },
+ {
   "file": "libraries/core/arena/include/vtr/arena/arena.hpp",
-  "from": "    return {blocks_, current_, cur_, retired_, blocks_ != nullptr ? blocks_->serial : 0};",
-  "to": "    return {blocks_, current_, cur_, retired_, 0};",
+  "from": "            blocks_ != nullptr ? blocks_->serial : reinterpret_cast<std::size_t>(this)};",
+  "to": "            reinterpret_cast<std::size_t>(this)};",
   "test": "arena_test",
   "filter": "rewind gives back the pages and runs taken after the mark",
   "why": "a position does not record its newest block's number: every rewind to a valid one panics"
@@ -321,8 +418,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  arena_memory* const m = memory_;\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  block* const newer = blocks_;",
-  "to": "  arena_memory* const m = memory_;\n  block* const newer = blocks_;",
+  "from": "  page_supply* const m = memory_;\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  block* const newer = blocks_;",
+  "to": "  page_supply* const m = memory_;\n  block* const newer = blocks_;",
   "test": "arena_test",
   "filter": "the peak survives rewind, shrink and release",
   "why": "the memory's peak_used misses the peak a rewind ends"
@@ -345,8 +442,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  peak_ = peak();\n  if (m != nullptr && peak_ > m->stats.peak_used)\n    m->stats.peak_used = peak_;\n  if (list != nullptr",
-  "to": "  if (list != nullptr",
+  "from": "  peak_ = peak();\n  if (memory != nullptr && peak_ > memory->stats.peak_used)\n    memory->stats.peak_used = peak_;\n  if (newest != nullptr",
+  "to": "  if (newest != nullptr",
   "test": "arena_test",
   "filter": "the peak survives rewind, shrink and release",
   "why": "release loses the peak, in the arena and its memory"
@@ -361,43 +458,43 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  ++m->stats.arenas;\n  give_back_all(list, room, m);",
-  "to": "  give_back_all(list, room, m);",
+  "from": "  ++memory->stats.arenas;\n  give_back_all(newest, room, memory);",
+  "to": "  give_back_all(newest, room, memory);",
   "test": "arena_test",
   "filter": "release gives every block back",
   "why": "releases are not counted"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  give_back_all(list, room, m);",
-  "to": "  (void)m;",
+  "from": "  give_back_all(newest, room, memory);",
+  "to": "  (void)0;",
   "test": "arena_test",
   "filter": "release gives every block back",
   "why": "release keeps every block"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    ++m->stats.arenas;\n    blocks_ = current_ = nullptr;",
-  "to": "    blocks_ = current_ = nullptr;",
+  "from": "    ++memory->stats.arenas; // one block",
+  "to": "    // one block",
   "test": "arena_test",
   "filter": "release gives every block back and leaves the arena usable",
   "why": "release() of one block from the memory (a pool page or a run) is not counted"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    return give_back(list, m);",
-  "to": "    return (void)m;",
+  "from": "    return give_back(newest, memory);",
+  "to": "    return;",
   "test": "arena_test",
   "filter": "release gives every block back and leaves the arena usable",
   "why": "release() of one block from the memory (a pool page or a run) keeps it"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (list != nullptr && list->next == nullptr) {",
-  "to": "  if (list != nullptr && list->next == nullptr && false) {",
+  "from": "  if (newest != nullptr && newest->next == nullptr) {",
+  "to": "  if (newest != nullptr && newest->next == nullptr && false) {",
   "test": "arena_test",
   "filter": "release gives every block back and leaves the arena usable",
-  "why": "release()'s one-block path is a short path: with it disabled the general path gives the block back the same way, so no test can tell (an equivalent mutant)",
+  "why": "release()'s one-block path is a short path: with it disabled the general path gives the block back, or empties the room, the same way, so no test can tell (an equivalent mutant)",
   "expect": "survives"
  },
  {
@@ -498,8 +595,8 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "  if (only != nullptr && only->next == nullptr && only->ctx == heap_page && memory->keep_spare &&",
-  "to": "  if (only != nullptr && only->next == nullptr && only->ctx == heap_page &&",
+  "from": "      memory->keep_spare && memory->spare.page == nullptr) [[likely]] {",
+  "to": "      memory->spare.page == nullptr) [[likely]] {",
   "test": "arena_test",
   "filter": "with keep_spare false every heap page goes back",
   "why": "release's short path keeps a spare when told not to"
@@ -544,7 +641,22 @@
   "filter": "with keep_spare false every heap page goes back",
   "why": "test_memory keeps a spare, so its take counts are not the sites'"
  },
- {"file": "libraries/core/arena/src/arena.cpp", "from": "    cur_ = room_of(only, header_bytes);\n    return;", "to": "    return;", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone keeps what the room handed out"},
- {"file": "libraries/core/arena/src/arena.cpp", "from": "    if (memory != nullptr && peak_ > memory->stats.peak_used)", "to": "    if (memory != nullptr && peak_ > memory->stats.peak_used && false)", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone does not fold its peak into the memory's stats"},
- {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room) {", "to": "  if (only != nullptr && only->next == nullptr && only->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "a room held alone reaches release()'s one-block path, which gives it back as a block from the memory: that path relies on the room's short path coming first"}
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "      cur_ = room_of(newest, header_bytes);\n", "to": "", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone keeps what the room handed out"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "  if (memory != nullptr && peak_ > memory->stats.peak_used)", "to": "  if (memory != nullptr && peak_ > memory->stats.peak_used && false)", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "release of a room held alone does not fold its peak into the memory's stats"},
+ {"file": "libraries/core/arena/src/arena.cpp", "from": "    if (newest->release == &keep_room) {", "to": "    if (newest->release == &keep_room && false) {", "test": "arena_test", "filter": "release empties a room held alone in place", "why": "a room held alone is given back as a block from the memory: that path relies on the room's check coming first"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "  [[nodiscard]] explicit operator bool() const noexcept { return this->data() != nullptr; }", "to": "  [[nodiscard]] explicit operator bool() const noexcept { return !this->empty(); }", "test": "arena_test", "filter": "says no for make, make_array and copy, and none is a yes", "why": "an array of none counts as refused"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "std::ranges::enable_view<vtr::alloc::arena_array<T>> = true;", "to": "std::ranges::enable_view<vtr::alloc::arena_array<T>> = false;", "test": "arena_test", "filter": "what make_array gives is a view, and can be cut like a span", "why": "an adaptor takes the array itself in place of a view of it, and dangles"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena.hpp", "from": "    std::span<T>::operator=(elements);", "to": "    (void)elements;", "test": "arena_test", "filter": "what make_array gives is a view, and can be cut like a span", "why": "an array assigned a part of itself stays whole"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "inline void* supply_nothing(void*, std::size_t, std::size_t) noexcept { return nullptr; }", "to": "inline void* supply_nothing(void* ctx, std::size_t bytes, std::size_t align) noexcept { return default_take(ctx, bytes, align); }", "test": "arena_from_test", "filter": "with `only`, the pool's pages are all there is", "why": "an empty pool is passed over in silence"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "  VTR_ASSERT(pool.buffer_size() >= arena::header_bytes + arena::fast_align);", "to": "  VTR_ASSERT(pool.buffer_size() > arena::header_bytes);", "test": "arena_from_test", "filter": "a pool whose buffers the arena's header fills panics", "why": "buffers of 49 to 63 bytes pass and never give a page"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_from.hpp", "from": "  return {.page_bytes = bytes, .take = detail::supply_take<H>, .give = detail::supply_give<H>};", "to": "  (void)bytes;\n  return {.take = detail::supply_take<H>, .give = detail::supply_give<H>};", "test": "arena_from_test", "filter": "a heap alone gives pages, of the size asked for, and larger pieces", "why": "the page size asked of a heap without state is ignored"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (size_ == capacity_ && !grow(1)) [[unlikely]]", "to": "    if (!grow(1)) [[unlikely]]", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list with room grows all the same"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "      std::memmove(static_cast<void*>(first_ + size_), values.data(), values.size_bytes());", "to": "      for (std::size_t i = 0; i < values.size(); ++i)\n        first_[size_ + values.size() - 1 - i] = values[values.size() - 1 - i];", "test": "arena_vector_test", "filter": "elements it was cut back from can be added again", "why": "elements copied over themselves in the wrong order: what an overlapping memcpy may do"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    VTR_ASSERT(literal[N - 1] == '\\0');", "to": "    (void)0;", "test": "arena_vector_test", "filter": "append takes every kind of text whole, zeros inside it too", "why": "a char array that is no literal loses its last character"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    return append(std::span<const char>(literal, N - 1));", "to": "    return append(std::string_view(literal));", "test": "arena_vector_test", "filter": "append takes every kind of text whole, zeros inside it too", "why": "a literal is cut at a 0 inside it"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    for (std::size_t extra = aim > more ? aim - more : 0;; extra /= 2) {", "to": "    for (std::size_t extra = aim > more ? aim - more : 0;; extra = 0) {", "test": "arena_vector_test", "filter": "where twice the size is not to be had, it grows by less", "why": "a refused doubling is followed by a growth of one, so the list moves at every push"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "      supply->stats.refusals = refused + (grown ? 0 : 1);", "to": "      (void)refused;", "test": "arena_vector_test", "filter": "one refused growth is one refusal, and a smaller one granted is none", "why": "each size that a growth tries counts as a refusal"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    if (first_ != nullptr && arena_->extend(first_, capacity_ * sizeof(T), count * sizeof(T)))", "to": "    if (first_ != nullptr && false)", "test": "arena_vector_test", "filter": "the newest piece grows where it is", "why": "a list never grows in place"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "    void* const piece = arena_->allocate(count * sizeof(T), alignof(T));", "to": "    void* const piece = arena_->allocate(count * sizeof(T), 4);", "test": "arena_vector_test", "filter": "elements keep their type's alignment, in place and moved", "why": "a piece is not aligned for its elements"},
+ {"file": "libraries/core/arena/include/vtr/arena/arena_vector.hpp", "from": "  void truncate(std::size_t count) noexcept { size_ = count < size_ ? count : size_; }", "to": "  void truncate(std::size_t count) noexcept { size_ = count; }", "test": "arena_vector_test", "filter": "truncate, pop_back and clear drop elements and keep the room", "why": "truncate to more than the list has makes elements up"}
 ]

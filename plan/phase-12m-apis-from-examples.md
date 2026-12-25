@@ -224,9 +224,8 @@ Each batch of 12l appends its components' items under its own heading below.
       lease in one call, and a lease is shared without planning for it. Target example:
       examples/buffer_target.cpp (new): the page with its header and the chat message,
       with no `memcpy`, cast or length written by hand.
-      - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1:
-        wanted `message.append("anna: lunch at 12");`.
-      - `put(page.append(size(line)), line);` breaks 1: wanted `page.append(line);`.
+      - `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));`
+        breaks 1: wanted `page.prepend(header);`, as `append` has.
       - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
         breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
       - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
@@ -238,6 +237,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+  - [x] `message.append("anna: lunch at 12")` and `page.append(line)`: text and bytes go
+        into a lease in one call (decision 0251 item 8).
   - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
         one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
         the same bytes get the same answer however they are cut, one letter to a packet
@@ -403,18 +404,20 @@ Each batch of 12l appends its components' items under its own heading below.
         The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
         integers only.
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
-      one way to say no, and late reads that a debug build shows. Target example:
-      examples/arena_target.cpp (new): the badges and the guest list with
-      `alloc::arena_vector`, in the order in which the guests were read.
-      - `const guest* before; // the one who came before on the list` breaks 4: wanted
-        `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.
-      - `if (badges.data() == nullptr)` breaks 1: wanted `if (!badges)`, for all three
-        calls.
-      - `winner = first_party.copy("Anna").value_or("");` breaks 3: wanted a debug build
-        that overwrites what goes back, as `test_memory` does.
-      - Holds 2: each call does what its name says, `mark` and `rewind` included.
-      - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] **Where an arena's memory comes from is plain in the first program.** The owner
+      one way to say no, and late reads that a debug build shows. Decision 0251. The target
+      examples are the guide's own: `arena_example.cpp`, `arena_large.cpp`,
+      `arena_guests.cpp`.
+  - [x] `alloc::arena_vector<T>`: a list that grows, in the order of its elements.
+  - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
+  - [x] A Debug build overwrites what goes back.
+  - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
+        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
+        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
+        `libraries/net/http3/examples/hello.cpp` and
+        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        Linux lead's files.
+  - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
         would be pulling from potentially an object/buffer pool or gheap". Claude's
@@ -424,31 +427,19 @@ Each batch of 12l appends its components' items under its own heading below.
         `arena_memory` that no one takes for an arena, and a first program that is a real
         use (a request whose arena takes its pages from the server's buffer pool) in place
         of the badges. The other guides that make an arena follow. Decision 0251.
-  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+  - [x] `rewind` takes a mark of another arena without a word (found by a reader,
         2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
-        memory, drops all that `a` holds. A position carries its block's address and
-        serial, and an empty arena has no block. Refuse it, for instance with the arena's
-        own address in the position.
-  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
-        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
-        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
-        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
-        `arena_order.cpp` has. Is that the right default, or should the two be named
-        apart ("pages from here first", "pages from here only")?
+        memory, dropped all that `a` holds. It panics; decision 0251 item 7 says which
+        marks of arenas that are gone only a Debug build notices, and which nothing does.
+  - [x] An arena over a fixed pool fell back to the heap in silence when the pool was
+        empty (found by a reader, 2026-12-24). The two are named apart: `then_heap` and
+        `only`, with no default.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
-      call, the pool says how many are out, and old bytes do not look new. Target example:
-      examples/pools_target.cpp (new): the post office with `letter.append(text)` and
-      `envelopes.in_use()`, no cast and no `memcpy`.
-      - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: wanted
-        `letter.append(text)` (the same wish as `buffer`'s).
-      - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: wanted
-        `envelopes.in_use()`, as an object pool has `live()`.
-      - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
-        breaks 3: wanted a debug build that overwrites what comes back.
-      - "An object pool is slow in random order." breaks 4: wanted one that is never
-        slower than the general heap.
-      - Holds 2: an empty lease or handle is the one answer for "none left".
-      - Holds 5: no example reaches inside the library or works around a defect.
+      call, the pool says how many are out, and old bytes do not look new. Decision 0251.
+      The target example is the guide's first, `pools_example.cpp`.
+  - [x] `letter.append(text)`, for text and bytes (`vtr::lease`).
+  - [x] `envelopes.in_use()`, as an object pool has `live()`.
+  - [x] A Debug build overwrites what comes back.
   - [ ] `object_pool` is slower than the heap when objects go back in random order, and
         when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
         `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
@@ -472,28 +463,29 @@ Each batch of 12l appends its components' items under its own heading below.
         records, and each pair reads the slab's record and the object, which are far apart
         and by then both out of the cache; glibc's header lies beside its block. Counting
         cache misses (`perf stat`, not possible under WSL2) settles it.
-        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
-        it), but almost every pair moves two of them. The slab of the object that goes
-        back is usually full, so `release` unlinks it from `full_` and links it into
+        **Random order:** almost every pair moves two slabs. The slab of the object that
+        goes back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
         goes through `grow`, which links that one into `full_` and takes the other out of
-        `partial_` again, with one free buffer in it. That is four list changes, which
-        write to the records of neighbouring slabs too, and with 100,000 alive those are
-        not in the cache. Before any fix, count the list moves per pair in the benchmark's
-        random order: near four confirms the guess, near none refutes it.
+        `partial_` again, with one free buffer in it. Counted (2026-12-24): 3.99 to 4.02
+        list moves a pair with 100,000 alive; with 1000 alive 2.76 for 20 bytes, 3.79 for
+        200 and 3.98 for 1500. But they are not what makes it slow, as was guessed here: a
+        pool without its list of full slabs makes 2.0, and is no faster with 1000 alive
+        (18 to 19 ns, `new` 10, on a loaded machine). The next thing to try is one free
+        list for the whole pool, so that the object just given back is the next one taken
+        and no slab is looked for; that changes when slabs go back, and so decision 0113's
+        item 7.
         The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
         with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
-  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
-        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
-        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
-  - [ ] A buffer that is handed out starts with the free list's words, the address of
-        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
-        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
-        that is not fully written tells a peer where the memory lies. Decide whether
-        `try_acquire` clears those three words, and what that costs.
+  - [x] `fixed_buffer_pool<0, N>` does not compile, and a pool made with a size of 0
+        panics; the first use divided by zero (found by a reader, 2026-12-24).
+  - [x] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24). Decided: `try_acquire`
+        does not clear them (decision 0251 item 11: 22 bytes at each inlined call, and the
+        rest of the buffer would still hold old bytes). A Debug build overwrites them.
 
 ### Batch 2, I/O and the runtime's corners
 - [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
@@ -726,8 +718,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
         members, where there is a heap. First, because it decided the sceptical reader
         against the library for a tool's settings and for a service, and glaze has it.
-      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
-        what it needs beside the struct.
+      - `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: wanted
+        `json::read<settings>(text)`, which keeps what it needs beside the struct.
       - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
         `json::place_of(text, wanted.error())`.
       - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in

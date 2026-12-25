@@ -3,7 +3,7 @@
 #include <expected>
 #include <optional>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/json/bind.hpp>
 
 namespace json = vtr::json;
@@ -67,8 +67,7 @@ std::expected<hour, fault> coldest(std::string_view text) {
     if (last != json::token::end_object) // a text or a number in the list
       return std::unexpected(fault{json::error::wrong_type, start});
     const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);
-    std::byte room[256];
-    vtr::alloc::arena notes(room);
+    auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
     const auto next = json::read<hour>(element, notes);
     if (!next)
       return std::unexpected(fault{next.error().code, start + next.error().offset});

@@ -60,10 +60,9 @@ public:
 
   // Adds `value`, which may be an element of this list. false: no memory.
   [[nodiscard]] bool push_back(const T& value) noexcept {
-    const T added = value;
     if (size_ == capacity_ && !grow(1)) [[unlikely]]
-      return false;
-    ::new (static_cast<void*>(first_ + size_)) T(added);
+      return false; // the piece it moved from is still there to be read
+    ::new (static_cast<void*>(first_ + size_)) T(value);
     ++size_;
     return true;
   }

@@ -4,12 +4,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A usage guide (`USAGE.md`) and six examples whose output is tested. The per-test list
+- `arena_from` and `pages_from` (decision 0251): the line that makes an arena says what it
+  draws from, and what follows when the pool is empty: `then_heap`, `only`, or a heap.
+- `page_supply` is the name of what `arena_memory` was; the old name stays as an alias.
+- When the pool refuses a page, the arena takes a heap page of the buffers' size and serves
+  the next small pieces from it. Each piece was a heap block of its own.
+- `arena_vector<T>`: a list that grows in an arena.
+- `make_array` returns an `arena_array<T>`, a `std::span<T>` with an `if (!x)` for "no
+  memory", as `make` and `copy` have.
+- A Debug build (`CMAKE_BUILD_TYPE=Debug`) overwrites with 0xdd what goes back. It costs
+  that build, in instructions (`arena_bench` with `insn.py`, linux-gcc at `-Og`): a page
+  taken and given back 483 to 4643, an 8 KiB run 463 to 8706, and a rewind of 16 pieces 178
+  to 215. Other builds have no code for it.
+- `rewind` to a mark of another arena, empty or not, panics where the header says so.
+- A usage guide (`USAGE.md`) and seven examples whose output is tested. The per-test list
   moved from the README to `tests/README.md`.
-- Known hazards, now in the README; the code is as it was:
+- Known hazards, now in the README:
   "What the arena handed out dangles silently after a release."
-  "An empty span is not a refusal."
-  "A fixed pool of pages is no limit." and "A mark of another arena is not noticed."
+  "An `arena_vector` does not know that its pieces went back"
+  "A growing pool is no limit." and "Not every mark of another arena is noticed."
 - `rewind` takes its position by `const&` and checks the serial, restores the fields and
   only then hands the newer blocks to an out-of-line give-back; `release` has short paths
   for a heap page kept as the spare, a room held alone and a single block, and no second

@@ -1,9 +1,10 @@
 # 0251: An arena says where its memory comes from
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (batch 1, `arena` and `pools`)
-- Governs: `libraries/core/arena/`, `libraries/core/pools/`, `libraries/core/buffer/`
+- Governs: `libraries/core/arena/`, `libraries/core/pools/`, `libraries/core/buffer/`,
+  `hal/windows/rio/src/registered_pool.cpp`
 
 ## Context
 
@@ -68,8 +69,13 @@ Tried, not assumed (Clang 20; "What was tried", below):
 
 - *Pool only by default.* A growing pool would refuse a piece larger than a page while the
   machine has memory: against `INTENT.md`.
-- *Heap next by default.* Today's silence: whoever wrote `fixed_buffer_pool<4096, 2>` meant
-  two.
+- *Heap next by default.* The owner's words of 2026-12-16 (`plan/rules.md`, "Per-request
+  arenas") are near to it: "the arena should pull from the buffer pool when it can allocate
+  pages of a specific length, otherwise it should allocate from the general-purpose heap
+  allocator if it needs something even larger". They settle what happens to a piece larger
+  than a page, and `then_heap` does just that. They do not speak of a pool that is empty,
+  and there the default would be today's silence: whoever wrote `fixed_buffer_pool<4096, 2>`
+  meant two.
 - *By the pool's type,* fixed or growing. `buffer_pool&`, which most functions take, no
   longer knows, and nobody could guess it.
 - *Chosen: no default.* The word stands at the line: `then_heap` or `only`. The bare call
@@ -102,33 +108,49 @@ executor. AddressSanitizer's own poisoning would need a call in the inline path 
   a thousand streams, which share a `page_supply`.
 - **3. An empty pool is answered by name:** `then_heap` or `only`. With `only`, a piece
   larger than a page is refused too. A `page_supply` filled in by hand keeps its meaning.
-  Buffers that the arena's own 48 bytes fill are a mistake in the program and panic.
+  Buffers under 64 bytes (48 on a 32-bit target), in which the arena's own bytes leave no
+  room, are a mistake in the program and panic. When the pool refuses a page, the heap gives
+  one of the same size, which serves the small pieces that follow and goes back to the
+  heap; before, each piece was a heap block of its own. A piece larger than a page has a
+  block of its own size.
 - **4. `arena_vector<T>`,** in `vtr/arena/arena_vector.hpp`: elements side by side, in
   order. `push_back`, `append` (also text, for `char`) and `reserve` say `false` when there
   is no memory, and the list is as it was. It grows in place while it is the newest piece,
   else into one twice the size, or as near to that as there is memory for. T is trivially
   copyable, since an arena runs no destructor. After a rewind to a mark older than its last
   growth the list is gone, as any piece is: a list that must outlive rewinds has an arena
-  of its own.
+  of its own. After an `adopt` its elements stay readable, and it still grows from the arena
+  that was emptied.
 - **5. `if (!x)` says no for every call.** `make_array` returns an `arena_array<T>`: a
-  `std::span<T>` whose test is whether there was memory. None asked for is a yes. What
-  compiled with a span still does.
+  `std::span<T>` whose test is whether there was memory. None asked for is a yes. It is a
+  view and a borrowed range, and takes a part of itself (`r = r.first(2)`), so what compiled
+  with a span still does, but for a deduction that names `std::span<T>` itself.
 - **6. A Debug build overwrites what goes back** with `0xdd`: an arena's pages, runs and
   room at `release` and `rewind`, and a pool's buffers at their return. A buffer that is
   lent then has `0xdd` in the free list's words too. "Debug" is CMake's build type, by way
   of `VTR_DEBUG_FILL`, which `vtr::pools` passes on to whoever links it. It changes no
   layout, and other build types have no code for it.
-- **7. A rewind to a mark of another arena panics,** in every build. A mark of an arena
-  with no block carries the arena's address where the block's number stands. The panic's
-  text says that this arena does not have the mark, which holds for both mistakes. It is 12
-  bytes in the image; they come out of `release`'s general path. If that cannot be done,
-  the check goes into Debug builds alone, and this item says so.
+- **7. A rewind to a mark that this arena does not have panics** where that can be seen for
+  nothing. A mark of an arena with no block carries the arena's address where the block's
+  number stands. What is seen:
+  - *In every build:* a mark whose newest block this arena does not hold, by the block's
+    address and by its number, which no two blocks of one `page_supply` share; and a mark
+    without a block of an arena that stood at another address. So any mark of an arena that
+    is still alive is seen.
+  - *In a Debug build also* a mark of an arena that is gone, when this one has a supply of
+    its own and got the same first buffer, or has the same room: the numbers are unique in
+    the program there. In other builds that takes a counter for the whole program, which is
+    an atomic and grows every image, so there it passes.
+  - *Never* a mark within one page that an earlier rewind went back past, and one without a
+    block of an arena that is gone and stood at this one's address.
 - **8. `lease::append(text)`,** and the same for bytes, copies and returns where they went.
   Too long is a broken contract, as for `append(n)`: ask `tailroom()` first where a stranger
-  chose the length.
+  chose the length. Of a literal, all but its last 0 is taken, zeros inside it too. An
+  array of `char` that can be written to does not compile, here and in `arena_vector`: how
+  much of it is text is not known, and reading to a 0 may read past it.
 - **9. `buffer_pool::in_use()`** counts the buffers that are lent.
 - **10. A buffer size of 0** does not compile in `fixed_buffer_pool`, and panics in
-  `buffer_pool`, if that adds nothing to `hello_web`; else `memory_required` refuses it.
+  `buffer_pool` and `paged_buffer_pool`.
 - **11. `try_acquire` does not clear the free list's words** outside a Debug build. That is
   22 bytes at each inlined call (Clang), and three stores for each packet, and it would
   not make the buffer clean: the rest holds the last user's bytes. Whoever sends a buffer
@@ -250,9 +272,10 @@ cast and the copy (8), and `envelopes.in_use()` (9).
 
 The guides that make an arena follow where it helps their reader. `json`'s programs take
 `alloc::arena_from(alloc::default_heap)` for `std::byte room[256]`, a size to guess.
-`web-json`'s check draws from a pool, as the server does. `uri` keeps its rooms: there the
-room is the limit on what a stranger sent. `coro` and `allocators` only name the arena, and
-get the new name.
+`web-json`'s check does the same: its web server's arenas take their pages from the heap
+(`platforms/web-host/common/include/vtr/web_host/arena_pages.hpp`), not from the pool of
+its packets. `uri` keeps its rooms: there the room is the limit on what a stranger sent.
+`coro` and `allocators` only name the arena, and get the new name.
 
 ## Consequences
 
@@ -264,8 +287,11 @@ get the new name.
   `memset` for each buffer and arena. Tests that read a buffer after its return fail there;
   the presets `linux-gcc` and `linux-asan` are such builds, so the dependents' tests are
   part of this change's checks.
-- An `arena_vector` that moves leaves its old piece behind until the release: 100,000 `int`s
-  pushed one by one held 1 MiB for 400 kB of them. `reserve` avoids it.
+- An `arena_vector` that moves leaves its old piece behind until the release, so it holds up
+  to four times its elements: 100,000 `int`s pushed one by one held 1 MiB for 400 kB of
+  them. `reserve` avoids it.
+- `only` over a pool that grows is no limit: the pool refuses nothing before the machine's
+  memory ends.
 - Revisit item 2 if programs come to make a `standalone_arena` for each of many live jobs.
 
 ## Evidence
@@ -278,8 +304,14 @@ get the new name.
   4096-byte pooled object gave 253 pieces of 16 bytes; those of a 48-byte one gave none.
   Buffers of 64 bytes: 100 pieces of 32 bytes, no page, 100 from the heap. Buffers of 128:
   50 pages.
+- **As built,** against main before it: `hello_web`'s code is 16 bytes smaller on kvm-x86_64
+  and unchanged on qemu-aarch64. `arena_bench` on linux-clang, in instructions: the inline
+  allocation and `rewind` as before, a page taken and given back 247.1 (248.1 before), a run
+  293.4 (292.4).
 - **Item 7:** `rewind` grows from 202 to 213 bytes (Clang) and 264 to 280 (GCC), and an
-  inlined `mark` by 1 (Clang) or none.
+  inlined `mark` by 1 (Clang) or none. The bytes came out of `release`'s general path.
+- **A Debug build** (linux-gcc, `-Og`), in instructions: a page taken and given back 483 to
+  4643, an 8 KiB run 463 to 8706, a pool's buffer 170 to 330.
 - **Item 11:** `try_acquire` and the clearing, as its own function: 16 more bytes with GCC,
   22 with Clang.
 - **Object pool, random order:** counted, the guess in the plan is right: 3.99 to 4.02 list
