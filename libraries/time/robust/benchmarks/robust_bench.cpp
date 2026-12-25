@@ -4,7 +4,9 @@
 
 #include <vtr/bench/bench.hpp>
 #include <vtr/robust/change.hpp>
+#include <vtr/robust/creep.hpp>
 #include <vtr/robust/moments.hpp>
+#include <vtr/robust/outliers.hpp>
 #include <vtr/robust/quantile.hpp>
 #include <vtr/robust/rolling.hpp>
 
@@ -52,6 +54,22 @@ BENCHMARK("robust: CUSUM add", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     alarms += c.add(static_cast<double>(sample(i)) * 1e-6, i).direction != 0;
   vtr::bench::do_not_optimize(alarms);
+}
+
+BENCHMARK("robust: outliers over a window of 31, add", n) {
+  outliers<31> filter({.sigmas = 5, .step = 1});
+  std::uint64_t out = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    out += filter.add(static_cast<double>(sample(i))) ? 0 : 1;
+  vtr::bench::do_not_optimize(out);
+}
+
+BENCHMARK("robust: creep add", n) {
+  creep watch({.usual = 0, .spread = 3e5});
+  std::uint64_t calls = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    calls += watch.add(static_cast<double>(sample(i))) ? 1 : 0;
+  vtr::bench::do_not_optimize(calls);
 }
 
 VTR_BENCH_MAIN
