@@ -53,6 +53,7 @@
   },
   "windows_unported_tests": {
     "fmath_test": "its references are long doubles, which have no more bits than a double there",
+    "fmath_angles_test": "as fmath_test",
     "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
     "sync_rings_test": "as sync_model_test"
   },

@@ -37,6 +37,8 @@
 #include <vtr/exec/run.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_any.hpp>
+#include <vtr/fmath/single.hpp>
+#include <vtr/fmath/statistics.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
@@ -149,6 +151,21 @@ extern "C" double vtr_freestanding_fit(const double* points, std::size_t count) 
   const auto bent = curve.fit();
   const auto mixed = mixture.fit();
   return straight && bent && mixed ? (*straight)(1) + bent->coefficient(2) + (*mixed)(1, 2) : 0.0;
+}
+
+// Every function for float, and the two answers of statistics.
+extern "C" float vtr_freestanding_single(float x, float y) {
+  namespace m = vtr::fmath;
+  const float roots = m::sqrtf(x) + m::cbrtf(x) + m::hypotf(x, y);
+  const float powers = m::expf(x) + m::expm1f(x) + m::powf(x, y);
+  const float logs = m::logf(x) + m::log1pf(x);
+  const float circle = m::sinf(x) + m::cosf(x) + m::tanf(x);
+  return roots + powers + logs + circle + m::asinf(x) + m::acosf(x) + m::atanf(x) + m::atan2f(y, x);
+}
+extern "C" double vtr_freestanding_statistics(const unsigned (&counts)[4]) {
+  const auto luck = vtr::fmath::chi2_test(counts, {9, 3, 3, 1});
+  const auto share = vtr::fmath::share_interval(counts[0], counts[1]);
+  return luck && share ? luck->p_value + share->from + vtr::fmath::tan(share->to) : 0.0;
 }
 
 extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {

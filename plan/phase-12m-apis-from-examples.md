@@ -715,19 +715,22 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
       - Holds 5: nothing is worked around.
   - [ ] `std::format("{}", wide::text(x))` needs `.view()`, as `charconv`'s texts do.
-- [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
-      from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
-      the die and the poll, each in one call.
-      - `return vtr::fmath::chi2_sf(unevenness, 5); // one less than there are numbers`
-        breaks 2: wanted `chi2_test(came_up)`.
-      - `const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);`
-        breaks 1: wanted `share_interval(52, 100)`.
-      - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
-        the option along, as an interface option of its target.
-      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
-        wanted the same functions for `float`.
-      - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
-        nothing is worked around.
+- [x] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
+      from the statistics, and `float` (decision 0253 items 18 to 21). Target examples:
+      examples/fmath_dice.cpp and fmath_poll.cpp, each in one call, and fmath_tilt.cpp for
+      a chip without `double`.
+      - Holds 1: `chi2_test(came_up)` and `share_interval(52, 100)` answer in one call.
+      - Holds 2: a question without an answer gives an empty optional, and no compiler
+        option is asked for: the bounds hold without it, and are tested so.
+      - Holds 3: the same functions work in constants, hosted and in an image, for lists of
+        any type of number.
+      - Holds 4: C's functions for `double` and for `float`, and two answers that the
+        standard library does not have.
+      - Holds 5: nothing is worked around.
+  - [ ] Student's t distribution, for the average of a few measurements and for the range
+        of a fit's answer.
+  - [ ] Nobody has timed the functions for `float` on a chip without `double`; phase 15's
+        boards can.
 - [x] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
       that say when they are none (decision 0253 items 22 to 25). Target example:
       examples/linalg_first.cpp, the scale with `fit_line`, an optional and a limit in

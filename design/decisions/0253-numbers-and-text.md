@@ -125,7 +125,7 @@ if (!ns)
 
 ```cpp
 const auto die = vtr::fmath::chi2_test(came_up); // std::array<int, 6>
-if (die && die->p < 0.01)
+if (die && die->p_value < 0.01)
   std::puts("not a fair die");
 
 if (const auto tea = vtr::fmath::share_interval(52, 100)) // in 95 of 100 such polls
@@ -369,19 +369,23 @@ if (const auto scale = points.fit())
   for a question without an answer.
   - `chi2_test(counts)` for "all equally likely", and `chi2_test(counts, expected)`, where
     `expected` is in any scale (`{9, 3, 3, 1}`) and is brought to the same total.
-    `{.fitted = 1}` says how many values came from the same counts. The result has `p`,
-    `statistic`, `degrees` and `least_expected`, which should be 5 or more: the guide says
-    what that means.
+    `{.fitted = 1}` says how many values came from the same counts. The result has
+    `p_value`, `statistic`, `degrees` and `least_expected`, which should be 5 or more: the
+    guide says what that means.
   - `share_interval(yes, asked, 0.95)`: `from` and `to`, by Wilson's formula, never
     outside 0 to 1.
+  - `compare_shares(52, 100, 61, 100)`: `chi2_test`'s result for two groups. The guide's
+    second reader missed it: it is what comes after the first poll.
 - **19. `float`, in `<vtr/fmath/single.hpp>`:** `sqrtf`, `expf`, `expm1f`, `logf`,
   `log1pf`, `powf`, `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `atan2f`, `cbrtf`
   and `hypotf`. They calculate in `float` and whole numbers only, which is the point of
-  them on a chip whose hardware has no `double`. The goal is within 1 unit in the last
-  place (2 for `powf`), and what is measured goes into the README. The reference is
-  `long double` or mpmath; each function of one argument is compared once for all of its
-  four billion values, and a sample of them in the test.
-- **20. `tan`, `asin` and `acos`** for `double`, within 2 units in the last place.
+  them on a chip whose hardware has no `double`. As built, all but the arguments and the
+  result is whole numbers, so of the compiler's options only `-ffast-math` changes a bit.
+  The goal was 1 unit in the last place (2 for `powf`); each function of one argument,
+  compared with `long double` at all four billion values, is within 0.65, and so is `powf`
+  at 500,000 pairs.
+- **20. `tan`, `asin` and `acos`** for `double`, within 2 units in the last place: as
+  measured, 1 for `tan` and 1.3 for the others.
 - **21. No compiler option is asked for.** The bounds that the guide states hold with and
   without `-ffp-contract=off` (Evidence). What differs is the last digit: between two
   machines, and between a table made by the compiler and the same function at run time.
@@ -426,18 +430,18 @@ if (const auto scale = points.fit())
 
 ### What each new call does when it cannot
 
-No call here allocates. "Bytes" are code and constants; those marked `~` are goals, to be
-replaced by measured ones when the item lands. `charconv`'s are measured, one call of each
-in a program for x86-64 (Clang 20, `-Os`; GCC 14 makes them up to 130 bytes larger). The
-first estimates were wrong: about 60 for `fixed` and about 150 for `to_float`. `parse`'s
-are measured the same way, against a program that has a panic already (GCC: 2,570, 3,014,
-330 and 470). The goal for `mail_text`, 1,120 to 1,500, is missed: it left out what the
-parsers of a program share, 1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246,
-the seven texts of the rules are 318, joining the bytes at a cut about 420, the loop over
-the pieces about 430, and the compiled `step` with its `until` about 560. `wide`'s and
-`linalg`'s are above their goals (GCC: 733, 449, 297; 2,023, 3,020, 3,126): the goals had
-been written without a trial. The first `wide::text` took 2,326, since it brought the
-division by a number of any length along.
+No call here allocates. "Bytes" are code and constants, measured with one call of each in
+a program for x86-64 (Clang 20, `-Os`; GCC 14 makes them up to 130 bytes larger, but
+`fit_polynomial<2>` 973 and `log1pf` 268). The first estimates were wrong: about 60 for
+`fixed` and about 150 for `to_float`. `parse`'s are measured the same way, against a
+program that has a panic already (GCC: 2,570, 3,014, 330 and 470). The goal for
+`mail_text`, 1,120 to 1,500, is missed: it left out what the parsers of a program share,
+1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246, the seven texts of the rules
+are 318, joining the bytes at a cut about 420, the loop over the pieces about 430, and the
+compiled `step` with its `until` about 560. `wide`'s and `linalg`'s are above their goals
+(GCC: 733, 449, 297; 2,023, 3,020, 3,126): the goals had been written without a trial. The
+first `wide::text` took 2,326, since it brought the division by a number of any length
+along.
 
 | Call | does not fit | is no number | empty | bytes |
 |---|---|---|---|---|
@@ -449,10 +453,11 @@ division by a number of any length along.
 | `wide::text` | cannot happen | does not compile | | 732 for 256 bits |
 | `wide::from_text` | `out_of_range` | `invalid` | `invalid` | 362 for 256 bits |
 | `wide::to<T>` | no value | does not compile | | 123 from 256 bits to 64 |
-| `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | ~300 beside `chi2_sf` |
-| `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | ~300 beside `normal_quantile` |
+| `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | 479 beside `chi2_sf` |
+| `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | 506 beside `normal_quantile` |
+| `compare_shares` | | no value for a NaN or a `yes` outside 0 to its `asked` | no value for an empty group, or when all or none said yes | 703 beside `chi2_sf` |
 | `fit_line` and the other fits | no value for an overflow | no value | no value | 1,802 for a line, 2,047 for a parabola, 3,226 for two inputs |
-| `sinf` and the others | infinite, as C has it | NaN | | ~200 to 900 each |
+| `sinf` and the others | infinite, as C has it | NaN | | 487 (`cbrtf`) to 1,588 (`powf`), 73 for `sqrtf`; all fifteen 7,147 |
 
 ## How a duration becomes a text
 

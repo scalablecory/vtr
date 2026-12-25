@@ -14,13 +14,12 @@
 //   pow          C99 Annex F special cases; exp(y log x) with log x in double-double
 //   cbrt, hypot  within 1 ulp (a Newton step on a double-double residual)
 //   sin, cos     within 1 ulp for every finite argument (Payne-Hanek reduction above 2^19)
-//   atan, atan2  within 1 ulp; atan2 with Annex F signed zeros and infinities
-//   (added for color, decision 0033)
+//   atan, atan2  within 1 ulp, special cases as pow. (tan, asin and acos: angles.hpp)
 //
 // "Within n ulp": of the correctly rounded result (the reference rounded to double); the
 // error against the exact value can be half an ulp more (README; review M3T-14).
-// No errno, no exceptions, no global state, no allocation. Every iteration has a bound.
-// Arguments outside a function's domain return NaN.
+// No errno, exceptions, global state or allocation; every iteration is bounded; NaN for what
+// is outside a function's domain.
 #pragma once
 
 #include <bit>
@@ -1044,3 +1043,5 @@ constexpr double pow(double x, double y) noexcept {
 }
 
 } // namespace vtr::fmath
+
+#include <vtr/fmath/angles.hpp> // IWYU pragma: export
