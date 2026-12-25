@@ -90,9 +90,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   files, READMEs, `USAGE.md` guides and their examples, which the same commit keeps the
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
-  goes stale), before the first gate and again after each merge of main. After changing a
-  guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from
-  it; the `usage-guide` skill is the procedure.
+  goes stale), before the first gate and again after each merge of main. After each merge
+  of main, run `check.py gate NAME --only release,lint` (seconds) before any long gate:
+  main brings new guide and page rules. A retake of screenshots or a GIF that you will
+  commit comes after trial frames read with `screen_text` show what the item claims. After
+  changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
+  blocks from it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
   counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the

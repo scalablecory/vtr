@@ -449,6 +449,10 @@ Done:
 - [ ] **A46.** `mutate.py --since main` selects by the `TEST_CASE`s whose source changed,
   not by any changed file of the test: one changed helper in dhcp's tests selected all 69
   entries (15 to 37 min), when 4 reached the change. (12g udpsrc, 2026-12-24.)
+- [ ] **A47.** `mutate.py --since main` and `--only branch` take their base from the last
+  merge of main (origin/main when local main is behind it), or warn: after a merge,
+  `--since main` against a stale local main chose all 508 hello-web entries (3.5 to 16.9
+  h) and `--only branch` took main's own new entries. (12g display, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -1029,6 +1033,9 @@ Done:
 - [ ] **D33.** `footprint.py diff` prints the call and inlining changes of its largest
   changed symbols on the first run: three of five 4-to-5-minute diffs bought what one
   `--disasm` read would have shown. (12g hwnet, 2026-12-24.)
+- [ ] **D34.** `footprint.py diff --symbols` tags each line with its section (text,
+  rodata, data, bss): half of hello_web's +72 KB was one `.bss` static, found only from
+  the section totals. (12g display, 2026-12-24.)
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -2308,6 +2315,11 @@ Done:
   2026-12-24.)
 
 ## K. README image and screenshots
+
+- [ ] **K14.** `tools/screenshots/frames.py GIF [--max live|bars]`: each frame's live
+  lines, each lane's bars per sub-row and its "+N", or the best frame, through
+  `screen_text`; a flat trial retake was committed before anyone counted its bars. (12g
+  display, 2026-12-24.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
