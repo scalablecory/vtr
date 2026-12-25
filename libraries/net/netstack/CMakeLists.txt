@@ -55,6 +55,12 @@ vtr_fuzz(NAME netstack_segmentation_fuzz SOURCES fuzz/segmentation_fuzz.cpp DEPS
 vtr_fuzz(NAME netstack_steering_fuzz SOURCES fuzz/steering_fuzz.cpp DEPS netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-steering)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack RUN FOOTPRINT netstack)
+vtr_example(NAME netstack_first SOURCES examples/netstack_first.cpp
+  DEPS netstack executor simulation OUTPUT examples/netstack_first.out)
+vtr_example(NAME netstack_sensor SOURCES examples/netstack_sensor.cpp
+  DEPS netstack executor simulation random-system OUTPUT examples/netstack_sensor.out)
+vtr_example(NAME netstack_trouble SOURCES examples/netstack_trouble.cpp
+  DEPS netstack executor simulation OUTPUT examples/netstack_trouble.out)
 
 # Pay-for-use per protocol: the example's stack has no connection or reassembly slots, so
 # none of TCP or reassembly is linked; netstack_test's stack has them all (the patterns are
