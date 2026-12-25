@@ -53,23 +53,31 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn
-      inside it; a color picked beyond sRGB is still kept as its nearest there, and the page
-      says so (the next item but three);
+    - [x] the field follows the screen, with the limit of each narrower gamut drawn inside
+      it, or goes as far as a person chooses, and a picked color is kept as picked;
     - [x] a color-blind view, one switch over the whole page, field and sliders included;
     - [x] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [x] a telephone: the field stays in sight while a part is changed;
     - [ ] colors beyond sRGB, Display P3, Rec. 2020 and Rec. 2100, in `vtr::theme`, the
       snippet and the style sheet (decision 0239):
       - [x] the rules and the checks as templates over the color, with today's output;
-      - [ ] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
+      - [x] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
         from their colors measured, and the hardest theme within Clang's step limit;
+        - [ ] a contrast can end at 4.49 for 4.5 where a P3 theme is cut to sRGB and then
+          rounded to 8 bits (1,880 of 6,000 palettes; the README's Known hazards);
       - [x] the sheet of an sRGB theme in `oklch()`, as it was before it was rounded to 24
         bits (items 11 to 13), with its switch on the page (part of item 25);
-      - [ ] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
-        (items 14 to 17), then that sheet on a page of its own for the owner's one look;
+      - [x] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
+        (items 14 to 17);
+        - [ ] the owner's one look at that sheet on a page of its own, with a part that
+          has its own layer and a Rec. 2020 color beside its cut to P3: made, not looked at;
       - [ ] light above white (items 18 to 21);
       - [ ] the studio with all of that (items 22 to 29);
+        - [x] a wide theme picked, seen as on each kind of screen, and exported (items 22 to
+          27, and 29 but for a lit mark);
+        - [ ] the field of Rec. 2020 on a screen that has it: tested by its numbers, seen
+          by nobody;
+        - [ ] a lit mark (item 28);
       - [ ] charts keep sRGB colors on every screen (item 8);
     - [ ] hello-web's display as a fourth thing that wears the theme;
     - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
