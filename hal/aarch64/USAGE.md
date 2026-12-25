@@ -82,9 +82,10 @@ struct thermometer {
 };
 
 vtr::task<void> watch(vtr::exec::executor& executor, const thermometer* sensor) {
+  const auto before = a64::interrupts_taken().timer;
   for (int second = 1; second <= 3; ++second) {
     co_await executor.sleep_for(vtr::time::seconds(1));
-    const unsigned long long alarms = a64::interrupts_taken().timer;
+    const unsigned long long alarms = a64::interrupts_taken().timer - before;
     a64::print("second %d, timer interrupts: %llu\n", second, alarms);
   }
   a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?

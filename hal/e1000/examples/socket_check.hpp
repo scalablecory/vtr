@@ -14,6 +14,8 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/link_change.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 // guide: check
@@ -21,7 +23,7 @@ enum class socket_state { dead, nobody_answers, good };
 
 // Three times, a second apart: "who has this address?", to everybody on the cable.
 template <class Card>
-vtr::task<void> ask(Card& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop,
+vtr::task<void> ask(Card& card, vtr::buffer_pool& buffers, vtr::exec::executor& time,
                     vtr::io::ipv4_address router, vtr::io::cancel_token stop) {
   namespace ethernet = vtr::ethernet;
   constexpr auto everybody = vtr::io::mac_address::broadcast();
@@ -35,9 +37,8 @@ vtr::task<void> ask(Card& card, vtr::buffer_pool& buffers, vtr::exec::executor& 
                           {ethernet::arp_op::request, card.mac(), {}, {}, router});
       (void)card.try_transmit(std::move(question)); // no room now: there is a next time
     }
-    if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
+    if (!co_await time.sleep_for(vtr::time::seconds(1), stop))
       co_return;
-    (void)card.link_changed(); // looks: has somebody pulled the cable?
   }
 }
 
@@ -62,28 +63,26 @@ vtr::task<void> listen(Card& card, vtr::lease buffer, vtr::io::ipv4_address rout
 // card itself fails.
 template <class Card>
 vtr::task<socket_state> check_socket(Card& card, vtr::buffer_pool& buffers,
-                                     vtr::exec::executor& loop, vtr::io::ipv4_address router) {
-  // The two ends of a cable first agree on a speed, which takes some seconds.
-  const auto latest = loop.now() + vtr::time::seconds(10);
+                                     vtr::exec::executor& time, vtr::io::ipv4_address router) {
   (void)card.link_changed(); // looks, and link_up() has the news
-  while (card.ready() && !card.link_up() && loop.now() < latest) {
-    (void)co_await loop.sleep_for(vtr::time::milliseconds(100));
-    (void)card.link_changed();
+  if (!card.link_up()) {     // the two ends of a cable first agree on a speed: that takes seconds
+    const auto comes = co_await vtr::io::within(time, vtr::time::seconds(10), [&](auto stop) {
+      return vtr::io::link_change(card, time, stop);
+    });
+    if (!comes)
+      co_return socket_state::dead;
   }
-  if (!card.ready())
-    vtr::io::raise_failure(vtr::io::error::io_failure);
-  if (!card.link_up())
-    co_return socket_state::dead;
 
   vtr::lease buffer = buffers.try_acquire();
   if (buffer.empty())
     vtr::io::raise_failure(vtr::io::error::no_buffer_space);
   bool answered = false;
   vtr::io::cancel_source stop;
-  co_await vtr::exec::when_any(stop, ask(card, buffers, loop, router, stop.token()),
+  co_await vtr::exec::when_any(stop, ask(card, buffers, time, router, stop.token()),
                                listen(card, std::move(buffer), router, stop.token(), answered));
   if (answered)
     co_return socket_state::good;
+  (void)card.link_changed(); // has somebody pulled the cable meanwhile?
   co_return card.link_up() ? socket_state::nobody_answers : socket_state::dead;
 }
 // guide: end

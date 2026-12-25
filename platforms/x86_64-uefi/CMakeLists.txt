@@ -61,7 +61,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
            "strobe: 100 flashes, 0 too early" "strobe: the latest was [0-9]+ us late"
            "guides: usb: port 1, USB 3: 46f4:0001, a stick or a disk"
            "guides: usb: port 6, USB 2: 0627:0001, a keyboard"
-           "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides demo ok")
+           "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides: usb: woken [1-9]"
+           "guides demo ok")
   # The panic of unwind's usage guide: the way to it, by function.
   vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/unwind/examples/unwind_image.cpp
@@ -100,7 +101,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     ARGS --more-netdev user,id=n1 --device e1000e,netdev=n1,romfile=
     --more-netdev user,id=n2 --device igb,netdev=n2,romfile=
     --more-netdev user,id=n3,net=192.168.7.0/24 --device e1000e,netdev=n3,romfile=
-    EXPECT "82574L: good" "82576: good" "82574L: no router answers" "3 cards")
+    EXPECT "82574L: good" "82574L: no router answers" "82576: good"
+           "3 cards, woken [1-9]")
   # The program of uefi's usage guide, which has the firmware's entry itself: its shutdown
   # ends QEMU with 0. Nothing of this platform is in it.
   set(uefi_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/uefi/examples)

@@ -115,6 +115,8 @@ private:
         (void)chip.deliver(frame);
         return;
       }
+      if (silent_.size() >= chip.free_rx())
+        return; // the card has no buffer for it, and drops it
       silent_.push_back(std::move(frame));
       silent_since_ = pc_->world().now();
     }
