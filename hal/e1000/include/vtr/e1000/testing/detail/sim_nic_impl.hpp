@@ -7,67 +7,6 @@
 
 namespace vtr::e1000::testing {
 
-inline dma_addr host_dma::address_of(const void* memory) noexcept {
-  return dma_addr{reinterpret_cast<std::uintptr_t>(memory)};
-}
-
-inline std::expected<dma_addr, machine::dma_error> host_dma::map(const lease& buffer,
-                                                                 direction dir) noexcept {
-  if (capacity >= 0 && live >= capacity) {
-    ++refused;
-    return std::unexpected(machine::dma_error::exhausted);
-  }
-  const auto r = machine::dma_range(buffer);
-  if (!held.emplace(r.data(), entry{r.size(), dir}).second)
-    ++mismatched;
-  ++live;
-  return address_of(r.data());
-}
-
-inline void host_dma::unmap(const lease& buffer, direction dir) noexcept {
-  const auto it = held.find(machine::dma_range(buffer).data());
-  if (it == held.end() || it->second.dir != dir)
-    ++mismatched;
-  if (it != held.end())
-    held.erase(it);
-  --live;
-}
-
-inline std::expected<dma_addr, machine::dma_error>
-host_dma::map_static(std::span<const std::byte> memory) noexcept {
-  if (refuse_static)
-    return std::unexpected(machine::dma_error::unaddressable);
-  held_static[memory.data()] = memory.size();
-  ++live_static;
-  return dma_addr{address_of(memory.data()).value + static_bias};
-}
-
-inline void host_dma::unmap_static(std::span<const std::byte> memory) noexcept {
-  const auto it = held_static.find(memory.data());
-  if (it == held_static.end() || it->second != memory.size())
-    ++mismatched;
-  if (it != held_static.end())
-    held_static.erase(it);
-  --live_static;
-}
-
-inline bool host_dma::covers(const std::byte* at, std::size_t size, direction dir) const noexcept {
-  auto it = held.upper_bound(at);
-  if (it != held.begin()) {
-    --it;
-    if (at >= it->first && at + size <= it->first + it->second.size &&
-        (it->second.dir == dir || it->second.dir == direction::both))
-      return true;
-  }
-  auto st = held_static.upper_bound(at);
-  if (st != held_static.begin()) {
-    --st;
-    if (at >= st->first && at + size <= st->first + st->second)
-      return true;
-  }
-  return false;
-}
-
 template <class Chip>
 sim_nic<Chip>::sim_nic(host_dma& dma, options chosen) : dma_(&dma), o_(chosen) {
   declare();
@@ -76,8 +15,8 @@ sim_nic<Chip>::sim_nic(host_dma& dma, options chosen) : dma_(&dma), o_(chosen) {
 
 template <class Chip>
 bool sim_nic<Chip>::deliver(std::span<const std::byte> frame) {
-  if (o_.removed || !(rctl() & bits::rctl_en) || !link_up() || !rx_queue_enabled() ||
-      frame.size() < 14) {
+  if (o_.removed || !o_.bus_master || !(rctl() & bits::rctl_en) || !link_up() ||
+      !rx_queue_enabled() || frame.size() < 14) {
     ++rx_dropped;
     return false;
   }
@@ -148,6 +87,12 @@ template <class Chip>
 void sim_nic<Chip>::set_link(bool up) {
   o_.cable = up;
   update_link();
+}
+
+template <class Chip>
+void sim_nic<Chip>::power_on() {
+  reset();
+  --resets; // which counts the driver's
 }
 
 template <class Chip>
@@ -280,7 +225,8 @@ void sim_nic<Chip>::rx_written() {
 
 template <class Chip>
 void sim_nic<Chip>::process_tx() {
-  if (o_.removed || !lu_ || !(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
+  if (o_.removed || !o_.bus_master || !lu_ || !(reg32(reg::tctl::offset) & bits::tctl_en) ||
+      !tx_queue_enabled())
     return;
   const std::uint32_t n = tdlen() / desc_bytes;
   const std::uint32_t tail = reg32(Chip::tdt::offset);
@@ -345,6 +291,8 @@ void sim_nic<Chip>::notify(unsigned vec, unsigned limit) {
     return;
   }
   ++interrupts[vec];
+  if (on_interrupt != nullptr)
+    on_interrupt(interrupt_context, vec);
 }
 
 template <class Chip>
@@ -424,6 +372,16 @@ void sim_nic<Chip>::set_eims(std::uint32_t v) {
       notify(b, igb_chip::msix_vectors);
       eicr_ &= ~(reg32(igb_chip::eiac::offset) & (1u << b));
     }
+}
+
+template <class Chip>
+bool sim_nic<Chip>::tells_of_a_frame() const noexcept {
+  if constexpr (igb)
+    return (reg32(Chip::gpie::offset) & igb_chip::gpie_msix_mode) != 0 &&
+           (reg32(Chip::ivar0::offset) & 0xff) == igb_chip::ivar_valid && (eims_ & ~eicr_ & 1) != 0;
+  else
+    return (reg32(Chip::ivar::offset) & 0xf) == e1000e_chip::ivar_valid &&
+           (ims_ & ~icr_ & e_rxq0) != 0;
 }
 
 template <class Chip>

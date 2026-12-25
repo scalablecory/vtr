@@ -1,0 +1,187 @@
+// A snippet read back (studio/paste.hpp): every one that the studio writes, however a person
+// laid it out since, and for any other text the line and the reason.
+#include <cstring>
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include <vtr/testing/testing.hpp>
+#include <vtr/theme/derive.hpp>
+
+#include "../fuzz/check_paste.hpp"
+#include "../studio/names.hpp"
+#include "recipes.hpp"
+
+namespace {
+// Through a copy of exactly its size, so that a read past the end shows under ASan.
+studio::pasted paste(std::string_view text) {
+  const auto copy = std::make_unique<char[]>(text.size());
+  std::memcpy(copy.get(), text.data(), text.size());
+  return studio::read_snippet({copy.get(), text.size()});
+}
+std::string replaced(std::string_view text, std::string_view from, std::string_view to) {
+  std::string out(text);
+  const std::size_t at = out.find(from);
+  REQUIRE(at != out.npos);
+  return out.replace(at, from.size(), to);
+}
+
+// Each kind of line that a snippet has. The reason that a test expects names a line of it.
+constexpr std::string_view whole = R"(#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+    .with(theme::dark, accent, 0x8044f2)
+    .with(text_soft, 0x555555)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks))
+    .exempt(accent, danger)
+    .expect(0x1234abcd);
+constexpr theme::checked<look> colors;
+)";
+constexpr std::string_view whole_as_link =
+    "seed=6d28d9&harmony=triad&contrast=high&dark.accent=8044f2&both.text-soft=555555&series=5"
+    "&leave=accent.danger&pin=1&made=1234abcd";
+
+std::string link_of(const studio::pasted& read) {
+  if (read.why.length != 0)
+    return "line " + std::to_string(read.line) + ": " + std::string(read.why.view());
+  return std::string(studio::write_link(read.read.what, read.read.made).view());
+}
+} // namespace
+
+TEST_CASE("paste: every snippet that the studio writes gives its design back") {
+  for (const recipe_of& each : recipes) {
+    auto read = studio::read_link(each.link);
+    REQUIRE(read.has_value());
+    for (const char way : each.ways)
+      CHECK(go(read->what, way));
+    const std::uint32_t made = studio::theme::fingerprint(read->what.look);
+    const auto written = studio::write_snippet(read->what, made, false);
+    const studio::pasted back = paste(written.view());
+    CHECK_EQ(back.why.view(), std::string_view());
+    CHECK_EQ(studio::write_link(back.read.what, made).view(),
+             studio::write_link(read->what, made).view());
+    CHECK_EQ(back.read.made, read->what.pinned ? made : 0u);
+    CHECK(check_paste(written.view()).empty());
+  }
+}
+
+TEST_CASE("paste: comments, other spaces, other names and more includes do no harm") {
+  CHECK_EQ(link_of(paste(whole)), whole_as_link);
+  std::string other =
+      "#pragma once\n#include <cstdint>\n// our colors, see theme::from(0x000000)\n";
+  other += replaced(whole, "constexpr auto look", "inline constexpr auto\r\n\tbrand_2");
+  other = replaced(other, "checked<look> colors", "checked < brand_2 /* the\n look */ > palette");
+  other = replaced(other, "    .partner(", ".  partner (");
+  other = replaced(other, "0x8044f2", "0X8044F2");
+  CHECK_EQ(link_of(paste(other)), whole_as_link);
+  // The line of colors is not needed: the theme is whole without it.
+  CHECK_EQ(link_of(paste("constexpr auto look = theme::from(0x0f766e);")).substr(0, 11),
+           "seed=0f766e");
+}
+
+TEST_CASE("paste: what is no snippet is refused with its line and why") {
+  constexpr struct {
+    std::string_view from, to, answer;
+  } cases[] = {
+      {"0x6d28d9", "0x6d28d", "line 8: Here should be a color like 0x6d28d9, not '0x6d28d'."},
+      {"0x6d28d9", "0x6d28d9ff", "line 8: Here should be a color like 0x6d28d9, not '0x6d28d9ff'."},
+      {"0x6d28d9", "brand", "line 8: Here should be a color like 0x6d28d9, not 'brand'."},
+      {"accent, 0x8044f2", "accnt, 0x8044f2", "line 11: The studio has no part named 'accnt'."},
+      {".with(text_soft", ".shade(text_soft",
+       "line 12: The studio cannot show 'shade', so it does not take it."},
+      {"harmony::triad", "harmony::square",
+       "line 9: Here should be analogous, triad or complement, not 'square'."},
+      {"level::high", "level::standard", "line 10: Here should be 'high', not 'standard'."},
+      {"theme::dark", "theme::dim", "line 11: Here should be light or dark, not 'dim'."},
+      {"\"series\", 5", "\"series\", 9", "line 6: Here should be a number from 2 to 8, not '9'."},
+      {"\"series\", 5", "\"lanes\", 5", "line 6: Here should be '\"series\"', not '\"lanes\"'."},
+      {"info})", "info, accent})", "line 14: Here should be '}', not ','."},
+      {".with(text_soft, 0x555555)", ".with(theme::dark, accent, 0x555555)",
+       "line 12: This part cannot have this color: it has one already, or the theme is full."},
+      {".contrast(theme::level::high)", ".partner(0x112233)",
+       "line 10: This theme has its second color already."},
+      {".partner(theme::harmony::triad)", ".contrast(theme::level::high)",
+       "line 10: The contrast is set already."},
+      {".exempt(accent, danger)", ".expect(0x1234abcd)",
+       "line 17: The fingerprint is there already."},
+      {"0x1234abcd", "0x1234", "line 17: Here should be a fingerprint of 8 digits, not '0x1234'."},
+      {"constexpr theme::role_set series{\"series\", 5};", "",
+       "line 13: The studio adds one set, series, that is declared above the theme."},
+      {"0x1234abcd);", "0x1234abcd)",
+       "line 18: Here should be a call like .with(...), or ';', not 'constexpr'."},
+      {"constexpr auto look", "auto look", "line 8: The studio writes no 'auto'."},
+      {"checked<look>", "checked<other>", "line 18: Here should be 'look', not 'other'."},
+      {"#include <vtr/theme/checked.hpp>", "#define accent 1",
+       "line 1: No snippet has '#define accent 1'."},
+      {"constexpr theme::checked<look> colors;", "constexpr auto two = theme::from(0x112233);",
+       "line 18: This is a second theme: the studio takes one."},
+      {"constexpr theme::checked<look> colors;", "int main() { return 0; }",
+       "line 18: The studio writes no 'int'."},
+      {"\"series\", 5", "\"series, 5", "line 6: Here should be '\"series\"', not '\"'."},
+  };
+  for (const auto& each : cases)
+    CHECK_EQ(link_of(paste(replaced(whole, each.from, each.to))), each.answer);
+  CHECK_EQ(link_of(paste("")), "line 1: There is no theme here: it begins with theme::from(...).");
+  for (const char* sheet : {"\n\n:root { --accent: #6d28d9; }", "\n/* */\n@media print {}"})
+    CHECK_EQ(link_of(paste(sheet)),
+             "line 3: This is a style sheet. The studio reads the C++ that it wrote.");
+  CHECK_EQ(link_of(paste("constexpr theme::checked<look> colors;")),
+           "line 1: The theme has to come first: a line with theme::from(...).");
+  const std::string set = "constexpr theme::role_set series{\"series\", 3};\n";
+  CHECK_EQ(link_of(paste(set + "constexpr auto look = theme::from(0x6d28d9);")),
+           "line 2: The chart's colors, series, are not added to the theme.");
+  CHECK_EQ(link_of(paste(set + set)), "line 2: This theme has its chart colors already.");
+  CHECK_EQ(link_of(paste("constexpr auto look = theme::from(0x6d28d9)\n.exempt(series, danger);")),
+           "line 2: A pair names series, and the theme has no such colors.");
+}
+
+TEST_CASE("paste: a snippet that is cut off is refused, unless what is left is a theme") {
+  const std::size_t enough = whole.find("0x1234abcd);") + 12; // the theme's own end
+  for (std::size_t length = 0; length < whole.size(); ++length) {
+    const std::string_view part = whole.substr(0, length);
+    CHECK(check_paste(part).empty());
+    const bool ends_well = length == enough || length == enough + 1 || length == whole.size() - 1;
+    CHECK_EQ(paste(part).why.length == 0, ends_well);
+  }
+}
+
+TEST_CASE("paste: bytes that no snippet has are not repeated, and a long word is cut") {
+  CHECK_EQ(link_of(paste("constexpr auto look = theme::from(\xff\x01\x80);")),
+           "line 1: Here should be a color like 0x6d28d9, not a character that no snippet has.");
+  const std::string word(5000, 'x');
+  CHECK_EQ(link_of(paste(word)), "line 1: The studio writes no '" + word.substr(0, 32) + "...'.");
+  CHECK_EQ(link_of(paste("/* " + word)),
+           "line 1: There is no theme here: it begins with theme::from(...).");
+  CHECK(check_paste(std::string_view("\0\0{", 3)).empty());
+}
+
+TEST_CASE("paste: a theme takes as many colors as a recipe holds, and no more") {
+  std::string text = "constexpr auto look = theme::from(0x6d28d9)\n";
+  int taken = 0;
+  for (const char* form : {"", "theme::light, ", "theme::dark, "})
+    for (const studio::named_role& each : studio::named_roles) {
+      std::string name(each.who.name);
+      for (char& c : name)
+        c = c == '-' ? '_' : c;
+      text += ".with(" + (form + name) + ", 0x123456)\n";
+      const studio::pasted read = paste(text + ";");
+      if (read.why.length != 0) {
+        CHECK_EQ(read.line, taken + 2);
+        CHECK(read.why.view().ends_with("or the theme is full."));
+        CHECK(check_paste(text + ";").empty());
+        CHECK_EQ(taken, studio::theme::recipe{}.replacements.most);
+        return;
+      }
+      ++taken;
+    }
+  CHECK(false); // it took every role
+}

@@ -228,17 +228,25 @@ public:
     return e;
   }
 
-  // Reads reports until `stop`.
+  // Reads reports until `stop`, or until the controller has stopped.
   task<void> run(io::cancel_token stop) {
+    return run(stop, vtr::lease::borrow(std::span(buf_.bytes)), []() noexcept {});
+  }
+  // The same into `buffer`, of max_report_packet bytes or more, and `read()` is called after each
+  // report. A controller that stops and cannot say that it is done with the buffer keeps it.
+  template <class Read>
+  task<void> run(io::cancel_token stop, vtr::lease buffer, Read read) {
     if (!ready_)
       co_return;
     while (!stop.requested()) {
       // One packet per read: a report fills a packet, so a longer request would run on
       // into the next report. (start() took only endpoints of at most 64 bytes.)
-      const std::size_t n = in_.max_packet;
-      auto c = co_await submit(*h_, in_, vtr::lease::borrow(std::span(buf_.bytes).first(n)), stop);
+      buffer.clear(buffer.capacity() - in_.max_packet);
+      auto c = co_await submit(*h_, in_, std::move(buffer), stop);
+      buffer = std::move(c.buffer);
       if (c.status) {
-        take(c.buffer.bytes());
+        take(buffer.bytes());
+        read();
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
         break;
       } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)

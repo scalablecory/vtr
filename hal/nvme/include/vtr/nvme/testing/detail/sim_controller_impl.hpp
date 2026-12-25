@@ -7,53 +7,13 @@
 
 namespace vtr::nvme::testing {
 
-inline std::expected<dma_addr, machine::dma_error> host_dma::map(const lease& buffer,
-                                                                 direction dir) noexcept {
-  if (capacity >= 0 && live >= capacity) {
-    ++refused;
-    return std::unexpected(machine::dma_error::exhausted);
-  }
-  const auto r = machine::dma_range(buffer);
-  if (!held.emplace(r.data(), dir).second)
-    ++mismatched;
-  ++live;
-  if (bounce) {
-    auto& copy = copies[r.data()];
-    copy.assign(r.begin(), r.end());
-    if (dir == direction::from_device)
-      std::ranges::fill(copy, std::byte{0xd3});
-    return dma_addr{reinterpret_cast<std::uintptr_t>(copy.data())};
-  }
-  return dma_addr{reinterpret_cast<std::uintptr_t>(r.data())};
-}
-
-inline void host_dma::unmap(const lease& buffer, direction dir) noexcept {
-  const auto it = held.find(machine::dma_range(buffer).data());
-  if (it == held.end() || it->second != dir)
-    ++mismatched;
-  if (it != held.end())
-    held.erase(it);
-  if (const auto c = copies.find(machine::dma_range(buffer).data()); c != copies.end()) {
-    if (dir != direction::to_device)
-      std::ranges::copy(c->second, machine::dma_range(buffer).data());
-    copies.erase(c);
-  }
-  --live;
-}
-
-inline std::expected<dma_addr, machine::dma_error>
-host_dma::map_static(std::span<const std::byte> memory) noexcept {
-  ++live_static;
-  return dma_addr{reinterpret_cast<std::uintptr_t>(memory.data())};
-}
-
 inline std::uint32_t sim_controller::read32(std::uint32_t off) {
   ++reads;
   if (o_.absent)
     return ~0u;
   switch (off) {
   case reg::cap:
-    return std::uint32_t{o_.mqes} | (1u << 16) | (2u << 24);
+    return std::uint32_t{o_.mqes} | (1u << 16) | (std::uint32_t{o_.timeout_500ms} << 24);
   case reg::cap + 4:
     return o_.dstrd | (o_.nvm ? 1u << 5 : 0) | (std::uint32_t{o_.mps_min} << 16);
   case reg::vs:
@@ -117,6 +77,43 @@ inline void sim_controller::release() {
     post(1, c);
 }
 
+inline void sim_controller::release_one() {
+  if (pending_.empty())
+    return;
+  const answer first = pending_.front();
+  pending_.erase(pending_.begin());
+  post(1, first);
+}
+
+inline void sim_controller::become_ready() {
+  getting_ready_ = false;
+  if (asq_ % page_size || acq_ % page_size)
+    violations.push_back("admin queues not page aligned");
+  sq_[0] = {true, asq_, (aqa_ & 0xfff) + 1, 0, 0, true};
+  cq_[0] = {true, acq_, ((aqa_ >> 16) & 0xfff) + 1, 0, 0, true};
+  ready_ = true;
+  fatal_ = o_.fatal_on_enable;
+  shutdown_done_ = false;
+}
+
+inline void sim_controller::reset() {
+  cc_ = 0;
+  ready_ = fatal_ = shutdown_done_ = getting_ready_ = interrupts_wanted_ = false;
+  for (auto& q : sq_)
+    q = {};
+  for (auto& q : cq_)
+    q = {};
+  pending_.clear();
+}
+
+inline bool sim_controller::still_answers() {
+  if (o_.answers == 0)
+    return false;
+  if (o_.answers > 0)
+    --o_.answers;
+  return true;
+}
+
 inline void sim_controller::inject(std::uint16_t cid, std::uint16_t sqid, std::uint16_t sqhd,
                                    std::uint16_t status, bool right_phase) {
   post(1, {cid, sqid, sqhd, status, 0}, right_phase);
@@ -142,23 +139,17 @@ inline void sim_controller::set_cc(std::uint32_t v) {
   if (!was && (v & cc_bits::enable)) {
     if (o_.never_ready)
       return;
-    if (asq_ % page_size || acq_ % page_size)
-      violations.push_back("admin queues not page aligned");
-    sq_[0] = {true, asq_, (aqa_ & 0xfff) + 1, 0, 0, true};
-    cq_[0] = {true, acq_, ((aqa_ >> 16) & 0xfff) + 1, 0, 0, true};
-    ready_ = true;
-    fatal_ = o_.fatal_on_enable;
-    shutdown_done_ = false;
+    if (o_.slow_ready)
+      getting_ready_ = true;
+    else
+      become_ready();
   } else if (was && !(v & cc_bits::enable)) {
     if (o_.never_disable)
       return;
-    ready_ = false;
-    shutdown_done_ = false;
-    for (auto& q : sq_)
-      q = {};
-    for (auto& q : cq_)
-      q = {};
-    pending_.clear();
+    const bool fatal = fatal_; // it stays until the next enable
+    reset();
+    cc_ = v;
+    fatal_ = fatal;
   }
 }
 
@@ -273,7 +264,7 @@ inline void sim_controller::admin(const std::byte* cmd) {
   const std::uint32_t cdw10 = detail::le32(cmd + 40), cdw11 = detail::le32(cmd + 44);
   fatal_ = fatal_ || o_.fatal_in_admin;
   o_.absent = o_.gone_in_admin;
-  if (o_.ignore_admin || o_.fatal_in_admin || o_.gone_in_admin)
+  if (o_.ignore_admin || o_.fatal_in_admin || o_.gone_in_admin || !still_answers())
     return;
   if (o_.stray_admin)
     post(0, {static_cast<std::uint16_t>(cid + 100), 0, sq_[0].head, 0, 0});
@@ -322,6 +313,7 @@ inline void sim_controller::admin(const std::byte* cmd) {
     if (((cc_ >> 20) & 0xf) != 4)
       violations.push_back("CC.IOCQES is not 4");
     cq_[1] = {true, prp1, size, 0, 0, true};
+    interrupts_wanted_ = (cdw11 & 2) != 0 && (cdw11 >> 16) == 0;
     break;
   }
   case admin_op::create_sq: {
@@ -429,7 +421,7 @@ inline void sim_controller::io(const std::byte* cmd) {
   }
   if (force_status >= 0)
     a.status = static_cast<std::uint16_t>(force_status);
-  if (stall)
+  if (stall || !still_answers())
     return;
   if (hold)
     pending_.push_back(a);

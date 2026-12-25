@@ -1,0 +1,426 @@
+// How a drive finds, mounts, repairs, makes and leaves its volume. The declarations and
+// contracts are in `../drive.hpp`, which includes this file at its end.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/drive/drive.hpp>
+#include <vtr/partition/identify.hpp>
+#include <vtr/partition/partition.hpp>
+
+namespace vtr::drive {
+
+namespace detail {
+
+// A device that can look for its medium: `task<io::result<void>> find_medium(cancel_token)`.
+template <class D>
+concept finds_medium = requires(D& device) {
+  { device.find_medium(io::cancel_token{}) } -> std::same_as<task<io::result<void>>>;
+};
+
+// The partition that a PC starts from: it belongs to the PC, whatever file system it has.
+constexpr bool starts_a_pc(const partition::partition_info& part) noexcept {
+  return part.mbr_type == 0xef || part.type == partition::type_guid::efi_system;
+}
+
+constexpr bool has_name(const partition::partition_info& part, std::u16string_view name) noexcept {
+  const std::u16string_view all(part.name.data(), part.name.size());
+  return all.substr(0, all.find(u'\0')) == name;
+}
+
+constexpr error not_ours(partition::contents what) noexcept {
+  switch (what) {
+  case partition::contents::table:
+    return error::other_partitions;
+  case partition::contents::empty_table:
+    return error::empty_table;
+  case partition::contents::lost_table:
+    return error::lost_table;
+  case partition::contents::fat:
+    return error::other_fat;
+  case partition::contents::exfat:
+    return error::other_exfat;
+  case partition::contents::ntfs:
+    return error::other_ntfs;
+  case partition::contents::nothing_known:
+    return error::nothing_known;
+  case partition::contents::something_else:
+    break;
+  }
+  return error::other_contents;
+}
+
+} // namespace detail
+
+// --- the public calls ---
+
+template <io::block_device D, class System>
+task<void> basic_drive<D, System>::open(open_options how) {
+  call now(*this);
+  cause failed;
+  if (open_ && volume_.read_only() && !how.read_only)
+    drop(); // nothing was written
+  if (!open_) {
+    now.opened = true;
+    failed = co_await open_volume(how.read_only, repairs::ours);
+  }
+  now.done = true;
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System>
+task<void> basic_drive<D, System>::close() {
+  call now(*this);
+  if (!open_)
+    co_return;
+  now.opened = true; // closed also when a frame is refused
+  cause failed = co_await settle();
+  if (!failed) {
+    const auto closed = co_await volume_.unmount();
+    if (!closed)
+      failed = why(closed.error());
+  }
+  drop();
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System>
+task<void> basic_drive<D, System>::repair() {
+  call now(*this);
+  cause failed;
+  if (!open_) {
+    now.opened = true;
+    failed = co_await open_volume(false, repairs::any);
+  }
+  // Also a volume that is not marked: a person asked for it.
+  const bool repaired = now.opened && volume_.was_dirty();
+  if (!failed && !repaired)
+    failed = co_await repair_volume();
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System>
+task<void> basic_drive<D, System>::erase_and_format(typename System::format_options how) {
+  call now(*this);
+  now.opened = !open_;
+  drop();
+  cause failed = co_await format_volume(how);
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+// --- one call ---
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::begin(call& now, bool read_only) -> task<cause> {
+  if (!open_) {
+    now.opened = true;
+    co_return co_await open_volume(read_only, repairs::ours);
+  }
+  co_return co_await settle();
+}
+
+// Repairs what a change of this program left on an open drive when it was broken off.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::settle() -> task<cause> {
+  if (!volume_.needs_repair()) {
+    if (!broken_off_)
+      co_return cause{};
+    // The program may have written more since then.
+    if (const cause failed = co_await sync_first())
+      co_return failed;
+  }
+  const cause failed = co_await mount_again();
+  if (!failed)
+    broken_off_ = false;
+  co_return failed;
+}
+
+// Takes a call to its end, whose work ended with `so_far`, and gives what is to be thrown.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::end(call& now, cause so_far) -> task<cause> {
+  if (ends_mount(so_far)) {
+    drop();
+  } else if (now.opened && open_) {
+    // What the call had to do is done and safe: to throw when the volume cannot be unmounted
+    // would have the program do it twice. The next call finds the volume marked.
+    (void)co_await volume_.unmount();
+    drop();
+  }
+  now.done = true;
+  broken_off_ = false;
+  co_return so_far;
+}
+
+template <io::block_device D, class System>
+void basic_drive<D, System>::drop() noexcept {
+  volume_.abandon();
+  open_ = false;
+  broken_off_ = false;
+  if (!window_.may_hold_memory())
+    memory_.release();
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::why(volume_error failed) const noexcept -> cause {
+  if ((failed == volume_error::io || failed == volume_error::writes_lost) && window_.failure() &&
+      detail::medium_is_gone(*window_.failure()))
+    return error::no_medium;
+  return failed;
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::device_failure(errc code) const noexcept -> cause {
+  return detail::medium_is_gone(code) ? cause(error::no_medium) : cause(code);
+}
+
+// Whether the volume cannot be used any more after a call that failed so.
+template <io::block_device D, class System>
+bool basic_drive<D, System>::ends_mount(cause c) noexcept {
+  return c.from == cause::origin::device || c == cause(error::no_medium) ||
+         c == cause(error::changed) || may_try_again(c);
+}
+
+template <io::block_device D, class System>
+bool basic_drive<D, System>::may_try_again(cause c) noexcept {
+  return c == cause(volume_error::io) || c == cause(volume_error::writes_lost);
+}
+
+// Whether opening failed for what is on the medium, and not for the device or the memory.
+template <io::block_device D, class System>
+bool basic_drive<D, System>::says_other_contents(cause c) noexcept {
+  switch (c.from) {
+  case cause::origin::drive:
+    return c != cause(error::no_medium) && c != cause(error::unsuitable_alignment);
+  case cause::origin::table:
+    return true; // table_failure() has made a device's failure of the table's `io`
+  case cause::origin::volume:
+    return !may_try_again(c);
+  case cause::origin::none:
+  case cause::origin::memory:
+  case cause::origin::device:
+    break;
+  }
+  return false;
+}
+
+// --- finding the volume ---
+
+template <io::block_device D, class System>
+bool basic_drive<D, System>::take_memory(std::uint32_t block_size) {
+  const std::size_t wanted = System::memory(block_size) + work_bytes;
+  // What a device that shut down may write to still is not used again, for this device or the next.
+  if (window_.used_memory() || (window_.may_hold_memory() && memory_.bytes().size() < wanted)) {
+    memory_.leak();
+    window_.new_memory();
+  }
+  if (memory_.bytes().size() < wanted)
+    memory_ = detail::page_memory(wanted);
+  return !memory_.bytes().empty();
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::open_volume(bool read_only, repairs which) -> task<cause> {
+  cause failed = co_await find_volume();
+  if (!failed)
+    failed = co_await mount(read_only);
+  if (!failed && volume_.needs_repair()) {
+    if (which == repairs::ours) {
+      auto ours = step_result<bool>(false);
+      if (!how_.ours.empty())
+        ours = co_await is_there(how_.ours);
+      if (!ours)
+        failed = ours.error();
+      else if (!*ours)
+        failed = error::needs_repair;
+    }
+    if (!failed)
+      failed = co_await repair_volume();
+  }
+  if (failed)
+    drop();
+  co_return failed;
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::mount(bool read_only) -> task<cause> {
+  auto mounting = System::mount(volume_, window_, sectors(), read_only);
+  const auto mounted = co_await std::move(mounting);
+  open_ = mounted.has_value();
+  if (open_)
+    co_return cause{};
+  if (mounted.error() == System::no_volume && window_.has_all())
+    co_return co_await what_is_there();
+  co_return why(mounted.error());
+}
+
+// The same volume, which this program has written to, so its repair is not another's.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::mount_again() -> task<cause> {
+  volume_.abandon();
+  open_ = false;
+  window_.forget_failure();
+  cause failed = co_await mount(false);
+  if (!failed && volume_.needs_repair())
+    failed = co_await repair_volume();
+  co_return failed;
+}
+
+// Chooses the blocks and takes the memory.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::find_volume() -> task<cause> {
+  std::expected<partition::table<>, partition::error> found;
+  for (bool looked = false;;) {
+    window_.take_all();
+    const io::block_geometry shape = window_.geometry();
+    if (shape.block_count != 0) {
+      if (shape.buffer_alignment > page_bytes)
+        co_return error::unsuitable_alignment;
+      if (!take_memory(shape.block_size))
+        co_return cause::no_memory();
+      vtr::lease block = vtr::lease::borrow(sectors());
+      auto reading = partition::read_table(window_, block);
+      found = co_await std::move(reading);
+      if (found || found.error() != partition::error::io)
+        break;
+    }
+    if (looked) {
+      const errc code = window_.failure() ? *window_.failure() : errc::not_connected;
+      co_return device_failure(code);
+    }
+    looked = true;
+    if (const cause failed = co_await find_medium())
+      co_return failed;
+  }
+  if (!found)
+    co_return found.error();
+  if (found->k == partition::kind::none)
+    co_return how_.partition.empty() ? cause{} : cause(error::no_such_partition);
+
+  const partition::partition_info* chosen = nullptr;
+  for (const partition::partition_info& part : found->partitions()) {
+    if (!how_.partition.empty()) {
+      if (!detail::has_name(part, how_.partition))
+        continue;
+    } else {
+      if (detail::starts_a_pc(part))
+        continue;
+      const auto fits = co_await begins_volume(part);
+      if (!fits)
+        co_return fits.error();
+      if (!*fits)
+        continue;
+    }
+    if (chosen != nullptr)
+      co_return error::which_partition;
+    chosen = &part;
+  }
+  if (found->dropped != 0 && (chosen != nullptr || how_.partition.empty()))
+    co_return error::which_partition; // one that was not looked at could be meant too
+  // After the choice, so that erase_and_format() knows of two that fit.
+  if (found->k == partition::kind::gpt && !found->primary_ok)
+    co_return error::first_copy_damaged;
+  if (chosen == nullptr)
+    co_return how_.partition.empty() ? error::other_partitions : error::no_such_partition;
+  window_.take(chosen->first, chosen->count);
+  co_return cause{};
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::find_medium() -> task<cause> {
+  if constexpr (detail::finds_medium<D>) {
+    auto finding = window_.device().find_medium(io::cancel_token{});
+    const io::result<void> found = co_await std::move(finding);
+    if (!found)
+      co_return device_failure(found.error());
+  }
+  window_.forget_failure();
+  co_return cause{};
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::begins_volume(const partition::partition_info& part)
+    -> task<step_result<bool>> {
+  const std::uint32_t size = window_.geometry().block_size;
+  const auto got = co_await window_.read_blocks(part.first, 1, vtr::lease::borrow(sectors()));
+  if (!got.status)
+    co_return std::unexpected(device_failure(got.status.error()));
+  co_return System::begins_volume(got.buffer.bytes(), size, part.count);
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::what_is_there() -> task<cause> {
+  vtr::lease buffer = vtr::lease::borrow(sectors());
+  auto looking = partition::identify(window_, buffer);
+  const auto found = co_await std::move(looking);
+  if (!found)
+    co_return window_.failure() ? device_failure(*window_.failure()) : cause(found.error());
+  // A start of a volume of this kind that cannot be one: damaged, or cut off.
+  if (*found == System::on_disk)
+    co_return cause(System::no_volume);
+  co_return detail::not_ours(*found);
+}
+
+// --- repairing and making one ---
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::repair_volume() -> task<cause> {
+  const std::size_t words = System::repair_words(volume_.geometry());
+  const detail::page_memory memory(words * sizeof(std::uint64_t));
+  if (memory.bytes().empty())
+    co_return cause::no_memory();
+  auto* const bits = new (memory.bytes().data()) std::uint64_t[words];
+  report_type report{};
+  auto repairing = System::repair(volume_, std::span(bits, words), report);
+  const auto repaired = co_await std::move(repairing);
+  if (!repaired)
+    co_return why(repaired.error());
+  report_ = report;
+  co_return cause{};
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::format_volume(typename System::format_options how) -> task<cause> {
+  if (const cause failed = co_await find_volume()) {
+    const bool none_there =
+        failed == cause(error::other_partitions) ||
+        (how_.partition.empty() &&
+         (failed == cause(error::first_copy_damaged) || failed.from == cause::origin::table));
+    if (!none_there)
+      co_return failed;
+    window_.take_all();
+  }
+  {
+    // One write of a block after another takes minutes on a large card.
+    detail::page_memory large(16 * page_bytes);
+    auto formatting =
+        System::format(window_, large.bytes().empty() ? sectors() : large.bytes(), how);
+    const auto formatted = co_await std::move(formatting);
+    if (window_.may_hold_memory())
+      large.leak();
+    if (!formatted)
+      co_return why(formatted.error());
+  }
+  if (const cause failed = co_await mount(false))
+    co_return failed;
+  if (how_.ours.empty())
+    co_return cause{};
+  const auto made = co_await open_file(how_.ours, {.create = true});
+  if (!made)
+    co_return made.error();
+  const auto synced = co_await volume_.sync();
+  co_return synced ? cause{} : why(synced.error());
+}
+
+} // namespace vtr::drive

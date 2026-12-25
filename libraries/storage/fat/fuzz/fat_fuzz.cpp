@@ -2,7 +2,7 @@
 // disk image (512-byte blocks; the rest of the disk zero). It is mounted read-write over the
 // simulated device, checked, repaired (after which a second check must find none of what
 // repair() fixes), its root and first-level directories listed, every file found read,
-// and then a file created, written, read back, truncated and removed. Whatever the image holds,
+// and then a file created, written, read back, truncated, renamed and removed. Whatever it holds,
 // every call must end (no hang: each request completes) and leave the volume's own invariants: what
 // read returns is at most what was asked, a file written and read back is the same, and no
 // request reaches past the volume's last sector (its boot sector may claim fewer sectors
@@ -90,7 +90,10 @@ task<void> run(device& d, volume& v, bool& done) {
           __builtin_trap();
       }
       (void)co_await v.truncate(*f, 3);
-      (void)co_await v.remove("/Fuzzed file name.txt");
+      if (co_await v.rename("/Fuzzed file name.txt", "/Renamed"))
+        if (auto now = co_await v.stat("/Renamed"); now && now->size != f->size)
+          __builtin_trap();
+      (void)co_await v.remove("/Renamed");
     }
     (void)co_await v.mkdir("/new dir");
     (void)co_await v.unmount();

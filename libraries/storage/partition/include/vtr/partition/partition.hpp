@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <span>
 #include <vtr/core/endian.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/partition/crc32.hpp>
@@ -129,6 +130,31 @@ enum class error : std::uint8_t {
     return "the disk could not be read: check it and its connection";
   }
   return "unknown error";
+}
+
+// The codes as details of a vtr failure (decision 0096), for a caller that throws one.
+inline constexpr error_domain partition_error_domain{
+    "partition",
+    [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
+constexpr const error_domain& domain_of(error) noexcept { return partition_error_domain; }
+
+constexpr errc to_errc(error why) noexcept {
+  switch (why) {
+  case error::io:
+    return errc::io_failure;
+  case error::bad_revision:
+    return errc::unsupported;
+  case error::too_short:
+    return errc::invalid_argument;
+  case error::no_signature:
+  case error::bad_size:
+  case error::bad_crc:
+  case error::bad_lba:
+  case error::bad_entry:
+  case error::loop:
+    break;
+  }
+  return errc::malformed;
 }
 
 // --- MBR -----------------------------------------------------------------------------------

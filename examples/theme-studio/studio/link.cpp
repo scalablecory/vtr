@@ -65,9 +65,8 @@ std::optional<pair> read_pair(std::string_view text) noexcept {
     return std::nullopt;
   return pair{first, second};
 }
+} // namespace
 
-// Puts one part, "key=value", in the design. False for one that write_link would not write
-// there, a second one of a kind included.
 bool take_part(linked& to, std::string_view part) noexcept {
   design& what = to.what;
   theme::recipe& look = what.look;
@@ -129,7 +128,15 @@ bool take_part(linked& to, std::string_view part) noexcept {
   look.replacements.add({who->who, theme::hex(*code), {now[0], now[1]}});
   return true;
 }
-} // namespace
+
+bool leaves_no_set(const design& what) noexcept {
+  if (what.charted != 0)
+    return false;
+  for (const theme::exemption& each : what.look.exemptions)
+    if (each.first == series || each.second == series)
+      return true;
+  return false;
+}
 
 std::string_view name_of(theme::harmony which) noexcept {
   return harmonies[static_cast<std::size_t>(which)];
@@ -177,10 +184,8 @@ std::optional<linked> read_link(std::string_view text) noexcept {
   while (!text.empty())
     if (!take_part(*out, cut(text, '&')))
       return std::nullopt;
-  if (out->what.charted == 0) // a pair names a set that is not there
-    for (const theme::exemption& each : out->what.look.exemptions)
-      if (each.first == series || each.second == series)
-        return std::nullopt;
+  if (leaves_no_set(out->what))
+    return std::nullopt;
   return out;
 }
 

@@ -192,8 +192,29 @@ steps of one fault alone (GCC takes a frame for every inner call, Clang for few)
 | extend to 9000 | 71, 0, 49 | 51, 0, 35 | 16, 0, 13 |
 | open that empties | 23, 5, 4 | 15, 1, 1 | 4, 2, 2 |
 | remove | 20, 4, 0 | 14, 1, 0 | 4, 2, 0 |
+| rename, to a longer name | 44, 0, 0 | 29, 0, 0 | 9, 0, 0 |
+| rename, into another directory | 38, 0, 0 | 24, 0, 0 | 8, 0, 0 |
 
-`lost`: a cluster that no file has; `long`: a chain longer than its file.
+`lost`: a cluster that no file has; `long`: a chain longer than its file. A rename asks for
+a repair after 5 of GCC's frames, 2 of Clang's and 4 of the requests, all from the sync that
+makes the new name count on; before that the new entry is taken back, and nothing is left.
+
+## fat_rename_test
+
+`tests/fat_rename_test.cpp`. The sweep cuts the power at each write of five renames, 300
+times each (12 on FAT32, whose disk is large), and leaves the sector torn in the two shapes
+of `fat_torn_test`. Of 12,720 cuts, 5 times two in the table, none left the file without a
+name or with other bytes, and after each repair one name had them all:
+
+| From | To | Cuts | Both names, `any` | `new_prefix` |
+|---|---|---|---|---|
+| long | short | 1200 | 291 | 350 |
+| short | long | 1500 | 310 | 341 |
+| long | long, in a directory that has to grow | 2100 | 295 | 357 |
+| long | the same in capitals (a lookup finds one of the two) | 1500 | | |
+| long | short, in another directory, FAT32 | 60 | 14 | 15 |
+
+With both, the repair emptied one of them every time.
 
 ## fat_flush_test
 
@@ -203,8 +224,8 @@ them until the power goes. The sweeps, on FAT12, FAT16 and FAT32:
 
 | What fails in turn | Runs | Then |
 |---|---|---|
-| each write and flush of eight changes and their `sync()` | 928, 928, 132 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
-| the same, and the power at each write of the next try | 1692, 1701 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of nine changes and their `sync()` | 1048, 1048, 149 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1758, 1767 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
 | each write and flush of `unmount()` | 96, 104, 14 | a volume that took another write asks for a repair, one that did not is unmounted again |
 | each write and flush of `mount()` | 32, 48, 6 | the second mount takes a file, and the volume asks for a repair after a cut |
 

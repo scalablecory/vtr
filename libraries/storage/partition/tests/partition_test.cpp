@@ -573,6 +573,19 @@ TEST_CASE("partition: each error has a text of its own, and no other value has o
     CHECK_EQ(std::string(pt::describe(static_cast<pt::error>(i))), "unknown error");
 }
 
+TEST_CASE("partition: an error that is thrown keeps its code and its text") {
+  const errc codes[] = {errc::invalid_argument, errc::malformed, errc::unsupported,
+                        errc::malformed,        errc::malformed, errc::malformed,
+                        errc::malformed,        errc::malformed, errc::io_failure};
+  CHECK_EQ(std::size(codes), static_cast<std::size_t>(pt::error::io) + 1);
+  for (std::size_t i = 0; i < std::size(codes); ++i) {
+    const auto why = static_cast<pt::error>(i);
+    CHECK(to_errc(why) == codes[i]);
+    CHECK_EQ(std::string(domain_of(why).describe(static_cast<std::uint16_t>(why))),
+             pt::describe(why));
+  }
+}
+
 TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours") {
   if (!have("sgdisk") || !have("sfdisk"))
     SKIP("sgdisk and sfdisk (gdisk, fdisk packages) are not installed");

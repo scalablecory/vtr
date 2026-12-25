@@ -1,6 +1,5 @@
-300 frames while nobody looks: 45 are lost
  3 s: the cable is out
  7 s: the cable is in
-12 s: the card is gone
-the card fails after 255 frames: I/O failure
-does not start: the card does not come out of its reset
+after 255 frames: I/O failure
+after 0 frames: there is no device in this place: is it plugged in?
+after 0 frames: the card does not come out of its reset

@@ -1,0 +1,2 @@
+#pragma once
+ constexpr auto bd=theme::from(0X0F766E).partner(0xfbBe0b).with(theme::light, brand=t0F766E).p+

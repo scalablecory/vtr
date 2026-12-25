@@ -114,91 +114,157 @@ memory of the coroutines.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Keep files on a card
+
+The program above works with the file system itself, and erases its card at each start.
+Most programs want less: this line at the end of that file, on the card that is in the
+slot, safe when the call returns. That is a `fat::drive`, from `<vtr/fat/drive.hpp>`. This
+station keeps its settings and its log:
+
+<!-- example: examples/fat_station.cpp#station -->
+```cpp
+// Names that only this program gives. The drive has the first one in `.ours`: by it, it knows
+// the station's card.
+constexpr const char* settings = "/cellar-station.txt";
+constexpr const char* log = "/cellar-log.txt";
+
+// The card stays open from here on, so that a call does not look for it again. `done` counts
+// the calls that have returned.
+vtr::task<void> work(drive_type& drive, std::string_view wanted, int& done) {
+  co_await drive.open();
+  co_await drive.append(log, "started\n");
+  ++done;
+  co_await drive.keep(settings, wanted); // the old settings or these, never a half
+  ++done;
+  co_await drive.append(log, "settings changed\n");
+  ++done;
+  co_await drive.close();
+}
+```
+
+It has `vtr::fat::drive drive(card, {.ours = settings});`, and `card` is any device of
+this repository in its usual form.
+
+- **`append`** adds to the end of a file, and makes the file when there is none.
+- **`keep`** replaces a whole file. When the power goes in the middle, the old contents
+  are there or the new ones, never a mixture. It is for settings, not for films.
+- **`load`** reads a whole file into your memory. It gives nothing when there is no such
+  file, and throws when the file is longer than the memory.
+- **Without `open`** each call looks for the card, uses it and lets go of it, so the card
+  may be another one the next time. Take that for a line now and then, and `open` when
+  nobody can reach the card, or when you write often.
+- A failure is thrown as a `vtr::failure`, and `what()` is a text for a person: that no
+  card is there, or that this one holds an exFAT volume.
+
+**After a power cut a PC may show `cellar-station.txt.1A2B3C4D.new`** in place of
+`cellar-station.txt`. All of the settings are in it. `load` finds them there, and the next
+`keep` gives the file its name back. `keep` writes the new file beside the old one, then
+removes the old one, then changes the name, for on a FAT volume nobody can do the last two
+in one step.
+
+**`.ours` tells the drive which card is the station's.** A card on which a write was
+broken off needs a repair before anybody writes to it, and a repair gives away what
+belongs to no file yet. On the station's own card that was the station's write, so the
+drive repairs it and goes on. On a card without that file it may have been the film of a
+camera: the drive throws, and writes nothing. When a person has said that the card is
+theirs, call `drive.repair()`. So take a name that no other program gives a file.
+
+**A drive never formats a card by itself.** `erase_and_format()` does, for a person who
+said so.
+
+For all else an open drive gives you its volume, with the calls of the first program:
+
+<!-- example: examples/fat_station.cpp#volume -->
+```cpp
+// Lists the files with their sizes, shows the log piece by piece, whatever its length, and
+// removes it when it is long. An open drive gives its volume for that.
+vtr::task<void> make_room(drive_type& drive) {
+  co_await drive.open();
+  auto& volume = drive.volume(); // until close()
+  auto place = volume.list(volume.root());
+  while (const auto entry = co_await volume.next(place))
+    std::printf("%8u %s\n", entry->size, std::string(entry->name_view()).c_str());
+
+  auto file = (co_await volume.open(log, {.write = false})).value();
+  std::array<std::byte, 4096> piece;
+  for (std::uint64_t at = 0;;) {
+    const auto [read, bytes] = co_await volume.read(file, at, vtr::lease::borrow(piece));
+    if (read.value() == 0)
+      break;
+    std::fwrite(piece.data(), 1, *read, stdout);
+    at += *read;
+  }
+  if (file.size > 1'000'000)
+    (co_await volume.remove(log)).value();
+  co_await drive.close();
+}
+```
+
+[`fat_station.cpp`](examples/fat_station.cpp) cuts the power at each write of the station,
+starts again and looks what is there. Then it lists the files of the last run, and cuts
+the power once more ([below](#when-the-power-goes)):
+
+<!-- output: examples/fat_station.out -->
+```text
+2300 power cuts, something lost 0 times
+      11 cellar-station.txt
+      25 cellar-log.txt
+started
+settings changed
+the power went while something was written, and the card is repaired
+```
+
+While it is open, a drive holds 8 KB of memory for a card with blocks of 512 bytes. An
+`append` to an open drive is two writes and two flushes, and a `keep` is eleven flushes.
+A card takes a moment for each, and wears a little: keep settings when they change, not
+every second.
+
+One call at a time: a second one while the first runs stops the program. Let coroutines
+take turns with a `vtr::sync::mutex`.
+
 ## Keep a log for years
 
-The program above erases its card at each start. A real station goes on with it, also
-after a power cut, and works with a card as it comes from the shop. Those have a partition
-table first, and the file system in a partition; `block::slice` is that part of the card.
-Each start gets a file of its own. First the station gets the card ready:
+A station that runs for years starts again and again, also after a power cut, and works
+with a card as it comes from the shop. Each start gets a file of its own:
 
 <!-- example: examples/fat_log.cpp#begin -->
 ```cpp
-using part_type = vtr::block::slice<card_type>;
-using volume_type = fat::volume<part_type>;
+using drive_type = fat::drive<card_type>;
+using volume_type = drive_type::volume_type;
 
-struct storage {
-  card_type& card;
-  std::span<std::byte> sectors;  // some blocks of memory, aligned as the card wants it
-  std::optional<part_type> part; // where the file system is
-  volume_type volume;
-};
+// An empty file that only this station gives a card. By it the drive knows the card again.
+constexpr const char* mark = "/cellar-log.id";
 
-// Mounts the FAT file system in this part of the card, if there is one.
-vtr::task<bool> try_part(storage& on, std::uint64_t first, std::uint64_t count) {
-  on.part.emplace(on.card, first, count);
-  const auto mounted = co_await on.volume.mount(*on.part, on.sectors);
-  if (!mounted && mounted.error() == fat::error::not_fat)
-    co_return false;
-  mounted.value(); // throws when the card does not answer
-  co_return true;
-}
-
-// Mounts the first FAT file system of the card, which may be one as a whole or have partitions.
-vtr::task<bool> find_volume(storage& on) {
-  const vtr::io::block_geometry shape = on.card.geometry();
-  vtr::lease block = vtr::lease::borrow(on.sectors.first(shape.block_size));
-  const auto table = co_await partition::read_table(on.card, block);
-  if (!table && table.error() == partition::error::io)
-    throw std::runtime_error("the card cannot be read");
-  if (!table)
-    co_return false;
-  if (table->k == partition::kind::none)
-    co_return co_await try_part(on, 0, shape.block_count);
-  for (const partition::partition_info& part : table->partitions()) {
-    const bool found = co_await try_part(on, part.first, part.count);
-    if (found)
-      co_return true;
-  }
-  co_return false;
-}
-
-// Makes a card ready for the log. False: it has no FAT file system, and nothing was written.
-vtr::task<bool> begin(storage& on) {
-  const bool found = co_await find_volume(on);
-  if (!found)
-    co_return false;
-  if (on.volume.needs_repair()) { // the power went while the card was in use
-    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(on.volume.geometry()));
-    (co_await fat::repair(on.volume, bitmap)).value();
-  }
-  const auto made = co_await on.volume.mkdir("/log");
+vtr::task<void> begin(drive_type& drive) {
+  drive.set_time({.year = 2026, .month = 12, .day = 24}); // from your clock
+  co_await drive.open();                                  // until close()
+  co_await drive.append(mark, "");
+  const auto made = co_await drive.volume().mkdir("/log");
   if (!made && made.error() != fat::error::exists)
     made.value(); // throws
-  co_return true;
 }
 ```
 
-**`begin` never formats.** When it says false, the card is new, or damaged, or full of
-somebody's photographs in another file system, and no program can tell those apart for
-certain. So the station says what it found and goes no further. Erasing is a function of
-its own, behind a button that somebody has to press:
+When the card has no FAT file system, `open` throws. The card is new then, or damaged, or
+full of somebody's photographs in another file system, and no program can tell those apart
+for certain. So the station says what seems to be on it and goes no further. Erasing is a
+function of its own, behind a button that somebody has to press:
 
 <!-- example: examples/fat_log.cpp#erase -->
 ```cpp
-// ERASES THE CARD. Call it when a person has said so, and never because begin() said false.
-vtr::task<void> erase(card_type& card, std::span<std::byte> sectors) {
-  (co_await fat::format(card, sectors, {.label = "WEATHER"})).value();
-}
+// ERASES THE CARD. Call it when a person has said so, and never because of a failure.
+vtr::task<void> erase(drive_type& drive) { co_await drive.erase_and_format({.label = "WEATHER"}); }
 ```
 
-It takes the whole card, partitions included. When the power goes while it runs, there is
+It takes the partition that `open` would take. When there is none that fits, it takes the
+whole card, with all of its partitions. When the power goes while it runs, there is
 usually no file system left: press the button again.
 
-`fat::repair` is in `<vtr/fat/check.hpp>`. It settles whatever a power cut left. Only a
-card that something else has damaged, so that two files stand in the same place, makes it
-fail with `corrupt`. `{.on_shared = fat::shared_clusters::copy}` as a third argument then
-keeps both, each with bytes of its own. A volume whose `mount` failed can be mounted
-again.
+The drive's repair settles whatever a power cut left. Only a card that something else has
+damaged, so that two files stand in the same place, makes it fail with `corrupt`. Then
+mount the card yourself, as the first program does, and call `fat::repair` from
+`<vtr/fat/check.hpp>` with `{.on_shared = fat::shared_clusters::copy}` as its third
+argument. It keeps both files, each with bytes of its own.
 
 Then the station looks what is there. A list ends with `not_found`, and any other error
 means that the card could not be read. The loop in the first program stops at both alike.
@@ -255,84 +321,54 @@ vtr::task<void> make_room(volume_type& volume, std::uint32_t current) {
   (co_await volume.remove(path_of(all.oldest))).value();
 }
 
-vtr::task<fat::file> new_file(volume_type& volume, std::uint32_t& number) {
-  number = (co_await look_around(volume)).newest + 1;
+vtr::task<void> add(drive_type& drive, std::uint32_t number, std::string_view text) {
   for (;;) {
-    const auto file = co_await volume.open(path_of(number), {.create = true, .exclusive = true});
-    if (!file && file.error() == fat::error::no_space)
-      co_await make_room(volume, number);
-    else if (!file && file.error() == fat::error::exists)
-      ++number; // somebody else's
-    else
-      co_return file.value();
-  }
-}
-
-vtr::task<void> add(volume_type& volume, fat::file& file, std::uint32_t number, std::string text) {
-  for (;;) {
-    vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
-    bytes.commit(static_cast<std::uint32_t>(text.size()));
-    const auto written = (co_await volume.write(file, file.size, std::move(bytes))).first;
-    if (written || written.error() != fat::error::no_space) {
-      written.value();
+    try {
+      co_await drive.append(path_of(number), text); // safe when it returns
       co_return;
+    } catch (const vtr::out_of_space& e) { // then nothing was added
+      if (!e.is(fat::error::no_space))
+        throw; // it is the memory
     }
-    co_await make_room(volume, number); // a write that finds no room changes nothing
+    co_await make_room(drive.volume(), number);
   }
 }
 ```
 
-And now the lines, and the whole of a start:
-
-<!-- example: examples/fat_log.cpp#record -->
-```cpp
-vtr::task<void> record(volume_type& volume, int lines, int& safe) {
-  std::uint32_t number = 0;
-  fat::file file = co_await new_file(volume, number);
-  std::string text; // what the card does not have yet
-  for (int line = 1; line <= lines; ++line) {
-    text += line_of(line);
-    if (line % 10 != 0 && line != lines)
-      continue;
-    co_await add(volume, file, number, std::exchange(text, {}));
-    (co_await volume.sync()).value();
-    safe = line;
-  }
-}
-```
+And now the whole of a start:
 
 <!-- example: examples/fat_log.cpp#station -->
 ```cpp
-vtr::task<void> station(card_type& card, int& safe) {
-  alignas(4096) static std::array<std::byte, 8 * 512> sectors;
-  storage on{.card = card, .sectors = sectors, .part = {}, .volume = {}};
-  on.volume.set_time({.year = 2026, .month = 12, .day = 24}); // from your clock
-  const bool ready = co_await begin(on);
-  if (!ready) {
-    std::puts("This card has no FAT file system. It may hold something else.");
-    std::puts("To erase it and use it for the log, press the button for ten seconds.");
-    co_return;
+vtr::task<void> station(drive_type& drive, int& safe) {
+  co_await begin(drive);
+  const std::uint32_t number = (co_await look_around(drive.volume())).newest + 1;
+  std::string text; // what the card does not have yet
+  for (int line = 1; line <= lines_a_start; ++line) {
+    text += line_of(line);
+    if (line % 10 != 0 && line != lines_a_start)
+      continue;
+    co_await add(drive, number, std::exchange(text, {}));
+    safe = line;
   }
-  co_await record(on.volume, lines_a_start, safe);
-  (co_await on.volume.unmount()).value();
+  co_await drive.close();
 }
 ```
 
 - Without `set_time`, all files are dated 1980. It returns false for a year that FAT
   cannot write, as from a clock that nobody has set.
-- When `station` throws, `unmount` is skipped. The lines since the last `sync` are lost
-  then, and the next start repairs the card.
+- When `station` throws, the lines that are not on the card yet are lost, and the next
+  start repairs the card.
 
 [`fat_log.cpp`](examples/fat_log.cpp) shows the station a card without a file system,
 presses the button and starts it. Then it cuts the power at each write of the second
-start, in twenty ways, and reads what both starts had made safe. Last it starts the
+start, in twenty ways, and reads what both starts had written. Last it starts the
 station two hundred times on a card that is too small for that:
 
 <!-- output: examples/fat_log.out -->
 ```text
-This card has no FAT file system. It may hold something else.
+nothing known is on this disk: see that it is the right one
 To erase it and use it for the log, press the button for ten seconds.
-300 power cuts: synced lines were missing after 0
+300 power cuts: lines were missing after 0
 a card of 64 KB after 200 starts: files 119 to 200, the last of 2026-12-24 with 351 bytes
 ```
 
@@ -358,7 +394,7 @@ one more, sync             2656       2      2       2
 write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
 the next name in a list    5808       1      0       0
-remove the file           11824       3      1       1
+remove the file           11568       3      1       1
 repair                     6176      38      0       0
 the volume: 528 bytes, and 4096 for its sectors
 ```
@@ -366,15 +402,15 @@ the volume: 528 bytes, and 4096 for its sectors
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
-- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here, and with
-  an optimizing Clang 20 [up to 15 KB](examples/fat_cost.clang.out). Reading, writing and
-  syncing take much less. On a small controller, open your files at the start.
+- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here, and
+  with an optimizing Clang 20 [up to 15 KB](examples/fat_cost.clang.out). Reading, writing
+  and syncing take much less. On a small controller, open your files at the start.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
   one more write for each of the card's two tables, and a flush. The first line of a new
   file costs a write and a flush on top of that, so that a power cut cannot give the file
   another one's place. A card wears with each write, so sync many small lines together, as
-  `record` does, and accept that the last ones can be lost.
+  the station does, and accept that the last ones can be lost.
 - **What does a repair need?** Two bits of memory for each cluster of the card, and time:
   it reads the whole table and every directory. The 38 reads above are for an empty card
   of 8 MiB. An empty card of 32 GB takes 45,771 and 488 KB of memory, and that is before
@@ -484,107 +520,47 @@ can count on, with a card that keeps what it was told to flush:
 - **A file that was being changed** is as it was at its last `sync`, or newer. What was
   written into the middle of it may be old in one sector and new in the next.
 - **The card is marked.** Until it is repaired, every write to it fails with
-  `needs_repair`. Reading works. `begin` in the log above repairs it.
+  `needs_repair`. Reading works. A drive repairs the card with its `.ours` file on it.
 
 **There is an exception,** for cards that can leave a single sector half old and half new.
 Makers seldom say whether theirs can. On such a card the size of the file that was being
 changed can come out too small, 0 at worst. In
 [our trials](../../../research/fat-torn-sector/torn_sector.cpp), with the cut at the worst
-moment, that came 1 to 19 times in 20,000 cuts.
+moment, that came 1 to 19 times in 20,000 cuts. The `append` of a drive has this exception
+too, for the lines of earlier calls. Its `keep` does not: it never writes to a file that
+is in force.
 
-The lines that a `sync` had made safe are still on the card, but the repair cuts them off
-with the rest. `repair(volume, bitmap, {.keep_tails = true})` keeps them. The file then
-goes on to the end of its last cluster, with whatever was there before, so read it line by
-line and stop at the first that makes no sense. It does the same to every file whose last
-lines were not synced, because the card looks alike in both cases.
+The lines that were safe are still on the card, but the repair cuts them off with the
+rest. A drive tells how many files it did this to:
 
-Pass a `repair_report` as the last argument, and `tails` in it says how many files lost
-such an end. With `.notes` in the options, a list tells their names.
-
-So do not keep the only copy of something in a file that you write to. For a log, begin a
-new file now and then: the station does so at each start, and one that runs for months
-should do it every day. For settings, let two files take turns:
-
-<!-- example: examples/fat_power.cpp#settings -->
+<!-- example: examples/fat_station.cpp#repaired -->
 ```cpp
-// Two files take turns, so that the one with the settings in force is never written to. Each
-// begins with a checksum of the rest, and with the number of the save that wrote it.
-struct header {
-  std::uint32_t checksum = 0, number = 0;
-};
-struct settings {
-  std::uint32_t number = 0; // 0: none were ever saved
-  std::string text;
-};
-constexpr std::array places{"/settings.a", "/settings.b"};
-constexpr std::uint32_t longest = 4096; // a damaged file may claim any size
-
-std::uint32_t checksum(std::span<const std::byte> file) {
-  return vtr::partition::crc32(file.subspan(sizeof(header::checksum)));
-}
-
-// What is in one of the two files, or nothing when it is missing or half written. A card that
-// does not answer is neither: this throws, or save() would take the other file's place.
-vtr::task<settings> look(volume_type& volume, const char* place) {
-  auto file = co_await volume.open(place, {.write = false});
-  if (!file && file.error() == fat::error::not_found)
-    co_return settings{};
-  if (file.value().size < sizeof(header) || file->size > longest)
-    co_return settings{};
-  std::vector<std::byte> bytes(file->size);
-  (co_await volume.read(*file, 0, vtr::lease::borrow(bytes))).first.value();
-  header head;
-  std::memcpy(&head, bytes.data(), sizeof head);
-  if (head.checksum != checksum(bytes))
-    co_return settings{};
-  const auto text = std::span(bytes).subspan(sizeof head);
-  co_return settings{head.number, {reinterpret_cast<const char*>(text.data()), text.size()}};
-}
-
-vtr::task<settings> load(volume_type& volume) {
-  settings first = co_await look(volume, places[0]);
-  settings second = co_await look(volume, places[1]);
-  co_return first.number > second.number ? std::move(first) : std::move(second);
-}
-
-vtr::task<void> save(volume_type& volume, std::string text) {
-  if (text.size() > longest - sizeof(header))
-    throw std::length_error("too many settings");
-  const settings in_force = co_await load(volume);
-  header head{.number = in_force.number + 1};
-  std::vector<std::byte> bytes(sizeof head + text.size());
-  std::memcpy(bytes.data(), &head, sizeof head);
-  std::memcpy(bytes.data() + sizeof head, text.data(), text.size());
-  head.checksum = checksum(bytes);
-  std::memcpy(bytes.data(), &head, sizeof head);
-
-  const char* place = places[head.number % 2]; // not the file with the settings in force
-  auto file = (co_await volume.open(place, {.create = true, .truncate = true})).value();
-  vtr::lease whole = vtr::lease::borrow(bytes);
-  whole.commit(static_cast<std::uint32_t>(bytes.size()));
-  (co_await volume.write(file, 0, std::move(whole))).first.value();
-  (co_await volume.sync()).value(); // from here on the new ones are in force
+// Call it after a call that wrote: the drive tells of a repair once.
+void tell(drive_type& drive) {
+  const auto repaired = drive.last_repair();
+  if (!repaired)
+    return;
+  std::puts("the power went while something was written, and the card is repaired");
+  if (repaired->tails != 0)
+    std::printf("files that may have lost their last lines: %u\n", repaired->tails);
 }
 ```
 
-**A file that cannot be read is not a file that is missing.** `look` takes only
-`not_found`, a wrong size and a wrong checksum for "nothing here". When the card does not
-answer, it throws and `save` stops. If it went on, it would take the settings in force for
-none, and write over them.
+To keep such lines, mount the card yourself, as the first program does, and call
+`fat::repair` with `{.keep_tails = true}` before a drive writes to it. The file then goes
+on to the end of its last cluster, with whatever was there before, so read it line by line
+and stop at the first that makes no sense. It does the same to every file whose last lines
+were not synced, because the card looks alike in both cases. With `.notes` in the options,
+a list tells the names of such files.
 
-The simulated card cuts the power, and it does leave sectors half old and half new.
-[`fat_power.cpp`](examples/fat_power.cpp) saves new settings again and again, and cuts
-during each write in turn, in fifty different ways. Then it makes each block with
-something in it unreadable while it saves:
+So do not keep the only copy of something in a file that you add to. For a log, begin a
+new file now and then: the station does so at each start, and one that runs for months
+should do it every day. For settings, use `keep`.
 
-<!-- output: examples/fat_power.out -->
-```text
-400 power cuts: the old settings 323 times, the new ones 77, neither 0
-6 blocks that could not be read: the old settings 4 times, the new ones 2, neither 0
-```
-
-`crc32` is from `vtr::partition`. The numbers in the header are stored as your processor
-keeps them, so read the file on the same kind of machine.
+**Worse is a card that cannot read a sector after a cut,** as disks with a checksum for
+each sector may do. When it is a sector of the directory, the files in it are gone, and no
+file system of this kind can help. Keep what the device needs to start in another place:
+[`kept`](../kept/USAGE.md) keeps one value on a disk like that.
 
 ## When it goes wrong
 
@@ -652,6 +628,9 @@ a small file, elsewhere:
 
 ### When `sync` fails
 
+A drive's `append` and `keep` see to this by themselves, up to five times. What follows is
+for what you write through a volume.
+
 **Call it again, and look at the answer.** Most programs need no more than that. The
 volume still has what is not safe yet, and writes all of it once more. When `sync` says
 that it worked, that is true, whatever went wrong before.
@@ -659,139 +638,69 @@ that it worked, that is true, whatever went wrong before.
 One error is different: `writes_lost`. Large pieces go straight from your memory to the
 card, and the volume does not keep them. When the card then fails to save, nobody has them
 but you. Calling `sync` again does not help: the volume writes nothing more until it is
-mounted again. So keep what you wrote since the last good `sync` until the next one:
-
-<!-- example: examples/fat_keep.cpp#safe -->
-```cpp
-// Makes a note safe that was written. `note` is all that was written since the last good sync.
-// False: this card does not save any more.
-vtr::task<bool> make_safe(storage& on, const std::string& note) {
-  for (int tries = 0; tries < 5; ++tries) {
-    const auto saved = co_await on.volume.sync();
-    if (saved)
-      co_return true;
-    if (saved.error() != fat::error::writes_lost)
-      continue; // the volume has everything yet, and the next sync writes it again
-
-    on.volume.abandon(); // it does not have the note any more, but we do
-    (co_await on.volume.mount(on.card, on.sectors)).value();
-    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(on.volume.geometry()));
-    (co_await fat::repair(on.volume, bitmap)).value();
-    co_await write(on.volume, note);
-    ++on.mounted_again;
-  }
-  co_return false;
-}
-```
-
-The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
-throw away what the next `sync` can still save.
-
-[`fat_keep.cpp`](examples/fat_keep.cpp) does this on cards that fail once while they save,
-and lose other things each time. Then it cuts the power:
-
-<!-- output: examples/fat_keep.out -->
-```text
-100 notes of  100 bytes: mounted again for   0, missing after a power cut 0
-100 notes of 4096 bytes: mounted again for 100, missing after a power cut 0
-```
+mounted again. So keep what you wrote since the last good `sync` until the next one. After
+`writes_lost` call `volume.abandon()`, mount, repair, and write it again. Not after `io`:
+`abandon` writes nothing, and would throw away what the next `sync` can still save.
 
 Linux does not write again after a failed `fsync`, and the next one may say that all is
 well. That is why the database PostgreSQL stops itself at the first failure and starts
 again from its log.
 
-**After such a failure, do not believe what you read** until the card was taken out or lost
-its power, file contents included. A card may go on showing what it has lost. So write
-again from memory, without looking first what is missing. A program that keeps two copies,
-as the settings above do, and starts again meanwhile, can take the lost one for the newer
-one and write over the only good one. The library cannot see that, and we know no cure in a
-program: tell your user, and let the card lose its power before anything is saved again.
+**After such a failure, do not believe what you read** until the card was taken out or
+lost its power, file contents included. A card may go on showing what it has lost. So
+write again from memory, without looking first what is missing. A drive does that within
+one call. But when the call has thrown and the program starts again, `load` may give what
+the card only shows. The library cannot see that, and we know no cure in a program: tell
+your user, and let the card lose its power before anything is saved again.
 
 If two volumes are on one card, only the one that asked hears of the failure. Tell the
 other: `other.other_flush_failed()`.
 
 ## Testing your program
 
-All programs here but the reader ran without a card. `vtr::block::legacy::memory_device`
-is one made of memory, and it can do what a card on your desk does not do on demand:
+All programs here but the reader ran without a card. `vtr::block::memory_device` is one
+made of memory, and it can do what a card on your desk does not do on demand. This is the
+test of the station that keeps its settings:
 
-<!-- example: examples/fat_power.cpp#test -->
+<!-- example: examples/fat_station.cpp#test -->
 ```cpp
-// A card in memory. When its power goes, it forgets or garbles what it has not flushed.
-struct test_card {
-  explicit test_card(std::vector<std::byte> content) : memory(std::move(content)) {}
-  std::vector<std::byte> memory;
-  std::vector<std::byte> cache = std::vector<std::byte>(memory.size());
-  std::vector<std::byte> log = std::vector<std::byte>(65536); // for the unflushed writes
-  card_type card{{}, memory, cache, log};
-};
-
-vtr::task<void> note_success(vtr::task<void> work, bool& worked) {
-  try {
-    co_await std::move(work);
-    worked = true;
-  } catch (const std::bad_expected_access<fat::error>&) { // as when the power goes
-  }
+// What a call has written is there once the call has returned, and until then the old is.
+vtr::task<bool> right(drive_type& drive, std::string_view before, std::string_view wanted,
+                      int done) {
+  std::array<char, 64> memory;
+  const std::optional<std::string_view> found = co_await drive.load(settings, memory);
+  if (!found || (*found != wanted && (*found != before || done >= 2)))
+    co_return false;
+  const std::string_view lines = (co_await drive.load(log, memory)).value_or("");
+  const std::string_view safe = done == 0  ? ""
+                                : done < 3 ? "started\n"
+                                           : "started\nsettings changed\n";
+  co_return lines.starts_with(safe);
 }
 
-bool run(card_type& card, vtr::task<void> work) {
-  bool worked = false;
-  vtr::start_detached(note_success(std::move(work), worked));
-  while (card.poll()) {
-  }
-  return worked;
+vtr::task<void> prepare(drive_type& drive) {
+  co_await drive.erase_and_format({.label = "STATION"});
+  co_await drive.keep(settings, "20 degrees\n");
 }
 
-// What the card holds after some trouble.
-struct outcomes {
-  int old_ones = 0, new_ones = 0, neither = 0;
-
-  void look_at(card_type& card) {
-    std::string text;
-    run(card, load_from(card, text));
-    ++(text == "volume=11" ? old_ones : text == "volume=20" ? new_ones : neither);
-  }
-  void print(const char* trouble) const {
-    std::printf("%d %s: the old settings %d times, the new ones %d, neither %d\n",
-                old_ones + new_ones + neither, trouble, old_ones, new_ones, neither);
-  }
-};
-
-outcomes cut_the_power(const std::vector<std::byte>& before) {
-  outcomes seen;
-  for (unsigned write = 1;; ++write)             // the power goes during this write
-    for (unsigned seed = 0; seed < 50; ++seed) { // and this decides what it leaves
-      test_card test(before);
-      test.card.cut_power_after_writes(write, {.seed = seed * 1000 + write});
-      run(test.card, save_on(test.card, "volume=20"));
-      if (test.card.powered()) // there are fewer writes than that
-        return seen;
-      test.card.power_on();
-      seen.look_at(test.card);
+// `media`: a card, `cache`: what it shows, `waiting`: what it has not saved yet.
+void cut_the_power(std::span<std::byte> media, std::span<std::byte> cache,
+                   std::span<std::byte> waiting) {
+  int cuts = 0, wrong = 0;
+  bool finished = false;
+  for (unsigned write = 1; !finished; ++write)    // the power goes during this write
+    for (unsigned seed = 0; seed < 100; ++seed) { // and this decides what it leaves
+      card_type card({}, media, cache, waiting);
+      drive_type drive(card, {.ours = settings});
+      vtr::exec::run(prepare(drive), card);
+      card.cut_power_after_writes(write, {.seed = seed});
+      int done = 0;
+      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
+      card.power_on();
+      cuts += !finished;
+      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
     }
-}
-
-outcomes break_a_block(const std::vector<std::byte>& before) {
-  outcomes seen;
-  for (std::uint64_t block = 0; block < before.size() / 512; ++block) {
-    if (before[block * 512] == std::byte{0}) // nothing in it
-      continue;
-    test_card test(before);
-    run(test.card, save_on(test.card, "volume=20", block));
-    test.card.fail_reads(0, 0); // it was only a moment
-    seen.look_at(test.card);
-  }
-  return seen;
-}
-
-int main() {
-  test_card before(std::vector<std::byte>(1 << 20));
-  if (!run(before.card, new_card(before.card)) ||
-      !run(before.card, save_on(before.card, "volume=3")) ||
-      !run(before.card, save_on(before.card, "volume=11")))
-    return 1;
-  cut_the_power(before.memory).print("power cuts");
-  break_a_block(before.memory).print("blocks that could not be read");
+  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
 }
 ```
 
@@ -807,49 +716,38 @@ written. An SD card with its switch on "lock" does not say so by itself: the dri
 [`sd`](../sd/README.md) does not report the switch, so your board has to read it.
 Memory from an earlier run, or a file you read in, is a card with something on it.
 
-Write your code against a `volume_type` of your own, as here, and the test differs from
-the device in one line.
+Write your code against a `drive_type` of your own, as here, and the test differs from the
+device in one line. `vtr::exec::run` runs a call to its end; what the call throws has to
+be caught before, as `try_work` does in [`fat_station.cpp`](examples/fat_station.cpp).
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It reads and writes cards that other systems made, and they read its own. It is ready for
-a device that logs or keeps settings, if you follow the advice on power cuts above. What
-it lacks is a short way to say the usual things, and frames that fit a small controller.
+a device that logs or keeps settings, and a drive says those things in a line. What it
+lacks is a volume that is as easy to use, and frames that fit a small controller.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));` breaks
-  1: three lines, a cast and a lease to write a text at the end of a file. Wanted:
-  `co_await log.append(line);`.
+  1: three lines, a cast and a lease to write a text into a volume's file, where a drive
+  takes one. Wanted: `co_await volume.write(file, file.size, line);`.
 - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
   breaks 1: the reader has to work out the size, and gets `invalid_argument` when it is
   wrong. Wanted: `fat::volume volume(card);`.
 - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: the devices in their
   usual form do not work, only those of a namespace called `legacy`. Wanted:
   `vtr::block::memory_device`.
-- `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2: what it
+- `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2: what a volume's call
   throws does not say what the matter is, only its number. Wanted: a thrown `vtr::failure`
-  that says `no space` by itself.
-- `vtr::task<bool> find_volume(storage& on) {` breaks 4: finding the file system of an
-  ordinary card takes two functions, and three objects that have to outlive each other.
-  Wanted: `co_await volume.mount(fat::first_of(card))`.
-- `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
-  a blank card, a damaged one and one of another system get the same answer. Wanted: an
-  error that says what stands there.
+  that says `no space` by itself, as a drive's.
 - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an
   empty `std::optional` at the end, and throws when it cannot read.
-- `if (saved.error() != fat::error::writes_lost)` breaks 4: when the card fails to save, each
-  program needs a loop, a mount and a repair to get its bytes there. Wanted:
-  `co_await volume.keep("/note.txt", note);`, which returns when they are safe.
-- `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
-  every program that writes needs this, and one that forgets it works until the first
-  power cut. Wanted: `co_await volume.mount(card, {.repair = true})`.
-- `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: replacing a file
-  safely is left to you, and there is no `rename` to do it with. Wanted:
-  `co_await volume.replace("/settings", bytes);`.
+- `constexpr const char* mark = "/cellar-log.id";` breaks 1: a drive that knows its card
+  by a name needs a file that the reader has to invent. Wanted: a drive that makes one
+  itself.
 - "timestamps from a clock" breaks 4: files get the date that you set last, so a station
   that runs for days has to set it again. Wanted: `fat::volume volume(card, clock);`.
 - "case folding beyond ASCII" breaks 4: `Été.txt` and `éTÉ.txt` can stand side by side.

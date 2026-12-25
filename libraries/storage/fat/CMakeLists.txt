@@ -2,9 +2,12 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-fat VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME fat KIND portable HEADER_ONLY DEPS core buffer coro async-io block charconv)
+# `partition` and `drive` are for <vtr/fat/drive.hpp> alone.
+vtr_library(NAME fat KIND portable HEADER_ONLY
+  DEPS core buffer coro async-io block charconv partition drive)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
 vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
+vtr_test(NAME fat_directory_test SOURCES tests/fat_directory_test.cpp DEPS fat block)
 vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
 # The crash sweeps (every write of a workload, several fault draws, repair and writes after
 # each cut): most of the component's test time, so a test of their own.
@@ -12,6 +15,7 @@ vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
 vtr_test(NAME fat_crash_test SOURCES tests/fat_crash_test.cpp DEPS fat block)
 vtr_test(NAME fat_claims_test SOURCES tests/fat_claims_test.cpp DEPS fat block)
 vtr_test(NAME fat_torn_test SOURCES tests/fat_torn_test.cpp DEPS fat block)
+vtr_test(NAME fat_rename_test SOURCES tests/fat_rename_test.cpp DEPS fat block)
 vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block REFUSES_NTH)
 vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block REFUSES_NTH)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
@@ -46,12 +50,10 @@ if(TEST fat_card_runs)
   set_tests_properties(fat_first_runs PROPERTIES FIXTURES_SETUP fat_card_image)
   set_tests_properties(fat_card_runs PROPERTIES FIXTURES_REQUIRED fat_card_image)
 endif()
-vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
+vtr_example(NAME fat_station SOURCES examples/fat_station.cpp DEPS fat block executor
+  OUTPUT examples/fat_station.out FOOTPRINT drive)
+vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block executor
   OUTPUT examples/fat_log.out)
-vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
-  OUTPUT examples/fat_power.out)
-vtr_example(NAME fat_keep SOURCES examples/fat_keep.cpp DEPS fat block
-  OUTPUT examples/fat_keep.out)
 vtr_example(NAME fat_trouble SOURCES examples/fat_trouble.cpp DEPS fat block
   OUTPUT examples/fat_trouble.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.

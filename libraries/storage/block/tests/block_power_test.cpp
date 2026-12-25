@@ -66,6 +66,21 @@ struct disk {
     }
     return worked.value_or(false);
   }
+  bool can_read(std::uint64_t lba) {
+    std::vector<std::byte> bytes(bytes_per_block);
+    std::optional<bool> worked;
+    start_detached(
+        [](disk& d, std::uint64_t at, lease into, std::optional<bool>& out) -> task<void> {
+          try {
+            out = (co_await d.dev.read_blocks(at, 1, std::move(into))).status.has_value();
+          } catch (const failure&) {
+            out = false;
+          }
+        }(*this, lba, lease::borrow(bytes), worked));
+    while (!worked && dev.poll()) {
+    }
+    return worked.value_or(false);
+  }
   void cut(const block::power_faults& how = block::lose_every_unflushed_write) {
     dev.power_cut(how);
     dev.power_on();
@@ -177,6 +192,44 @@ TEST_CASE("block: a power cut damages the write on its way, also with no write c
     CHECK(whole > 8);
     CHECK(absent > 8);
     CHECK(torn > 2); // one in nine: a third of the writes, a third of a torn one's blocks
+  }
+}
+
+TEST_CASE("block: with torn_blocks_fail() a torn sector cannot be read until it is written") {
+  // The blocks of one sector, all of which share a torn one's fate.
+  for (const std::uint32_t sector : {1u, 8u}) {
+    unsigned torn = 0;
+    for (std::uint64_t seed = 1; seed <= 64; ++seed) {
+      disk d;
+      std::vector<block::block_health> health(blocks);
+      d.dev.torn_blocks_fail(health, sector);
+      REQUIRE(d.write(16, 8, 0x11));
+      REQUIRE(d.flush());
+      d.dev.cut_power_after_writes(1, {.seed = seed});
+      CHECK(!d.write(18, 1, 0x22));
+      d.dev.power_on();
+      const std::size_t landed = d.held(18, 0x22);
+      const bool is_torn = landed != 0 && landed != bytes_per_block;
+      for (std::uint64_t lba = 0; lba < blocks; ++lba)
+        CHECK_EQ(d.can_read(lba), !(is_torn && lba / sector == 18 / sector));
+      if (!is_torn)
+        continue;
+      ++torn;
+      // A write to a block of the sector cures that one; as long as only the cache has it, a
+      // cut brings the failure back.
+      const std::uint64_t cured = sector == 1 ? 18 : 17;
+      REQUIRE(d.write(cured, 1, 0x33));
+      CHECK(d.can_read(cured));
+      CHECK_EQ(d.can_read(18), sector == 1);
+      d.cut();
+      CHECK(!d.can_read(cured));
+      REQUIRE(d.write(cured, 1, 0x33));
+      REQUIRE(d.flush());
+      d.cut();
+      CHECK(d.can_read(cured));
+      CHECK_EQ(d.held(cured, 0x33), bytes_per_block);
+    }
+    CHECK(torn > 2);
   }
 }
 

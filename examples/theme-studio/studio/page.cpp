@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <string_view>
 
-#include <vtr/color/gamut_edge.hpp>
 #include <vtr/color/hex.hpp>
 #include <vtr/theme/css.hpp>
 #include <vtr/theme/derive.hpp>
@@ -17,15 +16,17 @@
 #include "link.hpp"
 #include "names.hpp"
 #include "notes.hpp"
+#include "page_text.hpp"
+#include "paste.hpp"
 #include "snippet.hpp"
 
 namespace color = vtr::color;
 namespace theme = vtr::theme;
 
-namespace {
 constinit vtr::wasm::text_buffer<65536> shared;
-using page_text = theme::bounded_text<32768>;
+constinit theme::vision eyes = theme::vision::normal;
 
+namespace {
 // Not constinit: a recipe's constructor is more than Clang takes in a constant initializer.
 studio::design now;
 theme::recipe whole;                      // `now` as it was last derived
@@ -36,92 +37,26 @@ studio::way_list ways; // of note `ways_of`
 int ways_of = -1;
 std::uint32_t made = 0; // the fingerprint of the seeds; 0 until a link or a snippet wants it
 
-// The field of colors: the hue runs from left to right, the lightness from the top down, and
-// each has the strongest chroma that sRGB shows there, or a part of it.
-// The browser stretches it smoothly.
-constexpr int wide = 300, high = 90;
-constinit std::uint8_t field[wide * high * 4]{};
-constexpr double top = 0.98, bottom = 0.14;
-// The strongest chroma at each pixel, as Oklab's a and b: the slow part of the field, the same
-// for every strength. Filled by the first draw.
-struct chroma_edge {
-  float green_red = 0, blue_yellow = 0;
-};
-constinit chroma_edge field_edge[high][wide]{};
-bool field_has_edges = false;
-
-double lightness_at(double y) noexcept { return top - (top - bottom) * y; }
-
-theme::hex color_at(double x, double y, double strength) noexcept {
-  const double lightness = lightness_at(y), hue = 360 * x;
-  const double most = color::max_chroma<color::srgb>(lightness, hue);
-  return theme::fitted({lightness, most * strength, hue});
-}
-
 theme::mode mode_of(int form) noexcept { return form == 0 ? theme::light : theme::dark; }
-
-template <std::size_t Most>
-unsigned answer(const theme::bounded_text<Most>& text) noexcept {
-  return shared.answer(text.view());
-}
 
 std::uint32_t fingerprint() noexcept {
   if (made == 0)
     made = theme::fingerprint(now.look);
   return made;
 }
+
+// A design from outside: 1 when it gives the theme that was sent, 2 when its seeds give other
+// colors today.
+int use(const studio::linked& sent) noexcept {
+  now = sent.what;
+  made = 0;
+  return sent.made == 0 || sent.made == fingerprint() ? 1 : 2;
+}
+studio::pasted last_paste;
 } // namespace
 
 VTR_WASM_TEXT(shared)
 
-VTR_WASM_EXPORT(field_width) int field_width() { return wide; }
-VTR_WASM_EXPORT(field_height) int field_height() { return high; }
-// The field's pixels, at a strength of 0 to 1: each one, or of each `step` in a row and of each
-// `step` rows one, while the strength moves.
-VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int step) {
-  if (!field_has_edges) {
-    for (int y = 0; y < high; ++y)
-      for (int x = 0; x < wide; ++x) {
-        const color::color<color::oklch, double> at{
-            lightness_at((y + 0.5) / high),
-            color::max_chroma<color::srgb>(lightness_at((y + 0.5) / high), 360 * (x + 0.5) / wide),
-            360 * (x + 0.5) / wide};
-        const auto edge = color::convert<color::oklab>(at);
-        field_edge[y][x] = {static_cast<float>(edge[1]), static_cast<float>(edge[2])};
-      }
-    field_has_edges = true;
-  }
-  VTR_ASSERT(step > 0 && wide % step == 0 && high % step == 0);
-  std::uint8_t* out = field;
-  const float part = static_cast<float>(strength);
-  for (int y = step / 2; y < high; y += step)
-    for (int x = step / 2; x < wide; x += step) {
-      const chroma_edge& edge = field_edge[y][x];
-      const color::color<color::oklab, float> at{static_cast<float>(lightness_at((y + 0.5) / high)),
-                                                 edge.green_red * part, edge.blue_yellow * part};
-      const std::uint32_t code = color::encode<color::b8g8r8x8>(color::convert<color::srgb>(at));
-      *out++ = static_cast<std::uint8_t>(code >> 16);
-      *out++ = static_cast<std::uint8_t>(code >> 8);
-      *out++ = static_cast<std::uint8_t>(code);
-      *out++ = 255;
-    }
-  return field;
-}
-// The color at a place of the field, and the place of a color: 0 its x, 1 its y, 2 its strength.
-VTR_WASM_EXPORT(pick) unsigned pick(double x, double y, double strength) {
-  return color_at(x, y, strength).code;
-}
-VTR_WASM_EXPORT(place) double place(unsigned code, int which) {
-  const theme::tone at = theme::tone_of(theme::hex(code));
-  if (which == 0)
-    return at[2] / 360;
-  if (which == 1) {
-    const double y = (top - at[0]) / (top - bottom);
-    return y < 0 ? 0 : y > 1 ? 1 : y;
-  }
-  const double most = color::max_chroma<color::srgb>(at[0], at[2]);
-  return most <= 0 ? 0 : at[1] >= most ? 1 : at[1] / most;
-}
 // The color that a person typed, or -1.
 VTR_WASM_EXPORT(read_color) int read_color(unsigned length) {
   const auto code = color::parse_hex_code(shared.received(length));
@@ -171,12 +106,15 @@ VTR_WASM_EXPORT(undo_part) int undo_part(unsigned length) {
 // one that was sent; 2 when its seeds give other colors today.
 VTR_WASM_EXPORT(read_link) int read_link(unsigned length) {
   const auto sent = studio::read_link(shared.received(length));
-  if (!sent)
-    return 0;
-  now = sent->what;
-  made = 0;
-  return sent->made == 0 || sent->made == fingerprint() ? 1 : 2;
+  return sent ? use(*sent) : 0;
 }
+// The same for a snippet. After 0, the line where it stops being one, and the reason.
+VTR_WASM_EXPORT(read_snippet) int read_snippet(unsigned length) {
+  last_paste = studio::read_snippet(shared.received(length));
+  return last_paste.why.length == 0 ? use(last_paste.read) : 0;
+}
+VTR_WASM_EXPORT(paste_line) int paste_line() { return last_paste.line; }
+VTR_WASM_EXPORT(paste_reason) unsigned paste_reason(unsigned) { return answer(last_paste.why); }
 
 // Derives and checks the design. `shown` is the number of chart colors that the page shows.
 VTR_WASM_EXPORT(refresh) void refresh(int shown) {
@@ -189,10 +127,20 @@ VTR_WASM_EXPORT(refresh) void refresh(int shown) {
 
 // The design as it was last refreshed.
 //
-// The colors as properties of a style: of form 0 or 1, and 2 or 3 the same of the seeds alone,
-// whose text can always be read.
+// Shows every color of the page as somebody sees it: 0 most people, 1 a red-blind person, 2 a
+// green-blind one, 3 a blue-blind one. What the theme is stays, and so do the codes of colors.
+VTR_WASM_EXPORT(look_through) void look_through(int whose) {
+  eyes = static_cast<theme::vision>(whose & 3);
+}
+// A color to look at, for the true one.
+VTR_WASM_EXPORT(shown) unsigned shown(unsigned code) { return seen(theme::hex(code)).code; }
+// The colors as properties of a style, through those eyes: of form 0 or 1, and 2 or 3 the same
+// of the seeds alone, whose text can always be read.
 VTR_WASM_EXPORT(style) unsigned style(unsigned, int which) {
-  const theme::palette& from = (which < 2 ? colors : untouched)[mode_of(which & 1)];
+  theme::palette from = (which < 2 ? colors : untouched)[mode_of(which & 1)];
+  if (eyes != theme::vision::normal)
+    for (int i = 0; i < from.count; ++i)
+      from.value[i] = seen(from.value[i]);
   return static_cast<unsigned>(theme::write_css_properties({shared.data(), shared.size()}, from));
 }
 VTR_WASM_EXPORT(color_of) int color_of(unsigned length, int form) {
@@ -246,14 +194,15 @@ VTR_WASM_EXPORT(given_list) unsigned given_list(unsigned) {
   return answer(out);
 }
 // The notes: form, weight (0 worth knowing, 1 a remark, 2 a fault), the roles that they are
-// about, the sentence, the numbers.
+// about, the sentence, the numbers, whose eyes it is about, as look_through counts them.
 VTR_WASM_EXPORT(note_list) unsigned note_list(unsigned) {
   page_text out;
   for (const studio::note& each : notes) {
     out.add_number(each.shown == theme::dark ? 1 : 0).add("\t");
     out.add_number(static_cast<std::uint64_t>(each.matters)).add("\t");
     out.add_role(each.found.first).add("\t").add_role(each.found.second).add("\t");
-    out.add(studio::say(each).view()).add("\t").add(studio::numbers(each).view()).add("\n");
+    out.add(studio::say(each).view()).add("\t").add(studio::numbers(each).view()).add("\t");
+    out.add_number(static_cast<std::uint64_t>(each.found.who)).add("\n");
   }
   return answer(out);
 }
@@ -268,7 +217,7 @@ VTR_WASM_EXPORT(way_list) unsigned way_list(unsigned, int which) {
   const studio::note& of = notes.items[which];
   const auto add_sample = [&](const studio::sample& each) {
     for (const theme::hex color : {each.front, each.behind, each.on_front})
-      out.add("\t").add(color.css());
+      out.add("\t").add(seen(color).css());
     out.add("\n");
   };
   const studio::sample here = studio::show(of, colors[of.shown]);

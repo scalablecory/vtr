@@ -70,6 +70,7 @@ The heart of it is in `partition_list.hpp`, beside it, and works for any disk so
 #include <string>
 #include <vector>
 #include <vtr/coro/task.hpp>
+#include <vtr/partition/identify.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace listing {
@@ -110,7 +111,8 @@ vtr::task<void> show(Disk& disk) {
     co_return;
   }
   if (table->k == partition::kind::none) {
-    std::puts("no table is found: do not take that for an empty disk");
+    const auto what = co_await partition::identify(disk, buffer);
+    std::puts(what ? partition::describe(*what) : partition::describe(what.error()));
     co_return;
   }
   std::puts("type          first      blocks  name");
@@ -139,9 +141,9 @@ FAT32          2048        2048  -
 Linux          4096        6144  -
 Linux         12288        4096  -
 $ partition_file blank.img
-no table is found: do not take that for an empty disk
+nothing known is on this disk
 $ partition_file letter.txt
-no table is found: do not take that for an empty disk
+this disk holds something that this program does not know
 $ partition_file nowhere.img
 nowhere.img: I/O failure
 ```
@@ -150,9 +152,12 @@ The third partition of the card is one inside another, which the old kind of tab
 needs for a fifth and more. The library finds those too. Only the new kind (GPT) has
 names.
 
-**"No table" does not mean "empty".** The letter has none either, nor has a card that is
-one whole file system, nor a full disk of which only block 0 was erased. So never format a
-disk because no table was found. Ask a person.
+When there is no table, `identify` says what the disk looks like. It knows FAT, exFAT and
+NTFS on a disk without a table, a table without partitions, and what is left of a GPT.
+
+**"Nothing known" does not mean "empty".** `identify` reads at most 68 blocks: the first
+ones, the last ones and one in between. So never format a disk because of what it says.
+Ask a person.
 
 An image of a disk with blocks of 4096 bytes needs `.block_size = 4096` beside
 `.read_only`, since a file does not say so itself. With the wrong size, the numbers may be
@@ -335,9 +340,9 @@ the partition table is damaged: its checksum does not match
 -- copied to a smaller disk
 the partition table does not fit this disk: it may be a copy of a larger one
 -- block 0 erased
-no table is found: do not take that for an empty disk
+this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
 -- a blank disk
-no table is found: do not take that for an empty disk
+nothing known is on this disk
 -- a disk that fails once
 the disk could not be read: check it and its connection
 ```
@@ -353,8 +358,8 @@ the disk could not be read: check it and its connection
 - **Copied to a larger disk**: the second copy is then in the middle. The list does not
   show that, because the first copy says where the second one is. Once the first one is
   damaged, you get an error, or the table that the larger disk had before.
-- **Block 0 erased**: the table is still there, whole, and is not found. A disk with a GPT
-  is known by a mark in block 0.
+- **Block 0 erased**: the table is still there, whole, and `read_table` does not find it. A
+  disk with a GPT is known by a mark in block 0. `identify` looks behind it.
 - **The disk cannot be read**: that says nothing about what is on it. Try again a few
   times, not for ever: memory that is too small for a block gives the same error. Never
   take this, or any error, for an empty disk.
@@ -411,9 +416,6 @@ it, and it stays inside the disk. What a program writes around it is too much.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::puts("no table is found: do not take that for an empty disk");` breaks 2: a blank
-  disk, a file system without a table, a GPT without its mark and an MBR without
-  partitions give the same answer. Wanted: four.
 - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: the caller makes room for
   one block. Wanted: `co_await partition::read_table(disk)`.
 - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: the disks of

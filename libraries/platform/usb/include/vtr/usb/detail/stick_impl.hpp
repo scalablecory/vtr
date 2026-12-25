@@ -157,6 +157,8 @@ template <host_controller H, io::timer_service T, class W>
   requires stick_choice<W, msc::disk<H, T>>
 task<io::error> stick<H, T, W>::explain(io::error why) {
   const time::instant enough = timers_->now() + gone_limit;
+  if (!leaving_ && why != io::error::not_connected && co_await disk_.present(gone_limit))
+    co_return why;
   while (!leaving_ && why != io::error::not_connected && timers_->now() < enough)
     co_await io::pause_until(*timers_, timers_->now() + bus_poll, {});
   co_return leaving_ ? io::error::not_connected : why;

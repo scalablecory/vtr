@@ -182,8 +182,9 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       c = n;
     }
   }
-  // The last step: a mount that fails before it leaves the volume clean.
-  if (!ro_ && !was_dirty_) {
+  // The last step: a mount that fails before it leaves the volume clean. One that needs a repair
+  // takes no writes until repair(), which marks it.
+  if (!ro_ && !needs_repair_) {
     if (auto r = co_await set_dirty_flag(true); !r)
       co_return r;
     set_dirty_flag_ = marked_dirty_ = true;
@@ -346,17 +347,7 @@ task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
     if (!*empty)
       co_return std::unexpected(error::not_empty);
   }
-  for (std::uint8_t i = 0; i < e->slot_count; ++i) {
-    std::byte* s = fast(e->slots[i].lba, kind::dir, access::write);
-    if (s == nullptr) {
-      auto r = co_await sector(e->slots[i].lba, kind::dir, access::write);
-      if (!r)
-        co_return std::unexpected(r.error());
-      s = *r;
-    }
-    s[e->slots[i].offset] = std::byte{0xe5};
-  }
-  if (auto r = co_await sync(); !r)
+  if (auto r = co_await delete_entry(*e); !r)
     co_return r;
   if (e->first_cluster != 0)
     if (auto r = co_await free_chain(e->first_cluster); !r)

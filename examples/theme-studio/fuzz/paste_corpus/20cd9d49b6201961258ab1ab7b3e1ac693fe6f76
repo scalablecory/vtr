@@ -1,0 +1,4 @@
+#pragma once
+#include>*/
+inline constexpr auto brand=theme::from(0xfff8f0);
+inline constexpr theme::checkedïbrande;

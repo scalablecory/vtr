@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `bind_checked_spi(id, line, edge)`, for a platform that takes the program's source itself.
 - Breaking: `bind_spi(id, line)` binds an edge-triggered SPI only. A level SPI takes
   `bind_level_spi(source, id, line)`, whose `source` is an `aarch64::interrupt_source`,
   new: its `wait` unmasks the line (decision 0237), and an `exec::interrupt_source` does

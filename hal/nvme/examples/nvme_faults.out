@@ -1,7 +1,16 @@
-good:        saved
-worn:        I/O failure, after 0 s
-locked:      read-only, after 0 s
-silent:      closed, after 30 s
-broken:      I/O failure, after 0 s
-dead:        does not start: the drive does not get ready in time: does it need longer after a power cut?
-gone:        does not start: no drive answers at its registers
+good:          saved
+worn:          I/O failure
+               after 0 s
+locked:        read-only
+               after 0 s
+silent:        the drive stopped answering and was switched off: it can be started again
+               after 30 s
+pulled out:    I/O failure
+               after 5 s
+dead:          the drive is there and does not get ready in the time that it asked for
+               after 1 s
+foreign:       the drive's blocks carry extra bytes, which this driver cannot use: format it without
+               after 0 s
+empty slot:    there is no device in this place: is it plugged in?
+               after 0 s
+back again:    saved at try 2

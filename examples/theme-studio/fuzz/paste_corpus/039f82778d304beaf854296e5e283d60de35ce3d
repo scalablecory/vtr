@@ -1,0 +1,9 @@
+#include s;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look =theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .with(text_soft, 0x555555)
+    .add(series, te
+color<look> colors;

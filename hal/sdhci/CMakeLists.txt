@@ -30,4 +30,4 @@ vtr_example(NAME sdhci_faults SOURCES examples/sdhci_faults.cpp examples/slot_be
   DEPS sdhci sd executor OUTPUT examples/sdhci_faults.out)
 # Booted by kernel_guides_sd_qemu (platforms/aarch64-kernel).
 vtr_example(NAME sdhci_pi SOURCES examples/sdhci_pi.cpp examples/card_report.hpp
-  DEPS sdhci sd executor bcm2835 aarch64 regs BOARD aarch64)
+  DEPS sdhci sd executor raspberry-pi aarch64 BOARD aarch64)

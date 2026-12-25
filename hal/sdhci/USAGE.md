@@ -61,8 +61,8 @@ vtr::task<void> look(bench& on) {
 int main() {
   slot_model slot;
   bench on{.slot = slot};
-  if (!on.start()) {
-    std::puts("the controller does not start");
+  if (const auto started = on.start(); !started) {
+    std::printf("the slot does not start: %s\n", describe(started.error()));
     return 1;
   }
   on.run(look(on));
@@ -116,8 +116,8 @@ vtr::task<bool> report(Card& card, void (*print)(const char*, ...)) {
 
 - **Two objects, one on the other.** `on.host` is the controller, this library's
   `vtr::sdhci::host`. `vtr::sd::card` is the card in it. It needs the loop for its time
-  limits: a command that the card does not answer is given up after a second at most, and a
-  call that sends several can take a few seconds. The limits hold while the loop polls
+  limits: a command that the card does not answer is given up after a second at most, and
+  a call that sends several can take a few seconds. The limits hold while the loop polls
   `host`.
 - **`init` greets whichever card is there.** The `{}` is where a program puts its way to
   cancel the wait. What `init` cannot do comes back as an error code; only when memory
@@ -140,36 +140,33 @@ library.
 
 <!-- example: examples/sdhci_pi.cpp#pi -->
 ```cpp
-namespace pi = vtr::bcm2835;
-using registers = vtr::regs::mmio_bus<>;
-using slot_type = vtr::sdhci::host<vtr::sdhci::bcm2835_emmc<registers>>;
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
 
-struct no_sleep { // the loop asks the slot again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
 };
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-vtr::task<void> look(slot_type& slot, vtr::exec::executor& loop, bool& good) {
-  vtr::sd::card card(slot, loop);
-  good = co_await report(card, &vtr::aarch64::print);
+template <class Slot>
+vtr::task<void> look(Slot& slot, vtr::exec::executor& time, bool& good) {
+  vtr::sd::card card(slot, time);
+  good = co_await report(card, &hw::print);
 }
 
-// `clock_hz` is the clock that drives the controller. The Pi's firmware knows it.
-bool card_in_pi(std::uint32_t clock_hz) {
-  // The slot's six wires go to one of the chip's two controllers.
-  pi::gpio_bank<registers> pins(registers(0x3f20'0000));
-  if (!pi::route(pins, pi::pin_groups::card_sdhci))
+// The start-up has bound pi::card_interrupt to line 0 of `interrupts`.
+bool card_in_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  pi::card_slot slot(board); // a vtr::sdhci::host, with what the Pi's needs
+  try {
+    slot.start();
+  } catch (const vtr::failure& e) {
+    hw::print("the card slot: %s\n", e.what());
     return false;
-
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  slot_type slot;
-  if (!slot.init(registers(0x3f30'0000), vtr::time::clock_ref(clock),
-                 {.base_clock_hz = clock_hz, .card_detect_broken = true}))
-    return false;
-  no_sleep idle;
+  }
+  vtr::exec::on_line slot_line(interrupts, 0, slot);
   bool good = false;
-  vtr::exec::run(loop, look(slot, loop, good), idle, slot);
+  vtr::exec::run(time, look(slot, time, good), idle, interrupts, slot_line);
   return good;
 }
 ```
@@ -181,36 +178,28 @@ A test boots this on QEMU's Pi with a small card, and once without one:
 QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz
 ```
 
-The function wants a start-up that has set the processor and its counter up, mapped the
-memory from `0x3f00'0000` on as device memory, and has memory for coroutines, exceptions
-and a console. This repository's
+What the start-up has to do before is in
+[`raspberry-pi`'s guide](../raspberry-pi/USAGE.md#put-it-on-the-pi), from which `board`
+and `card_slot` are. This repository's
 [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) is one, and
 [calls it](../../platforms/aarch64-kernel/demo/guides_sd_demo.cpp).
 
-- **The slot has two possible controllers,** and `route` gives its wires to this one. The
-  chip's other one is `bcm2835::sdhost`, and a `vtr::sd::card` takes that as well. On a Pi
-  with Wi-Fi this one is also the only way to the Wi-Fi chip, so the card and the Wi-Fi
-  cannot both have it. A start-up that gave it the Wi-Fi's wires has to take them away.
-- **`bcm2835_emmc` is the name of the Pi's controller,** up to the Pi 3. It can lose the
-  second of two quick writes to one register, and with this name the driver waits between
-  them. Without it everything works on QEMU, and perhaps not on your board. Another
-  board's slot is `vtr::sdhci::host<registers>`.
-- **`card_detect_broken` is true on a Pi:** nothing tells the controller whether a card is
-  in. So an empty slot is found only because nobody answers.
-- **The clock is a number that you must get right.** With one that is too low, the card
-  runs too fast and its answers come out garbled. Ask the firmware:
-  `firmware.clock_rate(pi::clock_id::emmc)`, with the `firmware` of
-  [`bcm2835`'s guide](../bcm2835/USAGE.md). An answer of 0 is no answer: do not start with
-  it.
-- **The loop never sleeps here.** The controller has an interrupt. A program that sleeps
-  gives the slot to `exec::run` all the same, which starts the requests. When the
-  interrupt has come, a task of the program calls the slot's `poll()` and then turns the
-  interrupt's line on again, as
-  [this one](../../platforms/aarch64-kernel/demo/sd_demo.cpp) does.
-- On another board, `init(registers, clock)` without the braces is right when the
-  controller says itself that it gives 3.3 volts and how fast its clock is, and has a wire
-  that tells whether a card is in. Its registers have to allow accesses of 32 bits. A chip
-  whose slot needs power or clocks switched on wants that done before.
+- **`pi::card_slot` is this library's `host`, with what a Pi's slot needs.** Its `start()`
+  gives the slot's six wires to this controller, asks the firmware how fast its clock is,
+  and has the driver wait between two writes to one register, the second of which this
+  chip can lose. It throws when one of these cannot be done.
+- **On a Pi nothing tells the controller whether a card is in.** So an empty slot starts
+  too, and is found only because nobody answers.
+- **A Pi's slot has two possible controllers.** The chip's other one is
+  `bcm2835::sdhost`, and a `vtr::sd::card` takes that as well. On a Pi with Wi-Fi this one
+  is also the only way to the Wi-Fi chip, so the card and the Wi-Fi cannot both have it.
+- **On another board** the slot is a `vtr::sdhci::host<registers>`, and `init` starts it.
+  `init(registers, clock)` is right when the controller says itself that it gives 3.3
+  volts and how fast its clock is, and has a wire that tells whether a card is in. Where
+  it does not, say so in a third argument, `{.base_clock_hz = ..., .card_detect_broken =
+  true}`. With a clock that is too low there, the card runs too fast and its answers come
+  out garbled. The registers have to allow accesses of 32 bits, and a chip whose slot
+  needs power or clocks switched on wants that done before.
 
 More about the board: [`bcm2835`](../bcm2835/USAGE.md) for the pins and the firmware,
 [`aarch64`](../aarch64/README.md) for the processor,
@@ -263,9 +252,9 @@ start number 2
 
 - **You choose the block, and nobody stops you.** Block 0 says where the partitions are,
   and the files are behind that. On a card that a PC formatted, the blocks between the two
-  are often free, and a Pi's card has nothing in them. Make the mark at your PC, or
-  write it once by a button that somebody has to press: a program that finds no mark cannot
-  tell a new card from one that holds something.
+  are often free, and a Pi's card has nothing in them. Make the mark at your PC, or write
+  it once by a button that somebody has to press: a program that finds no mark cannot tell
+  a new card from one that holds something.
 - **The memory starts at a multiple of 4,** or the request throws `invalid argument`.
   `static_storage` does. A plain array with `alignas(4)` is right only when it is `static`
   or in a type: g++ 14 ignores the word on a variable in a coroutine.
@@ -340,8 +329,8 @@ the line of 12:05 may be missing
 At 12:05 the card was not in the slot. On it is now a file `door.txt` with two lines, for
 any PC. `card.converted()` is the `vtr::sd::card` inside, for `init` and `ready`.
 
-- **One call at a time.** Two doors that open together would write over each other's lines:
-  let one task write for all.
+- **One call at a time.** Two doors that open together would write over each other's
+  lines: let one task write for all.
 - **A line that was reported written is safe from a power cut after it.** A cut while a
   later line is written can, on some cards, take earlier blocks with it. For a log that
   matters begin a new file now and then.
@@ -508,12 +497,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `inline const char* why(vtr::io::error e) {` breaks 2: each program writes the words for
   what `init` returns. Wanted: `describe(met.error())`.
-- `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: a Pi's slot is an address,
-  a clock, six wires and a flag that every program has to know. Wanted:
-  `pi::card_slot slot(clock)`.
-- `struct no_sleep { // the loop asks the slot again and again` breaks 4: the controller's
-  interrupt is the program's to carry to `poll`. Wanted: the interrupt in `init`, as
-  `virtio` has it.
 - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;` breaks 4:
   files need another type of card than blocks do. Wanted: `fat::volume` on
   `vtr::sd::card`.
