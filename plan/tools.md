@@ -101,6 +101,16 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   built, where it could compile only 66 of them ahead. The three runs gave each entry the
   same verdict, the eight survivors included. (Load 4 to 8, on 32 threads; 2026-12-25. The
   same self-review.)
+- [ ] **A72.** From the self-review of tools batch 14 (2026-12-25): `mutate.py --compare
+  OLD.jsonl NEW.jsonl` prints the counts of two verdict files and each entry that differs
+  (was a survivor one before?); a run says at its start when most mutants cannot be
+  compiled ahead because the tree was never built (190 of 256 in one run, seen only at its
+  end); `--append-to` takes the spec from a field of the proposed entry.
+- [ ] **A73.** `mutate.py` runs its oracles in parallel, each in a view of the tree and a
+  build directory of its own. They are nearly all of a run's time since A71 (7 min 21 s for
+  256 entries with every object cached). The verdict would then rest on the isolation:
+  compare the verdicts of whole specs, and only if mutation time still matters. (The same
+  self-review.)
 - [ ] **N79.** `gheap`'s mutation entry 157 survives, with the old `mutate.py` too:
   without `all.abandoned.lock()` in `before_fork`, `gheap_system_test` passes. Its thread
   with no heap calls `collect()`, which asks for the store's lock first and so waits
@@ -658,6 +668,9 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
+  recorded time: it said 34 s for a gate of 4 min 45 s. (From the self-review of tools
+  batch 14, 2026-12-25.)
 - [x] **C78.** `check.py gate NAME --only early` runs `precheck`'s checks and the
   standalone step of the named components in one call, for each component's commit; the
   standalone step is left out where a whole gate leaves it out, and a check that fails
@@ -2720,6 +2733,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N80.** `tools/known_skips.json` has a group for skips that a preset's emulator
+  causes on any machine (qemu's user mode: three entries stand under this PC's name).
+  (From the self-review of tools batch 14, 2026-12-25.)
 - [x] **N78.** Six tests failed on linux-aarch64 on an x86-64 machine, all through
   qemu-user or the build for it and none by a fault of the library (the PC's lead,
   2026-12-25; the same at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line
