@@ -200,9 +200,9 @@ says whether you meant it. `vtr/usb/stick.hpp` shows one.
 - `usb::sockets` has the controller to itself. Nothing else may call `meet` on it.
 - A `usb::sockets` runs once. After a stop, make a new one.
 - Each hub takes about 2 KB of coroutine frames and one buffer while it is plugged in.
-- On a Raspberry Pi 3B the network is behind the same hub as the sockets, and our driver
-  for it wants that hub to itself. So a program there has the sockets or the network, and
-  not both.
+- On a Raspberry Pi 3B the network is behind the same hub as the sockets.
+  [`pi::network_socket`](../../../hal/raspberry-pi/USAGE.md#get-on-the-network) stands beside
+  the keyboards in `usb::sockets`.
 
 ## Read every keyboard
 
@@ -248,9 +248,126 @@ plugged in. Each `pressed` takes a small frame from the heap.
 A program with a stick too gives both to `sockets`: `vtr::usb::sockets usb(host, time,
 buffers, stick, keys);`.
 
+## Keep a file on a stick
+
+[`fat::drive`](../../storage/fat/USAGE.md) keeps files on `usb::stick`, whichever stick
+that is. What is typed here, up to Enter, becomes a note on it, and Enter alone shows the
+note that is there:
+
+<!-- example: examples/usb_note.hpp#note -->
+```cpp
+constexpr const char* note_file = "/typed-note.txt"; // a name that only this program gives
+
+// Whether a stick may have the note. The one that a PC was started from is plugged in too.
+struct not_for_starting {
+  vtr::task<bool> operator()(auto& disk, vtr::usb::socket) const {
+    vtr::fat::drive drive(disk);
+    co_return !co_await drive.holds("/EFI/BOOT/BOOTX64.EFI");
+  }
+};
+
+// Until `stop`, or a line "bye".
+vtr::task<void> take_notes(auto& keys, auto& stick, void (*print)(const char*, ...),
+                           vtr::io::cancel_token stop) {
+  vtr::fat::drive drive(stick, {.ours = note_file});
+  std::array<char, 200> line; // what comes after that many is left out
+  std::size_t length = 0;
+  while (const auto key = co_await keys.pressed(stop)) {
+    if (key->ascii != '\n') {
+      if (key->ascii != 0 && length < line.size())
+        line[length++] = key->ascii;
+      continue;
+    }
+    const std::string_view typed(line.data(), length);
+    if (typed == "bye")
+      co_return;
+    try {
+      if (!typed.empty()) {
+        co_await drive.keep(note_file, typed);
+        print("saved\n");
+      } else {
+        std::array<char, line.size() + 1> memory{}; // print() wants a zero at the end
+        const auto note = co_await drive.load(note_file, std::span(memory).first(line.size()));
+        print("the note: %s\n", note ? note->data() : "there is none");
+      }
+      length = 0;
+    } catch (const vtr::failure& failed) { // the line stays: put a stick in, and press Enter
+      print("not done: %s\n", failed.what());
+    }
+  }
+}
+```
+
+The two run beside `usb::sockets`:
+
+<!-- example: examples/usb_note.hpp#all -->
+```cpp
+// The controller writes into these: make a `static` one.
+template <class Host>
+struct notepad {
+  vtr::paged_buffer_pool<> buffers{2048};
+  vtr::usb::keyboards<Host, vtr::exec::executor> keys;
+  vtr::usb::stick<Host, vtr::exec::executor, not_for_starting> stick;
+  vtr::usb::sockets<Host, vtr::exec::executor, decltype(keys), decltype(stick)> usb;
+
+  notepad(Host& host, vtr::exec::executor& time)
+      : keys(host, time, buffers), stick(host, time), usb(host, time, buffers, keys, stick) {}
+
+  vtr::task<void> run(vtr::io::cancel_source& stop, void (*print)(const char*, ...)) {
+    co_await vtr::exec::when_any(stop, usb.run(stop.token()),
+                                 take_notes(keys, stick, print, stop.token()));
+    co_await keys.close();
+  }
+};
+```
+
+Here a hub has a keyboard, a stick that starts a PC, and an empty one:
+
+<!-- example: examples/usb_note.cpp#bench -->
+```cpp
+usb::testing::hub_model hub(4);
+usb::testing::keyboard_model keyboard;
+hub.plug(1, &keyboard);
+hub.plug(2, &starter);
+hub.plug(3, &empty);
+port.attach(&hub);
+world.after(seconds(3), [&] { type(keyboard, "\nmilk and bread\n\n"); });
+world.after(seconds(10), [&] { hub.unplug(3); });
+world.after(seconds(12), [&] { type(keyboard, "and eggs\n"); });
+world.after(seconds(14), [&] { hub.plug(3, &empty); });
+world.after(seconds(17), [&] { type(keyboard, "\n\nbye\n"); });
+```
+
+<!-- output: examples/usb_note.out -->
+```text
+the note: there is none
+saved
+the note: milk and bread
+not done: no card or disk answers: see that it is in its place
+saved
+the note: and eggs
+```
+
+`not_for_starting` left the first stick alone. The other one was out when "and eggs" was
+typed, and Enter saved it once the stick was back. A test types the same on QEMU's
+Raspberry Pi, where the stick is on a hub
+([`usb_note_pi.cpp`](examples/usb_note_pi.cpp)):
+
+<!-- expected: ../../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_note_qemu -->
+```text
+saved
+```
+
+- **When `keep` returns, the note is safe,** and the stick may be pulled out. Pulled out in
+  the middle, it has the old note or the new one.
+- **A stick needs a FAT file system,** as those from a shop have. More than 32 GB come with
+  exFAT, and are refused. `drive.erase_and_format()` makes one, for a person who has said
+  that the stick may be erased.
+- `.ours` and the other calls: [`fat`'s guide](../../storage/fat/USAGE.md).
+
 ## Read a stick
 
-A stick becomes an `io::block_device`, which has numbered blocks and no files:
+Without `usb::sockets`, for a program with one port and no hub. A stick becomes an `io::block_device`, which has numbered blocks and no files:
 
 <!-- example: examples/usb_stick.cpp#stick -->
 ```cpp
@@ -294,12 +411,8 @@ vtr::task<void> look(stick_port<Host>& on) try {
 }
 ```
 
-For files there are [fat](../../storage/fat/README.md) and
-[exfat](../../storage/exfat/README.md). They want a disk that returns its failures, so
-give them `usb::msc::legacy::disk` from `vtr/usb/mass_storage_legacy.hpp` in place of
-`usb::msc::disk`.
-
-**Writing can lose data**, and four rules keep it:
+For files, `fat::drive` takes this disk as it takes `usb::stick`. **Writing blocks yourself
+can lose data**, and four rules keep it:
 
 - What was written after the last `disk.flush()` is gone when the stick is pulled out. A
   few sticks have no such command, and `flush()` returns well all the same;

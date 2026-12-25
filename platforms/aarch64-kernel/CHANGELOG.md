@@ -6,6 +6,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - `bind_irq` also takes a source with a gate of the program's own over `rearm_irq`.
 - `kernel_guides_desk_qemu` boots `raspberry-pi`'s example: its card slot and USB port.
+- `kernel_guides_library_qemu` boots its example with the network: an address by DHCP and
+  web requests over QEMU's USB adapter, typed on a keyboard on the same hub.
+- `kernel_guides_card_log_qemu`, `kernel_guides_strange_card_qemu` and
+  `kernel_guides_note_qemu` boot the files of the guides of `sdhci` and `usb`.
 - `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
 - Breaking: `bind_irq` and `pci_bind_intx` take the program's `platform::interrupt_source`
   first, new, whose `wait` unmasks its line on the GIC and on the Pi's controller (decision

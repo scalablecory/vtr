@@ -500,9 +500,9 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
-of the usage guide run as tests, and `kernel_guides_raspi3b_qemu`
-(`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`. The cases of each test, and
-which mutation spec is its, are in `tests/README.md`.
+of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and `kernel_guides_note_qemu`
+(`platforms/aarch64-kernel`) type on the two for a Pi. The cases of each test, and which
+mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

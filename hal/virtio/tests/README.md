@@ -58,6 +58,15 @@ the shutdown wakes it, DEVICE_NEEDS_RESET, a read-only device, initialization fa
 `size_max` below the block size and a `seg_max` of 0 refused at init (the model reports
 any segment over `size_max` or past `seg_max`), and 32-bit PCI configuration reads.
 
+## virtio_timed_disk_test
+
+`tests/virtio_timed_disk_test.cpp`, on the same simulated disk with a clock that is only a
+number: the block contract; a disk that never answers, whose requests all end at the limit
+of the oldest; one request that is lost among others that are answered; limits below a
+second and between two looks; a durable write whose flush gets no answer; a disk that
+gives up, and one that leaves the bus; 40 starts after a limit; a shutdown; and for how
+long the processor may sleep, with an interrupt and without.
+
 ## Fuzz targets
 
 `virtio_used_ring_fuzz` drives the used ring; `virtio_blk_fuzz` drives the block device's

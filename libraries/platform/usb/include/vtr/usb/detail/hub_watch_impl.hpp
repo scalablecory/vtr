@@ -87,9 +87,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::read_changes(io::cancel_token sto
   // One packet per read: a report that fills its packet would otherwise not end the
   // transfer. The pool's buffer goes back whole (its release takes no size).
   const vtr::lease::raw whole = buf.detach();
+  read_type read(wake_, stop);
   auto c = co_await submit(hub_->host(), changes_,
                            vtr::lease(whole.storage, changes_.max_packet, whole.release, whole.ctx),
-                           stop);
+                           read.token());
   if (c.status) {
     failed_reads_ = 0;
     ++stats_.reports;
@@ -99,7 +100,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::read_changes(io::cancel_token sto
     co_return io::result<void>{};
   }
   const io::error e = c.status.error();
-  if (e == io::error::timed_out) { // a NAK: nothing changed
+  if constexpr (looks_wished<Sink>)
+    if (e == io::error::canceled && !stop.requested())
+      co_return io::result<void>{}; // by look_at()
+  if (e == io::error::timed_out) {  // a NAK: nothing changed
     failed_reads_ = 0;
     co_return io::result<void>{};
   }

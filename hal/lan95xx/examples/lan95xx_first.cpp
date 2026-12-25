@@ -6,21 +6,23 @@
 
 namespace {
 
-vtr::task<void> morning(bench& on, vtr::io::mac_address who) {
-  const auto start = on.loop.now();
-  if (co_await wake(on.socket, on.buffers, on.loop, who))
+vtr::task<void> wake_one(bench& on, vtr::io::mac_address who) {
+  const auto start = on.time.now();
+  if (co_await wake(on.network, on.buffers, on.time, who))
     std::printf("it is awake, after %d s\n",
-                static_cast<int>((on.loop.now() - start).ns / 1'000'000'000));
+                static_cast<int>((on.time.now() - start).ns / 1'000'000'000));
   else
     std::puts("it does not wake up");
+}
+
+vtr::task<void> morning(bench& on) {
+  co_await wake_one(on, on.pc.address);
+  co_await wake_one(on, {{0x02, 0, 0, 0, 0, 0x99}}); // no such PC
 }
 
 } // namespace
 
 int main() {
-  static bench on;
-  on.socket.card.use_address({{0xb8, 0x27, 0xeb, 0x12, 0x34, 0x56}}); // the Pi's own
-
-  on.run(morning(on, on.pc.address));
-  on.run(morning(on, {{0x02, 0, 0, 0, 0, 0x99}})); // no such PC
+  bench on;
+  on.run(morning(on));
 }

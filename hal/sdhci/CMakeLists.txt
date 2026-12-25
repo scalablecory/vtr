@@ -24,8 +24,11 @@ vtr_example(NAME sdhci_first SOURCES examples/sdhci_first.cpp examples/card_repo
   FOOTPRINT sdhci)
 vtr_example(NAME sdhci_blocks SOURCES examples/sdhci_blocks.cpp examples/slot_bench.hpp
   DEPS sdhci sd executor OUTPUT examples/sdhci_blocks.out)
-vtr_example(NAME sdhci_log SOURCES examples/sdhci_log.cpp examples/slot_bench.hpp
-  DEPS sdhci sd executor block fat partition OUTPUT examples/sdhci_log.out)
+vtr_example(NAME sdhci_log SOURCES examples/sdhci_log.cpp examples/note_start.hpp
+  examples/slot_bench.hpp DEPS sdhci sd executor fat partition OUTPUT examples/sdhci_log.out)
+# Booted by kernel_guides_card_log_qemu (platforms/aarch64-kernel).
+vtr_example(NAME sdhci_log_pi SOURCES examples/sdhci_log_pi.cpp examples/note_start.hpp
+  DEPS sdhci sd executor fat raspberry-pi aarch64 BOARD aarch64)
 vtr_example(NAME sdhci_faults SOURCES examples/sdhci_faults.cpp examples/slot_bench.hpp
   DEPS sdhci sd executor OUTPUT examples/sdhci_faults.out)
 # Booted by kernel_guides_sd_qemu (platforms/aarch64-kernel).

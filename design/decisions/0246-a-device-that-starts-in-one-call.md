@@ -1,13 +1,14 @@
 # 0246: A device that starts in one call, and says why when it does not
 
-- Status: proposed (accepted by the PC's lead on 2026-12-24, with amendments that are in
-  the text; the owner has not seen it)
+- Status: auto-accepted (by the PC's lead on 2026-12-24, with amendments that are in the
+  text; the owner has not seen it)
 - Date: 2026-12-24
 - Phase: 12m (batch 15)
 - Governs: `hal/e1000/`, `hal/nvme/`, `hal/xhci/`, `hal/dwc2/`, `hal/sdhci/`,
   `hal/lan95xx/`, `libraries/platform/usb/`, `libraries/platform/pci/`,
   `libraries/io/executor/`, `libraries/io/async-io/`, `platforms/x86_64-uefi/`,
-  `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`, `hal/raspberry-pi/`
+  `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`, `hal/raspberry-pi/`,
+  `hal/cadence/`, `hal/virtio/`
 
 ## Context
 
@@ -114,7 +115,10 @@ claimed.
   opens the line again (decision 0237). The web app on a Pi and each demo for a board have
   a coroutine for that today, beside the device in `run`'s list. The list cannot lose the
   device, because a request that the program makes is only queued until the next poll. The
-  coroutine can go, so a program names its device once.
+  coroutine can go, so a program names its device once. `cadence`'s controller holds its
+  line until `acknowledge()`, which `on_line` calls after an interrupt. A `poll()` that
+  did it would read a register in every round of the loop, also for who polls or has the
+  acknowledgement in the interrupt's own task, as the web app has.
 
 ### A PC
 
@@ -194,12 +198,13 @@ claimed.
   until then its address is given to nobody. `failed(socket, why)` is optional. A
   program's own class with these functions stands beside the library's.
   - **`wish()` is optional too**: `usb::sockets` asks for it ten times a second, and the
-    taker says what it wants done, once. There is one wish in the first version,
-    `usb::wish::offers`: offer me again what nobody has. Step 7 adds the second, a reset
-    of the socket whose device this taker has, which then goes and comes like one that was
-    pulled out. A taker without `wish()`, or one that never wishes for the new thing, does
-    not change by it. This is why a taker asks and is not given `usb::sockets` to call: it
-    is made before that object.
+    taker says what it wants done, once. `usb::wish::offers`: offer me again what nobody
+    has. `usb::wish::reset`: reset the socket whose device I have, which then goes and
+    comes like one that was pulled out. A taker that may wish for the second says so
+    (`may_wish_reset`), and a program with none has none of its code. A taker without
+    `wish()`, or one that never wishes for the new thing, does not change by it. This is
+    why a taker asks and is not given `usb::sockets` to call: it is made before that
+    object.
   - **A device that nobody took keeps its address**, and is offered again when a taker has
     let go of a device, and at each such wish. Those that are only told are not told
     twice.
@@ -309,10 +314,20 @@ claimed.
   It starts the chip whenever it appears, and tries again each second when that fails.
   After three failures in a row it wishes for a reset of its socket (item 10). So the
   network and the keyboards share the hub. Today's `hub_path` has the hub to itself, and
-  stays for `web_app_rpi_3b_lan`, whose image does not change. This is step 7, a batch of
-  its own. **Until then a program on a 3B has the keyboards or the network, and not
-  both.** The guides of `usb` and `raspberry-pi` say so where a reader chooses between
-  them.
+  stays for `web_app_rpi_3b_lan`, whose image does not change.
+  - **What is behind the socket is a type**, a fifth argument: `own_chip`, the default, or
+    `ecm_adapter`, a USB adapter with CDC-ECM in any of its configurations. QEMU's Pi has
+    no LAN9514, only such an adapter, so without it nothing of this object could run
+    there. A program links the driver of the one it names.
+  - **`ready()` is always true**, because `io::link_change` takes false for the end of the
+    card. `running()` says whether the chip runs, and `started()` waits for that: an
+    adapter has no address before.
+  - **An adapter that turns out to be none, or that has another address than the first
+    one, is left alone** until it is pulled out, and the next one is offered
+    (`wish::offers`). The network stack has the first one's address.
+  - **A stop leaves the chip as it is.** A detach there would cut the frames that are on
+    their way, such as the message that gives an address back. The port's `shutdown()`
+    ends what is left.
 
 ### What each call costs
 
@@ -328,7 +343,8 @@ claimed.
 | `keys.pressed` | for each keyboard its task's frame and one buffer | one, while it waits | `canceled` returned |
 | `stick.find_medium` | nothing | one, over the disk's and the program's `wanted` | `io::result`, as `usb::msc::disk`; what `wanted` threw |
 | `board`, `card_slot.start`, `usb_port.start` | nothing | no | item 2; the firmware's |
-| `network.run` | as `lan95xx`'s start | one | nothing |
+| `network.start` | nothing | no | item 2; the firmware's |
+| `network.run` | while the chip runs one buffer; during a start one more | one, over the driver's and its own | `out_of_space` if it cannot begin |
 
 The limit to hold is 3 KB for a hub that waits, with the steps that are rare in `noinline`
 coroutines. Measured on x86-64, by the sizes of the five frames that it holds: 1,680 bytes
@@ -342,7 +358,7 @@ with Clang and 2,096 with GCC. `usb_sockets_frames` and `usb_sockets_test` hold 
 | pulled out in the middle | requests end with `io_failure` within 1 s | `receive` ends with `io_failure` within 1 s | transfers end with `closed` within 1 s, and the buffers are given back | requests end, then `disconnected`; the next stick is a new medium | the request fails, by the card's own limits | `receive` throws; it starts again when it is back |
 | a reset | `start` or `find_medium()`; a lost write is told by the next flush | `start`; what was in the rings is gone | `start`; every device is told as gone and met anew | a port that is reset is a device that goes and comes | `slot.start()`, then the card's `init` | as pulled out |
 | a limit that expires | switched off; `timed_out` | none on a receive | `closed` for all after 5 s without an answer to a command, as today | `timed_out` for that request; a mute device `failed` | the card's, as today | the start is tried again |
-| a stop | `shutdown()`: requests end with `closed`, the cache is written back | `shutdown()`: `closed`, the buffers are back | `shutdown()`: `closed` | `stop`: the hubs' tasks end; devices stay as they are and nobody is told | `shutdown()`: `closed` | `stop`: the chip is detached |
+| a stop | `shutdown()`: requests end with `closed`, the cache is written back | `shutdown()`: `closed`, the buffers are back | `shutdown()`: `closed` | `stop`: the hubs' tasks end; devices stay as they are and nobody is told | `shutdown()`: `closed` | `stop`: `run` ends, and the chip goes on until the port's `shutdown()` |
 
 ### Interrupts and models in the examples
 
@@ -365,8 +381,8 @@ Each step is whole by itself, and the batch can end after any of them.
 4. `e1000::card`, `io::link_change`, `xhci::controller`.
 5. `usb::keyboards`.
 6. `raspberry-pi` with the board, the card slot and the USB port.
-7. `pi::network_socket`, **in a batch of its own after this one**: it needs a reset that a
-   taker wishes for, which nothing has today.
+7. `pi::network_socket`, in a batch of its own after this one, with the reset that a taker
+   wishes for.
 
 `sd::card` answers an empty slot with `unsupported` today. The change to `not_connected`
 is the storage worker's (decision 0245), and the row above holds from then on.
@@ -375,9 +391,9 @@ is the storage worker's (decision 0245), and the row above holds from then on.
 
 | | what it would take | who decides |
 |---|---|---|
-| the time limit for `virtio`'s disk | the same as item 5. That driver is in hello-web's image, which must not grow in this batch | the lead, with hello-web's owner |
+| `virtio`'s disk as an object like `nvme::drive` | its time limit is there, as `virtio::timed_disk`, by item 5's rules and with the start as it was. The start over `pci::host` is what is left | the lead |
 | `block::load`, `write_blocks` from a span | they are for every block device, so they belong to `block` | the storage worker, or the lead |
-| an ECM adapter as a taker | the Pi's network socket, with a finder that reads all configurations: some adapters have ECM in the second | the lead, after step 7 |
+| an ECM adapter as a taker for a board that is no Pi | `pi::network_socket` without its board: it asks that for the address only, and only for `own_chip` | the lead |
 | `cadence`: the wait for the cable with the transmit clock, the GEM without coherent memory, a line from a serial port | three things, of which only the first is like the others here | the lead |
 | a Pi 4 or 5 in `raspberry-pi` | their USB is behind PCI Express, their memory is not coherent for it | phase 15's |
 | a card reader that says when a card comes | decision 0245 looks at each call, and does without | the lead |
@@ -428,10 +444,11 @@ with a mute device on a full hub is annoyed.
 
 ## Evidence
 
-Steps 1 to 6 are built, and step 7 is not. No real PC, controller or Pi has run any of
-this. The interrupts of items 3 and 4 have been seen on QEMU only, and `lan95xx` not even
-there. One contract for `usb::sockets` and `usb::stick` holds over the models of `usb`,
-`xhci` and `dwc2`, with GCC, Clang and AddressSanitizer (`usb_sockets_test`,
+All seven steps are built. No real PC, controller or Pi has run any of this. The
+interrupts of items 3 and 4 have been seen on QEMU only, and `lan95xx` not even there: on
+QEMU's Pi `pi::network_socket` drives a CDC-ECM adapter, which shows nothing about the
+chip of a real one. One contract for `usb::sockets` and `usb::stick` holds over the models
+of `usb`, `xhci` and `dwc2`, with GCC, Clang and AddressSanitizer (`usb_sockets_test`,
 `xhci_sockets_test`, `dwc2_sockets_test`; the cases are in
 `libraries/platform/usb/tests/README.md`). Over `dwc2` a hub is broken at every third of
 its requests only.
@@ -444,16 +461,21 @@ before its reset, or keeps it when its memory is given back. That found one mist
 `e1000::card`: a card that somebody else had reset lost the bus after its memory was
 given back. What was shown:
 
-- `nvme` (`nvme_drive_test`): a drive that needs 20 s to get ready while another task runs;
-  one that goes mute at each step of the start and at each request; an answer whose
+- `nvme` (`nvme_drive_test`): a drive that needs 20 s to get ready while another task
+  runs; one that goes mute at each step of the start and at each request; an answer whose
   interrupt was lost; a pull at each step; a flush after each kind of end;
 - `e1000` and `xhci` (`e1000_card_test`, `xhci_controller_test`): a frame or a transfer
-  whose interrupt never comes is a second late, and a card that is gone is noticed within a
-  second;
+  whose interrupt never comes is a second late, and a card that is gone is noticed within
+  a second;
 - `usb::keyboards` (`usb_keyboards_test`): the task that a keyboard holds while it is
   plugged in is 1,536 bytes at most with Clang and 832 with GCC;
 - `raspberry-pi`: QEMU's Pi 3B runs its example with both interrupts bound
   (`kernel_guides_desk_qemu`);
+- `pi::network_socket` (`raspberry_pi_network_socket_test`): on the simulated Pi, with the
+  chip's model and a keyboard on one hub and one interrupt, the rows of the side by side,
+  and a start that breaks at each of its requests. On QEMU's Pi
+  (`kernel_guides_library_qemu`) a DHCP address and two web requests, typed on a keyboard
+  on the same hub;
 - `usb::sockets`, by one contract over the models of `usb`, `xhci` and `dwc2`: two hubs,
   one behind the other; a hub pulled out with a stick at work behind it; a mute device on
   a hub and the time until its neighbour is told; a hub that does not start, at each of
@@ -479,5 +501,8 @@ In `hello_web` no symbol differs. In the two AArch64 images of the first row the
 36 bytes smaller, within the sections' padding: `platform::bind_irq` is a template now, and
 its work is in one function that is not.
 
-Not shown: what `fat::drive` of decision 0245 does on these; the processor's wake-ups on
-QEMU, which nothing counts there.
+`fat::drive` of decision 0245 keeps a file on a stick behind a hub and on a card, on QEMU's
+Pi (`kernel_guides_note_qemu`, `kernel_guides_card_log_qemu`).
+
+Not shown: the processor's wake-ups on QEMU, which nothing counts there; a real chip that
+the reset of its socket helps, since the model comes right when the test says so.

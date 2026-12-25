@@ -206,7 +206,7 @@ No guide yet: tls, tls-stream.
 - [nvme](../hal/nvme/USAGE.md): a PC's drive, without an operating system. **informed demo**
 - [random-linux](../hal/linux/random-linux/USAGE.md): secrets from Linux's own generator. **informed demo**
 - [random-windows](../hal/windows/random-windows/USAGE.md): secrets from Windows' own generator. **informed demo**
-- [raspberry-pi](../hal/raspberry-pi/USAGE.md): the keyboards and the card of a Pi 3, without Linux. **informed demo**
+- [raspberry-pi](../hal/raspberry-pi/USAGE.md): the keyboards, the card and the network of a Pi 3, without Linux. **informed demo**
 - [rio](../hal/windows/rio/USAGE.md): many UDP packets, few calls to Windows. **informed demo**
 - [riscv](../hal/riscv/USAGE.md): a small chip that sleeps, and reports a stack overflow. **informed demo**
 - [rp1](../hal/rp1/USAGE.md): the pins of a Raspberry Pi 5. **informed demo**

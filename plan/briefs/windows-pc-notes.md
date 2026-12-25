@@ -60,9 +60,10 @@ Since a596484f9:
   `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
-  driver's `testing/` now, so the web app's twins include them from there. The network driver
-  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
-  The images of `hello_web` and of the Pi's web app: +0 bytes.
+  driver's `testing/` now, so the web app's twins include them from there. With step 7
+  a Pi 3B has the sockets and its network at once: `pi::network_socket` (tried on QEMU with a
+  USB adapter, and with the Pi's own chip on models only). `virtio::timed_disk` ends each
+  request of a disk that has given up. The images of `hello_web` and of the Pi's web app: +0 bytes.
 - **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
   `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
   answer in a browser as they do natively, to the bit. No tier runs the preset, and

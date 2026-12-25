@@ -119,10 +119,7 @@ Claude's reading, the protocol both leads follow:
   stays is later corrections.
 - **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
   `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and
-  `raspberry-pi` in `hal/`: steps 3 to 6 of decision 0246 have landed. What stays is step 7,
-  a Pi's network socket (`lan95xx`, `cadence`'s poll, a time limit for the disk of
-  `hal/virtio`) with its demo image in `platforms/aarch64-kernel`, and later corrections. Nothing in `platforms/web-host/` or in hello-web's
-  image changes with it.
+  `raspberry-pi` in `hal/`: decision 0246 has landed whole; what stays is later corrections.
 - **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
   `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`,
   and `platforms/rp2350-gpsdo-hat`: decision 0249 has landed whole; what stays is later

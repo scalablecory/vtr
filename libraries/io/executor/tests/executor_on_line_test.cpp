@@ -1,5 +1,7 @@
 // exec::on_line (decision 0246): a device that holds its line until it is served, under exec::run
 // with a source that sleeps, on a simulated machine whose handler shuts the line.
+#include <cstdint>
+#include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/on_line.hpp>
 #include <vtr/exec/run.hpp>
@@ -69,6 +71,28 @@ struct device {
 };
 // One that does not say when it wants to be polled.
 struct plain_device {
+  bool poll() noexcept { return false; }
+};
+// One that holds its line until it is told that the interrupt was taken.
+struct latched_device {
+  unsigned causes = 0, acknowledged = 0, polls = 0;
+  bool polled_first = false;
+
+  std::uint32_t acknowledge() noexcept {
+    ++acknowledged;
+    machine::held = false;
+    return std::exchange(causes, 0u);
+  }
+  bool poll() noexcept {
+    ++polls;
+    polled_first = polled_first || causes != 0;
+    return false;
+  }
+};
+// Its acknowledge() is for something else: it says nothing.
+struct other_device {
+  unsigned acknowledged = 0;
+  void acknowledge() noexcept { ++acknowledged; }
   bool poll() noexcept { return false; }
 };
 
@@ -155,6 +179,33 @@ TEST_CASE("on_line: without an interrupt the device is polled and the line left 
   CHECK_EQ(e.dev.polls, 1u);
   CHECK_EQ(machine::openings, 1u);
   CHECK(machine::shut);
+}
+
+TEST_CASE("on_line: a device that holds the line until it is told is told once per interrupt") {
+  env e;
+  latched_device latched;
+  exec::on_line held(e.irq, line, latched);
+  CHECK(!held.poll()); // no interrupt: it is polled, and not told
+  CHECK_EQ(latched.acknowledged, 0u);
+  latched.causes = 2;
+  machine::held = true;
+  machine::look();
+  e.irq.poll();
+  CHECK(held.poll());
+  CHECK_EQ(latched.acknowledged, 1u);
+  CHECK(!latched.polled_first);
+  CHECK_EQ(machine::interrupts, 1u); // the line was opened, and nobody held it
+  CHECK(!machine::shut);
+  CHECK_EQ(latched.polls, 2u);
+
+  other_device other;
+  exec::on_line same(e.irq, line, other);
+  machine::held = true;
+  machine::look();
+  machine::held = false;
+  e.irq.poll();
+  CHECK(same.poll());
+  CHECK_EQ(other.acknowledged, 0u);
 }
 
 TEST_CASE("on_line: it says when its device wants to be polled, if the device does") {

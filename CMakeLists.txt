@@ -93,7 +93,7 @@ if(VTR_FREESTANDING)
     vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
     vtr_audio_transition vtr_contour vtr_gpsdo vtr_hatproto vtr_nmea vtr_servo vtr_timebase
     vtr_robust vtr_stability vtr_estimation vtr_oscillator
-    vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_raspberry_pi
+    vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_raspberry_pi vtr_virtio
     vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform

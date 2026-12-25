@@ -254,14 +254,6 @@ struct board_lines { // your start-up's: opens a line that its interrupt handler
 };
 using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-struct served { // the controller holds its interrupt until acknowledge()
-  controller& card;
-  bool poll() {
-    const bool told = card.acknowledge() != 0;
-    return card.poll() || told;
-  }
-};
-
 vtr::task<void> look_around(controller& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop,
                             vtr::io::ipv4_address network, unsigned& machines) {
   const print_function print = &vtr::aarch64::print;
@@ -293,8 +285,7 @@ unsigned scan_network(vtr::exec::executor& loop, vtr::aarch64::idle_source& idle
     vtr::aarch64::print("the network controller does not start: %s\n", describe(started.error()));
     return 0;
   }
-  served device{card};
-  vtr::exec::on_line card_line(interrupts, 0, device);
+  vtr::exec::on_line card_line(interrupts, 0, card);
   unsigned machines = 0;
   vtr::exec::run(loop, look_around(card, buffers, loop, network, machines), idle, interrupts,
                  card_line);
@@ -339,9 +330,9 @@ name server:
 - **It takes half a megabyte** for the 256 frames that wait, from the pages of your image,
   and `rings` and `card` have some ten thousand bytes each: that is why they are `static`.
 - **The processor sleeps until a frame comes.** The controller holds its interrupt until
-  `acknowledge()`, so the start-up's handler shuts the line when it takes it, and
-  `vtr::exec::on_line` opens it again after each look at the controller. With a line that
-  nobody shuts, the processor would do nothing else.
+  `card.acknowledge()`, so the start-up's handler shuts the line when it takes it.
+  `vtr::exec::on_line` acknowledges it, looks at the controller, and opens the line again.
+  With a line that nobody shuts, the processor would do nothing else.
 - **`shutdown` before the buffers go.** The controller writes into them until then. It
   also drops what has not left yet: look at `card.tx_in_flight()` until it is 0, but not
   for ever. Do that in a task, between two `sleep_for`, as the number only changes while
