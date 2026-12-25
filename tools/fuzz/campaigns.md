@@ -117,6 +117,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |
+| `dns_hosts_fuzz` | 2026-12-25 | 60 | 321,549 | 490 / 2413 | 734 | clean (same machine; each text also made long and asked of `hosts_table`; hand-written seeds kept) |
 | `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 1,481,951 | 252 / 1492 | 522 | clean (same machine; the search line added; hand-written seeds kept) |
 | `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 855,176 | 283 / 1711 | 581 | clean (same machine; `ndots` added; hand-written seeds kept) |
 | `wav_fuzz` | 2026-12-24 | 120 | 2,121,597 | 348 / 1171 | 235 | clean (same machine, 1 in parallel, as the next three; `from_bytes`, files without lengths and `to_bytes` added; hand-written seeds kept) |
