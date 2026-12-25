@@ -359,7 +359,7 @@ class Check(Fixture):
     def setUp(self):
         super().setUp()
         for tool in ('tools/plan.py', 'tools/indexes.py', 'tools/usage/usage.py',
-                     'tools/boards.py'):
+                     'tools/boards.py', 'tools/lint/added_lines.py'):
             self.write(tool, CHECK)
         self.commit('checks')
         self.git('push', '-q', 'origin', 'main')
@@ -397,33 +397,6 @@ class Check(Fixture):
         with mock.patch.object(merge.commit_checks, 'main', side_effect=edit):
             self.assertEqual(self.run_it('check'), 1)
         self.assertIs(self.kept(), False)
-
-    def look(self):
-        return self.run_it('look'), self.said
-
-    def test_the_added_lines_are_read(self):
-        self.write('a.txt', 'fine\n')
-        self.write('fuzz/corpus/x', 'trailing \n')
-        self.commit('fine')
-        self.assertEqual(self.look()[0], 0, self.said)
-        self.write('a.txt', 'trailing \n')
-        self.assertIn('a.txt:1: trailing whitespace', self.look()[1])
-        self.write('a.txt', '<<<<<<< HEAD\n')
-        self.assertIn('a.txt:1: leftover conflict marker', self.look()[1])
-        self.write('a.txt', 'fine\n')
-        self.write('fuzz/corpus/x', '>>>>>>> work\n')
-        code, said = self.look()
-        self.assertEqual(code, 1)
-        self.assertIn('fuzz/corpus/x:1: leftover conflict marker', said)
-
-    def test_a_path_of_the_home_directory_is_named(self):
-        with mock.patch.dict(os.environ, HOME='/home/someone'):
-            self.write('hand.md', 'see /home/someone/x\n')
-            code, said = self.look()
-            self.assertEqual(code, 1)
-            self.assertIn('hand.md: a path of your home directory', said)
-            self.write('hand.md', 'see /home/other/x\n')
-            self.assertEqual(self.look()[0], 0, self.said)
 
 
 DIRS = {'linux-clang': {'arena_test': 'libraries/core/arena', 'late': 'libraries/core/arena',

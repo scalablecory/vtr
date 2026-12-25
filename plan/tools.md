@@ -2051,8 +2051,8 @@ Done:
 - [ ] **G27.** A prune for `tools/check-release/ratchet.json` that keeps the file's order,
   and `source_lint.py --prune` that does too: both were edited or reverted by hand. (12l
   usage6, 2026-12-25.)
-- [ ] **G28.** `commit_checks.py` skips check-spec (60 to 80 s) when no mutation spec and
-  no line a spec quotes changed. (12l usage6, 2026-12-25.)
+- [x] **G28.** `commit_checks.py` checks only the mutation specs that a change may have made
+  stale, in 0.3 s (N68); a change of documents alone checks none. (12l usage6, 2026-12-25.)
 - [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
   whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
   `Untrusted input:` line. (12l usage6, 2026-12-25.) A second worker met it: 1,760 lines
@@ -2676,10 +2676,10 @@ Done:
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
-- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
-  runs `git diff --check` on what is staged, and `tools/boards.py check` (10 s) when a
+- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25). Done: `commit_checks.py`
+  reads the added lines (`git diff --check`) and runs `tools/boards.py check` when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
-  file's end came as far as the lead's merge. `mutate.py --since` selects no old entry
+  file's end came as far as the lead's merge. Left: `mutate.py --since` selects no old entry
   when a `CMakeLists.txt` only gains a target (it took all 283 of a component, 114 of them
   as "build"). `check.py test` prints a skip known on this machine as `[SKIP]` with its
   reason, not as `[FAIL]`. `sessions/stats.py --waits FILE`: each wait of over a minute, and
@@ -2691,9 +2691,9 @@ Done:
   that includes a header, on each preset; `probe.py --same-code`, whether two versions of a
   probe give the same machine code, and `probe.py --sizeof TYPE`; `indexes.py` counts
   ranges of finding ids in backticks.
-- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
-  runs check-deps on the headers of a commit, and names a changed `.cpp` that no compile
-  command holds; `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
+- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25). Done: `commit_checks.py`
+  runs check-deps for C++ and CMake files, and names a changed `.cpp` that nothing builds.
+  Left: `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
   adds with both compilers at `-Os`, for decision records; `usage.py status` without a name
   says that a name gives the reasons for a FAIL; `tools/README.md` shows
   `check.py test --component-set A,B`, the changed components on a preset that has them.

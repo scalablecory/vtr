@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""The lines that a change adds, whatever the file:
+
+    tools/lint/added_lines.py REV     those of the working tree since the commit REV
+
+Names white space at a line's or a file's end and conflict markers (`git diff --check`), paths of
+your home directory, and files still in conflict. White space in a fuzz corpus counts as input.
+A file that git does not track yet is not read: stage it first. Exit: 1 when it named one."""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def git(root, *args):
+    p = subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, errors='replace')
+    if p.returncode and p.stderr:
+        sys.exit('added_lines: ' + p.stderr.strip())
+    return p.stdout
+
+
+def look(root, base):
+    """[what is wrong] in the lines added since `base`."""
+    # Conflict markers count in every file, white space not in a corpus.
+    bad = [line for line in git(root, 'diff', '--check', base).splitlines()
+           if 'conflict marker' in line]
+    bad += [line for line in git(root, 'diff', '--check', base, '--', '.',
+                                 ':(exclude,glob)**/fuzz/**').splitlines()
+            if not line.startswith('+') and 'conflict marker' not in line]
+    home = os.path.expanduser('~').rstrip('/') + '/'
+    path = None
+    for line in git(root, 'diff', '--unified=0', '--no-color', base).splitlines():
+        if line.startswith('+++ '):
+            path = line[4:].removeprefix('b/')
+        elif line.startswith('+') and home in line and len(home) > 2:
+            bad.append('%s: a path of your home directory: %s' % (path, line[1:].strip()[:80]))
+    unmerged = {e.split('\t', 1)[1] for e in git(root, 'ls-files', '-u', '-z').split('\0') if e}
+    return bad + ['%s: still in conflict' % f for f in sorted(unmerged)]
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2 or sys.argv[1].startswith('-'):
+        print(__doc__)
+        sys.exit(2)
+    FOUND = look(os.getcwd() if os.path.exists('.git') else ROOT, sys.argv[1])
+    print('\n'.join(FOUND))
+    sys.exit(bool(FOUND))
