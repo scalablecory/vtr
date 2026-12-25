@@ -209,23 +209,51 @@ TEST_CASE("path: an error says which certificate it is about, as the peer sent t
   CHECK_EQ(failed({"leaf", "ica_ku_no_cert_sign", "ica"}, {"root_expired"}), "expired 3");
 }
 
-TEST_CASE("path: an issuer whose key is of no known kind is the one that the error is about") {
-  // The curve of the intermediate's key becomes another one.
-  const bytes leaf = der_of("leaf"), ica = der_of("ica");
-  constexpr auto& p256 = der::oid_bytes_v<0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7>;
-  std::vector<std::byte> strange(ica.begin(), ica.end());
-  const auto curve = std::ranges::search(strange, p256);
-  REQUIRE(!curve.empty());
-  curve.back() = std::byte{9};
+namespace {
+
+// The certificate with the last byte of its first `piece` replaced; its signature is then wrong.
+std::vector<std::byte> changed(const char* name, bytes piece, std::byte last) {
+  const bytes der = der_of(name);
+  std::vector<std::byte> copy(der.begin(), der.end());
+  const auto found = std::ranges::search(copy, piece);
+  REQUIRE(!found.empty());
+  found.back() = last;
+  return copy;
+}
+
+// The error of `sent` under "root" with every signature taken, and its certificate.
+std::string failed_unsigned(std::span<const bytes> sent) {
   const auto root = parse_trust_anchor(der_of("root"));
   REQUIRE(root.has_value());
-  const bytes sent[] = {leaf, strange};
   accept_all v;
   std::size_t at = 99;
   const auto r = verify_chain<8>(sent, {&*root, 1}, now, reference_identity::none(), v, {}, &at);
-  REQUIRE(!r.has_value());
-  CHECK_EQ(to_string(r.error()), "unsupported_public_key");
-  CHECK_EQ(at, 1u);
+  return (r ? "ok" : std::string(to_string(r.error()))) + " " + std::to_string(at);
+}
+
+} // namespace
+
+TEST_CASE("path: an issuer whose key is of no known kind is the one that the error is about") {
+  // The curve of the intermediate's key becomes another one.
+  constexpr auto& p256 = der::oid_bytes_v<0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7>;
+  const auto strange = changed("ica", p256, std::byte{9});
+  const bytes sent[] = {der_of("leaf"), strange};
+  CHECK_EQ(failed_unsigned(sent), "unsupported_public_key 1");
+}
+
+TEST_CASE("path: a forbidden name is about the certificate that has it, under one that is fine") {
+  // The names change places: ca.example.con is outside of example.com as example.org is.
+  const auto text = [](std::string_view s) { return std::as_bytes(std::span(s)); };
+  const auto leaf = changed("nc_sub_leaf", text("a.example.com"), std::byte{'n'});
+  const auto fine = changed("nc_sub_leaf", text("a.example.com"), std::byte{'m'});
+  const bytes ica = der_of("nc_sub_ica_outside"), top = der_of("nc_dns_permitted");
+  std::vector<std::byte> inside(ica.begin(), ica.end());
+  const auto name = std::ranges::search(inside, text("ca.example.org"));
+  REQUIRE(!name.empty());
+  std::ranges::copy(text("ca.example.com"), name.begin());
+  const bytes good[] = {fine, inside, top}, bad[] = {leaf, inside, top};
+  CHECK_EQ(failed_unsigned(good), "ok 0");
+  CHECK_EQ(failed_unsigned(bad), "name_constraints 0");
 }
 
 TEST_CASE("path: matching key identifiers are tried first") {

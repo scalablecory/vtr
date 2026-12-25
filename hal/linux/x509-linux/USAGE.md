@@ -10,7 +10,37 @@ also what to take today for anything that matters: [nobody outside has examined 
 libraries](../../../libraries/security/x509/USAGE.md). Read on if your program has no
 OpenSSL below it.
 
-## Which ones will still be good?
+## What you get
+
+Link `vtr::x509-linux`. It has one function, `x509::system_anchors()`, whose list goes to
+`verify_chain_for`, and [`x509-crypto`'s
+guide](../../../libraries/security/x509-crypto/USAGE.md) asks with it whether to believe a
+server. **A program for Windows too** links `vtr::x509-system`, and includes the same
+header.
+
+- **Call it once, when the program starts.** It reads the file anew each time. A program
+  that runs for months calls it again now and then: authorities come and go with the
+  system's updates.
+- **No list is an exception,** and not an empty list. A small container often has none:
+  `apt install ca-certificates` or `apk add ca-certificates` brings one. Do not go on
+  without: a program that then believes everybody is worse than one that stops.
+- **No variable changes the list.** `SSL_CERT_FILE` is not looked at, because whoever sets
+  it would choose whom your program trusts. For a file of your own, pass its path:
+  `const char* mine[] = {"/etc/heating/ca.pem"};` and `system_anchors(mine)`.
+- **Your own servers need only your own authority.** Trust that one, from a file that you
+  ship. Then none of the others can speak for your server.
+- **`left_out()` is how many the library could not read.** A few are normal. If a server
+  is `unknown_issuer` here and fine in a browser, look at this number.
+
+Which servers a company's own proxy may speak for, or which certificates were withdrawn,
+the file does not say. [The rest that it leaves out](README.md#known-hazards).
+
+[In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
+this library.
+
+## What then works
+
+How many of the authorities will still be good on a box that nobody updates?
 
 <!-- example: examples/x509_linux_first.cpp -->
 ```cpp
@@ -44,33 +74,6 @@ The numbers, `...` here, are your system's:
 ... authorities are trusted here today
 ... of them in ten years
 ```
-
-Link `vtr::x509-linux`. To ask whether a server's certificate leads to one of these, give the list to
-`verify_chain_for`: [`x509-crypto`'s
-guide](../../../libraries/security/x509-crypto/USAGE.md) does it with this function. **A
-program for Windows too** links `vtr::x509-system`, and includes the same header.
-
-[In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
-this library.
-
-## What it does, and what you decide
-
-- **Call it once, when the program starts.** It reads the file anew each time. A program
-  that runs for months calls it again now and then: authorities come and go with the
-  system's updates.
-- **No list is an exception,** and not an empty list. A small container often has none:
-  `apt install ca-certificates` or `apk add ca-certificates` brings one. Do not go on
-  without: a program that then believes everybody is worse than one that stops.
-- **No variable changes the list.** `SSL_CERT_FILE` is not looked at, because whoever sets
-  it would choose whom your program trusts. For a file of your own, pass its path:
-  `const char* mine[] = {"/etc/heating/ca.pem"};` and `system_anchors(mine)`.
-- **Your own servers need only your own authority.** Trust that one, from a file that you
-  ship. Then none of the others can speak for your server.
-- **`left_out()` is how many the library could not read.** A few are normal. If a server
-  is `unknown_issuer` here and fine in a browser, look at this number.
-
-Which servers a company's own proxy may speak for, or which certificates were withdrawn,
-the file does not say. [The rest that it leaves out](README.md#known-hazards).
 
 ## Where it stands
 

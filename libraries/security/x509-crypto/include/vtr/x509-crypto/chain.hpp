@@ -39,9 +39,16 @@ public:
   constexpr judged_at(const T& time) noexcept
       : seconds_(static_cast<x509::der::seconds>(time.time_since_epoch().count()) *
                  T::period::num) {}
+  // For a program without an operating system, whose library has no such clock: `count` whole
+  // seconds since 1970-01-01T00:00:00Z, as SNTP or a clock chip gives them.
+  [[nodiscard]] static constexpr judged_at seconds_since_1970(x509::der::seconds count) noexcept {
+    return judged_at(count);
+  }
   [[nodiscard]] constexpr x509::der::seconds seconds() const noexcept { return seconds_; }
 
 private:
+  constexpr explicit judged_at(x509::der::seconds count) noexcept : seconds_(count) {}
+
   x509::der::seconds seconds_;
 };
 

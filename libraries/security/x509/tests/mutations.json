@@ -257,6 +257,6 @@
  {"file": "libraries/security/x509/src/path.cpp", "from": "      best_at_ = at;", "to": "      best_at_ = depth - 1 + 0 * at;", "test": "x509_path_test", "filter": "an error says which certificate", "why": "the place in the path is taken for the place among those sent"},
  {"file": "libraries/security/x509/src/path.cpp", "from": "std::exchange(about, path_[len_ - 1]);", "to": "about;", "test": "x509_path_test", "filter": "an error says which certificate", "why": "a bad signature is blamed on the certificate above"},
  {"file": "libraries/security/x509/src/path.cpp", "from": "      about = issuer_at;", "to": "      (void)issuer_at;", "test": "x509_path_test", "filter": "whose key is of no known kind", "why": "a strange key is blamed on the certificate below"},
- {"file": "libraries/security/x509/src/path.cpp", "from": "        about = path_[k];", "to": "        (void)0;", "test": "x509_path_test", "filter": "an error says which certificate", "why": "a forbidden name is blamed on the last one looked at"},
+ {"file": "libraries/security/x509/src/path.cpp", "from": "        about = path_[k];", "to": "        (void)0;", "test": "x509_path_test", "filter": "a forbidden name is about the certificate", "why": "a forbidden name is blamed on the last one looked at"},
  {"file": "libraries/security/x509/src/path.cpp", "from": "        std::size_t about = in_.peer.size();", "to": "        std::size_t about = a;", "test": "x509_path_test", "filter": "an error says which certificate", "why": "the caller's own certificate is taken for the server's"}
 ]

@@ -69,17 +69,13 @@ if(TARGET x509_crypto_bench)
 endif()
 vtr_example(NAME x509_crypto_first SOURCES examples/x509_crypto_first.cpp DEPS x509-crypto
   OUTPUT examples/x509_crypto_first.out FOOTPRINT x509-crypto)
-# Its key comes from the system (x509's examples/system_entropy.hpp).
-set(x509_crypto_system_random random-linux)
-if(WIN32)
-  set(x509_crypto_system_random random-windows)
-endif()
 vtr_example(NAME x509_crypto_document SOURCES examples/x509_crypto_document.cpp
-  DEPS x509-crypto random ${x509_crypto_system_random}
-  OUTPUT examples/x509_crypto_document.out)
-if(TARGET x509_crypto_document)
-  target_include_directories(x509_crypto_document PRIVATE ${x509_dir}/examples)
-endif()
+  DEPS x509-crypto
+  OUTPUT examples/x509_crypto_document.out DRIVER examples/x509_crypto_document.py)
+# Its test needs a system with a list of authorities (x509-linux's README says where).
+vtr_example(NAME x509_crypto_server SOURCES examples/x509_crypto_server.cpp
+  DEPS x509-crypto x509-system
+  OUTPUT examples/x509_crypto_server.out DRIVER examples/x509_crypto_server.py)
 if(TARGET x509_crypto_first)
   target_include_directories(x509_crypto_first PRIVATE ${x509_dir}/examples)
   if(VTR_BUILD_TESTS)

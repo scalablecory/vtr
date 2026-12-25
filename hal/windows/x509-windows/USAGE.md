@@ -10,7 +10,36 @@ look at the list, start `certmgr.msc`. For anything that matters, take Windows' 
 [nobody outside has examined these
 libraries](../../../libraries/security/x509/USAGE.md).
 
-## Is our authority on the customer's PC?
+## What you get
+
+Link `vtr::x509-windows`. It has one function, `x509::system_anchors()`, whose list goes
+to `verify_chain_for`, and [`x509-crypto`'s
+guide](../../../libraries/security/x509-crypto/USAGE.md) asks with it whether to believe a
+server. **A program for Linux too** links `vtr::x509-system`, and includes the same
+header.
+
+- **Bring your authority along** when the servers are your own. Trust that one, from a
+  file that you ship. Then none of the others can speak for your server, and the next
+  point does not concern you.
+- **A good server can be unknown here.** Windows brings only some authorities, and loads
+  another when its own check first needs it. A server that is `unknown_issuer` here and
+  fine in a browser is most often this.
+- **Call it once, when the program starts.** It reads the store anew each time. A program
+  that runs for months calls it again now and then.
+- **No list is an exception,** and not an empty list.
+- **Only authorities for servers are in it.** One that Windows trusts for signed programs
+  or e-mail alone is left out, and so is what stands under "Untrusted Certificates".
+- **`left_out()` is how many the library could not read.**
+
+Which certificates were withdrawn it does not know. [The rest that it leaves
+out](README.md#not-supported).
+
+[In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
+this library.
+
+## What then works
+
+Is our authority on the customer's PC?
 
 <!-- example: examples/x509_windows_first.cpp -->
 ```cpp
@@ -59,32 +88,6 @@ as PEM, and it says whether that is among them:
 ```text
 ... authorities are trusted here for servers
 ```
-
-Link `vtr::x509-windows`. To ask whether a server's certificate leads to one of these, give the list to
-`verify_chain_for`: [`x509-crypto`'s
-guide](../../../libraries/security/x509-crypto/USAGE.md) does it with this function. **A
-program for Linux too** links `vtr::x509-system`, and includes the same header.
-
-[In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
-this library.
-
-## What it does, and what you decide
-
-- **Bring your authority along** when the servers are your own. Trust that one, from a
-  file that you ship. Then none of the others can speak for your server, and the next
-  point does not concern you.
-- **A good server can be unknown here.** Windows brings only some authorities, and loads
-  another when its own check first needs it. A server that is `unknown_issuer` here and
-  fine in a browser is most often this.
-- **Call it once, when the program starts.** It reads the store anew each time. A program
-  that runs for months calls it again now and then.
-- **No list is an exception,** and not an empty list.
-- **Only authorities for servers are in it.** One that Windows trusts for signed programs
-  or e-mail alone is left out, and so is what stands under "Untrusted Certificates".
-- **`left_out()` is how many the library could not read.**
-
-Which certificates were withdrawn it does not know. [The rest that it leaves
-out](README.md#not-supported).
 
 ## Where it stands
 

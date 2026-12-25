@@ -4,6 +4,7 @@
 #include "support.hpp"
 #include <algorithm>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -134,6 +135,13 @@ TEST_CASE("a time in milliseconds or of another clock is none at which to judge"
         std::chrono::time_point<std::chrono::steady_clock, std::chrono::seconds>>);
   CHECK(!whole_seconds_since_1970<std::chrono::local_seconds>);
   CHECK(!whole_seconds_since_1970<std::int64_t>);
+}
+
+TEST_CASE("a bare count of seconds is a time only by its name") {
+  using x509_crypto::judged_at;
+  const std::chrono::sys_seconds time(std::chrono::seconds(1'800'000'000));
+  CHECK_EQ(judged_at::seconds_since_1970(1'800'000'000).seconds(), judged_at(time).seconds());
+  CHECK(!std::constructible_from<judged_at, std::int64_t>);
 }
 
 TEST_CASE("signed_by takes what OpenSSL signed, for a key of each kind") {

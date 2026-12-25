@@ -1,17 +1,20 @@
-"""Runs x509_first (the command given) on a certificate of the library's tests, for a day on
-which it is good and one on which it is not, and on a text file."""
+"""Runs x509_first (the command given) on a server's certificate and the authority's above it,
+for a day on which both are good and one on which they are not, and on the server's key."""
 import pathlib
-import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 
 CERTS = pathlib.Path(__file__).resolve().parents[1] / 'tests' / 'certs'
+KEY = '-----BEGIN PRIVATE KEY-----\nnot a real one\n-----END PRIVATE KEY-----\n'
 
-with tempfile.TemporaryDirectory() as folder:
-    shutil.copy(CERTS / 'leaf.der', folder)
-    pathlib.Path(folder, 'leaf.pem').write_text('-----BEGIN CERTIFICATE-----\nMIIB\n')
-    for arguments in (['leaf.der', '2026-12-24'], ['leaf.der', '2030-01-01'], ['leaf.pem']):
+with tempfile.TemporaryDirectory() as name:
+    folder = pathlib.Path(name)
+    (folder / 'site.pem').write_text(''.join(
+        ssl.DER_cert_to_PEM_cert((CERTS / file).read_bytes()) for file in ('leaf.der', 'ica.der')))
+    (folder / 'site.key').write_text(KEY)
+    for arguments in (['site.pem', '2026-12-24'], ['site.pem', '2029-06-02'], ['site.key']):
         done = subprocess.run(sys.argv[1:] + arguments, cwd=folder, capture_output=True,
                               text=True)
         print('$ x509_first', *arguments)

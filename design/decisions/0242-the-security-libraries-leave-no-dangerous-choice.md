@@ -112,7 +112,8 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
   which anybody can copy, and not the server that shows them. `now` is a
   `std::chrono::sys_seconds`, or one of minutes, hours or days; milliseconds and another
   clock's time do not compile. (The header tells one by its form, `judged_at`, since
-  `<chrono>` would cost every includer two seconds.) The refusal says why and at
+  `<chrono>` would cost every includer two seconds. An image has no such clock, and
+  names its count: `judged_at::seconds_since_1970(count)`.) The refusal says why and at
   which certificate. The algorithms are a template argument, all by default. Its comment,
   and the guide beside the call, say what it does not do: whoever shows the chain need not
   hold its key, which is TLS's to check, and whether a certificate was withdrawn is not
@@ -257,5 +258,10 @@ and hexadecimal, at the preset's level, `-O2`, `-O3`, `-Os` and with 32-bit limb
 14 and Clang 20. A comparison that stops early and a digit that decides a branch, put in
 for the test, are both found.
 
-Still to come here: a TLS client for items 9 and 13. That
-`hello_web` links no path validation is from `nm` on an image of kvm-x86_64 (2026-12-24).
+Items 9 and 13 cost a program that checks chains through TLS 240 bytes of symbols: the
+`https` example, client and server in one, on linux-clang against c4840938c, where 110 are
+in `check_issuer`, 57 in `extend` and 43 in `verify`. They are the number of the
+certificate that an error is about, which `x509` now finds whether or not it is asked for.
+`hello_web` links no path validation (`nm` on an image of kvm-x86_64, 2026-12-24), so it
+pays nothing. `own_certificate` adds no code that touches its key: generating, reading and
+signing are `crypto`'s, which `crypto_ct_test` checks.

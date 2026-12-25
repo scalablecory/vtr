@@ -19,7 +19,6 @@
 #include <vtr/crypto/error.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/random/entropy.hpp>
-#include <vtr/random/predictable.hpp>
 #include <vtr/x509/issue.hpp>
 
 namespace vtr::x509_crypto {
@@ -32,12 +31,12 @@ public:
   static constexpr std::size_t max_name = 64;
 
   // For the one DNS name `name`, signed with `with`. Another call makes another certificate,
-  // with another fingerprint, also for the same key.
+  // with another fingerprint, also for the same key. A source that repeats itself does not
+  // compile: the signer refuses it (random/predictable.hpp).
   // Throws: `invalid_argument` when `name` is no host name or has over `max_name` characters;
   // `io_failure` (`crypto::error::entropy_failure`) when `chance` cannot deliver.
   template <random::entropy_source E>
   own_certificate(std::string_view name, const key& with, E& chance) {
-    random::refuse_predictable<E>();
     std::array<std::byte, 16> serial;
     if (!chance.fill(serial))
       raise<io_failure>(crypto::error::entropy_failure);
@@ -51,7 +50,8 @@ public:
                  .dns_name = name,
                  .ip_addresses = {},
                  .subject_key_id = std::span(id).template first<20>()},
-                public_key, [&](x509::bytes text) { return signer.sign(chance, text); }, room_)
+                public_key,
+                [&](std::span<const std::byte> text) { return signer.sign(chance, text); }, room_)
                 .size();
   }
 
