@@ -140,8 +140,10 @@ function known(found) {
   const channels = { 1: "mono", 2: "stereo" }[form.channels] ?? `${form.channels} channels`;
   $("form").textContent = `${clock(form.seconds)}, ${channels}, ${form.rate.toLocaleString("en")} Hz`;
   const most = Math.floor(form.mostTreble * 10) / 10; // it depends on the rate
+  const asked = knobs.treble.value;
   if (Number(knobs.treble.max) !== most) knobs.treble.max = most;
   label();
+  if (knobs.treble.value !== asked) make(); // it went back to the end of the slider: so does the sound
 }
 function finish({ result, turned, before, after }) {
   worker.terminate();

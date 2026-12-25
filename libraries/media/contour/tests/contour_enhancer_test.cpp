@@ -159,6 +159,27 @@ TEST_CASE("enhancer: it is the four filters of prepare, and only louder") {
   }
   CHECK(worst < 1e-7);
 }
+TEST_CASE("enhancer: its filters alone have its decibels, and refuse what has none") {
+  for (const double rate : rates) {
+    const auto made = contour::filters_for(rate, {.bass_db = 3.5, .treble_db = 1.7, .hold = true});
+    REQUIRE(made);
+    const auto db = [&](double hz) {
+      return vtr::filter_design::response_db(
+          std::span<const vtr::signal_filter::section_coefficients>(*made), rate, hz);
+    };
+    CHECK(near(db(1000), 0, 1e-9));
+    CHECK(near(db(60), 3.5, 0.01) && near(db(contour::treble_hz(rate)), 1.7, 0.01));
+  }
+  const auto refused = [](double rate, contour::enhancer how, contour::error why) {
+    const auto made = contour::filters_for(rate, how);
+    return !made && made.error() == why;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK(refused(48000, {.bass_db = nan}, contour::error::invalid_control));
+  CHECK(refused(48000, {.treble_db = nan}, contour::error::invalid_control));
+  for (const double rate : {9999.0, 192001.0, nan})
+    CHECK(refused(rate, {}, contour::error::invalid_rate));
+}
 TEST_CASE("enhancer: hold turns a loud bass down, and leaves a soft one and the voice") {
   const contour::enhancer open{.bass_db = 5, .treble_db = 4}, held{5, 4, true};
   const double loud = change_db(48000, 60, 0.5, held), soft = change_db(48000, 60, 0.01, held);

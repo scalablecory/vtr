@@ -126,10 +126,10 @@ public:
     cfg.clipping = vtr::audio_sample::clipping::hard;
     nowhere none;
     piece source{*this, data_at_, first};
-    if (!go(source, none, cfg, [this](std::span<const float> block) noexcept {
-          for (const float sample : block)
+    if (!go(source, none, cfg, [this](std::span<const float> made) noexcept {
+          for (const float sample : made)
             peak_ = std::max(peak_, vtr::fmath::fabs(static_cast<double>(sample)));
-          hear(after_, block);
+          hear(after_, made);
           return std::expected<void, failure>{};
         })) {
       if (first) // it heard a part

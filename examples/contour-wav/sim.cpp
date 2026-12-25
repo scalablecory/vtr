@@ -66,6 +66,36 @@ TEST_CASE("contour-wav: config accepts repeated bands and rejects every ambiguou
   REQUIRE(plus);
   CHECK(plus->gain_db == 3 && plus->strength == .001 && plus->bands[0].db == 3);
 }
+TEST_CASE("contour-wav: knobs in decibels give the enhancer's filters and no second pair") {
+  const auto c = wav_app::parse("bass_db = -3.5\ntreble_db=2\nstrength=.5\n", {});
+  REQUIRE(c);
+  REQUIRE(c->listener);
+  CHECK(c->listener->bass_db == -3.5 && c->listener->treble_db == 2 && c->strength == .5);
+  // One of the two alone leaves the other where the enhancer has it.
+  const auto alone = wav_app::parse("treble_db=1", {});
+  REQUIRE(alone && alone->listener);
+  CHECK(alone->listener->bass_db == vtr::contour::enhancer{}.bass_db);
+  CHECK(alone->listener->treble_db == 1);
+  const auto resistances = wav_app::parse("bass=.5", {});
+  REQUIRE(resistances);
+  CHECK(!resistances->listener);
+  for (auto s : {"bass_db=nan", "treble_db=inf", "bass_db=", "bass_db=1\nbass_db=1",
+                 "treble_db=1\ntreble_db=1", "bass_db=1\nbass=0", "treble=0\nbass_db=1",
+                 "treble=0\ntreble_db=1", "bass=0\ntreble_db=1"})
+    CHECK(!wav_app::parse(s, {}));
+
+  const vtr::wav::description format{vtr::wav::format::pcm_s16, 2, 48000};
+  std::array<vtr::signal_filter::section_coefficients, 4> made{};
+  REQUIRE(wav_app::prepare(format, *c, made));
+  const auto wanted = vtr::contour::filters_for(48000, *c->listener);
+  REQUIRE(wanted);
+  for (std::size_t i = 0; i < made.size(); ++i)
+    CHECK(made[i].b0 == (*wanted)[i].b0 && made[i].a1 == (*wanted)[i].a1 &&
+          made[i].a2 == (*wanted)[i].a2);
+  const auto slow = wav_app::prepare({vtr::wav::format::pcm_s16, 2, 9999}, *c, made);
+  REQUIRE(!slow);
+  CHECK(slow.error().code == wav_app::error::unsupported_rate);
+}
 TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled limits") {
   auto c = wav_app::parse(
       "dynamics_amount=.75\ndynamics_frequency_hz=90\ndynamics_q=1.1\n"
