@@ -232,6 +232,41 @@ TEST_CASE("quic misbehaviour: reserved header bits set are PROTOCOL_VIOLATION") 
   CHECK(e.server_failed(transport_error::protocol_violation));
 }
 
+TEST_CASE("quic misbehaviour: either reserved bit of a short header is PROTOCOL_VIOLATION, "
+          "told to the peer (17.3.1)") {
+  for (const std::uint8_t reserved : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
+    established<> e;
+    e.to_server(hex("01"), reserved);
+    CHECK(e.server_failed(transport_error::protocol_violation));
+    CHECK(e.client_told(transport_error::protocol_violation));
+  }
+  established<> e;
+  e.to_server(hex("01"), 0); // the twin: clear bits, taken
+  CHECK(e.h.server.state() == conn_state::established);
+}
+
+TEST_CASE("quic misbehaviour: the CONNECTION_CLOSE for an unknown or forbidden frame names its "
+          "type (12.4, 19.19)") {
+  // Unknown types of one, two and four bytes; frames only a server sends (19.7, 19.20).
+  const std::pair<const char*, std::uint64_t> table[] = {
+      {"1f", 0x1f}, {"4021", 0x21}, {"80003fff", 0x3fff}, {"1e", 0x1e}, {"070102", 0x07},
+  };
+  for (const auto& [payload, type] : table) {
+    established<> e;
+    auto down = sniff(e, dir::to_client);
+    e.h.tap = std::ref(down);
+    e.to_server(hex(payload));
+    CHECK_EQ(e.h.server.close_reason().frame, type);
+    REQUIRE(e.h.settle(time::milliseconds(50)));
+    const auto closes = down.of(frame_type::connection_close);
+    REQUIRE(!closes.empty());
+    CHECK_EQ(closes[0].second.frame_kind, type);
+    const auto want =
+        type <= 0x1e ? transport_error::protocol_violation : transport_error::frame_encoding_error;
+    CHECK_EQ(closes[0].second.error_code, static_cast<std::uint64_t>(want));
+  }
+}
+
 TEST_CASE("quic misbehaviour: a packet with no frames is PROTOCOL_VIOLATION") {
   established<> e;
   e.to_server({});

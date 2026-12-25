@@ -80,15 +80,17 @@ struct mid_handshake {
   mid_handshake(const mid_handshake&) = delete;
   mid_handshake& operator=(const mid_handshake&) = delete;
 
-  void initial_to_server(std::span<const std::byte> f, std::uint64_t pn = 7) {
+  void initial_to_server(std::span<const std::byte> f, std::uint64_t pn = 7,
+                         std::uint8_t reserved = 0) {
     net.inject(dir::to_server, seal_packet(write, packet_type::initial, net.client.original_dcid(),
-                                           first.scid, pn, f, 1200));
+                                           first.scid, pn, f, 1200, false, reserved));
   }
-  void handshake_to_server(std::span<const std::byte> f, std::uint64_t pn = 7) {
+  void handshake_to_server(std::span<const std::byte> f, std::uint64_t pn = 7,
+                           std::uint8_t reserved = 0) {
     packet_key k;
     REQUIRE(k.install(cipher_suite::aes128_gcm_sha256, net.ctls.secret(level::handshake, true)));
-    net.inject(dir::to_server,
-               seal_packet(k, packet_type::handshake, server_scid, first.scid, pn, f, 1200));
+    net.inject(dir::to_server, seal_packet(k, packet_type::handshake, server_scid, first.scid, pn,
+                                           f, 1200, false, reserved));
   }
   bool server_violation(std::uint64_t frame) const {
     return net.server.close_reason().code ==
@@ -312,6 +314,43 @@ TEST_CASE("quic handshake: frames Initial and Handshake packets do not allow are
   CHECK(ok.net.server.state() == conn_state::handshaking);
   ok.initial_to_server(frames([](writer& w) { write_connection_close(w, false, 1, 0, {}); }), 8);
   CHECK(ok.net.server.state() == conn_state::draining);
+}
+
+TEST_CASE("quic handshake: reserved bits set in an Initial or Handshake packet are "
+          "PROTOCOL_VIOLATION (17.2)") {
+  for (const std::uint8_t reserved : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
+    mid_handshake m;
+    m.initial_to_server(hex("01"), 7, reserved);
+    CHECK(m.server_violation(0));
+  }
+  {
+    mid_handshake m(true);
+    m.handshake_to_server(hex("01"), 7, 2);
+    CHECK(m.server_violation(0));
+  }
+  // The twin: both bits clear, the same packet is taken.
+  mid_handshake m;
+  m.initial_to_server(hex("01"));
+  CHECK(m.net.server.state() == conn_state::handshaking);
+}
+
+TEST_CASE("quic handshake: an Initial or Handshake packet with no frames is PROTOCOL_VIOLATION "
+          "(12.4)") {
+  {
+    // The datagram is padded after the packet, which has no frames at all.
+    mid_handshake m;
+    auto d = seal_packet(m.write, packet_type::initial, m.net.client.original_dcid(), m.first.scid,
+                         7, {});
+    d.resize(1200);
+    m.net.inject(dir::to_server, d);
+    CHECK(m.server_violation(0));
+  }
+  mid_handshake m(true);
+  packet_key k;
+  REQUIRE(k.install(cipher_suite::aes128_gcm_sha256, m.net.ctls.secret(level::handshake, true)));
+  m.net.inject(dir::to_server,
+               seal_packet(k, packet_type::handshake, m.server_scid, m.first.scid, 7, {}));
+  CHECK(m.server_violation(0));
 }
 
 TEST_CASE("quic handshake: a ClientHello that fails to build sends no packet (RFC 9001 4.8)") {
