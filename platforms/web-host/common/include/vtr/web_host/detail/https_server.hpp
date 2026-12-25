@@ -69,9 +69,8 @@ struct https_server<Listener, Frames, Reports, Versions, Provider>::plain_policy
       bool started = false;
       try {
         started = http::spawn_started(
-            spawner,
-            run_plain<Stream>(std::allocator_arg, frames, std::move(accepted), timers, conn_pool,
-                              resp_pool, handler, cfg, stats, self.budget_, *self.memory_, stop));
+            spawner, run_plain<Stream>(std::allocator_arg, frames, std::move(accepted), timers,
+                                       conn_pool, resp_pool, handler, cfg, stats, self, stop));
       } catch (const vtr::out_of_space&) {
       }
       if (started)
@@ -140,12 +139,27 @@ template <io::stream_listener Listener, class Frames, class Reports, class Versi
 template <class Stream, class Timers, class Handler>
 vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run_plain(
     std::allocator_arg_t, Frames& f, Stream&& in, Timers& t, buffer_pool& cp, buffer_pool& rp,
-    Handler& h, const http::server_config& cfg, http::server_stats& st, connection_budget& b,
-    alloc::arena_memory& memory, io::cancel_token stop) {
+    Handler& h, const http::server_config& cfg, http::server_stats& st, https_server& self,
+    io::cancel_token stop) {
   Stream s = std::move(in);
   bool refused = false;
-  {
-    http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f, memory);
+  if constexpr (reports_anything<Reports>) {
+    // The event log follows the connection (delivery.hpp): a handler copy for it.
+    connection_watch conn;
+    self.connection_started(conn, s, false);
+    Handler served = handler_for(h, conn);
+    {
+      http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, served, cfg, st, f,
+                                                          *self.memory_);
+      try {
+        co_await c.run(stop);
+      } catch (const vtr::out_of_space&) { // a frame the connection needed was refused
+        refused = true;
+      }
+    }
+    self.connection_ended(conn);
+  } else {
+    http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f, *self.memory_);
     try {
       co_await c.run(stop);
     } catch (const vtr::out_of_space&) { // a frame the connection needed was refused
@@ -157,8 +171,25 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     s.close();
   }
   --st.active;
-  b.release(connection_budget::plain);
+  self.budget_.release(connection_budget::plain);
   st.accept_gate.connection_ended();
+}
+
+template <io::stream_listener Listener, class Frames, class Reports, class Versions, class Provider>
+template <class Stream>
+void https_server<Listener, Frames, Reports, Versions, Provider>::connection_started(
+    connection_watch& conn, const Stream& transport, bool secure) const noexcept {
+  io::ipv6_address peer{};
+  if constexpr (http::peer_stream<Stream>)
+    peer = io::ipv6_endpoint(transport.peer_endpoint()).address();
+  reports_.events->connection_started(conn, peer, secure);
+  conn.follow(transport);
+}
+
+template <io::stream_listener Listener, class Frames, class Reports, class Versions, class Provider>
+void https_server<Listener, Frames, Reports, Versions, Provider>::connection_ended(
+    connection_watch& conn) const noexcept {
+  reports_.events->connection_ended(conn);
 }
 
 template <io::stream_listener Listener, class Frames, class Reports, class Versions, class Provider>
@@ -220,21 +251,32 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
   {
     // Whether the handshake completed, and its operation in the event log (decision 0244): an
     // empty token without one, which then takes no byte beside the flag in this frame.
+    // With the event log also the connection it follows (delivery.hpp), the handshake's
+    // parent, and the handler's copy for it.
+    struct no_connection {};
+    struct no_handler {};
+    constexpr bool followed = reports_anything<Reports>;
     struct handshake_outcome {
       bool ok = false;
       [[no_unique_address]] decltype(self.reports_.handshake_started(io::ipv6_address{})) op;
+      [[no_unique_address]] std::conditional_t<followed, connection_watch, no_connection> conn;
+      [[no_unique_address]] std::conditional_t<followed, std::optional<Handler>, no_handler> served;
     } shake;
-    if constexpr (reports_anything<Reports>) {
+    if constexpr (followed) {
       io::ipv6_address peer{};
       if constexpr (http::peer_stream<stream_type>)
         peer = io::ipv6_endpoint(in.peer_endpoint()).address();
-      shake.op = self.reports_.handshake_started(peer);
+      self.reports_.events->connection_started(shake.conn, peer, true);
+      shake.op = self.reports_.handshake_started(peer, &shake.conn);
+      shake.served.emplace(handler_for(h, shake.conn));
     }
     sl.conn.emplace(self.tls_cfg_, sl.storage);
     // `in` moves into the slot before the first suspension (https.hpp's run_* comment).
     auto& state =
         sl.state.emplace(*sl.conn, std::move(in),
                          tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
+    if constexpr (followed)
+      shake.conn.follow(state.transport());
     {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
@@ -284,13 +326,14 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
       try {
         if constexpr (!std::is_same_v<Versions, h1_only>) {
           if (sl.conn->alpn() == "h2") { // RFC 9113 3.2: HTTP/2 from the first octet
-            co_await self.versions_.serve(ts, t, cp, rp, h, *self.memory_, stop);
+            co_await self.versions_.serve(ts, t, cp, rp, handler_of(h, shake.served), *self.memory_,
+                                          stop);
             served = true;
           }
         }
         if (!served) {
-          http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f,
-                                                                    *self.memory_);
+          http::connection<decltype(ts), Timers, Handler, Frames> c(
+              ts, t, cp, rp, handler_of(h, shake.served), cfg, st, f, *self.memory_);
           co_await c.run(stop);
         }
       } catch (const vtr::out_of_space&) {
@@ -305,6 +348,8 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
                                        state.peer_failed());
       }
     }
+    if constexpr (followed)
+      self.connection_ended(shake.conn);
     state.close();
     co_await state.quiesce(); // the last send is done with the slot's buffers
     sl.state.reset();

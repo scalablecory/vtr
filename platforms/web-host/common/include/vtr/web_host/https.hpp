@@ -55,6 +55,7 @@
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web_host/crypto_features.hpp>
+#include <vtr/web_host/delivery.hpp>
 #include <vtr/web_host/limits.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -451,10 +452,36 @@ private:
                                       vtr::lease&& reply_in, const http::server_config& cfg,
                                       http::server_stats& st, io::cancel_token stop);
   template <class Stream, class Timers, class Handler>
-  static vtr::task<void>
-  run_plain(std::allocator_arg_t, Frames& f, Stream&& in, Timers& t, buffer_pool& cp,
-            buffer_pool& rp, Handler& h, const http::server_config& cfg, http::server_stats& st,
-            connection_budget& b, alloc::arena_memory& memory, io::cancel_token stop);
+  static vtr::task<void> run_plain(std::allocator_arg_t, Frames& f, Stream&& in, Timers& t,
+                                   buffer_pool& cp, buffer_pool& rp, Handler& h,
+                                   const http::server_config& cfg, http::server_stats& st,
+                                   https_server& self, io::cancel_token stop);
+  // With the event log, a connection it follows (delivery.hpp): its operation started, from
+  // `peer` (the stream's, when it knows it), its acknowledgment read from `transport` (the TCP
+  // stream under it); connection_ended ends both.
+  template <class Stream>
+  void connection_started(connection_watch& conn, const Stream& transport,
+                          bool secure) const noexcept;
+  void connection_ended(connection_watch& conn) const noexcept;
+  // `h` for one connection the event log follows: its with_connection copy, when it has one
+  // (a logged_handler), else a copy of it.
+  template <class Handler>
+  static Handler handler_for(Handler& h, connection_watch& conn) noexcept {
+    if constexpr (requires { h.with_connection(conn); })
+      return h.with_connection(conn);
+    else
+      return h;
+  }
+  // The handler run_tls serves: the copy for its connection when the event log follows it,
+  // else `h`.
+  template <class Handler>
+  static Handler& handler_of(Handler& /*h*/, std::optional<Handler>& copy) noexcept {
+    return *copy;
+  }
+  template <class Handler, class None>
+  static Handler& handler_of(Handler& h, None& /*no copy*/) noexcept {
+    return h;
+  }
   template <class Timers, class Handler>
   static vtr::task<void> run_tls(std::allocator_arg_t, Frames& f, stream_type&& in, slot_type& sl,
                                  https_server& self, Timers& t, buffer_pool& cp, buffer_pool& rp,

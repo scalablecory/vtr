@@ -107,8 +107,10 @@ public:
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
-  // The drain until `stop`; with a display, its paint task beside it.
+  // The drain until `stop`; beside it the task that ends requests once their responses are
+  // acknowledged (delivery.hpp) and, with a display, its paint task.
   vtr::task<void> run(io::cancel_token stop) {
+    running_->ex.spawn(events_.deliveries().run(running_->ex, stop));
     if constexpr (zoned) {
       if (screen_.opened())
         running_->ex.spawn(screen_.paint(running_->ex, *this, stop));

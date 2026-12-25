@@ -74,6 +74,12 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   const auto* fetched = find(log::kind::done, "I http 200 ");
   const auto* found = find(log::kind::done, "I dns upstream.test → 10.0.0.3 ");
   const auto* answered = find(log::kind::done, "I http 10.0.0.4 GET /fetch HTTP/1.1 200 ");
+  const auto* connection = find(log::kind::start, "I net > HTTP connection from 10.0.0.4");
+  const auto* closed = find(log::kind::done, "I net closed after 1 requests ");
+  REQUIRE(connection != nullptr);
+  REQUIRE(closed != nullptr);
+  CHECK_EQ(connection->parent, 0u);
+  CHECK_EQ(closed->id, connection->id);
   REQUIRE(request != nullptr);
   REQUIRE(fetch != nullptr);
   REQUIRE(lookup != nullptr);
@@ -82,7 +88,8 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   REQUIRE(found != nullptr);
   REQUIRE(answered != nullptr);
   CHECK(request->id != 0);
-  CHECK_EQ(request->parent, 0u);
+  CHECK_EQ(request->parent, connection->id); // a request is its connection's child
+  CHECK(answered < closed);
   CHECK_EQ(fetch->parent, request->id); // the handler's web::cause
   CHECK(fetch->id != request->id);
   CHECK(lookup->id != fetch->id);
@@ -95,6 +102,39 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   // The fetch ends inside the request: its end before the request's.
   CHECK(fetched < answered);
   CHECK(request < fetch);
+}
+
+TEST_CASE("hello-web events twin: a request ends when its response is acknowledged, not when "
+          "it is queued, and its line says it is sending meanwhile") {
+  // 40 ms each way: the response reaches the client 40 ms after it is queued, and its
+  // acknowledgment comes back 40 ms later.
+  constexpr duration one_way = milliseconds(40);
+  twin t(1, sim::link_config{.latency = one_way});
+  CHECK_EQ(t.request("/").code, 200);
+  // The client has the response; its acknowledgment is still on the way.
+  (void)t.sim.run_until([] { return false; }, milliseconds(200));
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const hello_twin::logged_op* request = nullptr;
+  const hello_twin::logged_op* sending = nullptr;
+  const hello_twin::logged_op* answered = nullptr;
+  for (const hello_twin::logged_op& op : ops) {
+    if (op.what == log::kind::start && op.line.starts_with("I http > 10.0.0.4 GET / HTTP/1.1"))
+      request = &op;
+    else if (request != nullptr && op.id == request->id && op.what == log::kind::progress)
+      sending = &op;
+    else if (request != nullptr && op.id == request->id && op.what == log::kind::done)
+      answered = &op;
+  }
+  REQUIRE(request != nullptr);
+  REQUIRE(sending != nullptr);
+  REQUIRE(answered != nullptr);
+  CHECK(sending->line.starts_with("I http ~ sending 200"));
+  CHECK(answered->line.starts_with("I http 10.0.0.4 GET / HTTP/1.1 200 "));
+  // The round trip from the response queued to its acknowledgment, and no more than one look
+  // of the deliveries' task later.
+  CHECK(answered->elapsed >= one_way + one_way);
+  CHECK(answered->elapsed < one_way + one_way + milliseconds(20));
 }
 
 TEST_CASE("hello-web events twin: the event log's ring drops nothing while fetching requests "

@@ -162,6 +162,13 @@ std::optional<std::size_t> tcp_stream::urgent_offset() const noexcept {
   return c ? c->c.urgent_offset() : std::nullopt;
 }
 
+std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (c == nullptr)
+    return std::nullopt;
+  return marks{.written = c->c.written_mark(), .acknowledged = c->c.acknowledged_mark()};
+}
+
 io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
   auto* c = s_ ? s_->conn(id_) : nullptr;
   return c ? c->remote : io::ipv4_endpoint{};

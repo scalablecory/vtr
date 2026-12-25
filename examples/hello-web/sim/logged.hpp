@@ -63,6 +63,7 @@ struct logged_op {
   std::uint32_t id = 0;
   std::uint32_t parent = 0;
   std::string line;
+  vtr::time::duration elapsed{}; // since its start (0 for the start itself)
 };
 
 // Every operation record `recording` holds, oldest first (events left out).
@@ -77,7 +78,8 @@ std::vector<logged_op> logged_ops(const Recording* recording) {
     out.push_back(logged_op{.what = r.kind(),
                             .id = r.op_id(),
                             .parent = r.parent(),
-                            .line = logged_line_of(*recording, i)});
+                            .line = logged_line_of(*recording, i),
+                            .elapsed = r.at - r.started()});
   }
   return out;
 }

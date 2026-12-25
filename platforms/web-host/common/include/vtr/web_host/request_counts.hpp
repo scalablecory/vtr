@@ -24,6 +24,8 @@
 
 namespace vtr::web_host {
 
+class connection_watch; // <vtr/web_host/delivery.hpp>
+
 // The counts: one row per HTTP version (index 0 HTTP/1.x, 1 HTTP/2, 2 HTTP/3), one column
 // per status class (index 0 for 1xx to 4 for 5xx).
 struct request_counts {
@@ -50,14 +52,23 @@ public:
   // The event log's operation for the request (decision 0244), which this passes back.
   using op_type = decltype(std::declval<Events&>().request_started(
       std::declval<const http::request_head&>(), std::declval<const io::ipv6_address&>()));
+  // `conn`: the connection the event log follows the request on (request_log.hpp), passed
+  // on when the events take one.
   [[nodiscard]] op_type request_started(const http::request_head& head,
-                                        const io::ipv6_address& peer) noexcept {
-    return inner_->request_started(head, peer);
+                                        const io::ipv6_address& peer,
+                                        connection_watch* conn = nullptr) noexcept {
+    if constexpr (requires { inner_->request_started(head, peer, conn); })
+      return inner_->request_started(head, peer, conn);
+    else
+      return inner_->request_started(head, peer);
   }
   void request(op_type& op, const http::request_head& head, const io::ipv6_address& peer,
-               std::uint16_t status) noexcept {
+               std::uint16_t status, connection_watch* conn = nullptr) noexcept {
     counts_.count(head.version_major, status);
-    inner_->request(op, head, peer, status);
+    if constexpr (requires { inner_->request(op, head, peer, status, conn); })
+      inner_->request(op, head, peer, status, conn);
+    else
+      inner_->request(op, head, peer, status);
   }
   void request_failed(op_type& op, const http::request_head& head,
                       const io::ipv6_address& peer) noexcept {

@@ -51,7 +51,9 @@
 // resolver that reports; the UEFI host's lease_resolver reports itself.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -248,6 +250,25 @@ struct events_reports {
     events->link_local(args...);
   }
 };
+
+// A web::fetch_status as a failed fetch's end names it, by its value: the order of
+// libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
+template <class Status>
+[[nodiscard]] constexpr std::string_view describe_fetch(Status status) noexcept {
+  constexpr std::string_view names[] = {"ok",
+                                        "name not found",
+                                        "resolver timed out",
+                                        "resolver failed",
+                                        "connect failed",
+                                        "bad response",
+                                        "too large",
+                                        "timed out",
+                                        "no resources",
+                                        "canceled",
+                                        "invalid request"};
+  const auto at = static_cast<std::size_t>(status);
+  return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
+}
 
 // The fetcher's report to `events` (a host_events, which must outlive every get): `Hook` is
 // web::fetch_hook (<vtr/web/fetch.hpp>, which the hosts that fetch include), a template

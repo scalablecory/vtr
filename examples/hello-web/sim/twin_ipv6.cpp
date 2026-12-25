@@ -190,10 +190,11 @@ TEST_CASE("hello-web IPv6 twin: on a dual-stack link the host forms its SLAAC ad
   CHECK_EQ(over4.second, R"({"id":1,"name":"serve"})"sv);
   // The request lines name the peer: the client's IPv6 address, compressed; the mapped
   // IPv4 client as IPv4.
-  // The ends (a request's start, "I http > ...", names the same peer).
+  // The ends (a request's start, "I http > ...", names the same peer; its "sending" step,
+  // "I http ~ ...", none).
   std::vector<std::string> lines6;
   for (std::string& line : t.logged_lines("I http "))
-    if (!line.starts_with("I http > "))
+    if (!line.starts_with("I http > ") && !line.starts_with("I http ~ "))
       lines6.push_back(std::move(line));
   REQUIRE(lines6.size() == 2u);
   const std::string_view first = lines6[0];

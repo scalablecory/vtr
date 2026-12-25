@@ -7,7 +7,7 @@
 //                 through the host's fetcher (502 when the fetch fails)
 //   /fetch/fail   an awaited route that throws once its fetch ends
 //   /ticks        an events route (web::events): three events, then the stream's end
-//   /log          the live log (web::live_log, a ring of 8 lines)
+//   /log          the live log (web::live_log, a ring of 16 lines)
 //
 // So its twin (sim/events_twin_test.cpp) sees an awaited answer logged once with its status
 // or its throw, an events route streamed through the host's logged handler and logged when
@@ -87,9 +87,10 @@ using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
                         web::events<"/log", web::log_stream>>;
 
 // The live log's ring: small, so a stream falls behind a burst of a few requests, but as
-// large as one request's records (a fetching request's start, its fetch's and its lookup's
-// starts and ends, the fetch's progress and the request's end), which one drain writes.
-constexpr web::live_log live{.records = 8};
+// large as one connection's records (its start and end, a fetching request's start, its
+// fetch's and its lookup's starts and ends, the fetch's progress, the request's "sending"
+// and its end), which one drain writes, and two such requests' lines.
+constexpr web::live_log live{.records = 16};
 
 int vtr::platform::app_main() noexcept {
   namespace credentials = web_app::credentials;

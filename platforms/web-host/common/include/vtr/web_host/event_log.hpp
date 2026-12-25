@@ -91,6 +91,7 @@
 #include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
+#include <vtr/web_host/delivery.hpp>
 #include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -443,24 +444,6 @@ public:
     return lg_.template resume<log::level::info, log::cat::http>(log::op_parts{
         .id = trace.id, .parent = trace.parent, .started = time::instant{trace.started_ns}});
   }
-  // A web::fetch_status as a failed fetch's end names it, by its value: the order of
-  // libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
-  template <class Status>
-  [[nodiscard]] static constexpr std::string_view describe_fetch(Status status) noexcept {
-    constexpr std::string_view names[] = {"ok",
-                                          "name not found",
-                                          "resolver timed out",
-                                          "resolver failed",
-                                          "connect failed",
-                                          "bad response",
-                                          "too large",
-                                          "timed out",
-                                          "no resources",
-                                          "canceled",
-                                          "invalid request"};
-    const auto at = static_cast<std::size_t>(status);
-    return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
-  }
 
   // A query type as a lookup's start names it.
   [[nodiscard]] static constexpr std::string_view type_text(std::uint16_t type) noexcept {
@@ -472,39 +455,62 @@ public:
   // with the status, so the end alone is the whole request line; both fitted to the console
   // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
   // 5xx (warning) and for a throw (error, "threw: 500"). The console adds the elapsed time.
+  // On a connection the events follow (`conn`, delivery.hpp), a request is its child, and its
+  // end waits for its response's acknowledgment when the transport tells it: the answer is
+  // a progress record ("sending" and the status) and the end follows (request_delivered),
+  // the same end as above, its elapsed time the delivered response's.
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
-                                           const io::ipv6_address& peer) noexcept {
+                                           const io::ipv6_address& peer,
+                                           connection_watch* conn = nullptr) noexcept {
     request_op op;
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
+    if (conn != nullptr)
+      ++conn->requests;
     fitted_request(head, peer, 0,
                    [&](const auto& who, std::string_view method, std::string_view target,
                        std::string_view version) {
                      op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
-                         who, method, target, version);
+                         parent, who, method, target, version);
                    });
     return op;
   }
   void request(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
-               std::uint16_t status) noexcept {
-    ++requests_;
-    fitted_request(head, peer, status_columns,
-                   [&](const auto& who, std::string_view method, std::string_view target,
-                       std::string_view version) {
-                     if (status >= 500)
-                       op.template failed<log::level::warning, request_text>(who, method, target,
-                                                                             version, status);
-                     else if (status >= 400)
-                       op.template done<log::level::notice, request_text>(who, method, target,
-                                                                          version, status);
-                     else
-                       op.template done<request_text>(who, method, target, version, status);
-                   });
-  }
-  void request_failed(request_op& op, const http::request_head& head,
-                      const io::ipv6_address& peer) noexcept {
+               std::uint16_t status, connection_watch* conn = nullptr) noexcept {
+    if (conn != nullptr && conn->holds() && op.open()) {
+      if (held_request* held = deliveries_.hold(*conn)) {
+        fitted_request(head, peer, request_status_columns,
+                       [&](const auto&, std::string_view method, std::string_view target,
+                           std::string_view version) { held->keep(method, target, version); });
+        held->peer = peer;
+        held->status = status;
+        op.template progress<"sending {status}">(status);
+        held->op = parts_of(std::move(op));
+        return;
+      }
+    }
     ++requests_;
     fitted_request(
-        head, peer, threw_columns,
+        head, peer, request_status_columns,
+        [&](const auto& who, std::string_view method, std::string_view target,
+            std::string_view version) { request_end(op, who, method, target, version, status); });
+  }
+  // A held request's end (deliveries, once its response is acknowledged or its connection
+  // closed).
+  void request_delivered(const held_request& held) noexcept {
+    ++requests_;
+    request_op op = resumed<log::cat::http>(held.op);
+    if (held.peer.is_v4_mapped())
+      request_end(op, held.peer.v4(), held.method(), held.target_text(), held.version(),
+                  held.status);
+    else
+      request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
+  }
+  void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
+                      const connection_watch* /*conn*/ = nullptr) noexcept {
+    ++requests_;
+    fitted_request(
+        head, peer, request_threw_columns,
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) {
           op.template failed<log::level::error, "{peer} {method} {target} {version} threw: 500">(
@@ -518,11 +524,35 @@ public:
   // on the hosts, whose servers configure none (they serve any name), so it is not shown;
   // the name the client sent is not kept past its ClientHello.
   using handshake_op = log::operation<logger_type, log::level::info, log::cat::tls>;
-  [[nodiscard]] handshake_op handshake_started(const io::ipv6_address& peer) noexcept {
+  [[nodiscard]] handshake_op handshake_started(const io::ipv6_address& peer,
+                                               const connection_watch* conn = nullptr) noexcept {
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
     if (peer.is_v4_mapped())
-      return lg_.template start<log::cat::tls, "handshake from {peer}">(peer.v4());
-    return lg_.template start<log::cat::tls, "handshake from {peer}">(peer);
+      return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer.v4());
+    return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer);
   }
+
+  // A server connection is an operation in category net (delivery.hpp; its requests, its
+  // children, are http's, which counts them as served), from its accept (`secure`: on the
+  // HTTPS port) to its close, whose end counts its requests; held request ends end with it.
+  void connection_started(connection_watch& conn, const io::ipv6_address& peer,
+                          bool secure) noexcept {
+    log::operation<logger_type, log::level::info, log::cat::net> op;
+    const std::string_view port = secure ? std::string_view("HTTPS") : std::string_view("HTTP");
+    if (peer.is_v4_mapped())
+      op = lg_.template start<log::cat::net, "{port} connection from {peer}">(port, peer.v4());
+    else
+      op = lg_.template start<log::cat::net, "{port} connection from {peer}">(port, peer);
+    conn.op = parts_of(std::move(op));
+  }
+  void connection_ended(connection_watch& conn) noexcept {
+    deliveries_.closed(conn);
+    auto op = resumed<log::cat::net>(conn.op);
+    conn.op = {};
+    op.template done<"closed after {n} requests">(conn.requests);
+  }
+  // The ends held for delivery (delivery.hpp), and the task a host runs to end them.
+  [[nodiscard]] web_host::deliveries<host_events>& deliveries() noexcept { return deliveries_; }
   void handshake(handshake_op& op, std::string_view /*server_name*/,
                  std::string_view alpn) noexcept {
     op.template done<"handshake, ALPN {alpn}">(alpn.empty() ? std::string_view("(none)") : alpn);
@@ -859,6 +889,18 @@ private:
   }
 
   static constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
+  // A request's end (the comment above request_started): `who` the peer as the line shows it.
+  template <class Who>
+  static void request_end(request_op& op, const Who& who, std::string_view method,
+                          std::string_view target, std::string_view version,
+                          std::uint16_t status) noexcept {
+    if (status >= 500)
+      op.template failed<log::level::warning, request_text>(who, method, target, version, status);
+    else if (status >= 400)
+      op.template done<log::level::notice, request_text>(who, method, target, version, status);
+    else
+      op.template done<request_text>(who, method, target, version, status);
+  }
   // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
   template <log::level L, class Change>
   void address_lines(const Change& change, std::string_view hostname) noexcept {
@@ -902,33 +944,12 @@ private:
   static constexpr log::message_text lost_text{"{name}.local no longer advertises {addr}"};
   // The link-local line (link_local): the address and what happened to it (describe).
   static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
-  static constexpr std::size_t status_columns = 3; // "200"
-  static constexpr std::size_t threw_columns = 10; // "threw: 500"
-  // An operation line's mark, id and an end's elapsed time: "< #12345 (999 ms) ".
-  static constexpr std::size_t operation_columns = 18;
-
-  // A request's fields fitted to the console, given to `emit(peer, method, target, version)`
-  // (the peer an io::ipv4_address when mapped, else the io::ipv6_address): what follows
-  // the version is `outcome_columns` wide (the status, "threw: 500", or nothing), and the
-  // operation's mark, id and elapsed time take operation_columns; the method and then the
-  // target are shortened when the line would not fit message_columns. A start fits as its
-  // done end would (status_columns), so both show the same target.
+  // A request's fields fitted to the console (request_line.hpp's fitted_request).
   template <class Emit>
   static void fitted_request(const http::request_head& head, const io::ipv6_address& peer,
                              std::size_t outcome_columns, const Emit& emit) noexcept {
-    const std::string_view version = head.version_text();
-    if (outcome_columns == 0)
-      outcome_columns = status_columns;
-    const std::size_t fixed = peer_columns(peer) + version.size() + outcome_columns +
-                              operation_columns + 4; // four spaces between five fields
-    const fitted_text method(head.method, method_columns, log::text_capacity - version.size());
-    const std::size_t used = fixed + method.columns();
-    const fitted_text target(head.target, used < message_columns ? message_columns - used : 0,
-                             log::text_capacity - version.size() - method.view().size());
-    if (peer.is_v4_mapped())
-      emit(peer.v4(), method.view(), target.view(), version);
-    else
-      emit(peer, method.view(), target.view(), version);
+    web_host::fitted_request(head.method, head.target, head.version_text(), peer, outcome_columns,
+                             emit);
   }
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when
@@ -968,6 +989,7 @@ private:
   ntp_sync sync_{};                   // the last adjustment (`ago` unused); set by ntp_adjusted
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
+  web_host::deliveries<host_events> deliveries_{*this}; // request ends held for delivery
 };
 
 } // namespace vtr::web_host

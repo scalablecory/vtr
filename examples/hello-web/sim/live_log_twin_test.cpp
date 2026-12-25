@@ -1,5 +1,5 @@
 // hello_web_events (tests/events_app.cpp) on the simulated web host, its live log
-// (web::live_log at /log, a ring of 8 lines): records streamed in order as the console
+// (web::live_log at /log, a ring of 16 lines): records streamed in order as the console
 // colours them, ids and Last-Event-ID's resumption, a stalled reader's dropped lines, a
 // client that goes, and readers stalled at the TCP level (over HTTP and HTTPS, and one that
 // stops acknowledging) while other connections are served. The site is events_twin.hpp's;

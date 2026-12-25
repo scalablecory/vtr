@@ -157,6 +157,14 @@ public:
   void mark_urgent() noexcept;
   // Readable bytes before the peer's urgent mark, if urgent data is pending.
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
+  // Sequence marks (modulo 2^32) of the bytes written and acknowledged: those written so far
+  // are acknowledged once `acknowledged` reaches this `written`, by serial comparison (an
+  // event log's request ends when its response is delivered). Empty on a closed stream.
+  struct marks {
+    std::uint32_t written = 0;
+    std::uint32_t acknowledged = 0;
+  };
+  [[nodiscard]] std::optional<marks> send_marks() const noexcept;
 
 private:
   friend class stack;
@@ -444,6 +452,9 @@ public:
   void mark_urgent() noexcept { s_.mark_urgent(); }
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept {
     return s_.urgent_offset();
+  }
+  [[nodiscard]] std::optional<tcp_stream::marks> send_marks() const noexcept {
+    return s_.send_marks();
   }
   // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).
   [[nodiscard]] const tcp_stream& v4() const noexcept { return s_; }

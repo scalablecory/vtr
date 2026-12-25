@@ -95,6 +95,8 @@ public:
 
   // The drain, until `stop`.
   vtr::task<void> run(io::cancel_token stop) {
+    // The request ends held until their responses are acknowledged (delivery.hpp).
+    env_->ex->spawn(events_.deliveries().run(*env_->ex, stop));
     return log::drain(events_.logger(), *env_->ex, stop);
   }
 
