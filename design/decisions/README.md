@@ -196,6 +196,7 @@ record needs only its file; the record holds the full status.
 | [0252](0252-a-program-is-its-tasks.md) | A program is its tasks: started, awaited together, limited and stopped in a line | auto-accepted |
 | [0253](0253-numbers-and-text.md) | Numbers and text, in one call each | auto-accepted |
 | [0254](0254-an-effect-for-everything-an-output-plays.md) | An effect for everything that a Windows output plays | proposed |
+| [0256](0256-memory-and-the-core-from-their-examples.md) | Memory and the core, from their examples | proposed |
 
-Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md).
+Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0256](0256-memory-and-the-core-from-their-examples.md).
 <!-- end generated -->

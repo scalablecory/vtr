@@ -1,0 +1,324 @@
+# 0256: Memory and the core, from their examples
+
+- Status: proposed
+- Date: 2026-12-25
+- Phase: 12m (batch 1)
+- Governs: `libraries/core/core/`, `libraries/core/random/`, `libraries/core/telemetry/`,
+  `libraries/core/allocators/`, `libraries/core/gheap/`, `libraries/core/buffer/`,
+  `hal/linux/gheap-linux/`, `hal/windows/allocators-windows/`
+
+## Context
+
+The guides of these six libraries (12l) each end with a list of lines that a program
+should not have to write. Phase 12m asks for the API under which the wanted program can be
+written (the owner, 2026-12-23: "improving the APIs itself from the perspetive of a
+shippable highly concise and understandable example"). This record says which calls
+change, what they cost a program that does not use them, and who has to change.
+
+Bounds: `hello_web` does not grow from what it does not call; today's calls go on
+compiling unless a count of their users is given here; 0096 (what throws), 0119 and 0124
+(leases, exhaustion is answered at once), 0205 (the heap) and 0251 (arenas, pools,
+`append`) stand.
+
+The calls are Claude's. The owner has not asked for them one by one.
+
+### The target programs
+
+One file a library, in its `examples/`, named NAME_target.cpp. They ran on GCC 14 and
+Clang 20 with the same output, against a draft of the headers ("What was tried"). They
+become the guides' first programs.
+
+## Decision
+
+### core
+
+- **1. Codes, names and texts once.** One function beside the enumeration replaces two
+  functions, an object and a lambda.
+
+  ```cpp
+  // before
+  inline constexpr vtr::error_domain domain{"png", [](std::uint16_t code) noexcept {
+    return code == static_cast<std::uint16_t>(error::not_png) ? "not a PNG file"
+                                                              : "the file is cut short"; }};
+  constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }
+  constexpr vtr::errc to_errc(error) noexcept { return vtr::errc::malformed; }
+  // after
+  constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+    return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+  }
+  ```
+
+  The `errc` is the kind's usual one (item 2). A library whose codes differ in it writes
+  `to_errc` beside the list. A value without a text reads "unknown error"; the test helper
+  `vtr/testing/error_texts.hpp` finds one. `domain_of` and `to_errc` stay: 28 components
+  have them, and a `describe` with a `switch` is checked by the compiler for a missing
+  value. The list is for a small library or a program.
+- **2. `raise<Kind>()`** without a code. Six kinds have a usual `errc` (`malformed_data`:
+  `malformed`). `state_conflict` and `connection_failure` have none that would be right,
+  so there the bare call does not compile. It is a default argument, not an overload: a
+  second overload made `&vtr::raise<vtr::io_failure>` ambiguous, which `throw-trace`'s
+  test takes.
+- **3. Checked places:** `load_be32(file, 16)` and `store_be32(buffer, 16, v)`, and the
+  same for 16, 32 and 64 bits in both orders. A place past the end panics: the length was
+  the caller's to check, and a wrong check was a read of other memory before. The pointer
+  forms stay for a parser that has checked its whole header.
+- **4. `load_be64` and `store_be64`.** `crypto`, `hyperv`, `netstack` and `devicetree`
+  each have their own today. They keep them in this batch: other sessions work there.
+- **5. A copied hook is in no list,** and assigning an element leaves its own links alone.
+  This is a defect today: a copy says `linked()`, and erasing it cuts the list.
+- **6. `vtr::auto_unlink_hook`** leaves its list when it is destroyed. It derives from
+  `list_hook`, so `intrusive_list<session>` takes either, and `list_hook` has no
+  destructor as before. A queue has no such hook: to leave one takes the queue and a walk.
+- **7. `for (session& s : list)`,** and over a `const` list. The rule is `for_each`'s: the
+  loop may take the current element out, and no other. For that an iterator reads the next
+  element before the current one is handed out. `for_each` stays.
+- **8. `intrusive_queue` is not copied, and asserts that it is empty when it ends.** Not
+  on the list: a copy compiles today and gives two queues over the same elements, after
+  which the first is not empty and its elements say that they are in no queue. It can be
+  moved (`take()`). The three users are the executor, which asserts the same already, and
+  the immediate I2C and SPI buses.
+
+### random
+
+- **9. `const auto secret = random::make_key(chance);`** throws `io_failure` when the
+  source has nothing. It takes a temporary too: `make_key(random::system_source{})`. The
+  form that returns `bool` stays for a `noexcept` caller and for the 13 calls outside
+  `random`; decision 0096 item 12 wants one form, which 13j's E9 settles.
+- **10. A generator is not copied:** `generator bob = ada;` does not compile, `ada.copy()`
+  does. It is still moved. One that was moved from would repeat what the new one gives;
+  that is documented, and clang-tidy's use-after-move finds it.
+- **11. `dice.between(1, 6)` is an `int`.** Two ends of one type give that type; two
+  types, or `std::uint64_t`, give the `std::int64_t` of today.
+- **12. `std::ranges::shuffle(cards, luck)`** and the standard's distributions take a
+  generator: it has `operator()`, `min` and `max`. `next()` stays. The order that a seed
+  gives is the standard library's affair, so it differs between Linux and Windows; the
+  guide says so, and a test that needs one order everywhere uses `below`.
+- **13. The streams stay as they are.** `generator(secret)` and the program's own
+  `siphash24_words(secret, {n})` still coincide when one key serves both. `derive` cannot
+  coincide with a generator: it hashes two words and a generator one, and the length is
+  part of the hash. The rule remains "one key, one use", and the target program shows
+  `derive`.
+
+### telemetry
+
+- **14. Numbers where they are named:**
+
+  ```cpp
+  // before
+  const telemetry::metric numbers[] = {{"sold", sold}, {"refused", refused},
+                                       telemetry::gauge("free_seats", free_seats)};
+  emit("tickets", numbers);
+  // after
+  emit("tickets", counter("sold", sold), counter("refused", refused),
+       gauge("free_seats", free_seats));
+  ```
+
+  `report` hands each source an emitter that takes both forms, whatever the program's own
+  emitter is. `counter` stays the type it is; a call of it is now a checked constructor.
+- **15. No number changes in silence.** A counter and a peak take an unsigned number, or a
+  constant that is not negative (`{"sold", 7}`). An `int` variable or a fraction does not
+  compile.
+- **16. A signed gauge keeps its sign:** `gauge("freezer_celsius", -18)` prints
+  `-18 gauge`. Text format 3 is format 2 and that line. `accumulate` adds signed gauges as
+  signed. A fraction does not compile: name the unit smaller (`millicelsius`).
+- **17. `telemetry::text(page)`** appends the lines to a `std::string`, or to anything
+  with `append(std::string_view)`.
+- **18. `accumulate` is `[[nodiscard]]`.** No caller in the tree drops the answer.
+- **19. `telemetry::histogram<3> waited{30, 60, 300};`** in a header of its own.
+  `add(45)`, and `report(emit, "popcorn.waited_seconds")` writes counters: `up_to_30`,
+  `up_to_60`, `up_to_300`, `count` and `sum`. Each `up_to` includes the smaller ones, as
+  the word says and as Prometheus counts, and `accumulate` adds them as they are. The
+  steps are fixed when it is made. 56 bytes for three steps; no allocation and no atomic.
+
+### allocators
+
+- **20. A refusal throws `std::bad_alloc`,** from `std_allocator` for every heap and from
+  `memory_resource_adapter`, by way of one cold function. So does a size past the largest
+  request.
+
+  What an image does with it: the standard containers are not there (`<vector>`, `<list>`,
+  `<map>` and `<string>` do not compile without an operating system in GCC 14's library),
+  so only a container of the program's own can meet it. `std::bad_alloc` is in `cxxabi`,
+  and nobody catching it ends in `std::terminate`, a panic as today, with another message.
+  No image and no library uses either adapter.
+- **21. `free_list_heap` is an allocator of the family:** it frees with a size, takes
+  `natural` and alignments above 16 (which it refuses today), and says `owns(p)`.
+- **22. `alloc::first_of<A, B>`:** from A while it has room, then from B; a block goes
+  back to the one that owns it. A needs `owns`. `alloc::global<fast_heap>` is the
+  allocator of a global object without a pointer in each container.
+
+  ```cpp
+  using fast_first = alloc::first_of<alloc::global<fast_heap>, alloc::default_pool>;
+  using sound = std::vector<float, alloc::std_allocator<float, fast_first>>;
+  ```
+
+- **23. `alloc::testing::counting<>`:** blocks and bytes out, requests, and `allow(n)` for
+  a refusal. `coro`'s and `simulation`'s own stay in this batch.
+
+### gheap
+
+- **24. `gheap::heap_over<Pages, Entropy, Policy>`** makes the heap in a line, from two
+  types that can be default constructed. A plain `memory_provider` whose page size is a
+  constant is wrapped in a `mapped_provider` of that size.
+
+  ```cpp
+  using heap = vtr::gheap::heap_over<vtr::alloc::mmap_provider, vtr::random::system_source>;
+  ```
+
+- **25. `heap::footprint()`** is the memory that the heap has from the system now: `held`
+  and `overhead` less `returned`. The guide wanted `stats().in_use`. That name would be
+  read as the bytes in blocks, which `buffer_pool::in_use()` nearly means, and a program
+  that frees a block would ask why the number stayed.
+- **26. A ready heap on Windows:** `vtr::gheap::general_heap` from
+  `<vtr/gheap/windows.hpp>`, in a new component hal/windows/gheap-windows, over a
+  `virtual_provider` that is a `paging_provider`. Its `decommit` is
+  `DiscardVirtualMemory`: the pages leave the process and can be written again at once, as
+  the contract asks. The commit charge stays until the segment goes; `MEM_DECOMMIT` would
+  return it, and the next write would end the program. Large pages need a right that few
+  accounts have, so it offers 4 KiB pages and says so. This item is from Windows'
+  documentation; nothing of it was tried.
+- **27. The bound on kept memory is not changed here.** What to measure is under
+  "Consequences".
+
+### buffer
+
+- **28. `page.prepend(header)`** copies text or bytes in front, with `append`'s rules: too
+  long is a broken contract, a writable `char` array does not compile.
+- **29. `vtr::lease::lend(s.pixels, s)`** calls `s.give_back()` when the lease ends. It
+  has to be `noexcept`, which the call checks. Whoever needs the storage's address keeps
+  the constructor.
+- **30. `vtr::share(std::move(message))`** needs no plan: the 40 bytes go into the room in
+  front, or else into the room behind. With neither it returns an empty slice, and the
+  message is still the caller's. Before, it panicked, and a stranger's full packet could
+  make it. The counter defaults to `local_count`.
+- **31. `chain::push_back(std::move(packet))` leaves a refused packet with the caller.**
+  The parameter is a reference; a copyable slice can still be passed by name.
+- **32. `vtr::line_reader`** is given one lease as its room, whose size is the longest
+  line:
+
+  ```cpp
+  vtr::line_reader lines(longest_line.borrow()); // or a pool's lease
+  auto rest = packet.bytes();
+  while (const auto said = lines.next(rest))
+    answer(*said);
+  if (lines.too_long())
+    hang_up();
+  ```
+
+  A line that lies whole in a packet is a view of it and is not copied; only one that is
+  cut is put together in the room. So it holds its room and 48 bytes, and never a packet:
+  letters that come one by one cannot hold a buffer each, and an empty pool has nothing to
+  refuse after the start. The limit counts the bytes before the line feed, a CR included.
+  A room that is an empty lease refuses every line that has a byte.
+- **33. `io_vector` goes.** It has no caller and no plan item, and `io::gather` has the
+  job.
+- **34. `share` and `chain` stay.** Decision 0053 item 9 keeps slices for one body sent on
+  many connections, and `chain` is the only way to read across leases without a copy.
+  Neither has a user in the tree; the plan's item stays open for a first one. The
+  candidate for `share` is an event stream that sends one text to several viewers; whether
+  hello-web's log page does so was not looked into. Alternative: both go too, 290 lines.
+
+## What it costs, and who changes
+
+| | A program that does not use it | Calls that must change |
+|---|---|---|
+| core 1 to 4 | nothing | none |
+| core 5 to 7 | nothing; the hooks' sizes are the same | none |
+| core 8 | a compare where a queue is destroyed; the executor has it already | none |
+| random 9, 10, 12 | nothing | 1: `random`'s own example, which copies to show the defect |
+| random 11 | at a call with two `int`s, 5 bytes (Clang) or 11 (GCC) | 3 in `dhcp` and `dhcp6` are written with `std::int64_t`, to add no byte to `hello_web`; a mutation entry of `dhcp6` quotes one of the two lines |
+| telemetry 14 to 19 | nothing in `hello_web`, which writes no such lines; the web app's text lines grow by 42 to 63 bytes for the sign | none |
+| allocators 20 to 23 | nothing | none |
+| gheap 24 to 26 | nothing | none |
+| buffer 28 to 32 | nothing | none |
+| buffer 33 | nothing | none outside `buffer`'s test |
+
+No new field, atomic, allocation or global in any object that exists today. "Nothing" is
+read from the code and from object files; no image was built for this record. The first
+build of each library measures `hello_web` with `footprint.py diff`.
+
+## Alternatives
+
+- **Item 1, a code as an object**
+  (`inline constexpr failure_code<malformed_data> not_png{"not a PNG file"};`): shorter
+  still. But a `failure` holds a domain and a number, not a text, so each code would be a
+  domain of its own, and nobody could `switch` over a library's codes. A macro: turned
+  down.
+- **Item 3, throw or an `optional`:** a throw of `malformed_data` would save the check of
+  the length, but `core` cannot know that the bytes are a stranger's; an `optional` moves
+  the check to each call.
+- **Item 5, a hook that cannot be copied:** tried on the tree; one test copies an element
+  (`hal/bcm2835/tests/bcm2835_sdhost_test.cpp`). It would forbid copying the whole
+  element, for one part of it that has a right meaning.
+- **Item 7, a plain iterator:** 8 bytes instead of 16. Taking the current element out
+  would then end the loop in freed links.
+- **Item 9, only the throwing form:** 11 calls in others' components would change now.
+- **Item 10, a move that gives the source a new stream:** two hashes for each move, in
+  every image that passes a generator along.
+- **Item 13, a constant in what they hash:** either a quarter more rounds a draw (10 for
+  8), or two hashes for each generator made. All seeded sequences would change: 58 test,
+  twin and example files make a generator or a seeded source by hand, 245 use the
+  simulator, whose delays are such a sequence, and 144 examples that use either have
+  checked output. How many of them would fail was not measured. No program in the tree
+  uses one key twice.
+- **Item 16, refuse signed numbers:** no byte more in the web app, and nobody could report
+  a temperature.
+- **Item 19, one counter for each range:** adds as well, but a reader has to sum to answer
+  "how many waited a minute at most".
+- **Item 20, the panic of today:** where a stranger chose a length, `resize` ends the
+  server, and every other allocator of a standard container throws.
+- **Item 26, in `allocators-windows`:** it would then need `gheap` and `random-windows`.
+- **Item 30, an allocation for the count:** `buffer` allocates nothing, and a pool's
+  buffer nearly always has the room.
+- **Item 32, lines over a `chain` of leases:** tried twice by the guide's author and
+  broken twice by a reader: a buffer held for each letter, and an answer that depended on
+  the cuts. A callback for each line: the caller could not stop, or await, between two
+  lines.
+- **Item 33, keep it:** 30 lines that nobody uses and everybody reads.
+
+## Consequences
+
+- Order: core, random, telemetry, allocators, gheap with Windows, buffer. `random` throws
+  by item 2, and `gheap`'s guide needs item 20.
+- A mapped provider never gives pages back, so a heap over a board's own pages keeps most
+  of a burst: 322 of 344 MiB with nine of ten pictures gone. `heap_over` cannot change
+  that; it is open in phase 13i ("Memory return"). The target program therefore names
+  Linux's provider.
+- **To be measured before the bound changes** (12m's question on `gheap`; it stays an
+  item): the memory that `gheap_linux_frugal` keeps, with the bound in pages and in bytes;
+  the time and the page faults of the load that swings
+  (`hal/linux/gheap-linux/README.md`); the instructions of a local free, which would have
+  to count bytes; and for returning 4 KiB pages inside a page in use, the free lists'
+  rebuilding, a call and a page.
+- Revisit item 13 if a program is found that needs one key for two uses.
+
+## Evidence
+
+### What was tried
+
+2026-12-25, GCC 14 and Clang 20, against a draft of the headers that is not in the tree.
+
+- **The target programs** compile with `-Wall -Wextra -Wconversion` and print the same
+  with both compilers.
+- **The tree against the draft:** `-fsyntax-only` with Clang of 1256 files of linux-clang
+  (without benchmarks, fuzz targets and the libraries for numbers and media) and of 240 of
+  kvm-x86_64. What failed for the draft: `random_no_chance.cpp`, which copies a generator;
+  one test for each of two choices that were then changed (items 2 and 5); and tests of
+  `ip` and `tls` where a new `vtr::detail` in `endian.hpp` met their own `detail`, so that
+  namespace gets another name. The rest are files that a build generates. The Windows
+  preset was not tried.
+- **The defects,** shown on today's headers: a copy of the second of three elements,
+  erased, leaves 2 in the list; a copied queue, emptied, leaves the first one not empty,
+  and its first element in no queue.
+- **`line_reader`:** every text of up to 7 letters of `a`, CR and LF, each cut in every
+  way, with limits from 0 to 5: 1,007,772 runs agree with a plain reference, also under
+  AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Sizes** (`-O2`, Clang and GCC): `between` with two `int`s 17 to 22 and 21 to 32 bytes,
+  with `std::int64_t` unchanged; `format_line` with GCC 641 to 704, 361 to 403 at `-Os`;
+  `share` 138 to 176 and 183 to 276; a checked load after the program's own check of the
+  length 21 as with pointers, 29 for 25 with GCC.
+- **An image's object file** with one `std_allocator` over the default pool (kvm-x86_64's
+  flags): 11,285 bytes of text with the panic, 10,949 with the throw. Whether an image
+  that throws nowhere else then links the unwinder was not measured.
+- **`heap_over`:** 2,000 pictures of 290 MiB in 344 MiB; with 200 left, 127 MiB over
+  `mmap_provider` and 322 over `pages_provider`, without `give_back()`.
