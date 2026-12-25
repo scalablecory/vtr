@@ -370,8 +370,6 @@ task<void> place<Medium>::look_at_both(std::span<const std::byte> wanted, lease&
   for (unsigned area = 0; area < 2; ++area) {
     sight& copy = seen.area[area];
     co_await look(area, wanted, memory, copy);
-    if constexpr (Medium::is_flash)
-      copy.finished = copy.unreadable; // its marks may be on the same page
     if (!copy.whole)
       co_await look_for_left_marks(area, memory, copy);
   }

@@ -22,26 +22,32 @@ vtr::task<void> put(Disk& disk, std::uint64_t block, std::span<std::byte> bytes)
 
 enum class flushes { yes, no };
 
-// The first block goes last, and only when the others are safe: a computer starts from a disk
-// whose first block says so, and must not find half of a system behind it. When this returns,
-// the power may go.
+// What was written before is safe when this returns.
+template <vtr::io::block_device Disk>
+vtr::task<void> make_safe(Disk& disk, flushes how) {
+  if (how == flushes::no)
+    co_return;
+  const auto safe = co_await disk.flush();
+  safe.value();
+}
+
+// A computer starts from a disk whose first block says so, and must not find half of a system
+// behind it. So that block is emptied before the others change, and written when they are safe.
+// When this returns, the power may go.
 template <vtr::io::block_device Disk>
 vtr::task<void> write_image(Disk& disk, std::span<std::byte> image, flushes how = flushes::yes) {
   const vtr::io::block_geometry shape = disk.geometry();
   const std::uint32_t size = shape.block_size;
   if (image.empty() || image.size() % size != 0 || image.size() / size > shape.block_count)
     throw std::length_error("the image has no whole number of blocks, or more than the disk");
+  std::vector<std::byte> nothing(size);
+  co_await put(disk, 0, nothing);
+  co_await make_safe(disk, how);
   for (std::uint64_t block = 1; block < image.size() / size; ++block)
     co_await put(disk, block, image.subspan(block * size, size));
-  if (how == flushes::yes) {
-    const auto safe = co_await disk.flush();
-    safe.value();
-  }
+  co_await make_safe(disk, how);
   co_await put(disk, 0, image.first(size));
-  if (how == flushes::yes) {
-    const auto safe = co_await disk.flush();
-    safe.value();
-  }
+  co_await make_safe(disk, how);
 }
 
 // How many blocks from `block` on are as in `bytes`, until the first that is not.

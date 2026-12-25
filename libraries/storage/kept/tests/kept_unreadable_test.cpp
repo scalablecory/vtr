@@ -369,7 +369,9 @@ TEST_CASE("kept: in flash the only value that was ever saved is said to be lost,
   CHECK_EQ(c.run(kept.load_or({})).value.celsius, 30);
   CHECK(!kept.may_be_older()); // the other unit is as it was made
   c.bytes[chip::first + 64] ^= std::byte{1};
-  CHECK(!c.run(kept.load()).value.has_value());
+  const auto found = c.run(kept.load());
+  CHECK(found.kind == thrown::none);
+  CHECK(!found.value.has_value());
   CHECK(kept.may_be_older());
 }
 

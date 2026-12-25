@@ -44,28 +44,30 @@ task<void> flush_again(disk_type& disk) { (co_await disk.flush()).value(); }
 struct bench {
   std::vector<std::byte> media = std::vector<std::byte>(16 * 512), cache = media, log = media;
   std::vector<std::byte> image = std::vector<std::byte>(blocks * 512, std::byte{0x42});
-  std::span<const std::byte> rest = std::span<const std::byte>(image).subspan(512);
 };
 } // namespace
 
 TEST_CASE("block guide: an image is on the disk when the writer returns, and no half one starts") {
   int cuts = 0;
   for (unsigned seed = 0; seed < 200; ++seed)
-    for (unsigned cut = 1; cut <= blocks + 1; ++cut) {
+    for (unsigned cut = 1; cut <= blocks + 2; ++cut) {
       bench on;
+      const std::vector<std::byte> old(blocks * 512, std::byte{0x17}); // another system
+      std::ranges::copy(old, on.media.begin());
       disk_type disk({}, on.media, on.cache, on.log);
       disk.cut_power_after_writes(cut, {.seed = seed * 31ull + cut});
       const bool done = run(disk, write_image(disk, on.image));
-      CHECK_EQ(done, cut > blocks);
+      CHECK_EQ(done, cut > blocks + 1);
       if (done)
         disk.power_cut(block::lose_every_unflushed_write);
       disk.power_on();
-      const bool starts = same(disk, 0, on.image) != 0;
-      CHECK(!starts || same(disk, 1, on.rest) == blocks - 1);
-      CHECK(!done || starts);
+      const std::uint64_t is_new = same(disk, 0, on.image), is_old = same(disk, 0, old);
+      CHECK(is_new == 0 || is_new == blocks);
+      CHECK(is_old == 0 || is_old == blocks);
+      CHECK(!done || is_new == blocks);
       cuts += !done;
     }
-  CHECK_EQ(cuts, 1600);
+  CHECK_EQ(cuts, 1800);
 }
 
 TEST_CASE("block guide: after a failed flush a second flush does not help, and a second write does") {
@@ -74,15 +76,15 @@ TEST_CASE("block guide: after a failed flush a second flush does not help, and a
     for (unsigned seed = 0; seed < 50; ++seed) {
       bench on;
       disk_type disk({.seed = seed}, on.media, on.cache, on.log);
+      CHECK(run(disk, write_image(disk, on.image, flushes::no)));
       disk.fail_flushes(true);
-      CHECK(!run(disk, write_image(disk, on.image)));
+      CHECK(!run(disk, flush_again(disk)));
       disk.fail_flushes(false);
-      // What it shows is the image without its first block, whatever it has lost.
-      CHECK_EQ(same(disk, 1, on.rest), blocks - 1);
+      CHECK_EQ(same(disk, 0, on.image), blocks); // it shows all of it, whatever it has lost
       CHECK(run(disk, write_again ? write_image(disk, on.image) : flush_again(disk)));
       disk.power_cut(block::lose_every_unflushed_write);
       disk.power_on();
-      lost[write_again ? 1 : 0] += same(disk, 1, on.rest) != blocks - 1;
+      lost[write_again ? 1 : 0] += same(disk, 0, on.image) != blocks;
     }
   CHECK(lost[0] > 25);
   CHECK_EQ(lost[1], 0);

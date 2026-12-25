@@ -109,10 +109,13 @@ two that confirm it have its rank and 2, and 2 more.
   throws, and nothing is decided from it. When nothing whole is beside it, each call
   throws and nothing is written until `claim()`.
 - **What is left**: the copy of a finished save can go bad later, by itself. `load()` then
-  gives the value before it, and `may_be_older()` is true. On blocks the mark behind the
-  bad copy tells this from a cut, for which it stays false; when the mark cannot be read
-  either, and for an unreadable copy in flash, it is true to be safe. A second loss says
-  nothing: the mark of a finished save goes bad by itself, and the next save is then cut.
+  gives the value before it, and `may_be_older()` is true. The marks behind the bad copy
+  tell this from a cut, for which it stays false: one that ranks above the copy in force is
+  of a finished save. In flash they are looked for all over the erase unit, since the size
+  in a bad copy may be wrong. When a mark cannot be read either, and for an unreadable
+  copy in flash, it is true to be safe. The sweep in flash gave no false alarm, but where
+  reads fail. A second loss says nothing: the marks of a finished save go bad with its
+  copy, or alone, and the next save is then cut.
 - **In flash, no three broken saves in a row lose a value; four can.** This holds for a
   model of the cells and not for a chip: a cell whose write or erase was cut shows at each
   start ones, noise or anything that was written to it since the last whole erase, and
@@ -162,8 +165,9 @@ would, and its memory comes back when the device lets go of it.
   of 4096 with pages of 256, and 3744 with pages of 32.
 - On blocks a place without another `room` is 32 blocks of 512 bytes, or 4 of 4096.
 - A load reads both copies, and in flash the up to 15 mark places of each; then the copy
-  in force once more, so that a device that went away in between is a failure. On blocks
-  it also reads the mark of a copy that is not whole.
+  in force once more, so that a device that went away in between is a failure. For a
+  copy that is not whole it also reads the mark on blocks, and in flash the whole unit: a
+  unit still blank after the first save, or one that a cut left, costs that in each load.
 - A save on blocks is two writes and two flushes, the copy and its mark, after three
   reads; the first one after a start or a failure reads a mark more. In flash a save is
   one erase, the copy and a mark; the first one, two marks more.
@@ -182,8 +186,8 @@ would, and its memory comes back when the device lets go of it.
   the place can read as somebody else's: nothing on the medium tells it from that. It
   takes another `claim()`, so save once where the device is made.
 - **One damaged copy is no failure.** `load()` then gives the value of the other one,
-  which can be older, or none when there was only one. On blocks `may_be_older()` says it;
-  in flash only when the chip failed to read the copy, not when its bytes are wrong.
+  which can be older, or none when there was only one. `may_be_older()` says it, unless all
+  marks of the copy went bad too: then it looks like a save that was cut.
 - **A cached read can hide a disk that is gone.** `load()` gives an older value only after
   it has read that one twice. Where the system answers the second read from its memory, as
   Linux does for a file that is not opened `direct`, a disk that went away in between is
@@ -213,7 +217,7 @@ erase unit, and a type with pointers.
 
 ## Verification
 
-- `kept_test` (51 cases): whose a place is, with `claim()`; places that overlap; versions
+- `kept_test` (53 cases): whose a place is, with `claim()`; places that overlap; versions
   and sizes; damage; copies and marks that cannot be read; a device that fails, lies,
   misreads or goes away; the largest value; pieces; that nothing else is touched. Its
   format cases hold the bytes above, with checksums from zlib.

@@ -51,6 +51,8 @@ int main() {
     disk.fail_writes(5, 1); // from block 5 on, one block
     run(disk, save(disk, image));
     disk.fail_writes(0, 0); // none
+    run(disk, look(disk, image));
+    run(disk, save(disk, image));
 
     disk.flip_bit(3, 35); // in block 3
     run(disk, look(disk, image));
