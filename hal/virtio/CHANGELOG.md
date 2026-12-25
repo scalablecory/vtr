@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `timed_disk.hpp` (decision 0246): `timed_disk`, a `blk_device` whose requests end after a
+  time, 30 s unless `init` is told another, and within a second when the disk has given up
+  or left the bus. A program that does not name it has none of it. The usage guide's
+  programs use it, in the place of a guard of their own.
 - `net_config::valid()` and `blk_config::valid()`: whether `init` takes the settings as they
   are written. It rounds a queue's size down otherwise, as before.
   Usage guide unchanged: it gives no size that is not valid.

@@ -20,14 +20,14 @@ are not the host's side of virtio, and not for a process on Linux.
 - Virtio over PCI, the modern interface, with MSI-X; split virtqueues.
 
 API: `vtr/virtio/net.hpp` (`net_device`, `net_queue`), `vtr/virtio/blk.hpp`
-(`blk_device`), `vtr/virtio/pci_transport.hpp` (`pci_transport`,
-`basic_pci_transport<Queues>`), `vtr/virtio/transport.hpp` (`transport`,
-`wide_config_transport`) and `vtr/virtio/virtqueue.hpp` (`split_queue`). The contracts are
-in the headers' comments.
+(`blk_device`), `vtr/virtio/timed_disk.hpp` (`timed_disk`, the same with a time limit),
+`vtr/virtio/pci_transport.hpp` (`pci_transport`, `basic_pci_transport<Queues>`),
+`vtr/virtio/transport.hpp` (`transport`, `wide_config_transport`) and
+`vtr/virtio/virtqueue.hpp` (`split_queue`). The contracts are in the headers' comments.
 
 Examples: `examples/virtio_first.cpp` (a machine counts its starts, on the simulated
 disk), `examples/virtio_faults.cpp` (the same on six disks that fail or are not ours, with
-the time limit of `examples/disk_guard.hpp`), `examples/virtio_disk.cpp` and
+the time limit of `timed_disk`), `examples/virtio_disk.cpp` and
 `examples/virtio_network.cpp` (an image's disk and its network card, booted by
 `guides_virtio_qemu` through `examples/virtio_image.cpp`).
 
@@ -52,6 +52,8 @@ Header-only.
 - `include/vtr/virtio/blk.hpp`: `blk_device` (`io::block_device`), with `blk_config`,
   `blk_stats`, and `blk_init_error` with its words (`describe`); its member functions'
   bodies are in `include/vtr/virtio/detail/blk_impl.hpp`.
+- `include/vtr/virtio/timed_disk.hpp`: `timed_disk`, a `blk_device` whose every request
+  ends: after a time, or when the disk gives up (decision 0246).
 - `include/vtr/virtio/legacy.hpp`: `legacy::blk_device`, the block device in the old
   form (every failure a code) for callers not yet converted.
 
@@ -230,10 +232,11 @@ with the lease back in its pool first: `io_failure` for IOERR, a bad status byte
 used length and DEVICE_NEEDS_RESET; `invalid_argument` (`unsupported`) for UNSUPP;
 `invalid_argument` (`invalid_argument`) for a request the checks refuse; `state_conflict`
 (`read_only`) for a write to an RO device and (`closed`) after `shutdown()`. A failed
-request leaves the device serving the next one. Values: the bytes moved, `canceled`, and
-`no_buffer_space` for a full queue or a lease the DMA domain cannot map (the caller waits
-for a completion). `virtio::legacy::blk_device` is the conversion boundary for FAT and the
-partition reader.
+request leaves the device serving the next one. A `timed_disk` adds `io_failure`
+(`timed_out`) for all that are out when one reaches the limit; it is off then. Values: the
+bytes moved, `canceled`, and `no_buffer_space` for a full queue or a lease the DMA domain
+cannot map (the caller waits for a completion). `virtio::legacy::blk_device` is the
+conversion boundary for FAT and the partition reader.
 
 `init()` and `net_queue::start()` are not converted (phase 13j's E9): they return
 `std::expected`, with `init_error` or `blk_init_error`.
@@ -264,7 +267,8 @@ partition reader.
   (the domain refused them all), nothing interrupts: reception resumes at the next
   `poll()`, which another event (a timer, a send) must bring.
 - **A disk that gives up tells nobody.** DEVICE_NEEDS_RESET on virtio-blk is seen only by
-  `check_device()`, which the composition calls (USAGE.md, "When it goes wrong").
+  `check_device()`. `timed_disk` calls it once a second while requests are out; over a
+  bare `blk_device` the composition does (USAGE.md, "When it goes wrong").
 - **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly with
@@ -308,6 +312,7 @@ capacity, size_max, seg_max and blk_size are read), and writeback-mode switching
 - `virtio_blk_test` against `tests/sim_blk_device.hpp`: the shared block contract in
   several geometries, FUA, error statuses, forged used entries, abandoned requests,
   shutdown in flight, DEVICE_NEEDS_RESET, a read-only device and init refusals.
+  `virtio_timed_disk_test`: the same contract, and each way in which a disk stops.
 - `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer;
   `virtio_pci_fuzz`: its configuration space, then every access to what the probe found.
 - QEMU: `m1_uefi` (with a link flap through the monitor), `storage_demo_uefi`, and the
