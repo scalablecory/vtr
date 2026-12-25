@@ -43,6 +43,7 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/parse/feeder.hpp>
+#include <vtr/parse/word.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -77,16 +78,40 @@ struct pair_kernel {
     return vtr::parse::status::done;
   }
 };
-int bytes_fed() {
-  static vtr::parse::feeder<pair_kernel, 2> feeder;
+// Lines with two bytes at each end, by a parser with a `step`.
+struct line_parser {
+  static constexpr std::size_t lookahead = 2;
+  vtr::parse::decision step(vtr::parse::cursor& text, auto& sink) {
+    if (const auto part = text.until(vtr::parse::any_of<'\r'>); !part.empty()) {
+      sink(part);
+      return word.add(part) ? vtr::parse::decision::next : vtr::parse::decision::failed;
+    }
+    if (!text.has(2))
+      return vtr::parse::decision::need_more;
+    text.skip(2);
+    word.clear();
+    return vtr::parse::decision::done;
+  }
+  bool finish(auto&) { return word.empty(); }
+  vtr::parse::word<8> word;
+};
+template <class Feeder>
+int bytes_fed(Feeder& feeder) {
   int bytes = 0;
   auto count = [&](std::span<const char> part) { bytes += static_cast<int>(part.size()); };
-  for (const std::string_view text : {std::string_view("abc"), std::string_view("d")}) {
+  for (const std::string_view text : {std::string_view("abc\r"), std::string_view("\nd")}) {
     std::span<const char> piece = text;
     while (feeder.feed(piece, count) == vtr::parse::status::done) {
     }
   }
+  if constexpr (requires { feeder.finish(count); })
+    bytes += feeder.finish(count) == vtr::parse::status::done;
   return bytes;
+}
+int bytes_fed() {
+  static vtr::parse::feeder<pair_kernel, 2> pairs;
+  static vtr::parse::feeder<line_parser> lines;
+  return bytes_fed(pairs) + bytes_fed(lines);
 }
 
 // Lists in arenas over a pool and over the default heap.

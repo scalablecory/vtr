@@ -690,21 +690,24 @@ Each batch of 12l appends its components' items under its own heading below.
         `mdns` (`detail/responder_impl.hpp`, twice) and `web` (`fetch.hpp`,
         `src/time_page.cpp`). Compare the image's size with each: a text object has a
         length and a zero that a bare array has not.
-- [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
-      bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
-      a `run` that decides one thing and returns. `http`'s request head is its only user in
-      the tree and pays for each instruction: measure there first.
-      - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
-        decision, which `run_segments` calls again.
-      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
-        says what is missing.
-      - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
-        compiler or the library keeps, so that only a wrong grammar is a wrong parser.
-      - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
-        breaks 2: wanted the kernel to say it, or the library to find it.
-      - Holds 3: one `run` serves a whole text, pieces and a stream.
-      - Holds 4: a list of buffers, a buffer that is used again, and a test of every cut.
+- [x] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser with none of the
+      library's bookkeeping in it (decision 0253 items 9 to 13). Target example:
+      examples/parse_first.cpp, with mail_text.hpp and parse_stream.cpp: the mail read by a
+      `step` that decides one thing and returns.
+      - Holds 1: a `step` looks, takes and returns, and the library calls it again.
+      - Holds 2: a broken rule is a panic with its name, a parser says itself how far it
+        looks, and one that does not say whether its text may end does not compile.
+      - Holds 3: one `step` serves a whole text, pieces and a stream.
+      - Holds 4: a list of buffers, a buffer that is used again, the end of the input, and a
+        test of every cut.
       - Holds 5: nothing is worked around.
+  - [ ] A `step` that hands something out and then returns `need_more` does so twice, and
+        only `check_parser` finds it: the library could compare what the sink got only by
+        standing between the two.
+  - [ ] A program that never calls `finish()` on its feeder is told nothing. A destructor
+        that ends the program would punish the one whose connection was closed by an error.
+  - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
+        the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
 - [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
       built-in types. Target example: examples/wide_target.cpp (new): the factorial
       printed with `std::format`, and a number of 60 digits read from the command line.

@@ -1,37 +1,43 @@
 # parse
 
-Status: experimental (0.1.0).
+Status: experimental (0.1.0). Decision 0253 (items 9 to 13, `step`).
 
 Names: target `vtr::parse`, include `<vtr/parse/...>`, namespace `vtr::parse`.
 
-Parsing over a sequence of buffers with a parser written once: a kernel is a synchronous
-function template over an iterator, run over pointers into one buffer for speed and, for
-the few bytes of a decision that straddle two buffers, over a seam iterator that crosses
-them. It holds no stream, no coroutine and no buffer type, and no protocol: the kernels
-are their protocols' (`http`'s request head). [USAGE.md](USAGE.md) shows it in use.
+Parsing over a sequence of buffers with a parser written once. A parser decides one thing
+in each call of its `step`; the library runs it over the pieces where they lie, joins the
+few bytes of a decision that a cut goes through, and tells it when the input ends. It
+holds no stream, no coroutine and no buffer type, and no protocol: the parsers are their
+protocols'. [USAGE.md](USAGE.md) shows it in use.
 
-- A kernel's vocabulary: `status`, `yield_now`, `available`, `peek`, `distance`,
-  `span_of`, and `find` over byte classes (SSE2 or NEON blocks over pointers).
-- The seam iterator, and `run_segments`, the wrapper that runs a kernel over a list of
-  buffers: pointers in each, the seam iterator only for a decision across a seam.
-- `feeder`: a kernel fed one piece at a time, for a read buffer that is used again.
-- `testing::check_splits`: a kernel's result over every two-way (and three-way) split of
-  an input, compared with the whole input's.
-- `testing::line_kernel`: a small kernel (CR LF lines) for tests, examples and benchmarks.
+- A parser with `step` and `finish`: `run` over a whole text or a list of pieces,
+  `feeder` for a read buffer that is used again. A broken rule is a panic that names it.
+- `cursor`: what `step` sees: `has`, `text[i]`, `skip`, `until`, `up_to`, `ended`.
+- Kinds of bytes: `any_of<'\r', '\n'>`, `not_digit`, compared sixteen at a time; `word<N>`
+  puts a short word together across cuts.
+- `testing::check_parser`: a parser's result at every cut and every end of a text,
+  compared with the uncut text's.
+- The other way, for a parser that counts instructions: a kernel, one `run` over an
+  iterator, compiled for pointers and for a seam iterator that crosses the cuts
+  (`run_segments`, `feeder`, `testing::check_splits`). `http`'s request head is one.
 
-API: `vtr/parse/kernel.hpp` (`status`, `find`), `vtr/parse/seam.hpp` (`seam_iterator`,
-`run_segments`), `vtr/parse/feeder.hpp` (`feeder`), `vtr/parse/testing/check_splits.hpp`,
-`vtr/parse/testing/lines.hpp`.
+API: `vtr/parse/step.hpp` (`decision`, `cursor`, `run`), `vtr/parse/feeder.hpp`
+(`feeder`), `vtr/parse/kinds.hpp` (`any_of`, `not_digit`), `vtr/parse/word.hpp` (`word`),
+`vtr/parse/testing/check_parser.hpp`; for kernels `vtr/parse/kernel.hpp` (`status`,
+`find`), `vtr/parse/seam.hpp` (`seam_iterator`, `run_segments`),
+`vtr/parse/testing/check_splits.hpp`, `vtr/parse/testing/lines.hpp`.
 
 ```cpp
-const std::span<const char> buffers[] = {first, second}; // cut anywhere
-vtr::parse::testing::line_kernel kernel;                  // any kernel: run(It&, End, Sink&)
-vtr::parse::testing::line_counter sink;
-vtr::parse::position at;
-const vtr::parse::status s = vtr::parse::run_segments(kernel, buffers, sink, at);
+const std::span<const char> pieces[] = {first, second};              // cut anywhere
+if (vtr::parse::run(mail_text{}, pieces, print) != vtr::parse::status::done)
+  std::puts("(the rest of the mail is missing)");
+
+vtr::parse::feeder<mail_text> feeder;                                // or read after read
+while (feeder.feed(piece, print) == vtr::parse::status::done)
+  std::puts("one mail");
 ```
 
-Examples: `examples/mail_text.hpp`, a kernel for the text of a mail as SMTP sends it, run
+Examples: `examples/mail_text.hpp`, a parser for the text of a mail as SMTP sends it, run
 over three pieces (`examples/parse_first.cpp`), over reads into one buffer
 (`examples/parse_stream.cpp`) and over every cut (`examples/parse_check.cpp`).
 
@@ -39,77 +45,103 @@ Untrusted input: where a peer cuts its bytes, fuzzed by `parse_seam_fuzz`.
 Footprint gate: `parse_footprint`.
 
 ## Files
+
+- `include/vtr/parse/step.hpp`: `decision`, `cursor`, `run`, and what runs every parser
+  with a `step`.
+- `include/vtr/parse/feeder.hpp`: `feeder`, for such a parser and for a kernel.
+- `include/vtr/parse/kinds.hpp`: `any_of` and `not_digit`.
+- `include/vtr/parse/word.hpp`: `word`.
+- `include/vtr/parse/position.hpp`: `position`, a place in a list of pieces.
 - `include/vtr/parse/kernel.hpp`: the kernel contract, the pointer helpers, the byte
   classes and `find`.
-- `include/vtr/parse/seam.hpp`: `seam_iterator`, its helpers, `position` and
-  `run_segments`.
-- `include/vtr/parse/feeder.hpp`: `feeder`.
+- `include/vtr/parse/seam.hpp`: `seam_iterator`, its helpers and `run_segments`.
+- `include/vtr/parse/testing/check_parser.hpp`: `check_parser`.
 - `include/vtr/parse/testing/check_splits.hpp`: `check_splits`.
 - `include/vtr/parse/testing/lines.hpp`: `line_kernel` and `line_counter`.
 
 ## Ownership, cancellation, allocation
 
-Nothing here holds a buffer or allocates (`check_splits`, a test helper, copies each part
-of its input to the heap). A `feeder` copies the undecided bytes, fewer than its
-`Lookahead`, into itself. A kernel's sink gets views into the caller's buffers
-(`span_of`), valid as long as those buffers are; a sink that keeps a token cut by a seam
-copies it (`http`'s request builder copies into the request's arena). Through a `feeder` a
-view may lie in the feeder: valid until the sink returns. Nothing suspends; there is
-nothing to cancel.
+Nothing here holds a buffer or allocates (`check_parser` and `check_splits`, test helpers,
+copy each part of their input to the heap). A `feeder` copies the undecided bytes, fewer
+than the parser's `lookahead`, into itself. A sink gets views into the caller's buffers,
+valid as long as those buffers are; a sink that keeps a token cut by a seam copies it
+(`word`, or `http`'s request builder, which copies into the request's arena). Through a
+`feeder` a view may lie in the feeder: valid until the sink returns. Nothing suspends;
+there is nothing to cancel.
 
 ### Errors
 
-Nothing throws (every call is `noexcept` but `run_segments` and `feeder::feed`, which pass
-on what a kernel or its sink throws, and `check_splits`, which passes on `std::bad_alloc`
-and what its callable throws). After such a throw, as after a refusal, a `feeder` answers
-`failed` to every call. One whose kernel leaves its whole `Lookahead` undecided panics. A
-kernel that asks `span_of` for a span across a seam is broken, and panics. No lookahead
-leads there, however the input is cut, for a kernel that keeps the two rules of
-`kernel.hpp`: it checks `yield_now` before every decision, and hands over what a scan
-passed before it returns `need_more`. One that holds a token back until its end arrives
-breaks the second; `check_splits` finds it.
+Nothing throws of itself: `run`, `run_segments` and a `feeder`'s calls pass on what a
+parser or its sink throws, and the test helpers `std::bad_alloc` too. After such a throw,
+as after a refusal or an input that ended too early, a `feeder` answers `failed` to every
+call. A refusal is a value, `status::failed`: a peer can send one with every message.
+
+A parser with a `step` that breaks a rule (`cursor`'s and `decision`'s comments) panics
+with the rule's name, whatever the cuts, but for one: a `step` that hands something out
+and then returns `need_more` does so twice, which `check_parser` finds. A `feeder` whose
+message ends without a byte panics too: it would end for ever.
+
+A kernel that asks `span_of` for a span across a seam is broken, and panics; so does the
+`feeder` of one that leaves its whole `Lookahead` undecided. No lookahead leads to the
+first, however the input is cut, for a kernel that keeps the two rules of `kernel.hpp`: it
+checks `yield_now` before every decision, and hands over what a scan passed before it
+returns `need_more`. One that holds a token back until its end arrives breaks the second;
+`check_splits` finds it.
 
 ## Limits and frames
 
-No limits of its own: a kernel's lookahead is its own (`available`). A lookahead of n
-costs at most n - 1 short runs over the seam iterator at each seam. No coroutine frames.
+No limits of its own: a parser's `lookahead` is its own, and that many bytes of stack are
+joined at a cut. A lookahead of n costs at most n - 1 decisions over joined bytes at each
+cut. A `word<N>` holds N characters. No coroutine frames.
 
 ## Known hazards
 
-- A kernel's views from a split input point into every buffer the input touched: a stream
+- A parser's views from a split input point into every buffer the input touched: a stream
   that recycles a buffer once its bytes are consumed must hold them while the views are
-  used. `run_segments` does not hold them.
+  used. `run` and `run_segments` do not hold them.
+- **A `feeder` that is never told of the end.** A program that does not call `finish()`
+  when its input closes loses a message that was cut off, and a last one that only the end
+  completes, without a word. The library cannot see it.
 
 ## Not supported
 
-- The copy-and-recall and carry-into-headroom seam strategies: the seam iterator only.
-- Vector scans that read into slop past a buffer's end: every scan stops at `end`.
-- Kernels for HTTP/2 frame headers and QUIC integers.
+- The copy-and-recall and carry-into-headroom seam strategies.
+- Vector scans that read into slop past a buffer's end: every scan stops at the end.
+- Parsers for HTTP/2 frame headers and QUIC integers.
+- Going back: a `step` takes bytes for good. What needs more than a few bytes ahead keeps
+  what it saw in its members.
 
 ## Verification
 
-- `parse_seam_test` (8 cases): the vector scans against the byte loop at every length and
-  offset, the byte classes, the seam iterator, the panic of a span across a seam, a small
-  kernel's seam runs (only the undecided bytes), `run_segments`' stopping points, and
-  `check_splits` on a kernel that agrees and on one that does not.
-- `parse_cuts_test` (6 cases): a kernel that looks four bytes ahead, at every two cuts,
-  one byte in each buffer with empty ones between, buffers one at a time, and its seam
-  runs.
-- `parse_feeder_test` (6 cases): messages in pieces of every size, one that ends inside
-  the bytes kept, every two cuts, refusals, a sink that throws, and the panic of a kernel
-  that leaves too much.
-- `parse_seam_fuzz`: that kernel against its rule over the whole text, cut by the input,
-  through `run_segments` and through a `feeder`.
+- `parse_step_test` (19 cases): the parser of `fuzz/code_parser.hpp` against its rule at
+  every two cuts of each short text; parts lie in the caller's pieces; the end of the
+  input, by `run` and by a `feeder`; each rule's panic; `word`; and `check_parser` on
+  parsers that agree and on three that do not.
+- `parse_step_refused_0` to `parse_step_refused_4`: a parser without `finish`, or with
+  another mistake in its declarations, does not compile and is told why.
+- `parse_seam_test` (8 cases), `parse_cuts_test` (6) and `parse_feeder_test` (6), for
+  kernels: the vector scans against the byte loop, the seam iterator and `run_segments`, a
+  kernel that looks four bytes ahead at every two cuts, and the feeder's messages,
+  refusals, throws and panic.
+- `parse_seam_fuzz`: that kernel and that parser against their rule over the whole text,
+  cut by the input, as a list and through a `feeder`.
 - `parse_first_runs`, `parse_stream_runs` and `parse_check_runs`: what the examples print.
-- The HTTP/1.1 request kernel's tests and fuzz target (`http_request_parser_fuzz`) are
-  `http`'s.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
-`parse_bench`: the line kernel over 4 KiB of 64-byte lines whole and cut at a moving
-offset, and the field-value scan alone. The request head kernel's numbers are `http`'s
-(`http_bench`). Recorded 2026-12-18, Intel Core i7-4810MQ, linux-clang (clang 20,
+`parse_bench`: a mail of 4 KiB by `examples/mail_text.hpp` and by a loop with a state for
+each byte; the line kernel over 4 KiB of 64-byte lines; both also cut at a moving offset;
+and the field-value scan alone. The mail: 2026-12-25, AMD Ryzen 9 5950X, `-O2`, one run
+with other work on the machine, so these only indicate:
+
+| Case | Clang 20 ns | GCC 14 ns |
+|---|---|---|
+| a mail by steps, whole | 1,372 | 622 |
+| a mail by steps, split at a moving offset | 1,216 | 647 |
+| a mail by a loop with a state for each byte | 3,224 | 2,189 |
+
+The kernels: recorded 2026-12-18, Intel Core i7-4810MQ, linux-clang (clang 20,
 optimized); instructions from `tools/perf/insn.py` (callgrind, 2,000 iterations), wall
 time the median of 5 under the measurement lock at a 1-minute load of 0.88:
 
@@ -121,3 +153,9 @@ time the median of 5 under the measurement lock at a 1-minute load of 0.88:
 
 The line kernel scans for CR a byte at a time (its byte class has no vector form): it is
 a test kernel, not a fast one.
+
+**When a kernel is worth its rules:** `http`'s request head, many short tokens, was
+written once with a `step` too, over the same builder and without its error reports
+(2026-12-25, a copy that is not kept). A browser's request took 9,013 instructions with
+Clang and 9,924 with GCC, against the kernel's 5,714 and 5,983; split in two, 9,353 and
+10,266 against 6,054 and 6,328.

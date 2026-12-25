@@ -4,8 +4,10 @@
 // buffers are common), then the text, whose rest is the last buffer. Each buffer is a heap
 // copy of exactly its bytes. The text kept and the bytes left undecided must be those of the
 // rule over the whole text, with all buffers at once, with one more at each call, and through
-// a feeder that sees one buffer at a time.
+// a feeder that sees one buffer at a time. The same for the parser with a `step`
+// (code_parser.hpp), and there the end of the text too.
 #include "code_kernel.hpp"
+#include "code_parser.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +59,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (one_at_a_time.feed(piece, add) != status::need_more)
       __builtin_trap();
   if (fed != expected.text || one_at_a_time.undecided() != expected.undecided)
+    __builtin_trap();
+
+  // The same format as a parser with a `step`: what it keeps while the text may go on, and
+  // the rest, which it keeps too, once the text has ended.
+  if (!(testing::parse_codes(buffers) == expected))
+    __builtin_trap();
+  const std::string to_the_end =
+      expected.text + std::string(text.substr(text.size() - expected.undecided));
+  std::string whole;
+  if (run(testing::code_parser{}, buffers,
+          [&](std::span<const char> part) { whole.append(part.data(), part.size()); }) !=
+          status::done ||
+      whole != to_the_end)
+    __builtin_trap();
+  std::string stepped;
+  auto put = [&](std::span<const char> part) { stepped.append(part.data(), part.size()); };
+  feeder<testing::code_parser> steps;
+  for (std::span<const char> piece : buffers)
+    if (steps.feed(piece, put) != status::need_more)
+      __builtin_trap();
+  if (stepped != expected.text || steps.undecided() != expected.undecided ||
+      steps.finish(put) != status::done || stepped != to_the_end)
     __builtin_trap();
   return 0;
 }

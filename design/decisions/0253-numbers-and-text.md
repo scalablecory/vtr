@@ -307,8 +307,9 @@ if (const auto scale = points.fit())
     there);
   - `has(n)` with more than `lookahead`;
   - a second `skip`, `until` or `up_to`, or a look, after bytes were taken;
-  - `need_more` when `has` did not say that bytes were missing;
-  - 64 decisions in a row that take nothing, which would go on for ever.
+  - `need_more` when `has` did not say that bytes were missing, or after bytes were taken;
+  - 64 decisions in a row that take nothing, and in a feeder a message of no bytes: both
+    would go on for ever.
 
   Each is a panic that names the rule. They are mistakes in the parser and not in its
   input: no text from a stranger causes one in a parser that keeps them. **One rule stays
@@ -325,20 +326,22 @@ if (const auto scale = points.fit())
   - The answer is `done`, or `need_more` for a text that ended in the middle of something,
     or `failed`. A feeder that has read nothing since the last `done` is between two
     messages: that is `done`, and the parser is not asked.
+  - A parser that looks behind a message can find two in the bytes that waited. Each call
+    of `finish(sink)` ends one, as each call of `feed` does.
 
   A program that never calls `finish()` on its feeder is told nothing, and the library
   cannot see that. The guide's program has the call, and the paragraph on a connection
   that closes begins with it.
 - **13. Around it:** `run` also takes one `string_view`, and a place to stop at and go on
-  from, for a program that has more pieces later; that form does not end the text.
-  `feeder<parser>` takes the number from the parser. `any_of<'\r', '\n'>` and `not_digit`
-  are ready kinds of bytes, compared sixteen at a time where `find` does it now.
-  `word<N>` puts a short word together across cuts and says no when it is longer than `N`.
-  `testing::check_parser<P>(text)` cuts the text at every place, ends it after every byte
-  too, and compares what came out.
+  from, for a program that has more pieces later; that form does not end the text, unless
+  its last argument, `input::ends`, says so. `feeder<parser>` takes the number from the
+  parser. `any_of<'\r', '\n'>` and `not_digit` are ready kinds of bytes, compared sixteen
+  at a time where `find` does it now. `word<N>` puts a short word together across cuts and
+  says no when it is longer than `N`. `testing::check_parser<P>(text)` cuts the text at
+  every place, ends it after every byte too, and compares what came out.
   - `run(It&, End, Sink&)` stays as it is, for `http`'s request head, which pays for every
-    instruction and is not touched. Whether that head would gain from `step` is measured
-    on a copy while this is built: the answer says whether two ways are needed.
+    instruction and is not touched. Written with `step` on a copy, that head takes 54 to
+    66% more instructions (Evidence), so both ways are needed.
   - `parse` does not depend on `charconv`: a length in a text is a `word`, and the program
     gives it to `to_integer`.
 
@@ -421,7 +424,12 @@ if (const auto scale = points.fit())
 No call here allocates. "Bytes" are code and constants; those marked `~` are goals, to be
 replaced by measured ones when the item lands. `charconv`'s are measured, one call of each
 in a program for x86-64 (Clang 20, `-Os`; GCC 14 makes them up to 130 bytes larger). The
-first estimates were wrong: about 60 for `fixed` and about 150 for `to_float`.
+first estimates were wrong: about 60 for `fixed` and about 150 for `to_float`. `parse`'s
+are measured the same way, against a program that has a panic already (GCC: 2,570, 3,014,
+330 and 470). The goal for `mail_text`, 1,120 to 1,500, is missed: it left out what the
+parsers of a program share, 1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246,
+the seven texts of the rules are 318, joining the bytes at a cut about 420, the loop over
+the pieces about 430, and the compiled `step` with its `until` about 560.
 
 | Call | does not fit | is no number | empty | bytes |
 |---|---|---|---|---|
@@ -429,7 +437,7 @@ first estimates were wrong: about 60 for `fixed` and about 150 for `to_float`.
 | `fixed` | cannot happen | `nan`, `inf` | | 744 beside `format_fixed` |
 | `shortest` | cannot happen | `nan`, `inf` | | 120 beside `format_double` |
 | `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | 581 beside `to_double` |
-| `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 1,120 to 1,500 for `mail_text`, rules included, `finish` not |
+| `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 2,246 for `run` with `mail_text`, 2,824 for a `feeder`, 292 more with its `finish`; 1,119 for a second parser |
 | `wide::text` | cannot happen | does not compile | | ~400 a width |
 | `wide::from_text` | `out_of_range` | `invalid` | `invalid` | ~300 a width |
 | `wide::to<T>` | no value | does not compile | | ~40 a pair of types |
@@ -471,8 +479,8 @@ them.
 
 ## Consequences
 
-- There are two ways to write a parser. The guide shows `step`. If the copy of `http`'s
-  request head is as fast with it, `run` as a form for parsers is a candidate to go.
+- There are two ways to write a parser, and both stay. The guide shows `step`; `run` is
+  for a head of many short tokens where instructions count.
 - Whoever compiles without `-ffp-contract=off` gets other last digits from `fmath` than
   the guide shows, within its bounds.
 
@@ -515,8 +523,17 @@ pieces of a short mail gave the same text, status and place. `finish` was not in
 
 Part of the gain is `any_of`, which compares sixteen bytes at once, where the example's
 own kind of byte looks at one; how much was not separated. Item 11 costs up to 6% of the
-time and about 1,000 bytes, most of them the texts of its panics. They go into one shared
-function with short texts.
+time and about 1,000 bytes, most of them the texts of its panics. In the tree they go
+through one shared function.
+
+**`http`'s request head with `step`,** a copy over the same `request_builder`, with every
+refusal only a "no" and so with less to do than the original. Instructions for a browser's
+head of 458 bytes (callgrind, `-O2`), the original's first:
+
+| | in one piece | cut in two, the mean of all places |
+|---|---|---|
+| Clang | 5,714 and 9,013 | 6,054 and 9,353 |
+| GCC | 5,983 and 9,924 | 6,328 and 10,266 |
 
 **Item 21.** `fmath_test` compiled as a user would (`-march=x86-64-v3`, contraction left
 on) and as vtr does, both compilers. Every accuracy bound that it tests holds both ways:
