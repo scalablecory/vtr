@@ -3,21 +3,26 @@
 Color, text on a framebuffer, and audio signal processing: from section arithmetic up to
 the Contour enhancement profile. Each library's README cites the decision records behind
 it. Every library here is portable and allocates nothing (storage belongs to the caller),
+but for a sound in memory and files by name (`audio-sample`'s `sound`, `wav`'s `file.hpp`),
 and all but `text-grid` are header-only.
+
+To change a sound, start with [`audio`](audio/USAGE.md); the others are its parts, or go
+deeper.
 
 | Library | What it is for |
 |---|---|
+| [`audio`](audio/README.md) | Effects by name for a sound that plays or a whole recording: filters, gain and a compressor in a chain that can be changed while it runs |
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
-| [`signal-filter`](signal-filter/README.md) | Normalized second-order section arithmetic, independent of audio formats and sample rates |
+| [`signal-filter`](signal-filter/README.md) | Second-order sections run over any row of numbers, independent of audio formats and sample rates |
 | [`text-grid`](text-grid/README.md) | A scrolling text grid in the vtr-8x16 font over a caller's framebuffer, any 8-8-8 or bit-mask pixel format |
-| [`filter-design`](filter-design/README.md) | Preparing section coefficients (the design step), checked before any processing |
-| [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion |
-| [`wav`](wav/README.md) | RIFF/WAVE files, their samples through `audio-sample` |
+| [`filter-design`](filter-design/README.md) | Filters by name as section coefficients, and their response |
+| [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion, dither, and the units and sounds that the others share |
+| [`wav`](wav/README.md) | WAV files, whole, by blocks, or without files; their samples through `audio-sample` |
 | [`audio-process`](audio-process/README.md) | Running a cascade of sections over interleaved float32 frames, in caller storage |
 | [`audio-transition`](audio-transition/README.md) | Structural changes to a running cascade between two banks |
-| [`signal-envelope`](signal-envelope/README.md) | Power estimates and smoothing |
-| [`gain-curve`](gain-curve/README.md) | A bounded compression transfer curve |
+| [`signal-envelope`](signal-envelope/README.md) | How loud a signal is just now, and smoothing |
+| [`gain-curve`](gain-curve/README.md) | A bounded compression transfer curve, and the factor it gives |
 | [`audio-dynamics`](audio-dynamics/README.md) | A linked dynamic band: envelope and curve driving a filtered band's gain |
 | [`audio-meter`](audio-meter/README.md) | Sample peak, DC and RMS meters over caller storage |
 | [`contour`](contour/README.md) | The Contour enhancement profile: its preparation over the libraries above |
@@ -27,13 +32,13 @@ and all but `text-grid` are header-only.
 Inside the area (`a <- b` means b depends on a); everything also uses `core` or `fmath`:
 
 ```text
-signal-filter   <- filter-design, audio-process, audio-dynamics
+signal-filter   <- filter-design, audio-process, audio-dynamics, audio
 audio-process   <- audio-transition, contour
-filter-design   <- audio-dynamics, contour
+filter-design   <- audio-dynamics, contour, audio
 signal-envelope <- audio-dynamics
 gain-curve      <- audio-dynamics
 audio-dynamics  <- contour
-audio-sample    <- wav
+audio-sample    <- wav, audio
 color           <- theme
 audio-meter, text-grid: nothing in the area
 ```
@@ -44,6 +49,10 @@ evaluation (`control.hpp`) needs no audio filter, and `contour`'s default header
 no dynamics (`<vtr/contour/dynamics.hpp>` is a separate opt-in).
 
 ## Shared conventions
+
+Two levels (decision 0247). `audio`, `wav`'s files, `signal-filter`'s `chain`,
+`signal-envelope`'s `follower` and `audio-sample`'s `decoder` keep what they need inside,
+take any sample, and count what they had to replace. The rest, below, refuses and says why:
 
 - **Caller-backed and synchronous.** A processor reports what it needs
   (`requirements`), is bound to caller storage (`bind`), processes, and is `reset` or
@@ -57,8 +66,8 @@ no dynamics (`<vtr/contour/dynamics.hpp>` is a separate opt-in).
 - **Faults are sticky.** An arithmetic fault commits no partial output frame and stays
   until `reset` or a new `bind`.
 - **Levels in dB** in `audio-dynamics` are per-channel mean square: a constant unit
-  amplitude is 0 dBFS, a full-scale sine -3.0103 dBFS. Check another library's README
-  before assuming the same.
+  amplitude is 0 dBFS, a full-scale sine -3.0103 dBFS. In `audio` they are peaks, and that
+  sine is 0 dB. Check another library's README before assuming either.
 - Ten of the audio libraries name their sources `tests/test.cpp` and
   `benchmarks/bench.cpp`: a file name in a log does not say which library it is, the
   directory does.

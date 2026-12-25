@@ -640,6 +640,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
+  entries were called proven in a README before they had run. (From the 12m net-service
+  self-review, 2026-12-24, as I61 and N63.)
 - [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
   not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
   tests and said ok, since a test's command named its file inside one word
@@ -2089,6 +2092,7 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
   worker, 2026-12-23.)
@@ -2463,6 +2467,9 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N63.** Who switches over an enumeration: from a type to the files that name its
+  values, with those marked that `plan/claims.md` gives to somebody else. A new enumerator
+  held up a finished merge, since it forced a line in two claimed files.
 - [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
   it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.

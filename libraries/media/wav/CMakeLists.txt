@@ -3,6 +3,8 @@ project(vtr-wav VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME wav KIND portable HEADER_ONLY DEPS core audio-sample)
 vtr_test(NAME wav_test SOURCES tests/test.cpp DEPS wav)
+vtr_test(NAME wav_blocks_test SOURCES tests/wav_blocks_test.cpp DEPS wav)
+vtr_test(NAME wav_file_test SOURCES tests/wav_file_test.cpp DEPS wav)
 vtr_benchmark(NAME wav_bench SOURCES benchmarks/bench.cpp DEPS wav)
 vtr_example(NAME wav_chime SOURCES examples/wav_chime.cpp DEPS wav
   OUTPUT examples/wav_chime.out FOOTPRINT wav)
@@ -14,6 +16,7 @@ vtr_example(NAME wav_meter SOURCES examples/wav_meter.cpp DEPS wav
   OUTPUT examples/wav_meter.out ARGS take.wav)
 vtr_example(NAME wav_odd_files SOURCES examples/wav_meter.cpp DEPS wav
   OUTPUT examples/wav_odd_files.out DRIVER examples/wav_odd_files.py)
+vtr_example(NAME wav_flash SOURCES examples/wav_flash.cpp DEPS wav OUTPUT examples/wav_flash.out)
 if(TEST wav_meter_runs)
   set_tests_properties(wav_record_runs PROPERTIES FIXTURES_SETUP wav_take)
   set_tests_properties(wav_meter_runs PROPERTIES FIXTURES_REQUIRED wav_take)

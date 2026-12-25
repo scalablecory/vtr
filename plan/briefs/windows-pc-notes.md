@@ -20,6 +20,15 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Effects on sound by name** (decision 0247, items 1 to 13): the new library `audio`
+  (`high_pass(80_Hz)`, `compressor`, `chain`, `apply`), and `wav::load` and `save`. The seven
+  audio libraries are in the Windows preset too. `examples/contour-wav` grew by 272 bytes,
+  for two kinds of files that `wav` now takes; `hello_web` by none.
+- **The theme studio, part one** (12o), `examples/theme-studio`: a static page that runs
+  `vtr::theme` as WebAssembly and gives its C++. **`theme::distinct()` with several colors to
+  avoid and no `stagger` picks other colors than before**, clear of them for color-blind
+  readers too: if hello-web's theme (12g (j6)) uses such a set, its colors change once;
+  `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
   driver's `testing/` now, so the web app's twins include them from there. The network driver
@@ -68,7 +77,11 @@ Since a596484f9:
   `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
   start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
   mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
-  empty until its loop has been read. For `new-library`: `gate NAME --only release` on the
+  empty until its loop has been read; a test that something does not happen has a twin in the
+  same fixture in which it does, since the fixture may be unable to show it. For the worker
+  file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
+  component is asked for when the change is designed; a component meets its first real peer
+  with its first working version, not at the end. For `new-library`: `gate NAME --only release` on the
   skeleton, before the tests.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and

@@ -180,8 +180,8 @@ struct rule {
     return with_needs(need::kind::apart, others, least, least);
   }
   // A color that nobody takes for one of these: apart_from at 0.05. A set of categories has no
-  // hue near theirs either, and keeps that distance to every vision when these are one color,
-  // else to normal vision.
+  // hue near theirs either. `distinct` keeps that distance to every vision, `categories` when
+  // these are one color, else to normal vision.
   [[nodiscard]] constexpr rule clear_of(few_roles others) const noexcept {
     return how == kind::categories ? turned_from(others) : apart_from(others, detail::kept_clear);
   }
@@ -280,11 +280,11 @@ private:
   return out;
 }
 // The same with up to three lightnesses, a little apart, which helps where color is the only
-// cue: one and a half to two times the distance for the color blind. Beyond four, add another
-// cue all the same.
+// cue: one and a half to two times the distance for the color blind. Told to keep clear of
+// several colors, it takes lightnesses farther apart. Beyond four, add another cue all the same.
 [[nodiscard]] constexpr rule distinct(category_options options = {}) noexcept {
   if (options.stagger == 0)
-    options.stagger = detail::usual_stagger;
+    options.stagger = -1;
   return categories(options);
 }
 

@@ -9,10 +9,16 @@ long-double formulas, attenuation conversion, and invalid and unrepresentable do
 `prepared_compression::reduction` and the one-shot `reduction(config, level_db)` are
 both checked against the oracle.
 
+## gain_curve_leveler_test
+
+`tests/gain_curve_leveler_test.cpp`, 5 cases: `leveler` against the curve and the make-up
+gain; levels that are infinite or no number; that the defaults leave a quiet sound exactly
+as it is; impossible settings; `noexcept` for all of it.
+
 ## Mutations
 
-This library's mutations are kept in the composition's spec
-`examples/contour-wav/dynamics-mutations.json` (4 entries for it; `tools/mutate.py
---spec examples/contour-wav/dynamics-mutations.json`). The profile, FMA, freestanding,
+Those of `leveler.hpp` are in `tests/mutations.json`. Four of `compression.hpp` are in the
+composition's spec, `examples/contour-wav/dynamics-mutations.json` (`tools/mutate.py --spec
+FILE` runs either). The profile, FMA, freestanding,
 standalone and review results are in `plan/adhoc/smartvektor-patents.md`; the full
 evidence and limits in `research/projects/contour/bass-dynamics-implementation.md`.

@@ -1,0 +1,81 @@
+// What a block of 10 ms costs on the audio thread: 480 frames of stereo at 48 kHz. The
+// sounds that could be slow stand beside the ordinary one: silence, a sound that dies away
+// (its numbers become so small that a processor is slow with them, if nothing stops that),
+// and one that is no number.
+#include <array>
+#include <limits>
+#include <span>
+#include <vtr/audio/chain.hpp>
+#include <vtr/bench/bench.hpp>
+
+namespace audio = vtr::audio;
+using namespace vtr::audio::literals;
+
+namespace {
+using block = std::array<float, 960>;
+
+block noise() {
+  block made;
+  std::uint32_t state = 1;
+  for (float& sample : made) {
+    state = state * 1664525u + 1013904223u;
+    sample = static_cast<float>(static_cast<std::int32_t>(state)) * 0x1p-32F;
+  }
+  return made;
+}
+block all(float value) {
+  block made;
+  made.fill(value);
+  return made;
+}
+auto voice() {
+  return audio::chain{audio::stereo(48000), audio::high_pass(80_Hz), audio::peak(3_kHz, 4_dB),
+                      audio::compressor{.threshold = -24_dB}, audio::gain(6_dB)};
+}
+void run(auto& chain, const block& sound, std::uint64_t n) {
+  for (std::uint64_t i = 0; i < n; ++i) {
+    block out = sound;
+    vtr::bench::do_not_optimize(chain.process(out));
+    vtr::bench::do_not_optimize(out);
+  }
+}
+} // namespace
+
+BENCHMARK("audio: 10 ms of stereo through a high-pass", n) {
+  audio::chain chain{audio::stereo(48000), audio::high_pass(80_Hz)};
+  run(chain, noise(), n);
+}
+BENCHMARK("audio: 10 ms of stereo through a voice's four effects", n) {
+  auto chain = voice();
+  run(chain, noise(), n);
+}
+BENCHMARK("audio: the four effects on silence", n) {
+  auto chain = voice();
+  run(chain, all(0), n);
+}
+BENCHMARK("audio: the four effects on a sound that dies away", n) {
+  auto chain = voice();
+  auto first = noise();
+  chain.process(first);
+  run(chain, all(0), n);
+}
+BENCHMARK("audio: the four effects on what is no number", n) {
+  auto chain = voice();
+  run(chain, all(std::numeric_limits<float>::quiet_NaN()), n);
+}
+BENCHMARK("audio: the four effects while a filter is changed", n) {
+  auto chain = voice();
+  const auto sound = noise();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    block out = sound;
+    vtr::bench::do_not_optimize(chain.set<1>(audio::peak(3_kHz, audio::decibels(i % 2 ? 4 : 5))));
+    vtr::bench::do_not_optimize(chain.process(out));
+    vtr::bench::do_not_optimize(out);
+  }
+}
+BENCHMARK("audio: a setting that is set already", n) {
+  auto chain = voice();
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(chain.set<0>(audio::high_pass(80_Hz)));
+}
+VTR_BENCH_MAIN
