@@ -1,6 +1,7 @@
 #include <ctime>
 #include <type_traits>
 #include <vtr/core/address.hpp>
+#include <vtr/core/crc32.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/memory.hpp>
@@ -173,6 +174,17 @@ TEST_CASE("core: byte order") {
   vtr::store_le16(b, 0xabcd);
   CHECK_EQ(std::to_integer<int>(b[0]), 0xcd);
   CHECK_EQ(vtr::load_le16(b), 0xabcd);
+}
+
+TEST_CASE("core: CRC-32 of the usual test text, whole and in pieces, and of nothing") {
+  const char text[] = "123456789";
+  const auto bytes = std::as_bytes(std::span(text, 9));
+  CHECK_EQ(vtr::crc32(bytes), 0xcbf43926u);
+  for (std::size_t cut = 0; cut <= 9; ++cut) {
+    const std::uint32_t first = vtr::crc32_update(vtr::crc32_init, bytes.first(cut));
+    CHECK_EQ(vtr::crc32_final(vtr::crc32_update(first, bytes.subspan(cut))), 0xcbf43926u);
+  }
+  CHECK_EQ(vtr::crc32({}), 0u);
 }
 
 TEST_CASE("core: byte range overlap handles empty adjacent symmetric and top address ranges") {

@@ -204,13 +204,18 @@ TEST_CASE("sd: a card that answers nothing fails init with timed_out (command ti
   CHECK(f.card.stats().command_timeouts >= 1u);
 }
 
-TEST_CASE("sd: a card silent to CMD8 and ACMD41 is not an SD card: unsupported") {
-  fixture f({}, false);
-  f.sc.no_answer = {sd::cmd::send_if_cond, sd::cmd::app_cmd}; // an MMC card answers neither
-  auto r = f.init();
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::unsupported);
-  CHECK(f.card.stats().command_timeouts >= 2u);
+TEST_CASE("sd: a slot where nothing answers CMD8 and ACMD41 is not_connected") {
+  for (const bool empty : {true, false}) {
+    fixture f({}, false);
+    if (empty) // and the slot cannot tell
+      f.sc.removed = true;
+    else // an MMC card answers neither
+      f.sc.no_answer = {sd::cmd::send_if_cond, sd::cmd::app_cmd};
+    auto r = f.init();
+    REQUIRE(!r.has_value());
+    CHECK(r.error() == io::error::not_connected);
+    CHECK(f.card.stats().command_timeouts >= 2u);
+  }
 }
 
 TEST_CASE("sd: a response CRC error during init fails it with io_failure") {

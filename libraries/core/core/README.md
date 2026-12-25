@@ -18,10 +18,12 @@ Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
   numbers of arrays of bytes with the length checked by the compiler.
 - Physical, bus and DMA addresses as types that do not convert into one another.
 - A printf subset for consoles without a C library, and a test for overlapping memory.
+- The CRC-32 of zlib, gzip and GPT, against accidents and not against people.
 
 API: `vtr/core/failure.hpp`, `vtr/core/panic.hpp`, `vtr/core/endian.hpp`,
 `vtr/core/intrusive.hpp`, `vtr/core/address.hpp`, `vtr/core/printf.hpp`,
-`vtr/core/memory.hpp`, `vtr/core/bytes.hpp`. Each header's comments are the reference.
+`vtr/core/memory.hpp`, `vtr/core/bytes.hpp`, `vtr/core/crc32.hpp`. Each header's comments
+are the reference.
 
 Examples: `examples/core_example.cpp` (the size of a PNG picture),
 `examples/core_codes.cpp` (errors with names of their own), `examples/core_sessions.cpp`
@@ -48,6 +50,8 @@ Footprint gate: `core_footprint`.
   overlaps nothing).
 - `include/vtr/core/endian.hpp`: `load_be16/32`, `store_be16/32`, `load_le16/32/64`
   and `store_le16/32/64`, constexpr (no 64-bit big-endian form).
+- `include/vtr/core/crc32.hpp`: `crc32`, and the same in pieces: `crc32_init`,
+  `crc32_update`, `crc32_final`.
 - `include/vtr/core/bytes.hpp`: `from_be`, `from_le`, `to_be` and `to_le` between an
   integer and an array of its bytes, or a span of fixed length (decision 0243).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
@@ -112,7 +116,7 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 ## Verification
 
 - `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
-  windows, `memory_overlaps`, and that a misused list panics.
+  windows, `memory_overlaps`, `crc32`, and that a misused list panics.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
   text, and `is()` between two libraries.
 - `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and

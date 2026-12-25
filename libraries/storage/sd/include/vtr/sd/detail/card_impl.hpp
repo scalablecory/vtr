@@ -333,9 +333,9 @@ task<io::result<void>> card<H, T>::read_cid(io::cancel_token stop) {
   for (;;) {
     auto o = co_await app_command(cmd::sd_send_op_cond, arg, response_type::r3, stop);
     if (!o) {
-      // No answer to CMD8 nor to ACMD41: an MMC card, or an empty slot without card detect.
+      // No answer to CMD8 nor to ACMD41: an empty slot without card detect, or an MMC card.
       if (o.error() == io::error::timed_out && !info_.version2)
-        co_return std::unexpected(io::error::unsupported);
+        co_return std::unexpected(io::error::not_connected);
       co_return std::unexpected(o.error());
     }
     if (!(*o & ocr::voltage_32_34))

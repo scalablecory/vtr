@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`vtr::kept`, one value that outlives a power cut** (decision 0245), on any block device
+  or flash: `kept::value<settings>(disk, {.at = 2048, .name = "thermostat"})`, `load_or`,
+  `save`, `claim`. The CRC-32 is in `vtr/core/crc32.hpp` now, and `partition`'s header still
+  gives the same names. An empty card slot answers `not_connected`, no longer `unsupported`.
+- **Examples with a script on emulated ARM**: a `DRIVER` gets the program as one word there
+  too (`cmake/vtr.cmake`), so `sys.argv[1]` is always the program.
 - **Certificates in one call** (decision 0242, now whole): `x509::read_pem`,
   `x509::system_anchors()` from the new `x509-linux` and `x509-windows` (`x509-system` in
   CMake), `x509_crypto::verify_chain_for(host, sent, trusted, now)`, `signed_by`, and

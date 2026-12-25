@@ -1138,6 +1138,35 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 7, storage
 
+Decision 0245 (proposed) has the design for the frictions about a place that a program owns,
+a card with its volume, and a file kept whole. Where it differs from a wish below, it says why.
+
+- [ ] `kept` ([guide](../libraries/storage/kept/USAGE.md)): keep a log in flash or on a disk
+      as easily as one value.
+      Target example: examples/kept_log.cpp (new): the lift's log, with no checksum, padding
+      or erase in sight.
+      - [x] One value: `vtr::kept::value<T>(medium, {.name = "..."})` with `load`, `save` and
+            `claim`, on blocks and in flash. Three broken saves in a row lose nothing, in a
+            model of the cells (`kept_power_test`, `kept_search.py`).
+      - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
+        breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
+      - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
+      - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
+            chip (a phase with hardware).
+      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
+            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
+            would hide that a newer one may be lost: decide which, for disks first.
+      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
+            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
+            first programs need another task: the log, and a power cut in a reader's own code.
+      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
+            machine.
+      - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
+            `spi-nor` chip's model, a card's, or a disk of QEMU's.
+      - Holds 2: each failure is thrown, with a text that says what to do.
+      - Holds 3: the same three calls on every block device and every flash device.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
       Target example: examples/block_target.cpp (new): the game's score, kept through every
@@ -1278,14 +1307,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
         `flash::simulated_chip chip({.units = 2});`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
-      - [ ] `memory_device` draws the value of a half written cell anew at each reading, which
-            is the easiest case for a store that reads several times. With cells that keep
-            their value until the next start, 126 of 4800 double cuts lost the guide's
-            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`, about
-            20 lines in the model. A cure of the settings, by reasoning and not tried: a mark
-            in a program unit of its own, written once the settings' program has succeeded.
-            It costs one more program for each save and about 15 lines, and still loses to
-            some orders of three cuts. Three erase units in turn cost no program.
+      - [x] `memory_device` draws the value of a half written cell anew at each reading, which
+            is the easiest case for a store that reads several times. Wanted: cells that keep
+            their value until the next start (`unspecified_reads::settle_at_start`).
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
+            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
@@ -2881,8 +2907,9 @@ and is not changed, so nothing that is new here is used by an image yet.
       the card in one type.
       Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
       public headers, with one card type.
-      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
-        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+      - [x] `sd::card` says `not_connected` where nobody answers CMD8 and ACMD41, no longer
+            `unsupported`, so an empty slot without card detect is called one.
+      - `inline const char* why(vtr::io::error e) {` breaks 2: wanted
         `describe(met.error())`, the shared item on errors.
       - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
         `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out

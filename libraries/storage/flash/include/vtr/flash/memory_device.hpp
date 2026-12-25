@@ -3,7 +3,7 @@
 //
 // - A range that is unspecified (vtr/flash/flash.hpp) reads differently each time: each
 //   program unit is, at random, what a part-done operation could have left, all ones, or
-//   noise.
+//   noise. memory_config::unspecified can hold that value until the next start.
 // - cut_at(step) cuts the power. Each piece of a program (a page) or of an erase (one
 //   erase unit) is two steps: 2n is while piece n runs, 2n + 1 is after it, before its
 //   caller hears of it. After the last piece of an operation that second step leaves the
@@ -47,6 +47,11 @@ enum class unit_state : std::uint8_t { unspecified, erased, programmed };
 // whole erase units already.
 enum class cut_damage : std::uint8_t { own_range, whole_page };
 
+// When an unspecified unit takes another value: at each read, or at each power_on() and not
+// between. The second finds what the first hides: a program that reads its data several times
+// to see whether it is sound is told the same each time, until the next start.
+enum class unspecified_reads : std::uint8_t { vary, settle_at_start };
+
 // What the device in memory is like: its units, its times and how far a cut reaches.
 struct memory_config {
   std::uint32_t program_unit = 1; // bytes, a power of two
@@ -57,6 +62,7 @@ struct memory_config {
   time::duration erase_time = time::milliseconds(45); // for each erase unit
   time::duration busy_limit = time::seconds(1);       // how long an operation waits when stuck
   cut_damage damage = cut_damage::own_range;
+  unspecified_reads unspecified = unspecified_reads::vary;
   bool read_only = false;
   std::uint64_t seed = 1; // of what unspecified units read as
 
@@ -106,6 +112,7 @@ public:
   // Also forgets a cut that has not happened. Call it once the operations have ended.
   void power_on() noexcept {
     powered_ = true;
+    ++starts_;
     cut_in_.reset();
   }
   // The next piece fails: its operation throws io_failure (io_failure).
@@ -146,6 +153,8 @@ private:
   void mark(std::uint64_t offset, std::uint64_t bytes, unit_state s) noexcept;
   void program_page(std::uint64_t offset, std::span<const std::byte> data) noexcept;
   void copy_out(std::uint64_t offset, std::span<std::byte> out) noexcept;
+  // What the unspecified byte at `offset` reads as since the last start: settle_at_start.
+  [[nodiscard]] std::byte settled(std::uint64_t offset) const noexcept;
 
   exec::executor* ex_;
   std::span<std::byte> media_;
@@ -155,6 +164,7 @@ private:
   intrusive_list<operation> operations_;
   random::seeded_source noise_;
   std::optional<std::uint64_t> cut_in_; // steps left before the cut
+  std::uint64_t starts_ = 0;            // power_on() calls
   bool powered_ = true, fail_next_ = false;
   bool stuck_ = false; // no piece ends: stick()
   bool busy_ = false;  // an operation has waited busy_limit for one; only with stuck_
