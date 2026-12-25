@@ -76,4 +76,5 @@ else. Mutations: `tests/mutations.json`.
 gone: 57 µs. 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2,
 clang 20 optimized (linux-clang), fastest of 5 runs under the measurement lock at a
 1-minute load average of 0.95 to 1.12. No program of a test runs in it, whose own work
-comes on top.
+comes on top. The machine's card was the simulator's own port then, not yet a
+`pluggable_card`.

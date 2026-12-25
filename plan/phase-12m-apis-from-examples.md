@@ -1101,6 +1101,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         turns without the clock moving (2026-12-25).
       - [ ] A task that never gives the loop a turn still hangs the test: nothing outside
         it runs. A limit of the test's own ends it.
+      - [ ] The benchmark's number in the README is from before `pluggable_card`: wanted a
+        new one from a quiet machine (`net_config_testing_bench`).
       - Holds 1: an office is one line, and so is each trouble.
       - Holds 3: seeds, limits, manners and the time between them are the test's to choose.
       - Holds 4: the bad days of the server, the neighbors and the machine's own cable are
