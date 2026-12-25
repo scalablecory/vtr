@@ -2185,8 +2185,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `loudness` at 96 kHz takes 809,200 instructions for 10 ms, where it took 3,030,310
             (2026-12-25): the standard's low-pass, several samples at a time and without the
             taps that are 0. The README says why that rate costs more.
-      - [ ] MEASURE: `collect.py --runs 5 --filter loudness audio_meter_bench`, under a
-            minute: the time at 96 kHz in the README is from a busy machine.
+      - [x] `true_peak` takes 599,110 instructions for 10 ms at 48 kHz, where it took
+            1,917,768 (2026-12-25): its sums are made for several samples at a time.
+      - [ ] MEASURE: `collect.py --runs 5 audio_meter_bench signal_resample_bench audio_bench`,
+            about 2 minutes: the times of `loudness` at 96 kHz and `true_peak` are from a busy
+            machine, and those of the resampler and the player are from before it got faster.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2221,6 +2224,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
       - [x] Its times in the README, from a quiet machine (`signal_resample_bench`,
             2026-12-25).
+      - [x] From 192,000 to 48,000 it takes 3,374,087 instructions for 10 ms, where it took
+            5,037,270 (2026-12-25): a place that is a row of the table takes that row. Its new
+            times wait with those of `audio-meter`.
       - [ ] A processor without a floating-point unit wants a shorter filter.
       - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable

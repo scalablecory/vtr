@@ -214,8 +214,9 @@ private:
       --missing_;
       return;
     }
-    detail::filter_row weight;
-    detail::weights(static_cast<double>(part_) / static_cast<double>(in_), weight);
+    detail::filter_row room;
+    const auto& weight =
+        detail::weights(static_cast<double>(part_) / static_cast<double>(in_), room);
     const std::size_t before_the_seam = detail::taps - at_;
     for (unsigned channel = 0; channel < channels_; ++channel) {
       const auto sample = static_cast<double>(clean[channel]);
@@ -262,8 +263,9 @@ private:
       missing_ = 1;
       return;
     }
-    detail::filter_row weight;
-    detail::weights(static_cast<double>(part_) / static_cast<double>(out_), weight);
+    detail::filter_row room;
+    const auto& weight =
+        detail::weights(static_cast<double>(part_) / static_cast<double>(out_), room);
     for (unsigned channel = 0; channel < channels_; ++channel) {
       const float* const heard = memory_[channel].heard.data() + at_;
       std::array<double, 16> sums{}; // side by side, so that a processor can add many at once

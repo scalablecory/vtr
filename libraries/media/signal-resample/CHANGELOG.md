@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `resampler` takes a row of its table as it is where a frame's place is that row's own, as
+  every place is between two rates of which one is 2, 4 or 8 times the other: a third fewer
+  instructions from 192,000 to 48,000.
+  Usage guide unchanged: the same samples come out, and nothing that a caller writes differs.
+
 ## 0.1.0 — 2026-12-24
 
 Experimental. The first version (decision 0247 items 21 and 22): `resampler`, a signal at
