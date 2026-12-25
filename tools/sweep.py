@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """What a changed header breaks, by a syntax check alone: nothing is built or linked.
 
-    tools/sweep.py HEADER[,HEADER...] [-p PRESET[,PRESET]] [--jobs N] [--limit SECONDS]
-    tools/sweep.py --alone [HEADER,... | --changed [REV] | --all] [--jobs N] [--limit SECONDS]
+    tools/sweep.py HEADER[,HEADER...] [-p PRESET[,PRESET]] [OPTIONS]
+    tools/sweep.py --alone [HEADER,... | --changed [REV] | --all] [OPTIONS]
+    OPTIONS: [--names] [--jobs N] [--limit SECONDS]
 
 The first checks every source that includes one of the headers, on each preset, with the command
 the preset compiles it by, and prints each distinct error once, with how many sources have it and
-one of them. Those of the header's own component come first. HEADER is a path or the name an
-#include gives it, as for `check.py includers`.
+one of them, or, with `--names`, all of them. The sources of the header's own component come
+first, then one of each other component, so that a run which its limit cuts has seen them all.
+HEADER is a path or the name an #include gives it, as for `check.py includers`.
 
 `--alone` compiles public headers (include/vtr/), each as the first and only one of a source: a
 program may include any header first, and only this shows what one takes from another. Each is
@@ -85,12 +87,15 @@ def run_all(jobs, at_once, until):
         return list(pool.map(one, jobs))
 
 
-def tell(what, results, tracked, root, first_only=False):
+def tell(what, results, tracked, root, first_only=False, every=False, unchecked=None):
     """Prints what `results` say; the exit status. `first_only`: of each its first error, and
-    none for a header that itself says it cannot be used so (`#error`, a static_assert)."""
+    none for a header that itself says it cannot be used so (`#error`, a static_assert).
+    `every`: with an error, all that have it. `unchecked`, a list, gets what was not checked."""
     by, generated, late = {}, {}, 0
     for name, status, out in results:
         late += status is None
+        if status is None and unchecked is not None:
+            unchecked.append(name)
         errors, missing = errors_of(status, out, tracked, root) if status else ([], ())
         if first_only and errors:
             errors = [] if errors[0][0] == name and REFUSES.match(errors[0][2]) else errors[:1]
@@ -98,8 +103,13 @@ def tell(what, results, tracked, root, first_only=False):
             by.setdefault(e, []).append(name)
         for m in missing:
             generated.setdefault(m, []).append(name)
+        if missing and unchecked is not None:
+            unchecked.append(name)
     for (path, line, message), names in sorted(by.items(), key=lambda x: (-len(x[1]), x[0])):
-        print('%s:%s: %s (%d: %s)' % (path, line, message[:200], len(names), names[0]))
+        print('%s:%s: %s (%d%s)' % (path, line, message[:200], len(names),
+                                    '' if every else ': ' + names[0]))
+        for name in names if every else ():
+            print('    ' + name)
     for header, names in sorted(generated.items()):
         print('[INCOMPLETE] %d not checked, for %s is not written yet: %s' % (
             len(names), header, names[0]))
@@ -127,7 +137,18 @@ def units_of(root, preset):
         return []
 
 
-def includers(names, preset, at_once, until, root=ROOT):
+def in_order(sources, first):
+    """The sources of the components `first`, then one of each other component, then the rest: a
+    run that its limit cuts has then seen every component."""
+    seen, own, one, rest = set(), [], [], []
+    for source in sorted(sources):
+        where = reach.component(source)
+        (own if where in first else rest if where in seen else one).append(source)
+        seen.add(where)
+    return own + one + rest
+
+
+def includers(names, preset, at_once, until, root=ROOT, every=False):
     """The first form on one preset; its status."""
     found = reach.opened(check, preset, names)
     if found is None:
@@ -135,15 +156,14 @@ def includers(names, preset, at_once, until, root=ROOT):
     graph, headers = found
     reached = graph.of(headers)
     gaps = reach.all_gaps(check, graph, reached)
-    first = tuple(reach.component(h) + '/' for h in headers)
     chosen = {}
     for source, unit in units_of(root, preset):
         if source in reached:
             chosen.setdefault(source, unit)  # one of its targets' commands
-    order = sorted(chosen, key=lambda s: (not s.startswith(first), s))
+    order = in_order(chosen, {reach.component(h) for h in headers})
     status = tell('%s, %s' % (preset, reach.some(headers, 3)), run_all(
         [(s, syntax(chosen[s]), chosen[s]['directory']) for s in order], at_once, until),
-        graph.tracked, root)
+        graph.tracked, root, every=every)
     reach.tell(gaps)
     return status
 
@@ -153,11 +173,12 @@ def directory(header):
     return header[:-len(PUBLIC.match(header).group(1)) - 1]
 
 
-def alone(headers, at_once, until, root=ROOT, presets=PRESETS):
-    """The second form for `headers`, paths from the root; its status."""
+def alone(headers, at_once, until, root=ROOT, presets=PRESETS, every=False, unchecked=None):
+    """The second form for `headers`, paths from the root; its status. `unchecked`, a list, gets
+    the headers that could not be checked."""
     jobs, left, tracked = [], sorted(headers), tracked_files(root)
     # After its own: that source may not use all that the header does (check-deps judges DEPS).
-    every = ['-I' + os.path.join(root, d) for d in sorted(
+    others = ['-I' + os.path.join(root, d) for d in sorted(
         {directory(f) for f in tracked if PUBLIC.match(f)}) if not d.startswith('platforms/')]
     with tempfile.TemporaryDirectory() as d:
         for preset in presets:
@@ -184,9 +205,12 @@ def alone(headers, at_once, until, root=ROOT, presets=PRESETS):
                     f.write('#include <%s>\n' % PUBLIC.match(h).group(1))
                 at = os.path.normpath(os.path.join(unit['directory'], unit['file']))
                 jobs.append((h, [one if os.path.normpath(os.path.join(unit['directory'], w)) == at
-                                 else w for w in syntax(unit)] + every, unit['directory']))
+                                 else w for w in syntax(unit)] + others, unit['directory']))
             left = still
-        status = tell('--alone', run_all(jobs, at_once, until), tracked, root, True)
+        status = tell('--alone', run_all(jobs, at_once, until), tracked, root, True, every,
+                      unchecked)
+    if unchecked is not None:
+        unchecked += left
     if left:
         print('[INCOMPLETE] no preset configured here compiles a source with the directory of '
               '%d: %s' % (len(left), reach.some(left, 3)))
@@ -220,6 +244,7 @@ def main(argv=None):
     ap.add_argument('--alone', action='store_true')
     ap.add_argument('--changed', nargs='?', const='main', metavar='REV')
     ap.add_argument('--all', action='store_true')
+    ap.add_argument('--names', action='store_true')
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--limit', type=float, default=300)
     a = ap.parse_args(argv)
@@ -228,7 +253,8 @@ def main(argv=None):
         ap.error('give HEADERs, or --alone with one of HEADERs, --changed and --all')
     until = time.monotonic() + a.limit
     if not a.alone:
-        statuses = [includers(names, p, a.jobs, until) for p in check.presets_named(a.preset)]
+        statuses = [includers(names, p, a.jobs, until, every=a.names)
+                    for p in check.presets_named(a.preset)]
         return next((s for s in (1, 2) if s in statuses), 0)
     if names:
         tracked = tracked_files(ROOT)
@@ -249,7 +275,7 @@ def main(argv=None):
     if not headers:
         print('[ok] sweep --alone: no public header changed')
         return 0
-    return alone(headers, a.jobs, until)
+    return alone(headers, a.jobs, until, every=a.names)
 
 
 if __name__ == '__main__':

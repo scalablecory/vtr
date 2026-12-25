@@ -443,17 +443,18 @@ class Gate(gate_fakes.Alone):
 
 
     def test_a_green_gate_says_what_has_not_passed_on_windows(self):
-        gate.windows_note.return_value = '[note] windows'
+        self.windows_note.return_value = '[note] windows'
         status, out = self.gate(same=[[]])
         self.assertEqual((status, out[-2]), (0, '[note] windows'))
         self.assertIn('all steps passed', out[-1])
-        gate.windows_note.assert_called_with({'a': 'examples/a', 'b': 'examples/b'})
+        self.windows_note.assert_called_with({'a': 'examples/a', 'b': 'examples/b'})
         self.assertNotIn('[note] windows', self.gate('new', same=[[]])[1])
         self.assertNotIn('[note] windows', self.gate(same=[[]], only='release,lint')[1])
 
 
 class Windows(unittest.TestCase):
-    """gate.windows_note, with the tests that windows-clang registers and the passes given."""
+    """gate_checks.windows_note, with the tests that windows-clang registers and the passes
+    given."""
 
     def note(self, passed=(), absent=False):
         asked = []
@@ -461,14 +462,14 @@ class Windows(unittest.TestCase):
         def was(tree, name, steps):
             asked.extend(steps)
             return 'Mon' if (name, *steps) in passed else None
-        with patch.object(gate, 'absent_here', return_value=absent), \
+        with patch.object(gate.gate_checks, 'absent_here', return_value=absent), \
                 patch.object(gate.cmake_tests, 'test_dirs', return_value={
                     'a_test': 'libraries/x/a', 'b_test': 'libraries/x/b/tests'}), \
                 patch.object(gate.gate_record, 'Tree'), \
                 patch.object(gate.check, 'components', return_value=[]), \
                 patch.object(gate.gate_record, 'passed', side_effect=was):
-            return gate.windows_note({'a': 'libraries/x/a', 'b': 'libraries/x/b',
-                                      'bb': 'libraries/x/bb'})
+            return gate.gate_checks.windows_note({'a': 'libraries/x/a', 'b': 'libraries/x/b',
+                                                  'bb': 'libraries/x/bb'})
 
     def test_the_components_with_tests_there_that_did_not_pass(self):
         self.assertEqual(self.note(), (

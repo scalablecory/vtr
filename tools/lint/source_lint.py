@@ -898,9 +898,11 @@ def gone(tracked, ratchet, checks=CHECKS):
     return out
 
 
-def tracked_files(root=ROOT):
-    out = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp', '*.h', '*.c', '*CMakeLists.txt',
-                          '*.cmake'], cwd=root, capture_output=True, text=True).stdout.split()
+def tracked_files(root=ROOT, *options):
+    """The files that git has and the lint reads; with `ls-files` options, those these choose."""
+    out = subprocess.run(['git', 'ls-files', *options, '*.cpp', '*.hpp', '*.h', '*.c',
+                          '*CMakeLists.txt', '*.cmake'], cwd=root, capture_output=True,
+                         text=True).stdout.split()
     return [f for f in out if lintable(f)]
 
 
@@ -1012,9 +1014,17 @@ def record_files(files, checks, root=ROOT, path=RATCHET, out=print):
 
 
 def prune(root=ROOT, path=RATCHET, tracked=None):
-    """Drops ratchet items no longer found, and lowers header-bodies counts that shrank."""
+    """Drops ratchet items no longer found, and lowers header-bodies counts that shrank. Refused
+    while sources are untracked: the entries that a split or a move gave them would go."""
     ratchet = load_ratchet(path)
-    tracked = set(tracked_files(root) if tracked is None else tracked)
+    if tracked is None:
+        new = tracked_files(root, '--others', '--exclude-standard')
+        if new:
+            print('[FAIL] --prune: git does not have %d source(s), so their entries would be '
+                  'dropped; `git add` them first: %s' % (len(new), ', '.join(new[:5])))
+            return 1
+        tracked = tracked_files(root)
+    tracked = set(tracked)
     dropped = 0
     for check in CHECKS:
         entries = ratchet.get(check)

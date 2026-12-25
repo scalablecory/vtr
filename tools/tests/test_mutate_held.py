@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -325,6 +326,70 @@ class Restored(Checkout):
         self.assertIn('[WARNING] f.txt was changed while it held a mutant', out)
         self.assertIn('1 other file(s) changed during the run', out)
         self.assertEqual(self.file.read_text(), 'alpha\n')
+
+    def test_a_mutant_that_was_staged_fails_the_run_and_is_named(self):
+        # Each oracle passes on the original; the mutant's run is where somebody stages.
+        out, status = self.run_tool('grep -q alpha f.txt || { git add -A; false; }')
+        self.assertIn('1 of 1 killed', out)
+        self.assertIn('[FAIL] the index holds a mutant of f.txt, ', out)
+        self.assertIn('`git add f.txt`', out)
+        self.assertNotIn('other.txt', out)
+        self.assertEqual(status, 1, out)
+
+    def test_what_was_staged_before_the_run_or_is_no_mutant_is_not_named(self):
+        # The index already has the text of the mutant, and the run stages its own file.
+        self.file.write_text('omega\n')
+        mutate_tree.git(self.root, 'add', 'f.txt')
+        self.file.write_text('alpha\n')
+        out, status = self.run_tool('grep -q alpha f.txt')
+        self.assertEqual(status, 0, out)
+        self.file.write_text('alpha, edited\n')
+        out, status = self.run_tool('grep -q alpha f.txt && git add f.txt')
+        self.assertNotIn('the index holds', out)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(mutate_tree.git(self.root, 'show', ':f.txt'), 'alpha, edited')
+
+    def test_a_mutant_that_was_committed_is_named_though_the_index_is_right_again(self):
+        mutate_tree.git(self.root, 'commit', '-q', '-m', 'the file')
+        out, status = self.run_tool(
+            'grep -q alpha f.txt || { git -c user.name=t -c user.email=t@t commit -q -a -m m; '
+            'git read-tree HEAD^; false; }')
+        self.assertNotIn('the index holds', out)
+        commit = mutate_tree.git(self.root, 'rev-parse', '--short=12', 'HEAD')
+        self.assertIn('[FAIL] the commit %s holds a mutant of f.txt, ' % commit, out)
+        self.assertEqual(status, 1, out)
+        # The commit before the run is no part of what the next one is asked about.
+        out, status = self.run_tool('grep -q alpha f.txt')
+        self.assertNotIn('holds a mutant', out)
+        self.assertEqual(status, 0, out)
+
+    def test_a_file_outside_the_repository_is_none_that_git_takes(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'f').write_text('alpha\n')
+            (self.root / 's.json').write_text(json.dumps([
+                {'file': 'f.txt', 'from': 'alpha', 'to': 'b', 'why': '1',
+                 'cmd': 'grep -q alpha f.txt || { git add f.txt; false; }'},
+                {'file': os.path.join(d, 'f'), 'from': 'alpha', 'to': 'b', 'why': '2',
+                 'cmd': 'grep -q alpha %s/f' % d}]))
+            p = subprocess.run([sys.executable, str(self.tool), '--spec', 's.json'],
+                               cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertIn('2 of 2 killed', p.stdout)
+        self.assertIn('[FAIL] the index holds a mutant of f.txt, ', p.stdout)
+
+    def test_the_mutant_that_a_killed_run_left_staged_is_named_when_it_is_restored(self):
+        apply = load_apply()
+        self.file.write_text('omega\n')
+        mutate_tree.git(self.root, 'add', 'f.txt')
+        (self.save / 'f.txt.orig').write_text('alpha\n')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            apply.restore_all(apply.Tree(str(self.root)))
+        self.assertIn('restored f.txt\n[FAIL] the index holds a mutant of f.txt, ',
+                      out.getvalue())
+        mutate_tree.git(self.root, 'add', 'f.txt')  # the original, now
+        (self.save / 'f.txt.orig').write_text('alpha\n')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            apply.restore_all(apply.Tree(str(self.root)))
+        self.assertEqual(out.getvalue(), 'restored f.txt\n')
 
     def test_a_run_whose_oracle_builds_says_what_is_left_built(self):
         self.assertIn('are still those of the last mutant',

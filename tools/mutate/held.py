@@ -5,6 +5,7 @@ built beside one once measured 2,128 bytes more. So the commands that build refu
 while a run holds the checkout's lock (apply.take_lock), and while the original of a mutated
 file is still in build/mutate/, which a killed run leaves behind. The run's own builds are
 processes below it and go on, a `check.py gate` or `ci.sh` stage in an oracle too.
+tools/commit_checks.py refuses then as well: `git add` takes the mutant that is in the file.
 
     tools/mutate/held.py    prints why nothing may be built, and exits 2; else 0
 
@@ -46,22 +47,28 @@ def holder(root):
     return None
 
 
-def refusal(root=ROOT):
-    """Why nothing may be built in the checkout at `root` now, or None."""
+BUILD = 'a build could hold one of its mutants: wait for it to end, or build in another worktree'
+COMMIT = 'what you stage or commit could be one of its mutants: wait for it to end ' \
+         '(tools/wait.py --pid %s --cap 0), then look at `git diff --cached` and stage again ' \
+         'what you staged meanwhile'
+
+
+def refusal(root=ROOT, why=BUILD):
+    """Why nothing may be built in the checkout at `root` now (or, with COMMIT as `why`,
+    nothing committed), or None."""
     pid = holder(root)
     if pid:
         if pid.isdigit() and int(pid) in ancestors():
             return None
-        return '[REFUSED] tools/mutate.py (PID %s) is changing this checkout\'s sources, so a ' \
-               'build could hold one of its mutants: wait for it to end, or build in another ' \
-               'worktree' % pid
+        return '[REFUSED] tools/mutate.py (PID %s) is changing this checkout\'s sources, so ' \
+            % pid + why.replace('%s', pid)
     try:
         left = [n for n in os.listdir(os.path.join(root, 'build', 'mutate'))
                 if n.endswith('.orig')]
     except OSError:
         left = []
     if left and holder(root):  # they are of a run that has started since
-        return refusal(root)
+        return refusal(root, why)
     if left:
         return '[REFUSED] a mutation run was killed and left %d mutated file(s) in this ' \
                'checkout: put them back with tools/mutate.py --restore' % len(left)

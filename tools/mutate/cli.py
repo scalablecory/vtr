@@ -21,6 +21,7 @@ from . import reasons
 from . import rename
 from . import since
 from . import spec as specs
+from . import staged
 from . import times
 from . import verdicts
 from .warn import merge_base
@@ -121,6 +122,9 @@ def parse_args(doc, argv=None):
                     'compiles them first without it)')
     ap.add_argument('--no-compile', action='store_true',
                     help='skip the compile pass that runs before any oracle')
+    ap.add_argument('-j', '--jobs', type=int, default=compile_.JOBS, metavar='N',
+                    help='mutants compiled at once before the oracles, which run one after '
+                         'another (%(default)s)')
     ap.add_argument('--no-baseline', action='store_true',
                     help='skip running each oracle on the unmodified tree first')
     ap.add_argument('--at', metavar='REV', help='run in a worktree of REV')
@@ -542,7 +546,7 @@ def run_main(doc, argv, root, held):
         """Called before each oracle: a run without --yes starts none past the limit."""
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
-    before = file_ids(tree)
+    before = file_ids(tree), staged.Index(tree.root)
     if a.quiet:
         held.callback(tell(lambda: progress(results, sum(len(sel) for _, sel in groups),
                                             time.monotonic() - began)))
@@ -589,9 +593,12 @@ def file_ids(tree):
 
 
 def settled(a, tree, before):
-    """After the last oracle: apply.check_restored, and a line that names the other files
-    that changed since `before` (file_ids)."""
+    """After the last oracle: whether every file is as it was (apply.check_restored) and git
+    was given no mutant (staged.py), and a line that names the other files that changed.
+    `before`: file_ids and a staged.Index from before the first mutant."""
+    before, index = before
     whole = apply.check_restored(tree)
+    whole = index.report(tree.mutants) and whole
     after = file_ids(tree)
     skip = set(tree.mutated) | {os.path.relpath(os.path.abspath(a.append_to), tree.root)
                                 if a.append_to else None}
@@ -651,6 +658,7 @@ def part_words(a, whole, entries):
         words = ['--spec', spec(entries),
                  '--only', specs.ranges(index_of(i) for i, _ in entries)]
     for name, value in (('-p', a.preset if a.preset != specs.DEFAULT_PRESET else None),
+                        ('-j', a.jobs if a.jobs != compile_.JOBS else None),
                         ('--timeout', a.timeout), ('--append-to', a.append_to)):
         words += [name, str(value)] * bool(value)
     return words + [name for name, given in (
@@ -719,7 +727,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root, book)
         if not a.no_compile:
-            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book)
+            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book,
+                                                max(1, a.jobs))
             early += broken
         ready.append((name, sel, early))
     invalid = sum(early for _, _, early in ready)

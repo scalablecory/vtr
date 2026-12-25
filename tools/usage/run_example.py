@@ -15,10 +15,14 @@ to replace a file that holds `...`: edit that one by hand.
 A COMMAND that cannot run on this machine exits with 77 after a last line `SKIP: why`, and so
 does this; the test's SKIP_RETURN_CODE has to be 77 then, or it fails.
 
+Where qemu's user mode runs the program, the line that qemu itself prints when a signal ends
+one (`qemu: uncaught target signal 6 (Aborted) - core dumped`) is left out of the output.
+
 Exit: 0 it printed that, 1 it did not or failed, 2 EXPECTED is missing or checks nothing, 77
 it was skipped."""
 import argparse
 import difflib
+import os
 import re
 import subprocess
 import sys
@@ -34,6 +38,19 @@ def lines_of(text):
     while lines and not lines[-1]:
         lines.pop()
     return lines
+
+
+def emulated(command):
+    """Whether qemu's user mode runs the program: itself, or the one word for it that
+    vtr_example gives a driver."""
+    return any(os.path.basename(word).startswith('qemu-') or
+               os.path.basename(os.path.dirname(word)) == 'emulated' for word in command)
+
+
+def without_qemu(text):
+    """The output without the line that qemu's user mode adds when a signal ends the program."""
+    return re.sub(r'(?m)^qemu: uncaught target signal \d+ \([^\n]*\) - (?:not )?core dumped\r?\n',
+                  '', text)
 
 
 def checks_nothing(expected):
@@ -99,6 +116,8 @@ def main(argv=None):
         return 2
     p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     printed = p.stdout.decode('utf-8', 'replace')
+    if emulated(a.command):
+        printed = without_qemu(printed)
     last = ([''] + lines_of(printed))[-1]
     if p.returncode == SKIPPED and last.startswith('SKIP: '):
         print(printed, end='')

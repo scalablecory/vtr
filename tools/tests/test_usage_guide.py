@@ -163,7 +163,9 @@ class Blocks(Tree):
 
     def test_every_block_has_a_marker_directly_above(self):
         self.one('no marker', GUIDE.replace('<!-- output: examples/first.out -->\n', ''))
-        self.one('no marker', GUIDE.replace('first.out -->\n', 'first.out -->\n\n'))
+        marker, block = self.problems(GUIDE.replace('first.out -->\n', 'first.out -->\n\n'))
+        self.assertIn('line 17: a marker with no code block', marker)
+        self.assertIn('line 20: no marker', block)
         self.one('no marker', GUIDE + '\n~~~\ncode\n~~~\n')
 
     def test_a_marker_names_a_file_under_examples(self):
@@ -201,7 +203,9 @@ class Blocks(Tree):
         for text, why in (('// guide: a\n', 'has no `guide: end`'),
                           ('// guide: end\n', 'ends no'),
                           ('// guide: a\n// guide: b\n// guide: end\n', 'inside'),
-                          ('// guide: a\n// guide: end\n' * 2, 'two regions')):
+                          ('// guide: a\n// guide: end\n' * 2, 'two regions'),
+                          ('// guide: a What it is.\n// guide: end\n', 'more than a name'),
+                          ('  # guide: end of it\n', 'line 1: `# guide: end of it` has more')):
             with self.subTest(text):
                 self.write('examples/first.cpp', text)
                 self.one('examples/first.cpp: ', GUIDE)
@@ -219,6 +223,19 @@ class Blocks(Tree):
     def test_sync_fills_an_empty_block(self):
         empty = GUIDE.replace('```text\n3 things\n```', '```text\n```')
         self.assertEqual(ug.synced(self.d, empty), GUIDE)
+
+    def test_a_marker_without_a_block_below_it_is_refused(self):
+        fence = '```text\n3 things\n```'
+        for below in ('', 'It says 3 things.'):
+            with self.subTest(below):
+                guide = GUIDE.replace(fence, below)
+                self.one('line 17: a marker with no code block', guide)
+                with self.assertRaisesRegex(ValueError, 'line 17: a marker with no code block'):
+                    ug.synced(self.d, guide)
+        last = GUIDE + '\n<!-- example: examples/first.cpp x -->'
+        self.one('a marker with no code block', last)
+        # One that a code block shows is text.
+        self.assertEqual(ug.lone_markers('```md\n<!-- example: examples/a.cpp -->\nx\n```\n'), [])
 
     def test_sync_refuses_a_block_it_cannot_fill(self):
         with self.assertRaisesRegex(ValueError, 'line 11: .*no.cpp does not exist'):
