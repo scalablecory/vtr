@@ -314,6 +314,119 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
     each time constant of the band, and any number of bands behind the filters; the chain
     has none of them, so its output could not stay the same bit for bit.
 
+### Part three, a proposal: another sample rate, and a ceiling
+
+Not built yet. What a program would write:
+
+```cpp
+auto song = wav::load("song.wav");                     // 44100 samples a second
+apply(*song, to_rate(48_kHz), limiter{.ceiling = -1_dB});
+wav::save("song48.wav", *song);
+
+chain call{mono(8000), high_pass(300_Hz), to_rate(48_kHz)};   // a telephone, live
+const auto [taken, given] = call.process(in, out);            // two blocks now, not one
+```
+
+- **21. A new component, `signal-resample`,** is the filter as a part of its own, for any
+  signal: `resampler<channels>(from, to)`. It knows no sound, no chain and no file, and
+  has two steps:
+  - `process(in, out)` returns how many frames it has `taken` and `given`. It stops when
+    either block is used up. After the last input, `end(out)` gives the rest, until it
+    gives 0.
+  - It says what it needs before it runs. `sizeof` is all its memory, the same for every
+    two rates: under 8 KB for stereo. The object is the caller's to place.
+    `window_seconds()` is how far it looks ahead, 112 frames of the lower rate: 2.5 ms
+    between 44,100 and 48,000. `needed(480)` is the exact number of input frames for the
+    next 480 of output, which is what a sound card's callback asks.
+- **22. The filter.** A sinc under a Kaiser window, 224 samples of the lower rate long.
+  One table serves every ratio: 64 places between two samples, and a cubic curve between
+  the places. It is a constant of 62 KB in a source file, so a program that does not
+  convert does not link it, and nobody computes it at the start.
+  - Going up, each output frame gathers 224 input frames. Going down, each input frame is
+    spread over the 224 output frames that it touches. Both are the same sum. The second
+    form keeps the memory and the reading order of the first, whatever the ratio.
+  - What comes out, measured with a prototype over ten pairs of rates from 8 to 192 kHz:
+
+    | | |
+    |---|---|
+    | flat, to 0.001 dB | up to 0.458 of the lower rate: 20.2 kHz at 44,100 |
+    | what a full-scale sine leaves besides itself | -145 dB at most |
+    | what is above half of the new rate and folds back | -142 dB at most |
+    | between the two | the slope: a pitch from 20.2 to 22.05 kHz gets softer, and does not fold |
+
+    The table holds floats, and the rest of this prototype computed in `double`. The one
+    that was timed (Alternatives) computes its weights in `float`: its two directions
+    differ by -138 dB. The promise is therefore -130 dB for both rows, which the tests
+    will hold, and the README will have what is measured of the real one. 16 bits have
+    their noise at -98 dB.
+  - A frame's place is counted in whole numbers, so a day of sound does not drift and any
+    pieces give the same bits. A rate is taken to a thousandth of a hertz. The two may
+    differ by a factor of 256.
+  - The output has the frames whose time lies within the input, and the first is at the
+    time of the first: nothing is shifted.
+- **23. `to_rate(48_kHz)`** is the effect, once in a chain and at any place in it. What
+  comes after it runs at the new rate, and a refusal names that one.
+  - Such a chain has `process(in, out)`, `end(out)` and `needed(frames)`. `process(block)`
+    does not compile there, with a sentence that says why. Nor does `set_strength`: the
+    sound as it came has another rate, and no mixture with it exists.
+  - `apply` changes `samples` and `rate` of the sound. This is the one effect for which it
+    allocates, as the sound itself does. If there is no memory, the sound is as it was.
+  - The same rate is no work at all, and gives the same bits.
+- **24. `limiter{.ceiling = -1_dB, .release = 100ms}`** lets nothing over the ceiling, as
+  `true_peak` counts it. It looks 1.5 ms ahead and turns the gain down in time, on a
+  straight line, for all channels alike. The gain comes back 10 ms after the last peak.
+  - **What it promises.** No sample is ever above the ceiling, by a last comparison. What
+    `true_peak` finds afterwards was at most 0.012 dB above it, on noise, clicks, bursts at
+    18 kHz and drums. A reader with a longer filter finds up to 0.06 dB for sounds that end
+    at 20 kHz. For noise up to half of the rate it finds up to 1.3 dB, as with any meter of
+    this length. So `-1_dB` is the default, as the EBU and the streaming services ask.
+  - **The 10 ms.** Without them the gain follows each wave of a bass. A tone of 50 Hz, 7 dB
+    too loud, had harmonics at -39 dB. With them it had none (-162 dB), and they cost no
+    delay.
+  - It belongs at the end of a chain, since a gain behind it raises what it has limited.
+    Below a strength of 1 it promises nothing: the unlimited sound is in the mixture.
+  - It needs 10 to 192 kHz, and refuses others.
+- **25. A chain with a delay says it:** `delay()`, 0 for all effects but this one, whose
+  delay is 1.5 ms and 16 frames. `set_strength` holds the unchanged sound back by as much,
+  in memory that only such a chain has. `apply` takes the delay out again.
+- **26. The limiter's gain is a part too:** `signal_envelope::ahead`, from the peak of
+  each frame to a gain that is down when the peak arrives. It keeps its sums in whole
+  numbers, so they do not drift.
+- **27. Who uses it.** `player` plays a sound of any rate: each voice has a resampler, and
+  since the player has the whole sound, it is not later for it. A player that meets only
+  its own rate is `player<2, same_rate>`, and links no table. `wav::load(path, {.rate =
+  48000})` and `.rate` of the save options do the same for files.
+
+What others do, by their documents, read on 2026-12-24. No code was read.
+
+| | taken | not taken |
+|---|---|---|
+| libsamplerate | numbers for noise and bandwidth beside each quality: 97 dB, and 97, 90 or 80 % of the band | five converters to choose from, two of which fold |
+| rubato (MIT or Apache-2.0) | `input_frames_next()`, the exact number for the next call; a delay that can be asked for | a type for each way to cut the blocks |
+| soxr | any ratio, given once | 20 ms of delay from 44,100 to 48,000, by its README |
+
+Alternatives:
+
+- **A quality to choose.** 97 dB would take 128 samples in place of 224, about half the
+  work. A stereo sound costs 0.5 to 0.8 % of a core with the 224, on this PC with other work
+  running, and 2.2 to 2.7 % from 192 kHz. So there is one quality, and nobody has to know
+  the difference. A processor without a floating-point unit is the reason to come back.
+- **Fixed rows for each pair of rates.** 44,100 to 48,000 has 160 places, 143 KB, and a pair
+  such as 44,100 to 47,999 has 47,999.
+- **Gathering in both directions.** It needs 4,301 frames of memory from 192 to 10 kHz, and
+  reads across the table. Measured: 8 to 37 % of a core.
+- **The table inside the object.** 62 KB for each, or a pointer that the program has to
+  look after, and 1.4 ms for making it.
+- **A shorter delay by a filter that is not symmetrical.** It moves the pitches against
+  each other in time.
+- **A clipper in place of the limiter.** No delay, and distortion on every peak.
+- **Two sound cards whose clocks differ**, a ratio that changes while it runs. It is the
+  same filter with a moving place, and waits for a driver that needs it.
+
+Side by side: an empty sound gives none. One frame gives the frames that lie in its time.
+A NaN is silence, and counted. A block of one frame gives the same bits as any other. A
+file that is cut off is `wav`'s to say, and what there was is converted.
+
 ### The audio thread
 
 A sound card asks for a block and waits for no one. What may be called there:
@@ -369,8 +482,7 @@ where none may cost much more than the noise.
 
 | | what it would take | who decides |
 |---|---|---|
-| another sample rate, converted | a resampler that streams, with its delay: phase 13d, section 4 | the lead, as the next batch of these libraries. It is the gap that a user meets first |
-| a limiter | a delay in the chain, for looking ahead, and a peak between the samples | the lead, after the resampler, which has the same delay |
+| another sample rate, and a limiter | part three | the lead, when its page has been read |
 | RF64, for files over 4 GiB | a second form of the header, fuzzed | the lead, when someone records for so long |
 | echo and reverb | memory of the caller's in a chain | the lead |
 | music from the disk while it plays | a source that gives blocks, and a thread or the executor behind it | the lead, with a sound card's driver |
