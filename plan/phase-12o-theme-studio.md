@@ -176,6 +176,8 @@ Claude's reading:
     - [ ] a person with a screen reader has not used it: how one reads it aloud, and whether
       the order makes sense to who only hears it, no test here can say;
   - [x] a short guide on the page ("How this works").
+  - [ ] the target `theme_studio` builds the whole page, not the module alone: the obvious
+    command left an old page in `site/`, and it was served (2026-12-25).
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when

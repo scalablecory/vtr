@@ -119,7 +119,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   When the floor is over the budget, the scope is wrong; no tuning closes it: build the
   cut that fits in the same report, with its alternatives named, rather than a plan for
   the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
-  a developer uses is never changed to fit a tier.
+  a developer uses is never changed to fit a tier. When a promise fails in a few cases,
+  mend those by a second look before making the search dearer for all.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -339,7 +340,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   benchmark binary builds, record the numbers as an unticked sub-item, send the lead
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
-  finish, reply `paused` and end your turn; start nothing until `RESUME`.
+  finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
+  harness then wants a report, `paused` and what is left in two lines is one.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is

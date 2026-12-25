@@ -65,7 +65,11 @@ to 4). This file is how tests are written here.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
-- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void.
+- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
+  whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
+  changes, though its own lines did not.
+- A mutant that survives may mean that the code is not needed: look for an input that needs
+  it before writing a test for it.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.
