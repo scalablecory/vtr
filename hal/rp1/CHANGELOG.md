@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `describe(error)`: each error in words, for the person who runs the program.
 - Breaking: the blocks' `start()` is `[[nodiscard]]`. The ADC's, and through designware the
   I²C and SPI blocks', is `in_use`, touching nothing, while an operation is queued or
   running.

@@ -144,8 +144,8 @@ public:
   // `r.size()` zeros clocked out and what arrives kept in `r`. fault: a chip select past
   // the last, a rate below the slowest divider, or received data lost; timeout: the
   // shifter made no progress for max_polls status reads.
-  bus_result<void> transfer(const spi_config& cfg, std::span<const std::uint8_t> w,
-                            std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> transfer(const spi_config& cfg, std::span<const std::uint8_t> w,
+                                          std::span<std::uint8_t> r) noexcept {
     if (cfg.chip_select >= cs_.count() || exch_.active)
       return std::unexpected(bus_error::fault);
     if (!program(cfg))

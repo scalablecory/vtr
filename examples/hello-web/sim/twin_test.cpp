@@ -5,6 +5,7 @@
 // duplication, reordering) in their own cases. Host 1 serves DNS, 2 the application, 4 is
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include <vector>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/log/logger.hpp>
 #include <vtr/log/recording.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
@@ -634,7 +636,8 @@ TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the serve
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->kisses >= 1; }, seconds(10)));
   // Inspect the bounded log while the kiss is recent; an hour of actual query reports
   // can legitimately evict it from the recording ring.
-  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss RATE"sv);
+  // The kiss ends the query it answered (the line then has the query's time).
+  CHECK(t.logged_line("W ntp 10.0.0.10 ").starts_with("W ntp 10.0.0.10 sent the kiss RATE "));
   std::size_t kiss_lines = 0;
   for (const std::string& line : t.logged())
     kiss_lines += line.find(" sent the kiss ") != std::string::npos ? 1 : 0;
@@ -778,17 +781,24 @@ TEST_CASE("hello-web twin: mDNS logs every address it advertises after each chan
   REQUIRE(!ll.empty());
   std::string seen;
   for (const std::string& line : t.logged())
-    if (line.find(" mdns ") == 1)
+    if (line.starts_with("I mdns vtr.local serving ")) // its time since the claim cut off
+      seen += "I mdns vtr.local serving\n";
+    else if (line.find(" mdns ") == 1)
       seen += line + "\n";
   // Each change before the probing it causes, as the whole set, a line per address: the
   // lease's address, then the link-local one beside it; the link-local address keeps the
   // name served while there is no IPv4 one, so the loss alone is probed and announced too.
-  const std::string round = "I mdns vtr.local probing\nI mdns vtr.local announcing\n";
+  // Each probing is a claim of the name (an operation): its probes and announcing, then
+  // serving; a change while it runs cancels it, and the next claim begins.
+  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
+                            "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
+                            "I mdns ~ announcing\n";
   const std::string served = round + "I mdns vtr.local serving\n";
   CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +
                      "I mdns vtr.local advertises 10.0.0.2 (1 of 2)\n"
                      "I mdns vtr.local advertises " +
-                     ll + " (2 of 2, added)\n" + served + "W mdns vtr.local advertises " + ll +
+                     ll + " (2 of 2, added)\nI mdns < cancelled\n" + served +
+                     "W mdns vtr.local advertises " + ll +
                      " (1 of 1)\n"
                      "W mdns vtr.local no longer advertises 10.0.0.2\n" +
                      served +
@@ -836,8 +846,12 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   twin t(1, {}, four);
   REQUIRE(t.synchronize());
   // With web::ipv6 the pool asks AAAA first: the names have none (no data, an answer), then A.
-  CHECK_EQ(t.logged_line("I dns pool.ntp.org: "), "I dns pool.ntp.org: no records of the type"sv);
-  CHECK_EQ(t.logged_line("I dns pool.ntp.org → "), "I dns pool.ntp.org → 10.0.0.10"sv);
+  // Each lookup an operation: its start, then its answer as its end (with its time).
+  CHECK(!t.logged_line("I dns > AAAA pool.ntp.org").empty());
+  CHECK(!t.logged_line("I dns > A pool.ntp.org").empty());
+  CHECK(t.logged_line("I dns pool.ntp.org: ")
+            .starts_with("I dns pool.ntp.org: no records of the type "));
+  CHECK(t.logged_line("I dns pool.ntp.org → ").starts_with("I dns pool.ntp.org → 10.0.0.10 "));
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
@@ -847,8 +861,8 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
-  CHECK_EQ(t.logged_line("W dns pool.ntp.org:"), "W dns pool.ntp.org: no such name"sv);
-  CHECK_EQ(t.logged_line("W dns time.local:"), "W dns time.local: no such name"sv);
+  CHECK(t.logged_line("W dns pool.ntp.org:").starts_with("W dns pool.ntp.org: no such name "));
+  CHECK(t.logged_line("W dns time.local:").starts_with("W dns time.local: no such name "));
   CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 
@@ -861,7 +875,7 @@ TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection ar
   const std::string stepped = t.logged_line("I ntp clock stepped by ");
   CHECK(stepped.ends_with(".000 s"));
   // After the step, at the next polls: one source is the system peer, the others combined;
-  // a slew is debug, below the level.
+  // a slew is debug, which hello.cpp's event log starts NTP at (a run-time level).
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(600)));
   std::size_t selected = 0, combined = 0;
   for (const std::string& line : t.logged()) {
@@ -870,8 +884,69 @@ TEST_CASE("hello-web twin: the NTP pool's sources, the step and the selection ar
   }
   CHECK(selected >= 1u); // the system peer can change as measurements arrive
   CHECK(combined >= 1u);
-  CHECK(t.logged_line("D ").empty());
+  CHECK(t.logged_line("D ntp clock slewed, offset ").size() > 0u);
   CHECK(t.logged_line("W ntp ").empty()); // every source answers
+}
+
+TEST_CASE("hello-web twin: NTP's level changed while the host runs takes its debug lines out "
+          "of the log, and back") {
+  twin t(1, {}, four);
+  REQUIRE(t.synchronize());
+  REQUIRE(t.env.set_level != nullptr); // hello.cpp's event log has run-time levels
+  // The records written since the `mark`th: the debug lines among them, and all of them
+  // (the recording keeps the last ones only, so counts are of what came after a mark).
+  const auto since = [&](std::uint64_t mark, std::size_t* all) {
+    const std::vector<std::string> lines = t.logged();
+    const std::uint64_t first = t.env.log->total() - lines.size();
+    std::size_t debug = 0;
+    *all = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+      if (first + i >= mark) {
+        ++*all;
+        debug += lines[i].starts_with("D ntp ") ? 1 : 0;
+      }
+    return debug;
+  };
+  std::size_t all = 0;
+  REQUIRE(t.sim.run_until([&] { return since(0, &all) >= 1; }, seconds(600)));
+  (void)t.logged();
+  REQUIRE(t.env.set_level(t.env.level_part, vtr::log::cat::ntp, vtr::log::level::info));
+  const std::uint64_t at_info = t.env.log->total();
+  const std::uint64_t slews = t.env.ntp->slews;
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= slews + 2; }, seconds(1200)));
+  CHECK_EQ(since(at_info, &all), 0u); // slews went on, unlogged
+  CHECK(all > 0u);                    // while the info lines went on
+  REQUIRE(t.env.set_level(t.env.level_part, vtr::log::cat::ntp, vtr::log::level::debug));
+  const std::uint64_t at_debug = t.env.log->total();
+  const std::uint64_t again = t.env.ntp->slews;
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= again + 1; }, seconds(1200)));
+  CHECK(since(at_debug, &all) >= 1u);
+}
+
+TEST_CASE("hello-web twin: the event log's ring drops nothing through the boot, the NTP "
+          "ensemble and requests that come at once") {
+  constexpr std::size_t ring_records = vtr::log::config::ring_records; // the host's
+  for (const std::size_t at_once : {1u, 4u, 8u}) {
+    twin t(1, {}, four);
+    REQUIRE(t.env.log_peak != nullptr);
+    std::vector<reply> got(at_once);
+    for (reply& out : got)
+      t.sim.ex.spawn(get(t.sim.hosts[2]->net, t.client_pool, "/", &out));
+    REQUIRE(t.synchronize());
+    REQUIRE(t.sim.run_until(
+        [&] { return std::ranges::all_of(got, [](const reply& r) { return r.code != 0; }); },
+        seconds(120)));
+    (void)t.sim.run_until([] { return false; }, seconds(600)); // the ensemble refines
+    for (const reply& r : got)
+      CHECK_EQ(r.code, 200);
+    CHECK_EQ(t.env.log_dropped(t.env.log_part), 0u);
+    CHECK(t.logged_line("W log dropped").empty());
+    // Half the ring stays free: a burst twice the largest seen (18 records, the boot with
+    // eight at once) still fits. The peak is a burst's, not the last write's: the boot's
+    // lines wait (14 records with one request).
+    CHECK(*t.env.log_peak <= ring_records / 2);
+    CHECK(*t.env.log_peak >= 8u);
+  }
 }
 
 TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refinement are logged") {
@@ -882,7 +957,7 @@ TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refine
   for (int i = 10; i <= 13; ++i) {
     const std::string address = "10.0.0." + std::to_string(i);
     CHECK(!t.logged_line("I dns pool.ntp.org → " + address).empty());
-    CHECK(!t.logged_line("I ntp " + address + " queried").empty());
+    CHECK(!t.logged_line("I ntp > query " + address).empty());
   }
   const auto acquired_at = t.sim.ex.now();
   const auto updates = t.status().system.updates;
@@ -905,8 +980,8 @@ TEST_CASE("hello-web twin: a DENY kiss and its replacement are logged as warning
   twin t(1, {},
          {ntp_role::deny, ntp_role::answer, ntp_role::answer, ntp_role::answer, ntp_role::answer});
   REQUIRE(t.sim.run_until([&] { return t.status().pool.replaced_refused >= 1; }, seconds(900)));
-  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 sent"), "W ntp 10.0.0.10 sent the kiss DENY"sv);
-  CHECK_EQ(t.logged_line("W ntp 10.0.0.10 "), "W ntp 10.0.0.10 sent the kiss DENY"sv);
+  CHECK(t.logged_line("W ntp 10.0.0.10 sent").starts_with("W ntp 10.0.0.10 sent the kiss DENY "));
+  CHECK(t.logged_line("W ntp 10.0.0.10 ").starts_with("W ntp 10.0.0.10 sent the kiss DENY "));
   CHECK_EQ(t.logged_line("N ntp "), "N ntp 10.0.0.10 replaced: refused"sv);
 }
 

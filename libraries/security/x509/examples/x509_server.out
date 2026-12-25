@@ -1,6 +1,6 @@
-www.example.com: trusted
-example.org: host_mismatch
-ten years later: expired
-the middle one not sent: unknown_issuer
-nobody trusted: unknown_issuer
-one bit changed: bad_signature
+www.example.com: good
+example.org: certificate 1: host_mismatch
+ten years later: certificate 1: expired
+the second one not sent: certificate 1: unknown_issuer
+nobody trusted: certificate 2: unknown_issuer
+one bit changed: certificate 1: bad_signature

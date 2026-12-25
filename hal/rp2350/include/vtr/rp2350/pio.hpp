@@ -88,6 +88,23 @@ enum class pio_error : std::uint8_t {
   running,     // the state machine is enabled: stop it first
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(pio_error why) noexcept {
+  switch (why) {
+  case pio_error::bad_program:
+    return "the pin program has a mistake in it";
+  case pio_error::no_room:
+    return "there is no room for the pin program beside the others";
+  case pio_error::bad_sm:
+    return "there is no such state machine";
+  case pio_error::bad_config:
+    return "a setting of the state machine is out of its range";
+  case pio_error::running:
+    return "the state machine is running: stop it first";
+  }
+  return "unknown error";
+}
+
 template <regs::bus B>
 class block {
 public:

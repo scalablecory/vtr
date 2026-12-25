@@ -2,8 +2,14 @@
 #include <cmath>
 #include <limits>
 #include <vtr/audio_process/cascade.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_process;
+
+TEST_CASE("cascade: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::unbound, error::stage_failure), "");
+}
+
 // Pay-for-use: the cascade without a stage holds its own fields and nothing for the
 // stage or its detail.
 struct stage_free_fields {

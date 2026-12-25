@@ -402,7 +402,7 @@ only after it.
 
 **`arm::pl031::read_seconds`** reads Arm's PL031, a clock that counts seconds: on QEMU's
 `virt` it is the seconds since 1970. It gives `stopped` if the clock does not run, and
-`not_pl031` if there is another part at the address.
+`not_pl031` if there is another part at the address; `describe` says either in words.
 
 **`arm::gic::gicv2`** is the interrupt controller of the Raspberry Pi 4 and of many
 boards with 64-bit Arm processors. You need it only if you write a platform: `aarch64` has

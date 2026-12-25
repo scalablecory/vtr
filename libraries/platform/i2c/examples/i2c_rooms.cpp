@@ -1,27 +1,32 @@
 // Reads the temperature sensors of three rooms on one simulated I2C bus, all at once.
-#include <array>
 #include <cstdio>
-#include <vtr/coro/detached.hpp>
+#include <vtr/core/bytes.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/i2c/chip.hpp>
 #include <vtr/i2c/sim.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace i2c = vtr::i2c;
 
-// Shows one room. The sensor, a TMP117, has its temperature in register 0, two bytes, in
-// steps of 1/128 of a degree.
-vtr::task<void> show_room(const char* room, i2c::device auto& sensor, vtr::lease buffer) {
-  buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds
-  const auto done = co_await sensor.transfer(std::move(buffer), i2c::message::write_read(1, 2));
-  if (!done.status) {
-    std::printf("%s: %s\n", room, describe(done.status.error()));
+// Shows one room. The sensor, a TMP117, has its temperature in register 0, in steps of 1/128
+// of a degree.
+vtr::task<void> show_room(const char* room, i2c::chip auto& sensor) {
+  const auto bytes = co_await i2c::read_register<2>(sensor, 0x00);
+  if (!bytes) {
+    std::printf("%s: %s\n", room, describe(bytes.error()));
     co_return;
   }
-  const auto bytes = done.buffer.bytes();
-  const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |
-                                               std::to_integer<unsigned>(bytes[2]));
+  const auto steps = vtr::from_be<std::int16_t>(*bytes);
   if (steps == -32768) // what the chip has until it has measured once
     std::printf("%s: not yet\n", room);
   else
     std::printf("%s: %.2f C\n", room, steps / 128.0);
+}
+
+vtr::task<void> show_all(auto& kitchen, auto& cellar, auto& freezer) {
+  co_await vtr::when_all(show_room("kitchen", kitchen), show_room("cellar", cellar),
+                         show_room("freezer", freezer));
 }
 
 // The bench: what the simulated sensor does with each byte.
@@ -40,25 +45,18 @@ struct tmp117 final : i2c::sim::target {
 };
 
 int main() {
-  std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it
-  i2c::sim::controller<3> bus;                     // room for three chips
+  vtr::paged_buffer_pool<> buffers(16); // what travels on the wire; before the bus
+  i2c::sim::controller<3> bus;          // room for three chips
   tmp117 warm(21.5), cold(-18.25);
   bus.connect(i2c::address::seven(0x48), warm);
   bus.connect(i2c::address::seven(0x4a), cold);
 
-  auto kitchen = bus.attach({.address = i2c::address::seven(0x48), .max_hz = 400'000});
-  auto cellar = bus.attach({.address = i2c::address::seven(0x49), .max_hz = 400'000});
-  auto freezer = bus.attach({.address = i2c::address::seven(0x4a), .max_hz = 400'000});
+  auto kitchen = i2c::chip_at(bus, buffers, 0x48, 400'000);
+  auto cellar = i2c::chip_at(bus, buffers, 0x49, 400'000);
+  auto freezer = i2c::chip_at(bus, buffers, 0x4a, 400'000);
   if (!kitchen || !cellar || !freezer)
     return 1;
 
-  vtr::start_detached(show_room("kitchen", *kitchen, vtr::lease::borrow(storage[0])));
-  vtr::start_detached(show_room("cellar", *cellar, vtr::lease::borrow(storage[1])));
-  vtr::start_detached(show_room("freezer", *freezer, vtr::lease::borrow(storage[2])));
-  std::puts("asked; free to do something else");
-
-  while (bus.in_flight() != 0)
-    if (!bus.poll()) // resumes a task whose transaction has ended
-      bus.advance_to(bus.next_due());
+  vtr::exec::run(show_all(*kitchen, *cellar, *freezer), bus);
   std::printf("%lld us on the bus\n", static_cast<long long>(bus.now().ns / 1000));
 }

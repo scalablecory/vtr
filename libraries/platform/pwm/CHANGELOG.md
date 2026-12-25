@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/pwm/say.hpp`: `pulse(period, width)` and `duty(hertz, part)` make a waveform, and
+  `apply` refuses what is none (decision 0243).
+- A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
+- The guide's programs are written with these, and with `exec::run`.
 - `describe(error)`: what happened and what to look at, for the person who runs the
   program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a

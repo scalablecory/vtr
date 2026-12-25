@@ -314,11 +314,24 @@ def main(build):
                                   'template parameter or concept instead'
                                   % (name, libs[d]['kind'], d, libs[d]['kind']))
 
+    errors += include_errors(libs, closures, ROOT)
+    errors += system_page_errors(registry.SYSTEM_PAGES, system_page_makers(ROOT), libs)
+    errors += check_foreign_includes(ROOT)
+    for err in errors:
+        print('check-deps: ' + err)
+    print('check-deps: %d libraries, %d errors' % (len(libs), len(errors)))
+    return 1 if errors else 0
+
+
+def include_errors(libs, closures, root):
+    """Each `<vtr/...>` in a library's include/ and src/ that no library it depends on has."""
+    errors = []
     # Map header files to libraries. Several libraries may share a header directory
-    # (random and random-linux both install into vtr/random/), so the owner is the library
-    # that has the file; a directory alone resolves only when one library uses it.
+    # (random and random-linux both install into vtr/random/), so the owners are the libraries
+    # that have the file, more than one when each system's part has its own (system_anchors.hpp
+    # of x509-linux and x509-windows); a directory alone resolves only when one library uses it.
     header_owner = {}
-    file_owner = {}
+    file_owners = {}
     for name, e in libs.items():
         inc = os.path.join(e['dir'], 'include', 'vtr')
         if os.path.isdir(inc):
@@ -327,7 +340,7 @@ def main(build):
             for dirpath, _, files in os.walk(inc):
                 for f in files:
                     rel = os.path.relpath(os.path.join(dirpath, f), inc).replace(os.sep, '/')
-                    file_owner[rel] = name
+                    file_owners.setdefault(rel, []).append(name)
     inc_re = re.compile(r'#\s*include\s*<vtr/(([^/>]+)/[^>]*)>')
     for name, e in libs.items():
         allowed = closures[name] | {name}
@@ -340,24 +353,20 @@ def main(build):
                         m = inc_re.search(line)
                         if not m:
                             continue
-                        owner = file_owner.get(m.group(1)) or header_owner.get(m.group(2))
+                        owners = file_owners.get(m.group(1)) or [header_owner.get(m.group(2))]
+                        owner = owners[0]
                         if owner is None:
                             errors.append('%s:%d: include of unknown vtr header dir %s; '
                                           '`tools/check.py list HEADER` finds the right '
-                                          'path' % (os.path.relpath(path, ROOT), i,
+                                          'path' % (os.path.relpath(path, root), i,
                                                     m.group(2)))
-                        elif owner not in allowed:
+                        elif allowed.isdisjoint(owners):
                             errors.append('%s:%d: %s includes <vtr/%s> from %s, not a '
                                           'dependency; add %s to DEPS in %s/CMakeLists.txt '
                                           'if the rules allow it' %
-                                          (os.path.relpath(path, ROOT), i, name, m.group(1),
-                                           owner, owner, os.path.relpath(e['dir'], ROOT)))
-    errors += system_page_errors(registry.SYSTEM_PAGES, system_page_makers(ROOT), libs)
-    errors += check_foreign_includes(ROOT)
-    for err in errors:
-        print('check-deps: ' + err)
-    print('check-deps: %d libraries, %d errors' % (len(libs), len(errors)))
-    return 1 if errors else 0
+                                          (os.path.relpath(path, root), i, name, m.group(1),
+                                           owner, owner, os.path.relpath(e['dir'], root)))
+    return errors
 
 
 def self_test():

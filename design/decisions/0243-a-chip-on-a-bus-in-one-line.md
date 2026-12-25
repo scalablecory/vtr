@@ -4,9 +4,9 @@
 - Date: 2026-12-24
 - Phase: 12m (batch 10)
 - Governs: `hal/bcm2835/`, `hal/rp2350/`, `hal/sciosense/`, `hal/skyworks/`,
-  `libraries/io/async-io/`, `libraries/io/executor/`, `libraries/platform/adc/`,
-  `libraries/platform/gpio/`, `libraries/platform/i2c/`, `libraries/platform/pwm/`,
-  `libraries/platform/spi/`
+  `libraries/core/core/`, `libraries/io/async-io/`, `libraries/io/executor/`,
+  `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
+  `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`
 
 ## Context
 
@@ -27,12 +27,12 @@ guides of 12l show four defects besides:
   says "samples were lost, or the converter's controller failed".
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
-owner has not asked for them. The target programs are written out in full, before the
-library, in the components' `examples/`: `i2c_target.hpp` with `i2c_target.cpp` (the
-bench) and `i2c_target_pi.cpp` (a Pi 3), `gpio_target.hpp` with `gpio_target.cpp`,
-`rp2350_target.cpp` (the tasks of both headers on a Pico 2), `spi_target.cpp`,
-`pwm_target.cpp` and `adc_target.cpp`. Those of the two chips are built:
-`skyworks_power.cpp` and `sciosense_faults.cpp`.
+owner has not asked for them. The target programs were written out in full before the
+library, and are now the components' examples as each is built: `i2c_rooms.cpp`,
+`i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `spi_knob.cpp`, `spi_who.hpp`,
+`gpio_lamp.hpp`, `gpio_ready.cpp`, `pwm_servo.cpp`, `pwm_fan.cpp`, `adc_battery.cpp`,
+`adc_average.cpp`, `skyworks_power.cpp` and `sciosense_faults.cpp`. The one for a Pico 2
+(rp2350_target.cpp, the same tasks) comes into the tree with items 13 and 14.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes
@@ -131,8 +131,9 @@ only by the check in `drain`.
   `arbitration_lost` names the wire as well: "another controller took the bus, or a line
   is held low: look for a short or a missing pull-up".
 - **7. `spi`:** `chip_at(bus, buffers, config)` and `command<N>(chip, byte)`: the command,
-  and N bytes of answer under one chip select. `spi::silent(bytes)` is true for bytes that
-  are all ones or all zeros, which is what a missing chip gives.
+  and N bytes of answer under one chip select. `command(chip, byte, data)` sends data
+  instead, as `write_register` does. `spi::silent(bytes)` is true for bytes that are all
+  ones or all zeros, which is what a missing chip gives.
 - **8. `gpio::button`:** `button(pin, time)` and `co_await button.pressed(stop)`. A press
   counts when the pin has been at rest for 20 ms, and once however long it lasts. The pin
   is low when pressed, or high by an argument. A button that is down at the start counts
@@ -179,16 +180,16 @@ only by the check in `drain`.
   `wait_level`, beside the present `gpio`, and `rp2350::timer_clock` is the chip's timer
   as a clock.
 - **15. The Pi 3's I²C looks at its lines.** The BSC has no sense of them: with SDA held
-  low every address is acknowledged and every byte is zero, and a thermometer shows
-  0.00 °C. `bsc` gets an optional last argument, the two pins as GPLEV shows them. With it
-  the driver reads the level before each START and after each STOP. The Pi is the only
+  low every address is acknowledged and every byte is zero, and a thermometer shows 0.00
+  °C. `bsc` gets an optional last argument, the two pins as GPLEV shows them. With it the
+  driver reads the level before each START and after each STOP. The Pi is the only
   controller on its bus, so nothing may hold SDA at either moment: a chip pulls it only
   while the controller clocks. A chip that was cut off in the middle of a byte does hold
   it, and that is a stuck bus too. A low line is looked at again for one clock's time, for
   its slow rise, and is then `bus_stuck`. The price is two register reads for each
   transaction, against 0.3 ms on the wire, and nothing for a program that gives no pins. A
   short that comes and goes within a transaction is not seen. QEMU's GPLEV shows only what
-  the program drives, so in the emulator the look is off; `i2c_target_pi.cpp` shows how.
+  the program drives, so in the emulator the look is off, as `i2c_pi.cpp` is to show.
   `restart_may_become_stop_start` stays in that program: QEMU needs it, and both of its
   chips keep their place across a STOP.
 
@@ -217,7 +218,8 @@ without an operating system yet, and nothing has run on an RP2350.
 The frame pool of a small chip is a fixed piece of its RAM (decision 0113). When it is
 empty, the call throws `out_of_space`. So "allocates nothing" holds for the calls that
 read and write, and not for the two that try again. The comments of those two say so, and
-`rp2350_target.cpp` gives the pool its memory, in the size that the build has measured.
+the program for a Pico 2 gives the pool its memory, in the size that the build has
+measured.
 
 ### Refusals side by side
 
@@ -275,15 +277,37 @@ transaction, and item 8's 20 ms when a real button bounces for longer.
 
 ## Evidence
 
-Nothing is built and nothing measured yet. The numbers go here:
+Items 1 to 12 are built; 13, 14 and 15 are not. Everything ran on simulated buses, and the
+Pi 3's programs on QEMU's raspi3b too.
 
-- the size of each waiting object and of the two frames, on 64 and 32 bits, with both
-  compilers;
-- flash and RAM of a Cortex-M33 image (qemu-cortex-m) that reads a register over a
-  simulated bus, written with today's calls and with these;
-- the GPSDO board's firmware, and `hello_minimal` and `hello_web` on kvm-x86_64 and
-  qemu-aarch64, which must stay the same;
-- the instructions of a register read, today's and this one's;
-- the contract suites of `i2c`, `spi` and `gpio` on the RP2350's new faces, and what of
-  them a bus that is done at once cannot pass;
-- the time of a DCO step on the model, against the count above.
+What waits in the caller's frame, in bytes, over the simulated controllers:
+
+| | 64 bits, Clang 20 | 32 bits, GCC (Arm and RISC-V) |
+|---|---|---|
+| `i2c` transfer, as before | 144 | 100 |
+| `read_register<2>` | 152 | 104 |
+| `spi` transfer, as before | 168 | 124 |
+| `command<3>` | 176 | 128 |
+| `within` around `read_register<2>` | 272 | 176 |
+| `adc` read, as before | 112 | 64 |
+| `read_volts` | 120 | 68 |
+| `measure`, 8 samples | 136 | 76 |
+| frame of `when_ready` around `read_register<2>` | 240 | 248 |
+| frame of `button.pressed()` | 288 | 224 |
+
+A program that reads one register once over the simulated bus, as an object file (code and
+constants, then data): on qemu-cortex-m 13,962 + 316 bytes with the calls from before and
+13,679 + 332 with these; on qemu-riscv32 17,104 + 320 and 16,646 + 336; on kvm-x86_64
+26,639 + 672 and 26,854 + 720. Zeroed data is the same.
+
+One register read of two bytes takes 943 instructions with the calls from before and 1117
+with `read_register` (Clang 20), 1600 and 1929 (GCC 14), by `tools/perf/insn.py` on
+`i2c_bench`. The difference is the copy out of the buffer and the bookkeeping around it. A
+byte on the wire at 400 kHz takes 22 us.
+
+`hello_minimal` and `hello_web` are the same on kvm-x86_64 and qemu-aarch64, symbol by
+symbol. The GPSDO board's firmware has 32 bytes more code, 44 in `drain` for item 12 and
+16 fewer in `start`.
+
+Not measured: a DCO step's time on a model. The 0.6 ms above is a count of clocks. The
+contract suites on the RP2350's new faces come with items 13 and 14.

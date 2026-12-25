@@ -15,12 +15,17 @@
 #include <vtr/bcm2835/testing/dma_model.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using bcm2835::dma_error;
 using bcm2835::testing::drive;
+
+TEST_CASE("bcm2835 dma: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(dma_error::canceled, dma_error::in_use), "");
+}
 
 namespace {
 

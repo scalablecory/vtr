@@ -8,7 +8,7 @@
   },
   {
     "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
-    "from": "if (!ok) {",
+    "from": "if (!shake.ok) {",
     "to": "if (false) {",
     "test": "host_https_reason_carrier",
     "why": "a handshake returning cancellation false reports before cleanup"
@@ -92,7 +92,7 @@
   },
   {
     "file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
-    "from": "if (!ok) {",
+    "from": "if (!shake.ok) {",
     "to": "if (true) {",
     "test": "host_https_reason_success",
     "why": "successful actual M1 handshakes must not be reported as errors"

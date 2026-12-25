@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `read_pem` and `certificate_list` (`pem.hpp`), PEM files with one certificate or
+  many, whose errors have a line and a sentence; fuzzed by `x509_pem_fuzz`. The system's
+  own list comes in the same type from `x509-linux` and `x509-windows` (`system_anchors`).
+- New: `certificate::dns_names()`, a range of `std::string_view`.
+- New: `verify_chain` says which certificate its error is about, through a last argument
+  that is left out as before by whoever does not ask.
+- The guide's programs read PEM, name the certificate that is refused, and keep a device's
+  key and certificate over a restart.
 - Fix: `verify_chain` takes a `const` verifier, whose `verify` is `const`. It did not
   compile, and the error came from inside.
 - `issue` takes a `sign` that can say no, by an empty `std::optional` or an error in a

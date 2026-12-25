@@ -1,19 +1,20 @@
 // Reads the voltage of a battery on a simulated converter.
 #include <cstdio>
 #include <vtr/adc/sim.hpp>
-#include <vtr/coro/detached.hpp>
+#include <vtr/adc/volts.hpp>
+#include <vtr/exec/run.hpp>
 
 namespace adc = vtr::adc;
 
 // Two equal resistors halve the battery's voltage, which is more than the converter takes.
 vtr::task<void> show(adc::channel auto& input) {
-  const auto code = co_await input.read();
-  if (!code) {
-    std::puts("no reading");
-    co_return;
-  }
-  const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());
-  std::printf("code %u: the battery has %u mV\n", *code, static_cast<unsigned>(2 * at_pin / 1000));
+  const auto volts = co_await adc::read_volts(input);
+  if (!volts)
+    std::puts(describe(volts.error()));
+  else if (*volts >= adc::most_volts(input)) // the converter cannot count higher
+    std::printf("the battery has %.2f V or more\n", 2.0 * *volts);
+  else
+    std::printf("the battery has %.2f V\n", 2.0 * *volts);
 }
 
 int main() {
@@ -21,11 +22,8 @@ int main() {
   auto input = converter.attach(0);
   if (!input)
     return 1;
-  converter.set_input(0, 1'850'000); // the bench: 1.85 V on the pin
-
-  vtr::start_detached(show(*input));
-  while (converter.next_due() != vtr::time::instant::max()) {
-    converter.advance_to(converter.next_due()); // simulated time
-    converter.poll();                           // finishes what is due, and the task runs
+  for (const unsigned microvolts : {1'850'000, 3'400'000}) {
+    converter.set_input(0, microvolts); // the bench: 1.85 V on the pin, then 3.4
+    vtr::exec::run(show(*input), converter);
   }
 }

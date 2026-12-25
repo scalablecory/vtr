@@ -1890,21 +1890,50 @@ line), each part's absence still proven by a footprint gate.
 
     Claude's reading, the design the mockup shows (the lead, 2026-12-24); a decision
     record for the breadcrumb format comes first, a proposal until the owner accepts it:
-    - [ ] (j1) Breadcrumbs in `libraries/core/log`: an operation emits `start` (id,
-          time, category, text, parent id), `progress` (id, a short state) and `end`
-          (id, time, result) records into the log's stream; its token lives in the
-          coroutine frame and allocates nothing, and its destructor writes `end`
-          ("cancelled") so no line is left open. Filtered as log records are: compiled
-          out by category and level (the token an empty type, no clock read, the image
-          unchanged) and off at run time by the same per-category level (one branch, an
-          inert token); an operation started while on always ends. A benchmark of ns per
-          start and end in each mode in log's README; footprint +0 when compiled out.
-          The console prints the breadcrumbs as lines tied by id.
-    - [ ] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
+    - [x] (j1) Breadcrumbs in `libraries/core/log` (decision 0244, proposed): an operation
+          emits `start` (id, time, category, text, parent id), `progress` (id, a short
+          state) and `end` (id, time, result) records into the log's stream; its token
+          lives in the coroutine frame and allocates nothing, and its destructor writes
+          `end` ("cancelled") so no line is left open. Filtered as log records are:
+          compiled out by category and level (the token an empty type, no clock read, the
+          image unchanged) and off at run time by the same per-category level (one branch,
+          an inert token); an operation started while on always ends. A benchmark of ns
+          per start and end in each mode in log's README; footprint +0 when compiled out.
+          The console prints the breadcrumbs as lines tied by id. Landed: `operation.hpp`
+          (start, progress, done, failed, cancelled; `release`/`resume`), `level_slots`
+          and `set_level`, the console's and text-grid's marked lines,
+          `log_operation_test` (15 cases), `log_refused_8`/`_9`, `log_watering` in
+          USAGE.md, the 32-bit freestanding probe; log_bench: an operation 12.6 ns, 0.4
+          off at run time, 0.3 compiled out (README); hello_minimal +0.
+    - [x] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
           queries, mDNS probes and answers, TLS handshakes, HTTP requests and the
           upstream fetch, each with its parent (a request's lookup, connect, handshake
           and fetch under it). The `dhcp` and `dns` lines go in with the PC's claims
-          (plan/claims.md).
+          (plan/claims.md). Landed in the host seams, the protocol libraries log-free
+          (callbacks defaulted to nothing: dhcp's `state_changed`, mdns's `probe_sent`,
+          ntp's `replied`, web's `fetch_hook`); parents explicit (`web::cause`, `get`'s
+          `parent`); hello.cpp sets NTP to debug through `event_log_levels`, and a twin
+          changes it while running; the events twin checks a request with its fetch and
+          the fetch's lookup; the twins fail on a ring drop (peak 18 of 64).
+      - [ ] A fetch's DNS lookup has no parent: `dns::connector` carries no context from
+            the get to its resolver, so the lookup shows as a top-level operation.
+      - [ ] A body route's handler gets cause 0 (the pulled path sets no cause_source).
+      - [ ] The TLS handshake and the connection's lookup are not under a request (the
+            handshake precedes it); the fetch's connect is a step, not an operation.
+      - [ ] Every `web::basic_fetcher` carries a `fetch_hook` (four words) and tests it once
+            per get even without the event log; hello_web grew +20,968 symbol bytes
+            (kvm-x86_64; +18,878 on qemu-aarch64), its EFI file 1,701,888 -> 1,720,832.
+      - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
+      - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
+            announcing) is an operation.
+      - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
+            responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
+            fail, so a mutant telling the observer there survives.
+      - [ ] In the twin, 10 concurrent plain requests did not all complete within 120 s
+            (the async log's worker, 2026-12-24; not investigated). A showcase of
+            concurrency needs many requests at once to finish: find whether the twin's
+            fixture, the server's connection limit or a stall is the cause, and add a
+            twin case that runs N concurrent requests to completion with a bound.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
@@ -1949,7 +1978,7 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
-      - [ ] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
+      - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be
             made under media. things like complementary colors/etc. could be part of
@@ -1976,8 +2005,74 @@ line), each part's absence still proven by a footprint gate.
             - Header-only and constexpr: an image holds only the constants it uses.
             - The new-library gates; USAGE.md with a theme derived from a brand color
               as its showcase.
+            - Hex text (the owner, 2026-12-24, said directly to the session building the
+              library): "hex conversion should call into the charconv library vtr has".
+              Claude's reading: `charconv` gains a header for unsigned integers in base
+              16, and `color`'s `#rrggbb` and `0x1f78b5_srgb` call it; the header stays
+              out of `color.hpp`, so a program without hex text pays nothing.
             - Its companion, the theme studio (a static page running this library as
               WebAssembly, giving C++), is phase 12o (M5c).
+            - Landed (2026-12-24): the library, on `color`, `charconv` and `fmath`, with
+              the parts it needed in `color` (`hex.hpp`, `contrast.hpp`, `vision.hpp`,
+              `gamut_edge.hpp`) and `charconv` (`hex.hpp`). hello-web takes it in (j6).
+              Decided on the way, each with its alternative:
+              - A program's own roles have the library's type; an enum of roles could not
+                be extended. `live` and `done` are such roles, made with `mix`.
+              - An override is used exactly and checked; `repair` offers a shade and
+                changes nothing by itself (alternative: move it in silence).
+              - `brand` is the seed; `accent` leaves it only when it would not stand out
+                or could carry no text (alternative: always the seed, and an error).
+              - An accent that has to move goes on to a contrast of 3 (alternative: the
+                nearest shade that stands out, which was hard to see for a dark brown).
+              - What the library itself chose is never an error; errors are for the
+                program's own colors and requirements. So a set that comes out closer
+                than it aims at is a remark (alternative: a refusal, which left the
+                program nothing to correct).
+              - Any one of the three surfaces can be given, in any color that black or
+                white text is readable on, and the other two follow it; so do the other
+                statuses when one is given. Only two surfaces that are both given can be
+                out of order (alternative: three fixed lightnesses, which refused a white
+                page and most editors' greys for colors that nobody gave).
+              - A finding names a color that was given and offers a shade of it; between
+                two of the library's own it is left out beside its cause.
+              - Under the pointer and pressed a button goes the same way: the one that
+                has room for the whole step, so a pale brand darkens in the dark theme
+                too (alternative: each step for itself, where a yellow went to cream and
+                then to gold).
+              - What is no fault is a remark: a brand near the red of `danger`, a brand
+                or override with less than 3 of contrast on a surface, more than four
+                categories of one lightness, a set near a status color it was not told
+                of, a role that nothing checks. The compiler prints none of them;
+                `no_remarks` makes them errors (alternative: always warnings, which no
+                compiler lets a library print with computed text).
+              - `carries` names the text that lies on a program's own background
+                (alternative: guess it, and check `text` on every added color).
+              - `clear_of` on a single color checks a distance of 0.05 and does not move
+                its hue; `turned_from` steers the hue (alternative: one word for both).
+              - No APCA: its license allows web content only.
+              - The fingerprint covers what the seeds give (the library's roles and two
+                sets of categories), so an override never changes it, nor does a role that
+                a later version adds.
+              - One object has both modes, `colors[accent][now]`, and both are checked
+                (alternative: `colors(dark)[accent]`). `checked<look, dark>` is one mode.
+              - A set's hues are chosen once for both modes, so a member keeps its hue
+                (alternative: the best set of each mode, where "the purple room" is green
+                at night).
+              - What a rule promises is checked of the color the role ends with. Several
+                `readable_on` add up.
+              - A set keeps clear of one color to every vision, and of several to normal
+                vision with a remark: four statuses leave no four colors beside them for a
+                color-blind reader.
+              - Contraction to fused multiply-add is not made harmless: with it on, a rare
+                color of a theme made at run time can differ slightly. None of 752,000 did
+                in the last count, some did before it. The README's hazards say so.
+            - [ ] A brand that only a color-blind reader takes for the red of `danger`
+              (#466713, a dark green, 0.021 apart) has no remark: 288 of 16,000 themes.
+              The guide shows the requirement that asks for it, `apart(accent, danger)`.
+            - [ ] Other code writes hex digits with loops of its own, which
+              `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
+              server response, `web`'s error page, `log`'s text form, `core`'s printf and
+              the UEFI runtime. `core` is below `charconv` and keeps its own.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

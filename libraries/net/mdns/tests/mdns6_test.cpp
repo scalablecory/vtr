@@ -701,6 +701,59 @@ TEST_CASE("mdns6: an observer is told the whole set of addresses after each chan
   CHECK_EQ(log.seen, want);
 }
 
+namespace {
+// What an observer with probe_sent saw: each state by name, each probe as "probe R/N host",
+// beside the probes the responder's stats counted at each.
+struct probe_log {
+  std::vector<std::string> seen;
+  std::vector<std::uint64_t> counted;
+  const mdns::responder_stats* stats = nullptr;
+};
+struct probe_observer {
+  probe_log* log;
+  void state_changed(mdns::state s, const char*) noexcept {
+    constexpr const char* names[] = {"waiting", "probing", "announcing", "serving"};
+    log->seen.emplace_back(names[static_cast<int>(s)]);
+  }
+  void probe_sent(unsigned round, unsigned rounds, const char* hostname) noexcept {
+    log->seen.push_back("probe " + std::to_string(round) + "/" + std::to_string(rounds) + " " +
+                        hostname);
+    log->counted.push_back(log->stats->probes);
+  }
+};
+using probed6 = mdns::responder<net::legacy::udp6_socket, exec::executor, probe_observer>;
+task<void> run_probed(probed6& r, io::cancel_token t) { co_await r.run(t); }
+} // namespace
+
+TEST_CASE("mdns6: an observer with probe_sent is told of each probe sent, numbered, between "
+          "probing and announcing") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 16> pool;
+  probe_log log;
+  mdns::config c{.seed = random::key{0x6d64, 9}};
+  c.hostname = "box";
+  c.probes = 4; // not the default, so the count is the config's
+  probed6 r(
+      *sock, segment.ex, pool, [](void*) noexcept { return addr(1); }, mdns::ipv6_options{},
+      nullptr, c, probe_observer{&log});
+  log.stats = &r.stats();
+  io::cancel_source stop;
+  segment.ex.spawn(run_probed(r, stop.token()));
+  (void)segment.run_until([] { return false; }, seconds(10));
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  const std::vector<std::string> want = {"probing",       "probe 1/4 box", "probe 2/4 box",
+                                         "probe 3/4 box", "probe 4/4 box", "announcing",
+                                         "serving"};
+  CHECK_EQ(log.seen, want);
+  CHECK_EQ(log.counted, (std::vector<std::uint64_t>{1, 2, 3, 4})); // told after it counts
+}
+
 // --- unicast sources ------------------------------------------------------------------------
 
 TEST_CASE("mdns6: a legacy unicast query from a link-local source is answered with its ID; one "

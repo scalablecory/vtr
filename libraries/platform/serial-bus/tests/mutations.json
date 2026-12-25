@@ -1,4 +1,5 @@
 [
  {"file": "libraries/platform/serial-bus/include/vtr/serial_bus/serial_bus.hpp", "from": "\"the bus controller failed\"", "to": "\"the device refused a byte that was written to it\"", "test": "serial_bus_test", "filter": "each error has a text", "why": "two values have the same text"},
- {"file": "libraries/platform/serial-bus/include/vtr/serial_bus/serial_bus.hpp", "from": "\"this device cannot do that\"", "to": "\"the device has nothing to read yet\"", "test": "serial_bus_test", "filter": "each error has a text", "why": "two values have the same text"}
+ {"file": "libraries/platform/serial-bus/include/vtr/serial_bus/serial_bus.hpp", "from": "\"this device cannot do that\"", "to": "\"the device has nothing to read yet\"", "test": "serial_bus_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "libraries/platform/serial-bus/include/vtr/serial_bus/serial_bus.hpp", "from": "\"the device lost its settings: start it again\"", "to": "\"the device needs another step before this one\"", "test": "serial_bus_test", "filter": "each error has a text", "why": "a chip that lost its settings has a text of its own"}
 ]

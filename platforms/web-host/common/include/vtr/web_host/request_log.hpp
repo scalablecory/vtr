@@ -1,13 +1,16 @@
 // The host's wrapper around an application's handler that reports each request (decision
 // 0108 item 24): `logged_handler<Handler, Events>` is an http handler of the same kind as
 // `Handler` (buffered, awaited, or mixed: web::router's; a mixed handler's streamed
-// requests are reported when their stream ends), which calls it and then tells `Events`
-// what was asked, by whom, and what was answered:
+// requests are reported when their stream ends), which tells `Events` what was asked and
+// by whom before it calls it, and what was answered after (decision 0244: a request is an
+// operation, its start before the handler and its end after):
 //
-//   events.request(head, peer, status, took)   the response's status; `took` from the call
-//                                              to the end of the handler (the response
-//                                              not yet sent)
-//   events.request_failed(head, peer, took)    the handler threw (the server answers 500)
+//   op = events.request_started(head, peer)    before the handler; `op` is what Events
+//                                              returns (a log operation's token, or an
+//                                              empty type), kept until the end
+//   events.request(op, head, peer, status)     the response's status, at the end of the
+//                                              handler (the response not yet sent)
+//   events.request_failed(op, head, peer)      the handler threw (the server answers 500)
 //
 // `peer` is the connection's remote end, which the servers give a handler that asks for it
 // (vtr/http/peer.hpp; an IPv4 peer mapped); over a stream that does not know it, the
@@ -30,65 +33,108 @@
 #include <vtr/http/server.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/cause.hpp>
 
 namespace vtr::web_host {
 
 // What a request report is given; every member is called on the server's core.
 template <class E>
-concept request_events = requires(E& e, const http::request_head& head,
-                                  const io::ipv6_address& peer, time::duration took) {
-  { e.request(head, peer, std::uint16_t{200}, took) } noexcept;
-  { e.request_failed(head, peer, took) } noexcept;
-  { e.now() } noexcept -> std::same_as<time::instant>;
-};
+concept request_events =
+    requires(E& e, const http::request_head& head, const io::ipv6_address& peer) {
+      { e.request_started(head, peer) } noexcept;
+      requires requires(decltype(e.request_started(head, peer))& op) {
+        { e.request(op, head, peer, std::uint16_t{200}) } noexcept;
+        { e.request_failed(op, head, peer) } noexcept;
+      };
+    };
+
+// The token request_started returns.
+template <class E>
+using request_op_t = decltype(std::declval<E&>().request_started(
+    std::declval<const http::request_head&>(), std::declval<const io::ipv6_address&>()));
 
 namespace detail {
 
-// What a report names besides the outcome: the request's head, its peer and its start.
+// What a report names besides the outcome: the request's head and its peer.
 struct request_seen {
   const http::request_head* head;
   io::ipv6_address peer;
-  time::instant start;
 };
 
 // Reports one request when it is destroyed: the response's status when finish() was
 // called, a failure otherwise (the handler's call or await ended by a throw). `Response`
-// is http::response, or a streamed request's response_stream (its status field).
+// is http::response, or a streamed request's response_stream (its status field). Holds the
+// request's operation token (`op`, from request_started) until then: in a coroutine's frame
+// the report is, so an empty token takes no byte of it.
 template <class Events, class Response = http::response>
 class request_report {
 public:
-  request_report(Events& events, const request_seen& seen, const Response& rs) noexcept
-      : events_(&events), seen_(&seen), rs_(&rs) {}
+  using op_type = request_op_t<Events>;
+
+  request_report(Events& events, const request_seen& seen, const Response& rs, op_type op) noexcept
+      : events_(&events), seen_(&seen), rs_(&rs), op_(std::move(op)) {}
   request_report(const request_report&) = delete;
   request_report& operator=(const request_report&) = delete;
   ~request_report() {
     if (handed_off_)
       return;
-    const time::duration took = events_->now() - seen_->start;
     if (finished_)
-      events_->request(*seen_->head, seen_->peer, rs_->status, took);
+      events_->request(op_, *seen_->head, seen_->peer, rs_->status);
     else
-      events_->request_failed(*seen_->head, seen_->peer, took);
+      events_->request_failed(op_, *seen_->head, seen_->peer);
   }
   void finish() noexcept { finished_ = true; }
-  // Another report makes this one's (an awaited answer's, when its await ends).
-  void hand_off() noexcept { handed_off_ = true; }
+  // The request's operation, as a handler's web::cause names it (id 0: none).
+  [[nodiscard]] web::cause cause() const noexcept {
+    if constexpr (requires { op_.id().value; })
+      return {op_.id().value};
+    else
+      return {};
+  }
+  // Another report makes this one's (an awaited answer's, when its await ends): the token
+  // goes to it.
+  [[nodiscard]] op_type hand_off() noexcept {
+    handed_off_ = true;
+    return std::move(op_);
+  }
 
 private:
   Events* events_;
   const request_seen* seen_;
   const Response* rs_;
-  bool finished_ = false;   // the handler returned; set by finish
-  bool handed_off_ = false; // set by hand_off: this one reports nothing
+  [[no_unique_address]] op_type op_; // the request's operation; ended by the destructor
+  bool finished_ = false;            // the handler returned; set by finish
+  bool handed_off_ = false;          // set by hand_off: this one reports nothing
+};
+
+// Sets `*causes` (when given) to a request's cause for one call of the router, and resets
+// it at the end of the scope.
+class caused_call {
+public:
+  caused_call(web::cause_source* causes, web::cause cause) noexcept : causes_(causes) {
+    if (causes_ != nullptr)
+      causes_->current = cause;
+  }
+  caused_call(const caused_call&) = delete;
+  caused_call& operator=(const caused_call&) = delete;
+  ~caused_call() {
+    if (causes_ != nullptr)
+      causes_->current = {};
+  }
+
+private:
+  web::cause_source* causes_;
 };
 
 // An awaited handler's answer with the report made when its await ends.
 template <class Answer, class Events>
 class reported_answer {
 public:
+  using op_type = request_op_t<Events>;
+
   reported_answer(Answer&& answer, Events& events, const request_seen& seen,
-                  const http::response& rs) noexcept
-      : answer_(std::move(answer)), events_(&events), seen_(seen), rs_(&rs) {}
+                  const http::response& rs, op_type op) noexcept
+      : answer_(std::move(answer)), events_(&events), seen_(seen), rs_(&rs), op_(std::move(op)) {}
 
   [[nodiscard]] bool await_ready() noexcept { return answer_.await_ready(); }
   decltype(auto) await_suspend(std::coroutine_handle<> caller) noexcept {
@@ -96,7 +142,7 @@ public:
   }
   // Throws: what the handler let escape (reported as a failure first).
   void await_resume() {
-    request_report<Events> report(*events_, seen_, *rs_);
+    request_report<Events> report(*events_, seen_, *rs_, std::move(op_));
     answer_.await_resume();
     report.finish();
   }
@@ -106,6 +152,7 @@ private:
   Events* events_;
   request_seen seen_;
   const http::response* rs_;
+  [[no_unique_address]] op_type op_; // the request's operation, for await_resume's report
 };
 
 } // namespace detail
@@ -115,8 +162,11 @@ private:
 template <http::handler Handler, request_events Events>
 class logged_handler {
 public:
-  logged_handler(Handler& handler, Events& events) noexcept
-      : handler_(&handler), events_(&events) {}
+  // `causes`, when given (an application whose routes take web::cause:
+  // application_state::causes), is set to each request's operation for the call of
+  // `handler` that binds its handler's parameters, and reset after it; it must outlive this.
+  logged_handler(Handler& handler, Events& events, web::cause_source* causes = nullptr) noexcept
+      : handler_(&handler), events_(&events), causes_(causes) {}
 
   // A pulling handler stays one (http::pulling_handler): its server calls it after the head.
   static constexpr bool pulls_body = http::pulling_handler<Handler>;
@@ -128,16 +178,22 @@ public:
   // Throws: what the handler throws (reported as a failure first).
   decltype(auto) operator()(const http::request& rq, http::response& rs,
                             const io::ipv6_address& peer) {
-    const detail::request_seen seen{&rq.head, peer, events_->now()};
+    const detail::request_seen seen{&rq.head, peer};
     using answer = decltype((*handler_)(rq, rs));
     // A plain route's throw comes from the call, a coroutine route's from the await.
-    detail::request_report<Events> report(*events_, seen, rs);
+    detail::request_report<Events> report(*events_, seen, rs,
+                                          events_->request_started(rq.head, peer));
+    // The cause for this call alone (a handler's parameter copies it), reset after it,
+    // a throw included.
+    const detail::caused_call call(causes_, report.cause());
     if constexpr (std::is_void_v<answer>) {
       (*handler_)(rq, rs);
       report.finish();
     } else {
-      detail::reported_answer<answer, Events> reported((*handler_)(rq, rs), *events_, seen, rs);
-      report.hand_off();
+      // The call first: when it throws, `report` still holds the token and reports it.
+      answer made = (*handler_)(rq, rs);
+      detail::reported_answer<answer, Events> reported(std::move(made), *events_, seen, rs,
+                                                       report.hand_off());
       return reported;
     }
   }
@@ -163,8 +219,9 @@ public:
                          io::ipv6_address peer)
     requires(http::mixed_handler<Handler>)
   {
-    const detail::request_seen seen{&head, peer, events_->now()};
-    detail::request_report<Events, Out> report(*events_, seen, out);
+    const detail::request_seen seen{&head, peer};
+    detail::request_report<Events, Out> report(*events_, seen, out,
+                                               events_->request_started(head, peer));
     co_await handler_->stream(head, body, out);
     report.finish();
   }
@@ -200,15 +257,18 @@ public:
 private:
   Handler* handler_;
   Events* events_;
+  web::cause_source* causes_; // set for each call when given; null: no route takes a cause
 };
 
 // The handler a host serves: `Handler` wrapped in a logged_handler over `Events`, or, when
 // `Events` is void (no event log), `Handler` itself, with nothing of this file compiled.
-// Both must outlive it.
+// Both must outlive it, and so must `causes` (application_state::causes: null when no route
+// takes a web::cause), which only a logged handler sets.
 template <class Handler, class Events>
 class served_handler {
 public:
-  served_handler(Handler& handler, Events* events) noexcept : logged_(handler, *events) {}
+  served_handler(Handler& handler, Events* events, web::cause_source* causes = nullptr) noexcept
+      : logged_(handler, *events, causes) {}
   [[nodiscard]] logged_handler<Handler, Events>& get() noexcept { return logged_; }
 
 private:
@@ -218,7 +278,9 @@ private:
 template <class Handler>
 class served_handler<Handler, void> {
 public:
-  served_handler(Handler& handler, const void* /*no events*/) noexcept : handler_(&handler) {}
+  served_handler(Handler& handler, const void* /*no events*/,
+                 const web::cause_source* /*causes*/ = nullptr) noexcept
+      : handler_(&handler) {}
   [[nodiscard]] Handler& get() noexcept { return *handler_; }
 
 private:

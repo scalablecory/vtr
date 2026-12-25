@@ -21,8 +21,7 @@ int main() {
       std::printf("%.*s with %.*s\n", int(command->name.size()), command->name.data(),
                   int(command->args[0].size()), command->args[0].data());
     else
-      std::puts(command.error() == hatproto::error::bad_checksum ? "damaged on the way"
-                                                                 : "refused");
+      std::puts(describe(command.error()));
   }
   // guide: end
 }

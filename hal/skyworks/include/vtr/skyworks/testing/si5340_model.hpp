@@ -18,8 +18,9 @@
 // relocks (LOL for lock_us); the N dividers' numerators and denominators are staged and
 // made active by Nx_UPDATE (0x030C + 11n, bit 0) or N_UPDATE (0x0338, bit 1); the output of
 // N0 integrates its phase over simulated time, so a frequency step shows as a phase slope
-// and nothing else. Faults: never ready, never locked, another part, grade or revision, a
-// bypassed phase interpolator, NAKs.
+// and nothing else. A start of the chip leaves the sticky SYSINCAL and LOL flags up (0x0011),
+// also when it then locks by itself (nvm_plan). Faults: never ready, never locked, another
+// part, grade or revision, a bypassed phase interpolator, NAKs.
 #pragma once
 
 #include <array>
@@ -48,6 +49,7 @@ public:
   bool never_ready = false;
   bool never_locks = false;
   bool nak = false;
+  bool nvm_plan = false; // from the next power_on() on, it locks by itself on a plan of its own
   std::uint64_t ready_after_us = 12'000; // within tRDY (15 ms)
   std::uint64_t cal_us = 30'000, lock_us = 100'000;
   // What the driver did.
@@ -79,7 +81,13 @@ public:
     io_vdd_ = false;
     phase_ = 0;
     phase_t_ = clock_->now_us();
+    in_preamble_ = reset_seen_ = false;
     lol_until_ = cal_until_ = ~std::uint64_t{0}; // unconfigured: not locked
+    if (nvm_plan) {
+      cal_until_ = powered_at_ + ready_after_us + cal_us;
+      lol_until_ = powered_at_ + ready_after_us + lock_us;
+    }
+    sticky_ = 0x09; // a start sets SYSINCAL and LOL, which stay until they are cleared
     record_n0();
   }
 

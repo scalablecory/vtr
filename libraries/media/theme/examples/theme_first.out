@@ -1,0 +1,2 @@
+:root{color-scheme:light dark;--ground:#f6f5fa;--surface:#fbfbfd;--text:#191623;--accent:#6d28d9;--on-accent:#ffffff;}
+@media(prefers-color-scheme:dark){:root{--ground:#0e0d14;--surface:#17161e;--text:#f0eff4;--accent:#6d28d9;--on-accent:#ffffff;}}

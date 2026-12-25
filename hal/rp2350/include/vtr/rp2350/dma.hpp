@@ -78,6 +78,25 @@ enum class dma_error : std::uint8_t {
   overrun,     // fifo_ring: the producer lapped the consumer
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(dma_error why) noexcept {
+  switch (why) {
+  case dma_error::bad_config:
+    return "the copy engine cannot make such a copy";
+  case dma_error::busy:
+    return "the copy engine is busy, or an earlier failure is not cleared";
+  case dma_error::read_error:
+    return "the copy engine could not read from its source: is the address right?";
+  case dma_error::write_error:
+    return "the copy engine could not write to its target: is the address right?";
+  case dma_error::stuck:
+    return "the copy engine did not stop in time";
+  case dma_error::overrun:
+    return "data was lost: the program did not take it in time";
+  }
+  return "unknown error";
+}
+
 enum class dma_state : std::uint8_t { idle, running, done, error };
 
 template <regs::bus B>

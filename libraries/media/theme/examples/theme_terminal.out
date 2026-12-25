@@ -1,0 +1,8 @@
+passed
+  with 24 bits    38;2;63;182;99
+  with 256 colors 38;5;71
+  with 16 colors  32
+failed
+  with 24 bits    38;2;248;75;72
+  with 256 colors 38;5;203
+  with 16 colors  91

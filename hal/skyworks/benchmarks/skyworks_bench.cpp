@@ -1,6 +1,6 @@
 // The driver's own cost over a bus that answers at once (at 400 kHz the wire takes about
 // 23 us per byte, which dominates on a board): a register list of 400 writes in runs on
-// pages 1 to 0xA, and one DCO step (numerator burst plus update).
+// pages 1 to 0xA, and one DCO step (the look at the chip, numerator and update).
 #include <array>
 #include <cstdint>
 #include <span>
@@ -59,6 +59,8 @@ BENCHMARK("skyworks: si534x write_numerator (DCO step)", n) {
   fast_i2c bus;
   no_delay d;
   s::synth<fast_i2c, no_delay> syn(bus, d);
+  (void)syn.wait_ready();
+  (void)syn.identify();
   for (std::uint64_t i = 0; i < n; ++i)
     (void)syn.write_numerator(0, (std::uint64_t{700} << 31) + (i & 0xFFFF));
   vtr::bench::do_not_optimize(bus.bytes);

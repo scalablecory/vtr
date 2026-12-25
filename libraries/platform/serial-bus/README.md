@@ -18,7 +18,7 @@ with their chip (the RP2350's are in `hal/rp2350`). [USAGE.md](USAGE.md) shows i
   what a driver takes.
 - `device_error`: what a device driver reports, the bus errors first, then wrong
   identity, failed read-back, never ready, empty, bad value, unsupported, out of range,
-  out of sequence.
+  out of sequence, started anew.
 - `describe(error)`: a `bus_error` or a `device_error` in words, for the person who runs the
   program.
 - `delay`: `wait_us(n)`, how a driver waits; every wait on a device is a bounded number

@@ -69,6 +69,39 @@ enum class error : std::uint8_t {
   no_vector,            // the vector is past the table, or the line past the platform's
   timeout,              // a bounded wait expired
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::not_rp1:
+    return "this device is not the Raspberry Pi 5's I/O chip";
+  case error::unsupported:
+    return "the I/O chip is a revision that this program does not know";
+  case error::firmware_not_running:
+    return "the I/O chip's own firmware is not running: did the board's firmware reset it?";
+  case error::bar_unassigned:
+    return "the I/O chip has no address in memory";
+  case error::map_failed:
+    return "the I/O chip's memory could not be mapped";
+  case error::device_gone:
+    return "the I/O chip does not answer any more: its link is down";
+  case error::not_started:
+    return "the I/O chip is not started";
+  case error::busy:
+    return "the I/O chip is started already, or a part of it is still in use";
+  case error::in_use:
+    return "something else uses this part of the I/O chip";
+  case error::invalid_argument:
+    return "this part of the I/O chip has no such interrupt";
+  case error::no_msi:
+    return "the I/O chip cannot send interrupts here: ask it instead of waiting";
+  case error::no_vector:
+    return "there is no such interrupt line: ask the I/O chip instead of waiting";
+  case error::timeout:
+    return "the I/O chip did not answer in time";
+  }
+  return "unknown error";
+}
 template <class T>
 using result = std::expected<T, error>;
 

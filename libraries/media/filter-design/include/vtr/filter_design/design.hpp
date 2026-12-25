@@ -17,6 +17,18 @@ using section = signal_filter::section_coefficients;
 // `unrepresentable`: the arguments are valid but the result overflows, loses the
 // precision the check requires, or rounds to an unstable section.
 enum class error { invalid_parameter, unrepresentable };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_parameter:
+    return "a setting of the filter is out of its range: is its frequency below half the "
+           "sample rate?";
+  case error::unrepresentable:
+    return "no usable filter comes out: it would grow louder without end, or it is too extreme";
+  }
+  return "unknown error";
+}
 // The bilinear transform at `rate` (s = 2 rate (1 - z^-1) / (1 + z^-1)) of the analog
 // H(s) = (b0 + b1 s + b2 s^2) / (a0 + a1 s + a2 s^2), coefficients in ascending powers
 // of s. `first_order` requires b2 = a2 = 0 and yields a first-order section.

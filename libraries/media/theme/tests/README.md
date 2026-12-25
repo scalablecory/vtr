@@ -1,0 +1,66 @@
+# theme tests
+
+The evidence behind the Verification summary in `../README.md`. Mutations are in
+`mutations.json`.
+
+## theme_pieces_test
+
+- Colors: the 24 bits in a pixel, in CSS and in Oklch; numbers above 0xffffff and numbers
+  that are not finite; greys without a hue; chroma cut to what sRGB has.
+- Harmonies: each turn measured in Oklch; mixes; ramps with even steps and one hue; the
+  two exceptions, yellow towards amber and pastels gaining chroma.
+- Readable shades: the contrast on every ground, that a shade a little nearer would not
+  have it, the direction on a middling grey, and the fallback when no shade has it.
+- Sets: one lightness; the least distance of 2 to 4 for every vision and of 8 for normal
+  vision; that `distinct` keeps eight apart for everyone and `categories` does not.
+- Terminal colors: each of the 240 finds itself.
+
+## theme_derive_test
+
+- The seeds unchanged; where each harmony puts the partner; a grey brand; the accent's
+  three reasons to move; hover and active in both modes; the red of danger beside a red
+  brand.
+- Hover and pressed go the same way from a yellow, a pale pink, a green, white and black.
+- Overrides: what follows and what stays, one mode over both, any order; where two of the
+  surfaces go when the third is given, or the third when two are.
+- Additions: each rule builder, what several calls ask together, sets of sets, categories
+  on a ground.
+- The hue of each member of a set in light and dark, over 150 brand colors, sizes 2 to 8
+  and both kinds: less than 2 degrees apart (1.4 was the most seen).
+- The colors of `#6d28d9` and the fingerprints of three recipes. These change when
+  derivation does: then the CHANGELOG says so.
+- 1600 themes over the cube of brand colors, each harmony, and sets of two to eight that
+  keep clear of one status color and of four, without a finding.
+
+## theme_check_test
+
+- Each kind of finding from a recipe that breaks one thing, and its line of text;
+  exemptions by role, set and member; what a rule promised, checked of an override.
+- Eighteen page colors (editors', style sheets', black, white, middling ones) for each of
+  the three surfaces in both modes, over six brands, without a finding; the status colors
+  of two well-known palettes; that a finding names what the program gave.
+- Each remark, and when it is left out.
+- `carries`: the text checked on a color of the program's own, with an override of either;
+  the remark for a color that says nothing of what it is for, and none after `carries`,
+  `readable_on` or `decorative`.
+- What the library chose is no finding: sets of each kind at both levels and both
+  contrasts, over brand colors, and a moved accent with at least 3 of contrast.
+- `repair`: past a nearer shade that breaks another pair, and refused when every shade
+  does.
+
+## theme_css_test
+
+- The text for two roles; every role once for each mode; sets and members; buffers of 0
+  bytes to one too few, each a heap block of exactly that size; the compiler's text and
+  the program's.
+
+## theme_refused_0 to theme_refused_12
+
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 12. 0 compiles, with a fingerprint, with
+and without an override, and with `no_remarks` where there is no remark. 1 to 11 are an
+unreadable override, an override against a rule of the program's own, a role the theme
+lacks, a member past the end of a set, seeds that changed, a color of seven digits, a
+fault in the mode that the program does not read, a style sheet of an unknown role, one
+mode read without an object, a remark under `no_remarks`, and a rule that names a role
+that was never added. 12 compiles: a theme that asks for much, with clang held to 950,000
+steps in one constant expression where its limit is 1,048,576.

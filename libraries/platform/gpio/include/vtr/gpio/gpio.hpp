@@ -17,7 +17,8 @@
 //   mmio_pin<B, L, I>  the pin of a set/clear/level register layout (BCM2835 GPSET, GPCLR,
 //                      GPLEV; the RP2350's SIO with its XOR register) over a regs bus
 //
-// Edge interrupts (edge_input, edge_latch, wait_edge) are in edge.hpp.
+// Edge interrupts (edge_input, edge_latch, wait_edge) are in edge.hpp, waits for a level in
+// level.hpp, a push button in button.hpp.
 #pragma once
 
 #include <array>
@@ -38,6 +39,7 @@ enum class error : std::uint8_t {
   disarmed,         // the pin's edges were disarmed while a task waited
   not_armed,        // wait_edge on a pin whose edges are not armed
   fault,            // a controller failure
+  timed_out,        // the limit of io::within ended the wait
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -58,6 +60,8 @@ enum class error : std::uint8_t {
     return "the pin is not switched on for waiting";
   case error::fault:
     return "the pin's controller failed";
+  case error::timed_out:
+    return "the time that the program gave it was over";
   }
   return "unknown error";
 }

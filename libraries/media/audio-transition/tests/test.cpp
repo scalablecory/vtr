@@ -4,9 +4,15 @@
 #include <vtr/audio_process/serial.hpp>
 #include <vtr/audio_transition/processor.hpp>
 #include <vtr/contour/dynamics.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 namespace at = vtr::audio_transition;
 namespace ap = vtr::audio_process;
+
+TEST_CASE("transition: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(at::error::unbound, at::error::output_overflow), "");
+}
+
 struct region_stage {
   const void* data = nullptr;
   std::size_t bytes = 0;

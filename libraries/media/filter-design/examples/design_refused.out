@@ -1,3 +1,6 @@
-5 kHz at 48000 samples a second    fine
-5 kHz at 8000 samples a second     invalid_parameter
-a circuit that oscillates          unrepresentable
+5 kHz at 48000 samples a second:
+  fine
+5 kHz at 8000 samples a second:
+  a setting of the filter is out of its range: is its frequency below half the sample rate?
+a circuit that oscillates:
+  no usable filter comes out: it would grow louder without end, or it is too extreme

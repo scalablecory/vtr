@@ -102,10 +102,10 @@ public:
   // run(), and each association event (snapshot.hpp's association_event) to `on_event`
   // as it happens, with the same `ctx`: a state change found after each request and each
   // reply (a server added or removed between them is seen at the next: from or to
-  // `unused`), each kiss-o'-death, and successful request sends (`queried`). Sends completed
-  // after their slot's endpoint was replaced are omitted. During a callback, server(i) is
-  // the association's endpoint. `on_event` must not be null. Only this form tracks the states
-  // (N bytes in its frame).
+  // `unused`), each kiss-o'-death, successful request sends (`queried`) and the replies
+  // taken (`replied`). Sends completed after their slot's endpoint was replaced are
+  // omitted. During a callback, server(i) is the association's endpoint. `on_event` must not
+  // be null. Only this form tracks the states (N bytes in its frame).
   vtr::task<full_client_end> run(on_adjust_fn on_adjust, on_event_fn on_event, void* ctx,
                                  io::cancel_token stop) {
     return loop<true>(on_adjust, on_event, ctx, stop);
@@ -191,15 +191,17 @@ private:
         const instant t4 = clock_->tai_now();
         ++stats_->received;
         bool rescheduled = false;
-        const auto kiss =
+        const handled got =
             handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx, rescheduled);
         if constexpr (Events) {
-          if (kiss)
+          if (got.what == handled::reply)
+            report_reply(got.association, t4, on_event, ctx);
+          if (got.what == handled::kiss)
             on_event(ctx, association_event{.what = association_event::kind::kiss,
-                                            .association = kiss->first,
-                                            .from = seen.state[kiss->first],
-                                            .to = seen.state[kiss->first],
-                                            .kiss_code = kiss->second});
+                                            .association = got.association,
+                                            .from = seen.state[got.association],
+                                            .to = seen.state[got.association],
+                                            .kiss_code = got.kiss_code});
           notify(seen, on_event, ctx);
         }
         if (rescheduled) // `next` no longer holds
@@ -260,16 +262,32 @@ private:
     }
     ++stats_->sent;
   }
-  // Routes a datagram to its association and applies what the engine makes of it. A
-  // kiss-o'-death the engine took: its association and code. `out_rescheduled` is set when
-  // the association's next request moved.
-  std::optional<std::pair<std::size_t, std::uint32_t>>
-  handle(const endpoint& from, std::span<const std::byte> bytes, instant t4, on_adjust_fn on_adjust,
-         void* ctx, bool& out_rescheduled) noexcept {
+  // What handle() made of a datagram: nothing of ours, a reply an association took, or a
+  // kiss-o'-death the engine took (with its code).
+  struct handled {
+    enum outcome : std::uint8_t { none, reply, kiss };
+    std::size_t association = 0;
+    std::uint32_t kiss_code = 0;
+    outcome what = none;
+  };
+  // The `replied` event of `association`, with its filter's output at `t4`.
+  void report_reply(std::size_t association, instant t4, on_event_fn on_event,
+                    void* ctx) const noexcept {
+    const source_snapshot after = engine_.source(association, t4);
+    on_event(ctx, association_event{.what = association_event::kind::replied,
+                                    .association = association,
+                                    .has_sample = after.has_sample,
+                                    .offset = after.offset,
+                                    .delay = after.delay});
+  }
+  // Routes a datagram to its association and applies what the engine makes of it (handled).
+  // `out_rescheduled` is set when the association's next request moved.
+  handled handle(const endpoint& from, std::span<const std::byte> bytes, instant t4,
+                 on_adjust_fn on_adjust, void* ctx, bool& out_rescheduled) noexcept {
     const auto p = decode(bytes);
     if (!p) {
       ++stats_->unknown_source;
-      return std::nullopt;
+      return {};
     }
     for (std::size_t i = 0; i < N; ++i)
       if (engine_.used(i) && ep_[i] == from && engine_.outstanding(i, p->origin)) {
@@ -284,11 +302,11 @@ private:
           on_adjust(ctx, *out.adjust);
         }
         if (out.what == verdict::kiss)
-          return std::pair{i, p->reference_id};
-        return std::nullopt;
+          return {.association = i, .kiss_code = p->reference_id, .what = handled::kiss};
+        return {.association = i, .what = handled::reply};
       }
     ++stats_->unknown_source; // not a server we asked, or not our request
-    return std::nullopt;
+    return {};
   }
 
   Socket* sock_;

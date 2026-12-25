@@ -70,7 +70,9 @@ int main() {
 
   part.power_on(); // its power was gone for a moment
   edges(3);
-  read("power back:", tdc);
+  read("power back:", tdc); // an input without edges looks the same, so ask:
+  const auto still = tdc.check();
+  std::printf("%-15s %s\n", "asked:", still ? "it measures" : describe(still.error()));
 
   start("started again:", tdc);
   part.miso_stuck_low = true; // its data output touches ground

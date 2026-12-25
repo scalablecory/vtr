@@ -26,6 +26,19 @@ struct controls {
 // `invalid_rate`: a rate outside [10000, 192000] or not finite; `invalid_control`: a
 // knob outside [0, 1]; `unrepresentable`: a factor or section failed to design.
 enum class error { invalid_rate, invalid_control, unrepresentable };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_rate:
+    return "the sample rate is not between 10 kHz and 192 kHz";
+  case error::invalid_control:
+    return "a knob is not between 0 and 1";
+  case error::unrepresentable:
+    return "no filter can be computed for these knobs at this sample rate";
+  }
+  return "unknown error";
+}
 // The four sections for `rate` frames per second (fractional rates allowed) and
 // `knobs`, in processing order.
 inline std::expected<std::array<signal_filter::section_coefficients, 4>, error>

@@ -217,13 +217,13 @@ const auto report = [&](const char* what, auto done) {
 report("25 ns earlier:", slide(*output, clock, 25e-9));
 report("40 ns later:", slide(*output, clock, -40e-9));
 
-// The bus fails when the slide is to end, three times.
-controller.inject({.transaction = controller.transactions() + 2,
+// The bus fails when the slide is to end, three times. Its start takes 8 transfers.
+controller.inject({.transaction = controller.transactions() + 8,
                    .error = vtr::serial_bus::bus_error::arbitration,
                    .count = 3});
 report("15 ns earlier:", slide(*output, clock, 15e-9));
 
-controller.inject({.transaction = controller.transactions() + 2,
+controller.inject({.transaction = controller.transactions() + 8,
                    .error = vtr::serial_bus::bus_error::timeout,
                    .count = 0}); // and now for good
 report("a dead bus:", slide(*output, clock, 25e-9));
@@ -249,9 +249,9 @@ The third line is 0.3 ns off for its three failures. After "a dead bus" the outp
 fast still, and `output.known()` is false. A second slide would take the fast frequency
 for the right one, so `slide` refuses until `set_offset` has set your trim again.
 
-On the bench a transfer takes no time. On a board, a slide is longer by about one of them,
-which is 25 ps at 400 kHz, and each failure costs as long as your controller takes to give
-up. An interrupt of 10 us in the wait costs a picosecond.
+On the bench a transfer takes no time. On a board, a slide is longer by about the time of
+one `set_offset`, 0.6 ms at 400 kHz, which is 60 ps, and each failure costs as long as your
+controller takes to give up. An interrupt of 10 us in the wait costs a picosecond.
 
 ## Start it without stopping the program
 
@@ -393,8 +393,8 @@ What the keeper cannot see:
 - **A chip that does not answer.** On the bench the clock ran on while the bus was away. A
   chip without power looks the same, and `running()` stays true. If your program has to
   know, count the looks that failed.
-- **A lost supply, until the next look.** For up to 100 ms a `set_offset` reports success,
-  and its bytes can go to other registers of the chip. The next start repairs that.
+- **A lost supply, until the next look.** For up to 100 ms `running()` stays true. A
+  `set_offset` in that time looks for itself and gives `restarted`.
 - **A lost supply between two steps of a start.** The chip then gets the plan without what
   has to come before it. It may lock all the same.
 - **A lock that was lost for a moment and is back.** The flags look like those after a
@@ -455,6 +455,37 @@ When `set_offset` fails on the bus, the output has the old frequency or the new 
 was confirmed. Call `set_offset` again with the trim that you want, on the same `dco`: one
 that is opened now may take a divider that was half written for the right one.
 
+A chip that lost its power for a moment has forgotten the plan, and answers all the same.
+`set_offset` looks for that before it writes, and so does `dco::open`:
+
+<!-- example: examples/skyworks_power.cpp#power -->
+```cpp
+const auto trim = [&](const char* when, double offset) {
+  const auto done = output->set_offset(offset);
+  std::printf("%-12s %s\n", when, done ? "done" : describe(done.error()));
+  return done.has_value();
+};
+trim("running:", 5e-6);
+
+part.power_on(); // the bench: its power was gone for a moment
+clock.wait_us(20'000);
+if (!trim("power back:", 5e-6) && chip.bring_up(plan) && chip.enable_outputs(true))
+  trim("again:", 5e-6);
+```
+
+<!-- output: examples/skyworks_power.out -->
+```text
+running:     done
+power back:  the device lost its settings: start it again
+again:       done
+```
+
+The outputs are off until `enable_outputs`, and the trim is gone. A program that trims once
+an hour hears of it after an hour: call `chip.check_running()` more often, which is the
+look alone. When you take the steps of the start one by one, call `clear_sticky` after the
+last. The chip notes each start in flags that only this clears, and with them up every
+look says `restarted`.
+
 ## Testing your program
 
 The model is on the bench in all of these programs. `power_on()` takes the power away for
@@ -492,5 +523,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   soon as it cannot stop. Wanted: `chip.poll(now)`.
 - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: a phase is moved by hand.
   Wanted: `output->slide(25e-9)`.
-- "A chip that lost its power answers as before" breaks 2: a `set_offset` into it
-  succeeds. Wanted: an error.

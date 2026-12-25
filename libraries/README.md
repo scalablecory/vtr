@@ -19,13 +19,13 @@ what each library is for, how they depend on each other and what conventions the
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, uri, field-coding, qpack, http, http2, web, web-json, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
-| [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
+| [`media/`](media/README.md) | color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour, text-grid |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept |
 | [`formats/`](formats/README.md) | json |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
-0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
+0025); its README lists what is there.
 `tools/check-deps` refuses a library outside an area, any `hosted`, `driver` or `machine`
 component outside `hal/`, and OS or hardware headers or inline assembly in a library.
 
@@ -76,9 +76,11 @@ unavoidable.
 | `hal/linux/malloc-shim` | `vtr::malloc-shim` | `<vtr/malloc_shim/...>` | `vtr::malloc_shim` |
 | `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
+| `hal/linux/x509-linux` | `vtr::x509-linux` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
+| `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
 | `hal/x86_64` | `vtr::x86_64` | `<vtr/x86_64/...>` | `vtr::x86_64` (the project is `vtr-x86-64`) |
 

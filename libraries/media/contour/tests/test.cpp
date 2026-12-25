@@ -2,8 +2,14 @@
 #include <cmath>
 #include <limits>
 #include <vtr/contour/model.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::contour;
+
+TEST_CASE("contour: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_rate, error::unrepresentable), "");
+}
+
 TEST_CASE("contour: rate and control domain produces strictly stable sections") {
   for (double rate : {10000., 11111.25, 44100., 48000., 96000., 192000.})
     for (double bass : {0., .0990990990990991, .5, 1.})

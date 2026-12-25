@@ -119,8 +119,8 @@ public:
     t_[cs] = &t;
     return true;
   }
-  bus_result<void> transfer(const spi_config& cfg, std::span<const std::uint8_t> w,
-                            std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> transfer(const spi_config& cfg, std::span<const std::uint8_t> w,
+                                          std::span<std::uint8_t> r) noexcept {
     const fault* f = begin();
     last_ = cfg;
     spi_target* t = cfg.chip_select < N ? t_[cfg.chip_select] : nullptr;
@@ -165,8 +165,8 @@ public:
       }
     return false;
   }
-  bus_result<void> write_read(std::uint8_t addr, std::span<const std::uint8_t> w,
-                              std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> write_read(std::uint8_t addr, std::span<const std::uint8_t> w,
+                                            std::span<std::uint8_t> r) noexcept {
     const fault* f = begin();
     i2c_target* t = find(addr);
     if (t == nullptr)

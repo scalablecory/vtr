@@ -49,5 +49,14 @@
   "to": "  if (active_->payload.cancel)",
   "test": "adc_test", "filter": "the cancel of a queued capture",
   "why": "a queued capture's cancel waits for the running one"},
- {"file": "libraries/platform/adc/include/vtr/adc/adc.hpp", "from": "\"the converter does not answer\"", "to": "\"canceled\"", "test": "adc_test", "filter": "each error has a text", "why": "two values have the same text"}
+ {"file": "libraries/platform/adc/include/vtr/adc/adc.hpp", "from": "\"the converter does not answer\"", "to": "\"canceled\"", "test": "adc_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "(2 * code + 1)", "to": "(2 * code)", "test": "adc_volts_test", "filter": "middle of its code's step", "why": "a voltage is the bottom of its code's step"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "std::uint32_t{2} << input.bits()", "to": "((void)input, std::uint32_t{2} << 12)", "test": "adc_volts_test", "filter": "middle of its code's step", "why": "every converter is taken for one of 12 bits"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "((std::uint32_t{1} << input.bits()) - 1)", "to": "(std::uint32_t{1} << input.bits())", "test": "adc_volts_test", "filter": "the highest code", "why": "no reading reaches the most that the converter gives"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "((std::uint32_t{1} << input.bits()) - 1)", "to": "((std::uint32_t{1} << input.bits()) - 3)", "test": "adc_volts_test", "filter": "the highest code", "why": "a reading below the highest one is taken for it"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "    if (done.discontinuity)", "to": "    if (done.discontinuity && false)", "test": "adc_volts_test", "filter": "a series with a gap", "why": "a series with a gap is given as a whole one"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "codes_[2 * at + 1]) << 8", "to": "codes_[2 * at + 1]) << 7", "test": "adc_volts_test", "filter": "has every sample", "why": "the high byte of a sample is put in the wrong place"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "return input.read(stop);", "to": "return input.read(((void)stop, io::cancel_token{}));", "test": "adc_volts_test", "filter": "a stop and a limit", "why": "a reading does not take the caller's stop"},
+ {"file": "libraries/platform/adc/include/vtr/adc/volts.hpp", "from": "rate_hz,\n                         stop);", "to": "rate_hz,\n                         ((void)stop, io::cancel_token{}));", "test": "adc_volts_test", "filter": "a stop and a limit", "why": "a series does not take the caller's stop"},
+ {"file": "libraries/platform/adc/include/vtr/adc/sim.hpp", "from": "error::samples_lost && s->payload.samples != 0;", "to": "error::samples_lost;", "test": "adc_volts_test", "filter": "a series with a gap", "why": "a read uses up the gap that was asked for the next capture"}
 ]

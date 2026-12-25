@@ -222,8 +222,9 @@ over        rate changes by
 The error says which it is: `too_few_samples` goes away with time; `history_too_small`
 does not, because `storage` must hold more than twice the span (a `holdover` says
 `too_few_samples` for both, so compare `storage.size()` with its `span()`); `invalid_m` is
-a span of zero; `overflow` means that a sum outgrew 256 bits. A `storage` whose size is
-not a power of two stops the program at once.
+a span of zero; `overflow` means that a sum outgrew 256 bits. `describe(error)` says it in
+words, for a message. A `storage` whose size is not a power of two stops the program at
+once.
 
 One wild reading in 86,400 made this clock look six times worse at the short spans. The
 library believes what you push, so throw out first what cannot be; `vtr::robust` helps.

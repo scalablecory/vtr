@@ -173,22 +173,18 @@ on the spot.
 
 ## When it goes wrong
 
-A change that cannot be made is refused, and the sound goes on as it was.
+A change that cannot be made is refused, and the sound goes on as it was. `describe` has
+the reason in words:
 
-<!-- example: examples/change_refused.cpp#why -->
+<!-- example: examples/change_refused.cpp#ask -->
 ```cpp
-const char* why(change::error e) {
-  switch (e) {
-  case change::error::busy:
-    return "another change is under way";
-  case change::error::not_ready:
-    return "the new effect is not set up, or for other channels";
-  case change::error::alias:
-    return "two effects share memory";
-  default:
-    return "the program uses the change wrongly";
-  }
-}
+const auto ask = [&](const char* what, bank& target) {
+  const auto answer = player.transition_to(target, {.fade_frames = 100});
+  std::printf("%-22s %s\n", what,
+              !answer                                   ? describe(answer.error())
+              : *answer == change::admission::unchanged ? "sounds the same: nothing to do"
+                                                        : "changing");
+};
 ```
 
 <!-- output: examples/change_refused.out -->

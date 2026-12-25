@@ -152,9 +152,10 @@ if(NOT TARGET vtr_warnings)
 endif()
 
 # A name in DEPS that stands for the component of the system that is built for: random-system
-# is random-linux or random-windows, which have <vtr/random/system.hpp> each (decision 0242
-# item 8). vtr::random-system is its target. A build without a system has none.
-set(VTR_SYSTEM_COMPONENTS random)
+# is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
+# is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
+# and 15). vtr::random-system is the target. A build without a system has none.
+set(VTR_SYSTEM_COMPONENTS random x509)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
   foreach(c IN LISTS VTR_SYSTEM_COMPONENTS)

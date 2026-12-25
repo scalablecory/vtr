@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/i2s/i2s.hpp>
 
 // guide: tone
@@ -21,11 +22,10 @@ struct tone {
   std::uint32_t gaps = 0; // times that the listener heard silence in between
 };
 
-// Plays `sound` from `memory`, again and again, until the port is stopped or fails. Start two
-// of these with memory of their own: while one buffer plays, the other waits behind it. One that
-// fails stops the port, so the other ends too.
-vtr::task<void> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte> memory,
-                     vtr::i2s::error& out_end) {
+// Plays `sound` from `memory`, again and again, until the port is stopped or fails. One that
+// fails stops the port, so that the other one below ends too.
+vtr::task<void> play_from(std::span<std::byte> memory, vtr::i2s::port auto& port, tone& sound,
+                          vtr::i2s::error& out_end) {
   const auto form = port.config();
   const auto frames = static_cast<std::uint32_t>(memory.size() / vtr::i2s::frame_bytes(form));
   for (;;) {
@@ -45,5 +45,15 @@ vtr::task<void> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte
     }
     sound.gaps += played.discontinuity ? 1 : 0;
   }
+}
+
+// Plays from two memories in turn: while one buffer plays, the other waits behind it. Returns
+// why it ended.
+vtr::task<vtr::i2s::error> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte> one,
+                                std::span<std::byte> two) {
+  vtr::i2s::error end_one{}, end_two{};
+  co_await vtr::when_all(play_from(one, port, sound, end_one),
+                         play_from(two, port, sound, end_two));
+  co_return end_one == vtr::i2s::error::stopped ? end_two : end_one;
 }
 // guide: end

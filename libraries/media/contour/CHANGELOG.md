@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `describe(error)`: each error in words, for the person who runs the program.
 - `USAGE.md`, the usage guide, with six examples whose output is tested; they replace the
   two that only called the API. The README has the common sections; its hazards are
   titled: the middle comes out 20 dB softer, `treble` works backwards, the parts are

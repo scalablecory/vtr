@@ -1,6 +1,6 @@
 # spi
 
-Status: experimental (0.1.0). Decision 0088.
+Status: experimental (0.1.0). Decisions 0088, 0243.
 
 Names: target `vtr::spi`, include `<vtr/spi/...>`, namespace `vtr::spi`.
 
@@ -14,6 +14,9 @@ among them (`hal/rp1`), and `hal/sifive`'s. The synchronous `serial-bus` library
 profile for drivers that block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in
 use.
 
+- `chip_at(bus, buffers, config)`: a chip that takes its buffers from a pool. With it,
+  `command<N>(chip, byte)` sends a command and reads N bytes, `command(chip, byte, data)`
+  sends one with its data, and `silent(bytes)` tells an answer that no chip sent.
 - `device_config`: chip select, `mode` (CPOL/CPHA), `bit_order`, word size (4 to 32
   bits, stored in 1, 2 or 4 little-endian bytes), full or half `duplex`, chip-select
   polarity, maximum clock, the fill word sent while reading, chip-select setup, hold and
@@ -33,6 +36,7 @@ Footprint gate: `spi_footprint`.
 ## Files
 - `include/vtr/spi/spi.hpp`: errors, the configuration enums and `device_config`,
   segments, `message`, `completion`, the checks, word helpers, the concepts.
+- `include/vtr/spi/chip.hpp`: `chip_at` and the calls that take a chip.
 - `include/vtr/spi/sim.hpp`: the simulated controller, the `sim::target` a test device
   implements, its options and faults.
 - `include/vtr/spi/testing/contract.hpp`: the contract suite and its `recorder` target.
@@ -50,7 +54,8 @@ size of 0 or past 32, a chip select past the count), one the controller cannot r
 slowest) and a chip select already bound (`in_use`). `transfer` refuses a message that is
 empty, has more than four or empty segments, segments that are not whole words, or does
 not cover the lease's active bytes exactly (`invalid_argument`, at once, the lease back
-unchanged).
+unchanged). `command` is also `no_buffer_space` when its pool is empty, and
+`invalid_argument` when its bytes do not fit into a buffer; neither sends anything.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated: the controller holds a fixed `op_table` of `Depth` slots, and a
@@ -67,7 +72,8 @@ frees the chip select; transactions it started still finish.
 `Depth` operations per controller (default 8); four segments per message; words of 4 to
 32 bits. A transaction that has not ended within `options::bound` (100 ms) of its start
 fails with `timeout`: a stalled controller never hangs a task. No coroutine frames of
-its own: `transfer` returns an awaiter in the caller's frame.
+its own: `transfer` and `command` return an awaiter in the caller's frame. A command takes
+one buffer of the pool until its transaction has ended.
 
 ## Known hazards
 - **The bytes moved before a fault went out.** A failed or canceled write has changed the
@@ -76,6 +82,8 @@ its own: `transfer` returns an awaiter in the caller's frame.
 ## Not supported
 - Dual, quad and octal SPI, memory-mapped flash modes, DMA descriptors (driver concerns).
 - Transfers longer than one lease, or a chip select held across transactions.
+- In `command`: a command of several bytes, words of more than 8 bits, or an answer that
+  comes while the command goes out. `transfer` does all three.
 - Linux's own SPI devices (spidev): the controllers are for programs without an operating
   system.
 
@@ -91,7 +99,10 @@ its own: `transfer` returns an awaiter in the caller's frame.
   mid-word; a controller that cannot cancel; an abandoned lease kept until the end; a
   stall timing out; a stuck MISO and no target; a fault after some bytes; the word
   helpers.
-- The mutation specs, each killed by `spi_test`, are in `tests/mutations.json`.
+- `spi_chip_test`: `chip.hpp` on the simulated controller: what goes over the wire; the
+  buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
+  buffer and one byte more; two chips at once; a missing chip, and `silent`.
+- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `spi_bench`: the per-transaction cost of the machinery (slot, queue, completion)
