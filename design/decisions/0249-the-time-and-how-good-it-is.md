@@ -218,14 +218,15 @@ does not grow by a byte.
 
 ### On a desk: `clocksim`
 
-- **11. Kinds by name:** `clocksim::watch_crystal`, `plain_crystal`, `tcxo`, `ocxo`. Each
-  number names its source in the header. A number that no data sheet gives says so and is
-  an order of magnitude. `clock.step(time, {.steered, .celsius, .code})`; `run(time)` for
-  long times; `offset()` beside `phase()`.
+- **11. Kinds by name:** `clocksim::quartz::watch_crystal`, `plain_crystal`, `tcxo`,
+  `ocxo`. Each number names its source in the header. A number that no data sheet gives
+  says so and is an order of magnitude. `clock.step(time, {.steered, .celsius, .code})`;
+  `run(time)` for long times; `offset()` beside `phase()`.
 - **12. `clocksim::bench`** in `<vtr/clocksim/bench.hpp>`: a quartz, a receiver that sends
   its sentences as bytes, a pulse, a timer and a DAC, with the calls of a board. Its
-  receiver can be silent, jump, miscount its seconds, announce a leap second, and have an
-  error that lasts. `truth()` is what no board has.
+  receiver can lose the sky, jump, miscount its seconds, meet a leap second, and have an
+  error that lasts. No board has `truth()`, the true time, and `off(said)`, how wrong a
+  clock is that says `said` for the timer's count.
 - **13. Outages** are `{.from, .lasting, .every}`, so one entry is one each month for good.
   `add_outage` returns whether it was kept, and the compiler insists on a look.
 
@@ -301,7 +302,7 @@ says what the figure does not cover.
 
 | | bytes, estimated | grows with |
 |---|---|---|
-| `nmea::receiver` | 400 | the longest sentence |
+| `nmea::receiver` | 808 | the longest sentence |
 | `gpsdo::clock` | 4900, of which `discipline` 4232 | nothing |
 | the search for a lasting error in it | 60 | nothing |
 | `outliers<31>` | 800 | the window |

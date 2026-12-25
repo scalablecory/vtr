@@ -525,7 +525,7 @@
   "libraries/storage/sd/include/vtr/sd/card.hpp": ["card", "card_info", "card_stats"],
   "libraries/storage/sd/include/vtr/sd/sd.hpp": ["cid_info", "command", "csd_info", "request"],
   "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp": ["card_options", "sim_card"],
-  "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp": ["gnss_receiver", "normal_source", "oscillator", "oscillator_params", "pps_edge", "receiver_params"],
+  "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp": ["gnss_receiver", "normal_source", "oscillator", "pps_edge", "receiver_params"],
   "libraries/time/clocksim/include/vtr/clocksim/hat.hpp": ["as6500_channel", "as6500_params", "board_thermal", "converter_fault", "efc_chain", "gpsdo_hat", "hat_channel", "hat_event", "hat_params", "hat_second", "hat_sensor", "hat_truth", "thermal_params"],
   "libraries/time/estimation/include/vtr/estimation/clock_model.hpp": ["avar_point", "clock_noise", "noise_fit"],
   "libraries/time/estimation/include/vtr/estimation/kalman.hpp": ["innovation", "ud_kalman"],

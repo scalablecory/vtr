@@ -1627,15 +1627,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
-      of their kind, a step that says what each number is, and any number of outages.
-      Target example: examples/clocksim_target.cpp (new): the first program with no noise
-      parameter in it, and a year with an outage each month.
-      - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
-        breaks 1: wanted `clocksim::watch_crystal`, `tcxo` and `ocxo`, each with a source
-        for its numbers.
-      - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
-        `clock.step(1s, {.steered_by = loop.output()})`.
+- [x] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
+      of their kind, each number with its source; `step(s(1), {.steered = rate})`; outages
+      that come again; and `clocksim::bench`, a whole board whose receiver can fail
+      (decision 0249). Examples: `clocksim_first.cpp`, `clocksim_board.cpp`.
       - [x] `gps.add_outage(hour * 3600, hour * 3600 + 60)` says whether it was kept, and
         the compiler insists on a look.
       - Holds 3: every noise, fault and receiver property is a field, and the program under

@@ -9,6 +9,7 @@
 
 namespace clocksim = vtr::clocksim;
 namespace servo = vtr::servo;
+namespace timebase = vtr::timebase;
 
 namespace {
 double across(std::int64_t second) { return 60 + double(second) / 3600 * 38; }
@@ -24,10 +25,14 @@ int main() {
   };
 
   // guide: outage
-  clocksim::oscillator clock({.y0 = 2e-8, .noise = {.q1 = 1e-20, .q2 = 1e-22}}, 1);
-  clocksim::gnss_receiver gps({}, 2);      // the defaults are those of a good timing receiver
-  if (!gps.add_outage(4 * 3600, 7 * 3600)) // the antenna is gone from 4 o'clock to 7
-    return 1;                              // it has eight already
+  const clocksim::quartz kind{.runs = fast(timebase::per_billion(20)),
+                              .at_1_s = 1e-10,
+                              .wanders = timebase::per_billion(3)};
+  clocksim::oscillator clock(kind, 1);
+  clocksim::gnss_receiver gps({}, 2); // the defaults are those of a good timing receiver
+  // The antenna is gone from 4 o'clock to 7.
+  if (!gps.add_outage({.from = timebase::s(4 * 3600), .lasting = timebase::s(3 * 3600)}))
+    return 1; // it has eight already
 
   // The program under test: a loop with a time constant of ten minutes.
   servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
@@ -35,8 +40,9 @@ int main() {
   for (std::int64_t second = 0; second < 12 * 3600; ++second) {
     if (const auto pulse = gps.pps(second); pulse.valid)
       loop.update(-(clock.phase() + pulse.error), 1); // what the hardware would measure
-    clock.step(1, 25, 0, loop.output());              // 25 C, no DAC, steered by the loop
-    draw(second, clock.phase());                      // the truth, which no hardware shows
+    const auto rate = fast(timebase::parts::from_fraction(loop.output()));
+    clock.step(timebase::s(1), {.steered = rate});
+    draw(second, clock.phase()); // the truth, which no hardware shows
   }
   // guide: end
 

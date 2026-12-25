@@ -1,29 +1,31 @@
-// Lets three oscillators run for a week, and says how far off a clock on each would be.
+// Lets three clocks run for a week, and says how far off each is. Then a year of a GPS
+// receiver whose antenna is gone for an hour each month.
 #include <cstdint>
 #include <cstdio>
-#include <utility>
 #include <vtr/clocksim/clocksim.hpp>
 
-namespace clocksim = vtr::clocksim;
+using namespace vtr;
 
 int main() {
-  // y0: how fast it runs at the start. q1, q2: how it jitters, and how its rate wanders.
-  const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};
-  const clocksim::oscillator_params phone{.y0 = 5e-7, .noise = {.q1 = 1e-20, .q2 = 1e-22}};
-  const clocksim::oscillator_params oven{.y0 = 1e-9, .noise = {.q1 = 1e-24, .q2 = 1e-29}};
-
   std::puts("                 after an hour     a day           a week");
-  std::uint64_t seed = 1; // another seed is another oscillator of the same kind
-  for (const auto& [name, kind] :
-       {std::pair("watch crystal", watch), std::pair("phone (TCXO)", phone),
-        std::pair("oven (OCXO)", oven)}) {
+  std::uint64_t seed = 3; // another seed is another one out of the same box
+  using clocksim::quartz;
+  for (const auto& kind : {quartz::watch_crystal, quartz::tcxo, quartz::ocxo}) {
     clocksim::oscillator clock(kind, seed++);
-    std::printf("%-14s", name);
-    for (int minute = 1; minute <= 7 * 24 * 60; ++minute) {
-      clock.step(60);
-      if (minute == 60 || minute == 24 * 60 || minute == 7 * 24 * 60)
-        std::printf("%+13.6f s", clock.phase());
+    std::printf("%-14s", kind.name);
+    for (const int hours : {1, 23, 6 * 24}) {
+      clock.run(timebase::s(hours * 3600));
+      std::printf("%+13.6f s", clock.offset().ahead().seconds());
     }
     std::puts("");
   }
+
+  clocksim::gnss_receiver gps({}, seed);
+  const auto day = timebase::s(86'400);
+  if (!gps.add_outage({.from = day * 10, .lasting = timebase::s(3600), .every = day * 30}))
+    return 1; // it holds eight different ones
+  int missing = 0;
+  for (int second = 0; second < 365 * 86'400; ++second)
+    missing += gps.pps(second).valid ? 0 : 1;
+  std::printf("%d hours without a pulse in a year\n", missing / 3600);
 }

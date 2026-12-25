@@ -20,16 +20,25 @@
 //   capture_count     the reading of a free-running counter clocked by an oscillator at
 //                     a nominal frequency, at a given true time
 //
-// Units: seconds for phase and time, dimensionless fractional frequency. Simulation time
-// t is GNSS (true) time in seconds since the start.
+// An oscillator is made from a kind by its name (quartz.hpp) and is asked in units with a
+// direction: `oscillator clock(quartz::ocxo, 1); clock.step(s(1), {.steered = rate});
+// clock.offset().ahead()`. bench.hpp puts it on a board. The calls that take bare numbers
+// have seconds for phase and time and dimensionless fractional frequency. Simulation time t
+// is GNSS (true) time in seconds since the start.
 #pragma once
 
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 
+#include <vtr/clocksim/quartz.hpp> // IWYU pragma: export
+#include <vtr/core/panic.hpp>
 #include <vtr/estimation/clock_model.hpp>
 #include <vtr/estimation/kalman.hpp>
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/linalg/linalg.hpp>
+#include <vtr/timebase/units.hpp>
 
 namespace vtr::clocksim {
 
@@ -97,19 +106,11 @@ private:
   double state_[K]{};
 };
 
-struct oscillator_params {
-  double y0 = 0.0;                 // initial fractional frequency offset
-  double drift = 0.0;              // aging, 1/s
-  estimation::clock_noise noise{}; // r is unused here (that is measurement noise)
-  double flicker_fm = 0.0;         // flicker FM Allan deviation floor
-  double warmup_amplitude = 0.0;   // y(t) includes A exp(-t / T)
-  double warmup_time = 600.0;
-  double temp_coeff = 0.0;  // per kelvin, about temp_ref
-  double temp_coeff2 = 0.0; // per kelvin^2
-  double temp_ref = 25.0;
-  // EFC: y += e0 + e1 u + e2 u^2, u = code normalized to [-1, 1] over the DAC range.
-  double efc0 = 0.0, efc1 = 0.0, efc2 = 0.0;
-  std::int64_t code_min = 0, code_max = 1;
+// What an oscillator goes through for a while.
+struct conditions {
+  timebase::rate steered{};              // what your program does to its rate
+  double celsius = 25.0;                 // the temperature
+  std::optional<std::int64_t> code = {}; // the DAC's setting; the middle of its range if none
 };
 
 class oscillator {
@@ -118,6 +119,38 @@ public:
       : p_(p), rng_(seed), flicker_(p.flicker_fm, 1.0) {
     state_[1] = p.y0;
     state_[2] = p.drift;
+  }
+  // One of a kind (quartz.hpp). Another seed is another one out of the same box, which runs
+  // at a rate of its own. A template, so that `oscillator({.noise = ...}, 1)` is no question
+  // of which of the two is meant.
+  template <std::same_as<quartz> Kind>
+  constexpr oscillator(const Kind& kind, std::uint64_t seed) noexcept
+      : oscillator(kind.picked_by(normal_source(~seed).normal()), seed) {}
+
+  // Advances by `time`, a step of any length, for all of which the conditions hold. A
+  // negative time, or one that is no number, stops the program.
+  constexpr void step(timebase::fine_duration time, const conditions& during = {}) noexcept {
+    VTR_ASSERT(time.finite() && time.seconds() >= 0 && during.steered.finite());
+    if (time.seconds() == 0)
+      return;
+    const double middle = 0.5 * static_cast<double>(p_.code_min + p_.code_max);
+    step(time.seconds(), during.celsius, during.code ? static_cast<double>(*during.code) : middle,
+         during.steered.fast().fraction());
+  }
+  // The same for a long time, in steps of a minute, in which the oscillator can warm up.
+  constexpr void run(timebase::fine_duration time, const conditions& during = {}) noexcept {
+    constexpr auto minute = timebase::s(60);
+    for (; time > minute; time = time - minute)
+      step(minute, during);
+    step(time, during);
+  }
+
+  // How far its clock is from true time, and how fast it runs now. No real clock tells.
+  [[nodiscard]] constexpr timebase::offset offset() const noexcept {
+    return timebase::ahead(timebase::s(phase()));
+  }
+  [[nodiscard]] constexpr timebase::rate runs() const noexcept {
+    return timebase::fast(timebase::parts::from_fraction(frequency()));
   }
 
   // Advances by dt seconds at temperature temp with the DAC at code (the code's effect
@@ -185,6 +218,21 @@ struct receiver_params {
   double iono_period = 86400.0;
   double qerr_noise = 3e-10; // error of the reported qErr, s
   bool reports_qerr = true;
+  // An error that lasts from pulse to pulse, as satellites and their reflections make: its
+  // standard deviation, and how long it takes to become another one, s.
+  double lasting = 0.0;
+  double lasting_over = 100.0;
+};
+
+// The receiver has no pulse for a while, once or again and again.
+struct outage {
+  timebase::fine_duration from{}, lasting{};
+  timebase::fine_duration every{}; // from the start of one to the next; once, if left out
+};
+
+// From some second on every pulse comes later, or sooner if negative.
+struct pulse_jump {
+  timebase::fine_duration from{}, later_by{};
 };
 
 struct pps_edge {
@@ -206,7 +254,12 @@ public:
     const double y = p_.clock_y + p_.clock_drift * t;
     clock_phase_ = fmod_positive(clock_phase_ + y, p_.clock_period);
     const double iono = p_.iono_amplitude * sinusoid(2 * fmath::pi * t / p_.iono_period);
-    const double ideal = p_.bias + jump_at(k) + iono + p_.noise * rng_.normal();
+    if (p_.lasting > 0) {
+      const double kept = k_started_ ? fmath::exp(-1.0 / p_.lasting_over) : 0.0;
+      lasting_ = kept * lasting_ + p_.lasting * fmath::sqrt(1 - kept * kept) * rng_.normal();
+      k_started_ = true;
+    }
+    const double ideal = p_.bias + jump_at(k) + iono + lasting_ + p_.noise * rng_.normal();
     // The edge comes out on the first receiver tick at or after the ideal instant.
     const double ticks = ceil_positive((ideal - clock_phase_) / p_.clock_period);
     const double edge = clock_phase_ + ticks * p_.clock_period;
@@ -219,10 +272,17 @@ public:
   // Outages: no edges for k in [from, to). At most 8; returns whether it was kept, and the
   // compiler insists on a look: a test whose outage never came passes for nothing.
   [[nodiscard]] constexpr bool add_outage(std::int64_t from, std::int64_t to) noexcept {
-    if (outages_ >= 8)
+    return keep_outage({from, to - from, 0});
+  }
+  // The same in times, rounded to whole seconds. Refused also when it lasts no time, or not
+  // less than the time from one to the next.
+  [[nodiscard]] constexpr bool add_outage(const outage& gone) noexcept {
+    if (!gone.from.finite() || !gone.lasting.finite() || !gone.every.finite())
       return false;
-    outage_[outages_++] = {from, to};
-    return true;
+    const span kept{whole(gone.from), whole(gone.lasting), whole(gone.every)};
+    if (kept.lasting <= 0 || kept.every < 0 || (kept.every > 0 && kept.every <= kept.lasting))
+      return false;
+    return keep_outage(kept);
   }
   // A time jump: from second k on, every edge comes `size` seconds later (a receiver that
   // re-solves its time or changes its delay; the qErr still describes its own grid). At
@@ -233,8 +293,26 @@ public:
     jump_[jumps_++] = {from, size};
     return true;
   }
+  [[nodiscard]] constexpr bool add_jump(const pulse_jump& moved) noexcept {
+    return moved.from.finite() && moved.later_by.finite() &&
+           add_jump(whole(moved.from), moved.later_by.seconds());
+  }
 
 private:
+  // No pulse for `lasting` seconds from `from` on, and again each `every` unless that is 0.
+  struct span {
+    std::int64_t from, lasting, every;
+  };
+  static constexpr std::int64_t whole(timebase::fine_duration time) noexcept {
+    const double seconds = time.seconds();
+    return static_cast<std::int64_t>(seconds < 0 ? seconds - 0.5 : seconds + 0.5);
+  }
+  constexpr bool keep_outage(const span& kept) noexcept {
+    if (outages_ >= 8)
+      return false;
+    outage_[outages_++] = kept;
+    return true;
+  }
   static constexpr double fmod_positive(double x, double m) noexcept {
     const double q = x / m;
     double f = x - static_cast<double>(static_cast<std::int64_t>(q)) * m;
@@ -262,9 +340,12 @@ private:
     return sum;
   }
   constexpr bool in_outage(std::int64_t k) const noexcept {
-    for (std::size_t i = 0; i < outages_; ++i)
-      if (k >= outage_[i].from && k < outage_[i].to)
+    for (std::size_t i = 0; i < outages_; ++i) {
+      const span& gone = outage_[i];
+      const std::int64_t since = k - gone.from;
+      if (since >= 0 && (gone.every > 0 ? since % gone.every : since) < gone.lasting)
         return true;
+    }
     return false;
   }
   constexpr double jump_at(std::int64_t k) const noexcept {
@@ -278,9 +359,9 @@ private:
   receiver_params p_;
   normal_source rng_;
   double clock_phase_;
-  struct span {
-    std::int64_t from, to;
-  } outage_[8]{};
+  double lasting_ = 0.0;   // the lasting error now
+  bool k_started_ = false; // it has one
+  span outage_[8]{};
   std::size_t outages_ = 0;
   struct jump {
     std::int64_t from;

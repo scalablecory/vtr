@@ -89,8 +89,8 @@
  },
  {
   "file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp",
-  "from": "const double ideal = p_.bias + jump_at(k) + iono + p_.noise * rng_.normal();",
-  "to": "const double ideal = p_.bias + iono + p_.noise * rng_.normal();",
+  "from": "const double ideal = p_.bias + jump_at(k) + iono +",
+  "to": "const double ideal = p_.bias + iono +",
   "test": "clocksim_hat_test",
   "filter": "time jumps",
   "why": "a receiver time jump moves the PPS edges"
@@ -118,5 +118,16 @@
   "test": "clocksim_test",
   "filter": "the ninth outage is refused",
   "why": "an outage that is not kept is told"
- }
+ },
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": "(gone.every > 0 ? since % gone.every : since)", "to": "since", "test": "clocksim_test", "filter": "comes again", "why": "an outage with .every comes again"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": "(kept.every > 0 && kept.every <= kept.lasting)", "to": "(kept.every > 0 && kept.every < kept.lasting)", "test": "clocksim_test", "filter": "cannot be is refused", "why": "an outage that never ends is refused"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": "p_.lasting * fmath::sqrt(1 - kept * kept)", "to": "p_.lasting", "test": "clocksim_test", "filter": "lasting error has its size", "why": "a lasting error keeps the size that it was told"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": ": middle,", "to": ": 0 * middle,", "test": "clocksim_test", "filter": "conditions of a step", "why": "without a code the DAC is in the middle"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": "    for (; time > minute; time = time - minute)\n      step(minute, during);", "to": "    (void)minute;", "test": "clocksim_test", "filter": "run() goes in minutes", "why": "a long time is many steps"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp", "from": "normal_source(~seed).normal()", "to": "0 * normal_source(~seed).normal()", "test": "clocksim_test", "filter": "each kind's steadiness", "why": "another seed is another one out of the box"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/quartz.hpp", "from": "p.drift = ages.fast().fraction() / day;", "to": "p.drift = ages.fast().fraction() / day * 2;", "test": "clocksim_test", "filter": "day adds its ageing", "why": "ageing is told for a day"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/bench.hpp", "from": "    return timebase::ahead(timebase::s(apart.seconds_double() + before));", "to": "    (void)before;\n    return timebase::ahead(timebase::s(apart.seconds_double()));", "test": "clocksim_bench_test", "filter": "off() is a clock's error", "why": "off() is finer than a step of the timer"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/bench.hpp", "from": "of_day % 60 + (utc->leap ? 1 : 0)", "to": "of_day % 60", "test": "clocksim_bench_test", "filter": "the leap second comes", "why": "the inserted second is second 60"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/bench.hpp", "from": "if (code < config_.quartz.lowest || code > config_.quartz.highest)", "to": "if (code < config_.quartz.lowest)", "test": "clocksim_bench_test", "filter": "within its range", "why": "a code above the range is refused"},
+ {"file": "libraries/time/clocksim/include/vtr/clocksim/bench.hpp", "from": ".field(fix ? 'A' : 'V');", "to": ".field('A');", "test": "clocksim_bench_test", "filter": "without the sky", "why": "without the sky the receiver says so"}
 ]
