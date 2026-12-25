@@ -33,17 +33,19 @@ owner has not asked for them. What binds is the owner's: allocation succeeds unt
 machine runs out, a limit belongs on the work that is let in, and what is not used costs
 nothing (`INTENT.md`).
 
-The target programs are written out in full, before the library:
+The target programs were written out in full, before the library. Revision e47c8b9b9 has all
+of them, in the components' `examples/`. A program that does not compile is not kept in the
+tree, so each comes back with the step that builds it:
 
 | | |
 |---|---|
-| `hal/nvme/examples/nvme_target.cpp` | what is on each drive of a PC, one of them mute |
-| `hal/e1000/examples/e1000_target.cpp` | a cable that comes and goes |
-| `libraries/platform/usb/examples/usb_target.hpp` | any keyboard, any stick, any socket |
-| `hal/xhci/examples/xhci_target.cpp` | the same on a PC, with the bench |
-| `hal/dwc2/examples/dwc2_target.cpp` | the same on a Raspberry Pi 3B |
-| `hal/sdhci/examples/sdhci_target.cpp` | a log on the card in a Pi's slot |
-| `hal/lan95xx/examples/lan95xx_target.cpp` | a Pi's network and keyboards at once |
+| `nvme_target.cpp` | what is on each drive of a PC, one of them mute |
+| `e1000_target.cpp` | a cable that comes and goes |
+| `usb_target.hpp` | any keyboard, any stick, any socket |
+| `xhci_target.cpp` | the same on a PC, with the bench |
+| `dwc2_target.cpp` | the same on a Raspberry Pi 3B |
+| `sdhci_target.cpp` | a log on the card in a Pi's slot |
+| `lan95xx_target.cpp` | a Pi's network and keyboards at once |
 
 ## What others do
 
