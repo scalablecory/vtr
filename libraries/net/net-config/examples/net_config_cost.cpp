@@ -4,6 +4,7 @@
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/leased_address.hpp>
 #include <vtr/net_config/machine_name.hpp>
+#include <vtr/net_config/resolver.hpp>
 #include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
 
@@ -17,6 +18,9 @@ int main() {
               sizeof(net::machine_name<1>));
   std::printf("service_browser: %zu bytes\n", sizeof(net::service_browser));
   std::printf("lone_service_browser: %zu bytes\n", sizeof(net::lone_service_browser));
+  std::printf("resolver:        %zu bytes, with IPv6 %zu\n",
+              sizeof(net::resolver<net::any_address>),
+              sizeof(net::resolver<net::any_address, net::any_address6>));
 
   net::testing::office office;
   net::any_address address(office.machine, office.card, office.loop,

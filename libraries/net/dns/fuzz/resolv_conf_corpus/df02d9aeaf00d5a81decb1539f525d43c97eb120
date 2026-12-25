@@ -1,0 +1,4 @@
+; " first
+nameserver 2001:db8:;1
+  nrst
+nameserver 0234:24:db8:2001:db8:

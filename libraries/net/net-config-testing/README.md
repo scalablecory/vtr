@@ -2,7 +2,8 @@
 
 Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0248.
 
-Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`, namespace `vtr` (all is in `vtr::net::testing`).
+Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`, namespace
+`vtr` (all is in `vtr::net::testing`).
 
 A network that exists only in the program, for testing what a program on the native stack
 does in good networks and bad ones. It is a component beside `net-config` because it needs
@@ -10,7 +11,7 @@ the simulator, which no image links. The section "Testing your program" of
 [net-config's guide](../net-config/USAGE.md) shows it in use.
 
 - One cable with a machine that has no address yet, a laptop, a DHCP server, a DHCPv6
-  server and an IPv6 router, whose manners a test changes at any time.
+  server, an IPv6 router and a name server, whose manners a test changes at any time.
 - Neighbors with names and services, which are switched off or lose their power.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 

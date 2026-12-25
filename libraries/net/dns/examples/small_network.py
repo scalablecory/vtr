@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / 'tools/netns'))
 import netns  # noqa: E402
 
 A, CNAME, AAAA = 1, 5, 28
+_files = {}  # put_file's, by path
 
 
 def wire(name):
@@ -57,14 +58,25 @@ def _serve(sock, names):
         sock.sendto(answer(query, names), sender)
 
 
+def put_file(path, text):
+    """Gives the network's programs a file of their own in the place of this machine's. A
+    second text for the same path goes into the same file."""
+    conf = _files.get(path)
+    if conf is None:
+        with tempfile.NamedTemporaryFile('w', suffix='.conf') as named:
+            netns.sh('mount', '--bind', named.name, os.path.realpath(path))
+            conf = _files[path] = open(named.name, 'w', encoding='utf-8')
+    conf.seek(0)
+    conf.truncate()
+    conf.write(text)
+    conf.flush()
+
+
 def enter(names):
     """Starts this script again in the network, and there the DNS server for `names`."""
     netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
-    with tempfile.NamedTemporaryFile('w', suffix='.conf') as conf:
-        conf.write('nameserver 127.0.0.1\n')
-        conf.flush()
-        netns.sh('mount', '--bind', conf.name, os.path.realpath('/etc/resolv.conf'))
+    put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\n')
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     server.bind(('127.0.0.1', 53))
     threading.Thread(target=_serve, args=(server, names), daemon=True).start()

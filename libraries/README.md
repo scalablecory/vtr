@@ -71,6 +71,7 @@ unavoidable.
 | `libraries/core/pools` | `vtr::pools` | `<vtr/pools/...>` | `vtr` |
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
+| `hal/linux/dns-linux` | `vtr::dns-linux` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/linux/gheap-linux` | `vtr::gheap-linux` | `<vtr/gheap/linux.hpp>` | `vtr::gheap` |
 | `hal/linux/log-linux` | `vtr::log-linux` | `<vtr/log/...>` | `vtr::log::linux_stderr` |
 | `hal/linux/malloc-shim` | `vtr::malloc-shim` | `<vtr/malloc_shim/...>` | `vtr::malloc_shim` |
@@ -78,6 +79,7 @@ unavoidable.
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/linux/x509-linux` | `vtr::x509-linux` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
+| `hal/windows/dns-windows` | `vtr::dns-windows` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
 | `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |

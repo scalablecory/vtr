@@ -566,6 +566,12 @@ Each batch of 12l appends its components' items under its own heading below.
         and the next datagram comes truncated to nothing, a success of size 0; the
         guide's own shop baked a pizza for one. The `datagram_socket` concept does not
         say what an empty lease does, so the cure is async-io's, for every backend.
+      - [x] `virtual_clock::move_at_each_reading`: a clock that moves on at each reading, as
+        a real one does, so that code which reads the time twice and needs both to agree fails
+        in the simulator (2026-12-24; `simulation_contracts_test`; it finds the service
+        browser's old spin). The network tests (dhcp, dhcp6, dns, linklocal, mdns, net-config,
+        netstack, ntp, web) ran once with every simulated clock moving, by 1 ns and by 1 us a
+        reading: nothing hung, and what failed asks for an exact time or an exact tie.
       - Holds 3: the code under test is the same over `uring::udp_socket` (run).
       - Holds 5: a thousand runs take a few milliseconds.
       - Held by the release check: `vtr/sim/stream.hpp stream_config`.
@@ -942,40 +948,44 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that asks
       whom the machine asks, outcomes with texts, and no waiting for a server that is known
-      to be dead. Target example: examples/dns_target.cpp (new): the `host` of today's
-      first program in fifteen lines, `localhost` and the names of `/etc/hosts` included.
-      - `const char* in_words(dns::status code) {` breaks 2: wanted
-        `dns::describe(found.code)`, as the first shared item has it for errors. First,
-        because it weighs most: every guide with outcomes opens with such a switch, which
-        a newcomer reads before the library does anything.
-      - `const std::size_t count = dns::parse_resolv_conf(text, addresses);` breaks 1:
-        wanted `resolver.set_servers(vtr::system_name_servers());`.
+      to be dead. Target example: `hal/linux/dns-linux/examples/host.cpp`: the `host` of
+      today's first program, `localhost` and the names of `/etc/hosts` included.
+      - [x] On Linux `dns::system_resolver` of the new `dns-linux`, and on the native stack
+        `net::resolver` of `net-config`, are a line to make and ask whom the machine asks
+        (decision 0248; 2026-12-24; `dns_linux_test`, `net_config_test`).
+      - [x] `dns::describe` for `status` and `connect_status`, which has `no_resources` now
+        (2026-12-24; `dns_words_test`).
+      - [x] `resolve(name, dns::family::ipv4, limit, stop)`: the name copied at the call, no
+        record type that is no address, a limit without a deadline object (2026-12-24;
+        `dns_words_test`).
+      - [x] `dns::silent_last`: a dead server is asked last. Not "starts with the server that
+        answered last": a company's first server knows names that the second does not
+        (2026-12-24; `dns_order_test`).
+      - [x] A reader for a hosts file, and `localhost`: `find_in_hosts`, `known_here`
+        (2026-12-24; `dns_hosts_test`).
       - `vtr::uring::legacy::udp_socket_source sockets{vtr::uring::udp_socket_source{&ring}};`
         breaks 1: wanted `vtr::uring::udp_socket_source sockets(ring);`, once the resolver
         converts to decision 0096 (phase 13j, E9).
-      - `return "the name servers could not say, or this machine has no socket or memory left";`
-        breaks 2: wanted `dns::connect_status::no_resources`; the connector folds the
-        resolver's into `resolver_failure`.
-      - "a record type other than" breaks 3: wanted
-        `resolver.resolve(name, dns::family::ipv4)`, so that `type_srv` and `type_txt`,
-        which are the codec's, do not compile there.
       - "Lookups must end before their resolver" breaks 2: wanted the resolver's own
-        assertion, which names the lookup, in place of the buffer pool's.
-      - `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: wanted
-        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the call.
-      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
-        breaks 1: wanted `resolver.resolve(name, type, vtr::time::seconds(4))`.
+        assertion, which names the lookup, in place of the buffer pool's. The two finished
+        forms have one, `lookups_ == 0`.
+      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));`
+        breaks 1: wanted `connector.connect(host, port, vtr::time::seconds(10))`.
       - "merging concurrent identical lookups" breaks 3: wanted one query, for whose answer
         the later lookups wait. It is a security item, in phase 11d.
       - "in which the Linux sockets wait for TCP": wanted no frame from the default pool in
         a connect whose frames are the caller's. `uring::connect`
         (`hal/linux/uring/include/vtr/uring/net.hpp`) is a coroutine that takes no
         allocator.
-      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a
-        resolver that starts with the server that answered last.
       - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
-      - "search lists, `/etc/hosts`" breaks 4: wanted
-        `resolver.add_host("printer", address)`, and a reader for the file.
+      - [x] The `search` line in `system_resolver`, for a name without a dot; `resolver` and
+        `net::resolver` complete none, and the guide's table says so (2026-12-24;
+        `dns_linux_search_test`, `dns_search_test`).
+      - [x] A server that no query can be sent to costs a lookup no time under `silent_last`;
+        it took 2 s, an IPv6 server on a machine without IPv6 for one (2026-12-24;
+        `dns_order_test`).
+      - [x] One base for `net::resolver` and the two `system_resolver`s:
+        `dns::machine_resolver` and `dns::searching_resolver` (2026-12-24).
       - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
@@ -998,13 +1008,15 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
-      address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
-      (new): one coffee machine for both families, with its test, in fifty lines, no server
-      or router written.
+      address may be used, and why there is none. Target example:
+      `libraries/net/net-config/examples/coffee_beans.cpp`: one coffee machine for both
+      families, which orders from a shop that it knows by name, with its test, no server or
+      router written.
       - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
         be used, says why there is none, has the routers' name servers too, clears its hooks
         and brings a server and a router for tests (2026-12-24; `net_config_test`,
         `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
+        By hand against dnsmasq (`libraries/net/net-config/tests/README.md`).
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
@@ -1812,6 +1824,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       processor twice if the tree lists it twice. Read from the code; no machine with such a
       tree is known. After batch 9, with its own check on QEMU. `rtc_seconds` reads a clock
       that the firmware marks disabled, on purpose: it needs `dt::every`.
+- [ ] `topology` knows at most 256 processors, a number fixed when it is compiled; more are
+      counted and left out, so a larger server uses a part of itself. `plan/rules.md`
+      ("Between embedded and general purpose") wants a size that depends on the machine to
+      be a run-time value. Not in batch 9 (decision 0250, "Not now"): `cpu_set` is a value
+      with its bits inside, and a `machine` holds its lists inside, so both need memory from
+      somewhere, also in a kernel that has no heap yet. `topology-linux` and
+      `examples/multicore-http/` use both.
 
 ### Batch 10, platform, the buses
 
@@ -2251,6 +2270,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       doorbell, and a test in which the network changes.
       Target example: examples/iphelper_target.cpp (new): a responder that follows the
       machine from one network to the next, name servers included.
+      - [x] `read_name_settings`: the servers of all adapters, IPv6 ones too, and the suffixes
+        in Windows' order (2026-12-24, for `dns-windows`; `iphelper_test`).
       - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
@@ -2323,6 +2344,46 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `dns-windows` ([guide](../hal/windows/dns-windows/USAGE.md)): Windows' own rules for
+      single domains, too. New with batch 5 (0248 item 10).
+      Target example: `hal/windows/dns-windows/examples/dns_windows_host.cpp` as it is, given
+      a name that only the VPN's servers know.
+      - [x] The object, with the servers and suffixes of the adapters that are up
+        (`iphelper::read_name_settings`), the hosts file and `localhost` (2026-12-24;
+        `dns_windows_test`, and by hand names of the Internet on Windows 11).
+      - "It does not know the rules for single domains" breaks 4: wanted the policy table
+        read, and each name asked of the servers that it says.
+      - "Questions go out as they are" breaks 4: wanted a word when Windows is set to encrypt
+        them, or encryption here too.
+      - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
+        network a test may change.
+      - [ ] Numbers from a quiet machine: `dns_windows_bench`.
+      - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
+        code.
+      - Holds 1: a line to make, and one for a lookup.
+      - Holds 2: each outcome has a text, and a file that cannot be read an exception that
+        names it.
+      - Holds 3: other settings and another hosts file are an argument, and on Linux the
+        object has the same calls.
+- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
+      cluster is found by its short name. New with batch 5 (0248 item 10).
+      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+      - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
+      - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
+        `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
+        network namespace).
+      - [x] `options ndots`: a name with fewer dots goes through the search list first
+        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
+      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
+        cluster, so the target example fails there. Waits for the owner (0248 item 10).
+      - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
+      - [ ] Numbers from a quiet machine: `dns_linux_bench`.
+      - Holds 1: a line to make, and one for a lookup.
+      - Holds 2: each outcome has a text, and a file that cannot be read an exception that
+        names it.
+      - Holds 3: other files are an argument, and on the native stack `net::resolver` has the
+        same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `x509-linux` ([guide](../hal/linux/x509-linux/USAGE.md)): an authority that is only
       partly trusted counts in part. New with batch 6 (0242 item 15).

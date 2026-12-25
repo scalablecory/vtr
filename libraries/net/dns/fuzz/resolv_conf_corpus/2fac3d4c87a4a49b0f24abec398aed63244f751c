@@ -1,0 +1,5 @@
+st
+nameserver 2001:db8:2001:db8:8:2001:db8::1
+  names::0.
+	nameserver 21:db8:2001:db8:8:2001:db8::1
+  am*

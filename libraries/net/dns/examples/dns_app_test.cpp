@@ -14,12 +14,9 @@ namespace {
 
 // guide: code
 // The code under test: where the printer is, or nothing when that is not known in 3 seconds.
-vtr::task<std::optional<io::ipv4_address>> find_printer(auto& resolver, auto& loop) {
-  using deadline = typename std::remove_reference_t<decltype(loop)>::deadline;
-  io::cancel_source stop;
-  deadline limit(loop, stop, loop.now() + vtr::time::seconds(3));
+vtr::task<std::optional<io::ipv4_address>> find_printer(auto& resolver) {
   const dns::result found =
-      co_await resolver.resolve("printer.office.example", dns::type_a, stop.token());
+      co_await resolver.resolve("printer.office.example", dns::family::ipv4, vtr::time::seconds(3));
   if (found.code != dns::status::ok)
     co_return std::nullopt;
   co_return found.v4(0);
@@ -36,11 +33,9 @@ vtr::task<void> name_server(vtr::net::stack& host, server_script& script, io::ca
 
 vtr::task<void> check(const char* what, test_network& office) {
   const double start = office.seconds();
-  const auto printer = co_await find_printer(office.resolver, office.loop);
-  char address[16] = "nowhere";
-  if (printer)
-    io::format(*printer, address);
-  std::printf("%-17s %-10s after %.0f s\n", what, address, office.seconds() - start);
+  const auto printer = co_await find_printer(office.resolver);
+  std::printf("%-17s %-10s after %.0f s\n", what, printer ? io::text(*printer).c_str() : "nowhere",
+              office.seconds() - start);
 }
 
 bool run(const char* what, server_script script) {

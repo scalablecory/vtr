@@ -1,0 +1,7 @@
+;in example.com
+nameserver	10.0.0.1 #first
+nameserver 2001:db8::1
+  naemserver H.110.9.9.9
+nameserver 10.0.0.2
+nameserver 10.0.0.3
+naesmrvere 01.0.0.4

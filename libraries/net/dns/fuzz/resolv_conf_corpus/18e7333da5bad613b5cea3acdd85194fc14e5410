@@ -1,0 +1,7 @@
+x a m
+nameserver	10.0.0.1 # first
+nameserver 2001:db8::1
+  na~e1erv
+nameserver 10.0.0.2
+nameserver 10.0.0.3
+nameserver .9.0.0.;

@@ -44,6 +44,22 @@ private:
   std::unique_ptr<std::byte[]> list_; // null: there is none
 };
 
+// The suffixes for short names that a policy set, else those that a user set, for the whole
+// machine; empty when neither did. The IP Helper API does not tell them apart from the
+// machine's domain.
+std::wstring suffix_list() {
+  for (const wchar_t* key : {L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient",
+                             L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters"}) {
+    std::array<wchar_t, 2048> text{}; // Microsoft's limit is 1023 characters
+    ::DWORD size = sizeof text;       // in bytes
+    if (::RegGetValueW(HKEY_LOCAL_MACHINE, key, L"SearchList", RRF_RT_REG_SZ, nullptr, text.data(),
+                       &size) == ERROR_SUCCESS &&
+        text[0] != L'\0')
+      return text.data();
+  }
+  return {};
+}
+
 // The metric of interface `index`, or nothing when `family` is not connected there.
 std::optional<::ULONG> connected_metric(::ADDRESS_FAMILY family, std::uint32_t index) noexcept {
   ::MIB_IPINTERFACE_ROW row;
@@ -88,6 +104,17 @@ std::size_t name_servers(std::span<io::ipv4_address> out) {
 std::size_t name_servers(std::span<io::ipv6_address> out) {
   const adapters now(GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_FRIENDLY_NAME);
   return detail::select_name_servers(now.first(), out);
+}
+
+name_settings read_name_settings() {
+  // Windows' limit of a DNS name, 255 characters, and the end.
+  std::array<wchar_t, 256> domain{};
+  ::DWORD size = domain.size();
+  if (!::GetComputerNameExW(ComputerNameDnsDomain, domain.data(), &size))
+    size = 0;
+  const std::wstring list = suffix_list();
+  const adapters now(GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_FRIENDLY_NAME);
+  return detail::select_name_settings(now.first(), {domain.data(), size}, list);
 }
 
 std::uint32_t default_interface() { return default_interface_of(AF_INET); }

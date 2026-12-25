@@ -45,10 +45,22 @@ frame refused; 1,000 forged answers a second; servers that fail for ever; server
 addresses that none can have; three servers over a hundred rounds; a lookup an hour for a
 year. Left out: a link that goes and comes back, of which the resolver keeps no state.
 
-## dns_message_fuzz
+## dns_order_test, dns_words_test and dns_hosts_test
+
+`tests/dns_order_test.cpp`: a resolver with `silent_last` on the native stack over a simulated
+segment, with up to three scripted servers that die, fail, lose a packet and come back. What
+each lookup costs in time and which server heard it: two lookups pay for a dead server, one
+in five minutes tries it, and one of several at once. "No such name" from a server that
+stands in is not remembered. `tests/dns_words_test.cpp`: the text of a name goes before the
+lookup runs; limits against tokens; every outcome has a text of its own.
+`tests/dns_hosts_test.cpp`: hosts files with comments, odd spaces, line ends and lines that are
+none, each read from a heap copy of exactly its size; `known_here`'s order.
+
+## The fuzz targets
 
 `fuzz/message_fuzz.cpp` fuzzes the reader, a name round trip and `parse_response`,
-seeded from `fuzz/corpus/`.
+seeded from `fuzz/corpus/`. `fuzz/hosts_fuzz.cpp` fuzzes `find_in_hosts` and `known_here`,
+seeded from `fuzz/hosts_corpus/`.
 
 ## dns_connect_dual_test and dns_happy_eyeballs_test
 

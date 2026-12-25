@@ -1,0 +1,6 @@
+; in m
+nameserver	10.0.0.1 #ainom
+nameserver	10.0.0.1 9
+nameserver 10.1.0.2
+nameserver 10.0.0.3
+nameserver .4

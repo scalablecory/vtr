@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Names from the machine's own settings** (12m batch 5, decision 0248, landed whole): the
+  new `dns-linux` and `dns-windows` look a host up as the machine is configured to. `dns` has
+  two more enumerators, `connect_status::no_resources` and `status::local_name`; a `switch`
+  without a `default` over either needs a line, which your two have (`plan/claims.md`, "M5's
+  path"). `local_name` means that a `.local` name is asked by mDNS, not of a name server.
 - **The clock board tells the Pi "PPS was at your clock X"** and obeys the Pi's commands
   (12m batch 8, decision 0249, landed whole). `gpsdo` says "cannot tell" when two receivers
   drift apart too slowly for its quartz to judge. `robust`, `stability`, `estimation` and
