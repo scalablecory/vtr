@@ -1,0 +1,5 @@
+blocked: it needs 2 entries, the table has 0
+a piece of 13 octets: 1 entry, 1 octets kept for the next
+a piece of 14 octets: 2 entries, 0 octets kept for the next
+  content-type: image/avif
+  x-shard: eu-west-3

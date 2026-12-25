@@ -59,8 +59,8 @@ int main() {
   if (!n)
     return 1;
   const tls::step st = server.receive(std::span(hello).first(*n), out);
-  std::printf("server: %s, alert %d, %zu bytes to send\n",
-              st.what == tls::event::failed ? "refused" : "answered", static_cast<int>(st.error),
+  std::printf("server: %s, %s, %zu bytes to send\n",
+              st.what == tls::event::failed ? "refused" : "answered", tls::alert_name(st.error),
               st.written);
   return st.what == tls::event::failed && st.error == tls::alert::handshake_failure ? 0 : 1;
 }

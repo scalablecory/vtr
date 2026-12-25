@@ -22,7 +22,9 @@ using provider =
 using bytes = std::vector<std::byte>;
 
 // Feeds `in` to an endpoint until it needs more; appends what it writes to `to_peer` and
-// what it reads to `app`. False when it failed.
+// what it reads to `app`. False when it failed: the alert is then in `to_peer`, for the
+// caller to send before it closes the transport. A close_notify before the handshake is
+// done is a failure too (the handshake never completes).
 template <class E>
 bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
   bytes out(2 * tls::max_record + 4096);
@@ -31,9 +33,8 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
     const tls::step st = e.receive(rest, out);
     to_peer.insert(to_peer.end(), out.begin(),
                    out.begin() + static_cast<std::ptrdiff_t>(st.written));
-    rest = rest.subspan(st.consumed);
     if (st.what == tls::event::failed) {
-      std::printf("%s failed: alert %d%s\n", who, static_cast<int>(st.error),
+      std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),
                   st.from_peer ? " (from the peer)" : "");
       return false;
     }
@@ -41,24 +42,35 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
       std::printf("%s: handshake done\n", who);
     if (st.what == tls::event::ticket)
       std::printf("%s: ticket received\n", who);
-    if (st.what == tls::event::peer_closed)
+    if (st.what == tls::event::peer_closed) {
       std::printf("%s: peer sent close_notify\n", who);
-    if (st.what == tls::event::data)
+      if (!e.connected())
+        return false;
+    }
+    if (st.what == tls::event::data) // a view into `in`: use it before dropping bytes
       app.insert(app.end(), st.data.begin(), st.data.end());
+    rest = rest.subspan(st.consumed);
     if (st.consumed == 0 && st.written == 0 && st.what == tls::event::none)
       break;
   }
-  in.clear();
+  // Keeps the bytes of a record not yet whole: the next ones are appended after them.
+  in.erase(in.begin(), in.end() - static_cast<std::ptrdiff_t>(rest.size()));
   return true;
 }
 
+// `write` seals what fits in `out`: send it, and call again with the rest.
 template <class E>
 bool say(E& e, std::string_view text, bytes& to_peer) {
   bytes out(2 * tls::max_record + 4096);
-  auto w = e.write(std::as_bytes(std::span(text.data(), text.size())), out);
-  if (!w || w->consumed != text.size())
-    return false;
-  to_peer.insert(to_peer.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+  auto data = std::as_bytes(std::span(text.data(), text.size()));
+  while (!data.empty()) {
+    auto w = e.write(data, out);
+    if (!w)
+      return false;
+    to_peer.insert(to_peer.end(), out.begin(),
+                   out.begin() + static_cast<std::ptrdiff_t>(w->written));
+    data = data.subspan(w->consumed);
+  }
   return true;
 }
 

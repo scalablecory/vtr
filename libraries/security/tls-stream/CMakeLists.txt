@@ -9,7 +9,10 @@ if(TARGET tls_stream_test)
   target_include_directories(tls_stream_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 vtr_example(NAME tls_stream_example SOURCES examples/stream_example.cpp
-  DEPS tls-stream random simulation RUN FOOTPRINT tls-stream)
+  DEPS tls-stream random simulation OUTPUT examples/stream_example.out FOOTPRINT tls-stream)
+vtr_example(NAME tls_first SOURCES examples/tls_first.cpp examples/tls_peers.py
+  DEPS tls-stream uring executor random-linux x509
+  OUTPUT examples/tls_first.out DRIVER examples/tls_peers.py)
 vtr_benchmark(NAME tls_stream_bench SOURCES benchmarks/tls_stream_bench.cpp
   DEPS tls-stream random simulation)
 foreach(t tls_stream_example tls_stream_bench)

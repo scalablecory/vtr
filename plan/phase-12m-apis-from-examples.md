@@ -820,6 +820,35 @@ Each batch of 12l appends its components' items under its own heading below.
         compiles and dangles. One more `body_writer`, and web-json's alone.
       - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
         is noticed, or a `std::string`.
+- [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
+      with lengths, a section written whole, streams whose cut instructions and owed
+      acknowledgments the library keeps, and the blocked-stream limit counted. Target
+      example: examples/qpack_target.cpp (new): today's three responses in thirty lines,
+      with a section that arrives early, and no check a copied program can leave out.
+      - `qpack::dynamic_table::slot slots[table_bytes / 32];` breaks 1: wanted
+        `qpack::table_storage<4096> storage;`, not copyable.
+      - `const std::size_t most = qpack::encoder::max_line_size(name, value);` breaks 5:
+        `encode` writes through pointers without lengths. Wanted: spans, and a refusal.
+      - `std::byte* const start = lines - prefix_used;` breaks 1: the prefix comes last and
+        goes first. Wanted: a section writer that returns the whole section.
+      - `const auto rest = in.subspan(*applied); // a cut instruction` breaks 1: both
+        streams leave a cut instruction to the caller. Wanted: the library keeps it, within
+        `max_partial` and `max_instruction_size`.
+      - `if (++held > offered_blocked) {` breaks 5: the decoder does not count blocked
+        sections (RFC 9204 2.2.1). Wanted: it counts and refuses the one past the limit.
+      - `back += browser.decoder.insert_count_increment(to_server + back);` breaks 2:
+        wanted one call that writes all the decoder owes.
+      - "A decoded field may point into the table" breaks 5: wanted fields copied when
+        asked, or a generation a debug build checks.
+      - `const char* in_words(qpack::error why) {` breaks 2: wanted `qpack::describe`, as
+        the first shared item has it.
+      - "The encoder inserts with static name references or literal names only" breaks 4:
+        ls-qpack's sections were about half the size from the second response on (11
+        octets to 21, on the guide's responses with pylsqpack 1.1.3, part of it the
+        guide's choice to keep the request id out). Wanted: inserts with a dynamic name
+        reference, and Duplicate.
+      - Holds 3: the table's size, the blocked streams and the list size are the program's,
+        each a value; no OS, no allocation.
 
 ### Batch 4, the network stack, lower layers
 
@@ -1074,8 +1103,41 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
       - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `ntp` ([guide](../libraries/net/ntp/USAGE.md)): a client that asks `pool.ntp.org` and
+      reads the system clock without a line of the program's, and objects that copy what
+      they are given. Target example: examples/ntp_target.cpp (new): today's first program
+      by name, in twenty lines, and a program whose clock the full client steers without a
+      callback written.
+      - `const vtr::ntp::server_config config{.seed = vtr::random::key{host, 7}};` breaks
+        5: `client` and `server` keep a pointer to their config, so `{.seed = key}` in the
+        call compiles and the server then drops every request (found writing the guide;
+        README hazard "A config passed as a temporary is dropped"). Wanted: the config
+        taken by value, as `full_client` and `pool` take theirs, or the rvalue overload
+        deleted. First, because it is a silent failure.
+      - `struct system_clock {` breaks 1: wanted `vtr::ntp::system_clock`, the system's
+        UTC through the leap table, for Linux and Windows.
+      - `const char* in_words(ntp::query_error why) {` breaks 2: wanted
+        `ntp::describe(found.error())`, as the first shared item has it.
+      - `std::puts("usage: ntp_first ADDRESS");` breaks 3: a name takes a `dns::resolver`, a
+        `dns::named_endpoint` and `run_named`. Wanted: a client given a resolver once, and
+        `client.query("pool.ntp.org")`.
+      - `auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::any(), 0});` breaks
+        1: wanted the socket without `legacy`, with the conversion to decision 0096 (phase
+        13j, E9).
+      - `vtr::exec::run(loop, ask(ring, loop, {*address, ntp::port}, secret, status), ring);`
+        breaks 1: wanted `exec::run` that returns a `task<int>`'s value (the executor's).
+      - `clock.steer.apply(change, clock.raw.tai_now());` breaks 1: wanted a
+        `ntp::disciplined_clock<Raw>` that `full_client` steers itself.
+      - `ntp::duration::ratio(-5, 2)` breaks 2: wanted `ntp::duration::seconds(2.5)`;
+        `from_seconds` is in `filter.hpp`.
+      - `const ntp::query_error ended = co_await client.run({addr(2), ntp::port}, &heard, &log, stop);`
+        breaks 2: `run` says nothing of a poll without a sample. Wanted: a callback with
+        its `query_error`.
+      - "A full client whose clock is before 1972 sends nothing" breaks 2: wanted a count
+        and an event.
+      - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
+        default that recovers within the hour.
 
-### Batch 6, security
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
@@ -1160,6 +1222,57 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: a program links only the algorithms that it names.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
+- [ ] `tls` ([guide](../libraries/security/tls/USAGE.md)): the loop around `receive` as one
+      call, the room a step needs as a type, and alerts with sentences. Target example:
+      examples/tls_target.cpp (new): the first program's two sides in memory, in half
+      its lines.
+      - `bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {` breaks
+        1: wanted `tls::pump(connection, in, out, on_event)`.
+      - `bytes out(2 * tls::max_record + 4096);` breaks 1: wanted `tls::step_room<P>`.
+      - `std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),` breaks 2:
+        wanted `tls::describe(alert, from_peer)`.
+      - `std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},`
+        breaks 1: wanted `tls::testing::alert_record`.
+      - "TLS 1.2 and earlier" breaks 4: wanted client certificates; TLS 1.2 only where a
+        decision record says so.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: the provider names every algorithm linked; no step allocates or waits.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+      - Held by the release check: `vtr/tls/client.hpp client_config`,
+        `vtr/tls/server.hpp server_config`.
+      - Held by the release check: the names of `tests/connection_test.cpp`,
+        `tests/fuzz_seed_test.cpp`, `tests/handshake_test.cpp`, `tests/interop_peer.cpp`,
+        `tests/key_schedule_test.cpp`, `tests/peer_test.cpp`, `tests/quic_test.cpp`,
+        `tests/record_test.cpp`, `tests/ticket_test.cpp`, `tests/trace_test.cpp`.
+- [ ] `tls-stream` ([guide](../libraries/security/tls-stream/USAGE.md)): a client from a
+      name and the system's authorities in three lines, one object whose end is one await,
+      and strings written as strings. Target example: examples/tls_target.cpp (new): the
+      first program's line and answer, with the platform's generator, clock and
+      authorities, and its buffers from one type.
+      - `struct wall_clock {` breaks 1: wanted `tls::system_clock`.
+      - `auto random = vtr::crypto::hmac_drbg::instantiate({.entropy = vtr::random::entropy_ref(entropy)});`
+        breaks 1: wanted `tls::client_config::from_system(trust, name)`.
+      - `std::ifstream file(argv[4]);` breaks 1: wanted `x509::read_pem_file(path)`
+        (`x509::system_anchors()` exists for the system's list).
+      - `struct connection_buffers {` breaks 1: wanted `tls::stream_buffers::storage<>`.
+      - `auto stream = tls_stream.handle();` breaks 1: a dropped handle closes, and the end
+        is three steps. Wanted: one object, whose graceful end is one `co_await`.
+      - `vtr::exec::executor::deadline limit(loop, give_up, loop.now() + time_limit);`
+        breaks 2: no wait has a limit unless given a token. Wanted: a time limit in the
+        stream's configuration.
+      - `std::printf("connected: TLS 1.3, cipher suite 0x%04x\n", client.cipher_suite());`
+        breaks 2: wanted `tls::suite_name`.
+      - `out.set_region(0, sizeof line - 1);` breaks 1: wanted
+        `io::write_all(stream, "hello from vtr\n")` (async-io's).
+      - "TLS 1.2 and earlier, and client certificates" breaks 4: wanted client
+        certificates; TLS 1.2 only where a decision record says so.
+      - `auto key = signer::from_private(example::leaf_key()); // the P-256 key's 32 bytes`
+        breaks 1: wanted a PEM key reader.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: every buffer is the caller's, sized before the first connection.
+      - Holds 5: no example reaches inside the library or works around a defect of it;
+        `tls_first` runs against OpenSSL servers with credentials made for each run.
+      - Held by the release check: `tests/stream_test.cpp`.
 
 ### Batch 7, storage
 

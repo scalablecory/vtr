@@ -404,6 +404,10 @@ parts of the same area, each closed as a batch.
         Cut: "Every network test runs on it".
   - [ ] `async-io`, the last of the batch: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take").
+    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
+          took the session); no USAGE.md yet. Found on the way: `io::format` of an address
+          (`address.hpp`) returns a length and writes no terminating NUL, so a caller
+          printing its buffer with `%s` reads past it; `%.*s` is the call.
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
@@ -436,9 +440,25 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-  - [ ] `http`, `web`, `http2`, `http3`, `qpack` and `quic`: left to the Linux lead, not the
-        PC's (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web`
-        is in that item below.
+  - [ ] `http`, `web`, `http2`, `http3` and `quic`: left to the Linux lead, not the PC's
+        (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
+        that item below.
+  - [x] `qpack`: an informed demo. Today: ls-qpack (pylsqpack 1.1.3 run on the guide's
+        three responses: 36, 11 and 11 octets, where this encoder writes 21 each time and
+        19 once on the encoder stream) or nghttp3. The first program compresses three
+        responses and reads them back; the second holds a section that came before its
+        entries and an encoder stream cut inside an instruction; the third shows each
+        error with its HTTP/3 code and a section past the output. `qpack_example` is gone:
+        the first program does what it did.
+    - [x] Two readers. A fresh agent's client program, written from the guide alone, was
+          not compiled; it guessed whether the API is the same from the client's side and
+          what bounds a buffer, both said now. The sceptic's twelve findings changed the
+          examples: the pending buffer of the cut encoder stream could be overrun by a
+          peer's piece, the encoder's buffers were unchecked (`encode` takes pointers
+          without lengths), the decoder stream's cut was not kept, the blocked streams
+          were not counted and the insert count increment not sent; a decoded field's
+          lifetime, the default `indexing` and `http3` being no client are said now.
+          Four new README hazards; five new frictions, three of them breaking 5.
   - [x] `json`: an informed demo. Today: glaze, nlohmann/json, simdjson, from what they
         document; none was installed, so no speeds were compared. Four readers. Two fresh
         agents' programs (a backup tool's settings, a shop's export) compiled at once and
@@ -533,10 +553,29 @@ parts of the same area, each closed as a batch.
         does (RFC 5722).
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
       `net-config`.
-  - [ ] `ntp`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to take").
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
         `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
         from `dns-windows`' guide yet.
+  - [x] `ntp`: an informed demo. Today: chronyd or systemd-timesyncd for the machine, and
+        `chronyd -Q`, which measured the guide's server in a line in 0.2 s and said "No
+        suitable source" for a refusal, an unsynchronized server and silence alike, after
+        8 to 10 s each. The first program asks one server over io_uring and tells those
+        three apart; the full client keeps a clock from four servers with a liar outvoted,
+        and a server limits a gadget that asks twice a second, both in a simulated office.
+        Found writing it: `client` and `server` keep a pointer to their config, so one
+        passed as a temporary compiles and drops every request (a README hazard, first in
+        12m).
+    - [x] A fresh agent's comparison of two servers compiled as written and ran right
+          against the guide's servers; it had to guess whether one client asks several
+          servers and what the offset's sign is, both said now. The sceptic's twelve
+          findings are answered: `run` ends only on a refusal or a stop (the table had
+          said it returns each error), a refusing server is the program's not to ask
+          again, a board before 1972 gets nothing from the full client (two new README
+          hazards, with the 36 h poll after an outage), the raw clock must be one nothing
+          else steers, a test swaps three things, not one, and `add_server`'s refusal is
+          checked. Cut: "so that time never jumps again", "cannot be used to flood
+          somebody else".
+    - [ ] Its frame sizes are measured by hand with `frames.py`, not held by a test.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:
@@ -576,8 +615,35 @@ parts of the same area, each closed as a batch.
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
-  - [ ] `tls` and `tls-stream`: left to the Linux lead, not the PC's (`plan/claims.md`,
-        "Free to take").
+  - [x] `tls-stream`: an informed demo. Today: OpenSSL; `openssl s_client
+        -verify_hostname`, asked for the wrong name, printed the mismatch, then sent the
+        line and exited with success. The first program is a client over io_uring TCP
+        against OpenSSL servers (Python's `ssl`, credentials made by `openssl` each run)
+        that answer, have the wrong name or authority, speak no TLS, hang up, are not
+        there or say nothing; the simulated pair is the server and the test. Two readers.
+        The newcomer's fetch was not compiled; it had to invent a handshake deadline,
+        which the first program shows now. The sceptic's sixteen findings: an expired
+        certificate is `certificate_expired`, not `bad_certificate` (the table has every
+        alert a client meets now); a read canceled by a deadline was taken for
+        close_notify; no wait had a limit; the client never sent its own close_notify;
+        static buffers would be shared by two connections; a dropped handle closes the
+        connection; `x509::system_anchors()` exists, which a friction had asked for. Two
+        README hazards.
+  - [x] `tls`: an informed demo. Today: BearSSL, whose engine also moves buffers the
+        caller gives, or Mbed TLS; both have TLS 1.2 and outside reviews. The guide is
+        over the existing examples, their output checked now: both sides in memory, the
+        record layer alone, and a refusal; a program that wants a stream is sent to
+        `tls-stream`.
+    - [x] Two readers. The sceptic's sixteen findings: `feed` cleared a record only half
+          arrived, which over TCP fails the connection (it keeps those bytes now); `say`
+          took a partial `write` for a failure (it loops now); the certificate row had
+          three of seven alerts and no word on an RSA-signed chain or an unset clock; a
+          TLS 1.2 server is received `handshake_failure` or `protocol_version`, not sent;
+          no rows for small storage or the server's own alerts; a close_notify during
+          the handshake is `peer_closed`, not `failed`; what must outlive an endpoint;
+          `data` views `in`, decrypted in place; the record layer limits only sealing.
+          The newcomer's: the clock type, the entropy source to link, and the costs
+          beside the example's per-call vectors.
   - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
         never filled in, verified a signature that needs no key for 83 of 400 messages.
         `verify` refuses every public key of small order now (decision 0045, amendment of
@@ -769,6 +835,8 @@ parts of the same area, each closed as a batch.
       informed demos, each tried by a fresh reader.
   - [ ] `uring`, the last of the batch: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). It has the full form.
+    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
+          took the session); no USAGE.md yet.
   - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
         and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
         program shows, so the guide opens with them. A fresh agent wrote a server that loads

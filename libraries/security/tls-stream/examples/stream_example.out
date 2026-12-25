@@ -1,0 +1,5 @@
+client: connected
+server: connected
+server read: hello over tls
+client read: hello back
+close_notify both ways: yes

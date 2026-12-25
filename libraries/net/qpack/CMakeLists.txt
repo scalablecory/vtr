@@ -19,5 +19,10 @@ endif()
 vtr_fuzz(NAME qpack_fuzz SOURCES fuzz/qpack_fuzz.cpp DEPS qpack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME qpack_bench SOURCES benchmarks/qpack_bench.cpp DEPS qpack)
-vtr_example(NAME qpack_example SOURCES examples/qpack_example.cpp DEPS qpack
-  RUN FOOTPRINT qpack)
+# The usage guide's examples (USAGE.md).
+vtr_example(NAME qpack_first SOURCES examples/qpack_first.cpp DEPS qpack
+  OUTPUT examples/qpack_first.out FOOTPRINT qpack)
+vtr_example(NAME qpack_blocked SOURCES examples/qpack_blocked.cpp DEPS qpack
+  OUTPUT examples/qpack_blocked.out)
+vtr_example(NAME qpack_refused SOURCES examples/qpack_refused.cpp DEPS qpack
+  OUTPUT examples/qpack_refused.out)

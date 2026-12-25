@@ -13,7 +13,17 @@ vtr_test(NAME ntp_burst_test SOURCES tests/ntp_burst_test.cpp
          DEPS ntp clocksim netstack executor simulation TIMEOUT 300)
 vtr_test(NAME ntp_late_test SOURCES tests/ntp_late_test.cpp DEPS ntp clocksim TIMEOUT 300)
 vtr_fuzz(NAME ntp_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS ntp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_example(NAME ntp_example SOURCES examples/ntp_example.cpp DEPS ntp RUN FOOTPRINT ntp)
+vtr_example(NAME ntp_example SOURCES examples/ntp_example.cpp DEPS ntp
+  OUTPUT examples/ntp_example.out FOOTPRINT ntp)
+# The usage guide's examples (USAGE.md). The first one asks real sockets, in a network
+# namespace of its own with three small servers: no packet leaves the machine.
+vtr_example(NAME ntp_first SOURCES examples/ntp_first.cpp examples/time_servers.py
+  DEPS ntp uring executor pools random-linux
+  OUTPUT examples/ntp_first.out DRIVER examples/ntp_first.py)
+vtr_example(NAME ntp_keep SOURCES examples/ntp_keep.cpp examples/office.hpp
+  DEPS ntp netstack executor simulation pools OUTPUT examples/ntp_keep.out)
+vtr_example(NAME ntp_serve SOURCES examples/ntp_serve.cpp examples/office.hpp
+  DEPS ntp netstack executor simulation pools OUTPUT examples/ntp_serve.out)
 # Pay-for-use (phase 13): an SNTP composition (the example: client and server) carries
 # none of the full client's filter, selection or discipline, nor interleaved mode.
 if(TARGET ntp_example)

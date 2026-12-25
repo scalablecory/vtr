@@ -1,0 +1,11 @@
+$ ntp_first 127.0.0.1
+this clock is 1.25 s behind the server's
+the answer took ... ms to come back; the server is 1 step from a reference
+$ ntp_first 127.0.0.2
+the server refuses to serve this machine: ask another one
+$ ntp_first 127.0.0.3
+the server does not know the time itself
+$ ntp_first 127.0.0.4
+no answer
+$ ntp_first time.example.com
+usage: ntp_first ADDRESS

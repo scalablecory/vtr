@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with its tested examples: one query over io_uring against
+  servers that answer, refuse, do not know the time and are not there
+  (`examples/ntp_first.cpp`), a clock kept right from four servers of which one lies
+  (`ntp_keep.cpp`), and a server that limits a client asking twice a second
+  (`ntp_serve.cpp`), the last two in a simulated office (`office.hpp`). Graded an informed
+  demo. Known hazards: "A config passed as a temporary is dropped.", "A long outage makes
+  the next poll late." and "A full client whose clock is before 1972 sends nothing."
 - Added: the full client's event form reports each reply it takes (`association_event`'s
   kind `replied`, with the association's filtered offset and delay after it), so a log
   shows a query from its send to its reply (decision 0244). The other forms are unchanged.
@@ -26,8 +33,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `association_event::kind::queried` reports successful request sends through the event
   form of `full_client::run`; failed sends and skipped polls emit no query event.
 
-- `ntp::pool::next_lookup()`: when the pool asks its name again (a failed lookup's backoff,
-  an answer's expiry), for a host's Retry-After while it has no source.
+- `ntp::pool::next_lookup()`: when the pool asks its name again (a failed lookup's
+  backoff, an answer's expiry), for a host's Retry-After while it has no source.
 
 - `ntp::pool` holds a DENY or RSTR address out for its life (RFC 5905 7.4), and any other
   replaced address for `hold_out` in a hold table of `Held` entries apart from the
@@ -85,8 +92,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased, phase 7)
 
 - Experimental: SNTP client and server (RFC 4330 over the RFC 5905 header) on timebase's
-  exact TAI time; per-client rate limiting with RATE kisses; fuzz target `ntp_packet_fuzz`;
-  chrony interoperability in both directions.
+  exact TAI time; per-client rate limiting with RATE kisses; fuzz target
+  `ntp_packet_fuzz`; chrony interoperability in both directions.
 - Phase 7 review fixes (2026-12-09): `query_error::no_timer`: a query arms its deadline
   before sending and `run()` ends when its pause cannot be timed (the timer heap full had
   broken the 15 s floor and the query bound); replies stamped in an announced leap second
