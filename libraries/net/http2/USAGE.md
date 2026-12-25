@@ -117,13 +117,14 @@ struct station {
 
   template <class Body, class Out>
   vtr::task<void> stream(const vtr::http::request_head& request, Body&, Out& out) {
-    if (request.method != "GET") {
+    const bool head = request.method == "HEAD"; // the fields alone: the server drops a body
+    if (!head && request.method != "GET") {
       out.status = 405;
-      (void)out.add_field("allow", "GET"); // false only for a name or value HTTP refuses
+      (void)out.add_field("allow", "GET, HEAD"); // false only for a name or value HTTP refuses
       co_return;
     }
     if (request.target == "/reading") {
-      // False: the client is gone, write_timeout passed, or no response buffer was left.
+      // False: the client reset the stream or went, or no memory was left for the response.
       (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
@@ -134,13 +135,16 @@ struct station {
       co_return;
     }
     out.content_type = "text/csv";
+    if (head)
+      co_return;
     for (std::uint64_t row = 0; row < *rows; ++row) {
       char line[48];
       const int n = std::snprintf(
           line, sizeof line, "%llu,%llu.%llu\n", static_cast<unsigned long long>(row),
           static_cast<unsigned long long>(15 + row % 10), static_cast<unsigned long long>(row % 7));
-      // Waits while a full buffer goes out (the stream's window holds it back); false once
-      // the client has reset the stream, gone, or stopped taking for `write_timeout`.
+      // Waits while the server holds more of this response than it lets wait (the client's
+      // flow control holds it back); false once the client has reset the stream or gone,
+      // has taken nothing for `write_timeout`, or no memory was left for the response.
       if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))
         co_return;
     }
@@ -170,7 +174,7 @@ GET /log?rows=1000000 and /reading at once, on one HTTP/2 connection
 HTTP/2 GET /log?rows=many
   404
 HTTP/2 POST /reading
-  405 allow: GET
+  405 allow: GET, HEAD
 HTTP/1.1 GET /reading at the HTTP/2 port
   curl exit 1, status 000
 ```

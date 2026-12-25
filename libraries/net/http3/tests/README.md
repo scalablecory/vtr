@@ -1,0 +1,59 @@
+# http3's tests
+
+What each test checks; the README's Verification is the summary.
+
+## Unit tests, over quic's in-memory harness
+
+- `http3_frame_test`: frames found at every cut of the input, a cut header held, SETTINGS
+  written and applied once each with HTTP/2's reserved identifiers refused, one-integer
+  payloads.
+- `http3_connection_test` (a scripted client): the streams and SETTINGS; GET, HEAD, 204
+  and POST bodies; Cookie crumbs; every 4.2 and 4.3.1 refusal, an http(s) request without
+  an authority among them, and Host standing for :authority; request trailers kept,
+  refused (4.2, 4.3), past the limit and with the heap refusing each take; frame order on
+  request and control streams; stream types; critical streams closed; QPACK both ways with
+  a blocked section, its limit, bad instructions, Insert Count Increment and Stream
+  Cancellation; 413, 431, GOAWAY and abandon; the heap refusing each take in turn; ten
+  requests over a lossy, reordering link at three seeds; `config::valid` and the
+  constructor's panic.
+- `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
+  never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
+  release; trailers after the DATA, none, after a response without content, and refused
+  by the heap.
+- `http3_pulled_test`: a request offered at its head, its body read in pieces with credit
+  following the reads, a read past frame octets, the framing the head says, trailers
+  (blocked on the encoder stream, past the limit), a Content-Length broken, the rest
+  refused after an early answer, a reset, `gather`.
+
+## The server, over the simulator's datagrams with QUIC's test handshake
+
+- `http3_server_test`: each handler kind, fields, a serve's watch called after each turn,
+  request trailers to a buffered and a streaming handler, a streaming response's trailers
+  (past the inline ones; dropped without content), a streaming handler given the QUIC
+  connection's peer (`http::peer_streaming_handler`), a throw before and after the head,
+  503 on no response buffer (buffered and awaited) and on a refused task frame, a 431
+  counted in `protocol_answers`, a pulled body past the stream's credit, a stalled reader
+  holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
+  mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
+  timeout, a peer's reset, stop, a lossy link at three seeds.
+
+## Fuzzing, the examples, freestanding
+
+- `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
+- `http3_server_fuzz`, 6 seeds: a client's streams into the server connection over quic's
+  harness, answered whole, in steps with trailers, reset or held.
+- The usage guide's examples, each compared with its `.out` file: `http3_first_runs` (the
+  server on io_uring with TLS 1.3, asked by curl 8.24 over HTTP/3: skipped without that
+  curl or openssl), `http3_test_runs` (the handler over simulated datagrams that lose and
+  reorder) and `http3_connection_runs` (`server_connection` from a loop of one's own, a
+  response in steps with its queue bounded). `http3_connection` is also the footprint
+  gate's program (`http3_footprint`).
+- `vtr_freestanding_probe` (`tests/freestanding/http3_probe.cpp`): the server template
+  with a pulling and a streaming handler, built on every freestanding preset
+  (qemu-cortex-m and qemu-riscv32 among them).
+
+## Mutations
+
+`tests/mutations.json`. Two entries survive by design: the 431 test of a decoded list size
+the decoder already reports as overflow, and `protocol_answers`' count at a connection's
+end, which no case reaches after the last turn's count.

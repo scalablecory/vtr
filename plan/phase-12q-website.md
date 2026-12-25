@@ -92,7 +92,7 @@ Claude's reading:
   `website_keys_test`).
 - [x] Quality, checked and not only looked at: keyboard, the names a screen reader gets,
   contrast by the theme library, a telephone's width, light and dark, no request to another
-  host, no broken link, the first page's weight (877 KB, 815 of them the recording), and
+  host, no broken link, the first page's weight (797 KB, 731 of them the recording), and
   something to read where scripts or WebAssembly are off.
   - [ ] No person has used it with a screen reader or on a telephone, and no browser but
     Chromium's has shown it.

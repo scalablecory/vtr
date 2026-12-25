@@ -224,6 +224,11 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `exfat_torn_test` (9 cases) takes 51.8 s alone at load 4 and timed out at 120 s in
+      the outer tier at load 10 (2026-12-25, the Linux lead's run after merging the
+      live-network retake; the test is the storage work's, not that merge's). Shrink or
+      split it under a minute at load.
+
 - [ ] `simulation_stop_sweep_test` has not run on windows-clang since `dns-failures` changed
       it (2026-12-24): Windows Defender took the fresh program for
       `Trojan:Win64/Disdroth.EM!MTB`, a guess of its machine learning, and deleted it at its

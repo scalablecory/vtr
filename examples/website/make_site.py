@@ -263,8 +263,8 @@ def values(address):
     app_main, main_lines, explained = options(program, screen, groups)
     failure = struct.unpack('>II', (ROOT / DOCS / 'error-page-fail.png').read_bytes()[16:24])
     image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
-    if 'adds a round trip of about 150 ms' not in record:
-        raise Stale('the delay of the recorded network')
+    if 'on a live network' not in record or 'no delay added' not in record:
+        raise Stale('the network of the recording (page/index.html says it was live)')
     boot, requests = one(r'Boot and background convergence play at (\d+)x, driven HTTP at (\d+)x',
                          record, "the recording's speed")
     return {

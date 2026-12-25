@@ -401,12 +401,12 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
   - [x] A Debug build overwrites what goes back.
   - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
-        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
-        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
-        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
-        `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
-        Linux lead's files.
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`,
+        `https`, `reverse-proxy`, `multicore-http`, `hosted-http-client`),
+        `tests/freestanding/` and `hal/bcm2835`'s test, then delete the alias from
+        `arena.hpp`. First `libraries/net/http/tests/http_pipeline_client.cpp`, which
+        people read (http3's examples, which people read too, name `page_supply`). It is
+        the Linux lead's file.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
@@ -905,6 +905,37 @@ Each batch of 12l appends its components' items under its own heading below.
         the stream reset, or answered 503 before its head, at once and counted.
       - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
         a field away, and the handler is `http`'s.
+- [ ] `http3` ([guide](../libraries/net/http3/USAGE.md)): an HTTP/3 server that is a call
+      and a certificate, its QUIC endpoint (slots, TLS factory, ALPN, stream counts) made
+      by the library for HTTP/3.
+      Target example: examples/http3_target.cpp (new): the station served over HTTP/3 from
+      a PEM certificate and key, in about fifteen lines, with no QUIC storage, slot,
+      factory or stream count written by hand, its handler's row writes gathered into
+      DATA frames, and tested by one call on simulated datagrams.
+      - `vtr::http3::server<udp_socket, vtr::exec::executor, station> server(` breaks 1:
+        wanted `http3::serve(socket, endpoint, handler)`, the rest defaulted.
+      - `struct slots {` breaks 1: wanted `quic::server_endpoint<4> endpoint(credentials,
+        entropy)`.
+      - `quic_config.max_streams_uni = 4; // the client's control and QPACK streams, one spare`
+        breaks 5: wanted the endpoint configured for HTTP/3 by the library.
+      - `constexpr std::string_view alpn[] = {"h3"}; // what a client asks for to speak HTTP/3`
+        breaks 2: wanted the HTTP/3 endpoint offering "h3" itself.
+      - `std::optional<signer> read_key(const char* path) {` breaks 4: wanted
+        `tls::read_key_pem(text)` beside `x509::read_pem`.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4: wanted writes gathered into DATA frames, as `http2`'s response buffer
+        gathers them.
+      - `struct bench {` breaks 1: wanted `http3::testing::ask(handler, requests)`.
+      - "It is not a client and does not push" breaks 4: wanted `http3::client`, its
+        bodies read in pieces.
+      - `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4:
+        wanted `serve`'s stop to send GOAWAY, drain the requests begun within a bound and
+        close each connection.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4 a second time: wanted a bound on a response's whole time and a limit of
+        connections per address in `server_config`.
+      - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
+        loop of one's own are a type or a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.
@@ -1041,6 +1072,43 @@ and is not changed, so nothing that is new here is used by an image yet.
         less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
         `hello_web` (decision 0240, "Evidence").
       - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
+- [ ] `netstack` ([guide](../libraries/net/netstack/USAGE.md)): a time limit, received
+      text and a machine put together are each one line. Target example:
+      examples/netstack_board.cpp (new): a board that serves its page and sends its
+      readings, its card, frames, pools and stack one declaration, each wait with a limit
+      in its own call, with no cast to read text and no check before `append`.
+      - `const exec::executor::deadline limit(loop, late, loop.now() + vtr::time::seconds(5));`
+        breaks 1: wanted `co_await guest.read(std::move(request), loop.within(5s))`.
+      - `const std::string_view text(reinterpret_cast<const char*>(head.data()), head.size());`
+        breaks 1: wanted `request.text()` (shared with every guide that reads text from a
+        lease).
+      - `if (reply.tailroom() < hello.size())` breaks 2: wanted `if
+        (!reply.try_append(hello))`; `append` asserts, so an empty pool is a panic unless
+        checked first.
+      - `stack({.secret = secret, .mac = mac, .ip = {address, 24, {}}}, limits, clock, frames,
+        {})` breaks 2: wanted a `net::machine<card_type>` holding the card, its frames and
+        the TCP pools, built from the configuration and the limits.
+      - `small_stack::table_bytes<small_stack::protocols>(limits)` breaks 1: wanted
+        `small_stack::table_bytes(limits)`.
+      - `network.limits.connections = 2; // the laptop's own table: two connections at once`
+        breaks 3: wanted `network.add_host(9, {.connections = 2})` in `simulation`'s
+        `sim_network`.
+      - "is not refused at once, and an address resolution that fails is reported to
+        nobody" breaks 4: a defect, open in phase 12g ("From the netstack guide").
+      - Holds 5: no example reaches into `detail/` or works around a defect; the 183 s
+        lines of `netstack_trouble` show the defect as it is.
+      - Held by the release check: `vtr/net/stack_config.hpp ipv6_config`,
+        `vtr/net/stack_config.hpp stack_config`.
+      - Held by the release check: `tests/ipv4_test_config.cpp`,
+        `tests/ipv4_test_icmp.cpp`, `tests/ipv4_test_pmtu.cpp`, `tests/ipv4_test_tcp.cpp`,
+        `tests/ipv4_test_udp.cpp`, `tests/ipv6_test_groups.cpp`,
+        `tests/ipv6_test_icmp.cpp`, `tests/ipv6_test_mld.cpp`, `tests/ipv6_test_nd.cpp`,
+        `tests/ipv6_test_slaac.cpp`, `tests/ipv6_test_tcp.cpp`, `tests/ipv6_test_udp.cpp`,
+        `tests/steering_test.cpp`, `tests/tso_test.cpp`.
+      - [ ] `examples/netstack_example.cpp`, frames in and out by hand, is the only check
+        of a TCP segment to a stack without TCP (protocol unreachable) and of a fragment
+        to one without reassembly; it stays as the program `netstack_udp_only` gates until
+        a test of `netstack_ipv4_test` checks both and `netstack_sensor` takes the gate.
 - [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
       way to an IPv4 neighbour another; IPv6 has none yet. Target example:
       `examples/ethernet_send.cpp`.

@@ -2447,6 +2447,11 @@ Done:
 - [ ] **K17.** `readme_image.py sources --write` rewrites the showcase's source blocks;
   `measure` without `--build` read a stale build in the main tree at a merge and gave a
   109 KB drift (see K61). (alog4, 2026-12-25.)
+- [ ] **K18.** `screenshots.py --resample FRAMESDIR` rebuilds the GIF from kept frames at
+  new intervals without a boot, printing bytes and frames; the tool removes its
+  `/tmp/vtr-shots-*` directory unless `--keep-frames` (one was 908 MB, 31 were left);
+  `screen_text.py --redact-lan` with `live_net.py`'s ranges; a recorder that keeps the GIF
+  under its cap whatever the run's length. (12g live-net, 2026-12-25.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
@@ -2727,6 +2732,15 @@ Done:
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
   exhaustion check of a server example in three lines; and `usage.py status` shows the
   `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
+- [ ] **N25.** `usage.py held NAME` prints the "Held by the release check:" lines from
+  `ratchet.json`; `run_example.py --write` keeps `...` lines (three `.out` files written
+  by hand); `frames.py chain BIN FUNC` prints the deepest frame total of one call, elided
+  callees named. (12l usage9, 2026-12-25.)
+- [ ] **N26.** `usage.py lines NAME` checks that each `path:line` cell of a guide exists and
+  lands near the word its row quotes (14 checked by hand); `probe.py --link-for TARGET`
+  takes the link line of an existing CMake target; `rewrap.py` leaves text inside
+  backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
+  coroutine frames of a member such as `station::stream`. (12l usage10, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the

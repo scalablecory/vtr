@@ -38,7 +38,7 @@ rows = 'HTTP/3|QUIC'
 ["web::ntp("]
 says = "Finds time servers, weighs them against each other and keeps the clock set. In this recording it moved the clock from the machine's battery-backed one to NTP's."
 parts = ["NTP and the clock"]
-rows = '^NTP |time\.local|pool\.ntp\.org'
+rows = '^NTP |time\.home\.arpa|pool\.ntp\.org'
 where = "status"
 
 ["web::stability{}"]
@@ -52,7 +52,7 @@ rows = '/metrics'
 ["web::mdns("]
 says = "Answers for the name `vtr.local`, so a machine on the same network finds it with no DNS set up."
 parts = ["mDNS"]
-rows = '^mDNS '
+unseen = "Its probes and its announcement are done before the first row that this picture still has."
 
 ["web::ipv6{}"]
 says = "Takes an IPv6 address without asking a server, and listens on IPv4 and IPv6 alike."

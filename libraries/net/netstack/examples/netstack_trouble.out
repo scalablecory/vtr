@@ -1,0 +1,9 @@
+nobody listens on the port         connection refused         after 0 s
+nobody has the address             timed out                  after 183 s
+an address beyond the cable        timed out                  after 183 s
+a second listener on port 80       address in use             after 0 s
+a third connection, two open       no buffer space            after 0 s
+a UDP question to a closed port    connection refused         after 0 s
+a ping to an address nobody has    canceled                   after 1 s
+cut, the laptop waiting to read    canceled                   after 3600 s
+cut, the laptop sending            timed out                  after 342 s

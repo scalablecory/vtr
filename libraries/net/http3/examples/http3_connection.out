@@ -1,0 +1,6 @@
+GET /
+GET /count
+/: 200, 18 bytes in 1 DATA frames
+/count: 200, 588890 bytes in 1000 DATA frames
+the most /count left waiting for QUIC: 16986 octets
+requests 2, responses 2

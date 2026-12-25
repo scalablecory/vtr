@@ -1,0 +1,6 @@
+GET /reading: 200, 23 bytes, first: "21.4 C, 48 %, 1013 hPa"
+GET /log?rows=3: 200, 21 bytes, first: "0,15.0"
+GET /log?rows=100000: 200, 1088890 bytes, first: "0,15.0"
+GET /weather: 404, 49 bytes, first: "ask for /reading or /log?rows=N, N up to 1000000"
+POST /reading: 405, 0 bytes, first: ""
+server: 5 requests, 5 responses; datagrams lost and sent again: some

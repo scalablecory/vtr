@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's station answers HEAD as GET without a body (RFC 9110 9.1), and its
+  comments say what a write's false means on every server: the handler is shared with
+  `http3`'s guide (`libraries/net/http3/examples/station.hpp`).
+
 - Added: the usage guide (USAGE.md) and its examples: a weather station served over
   HTTP/2 and HTTP/1.1 by one streaming handler (`examples/http2_first.cpp`, asked by
   curl), and asked by this library's client over simulated streams

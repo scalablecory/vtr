@@ -262,15 +262,19 @@ Components:
 - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
   how to retake them): takes the measurement lock (`perf/lock.py`; refuses a machine that
   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,
-  drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`h2.py`, a minimal HTTP/2 client; HTTP/3
-  through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run refused
-  without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s and
-  `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in headless
-  Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until the page's
-  script has filled each panel, drives requests the server panel and the log then show,
-  and fails on any script exception, console error or failed request), and writes them
-  under `examples/hello-web/docs/` through `png.py` (indexed when it can be, then the
-  first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
+  or with `--live-net` on the live network through QEMU's user-mode network
+  (`live_net.py`: the guest's own DNS and NTP reach the real servers, no added delay, the
+  HTTP traffic through loopback forwards; refused unless the host resolves both NTP
+  names), drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`clients.py`; `h2.py`, a minimal
+  HTTP/2 client;
+  HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run
+  refused without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s
+  and `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in
+  headless Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until
+  the page's script has filled each panel, drives requests the server panel and the log
+  then show, and fails on any script exception, console error or failed request), and
+  writes them under `examples/hello-web/docs/` through `png.py` (indexed when it can be,
+  then the first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
   (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary
   lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched),
   and Playwright's headless Chromium (`npx playwright install chromium` puts
@@ -282,10 +286,11 @@ Components:
   readiness in real seconds, separately from encoded playback timing. Tests
   `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
   `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
-  `fake_cdp_browser.py`) and `test_screenshots_dashboard.py` (the real page and scripts in
+  `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
   headless Chromium against a local stand-in for the image, the operations panel's lanes
-  and zones drawn from console lines; about 30 s) (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 179 entries, four expected survivors, each
+  and zones drawn from console lines; about 30 s), `test_screenshots_live_ntp.py` and
+  `test_screenshots_live_net.py` (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 222 entries, four expected survivors, each
   with its reason in its `why` (among them the run's traffic start, recorded only under
   QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
   the server panel's refresh, which is waited on too).
