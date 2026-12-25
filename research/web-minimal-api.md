@@ -45,7 +45,7 @@ bootable VM image. Written for phase 12d's `web` item
   - The other projects' files and lines are cited in section 3 where they are used.
   - vtr: `libraries/net/http/README.md`, `libraries/net/http/include/vtr/http/server.hpp`
     (`request`, `response_fields`, `response`, the `handler` concept, `serve`),
-    `libraries/net/http/examples/hello.cpp`, `examples/web-app/` (`uefi.cpp`, `app.hpp`,
+    `libraries/net/http/tests/http_hello_server.cpp`, `examples/web-app/` (`uefi.cpp`, `app.hpp`,
     `linux_sockets.cpp`, `native.hpp`), `cmake/vtr-native.cmake` (`vtr_uefi_image`,
     `vtr_image`, `vtr_qemu_test`), `tools/image-builder/`,
     `tools/test-runner/qemu_run.py`, `platforms/x86_64-uefi/README.md`,
@@ -148,7 +148,7 @@ what a router does:
 
 | Build | Files a user writes | Lines |
 |---|---|---|
-| Linux, io_uring sockets, one handler, no routing | `libraries/net/http/examples/hello.cpp` | 48 |
+| Linux, io_uring sockets, one handler, no routing | `libraries/net/http/tests/http_hello_server.cpp` | 48 |
 | Linux web app (mDNS, discard, chargen, stats) | `linux_sockets.cpp` + `linux_common.hpp` + `app.hpp` + `report.hpp` + `bulk.hpp` | 861 |
 | UEFI image (NIC on PCI, MSI-X, DHCP, mDNS, entropy, console) | `uefi.cpp` + `native.hpp` + `report_net.hpp` + `app.hpp` + `report.hpp` + `bulk.hpp` | 1,188 |
 

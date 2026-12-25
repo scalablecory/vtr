@@ -48,19 +48,31 @@ struct bench {
   }
 };
 
-// Sends `request` to a fresh connection of the server, `piece` bytes at a time, and
-// gives what comes back until the server closes or 60 s of virtual time have passed.
-vtr::task<void> talk(bench& b, std::string_view request, std::size_t piece, std::string& reply) {
+// Sends `request` to a fresh connection of the server, `piece` bytes at a time (at most a
+// client buffer's 4096), then stops sending if `hang_up`, and gives what comes back until
+// the server closes or 60 s of virtual time have passed.
+vtr::task<void> talk(bench& b, std::string_view request, std::size_t piece, std::string& reply,
+                     bool hang_up = false) {
   auto [client, server] = vtr::sim::legacy::make_stream_pair(b.network);
   b.executor.spawn(vtr::http::serve_connection(std::move(server), b.executor, b.requests, b.answers,
                                                b.counter, b.config, b.stats, b.stop.token()));
   for (std::size_t at = 0; at < request.size(); at += piece) {
     const std::string_view part = request.substr(at, piece);
     vtr::lease buffer = b.client_buffers.try_acquire();
+    if (!buffer || part.size() > buffer.capacity()) {
+      reply = "the test's client has no buffer for it";
+      co_return;
+    }
     std::memcpy(buffer.append(static_cast<std::uint32_t>(part.size())).data(), part.data(),
                 part.size());
-    (void)co_await vtr::io::write_all(client, std::move(buffer));
+    const auto sent = co_await vtr::io::write_all(client, std::move(buffer));
+    if (!sent.status) {
+      reply = "the server stopped reading";
+      co_return;
+    }
   }
+  if (hang_up)
+    client.shutdown_write();
   vtr::io::cancel_source give_up;
   const vtr::time::instant end = b.executor.now() + vtr::time::seconds(60);
   vtr::exec::executor::deadline limit(b.executor, give_up, end);
@@ -98,6 +110,11 @@ vtr::task<void> all(bench& b) {
                 reply);
   show("4 of 100 bytes, then nothing", reply);
   std::println("  after {} s of virtual time", (b.executor.now() - asked).ns / 1'000'000'000);
+
+  reply.clear();
+  co_await talk(b, "POST /count HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\nhalf", 1000,
+                reply, true);
+  show("4 of 100 bytes, then the client stops sending", reply);
 
   reply.clear();
   const std::string big(70'000, 'x'); // over the 64 KiB the settings let in

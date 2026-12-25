@@ -21,9 +21,16 @@ struct word_counter {
     std::uint64_t bytes = 0, lines = 0, words = 0;
     bool in_word = false;
     for (;;) {
-      auto piece = co_await body.read(); // borrowed until the next read
+      // io::result<std::span<const std::byte>>: a piece, borrowed until the next read.
+      auto piece = co_await body.read();
+      if (!piece && piece.error() == vtr::io::error::connection_reset) {
+        // The client stopped sending before the end: what this writes is the answer.
+        out.status = 400;
+        (void)co_await out.write("the text was cut off\n");
+        co_return;
+      }
       if (!piece)
-        co_return; // too large, too slow or cut off: the server answers 413, 408 or 400
+        co_return; // too large, too slow or not HTTP: the server answers 413, 408 or 400
       if (piece->empty())
         break; // the end of the text
       bytes += piece->size();

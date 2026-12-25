@@ -1,14 +1,14 @@
-// The HTTP server end to end over io_uring loopback TCP, one keep-alive request at a time:
-// on the byte-stream tcp_stream (today's path) against decision 0054's tcp_exchange_stream
-// receiving through a buffer ring, seen by the unchanged server through
-// io::stream_as_byte_stream (examples/exchange_listener.hpp). One operation is one request
-// and its whole response; the client (a plain uring::tcp_stream in the same ring and loop)
-// is the same in both, so its cost is in both counts.
+// The HTTP server end to end over io_uring loopback TCP, one keep-alive request at a time: on the
+// byte-stream tcp_stream (today's path) against decision 0054's tcp_exchange_stream receiving
+// through a buffer ring, seen by the unchanged server through io::stream_as_byte_stream
+// (tests/http_exchange_listener.hpp). One operation is one request and its whole response; the
+// client (a plain uring::tcp_stream in the same ring and loop) is the same in both, so its cost is
+// in both counts.
 //
 // At exit it prints, per server, the ring's io_uring_enter calls and SQEs per request
 // (stderr), and with VTR_HTTP_IDLE=1 the memory 32 idle keep-alive connections hold: heap
 // bytes (mallinfo2), connection buffers and buffer-ring buffers, per connection.
-#include "../examples/exchange_listener.hpp"
+#include "../tests/http_exchange_listener.hpp"
 
 #include <cstdio>
 #include <cstdlib>

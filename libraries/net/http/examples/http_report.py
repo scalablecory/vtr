@@ -1,6 +1,7 @@
-"""Starts http_report (the command given) and asks it as curl would: a short report, one of
-a million rows read slowly at first, one that the client leaves after its first piece, and one
-too large to make. Prints what the client sees and, after `server:`, what the server said."""
+"""Starts http_report (the command given) and asks it as curl would: a short report, a HEAD,
+one of a million rows read slowly at first, one that the client leaves after its first
+piece, and one too large to make. Prints what the client sees and, after `server:`, what
+the server said."""
 import http.client
 import socket
 import subprocess
@@ -14,6 +15,11 @@ def said():
     print('  server: ' + server.stdout.readline().rstrip())
 
 
+def framing(answer):  # how the client learns where the body ends
+    length = answer.getheader('Content-Length')
+    return f'Content-Length: {length}' if length else 'chunked'
+
+
 try:
     port = int(server.stdout.readline().split(':')[2].split('/')[0])
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
@@ -21,10 +27,16 @@ try:
     print('GET /report?rows=3')
     connection.request('GET', '/report?rows=3')
     answer = connection.getresponse()
-    print(f'  {answer.status} {answer.getheader("Content-Type")}')
+    print(f'  {answer.status} {answer.getheader("Content-Type")}, {framing(answer)}')
     for line in answer.read().decode().splitlines():
         print('  ' + line)
     said()
+
+    print('HEAD /report?rows=1000000')
+    connection.request('HEAD', '/report?rows=1000000')
+    answer = connection.getresponse()
+    answer.read()
+    print(f'  {answer.status} {answer.getheader("Content-Type")}, no body')
 
     print('GET /report?rows=1000000 (nothing read for a second, then all at once)')
     connection.request('GET', '/report?rows=1000000')
@@ -34,7 +46,7 @@ try:
     with open(f'/proc/{server.pid}/status') as status:
         peak_kib = next(int(line.split()[1]) for line in status if line.startswith('VmHWM'))
     total += len(answer.read())
-    print(f'  {answer.status}, {total} bytes')
+    print(f'  {answer.status}, {framing(answer)}, {total} bytes')
     small = 'yes' if peak_kib < 16384 else 'no'
     print(f'  the server\'s memory at its peak: under 16 MiB: {small}')
     said()

@@ -20,7 +20,9 @@ using station_client = http::client<vtr::uring::legacy::tcp_stream, vtr::exec::e
 // One GET on `client`: prints the status and the body's size, and the body itself when it
 // is short. False when the connection cannot carry another request.
 vtr::task<bool> get(station_client& client, vtr::alloc::arena& heads, std::string_view path) {
-  if (!client.begin("GET", path, "station.local")) { // nothing sent yet; false: no buffer
+  // Nothing is sent yet. False: a bad method, target or host, or a client not ready for
+  // another request.
+  if (!client.begin("GET", path, "station.local")) {
     std::println("  {}: cannot start the request", path);
     co_return false;
   }
@@ -57,16 +59,20 @@ vtr::task<bool> get(station_client& client, vtr::alloc::arena& heads, std::strin
 vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& executor,
                     vtr::buffer_pool& buffers, std::uint16_t port) {
   std::println("station at port {}:", port);
+  vtr::io::cancel_source give_up; // a station that drops the connection's first packet
+  const vtr::exec::executor::deadline connecting(executor, give_up,
+                                                 executor.now() + vtr::time::seconds(2));
   auto stream = co_await vtr::uring::legacy::connect(
-      ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
+      ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port}, give_up.token());
   if (!stream) {
     std::println("  cannot connect ({})", vtr::to_string(stream.error()));
     co_return;
   }
   // guide: client
   http::client_config config;
-  config.head_timeout = vtr::time::seconds(2); // a station answers at once, or not at all
-  config.read_timeout = vtr::time::seconds(2);
+  config.head_timeout = vtr::time::seconds(2);  // a station answers at once, or not at all
+  config.read_timeout = vtr::time::seconds(2);  // each read
+  config.body_timeout = vtr::time::seconds(20); // the whole body; unbounded unless set
   http::client_stats stats;
   station_client client(*stream, executor, buffers, config, stats);
   vtr::alloc::page_supply memory; // pages for the response heads

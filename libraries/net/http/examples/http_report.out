@@ -1,14 +1,16 @@
 GET /report?rows=3
-  200 text/csv
+  200 text/csv, Content-Length: 48
   0,sensor-0,15.0
   1,sensor-1,16.1
   2,sensor-2,17.2
   server: report: 3 of 3 rows
+HEAD /report?rows=1000000
+  200 text/csv, no body
 GET /report?rows=1000000 (nothing read for a second, then all at once)
-  200, 21263890 bytes
+  200, chunked, 21263890 bytes
   the server's memory at its peak: under 16 MiB: yes
   server: report: 1000000 of 1000000 rows
 GET /report?rows=10000000 (the client leaves after its first piece)
-  server: report: ... of 10000000 rows, the client left
+  server: report: ... of 10000000 rows, not delivered
 GET /report?rows=99999999999
   400 ask for /report?rows=N, N up to 10000000

@@ -38,7 +38,8 @@ int main(int argc, char** argv) {
   vtr::paged_buffer_pool<> requests{16384}; // a connection's buffer: its head, then its body
   vtr::paged_buffer_pool<> answers{4096};   // a response's
   vtr::http::server_config config;
-  config.limits.max_body = 1ull << 30; // a text of up to 1 GiB; 64 KiB unless said
+  config.limits.max_body = 1ull << 30;           // a text of up to 1 GiB; 64 KiB unless said
+  config.body_timeout = vtr::time::seconds(600); // all of it within 10 min; 30 s unless said
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
   word_counter counter;

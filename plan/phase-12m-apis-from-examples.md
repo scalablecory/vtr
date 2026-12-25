@@ -421,7 +421,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
         `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
         `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
         Linux lead's files.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
@@ -914,8 +914,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `vtr::http::serve(*listener, executor, executor, requests, answers, counter,
         config, stats, connections, stop.token())` breaks 1: wanted
         `http::serve(listener, counter)`, the rest defaulted.
-      - `vtr::uring::legacy::listen(ring, {...})` breaks 2: wanted the server over
-        `uring::tcp_listener`, the throwing form.
+      - `vtr::uring::legacy::listen(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});`
+        breaks 2: wanted the server over `uring::tcp_listener`, the throwing form.
       - `template <class Body, class Out> vtr::task<void> stream(const
         vtr::http::request_head& request, Body& body, Out& out)` breaks 2: wanted
         `http::body_reader&` and `http::response_writer&`, types a reader can look up.
@@ -925,12 +925,20 @@ Each batch of 12l appends its components' items under its own heading below.
         head kept by the client until the next request.
       - `vtr::to_string(head.error())` breaks 2: a timeout reads `canceled`. Wanted:
         `timed_out`.
-      - "redirects, cookies, ... and connection pooling or name resolution (the
-        composition connects the stream)" breaks 4: wanted `co_await http::fetch(url)`.
+      - "connection pooling or name resolution (the composition connects the stream)"
+        breaks 4: wanted `co_await http::fetch(url)`, with redirects and cookies.
       - `bool run_until(Done done)` breaks 3: wanted `http::testing::bench` with
         `talk(request)`, so a test does not write the loop of the world.
-      - Holds 5: no example reaches into `detail/` or works around a defect; the cut upload
-        below is a hazard, not a line of the examples.
+      - `if (!piece && piece.error() == vtr::io::error::connection_reset) {` breaks 3: a
+        cut-off body gets the handler's answer, an empty 200 unless it writes one. Wanted:
+        the server's 400 (the sub-item below).
+      - `config.body_timeout = vtr::time::seconds(600);` breaks 3: one deadline for the
+        whole body, spent by a slow handler too. Wanted: a bound on progress beside it.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 3: a slow reader is bounded per buffer only. Wanted: a bound on the
+        whole response or its progress.
+      - Holds 5: no example reaches into `detail/`; the cut upload's 400 is written by the
+        handler, which the friction above names.
   - [ ] A body that the client ends early (its side closed before a declared length, or
         before the last chunk) reaches a streaming handler as `connection_reset`, and the
         server then sends the handler's answer: an empty `200` when the handler stopped

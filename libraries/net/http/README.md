@@ -438,6 +438,10 @@ compile-time choice: a server whose handler has none carries no code for it.
   server sends what the streaming handler wrote: an empty 200 when the handler stopped at
   the failure. The client, still reading, can take that for success. A handler that must
   not answer a cut upload with success sets `out.status` itself.
+- **A slow reader of a streamed response is bounded per buffer only.** Each send has its
+  own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
+  just inside each timeout holds its connection and its handler for as long as the
+  handler has rows to write.
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 - **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
@@ -452,9 +456,8 @@ compile-time choice: a server whose handler has none carries no code for it.
 
 ## Not supported
 HTTP/2 and HTTP/3, which are the `http2` and `http3` libraries; conditional and range
-requests. In the client: `Expect:
-100-continue` in the sequential `client` (interim responses are skipped, not awaited;
-`pipelined_client` implements it), redirects, cookies,
+requests. In the client: `Expect: 100-continue` in the sequential `client` (interim
+responses are skipped, not awaited; `pipelined_client` implements it), redirects, cookies,
 transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and connection
 pooling or name resolution (the composition connects the stream).
 

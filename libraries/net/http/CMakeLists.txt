@@ -78,15 +78,18 @@ vtr_fuzz(NAME http_chunked_fuzz SOURCES fuzz/chunked_fuzz.cpp DEPS http CORPUS $
 vtr_fuzz(NAME http_pipeline_fuzz SOURCES fuzz/pipeline_fuzz.cpp DEPS http executor sync async-io CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/pipeline_corpus)
 vtr_benchmark(NAME http_bench SOURCES benchmarks/http_bench.cpp DEPS http)
 vtr_benchmark(NAME http_pipeline_bench SOURCES benchmarks/pipeline_bench.cpp DEPS http executor sync)
-vtr_example(NAME http_first SOURCES examples/http_first.cpp DEPS http uring executor pools
+vtr_example(NAME http_first SOURCES examples/http_first.cpp examples/word_counter.hpp DEPS http uring executor pools
   OUTPUT examples/http_first.out DRIVER examples/http_first.py)
-vtr_example(NAME http_count_test SOURCES examples/http_count_test.cpp DEPS http executor pools
+vtr_example(NAME http_count_test SOURCES examples/http_count_test.cpp examples/word_counter.hpp DEPS http executor pools
   simulation OUTPUT examples/http_count_test.out)
 vtr_example(NAME http_report SOURCES examples/http_report.cpp DEPS http uring executor pools
   OUTPUT examples/http_report.out DRIVER examples/http_report.py)
 vtr_example(NAME http_fetch SOURCES examples/http_fetch.cpp DEPS http uring executor pools arena
   OUTPUT examples/http_fetch.out DRIVER examples/http_fetch.py)
-vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor pools FOOTPRINT http)
+# The interop tests' servers and client, and the footprint gates' program (http's own, and
+# those of http2, web and quic that check it holds none of theirs).
+vtr_example(NAME http_hello SOURCES tests/http_hello_server.cpp DEPS http uring executor pools
+  FOOTPRINT http)
 # The interop tests run the examples on io_uring: not under qemu-user (VTR_URING_RUNS).
 if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
@@ -95,7 +98,9 @@ if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
 endif()
 # The same server on uring::tcp_exchange_stream (decision 0054) through
 # io::stream_as_byte_stream; the interop tests run against it too.
-vtr_example(NAME http_hello_exchange SOURCES examples/hello_exchange.cpp DEPS http uring executor pools)
+vtr_example(NAME http_hello_exchange
+  SOURCES tests/http_hello_exchange_server.cpp tests/http_exchange_listener.hpp
+  DEPS http uring executor pools)
 if(TARGET http_hello_exchange AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_interop_exchange COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello_exchange>)
@@ -103,7 +108,8 @@ if(TARGET http_hello_exchange AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
     LABELS "build-target:http_hello_exchange")
 endif()
 vtr_benchmark(NAME http_uring_bench SOURCES benchmarks/uring_server_bench.cpp DEPS http uring executor pools)
-vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS http uring executor sync pools)
+vtr_example(NAME http_pipeline_client SOURCES tests/http_pipeline_client.cpp
+  DEPS http uring executor sync pools)
 if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_nginx_peer COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/nginx_peer_test.py)

@@ -5,10 +5,13 @@ a text in pieces of 3 bytes
   HTTP/1.1 408 Request Timeout
   request body timeout
   after 30 s of virtual time
+4 of 100 bytes, then the client stops sending
+  HTTP/1.1 400 Bad Request
+  the text was cut off
 a text of 70000 bytes
   HTTP/1.1 413 Content Too Large
   content too large
 a length and chunks at once
   HTTP/1.1 400 Bad Request
   both transfer-encoding and content-length
-requests 2, bad 3, timeouts 1
+requests 3, bad 3, timeouts 1

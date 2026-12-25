@@ -458,6 +458,27 @@ parts of the same area, each closed as a batch.
   - [ ] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
         that item below.
+    - [x] `http`: an informed demo. Today: Boost.Beast, cpp-httplib, or nginx in front;
+          not measured, none installed. Four examples: a word counter that reads uploads
+          of any size as they come (100 MiB through a 16 KiB buffer, the server under
+          16 MiB at its peak), a report of up to ten million rows written as the client
+          takes it, a client asking stations that answer, are absent, say nothing or hang
+          up, and the counter tested on simulated streams and virtual time. Under `ulimit
+          -n 64` with 200 clients the server took no CPU while full and served again
+          after. Two readers. The newcomer's summing server compiled from the page alone
+          and failed only at link outside CMake; it guessed a dozen things (the piece's
+          type, `max_body`'s, whether `write` copies, the framing of a short answer, the
+          default content type, the headers, the simulation's library), all said now. The
+          sceptic's thirteen findings, all corrected: `body_timeout` is one deadline for
+          the whole body (a 1 GiB upload had 30 s), a failed body after the response
+          started sends what was written as whole, a cut upload got an empty 200 (the
+          example now answers 400; a README hazard and a 12m sub-item), a short report goes
+          out with a length and an HTTP/1.0 one unframed, a streamed 408 is counted twice,
+          an empty pool can close without a 503, the client's error table had four rows
+          wrong, a slow reader is bounded per buffer only (a new hazard), the fetch's
+          connect and body had no deadline, a refused body's answer waits for the body,
+          `serve_connection` lets `out_of_space` escape, the test ignored its refusals, and
+          the report answered HEAD with 400.
   - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
         client's question and its answer, a server name the certificate does not hold
         (`bad_certificate`) and a port where nobody serves (the handshake's time out);

@@ -28,17 +28,21 @@ std::optional<std::uint64_t> rows_asked(std::string_view target) {
 }
 
 struct report {
-  static constexpr std::uint64_t most_rows = 10'000'000; // about 300 MB: a stranger chooses
+  static constexpr std::uint64_t most_rows = 10'000'000; // over 200 MB: a stranger chooses
 
   template <class Body, class Out>
   vtr::task<void> stream(const vtr::http::request_head& request, Body&, Out& out) {
     const std::optional<std::uint64_t> rows = rows_asked(request.target);
-    if (request.method != "GET" || !rows || *rows > most_rows) {
+    // A HEAD gets the head a GET would: the server sends no body for it.
+    const bool asking = request.method == "GET" || request.method == "HEAD";
+    if (!asking || !rows || *rows > most_rows) {
       out.status = 400;
       (void)co_await out.write("ask for /report?rows=N, N up to 10000000\n");
       co_return;
     }
     out.content_type = "text/csv";
+    if (request.method == "HEAD")
+      co_return; // the head alone: no rows are made
     std::uint64_t sent = 0;
     for (; sent < *rows; ++sent) {
       char line[64];
@@ -47,14 +51,15 @@ struct report {
                                   static_cast<unsigned long long>(sent % 16),
                                   static_cast<unsigned long long>(15 + sent % 10),
                                   static_cast<unsigned long long>(sent % 7));
-      // Waits while a full buffer goes out; false once the client is gone.
+      // Waits while a full buffer goes out, up to `write_timeout` (30 s) for each; false
+      // once the client is gone, has read nothing for that long, or no buffer was free.
       if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))
         break;
     }
     bool whole = false;
     if (sent == *rows)
-      whole = co_await out.finish(); // the last chunk: the client knows it has it all
-    std::println("report: {} of {} rows{}", sent, *rows, whole ? "" : ", the client left");
+      whole = co_await out.finish(); // the last chunk, so the client knows it has it all
+    std::println("report: {} of {} rows{}", sent, *rows, whole ? "" : ", not delivered");
     std::fflush(stdout);
   }
 };

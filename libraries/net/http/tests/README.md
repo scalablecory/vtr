@@ -116,17 +116,17 @@ which the stream's destruction right after repeats.
   inherit unwritable `/var/lib/nginx` paths. Readiness consumes a separate connection;
   the pipeline client still owns its connection. Mutations: `tests/mutations.json`.
 - `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
-  `examples/pipeline_client.cpp` (eight coroutines, one io_uring connection, 60 requests,
-  every fifth HEAD) against Python's http.server, nginx when installed, and the vtr
-  server; each response checked against its own request.
-- `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
-  against curl (chunked upload, connection reuse, HEAD), Python `http.client` and raw
-  pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
-  check Date per composition. `http_interop_exchange` and `http_pipeline_interop_exchange`
-  run the same and the pipelined client's test against `examples/hello_exchange.cpp`: the
-  server unchanged on `uring::tcp_exchange_stream` (decision 0054) through
-  `io::stream_as_byte_stream` (`examples/exchange_listener.hpp`), which `http_uring_bench`
-  uses too.
+  `tests/http_pipeline_client.cpp` (eight coroutines, one io_uring connection, 60
+  requests, every fifth HEAD) against Python's http.server, nginx when installed, and the
+  vtr server; each response checked against its own request.
+- `tests/interop_test.py` (`http_interop`): `tests/http_hello_server.cpp` on io_uring
+  sockets against curl (chunked upload, connection reuse, HEAD), Python `http.client` and
+  raw pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU,
+  and check Date per composition. `http_interop_exchange` and
+  `http_pipeline_interop_exchange` run the same and the pipelined client's test against
+  `tests/http_hello_exchange_server.cpp`: the server unchanged on
+  `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
+  (`tests/http_exchange_listener.hpp`), which `http_uring_bench` uses too.
 
 ## The usage guide's examples
 
