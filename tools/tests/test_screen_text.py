@@ -355,6 +355,63 @@ class ZonedLayoutTest(unittest.TestCase):
         self.assertEqual(zones[0][3], st.ZONE_LINES)
 
 
+class WaterfallReadTest(unittest.TestCase):
+    """read_waterfall on a 1280x800 screen at scale 1, its lanes drawn by hand at
+    draw_waterfall's places: lane L's track from x 74 to 1196, rows 81 + 24 L to 95 + 24 L."""
+    W, H, LEFT, RIGHT = 1280, 800, 74, 1196
+    TRACK = (24, 30, 40)
+
+    def screen(self, lanes):
+        rgb = canvas(self.W, self.H)
+        for lane in range(lanes):
+            for y in range(self.top(lane), self.top(lane) + 14):
+                for x in range(self.LEFT, self.RIGHT):
+                    put(rgb, self.W, x, y, self.TRACK)
+        return rgb
+
+    @staticmethod
+    def top(lane):
+        return 78 + 24 * lane + 3
+
+    def bar(self, rgb, lane, left, width, rows):
+        for y in rows:
+            for x in range(left, left + width):
+                put(rgb, self.W, x, self.top(lane) + y, INK)
+
+    def test_one_sub_row_of_bars(self):
+        rgb = self.screen(2)
+        self.bar(rgb, 0, 300, 8, range(2, 12))
+        self.bar(rgb, 0, 500, 200, range(2, 12))
+        self.assertEqual(st.read_waterfall(rgb, self.W, self.H, 2),
+                         [{'bars': [2], 'more': 0}, {'bars': [], 'more': 0}])
+
+    def test_sub_rows_are_bands_with_their_own_bars(self):
+        rgb = self.screen(1)
+        self.bar(rgb, 0, 300, 400, range(1, 4))  # three sub-rows of 3 rows, a row apart
+        self.bar(rgb, 0, 320, 8, range(5, 8))
+        self.bar(rgb, 0, 360, 8, range(5, 8))
+        self.bar(rgb, 0, 340, 50, range(9, 12))
+        self.assertEqual(st.read_waterfall(rgb, self.W, self.H, 1),
+                         [{'bars': [1, 2, 1], 'more': 0}])
+
+    def test_the_badge_counts_the_bars_with_no_sub_row(self):
+        for count in ('+3', '+12'):
+            rgb = self.screen(1)
+            self.bar(rgb, 0, 300, 400, range(1, 4))
+            text_left = self.RIGHT - 8 - 8 * len(count)
+            for y in range(78, 98):
+                for x in range(text_left - 2, self.RIGHT - 6):
+                    put(rgb, self.W, x, y, self.TRACK)
+            draw_text(rgb, self.W, text_left, 78 + 2, count, 1)
+            self.assertEqual(st.read_waterfall(rgb, self.W, self.H, 1),
+                             [{'bars': [1], 'more': int(count[1:])}])
+
+    def test_lanes_print_a_line_each(self):
+        self.assertEqual(st.waterfall_text([{'bars': [1, 2], 'more': 3},
+                                            {'bars': [], 'more': 0}]),
+                         'lane 0: 1 2 +3\nlane 1: -')
+
+
 class ZonedReadTest(unittest.TestCase):
     SHAPES = {tuple(rows): cp for cp, rows in FONT.items()}
 

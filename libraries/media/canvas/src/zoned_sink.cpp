@@ -100,6 +100,28 @@ zoned_sink::bar* zoned_sink::find_bar(std::size_t lane, std::uint32_t id) noexce
   return nullptr;
 }
 
+std::uint8_t zoned_sink::free_sub_row(std::size_t lane, time::instant at,
+                                      const bar& self) const noexcept {
+  // A finished bar keeps its sub-row while a bar starting now would still touch it: until
+  // its end, and at least the time its least width (and a pixel each side) spans.
+  const rect& tracks = layout_.tracks;
+  const std::int64_t clear_ns =
+      tracks.width > 0 ? config_.window.ns / tracks.width * (bar_min_width + 2) * layout_.scale
+                       : 0; // divided first, so a window of years still does not overflow
+  std::array<bool, lane_slots> taken{};
+  for (const bar& other : bars_[lane]) {
+    if (&other == &self || other.id == 0 || other.sub_row >= lane_slots)
+      continue;
+    const time::instant clear = std::max(other.ended, other.started + time::nanoseconds(clear_ns));
+    if (other.state == line_state::live || at < clear)
+      taken[other.sub_row] = true;
+  }
+  for (std::uint8_t row = 0; row < lane_slots; ++row)
+    if (!taken[row])
+      return row;
+  return lane_slots;
+}
+
 zoned_sink::line* zoned_sink::take(std::size_t zone) noexcept {
   // A free slot, else the line ended longest ago (the oldest made that is not live).
   line* oldest = nullptr;
@@ -119,6 +141,7 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
   bar& b = bars_[lane][next_bar_[lane]];
   next_bar_[lane] = static_cast<std::uint8_t>((next_bar_[lane] + 1) % lane_bars);
   b = bar{.id = id == 0 ? 0xffffffffu : id, .started = rec.at, .ended = rec.at, .state = state};
+  b.sub_row = free_sub_row(lane, rec.at, b);
   changed_ = true;
   line* entry = take(config_.lanes[lane].zone);
   if (entry == nullptr) { // every line of the zone is live: counted, not shown

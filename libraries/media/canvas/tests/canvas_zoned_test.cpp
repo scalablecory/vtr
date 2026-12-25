@@ -69,6 +69,34 @@ struct screen {
 
 std::string text(std::string_view v) { return std::string(v); }
 
+// Lane `lane`'s track at scale 1 on the 1024 by 768 screen, as tools/test-runner/
+// screen_text.py's read_waterfall reads it: per sub-row in use (a band of the track's inner
+// rows with pixels not of the track's colour), its bars (runs of such pixels), the now mark
+// and anything from `stop` on left out.
+std::vector<int> bands(const screen& s, std::size_t lane, std::int32_t stop = 1024 - 84 - 2) {
+  const std::int32_t top = 78 + 24 * static_cast<std::int32_t>(lane) + 3;
+  std::vector<int> out;
+  int band = 0;
+  for (std::int32_t y = top + 1; y < top + 13; ++y) {
+    int runs = 0;
+    bool inked = false;
+    for (std::int32_t x = 74 + 4; x < stop; ++x) {
+      const bool ink = s.pixel(x, y) != config.palette.track;
+      runs += ink && !inked ? 1 : 0;
+      inked = ink;
+    }
+    if (runs != 0) {
+      band = std::max(band, runs);
+    } else if (band != 0) {
+      out.push_back(band);
+      band = 0;
+    }
+  }
+  if (band != 0)
+    out.push_back(band);
+  return out;
+}
+
 } // namespace
 
 TEST_CASE("zoned: the layout gives each zone rows by its weight; a small surface or an "
@@ -245,6 +273,73 @@ TEST_CASE("zoned: a bar that ends at the window's right edge moves left to show 
     ++shown;
   CHECK(shown >= bar_min_width);
   CHECK(shown <= bar_min_width + 2);
+}
+
+TEST_CASE("zoned: operations of one lane in flight together stack in sub-rows, a bar each") {
+  screen s;
+  auto first = s.lg.start<log::cat::http, "GET /a">();
+  s.at(500);
+  s.paint();
+  CHECK_EQ(bands(s, 0), std::vector<int>{1});
+  auto second = s.lg.start<log::cat::http, "GET /b">();
+  s.at(1000);
+  s.paint();
+  CHECK_EQ(bands(s, 0), (std::vector<int>{1, 1}));
+  auto third = s.lg.start<log::cat::http, "GET /c">();
+  s.at(1500);
+  s.paint();
+  CHECK_EQ(bands(s, 0), (std::vector<int>{1, 1, 1}));
+  // The others' lanes are untouched.
+  CHECK(bands(s, 1).empty());
+  first.done<"200">();
+  second.done<"200">();
+  third.done<"200">();
+}
+
+TEST_CASE("zoned: a finished bar's sub-row is free again once a new bar clears its least "
+          "width") {
+  screen s;
+  auto quick = s.lg.start<log::cat::http, "GET /a">();
+  quick.done<"200">();
+  s.at(1); // within the first bar's least width: the next sub-row
+  auto close = s.lg.start<log::cat::http, "GET /b">();
+  close.done<"200">();
+  s.at(1000); // long after: the first sub-row again, beside the first bar
+  auto later = s.lg.start<log::cat::http, "GET /c">();
+  later.done<"200">();
+  s.at(1500);
+  s.paint();
+  CHECK_EQ(bands(s, 0), (std::vector<int>{2, 1}));
+}
+
+TEST_CASE("zoned: a lane past its sub-rows counts the bars with no sub-row in a badge") {
+  screen s;
+  std::vector<decltype(s.lg.start<log::cat::http, "GET /many">())> open;
+  for (int i = 0; i < lane_slots + 2; ++i)
+    open.push_back(s.lg.start<log::cat::http, "GET /many">());
+  s.at(500);
+  s.paint();
+  // The badge's text ends a glyph before the track's end: up to three glyphs before it.
+  const std::int32_t badge = 74 + 866 - 8 - 3 * 8;
+  CHECK_EQ(bands(s, 0, badge - 2), (std::vector<int>{1, 1, 1}));
+  std::size_t ink = 0;
+  for (std::int32_t y = 78; y < 78 + 20; ++y)
+    for (std::int32_t x = badge; x < 74 + 866 - 8; ++x)
+      ink += s.pixel(x, y) == config.palette.text ? 1 : 0;
+  CHECK(ink >= 10);
+  for (auto& op : open)
+    op.done<"200">();
+  // A lane within its sub-rows has no badge there.
+  screen within;
+  auto one = within.lg.start<log::cat::http, "GET /one">();
+  within.at(500);
+  within.paint();
+  std::size_t none = 0;
+  for (std::int32_t y = 78; y < 78 + 20; ++y)
+    for (std::int32_t x = badge; x < 74 + 866 - 8; ++x)
+      none += within.pixel(x, y) == config.palette.text ? 1 : 0;
+  CHECK_EQ(none, 0u);
+  one.done<"200">();
 }
 
 TEST_CASE("zoned: a failed operation is a cross, a cancelled one a dash, and only a done "

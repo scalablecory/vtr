@@ -64,6 +64,11 @@ inline constexpr std::size_t label_bytes = 64;
 inline constexpr std::size_t state_bytes = 48;
 // A waterfall bar's least width in pixels at scale 1, so a short operation is a mark.
 inline constexpr std::int32_t bar_min_width = 8;
+// The sub-rows a lane stacks overlapping bars in. A bar takes the lowest sub-row free when it
+// starts (no bar there still live, nor ended within its least width), and keeps it; the lane
+// draws as many sub-rows as its bars in the window use, thinner the more there are. A bar
+// that finds every sub-row taken is not drawn: the lane shows "+N" for those in the window.
+inline constexpr std::uint8_t lane_slots = 3;
 
 // The colours the display draws with, 0xRRGGBB: the host's theme gives them (each a role
 // of vtr::theme in hello-web).
@@ -223,6 +228,7 @@ private:
     std::uint32_t id = 0; // its operation's; 0: a free slot
     time::instant started{}, ended{};
     line_state state = line_state::live;
+    std::uint8_t sub_row = 0; // its sub-row in the lane (begin's free_sub_row); lane_slots: none
   };
   struct zone_rows_t {
     std::array<line, zone_lines> lines{};
@@ -243,6 +249,8 @@ private:
   [[nodiscard]] int lane_of(std::uint16_t category) const noexcept;
   line* find(std::uint32_t id) noexcept;
   bar* find_bar(std::size_t lane, std::uint32_t id) noexcept;
+  [[nodiscard]] std::uint8_t free_sub_row(std::size_t lane, time::instant at,
+                                          const bar& self) const noexcept;
   line* take(std::size_t zone) noexcept;
   void begin(const log::record& rec, std::size_t lane, line_state state) noexcept;
   void end(const log::record& rec, line_state state) noexcept;

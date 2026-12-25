@@ -2006,7 +2006,21 @@ line), each part's absence still proven by a footprint gate.
               boundary and ends in an ellipsis (the label had been cut at 64 bytes); the
               scenario runs its HTTP/1.1, HTTP/2 and HTTP/3 clients at once
               (drive_together) over a lab link with `LAB_DELAY_MS` (150 ms) of netem
-              delay, which the captions state. To land: the retake.
+              delay, which the captions state. A trial retake (not kept) still showed at
+              most three live at once: every bar of a lane shared one track, so three
+              live HTTP operations drew as one bar; overlapping bars of a lane now stack
+              in up to `lane_slots` (3) sub-rows with a "+N" badge past them, which
+              screen_text's read_waterfall reads back. The TLS handshake's operation spans
+              from the accept to the client's Finished (server_impl's
+              on_client_finished), one round trip: about 150 ms in the trial. To land: the
+              retake.
+        - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
+              a QUIC handshake never shows on the display or the console. An operation
+              from the Initial to the handshake's confirmation, like https_server's
+              handshake_started, would show it.
+        - [ ] A server-side HTTP operation runs from the head parsed to the response
+              queued, so it lasts microseconds whatever the link's delay: the display
+              shows a request in flight only when its handler waits (a held stream).
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a

@@ -32,7 +32,10 @@ The evidence behind the Verification summary in `../README.md`.
   waterfall's last frame once its bars leave the window; a label past its bytes ending in
   an ellipsis before a character it would split, and its end still showing what it adds;
   a bar of no duration at the least width, and one ending at the window's right edge
-  moved left to show whole; the status bar's text and counts;
+  moved left to show whole; three operations of a lane in flight together in three
+  sub-rows, a bar each, other lanes untouched; a finished bar's sub-row taken by a bar
+  starting within its least width and free again later; a lane past its sub-rows with a
+  "+N" badge, and none within them; the status bar's text and counts;
   the paint task drawing a frame each interval while a line is live and sleeping until the
   status when nothing moves.
 - `canvas_zoned_fuzz`: any sequence of starts, progress, ends, events, drop warnings and
@@ -42,5 +45,6 @@ The evidence behind the Verification summary in `../README.md`.
 - `zoned_display_runs`: the example's zones as it prints them.
 - `canvas_zoned_screen` (`zoned_screen_test.py`): the example's last frame, written as a
   PPM, read back by `tools/test-runner/screen_text.py --zones` (the status bar, each
-  zone's rows with their marks and texts) and compared whole with `zoned_screen.txt`: the
-  pixels show what the sink was told, and the reader the QEMU tests use reads them.
+  lane's sub-rows of bars, each zone's rows with their marks and texts) and compared whole
+  with `zoned_screen.txt`: the pixels show what the sink was told, and the reader the QEMU
+  tests use reads them.

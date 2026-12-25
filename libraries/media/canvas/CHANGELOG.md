@@ -18,7 +18,12 @@ unlicensed (decision 0001).
   scale its layout chose, for a host's start-up line.
 - A label or state longer than its bytes ends in an ellipsis, cut at a character's
   boundary; a waterfall bar is at least `bar_min_width` wide with rounded ends, moved left
-  at the window's right edge to show whole.
+  at the window's right edge to show whole; overlapping bars of a lane stack in up to
+  `lane_slots` sub-rows, the rest counted in a "+N" badge.
 - `USAGE.md`, the usage guide, with its tested example `zoned_display`.
 - Known hazards: a zone with every slot live counts later operations without a line; an
-  end whose start the sink never saw changes no line; bars of one lane overlap.
+  end whose start the sink never saw changes no line; a lane past its sub-rows shows the
+  extra operations only as a count.
+
+Usage guide unchanged: the sub-rows, the badge and the cuts change no call or output it
+shows.

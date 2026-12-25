@@ -214,6 +214,21 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
     const rect track{tracks.left, top + 3 * scale, tracks.width, 14 * scale};
     fill_rounded(canvas_, track, 4 * scale, colors.track);
     canvas_.set_clip(track);
+    // The sub-rows the bars in the window use, and those past the last (the "+N").
+    std::int32_t sub_rows = 1;
+    std::uint32_t over = 0;
+    for (const bar& b : bars_[lane]) {
+      if (b.id == 0 || (b.state == line_state::live ? now : b.ended) < from)
+        continue;
+      if (b.sub_row >= lane_slots)
+        ++over;
+      else
+        sub_rows = std::max<std::int32_t>(sub_rows, b.sub_row + 1);
+    }
+    // One sub-row: the bar 10 pixels high; more share the track's 12 inner pixels, a pixel
+    // between each.
+    const std::int32_t bar_height =
+        sub_rows == 1 ? 10 * scale : (12 * scale - (sub_rows - 1) * scale) / sub_rows;
     std::uint32_t live = 0;
     const color ink = config_.lanes[lane].ink;
     for (const bar& b : bars_[lane]) {
@@ -225,13 +240,18 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
         continue;
       shown = true;
       live += open ? 1 : 0;
+      if (b.sub_row >= lane_slots)
+        continue;
       const time::instant begin = b.started < from ? from : b.started;
       // A bar is at least bar_min_width wide, so an operation of microseconds reads as a
       // rounded mark, not a hairline; one that ends at the window's right edge moves left to
       // stay whole.
       const std::int32_t width = std::max(x_of(end) - x_of(begin), bar_min_width * scale);
       const std::int32_t left = std::min(x_of(begin), track.right() - width);
-      const rect shape{left, track.top + 2 * scale, width, 10 * scale};
+      const std::int32_t bar_top = sub_rows == 1
+                                       ? track.top + 2 * scale
+                                       : track.top + scale + b.sub_row * (bar_height + scale);
+      const rect shape{left, bar_top, width, bar_height};
       color fill_ink = ink;
       unsigned alpha = 140;
       if (b.state == line_state::failed)
@@ -240,8 +260,9 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
         fill_ink = colors.warning;
       else if (b.state == line_state::cancelled)
         fill_ink = colors.text_faint;
-      if (open) { // a glow around a live bar, then the bar at full strength
-        fill_rounded(canvas_, shape.grown(2 * scale), 7 * scale, ink, 60);
+      if (open) { // a live bar at full strength, with a glow while it has the track alone
+        if (sub_rows == 1)
+          fill_rounded(canvas_, shape.grown(2 * scale), 7 * scale, ink, 60);
         alpha = 255;
       }
       fill_rounded(canvas_, shape, 5 * scale, fill_ink, alpha);
@@ -249,6 +270,21 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
     blend(canvas_, {track.right() - 2 * scale, track.top, 2 * scale, track.height}, colors.text,
           128);
     canvas_.reset_clip();
+    // The bars with no sub-row: "+N" on a badge of the track's colour over the lane's row
+    // at the track's right end; its text ends glyph_width * scale before the end, where
+    // tools/test-runner/screen_text.py's read_waterfall reads it: change both.
+    if (over != 0) {
+      char more[24];
+      log::buffer_out text(more);
+      text.write("+");
+      log::write_unsigned(text, over);
+      const auto width = static_cast<std::int32_t>(text_width(text.text(), scale));
+      const std::int32_t text_left = track.right() - glyph_width * scale - width;
+      fill_rounded(canvas_, {text_left - 2 * scale, top, width + 4 * scale, layout_.lane_height},
+                   4 * scale, colors.track);
+      draw_text(canvas_, text_left, top + (layout_.lane_height - glyph_height * scale) / 2,
+                text.text(), colors.text, scale);
+    }
     if (live != 0) {
       char count[24];
       log::buffer_out text(count);
