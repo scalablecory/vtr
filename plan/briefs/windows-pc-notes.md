@@ -23,7 +23,9 @@ Since a596484f9:
 - **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
   each shown to its own compiler at the file's own path: about twice as fast with the same
   verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has
-  left a mutant. `tools/compliance/rfc.py NUMBER WORD` prints an RFC's sentences with a
+  left a mutant, and so does a new hook for a session's own `git add`, `commit` and `stash`
+  (`tools/hooks/no_commit_beside_mutant.py` and `.claude/settings.json`; the owner,
+  2026-12-25: "you may add that hook"). `tools/compliance/rfc.py NUMBER WORD` prints an RFC's sentences with a
   word, and `compliance.py uncited RFC` the sections with a requirement that no matrix row
   names (8446: 29 of 76; 1035: 34 of 47; 9293: 3 of 35): a list to read, yours where the
   matrix is yours. `check.py gate NAME --only early` takes half a minute.

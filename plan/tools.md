@@ -87,9 +87,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   `--restore` says it of a killed run (`tools/mutate/staged.py`). (2026-12-25;
   `tools/tests/test_mutate_held.py`, `tools/tests/test_commit_checks.py`.) (From the 12m
   memory-and-the-core self-review, 2026-12-25: it happened, and was seen by luck.)
-  - [ ] A `git add` or `git commit` typed without `commit_checks.py` goes through and is
-    told only when the run ends. To refuse it takes a hook on shell commands, which is the
-    owner's to add; tools batch 14's report has the change.
+  - [x] A session's plain `git add` or `git commit` is refused too, by a hook on its shell
+    commands, `tools/hooks/no_commit_beside_mutant.py` (the owner, 2026-12-25: "you may
+    add that hook"; `tools/tests/test_no_commit_beside_mutant.py`).
 - [x] **A71.** `mutate.py` compiles each mutant once. The pass before the oracles was a
   second full compile of each; it now runs the build's own command through the same
   ccache, so the oracle's build and every later run at the same code take the object from
