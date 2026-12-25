@@ -225,9 +225,9 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME clock_contract_qemu IMAGE clock_contract TIMEOUT 60
       EXPECT "clock contract ok")
     set_property(TEST clock_contract_qemu APPEND PROPERTY LABELS "build-target:clock_contract")
-    # Nothing in it throws, so it carries nothing that raises or prints an exception. (GCC's
-    # has a throw: a `new T[n]` whose size overflows.)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # Nothing in it throws, so it carries nothing that raises or prints an exception. (GCC,
+    # which builds the 32-bit images, adds a throw: a `new T[n]` whose size overflows.)
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(riscv32|arm)$")
       add_test(NAME clock_contract_no_throw_footprint COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:clock_contract>
         --forbid "vtr_print_exception|__cxa_throw|vtr::cxxabi::put")
