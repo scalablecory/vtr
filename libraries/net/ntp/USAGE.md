@@ -1,21 +1,23 @@
 # ntp: know the time, keep a clock right, serve it
 
 A machine's clock drifts: a cheap crystal gains or loses a second or two a day, and a
-board without a battery starts in 1970. NTP asks servers that know the time, and from
-their answers works out how far off this clock is. This library is a client that asks
-once, a full client that keeps a clock right from several servers and sees through one
-that lies, and a server that answers a network without letting one machine flood it. It
-runs on `vtr`'s loop, over the sockets you give it: Linux's, or the in-tree stack on a
-board with no operating system.
+board without a battery starts at whatever time it was built with. NTP asks servers that
+know the time, and from their answers works out how far off this clock is. This library is
+a client that asks once, a full client that keeps a clock right from several servers and
+sees through one that lies, and a server that answers a network without letting one
+machine flood it. It runs on `vtr`'s loop, over the sockets you give it: Linux's, or the
+in-tree stack on a board with no operating system.
 
 **It never sets the system clock.** It tells your program how far off its clock is, or
 steers a clock that your program reads. On Linux, chronyd or systemd-timesyncd already
 keeps the system clock right, and `chronyd -Q 'server ADDRESS iburst'` measures one server
-in a line ("System clock wrong by 1.250041 seconds", in 0.2 s against the first server
-below). Use them for the machine. Take this library for a program that has no operating
-system under it, that keeps its own clock without root, or that must say why a server gave
-no time: chronyd said "No suitable source for synchronisation" for a refusal, a server
-that does not know the time and one that is not there, and needed 8 to 10 s for each.
+in a line ("System clock wrong by 1.250041 seconds", in 0.2 s against a server on this
+machine 1.25 s ahead, the first of the test below). Use them for the machine. Take this
+library for a program that has no operating system under it, that keeps its own clock
+without root, or that must say why a server gave no time: chronyd said "No suitable source
+for synchronisation" for a refusal, a server that does not know the time and one that is
+not there, after 8 to 10 s each. This library tells the three apart, the first two at
+once; silence takes it 15 s, three tries of 5.
 
 ## A first program
 
@@ -152,17 +154,20 @@ What to notice:
   seconds up to its release, and a stale table is a second off after the next one.
 - **The seed is a secret.** The request carries a random number that the answer has to
   repeat, so that a forged or late answer is not taken. `client_config::seed` has no
-  default: a program that forgets it does not compile. Two clients with one seed take each
-  other's answers.
+  default: a program that forgets it does not compile. One client may ask any number of
+  servers, one after another; two clients with one seed take each other's answers.
 - **An error is a value.** `query` returns the sample, or a `query_error` that says why:
-  a server that refuses (a "kiss" with DENY or RSTR) is asked no more, one that does not
-  know the time is not believed, and no answer comes after three tries of five seconds
-  (`client_config::timeout` and `attempts`).
+  a server refuses (a "kiss" with DENY or RSTR), and the program must not ask it again;
+  it does not know the time, and is not believed; or no answer came in three tries of
+  five seconds (`client_config::timeout` and `attempts`). `query` remembers nothing
+  between calls: not asking a refusing server again is the program's to do.
+- **The offset is what to add to this clock** to match the server's: positive when this
+  clock is behind.
 
 What it costs: the coroutine frames are all it allocates, from the default pool or from an
-allocator that is the constructor's last argument; `run` takes one block for all its
-queries. A query holds a buffer of your pool for its request until it is sent, and one for
-each answer it reads. With GCC 14 in this repository's debug build
+allocator that is the constructor's last argument; `client.run`, below, takes one block
+for all its queries. A query holds a buffer of your pool for its request until it is sent,
+and one for each answer it reads. With GCC 14 in this repository's debug build
 (`tools/frames/frames.py list`), a query's frame is 1016 bytes and its receive's 840.
 Clang 20, optimizing, puts both into the caller's frame: `ask` is one frame of 1488 bytes.
 The full client's object holds eight servers' filters, and in `keep_time` it lives in the
@@ -179,7 +184,8 @@ A program that runs for days asks again and again, and should not believe one se
 server can be wrong by seconds and still answer promptly. The full client polls up to
 eight servers on one socket, keeps the best of each one's last eight answers, finds the
 servers that agree and leaves out the one that does not, and steers a clock: a step at the
-start, then small changes of its rate, so that time never jumps again.
+start (up to three), then small changes of its rate. Later it steps only for an offset of
+more than 128 ms that lasts 15 minutes, and never for one of more than 1000 s.
 
 Here the clock starts 2.5 s behind, its crystal runs 30 parts per million fast (2.6 s a
 day), and of four servers one is 3 s ahead. It all happens in a simulated office
@@ -216,8 +222,11 @@ vtr::task<void> keep_time(Socket& socket, Timers& timers, Clock& clock,
   ntp::full_client<Socket, Timers, Clock> client(socket, timers, clock, leaps, buffers,
                                                  {.seed = secret}, stats);
   for (const auto& server : servers)
-    (void)client.add_server(server);
-  (void)co_await client.run(&adjust<Clock>, &clock, stop);
+    if (!client.add_server(server)) {
+      std::puts("more than eight servers, or the config is not valid");
+      co_return;
+    }
+  (void)co_await client.run(&adjust<Clock>, &clock, stop); // it ends only when stopped
 
   const auto now = client.snapshot();
   std::printf("the rate is corrected by %+.1f ppm\n", now.system.frequency * 1e6);
@@ -249,11 +258,16 @@ the rate is corrected by -30.2 ppm
 
 - **The machine's clock is never touched.** `steered_clock` maps the free-running clock to
   the steered one; `adjust` hands it each decision. Read the time through
-  `disciplined_clock::tai_now()`, and nothing else in the program changes.
+  `disciplined_clock::tai_now()`. The raw clock must be one that nothing else steers: on
+  Linux a monotonic counter with an epoch you fix at start, not the system clock that
+  chronyd keeps (each of its steps would jump yours); on a board, a counter.
 - **The liar is found.** 10.0.0.5 is a `falseticker`: its answers fall outside the range
   where the others agree, and it does not steer the clock. Of two servers that disagree,
   neither can be outvoted, so give it four.
-- **It takes a while.** The first step comes after a burst of four requests, 2 s apart.
+- **It takes a while.** The first step comes after a burst of four requests, 2 s apart,
+  when the network is up; add the servers once the board has an address, or the first
+  step can wait a whole poll (64 s). A clock before 1972 has no UTC to send: the full
+  client then sends nothing, and says nothing, so set it roughly first.
   The rate is learnt over minutes; the error here is under 0.2 ms from the tenth minute
   on, on a network whose packets take 2 to 3 ms and lose one in twenty.
 - **The poll grows from 64 s to 1024 s** as the clock settles (`engine_config::min_poll`
@@ -271,8 +285,9 @@ A gateway, or a board with a GPS receiver, answers the machines around it. `ntp:
 answers every client in its own version, says what its clock says of itself
 (`server_status`: synchronized, stratum, reference), and limits each client to one answer
 every 2 s on average, with bursts of 8. A client over its limit gets a request to slow
-down (a RATE kiss) at most once in 10 s and silence otherwise, so the server cannot be
-used to flood somebody else. The server of the office:
+down (a RATE kiss) at most once in 10 s and silence otherwise. An answer is never larger
+than its request, so the server is no use to somebody who would flood a third machine
+through it. The server of the office:
 
 <!-- example: examples/office.hpp -->
 ```cpp
@@ -364,36 +379,46 @@ slot another takes starts afresh (`server_stats::evictions`).
 
 ## When it goes wrong
 
-`query` returns a `query_error`; `run` returns the one that ended it:
+`query` returns a `query_error`:
 
 | You see | Because | Do |
 |---|---|---|
-| `timeout` | no acceptable answer in `attempts` tries of `timeout` each | another server; `run` waits twice as long each time, up to `max_poll_interval` |
-| `kiss_deny`, `kiss_restrict` | the server refuses this client | never ask it again; `run` ends |
-| `kiss_rate` | asked too often | `run` doubles its interval for good |
-| `kiss_other` | the server sent another code instead of the time | `run` waits twice as long, as for a timeout |
+| `timeout` | no acceptable answer in `attempts` tries of `timeout` each | another server |
+| `kiss_deny`, `kiss_restrict` | the server refuses this client | never ask it again |
+| `kiss_rate` | asked too often | ask less often |
+| `kiss_other` | the server sent another code instead of the time | another server, or later |
 | `unsynchronized` | the server does not know the time itself | another server |
 | `no_time` | this clock is before 1972: there is no UTC to send | set it roughly first (a build date, a battery clock) |
-| `no_buffer`, `io` | the pool was empty, or the socket refused, in every try | each try waits out its time, so this is not a spin |
+| `no_buffer`, `io` | the pool was empty, or the socket failed, in at least one try, and no try got an answer | each try waits out its time, so this is not a spin |
 | `invalid_config` | `client_config::valid()` is false | nothing was sent |
+
+**`client.run` ends only on DENY, RSTR, the stop token or an invalid config.** Every other
+error is a poll that gave no sample: it calls nothing, and polls again, twice as late
+after a timeout or another kiss (up to `max_poll_interval`, 36 hours unless you set less:
+after a long outage the next try can be hours away) and for good after RATE. Watch
+`client_stats` (`timeouts`, `unsynchronized`) to change servers, or call `query` yourself.
+The full client's `run` ends only when stopped; its snapshot says what each server is.
 
 Answers that are not for this request (from another address, with the wrong number) are
 counted in `client_stats::ignored` and waited past, not taken. An answer stamped in an
 inserted leap second is dropped and asked again.
 
-**Keep every object the client or server was given alive while it runs**: the socket, the
-timers, the clock, the leap table, the pool, the config and the stats. They keep pointers,
-and a config passed as a temporary (`{.seed = ...}` in the call) compiles, and then
-answers nothing: that is why `office.hpp` names it.
+**Keep alive what `client` and `server` were given while they run**: the socket, the
+timers, the clock, the leap table, the pool, the config, the stats and a frame allocator
+of your own. They keep pointers. A config passed as a temporary (`{.seed = ...}` in the
+call) compiles and is then read dead: a server may drop every request, a client may
+refuse or wait without end. That is why `office.hpp` names it. `full_client` and `pool`
+copy their config, so `{.seed = secret}` is safe in `keep_time`, and only there.
 
 ## Testing your program
 
 Write the code that uses NTP over a socket type of its own, as `keep_time` is, and test it
 in the simulated office: `vtr::net::testing::sim_network` gives hosts on a simulated
 Ethernet (`add_host(N)` is 10.0.0.N) with a link of your choice (latency, jitter, loss),
-and runs the program, the servers and the stack together. The only line that changes is
-where the socket comes from: `vtr::net::legacy::udp_bind(host.net, 0)` instead of
-`vtr::uring::legacy::bind(ring, {io::ipv4_address::any(), 0})`. Its time is a number, so a
+and runs the program, the servers and the stack together. Three things change: the socket
+(`vtr::net::legacy::udp_bind(host.net, 0)` instead of `vtr::uring::legacy::bind(ring,
+{io::ipv4_address::any(), 0})`), the timers (the network's executor, `net.ex`) and the
+clock (one that reads `net.ex.now()`, as `office_clock` does). Then time is a number, so a
 day of polls takes a moment and a seed gives the same run each time. Link
 `vtr::simulation` and `vtr::netstack`.
 
@@ -435,3 +460,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `ntp::duration::ratio(-5, 2)` breaks 2: a duration of 2.5 s is a ratio, and
   `from_seconds(double)` lives in `filter.hpp`, which SNTP programs do not include.
   Wanted: `ntp::duration::seconds(2.5)`.
+- `const ntp::query_error ended = co_await client.run({addr(2), ntp::port}, &heard, &log, stop);`
+  breaks 2: `run` says nothing of a server that stops answering or stops knowing the
+  time; it only polls later. Wanted: a callback for each poll that gave no sample, with
+  its `query_error`.
+- "A full client whose clock is before 1972 sends nothing" breaks 2: it counts nothing
+  either, so it looks like a quiet network. Wanted: a count and an event, as the SNTP
+  client's `query_error::no_time`.
+- "A long outage makes the next poll late" breaks 4: after a day without answers, `run`
+  waits about a day before it asks again. Wanted: a default that recovers within the hour.

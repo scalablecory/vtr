@@ -9,6 +9,7 @@ and an encoder, as sans-I/O state over caller storage. It knows no streams, fram
 QUIC: its caller (`http3`) carries the encoder and decoder streams and the field
 sections, and closes the connection with the error codes it returns. It depends only on
 `core` and `field-coding` (the integers, literals and Huffman code it shares with HPACK).
+[USAGE.md](USAGE.md) shows it in use.
 
 - The static table (generated from RFC 9204's source), and a dynamic table addressed by
   absolute index in a byte ring and a slot ring the caller gives.
@@ -36,8 +37,10 @@ const auto section = dec.decode(field_section, {out_bytes, fields, max_list_size
 if (section && section->blocked) { /* hold it; decode again after more instructions */ }
 ```
 
-Example: `examples/qpack_example.cpp` (a response encoded twice, the second time from
-the dynamic table, and decoded).
+Examples, the guide's: `examples/qpack_first.cpp` (three responses encoded, decoded and
+acknowledged), `qpack_blocked.cpp` (a section ahead of its entries, and an encoder stream
+cut inside an instruction), `qpack_refused.cpp` (each error, and a section past the
+output).
 
 Standards: RFC 9204 (June 2022).
 
@@ -88,8 +91,23 @@ leaves unconsumed is at most `decoder::max_partial(capacity)` octets. No corouti
 
 ## Known hazards
 
-None known: the bounds above hold for any input, and the fuzz target checks the partial
-instruction bound and that an encoder and its mirror decoder agree on every section.
+The decoder's bounds above hold for any input, and the fuzz target checks the partial
+instruction bound and that an encoder and its mirror decoder agree on every section. What
+the caller must do:
+
+- **The encoder's buffers are not checked.** `encode` writes through two pointers, each
+  of which must have `encoder::max_line_size(name, value)` octets free, and `end_section`
+  writes up to `encoder::max_prefix_size`. A caller that encodes a header of any size
+  without that check overruns its buffer.
+- **A decoded field may point into the table.** A line that refers to a dynamic entry
+  gets the entry's bytes, which the next `on_encoder_stream` can move or evict; a field
+  kept past that call reads other bytes, and nothing tells. Copy what is kept longer.
+- **The blocked streams are the caller's to count.** `decode` answers `blocked` each time
+  and counts nothing; RFC 9204 2.2.1 requires closing with `decompression_failed` when
+  more streams block than SETTINGS_QPACK_BLOCKED_STREAMS allows.
+- **The encoder inserts by default.** `indexing::incremental` is the default, so a secret
+  (a cookie, an `authorization`) passed without `indexing::never` goes into the table,
+  where a matching guess makes a smaller section (RFC 9204 7.1).
 
 ## Not supported
 
@@ -116,8 +134,8 @@ instruction bound and that an encoder and its mirror decoder agree on every sect
 
 ## Benchmarks
 
-First numbers, from `qpack_bench` (`tools/bench/collect.py --runs 5`, the fastest median of
-5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2, optimized,
+First numbers, from `qpack_bench` (`tools/bench/collect.py --runs 5`, the fastest median
+of 5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2, optimized,
 not pinned, under the machine lock with the 1-minute load average 0.01 to 0.35.
 
 | Benchmark | ns/op |

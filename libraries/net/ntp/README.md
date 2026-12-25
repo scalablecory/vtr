@@ -160,6 +160,14 @@ answers in the request's buffer. `query` and `run` end on their token.
   stats), so `ntp::server s(..., {.seed = key}, stats)` compiles and then reads a dead
   object: a server built so may drop every request as invalid. Name the config and keep it
   alive while the object runs. (`full_client` and `pool` copy theirs.)
+- **A long outage makes the next poll late.** `client::run` doubles its interval after
+  each poll without an answer, up to `client_config::max_poll_interval` (36 h by default),
+  and returns to the floor only after a reply: after a day without answers the next try
+  can be a day away. Set it lower for a program that must recover soon.
+- **A full client whose clock is before 1972 sends nothing.** `engine::request` has no UTC
+  to send, so `full_client` sends no request, counts nothing and reports no event until
+  its clock reads a later time. Set the clock roughly first (a build date, a battery
+  clock).
 - **A reused client seed makes stale replies acceptable.** The transmit timestamps a
   client sends (the nonce a reply must echo) are its key's sequence, so two clients made
   with one `client_config::seed` send the same first nonce, and a late or duplicated

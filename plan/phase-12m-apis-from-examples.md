@@ -814,6 +814,35 @@ Each batch of 12l appends its components' items under its own heading below.
         compiles and dangles. One more `body_writer`, and web-json's alone.
       - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
         is noticed, or a `std::string`.
+- [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
+      with lengths, a section written whole, streams whose cut instructions and owed
+      acknowledgments the library keeps, and the blocked-stream limit counted. Target
+      example: examples/qpack_target.cpp (new): today's three responses in thirty lines,
+      with a section that arrives early, and no check a copied program can leave out.
+      - `qpack::dynamic_table::slot slots[table_bytes / 32];` breaks 1: wanted
+        `qpack::table_storage<4096> storage;`, not copyable.
+      - `const std::size_t most = qpack::encoder::max_line_size(name, value);` breaks 5:
+        `encode` writes through pointers without lengths. Wanted: spans, and a refusal.
+      - `std::byte* const start = lines - prefix_used;` breaks 1: the prefix comes last and
+        goes first. Wanted: a section writer that returns the whole section.
+      - `const auto rest = in.subspan(*applied); // a cut instruction` breaks 1: both
+        streams leave a cut instruction to the caller. Wanted: the library keeps it, within
+        `max_partial` and `max_instruction_size`.
+      - `if (++held > offered_blocked) {` breaks 5: the decoder does not count blocked
+        sections (RFC 9204 2.2.1). Wanted: it counts and refuses the one past the limit.
+      - `back += browser.decoder.insert_count_increment(to_server + back);` breaks 2:
+        wanted one call that writes all the decoder owes.
+      - "A decoded field may point into the table" breaks 5: wanted fields copied when
+        asked, or a generation a debug build checks.
+      - `const char* in_words(qpack::error why) {` breaks 2: wanted `qpack::describe`, as
+        the first shared item has it.
+      - "The encoder inserts with static name references or literal names only" breaks 4:
+        ls-qpack's sections were about half the size from the second response on (11
+        octets to 21, on the guide's responses with pylsqpack 1.1.3, part of it the
+        guide's choice to keep the request id out). Wanted: inserts with a dynamic name
+        reference, and Duplicate.
+      - Holds 3: the table's size, the blocked streams and the list size are the program's,
+        each a value; no OS, no allocation.
 
 ### Batch 4, the network stack, lower layers
 
@@ -1089,8 +1118,13 @@ and is not changed, so nothing that is new here is used by an image yet.
         `ntp::disciplined_clock<Raw>` that `full_client` steers itself.
       - `ntp::duration::ratio(-5, 2)` breaks 2: wanted `ntp::duration::seconds(2.5)`;
         `from_seconds` is in `filter.hpp`.
-      - Holds 4: one query, a clock kept right from several servers with a liar outvoted, a
-        pool from a name, and a server with a rate limit; NTS is listed in "Not supported".
+      - `const ntp::query_error ended = co_await client.run({addr(2), ntp::port}, &heard, &log, stop);`
+        breaks 2: `run` says nothing of a poll without a sample. Wanted: a callback with
+        its `query_error`.
+      - "A full client whose clock is before 1972 sends nothing" breaks 2: wanted a count
+        and an event.
+      - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
+        default that recovers within the hour.
 
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a

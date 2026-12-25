@@ -42,8 +42,11 @@ vtr::task<void> keep_time(Socket& socket, Timers& timers, Clock& clock,
   ntp::full_client<Socket, Timers, Clock> client(socket, timers, clock, leaps, buffers,
                                                  {.seed = secret}, stats);
   for (const auto& server : servers)
-    (void)client.add_server(server);
-  (void)co_await client.run(&adjust<Clock>, &clock, stop);
+    if (!client.add_server(server)) {
+      std::puts("more than eight servers, or the config is not valid");
+      co_return;
+    }
+  (void)co_await client.run(&adjust<Clock>, &clock, stop); // it ends only when stopped
 
   const auto now = client.snapshot();
   std::printf("the rate is corrected by %+.1f ppm\n", now.system.frequency * 1e6);

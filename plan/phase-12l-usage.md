@@ -436,9 +436,25 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-  - [ ] `http`, `web`, `http2`, `http3`, `qpack` and `quic`: left to the Linux lead, not the
-        PC's (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web`
-        is in that item below.
+  - [ ] `http`, `web`, `http2`, `http3` and `quic`: left to the Linux lead, not the PC's
+        (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
+        that item below.
+  - [x] `qpack`: an informed demo. Today: ls-qpack (pylsqpack 1.1.3 run on the guide's
+        three responses: 36, 11 and 11 octets, where this encoder writes 21 each time and
+        19 once on the encoder stream) or nghttp3. The first program compresses three
+        responses and reads them back; the second holds a section that came before its
+        entries and an encoder stream cut inside an instruction; the third shows each
+        error with its HTTP/3 code and a section past the output. `qpack_example` is gone:
+        the first program does what it did.
+    - [x] Two readers. A fresh agent's client program, written from the guide alone, was
+          not compiled; it guessed whether the API is the same from the client's side and
+          what bounds a buffer, both said now. The sceptic's twelve findings changed the
+          examples: the pending buffer of the cut encoder stream could be overrun by a
+          peer's piece, the encoder's buffers were unchecked (`encode` takes pointers
+          without lengths), the decoder stream's cut was not kept, the blocked streams
+          were not counted and the insert count increment not sent; a decoded field's
+          lifetime, the default `indexing` and `http3` being no client are said now.
+          Four new README hazards; five new frictions, three of them breaking 5.
   - [x] `json`: an informed demo. Today: glaze, nlohmann/json, simdjson, from what they
         document; none was installed, so no speeds were compared. Four readers. Two fresh
         agents' programs (a backup tool's settings, a shop's export) compiled at once and
@@ -541,7 +557,16 @@ parts of the same area, each closed as a batch.
         Found writing it: `client` and `server` keep a pointer to their config, so one
         passed as a temporary compiles and drops every request (a README hazard, first in
         12m).
-    - [ ] The guide's two readers (a newcomer and a sceptic) have not read it yet.
+    - [x] A fresh agent's comparison of two servers compiled as written and ran right
+          against the guide's servers; it had to guess whether one client asks several
+          servers and what the offset's sign is, both said now. The sceptic's twelve
+          findings are answered: `run` ends only on a refusal or a stop (the table had
+          said it returns each error), a refusing server is the program's not to ask
+          again, a board before 1972 gets nothing from the full client (two new README
+          hazards, with the 36 h poll after an outage), the raw clock must be one nothing
+          else steers, a test swaps three things, not one, and `add_server`'s refusal is
+          checked. Cut: "so that time never jumps again", "cannot be used to flood
+          somebody else".
     - [ ] Its frame sizes are measured by hand with `frames.py`, not held by a test.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
