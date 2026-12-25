@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `ensemble_clock` begins in place. It made a second filter on the stack, so one of three
+  members took 21 KiB when its clock locked and overflowed a microcontroller's 16 KiB; now
+  it takes 9.3 KiB. The README has the instructions of a second on a Cortex-M33.
 - `ensemble_clock` with two receivers that drift apart names the right one, by the word of
   the quartz, or says that it cannot tell (`blame::either`). It named the wrong one as often
   as not below 0.05 ns/s, and with a TCXO at any drift, while `good_to` stayed small.

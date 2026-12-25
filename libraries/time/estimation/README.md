@@ -101,13 +101,16 @@ neighbouring q terms of a fit), smoothing (RTS).
 - The figures: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/estimation_bench.cpp` (`estimation_bench`). 2026-12-09, Intel Core i7-4810MQ
-(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
-not pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/estimation_bench.cpp` (`estimation_bench`), Clang 20 optimized (linux-clang),
+not pinned, under the machine lock, ns for each operation. 5950X: 2026-12-25, AMD Ryzen 9
+5950X, 1-minute load 0.97 to 1.26 on 32 threads, `tools/bench/collect.py --runs 5
+estimation_bench`, fastest median of five. i7: 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), load 1.0 to 1.2, median of 5 per run, fastest of 3 runs.
 
-| Operation | ns/op |
-|---|---|
-| 3-state UD Kalman predict + scalar update | 158.2 |
-| 6-state UD Kalman predict + two scalar updates | 630.3 |
-| exact sliding line fit (window 64), add + slope | 198.5 |
-| RLS with 3 parameters | 53.3 |
+| Operation | 5950X | i7 |
+|---|---|---|
+| 3-state UD Kalman predict + scalar update | 70.0 | 158.2 |
+| 6-state UD Kalman predict + two scalar updates | 308.8 | 630.3 |
+| exact sliding line fit (window 64), add + slope | 77.7 | 198.5 |
+| RLS with 3 parameters | 28.0 | 53.3 |
+| `clock_filter`: `pass` and `add` | 32.1 | not measured |

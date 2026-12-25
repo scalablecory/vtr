@@ -5,11 +5,16 @@
 #include <memory>
 
 #include <vtr/bench/bench.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/gpsdo/capture.hpp>
 #include <vtr/gpsdo/characterize.hpp>
+#include <vtr/gpsdo/clock.hpp>
 #include <vtr/gpsdo/clock_ensemble.hpp>
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/ensemble.hpp>
+#include <vtr/gpsdo/ensemble_clock.hpp>
+
+#include "locked_board.hpp"
 
 using namespace vtr::gpsdo;
 
@@ -69,18 +74,46 @@ BENCHMARK("gpsdo: code-density add (one uncorrelated edge)", n) {
     vtr::bench::do_not_optimize(c.add(static_cast<std::uint32_t>((i * 7919u) % 100'000u)));
 }
 
-BENCHMARK("gpsdo: discipline update (one PPS second)", n) {
-  discipline_config c;
-  c.ocxo = {0.0, 1e-24, 1e-30, 1e-44};
-  c.measurement_variance = 9e-18;
-  discipline d(c);
-  double phase = 0;
-  for (std::uint64_t i = 0; i < n; ++i) {
-    const auto out = d.update(phase_sample{true, static_cast<std::int64_t>(i), phase});
-    d.applied(out.request);
-    phase += 1e-12;
-    vtr::bench::do_not_optimize(out);
+namespace {
+// A loop that has the lock: the oscillator takes each steering at once, and every pulse is
+// off by up to 4 ns.
+class locked_loop {
+public:
+  locked_loop() {
+    for (int i = 0; i < 4000; ++i)
+      second();
+    VTR_ASSERT(locked());
   }
+  discipline_output second() {
+    phase_ += frequency_;
+    ++second_;
+    const double off = static_cast<double>(second_ * 7 % 5 - 2) * 2e-9;
+    const auto out = loop_.update(phase_sample{true, second_, phase_ + off});
+    loop_.applied(out.request);
+    frequency_ += out.request;
+    return out;
+  }
+  bool locked() const { return loop_.current_mode() == mode::lock; }
+
+private:
+  static discipline_config config() {
+    discipline_config c;
+    c.ocxo = {0.0, 1e-24, 1e-30, 1e-44};
+    c.measurement_variance = 9e-18;
+    return c;
+  }
+  discipline loop_{config()};
+  double phase_ = 0;
+  double frequency_ = 2e-8; // the oscillator's own, and the steering
+  std::int64_t second_ = 0;
+};
+} // namespace
+
+BENCHMARK("gpsdo: discipline update (one PPS second, locked)", n) {
+  static locked_loop loop;
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(loop.second());
+  VTR_ASSERT(loop.locked());
 }
 
 BENCHMARK("gpsdo: ensemble update (two measurements)", n) {
@@ -140,6 +173,29 @@ BENCHMARK("gpsdo: characterizer add (7 members, 28 pairs, 8 taus)", n) {
     c->add(z);
     vtr::bench::do_not_optimize(c->epochs());
   }
+}
+
+namespace timebase = vtr::timebase;
+using testing::locked_board;
+
+BENCHMARK("gpsdo: clock, one second", n) {
+  static locked_board board;
+  for (std::uint64_t i = 0; i < n; ++i)
+    board.run(board.next());
+  vtr::bench::do_not_optimize(board.own().status());
+}
+
+BENCHMARK("gpsdo: clock and ensemble_clock of 3 receivers, one second", n) {
+  static locked_board board;
+  static ensemble_clock<3> all(
+      {.members = {receiver{.jitter = timebase::ns(5)}, receiver{.jitter = timebase::ns(6)},
+                   receiver{.jitter = timebase::ns(20)}}});
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const clock_reading first = board.next();
+    board.run(first);
+    all.second(board.own(), {first, {.caught = board.caught(1)}, {.caught = board.caught(2)}});
+  }
+  vtr::bench::do_not_optimize(all.times());
 }
 
 VTR_BENCH_MAIN
