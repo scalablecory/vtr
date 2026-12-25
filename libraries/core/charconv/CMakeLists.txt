@@ -6,9 +6,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # object of its own, so a program links only the ones it calls.
 vtr_library(NAME charconv KIND portable DEPS core
   SOURCES src/decimal.cpp src/powers.cpp src/shortest_digits.cpp src/nearest_bits.cpp
-  src/to_double.cpp src/format_double.cpp src/format_fixed.cpp)
+  src/number_text.cpp src/exact_bits.cpp src/shortest_text.cpp
+  src/to_double.cpp src/to_float.cpp src/format_double.cpp src/format_float.cpp
+  src/format_fixed.cpp src/fixed.cpp src/shortest.cpp src/shortest_float.cpp)
 vtr_test(NAME charconv_test SOURCES tests/charconv_test.cpp DEPS charconv)
 vtr_test(NAME charconv_format_test SOURCES tests/charconv_format_test.cpp DEPS charconv)
+vtr_test(NAME charconv_text_test SOURCES tests/charconv_text_test.cpp DEPS charconv)
+vtr_test(NAME charconv_float_test SOURCES tests/charconv_float_test.cpp DEPS charconv)
 vtr_test(NAME charconv_hex_test SOURCES tests/charconv_hex_test.cpp DEPS charconv)
 vtr_test(NAME charconv_fuzz_check_test SOURCES tests/charconv_fuzz_check_test.cpp DEPS charconv)
 vtr_fuzz(NAME charconv_fuzz SOURCES fuzz/charconv_fuzz.cpp DEPS charconv
@@ -18,6 +22,8 @@ vtr_example(NAME charconv_first SOURCES examples/charconv_first.cpp DEPS charcon
   OUTPUT examples/charconv_first.out)
 vtr_example(NAME charconv_same_number SOURCES examples/charconv_same_number.cpp DEPS charconv
   OUTPUT examples/charconv_same_number.out)
+vtr_example(NAME charconv_requests SOURCES examples/charconv_requests.cpp DEPS charconv
+  OUTPUT examples/charconv_requests.out)
 vtr_example(NAME charconv_settings SOURCES examples/charconv_settings.cpp DEPS charconv
   OUTPUT examples/charconv_settings.out FOOTPRINT charconv)
 # The integer conversions link no floating-point code: an integer-only program holds none
@@ -28,7 +34,8 @@ if(TARGET charconv_settings AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:charconv_settings>
     --forbid "charconv::to_double" --forbid "charconv::format_double"
     --forbid "charconv::format_fixed" --forbid "charconv::detail::decimal"
-    --forbid "charconv::detail::power_of_ten"
+    --forbid "charconv::detail::power_of_ten" --forbid "charconv::detail::nearest_bits"
+    --forbid "charconv::detail::shortest_text" --forbid "charconv::detail::write_"
     --require "charconv::detail::format_decimal")
   set_tests_properties(charconv_integer_only_footprint PROPERTIES
     LABELS "footprint;build-target:charconv_settings" TIMEOUT 60)

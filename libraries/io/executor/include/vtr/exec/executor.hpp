@@ -128,8 +128,8 @@ public:
   // --- awaitables ------------------------------------------------------------------
   // Requeues the caller behind everything already ready, and has the loop look at the clock
   // and its sources before the caller's next turn: a task that computes in steps and yields
-  // between them delays a timer or a socket by two steps when it is alone, else by a turn
-  // of each ready task.
+  // between them delays a timer or a socket by two steps at most, and so does each other
+  // task that does the same (loop_config::ready_budget bounds one pass).
   struct yield_awaiter {
     executor* ex;
     schedule_node node{};

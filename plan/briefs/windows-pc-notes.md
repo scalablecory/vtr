@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Numbers and text in one call each** (decision 0253): `charconv` gives a text that is a
+  value, `parse` has a second way to write a parser (`step`), `wide-text` is a new library,
+  `linalg` and `fmath` answer whole questions, and `fmath/single.hpp` has C's functions for
+  `float`. No existing call changed, so your callers can stay as they are. `hello_web` grows
+  by 32 bytes of code and 32 of constants on x86-64: the body of `format_double` moved.
+- **The second half of decision 0252:** `vtr::callback` (await something that calls back),
+  `vtr::start`, `vtr::fixed_frames`; `semaphore::take(stop)` and `mutex::lock(stop)`, both
+  usable with `io::within`; `time::text` and `time::timer_queue<T>`. Two breaks in `sync`,
+  without a caller outside it: `channel::try_send` answers `sent`, `full` or `closed` in place
+  of a `bool`, and a dropped `co_await channel.send(v)` or `co_await m.lock()` is a warning.
+  `time` depends on `charconv` now, for a new header only.
 - **An effect in Windows' audio path** (decision 0254, asked for by the owner on
   2026-12-25; phase 13d, section 6): the new libraries `audio-effect` and
   `audio-effect-windows`, and Contour as a DLL in `examples/contour-windows`. Windows itself

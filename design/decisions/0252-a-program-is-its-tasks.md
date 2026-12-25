@@ -1,6 +1,6 @@
 # 0252: A program is its tasks: started, awaited together, limited and stopped in a line
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-25
 - Phase: 12m (how a program starts, waits and stops)
 - Governs: `libraries/core/coro/`, `libraries/core/sync/`, `libraries/core/time/`,
@@ -215,8 +215,9 @@ itself.
   again, so no number ever comes twice; the 16 bytes stay unused. The table belongs to
   one thread (one core): a `done` is called on the coroutine's own thread, never from
   another or from an interrupt handler, where it would look its number up in the wrong
-  table. It holds 32 waits at first and doubles, from the default pool; it does not
-  shrink before the thread ends. When it cannot grow, the await throws `out_of_space` and
+  table. The first 32 waits of a thread have their places in the table itself, and more
+  take memory from the default pool, doubling each time; it does not shrink before the
+  thread ends. When it cannot grow, the await throws `out_of_space` and
   `begin` was not called.
 
   *What it costs.* `done` is 8 bytes and trivially copyable, so `[done, answer]` fits into
@@ -301,18 +302,20 @@ contains them.
 | `exec::when_all(calls)` | one a task | 80 / 64 | 248 / 160 | 4 / 4 |
 | `task_scope`, today | one a started task | 88 / 64 | 200 / 176 | 6 / 6 |
 | `exec::with_scope` | one a started task | 80 / 64 | 192 / 152 | 6 / 6 |
-| `vtr::start(task, handler)` | 1 | 64 / 48, and the captures | | |
+| `vtr::start(task, handler)` | 1 | 64 / 40, and the captures | | |
 | `start_detached`, today | 1 | 88 / 64 | | |
 | `io::within`, a sleep in it | none | | 320 / 272 | 0 |
 | `io::within`, a task in it | none | | 240 / 184 | 1, the task |
-| `vtr::callback<int>` | none | | 128 / 80 | 0 |
+| `vtr::callback<int>` | none | | 160 / 112 | 0, up to 32 waits a thread |
 | `mailbox::receive` | none | | 224 / 168 | 0 |
 | `exec::run`, `take`, `lock` | none | | | 0 |
 
-The rows of `exec::when_all`, `when_any(calls)`, the scopes and `within` were measured on
-the calls as they landed. In instructions the new calls cost about what the old ones do
-with Clang (629.7 for 520.7 in `when_all`, 496.7 for 578.7 in `when_any`, 877.7 for 874.7
-in a scope of three) and less with GCC; the README of `executor` has the table.
+The rows of `exec::when_all`, `when_any(calls)`, the scopes, `within`, `start` and
+`callback` were measured on the calls as they landed. `callback` is 32 bytes larger than
+its prototype, for the undo and a failure as well as the answer. In instructions the new
+calls cost about what the old ones do with Clang (629.7 for 520.7 in `when_all`, 496.7 for
+578.7 in `when_any`, 877.7 for 874.7 in a scope of three) and less with GCC; the README of
+`executor` has the table.
 
 ### When something goes wrong
 
@@ -395,10 +398,10 @@ int main() {
 45 ms: with you in 2 days
 ```
 
-The guide's second program puts the frames into memory of its own:
-`vtr::fixed_frames<6, 512> memory;`, a leading `std::allocator_arg_t, auto& memory` in the
-two coroutines, and `std::allocator_arg, memory` in front of the arguments of `ask`,
-`when_all`, `show_page` and `start`. This variant was not compiled.
+The guide's second program puts the frames into memory of its own, a `vtr::fixed_frames`,
+with a leading `std::allocator_arg_t, auto& memory` in each coroutine and
+`std::allocator_arg, memory` in front of its arguments
+(`libraries/core/coro/examples/coro_memory.cpp`).
 
 ### executor_target.cpp
 
@@ -651,6 +654,12 @@ literals; `when_all` with results; `with_scope`; `within` and the races; `start`
 - **What landed first** (`run`, the literals, `when_all`, `with_scope`, `within`, the
   races): hello_web is +0 in every section on kvm-x86_64 and qemu-aarch64. The mutations
   are in the four components' `tests/mutations.json`.
+- **What landed second** (`callback`, `start`, `fixed_frames`, `take`, `lock(stop)`, `send`,
+  `text`, `timer_queue`): `coro_callback_test` calls a `done` after its place in the table
+  was used again, and the second wait still gets its own answer. `sync_dropped_1` to `_3`
+  compile a dropped lock, turn and send, and want the warning, with GCC and Clang.
+  `io::within` goes around `take` and `lock` as they are, since a turn and a guard have
+  `has_value()`.
 - **Item 19:** seven forms of an awaiter compiled with both. GCC 14 warned for an `int`
   and for a reference, each with the GNU attribute, and for nothing else; Clang for all
   seven.

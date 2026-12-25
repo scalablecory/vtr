@@ -108,24 +108,35 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
-- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
-      together, a callback awaited in one line, and frames in memory the program names.
-      Target example: examples/coro_target.cpp (new): the product page with
-      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
-      through `vtr::callback`, and every frame, the start's too, in a
-      `vtr::fixed_frames` the program declares.
-      - `bool await_ready() { return false; }` breaks 1: wanted
-        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
-      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
-        breaks 2: wanted one way in which a start says that it found no memory.
-      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
-        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
-      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
+      give up, and the memory of the frames named once. Target example:
+      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
+      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
+        breaks 1: wanted a start that returns an owner,
+        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
+        goes.
+      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
+        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
+        takes its frame before `start` is called.)
+      - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
+        task throws goes to the one handler.
+      - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
+      - Holds 4: a callback takes no allocation, and all frames may lie in memory of the
+        program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
-      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
-        wanted
-        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+  - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
+        back, takes a failure through `done.fail`, and drops a late or second call
+        (decision 0252 item 14).
+    - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
+          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          (Clang, optimized).
+  - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
+        around it from memory that the program names, and one way to hear of a refusal
+        (decision 0252 item 13).
+  - [x] `vtr::fixed_frames<3, 512>`: frames in memory of a fixed size (decision 0252 item
+        15).
   - [x] `const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));`: the
         results of the tasks, and `when_all(std::allocator_arg, frames, ...)` for memory of
         the program's own (decision 0252 items 5 and 7).
@@ -258,15 +269,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `atomic_count` gives a reference up with one `acq_rel` operation, where it had a
         fence that TSan does not model. x86-64 has the same instructions; AArch64 has
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
-- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
-      itself, and a task can await what another thread sends. Target example:
-      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
-      the sound thread's levels awaited by a task.
-      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
-      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
-        when the answer is not used (`[[nodiscard]]` on the awaited result).
-      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
-        `co_await line.lock(hung_up)`, for a mutex.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
+      thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
+      awaited by a task.
+      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
+        the value back that was not sent, as `try_send` leaves it.
       - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
@@ -285,13 +292,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
         proposed, and a prototype ran there. Also to settle: an executor over `uring` or
         `iocp`, whose doorbells have to be joined to it, and more than one sender.
-  - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
-        print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
-        so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
-        not an awaiter of a droppable value.
-  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
-        value either way, so a loop that tries until it is `true` never ends on a closed
-        channel. Wanted: an answer with three values, and the value left with the caller.
+  - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
+        `mutex::lock(stop)` can be called off; a time limit goes around either (decision
+        0252 item 16).
+  - [x] `co_await m.lock();` without a name, which unlocks in the same statement, is a
+        warning with GCC as with Clang, and so is a dropped `take` or `send` (item 19 of
+        the decision; `sync_dropped_1` to `_3`).
+  - [x] `channel::try_send` answers `sent`, `full` or `closed`, and leaves the value with
+        the caller unless it was sent (item 20 of the decision).
 - [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
       the end, a value read by its name and type. Target example: examples/log_target.cpp
       (new): the greenhouse with a logger that writes its last lines itself, and a
@@ -381,19 +389,21 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
-      printed, a list that knows what it holds, and the system's clock ready made. Target
-      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
-      `time::timer_heap<pot>`, and no `.ns`.
-      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
-        `time::text(took)`, which says `2.500 ms`.
-      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
-        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+      calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
+      `.ns`.
+      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
+        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
+      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
+        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
+        (against it: it hides that the clock has to live longer).
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `minutes()`, `hours()` and the literals `12_min`, `250_ms`, and
         `time::system_clock` (decision 0252 item 18).
+  - [x] `time::text(took)` says `2.500 ms`, and `time::timer_queue<pot>` gives a `pot`, with
+        `first()` and `move` (decision 0252 item 18).
   - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
         armed one copied its links, found with this guide, 2026-12-24).
   - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
@@ -522,6 +532,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: a task that returns nothing has a place in the results, and needs a name.
         Wanted the results of those that have one (against it: the place of a result would
         no longer be that of its task).
+      - "Waiting for a signal, such as Ctrl-C" breaks 4: wanted
+        `co_await exec::interrupted(ex)`, beside the service in a `when_any` (found by the
+        second reader, 2026-12-25).
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation
@@ -681,19 +694,25 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: it is the language; nothing of vtr's is in the example.
       - Holds 2: a limit that is passed ends the program with its name.
       - Holds 5: the example includes only `<exception>`.
-- [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
-      call. Target example: examples/charconv_target.cpp (new): the form's sum and the
-      clock with no array, length or cast.
-      - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
-        `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
-      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
-        that the compiler does not let you drop.
-      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
-      - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
-        depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
-        them against an image's size.
-      - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
-        around.
+- [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
+      call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
+      charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line
+      of a server's log with no array, length or cast.
+      - Holds 1: a text, `cc::fixed(sum, 2)`, is an object that holds its characters.
+      - Holds 2: a text has room for every value, and the length that `format_integer`,
+        `format_fixed`, `format_double` or `format_float` returns cannot be dropped
+        without a warning.
+      - Holds 3: the integer half links none of the other.
+      - Holds 4: a `float` has conversions of its own, and the time hardly depends on the
+        number.
+      - Holds 5: nothing is worked around.
+  - [ ] `std::format("{}", cc::fixed(x, 2))` needs `.view()`: a formatter in a header of its
+        own, for hosted programs, where decisions 0005 and 0038 allow `<format>`.
+  - [ ] GCC 14 says nothing of a pointer kept from a text that is gone
+        (`const char* s = cc::fixed(x, 2).c_str();`); Clang does. GCC has no attribute for
+        it: look again with the next one.
+  - [ ] `theme`'s `finding.hpp` and theme-studio's `link.cpp` and `paste.cpp` may take
+        `digits`, `hex` and `fixed` in place of an array and a length; none has to.
   - [ ] The Linux lead's callers may take the one-number texts (decision 0253 item 3) in
         place of an array, a length and a `string_view`; none has to: `log`
         (`log/text.hpp`, `detail/text_impl.hpp`), `json` (`detail/writer_impl.hpp`),
@@ -702,59 +721,79 @@ Each batch of 12l appends its components' items under its own heading below.
         `mdns` (`detail/responder_impl.hpp`, twice) and `web` (`fetch.hpp`,
         `src/time_page.cpp`). Compare the image's size with each: a text object has a
         length and a zero that a bare array has not.
-- [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
-      bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
-      a `run` that decides one thing and returns. `http`'s request head is its only user in
-      the tree and pays for each instruction: measure there first.
-      - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
-        decision, which `run_segments` calls again.
-      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
-        says what is missing.
-      - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
-        compiler or the library keeps, so that only a wrong grammar is a wrong parser.
-      - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
-        breaks 2: wanted the kernel to say it, or the library to find it.
-      - Holds 3: one `run` serves a whole text, pieces and a stream.
-      - Holds 4: a list of buffers, a buffer that is used again, and a test of every cut.
+- [x] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser with none of the
+      library's bookkeeping in it (decision 0253 items 9 to 13). Target example:
+      examples/parse_first.cpp, with mail_text.hpp and parse_stream.cpp: the mail read by a
+      `step` that decides one thing and returns.
+      - Holds 1: a `step` looks, takes and returns, and the library calls it again.
+      - Holds 2: a broken rule is a panic with its name, a parser says itself how far it
+        looks, and one that does not say whether its text may end does not compile.
+      - Holds 3: one `step` serves a whole text, pieces and a stream.
+      - Holds 4: a list of buffers, a buffer that is used again, the end of the input, and a
+        test of every cut.
       - Holds 5: nothing is worked around.
-- [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
-      built-in types. Target example: examples/wide_target.cpp (new): the factorial
-      printed with `std::format`, and a number of 60 digits read from the command line.
-      - `const char* end = to_chars(digits, digits + sizeof digits, value);` breaks 1:
-        wanted `std::format("{}", value)`, or a call that returns the text.
-      - "skips non-digit characters" breaks 2: wanted `from_text<uint256>(text)`, which
-        refuses as `charconv`'s `to_integer` does.
-      - `return (uint128(ticks) * 1'000'000'000u / ticks_per_second).low64();` breaks 2:
-        wanted `to<std::uint64_t>(value)`, which gives nothing when it does not fit.
-      - Holds 3: any width, on any processor and in constants.
+  - [ ] A `step` that hands something out and then returns `need_more` does so twice, and
+        only `check_parser` finds it: the library could compare what the sink got only by
+        standing between the two.
+  - [ ] A program that never calls `finish()` on its feeder is told nothing. A destructor
+        that ends the program would punish the one whose connection was closed by an error.
+  - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
+        the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
+- [x] `wide` ([guide](../libraries/core/wide/USAGE.md)) and `wide-text`
+      ([guide](../libraries/core/wide-text/USAGE.md)): numbers in and out as with the
+      built-in types (decision 0253 items 14 to 17). Target examples:
+      examples/wide_limit.cpp, the factorial printed, and wide-text's
+      examples/wide_typed.cpp, an account's number read from the command line. A second
+      reader first called `wide` an informed demo, for the `u` that each constant needed;
+      `x * 10` compiles now.
+      - Holds 1: `wide::text(orders)` is an object that holds its characters.
+      - Holds 2: `from_text` reads all of a text or refuses it, `to` has a value only when
+        the number fits, and a signed variable next to a `UInt` does not compile.
+      - Holds 3: any width, on processors of 32 and 64 bits and in constants.
       - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
       - Holds 5: nothing is worked around.
+  - [ ] `std::format("{}", wide::text(x))` needs `.view()`, as `charconv`'s texts do.
 - [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
-      from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
-      the die and the poll, each in one call.
-      - `return vtr::fmath::chi2_sf(unevenness, 5); // one less than there are numbers`
-        breaks 2: wanted `chi2_test(came_up)`.
-      - `const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);`
-        breaks 1: wanted `share_interval(52, 100)`.
-      - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
-        the option along, as an interface option of its target.
-      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
-        wanted the same functions for `float`.
-      - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
-        nothing is worked around.
-- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
-      that say when they are none. Target example: examples/linalg_target.cpp (new): the
-      scale with `fit_line`, an optional and a limit in grams.
-      - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
-        `fit_polynomial<2>`.
-      - `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: wanted a
-        `std::optional`, and a `typical_miss()` in the unit of the measurements.
-      - "`converged` does not mean that there is one answer." breaks 2: wanted a
-        `full_rank` in the result of `nnls`, too.
-      - Holds 3: any small shape, constants included.
+      from the statistics, and `float` (decision 0253 items 18 to 21). Target example:
+      examples/fmath_dice.cpp, the die in one call; fmath_poll.cpp is the poll, and
+      fmath_tilt.cpp for a chip without `double`.
+      - Holds 1: one call each, `chi2_test(red)` and `share_interval(52, 100)`.
+      - Holds 2: a question without an answer gives an empty optional, and no compiler
+        option is asked for: the bounds hold without it, and are tested so.
+      - Holds 3: the same functions work in constants, hosted and in an image, for lists of
+        any type of number.
+      - "a test for the difference between two shares" breaks 4, as it is missing: wanted
+        `compare_shares(52, 100, 61, 100)`. All else is there: C's functions for `double`
+        and for `float`, and two answers that the standard library does not have.
+      - Holds 5: nothing is worked around.
+  - [ ] The difference between two shares, which decision 0253 has under "Not now". It was
+        built and taken out: reverting c1d2acab8 brings back `compare_shares`, tested, 703
+        bytes. The guide's second reader's reason for it: "someone who measures a share
+        soon wants to compare two". With it the reader called the guide shippable, without
+        it an informed demo. It waits for a real user.
+  - [ ] Student's t distribution, for the average of a few measurements and for the range
+        of a fit's answer.
+  - [ ] Nobody has timed the functions for `float` on a chip without `double`; phase 15's
+        boards can.
+- [x] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
+      that say when they are none (decision 0253 items 22 to 25). Target example:
+      examples/linalg_first.cpp, the scale with `fit_line`, an optional and a limit in
+      grams; with linalg_disk.cpp, points that come one at a time, and linalg_wire.cpp, in
+      which `parse`, `charconv` and `linalg` work together. A second reader first called
+      it an informed demo: the guide did not say that the scale of the weights matters,
+      nor where `lstsq`'s answer is.
+      - Holds 1: `fit_line(readings, grams)` is called like a function.
+      - Holds 2: a fit is an optional, `typical_miss()` is in the unit of the
+        measurements, and `nnls` says with `full_rank` whether its answer is the only one.
+      - Holds 3: any small shape, points in a list of any length or one at a time,
+        constants included.
       - Holds 4: amounts that cannot be negative, solvers and a Kalman filter's update are
         more than a reader expects of one header.
       - Holds 5: nothing is worked around.
+  - [ ] How wrong one new answer of a fit can be (`typical_miss()` does not say it): it
+        needs Student's t distribution, which `fmath` does not have.
+  - [ ] A line's fit is 1,802 bytes of code with Clang and 2,023 with GCC (x86-64, `-Os`),
+        where decision 0253 hoped for about 900.
   - [x] `nnls` ends where the data fit, and `lstsq`'s rank test ignores the columns' units
         and order. Of 199,998 exact problems 20,279 were reported as not converged and 12
         were wrong (branch `math-defects`, 2026-12-24; `linalg_test`).

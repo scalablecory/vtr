@@ -263,6 +263,57 @@ BENCHMARK("charconv: format_fixed 1234.5678 with 3 digits", n) {
   }
 }
 
+BENCHMARK("charconv: fixed 1234.5678 with 3 digits (a text)", n) {
+  volatile double v = 1234.5678;
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(fixed(v, 3).size());
+}
+
+BENCHMARK("charconv: fixed 1.7976931348623157e308 (15 digits)", n) {
+  volatile double v = 1.7976931348623157e308;
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(fixed(v, 3).size());
+}
+
+BENCHMARK("charconv: digits -1234567 (a text)", n) {
+  volatile std::int64_t v = -1234567;
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(digits(static_cast<std::int64_t>(v)).size());
+}
+
+BENCHMARK("charconv: to_float \"0.1\" (short path)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_float(opaque("0.1")));
+}
+
+BENCHMARK("std: from_chars<float> \"0.1\"", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(std_read<float>(opaque("0.1")));
+}
+
+BENCHMARK("charconv: to_float \"3.4028235e38\" (largest)", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(to_float(opaque("3.4028235e38")));
+}
+
+BENCHMARK("charconv: format_float 0.1f", n) {
+  char out[max_float_chars];
+  volatile float v = 0.1f;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(format_float(v, out));
+    vtr::bench::clobber();
+  }
+}
+
+BENCHMARK("std: to_chars 0.1f", n) {
+  char out[32];
+  volatile float v = 0.1f;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(std::to_chars(out, out + sizeof out, v));
+    vtr::bench::clobber();
+  }
+}
+
 BENCHMARK("std: to_chars fixed 1234.5678 with 3 digits", n) {
   char out[32];
   volatile double v = 1234.5678;

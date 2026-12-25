@@ -46,6 +46,9 @@ public:
   // Earliest deadline, or instant::max() if empty.
   [[nodiscard]] instant next() const noexcept { return root_ ? root_->when : instant::max(); }
 
+  // The earliest node, which stays in; nullptr if empty.
+  [[nodiscard]] timer_node* first() const noexcept { return root_; }
+
   void insert(timer_node& n) noexcept {
     VTR_ASSERT(!n.armed());
     n.child_ = nullptr;

@@ -4,8 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A usage guide (`USAGE.md`) and three examples in place of `confidence.cpp`; the README in
-  the common shape.
+- `<vtr/fmath/statistics.hpp>` (decision 0253): `chi2_test` and `share_interval` give an
+  answer or none, in place of formulas in the caller's program.
+- `<vtr/fmath/single.hpp>`: C's fifteen functions for `float`, in whole-number arithmetic,
+  within 0.65 units in the last place and with the same bits everywhere. New
+  hazard named: "`-ffast-math` gives wrong results,".
+- `tan`, `asin` and `acos` (`<vtr/fmath/angles.hpp>`, which `fmath.hpp` includes).
+- No compiler option is asked for any more: `fmath_contracted_test` holds the bounds where
+  the compiler joins multiplies and adds. The hazard is now named "Contraction changes the
+  last digits."
+- A usage guide (`USAGE.md`) and three examples in place of `confidence.cpp`; the README
+  in the common shape.
 - `sqrt` is the target's instruction at run time where it has one for doubles, with the
   bits of the integer root that constant evaluation, software doubles and GCC off x86
   keep: 14.5 instructions where the integer root takes 1,486. `vtr/fmath/sqrt.hpp` is new

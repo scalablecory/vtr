@@ -197,8 +197,6 @@ Claude's reading, the protocol both leads follow:
   their guides ask for, decision 0252 first. Additions beside what is there: no call that
   your files use changes or goes without a question here, and `hello_web`'s size is
   measured. Not `log`.
-- **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
-  `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
 - **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
   `libraries/net/uri`, `field-coding` and `web-json`: the calls that their guides ask for,
   decision 0255 first. Additions beside what is there: no call that `http`, `web` or

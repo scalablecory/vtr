@@ -21,10 +21,11 @@ decision records behind it.
 | [`telemetry`](telemetry/README.md) | Counters and gauges, and their text dump |
 | [`log`](log/README.md) | The event log: typed records in per-core rings, sinks (console, recording) written by a drain task, compile-time filtering |
 | [`wide`](wide/README.md) | Fixed-width multi-precision integers (`UInt<Bits>`, `Int<Bits>`) |
+| [`wide-text`](wide-text/README.md) | Those numbers as decimal text, and a number from a text or a reason why it is none |
 | [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
-| [`charconv`](charconv/README.md) | Numbers to and from decimal text, exactly: integers of every width, doubles correctly rounded and shortest |
-| [`parse`](parse/README.md) | Parsers written once as kernels over an iterator: pointers into one buffer, a seam iterator across buffers, `check_splits` |
+| [`charconv`](charconv/README.md) | Numbers to and from decimal text, exactly: integers of every width, doubles and floats correctly rounded and shortest; a number's text in one call |
+| [`parse`](parse/README.md) | One parser for a whole text, for pieces and for a stream: a `step` for each decision, or a kernel over an iterator; tests at every cut |
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 | [`throw-trace`](throw-trace/README.md) | The stack trace of a failure raised with `vtr::raise`, captured at the raise and found by the catch |
 | [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, per-core exception pool |
@@ -40,6 +41,7 @@ buffer     <- pools
 allocators <- coro, gheap
 allocators, buffer, pools <- arena
 wide       <- fmath <- linalg
+wide, charconv <- wide-text
 ```
 
 `sync` depends on `executor` (`libraries/io/`), not on anything here: an area is a topic,

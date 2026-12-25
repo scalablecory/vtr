@@ -87,7 +87,7 @@
   "filter": "ns fields at 10^7 ns and beyond are empty",
   "why": "the text ns range ends before 10^7 ns"
  },
- {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));", "to": "charconv::format_integer(v, d, static_cast<std::size_t>(0 * min_digits + 1));", "test": "hatproto_test", "why": "a sentence's fixed fields (day, month, satellites, microseconds) are zero-padded"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "charconv::digits(v, min_digits)", "to": "charconv::digits(v, 0 * min_digits + 1)", "test": "hatproto_test", "why": "a sentence's fixed fields (day, month, satellites, microseconds) are zero-padded"},
  {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "if (c != ',' && !detail::field_char(c))", "to": "if (c != ',' && !detail::field_char(c) && words.empty())", "test": "hatproto_words_test", "filter": "written otherwise", "why": "an answer holds only the characters a command may"},
  {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "return (product + (product < 0 ? -500 : 500)) / 1000;", "to": "return product / 1000;", "test": "hatproto_words_test", "filter": "every thousandth", "why": "thousandths go to the nearest step of the wire"},
  {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "const bool rest = next == '\\n' && heard_.index() != 0;", "to": "const bool rest = next == '\\n' && heard_.index() == 99;", "test": "hatproto_words_test", "filter": "read back as it was meant", "why": "the LF behind the CR does not take the line away"},

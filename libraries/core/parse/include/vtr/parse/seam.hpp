@@ -22,6 +22,7 @@
 #include <span>
 #include <vtr/core/panic.hpp>
 #include <vtr/parse/kernel.hpp>
+#include <vtr/parse/position.hpp>
 
 namespace vtr::parse {
 
@@ -112,12 +113,6 @@ inline std::span<const char> span_of(const seam_iterator& first,
   VTR_ASSERT(count <= first.room());
   return {first.pointer(), count};
 }
-
-// Where a run over a list of buffers stopped: a buffer's index and the offset in it.
-struct position {
-  std::size_t buffer = 0;
-  std::size_t offset = 0;
-};
 
 namespace detail {
 // The seam iterator's instantiation of the kernel: out of line and cold, so the pointer

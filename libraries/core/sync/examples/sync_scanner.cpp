@@ -1,8 +1,8 @@
 // A scanner reads pages faster than the disk writes them. No more than two pages wait in
 // memory between the two; then the scanner waits.
 #include <cstdio>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/scope.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/exec/launch.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/sync/sync.hpp>
 
@@ -18,8 +18,9 @@ using tray = sync::channel<page, 2>;
 
 task<void> scan(exec::executor& ex, tray& out, int pages) {
   for (int number = 1; number <= pages; ++number) {
-    co_await ex.sleep_for(time::milliseconds(10));
-    co_await out.send(page{number});
+    co_await ex.sleep_for(10_ms);
+    if (!co_await out.send(page{number})) // nobody saves any more
+      co_return;
     std::printf("%3d ms: page %d scanned\n", ms(ex), number);
   }
   out.close(); // no more pages
@@ -27,23 +28,18 @@ task<void> scan(exec::executor& ex, tray& out, int pages) {
 
 task<void> save(exec::executor& ex, tray& in) {
   while (const auto next = co_await in.receive()) {
-    co_await ex.sleep_for(time::milliseconds(50));
+    co_await ex.sleep_for(50_ms);
     std::printf("%3d ms:    page %d saved\n", ms(ex), next->number);
   }
 }
 
 task<void> copy(exec::executor& ex) {
   tray between(ex);
-  exec::task_scope both(ex);
-  both.spawn(scan(ex, between, 6));
-  both.spawn(save(ex, between));
-  co_await both.join();
+  co_await when_all(scan(ex, between, 6), save(ex, between));
 }
 // guide: end
 
 int main() {
   sim::world world;
-  sim::virtual_clock clock(world);
-  exec::executor ex{time::clock_ref(clock)};
-  exec::run(ex, copy(ex), world);
+  exec::run(world, copy);
 }

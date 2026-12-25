@@ -17,33 +17,30 @@ Six pages have to come from a site that allows two requests at a time.
 ```cpp
 // Six pages to download from a site that wants no more than two requests at a time.
 #include <cstdio>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/scope.hpp>
+#include <vtr/exec/launch.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/sync/sync.hpp>
 
 using namespace vtr;
 
 task<void> download(exec::executor& ex, sync::semaphore& site, int page) {
-  co_await site.acquire();
-  co_await ex.sleep_for(time::milliseconds(100)); // stands in for the network
+  const auto turn = co_await site.take(); // waits until fewer than two are at it
+  co_await ex.sleep_for(100_ms);          // stands in for the network
   std::printf("%d ms: page %d\n", static_cast<int>(ex.now().ns / 1'000'000), page);
-  site.release();
-}
+} // `turn` ends, and the next page has it
 
 task<void> download_all(exec::executor& ex) {
   sync::semaphore site(ex, 2);
-  exec::task_scope pages(ex);
-  for (int page = 1; page <= 6; ++page)
-    pages.spawn(download(ex, site, page));
-  co_await pages.join();
+  co_await exec::with_scope([&](exec::open_scope& pages) {
+    for (int page = 1; page <= 6; ++page)
+      pages.start(download(ex, site, page));
+  });
 }
 
 int main() {
   sim::world world; // a simulated clock, so that this program is done at once
-  sim::virtual_clock clock(world);
-  exec::executor ex{time::clock_ref(clock)};
-  exec::run(ex, download_all(ex), world);
+  exec::run(world, download_all);
 }
 ```
 
@@ -57,15 +54,22 @@ int main() {
 300 ms: page 6
 ```
 
-A semaphore holds a number, here 2. `acquire` takes one or waits until there is one, and
-`release` gives it back, to the one who has waited longest if anybody does. A waiting task
-costs no memory of its own: its place in the queue lies in its coroutine.
+A semaphore holds a number, here 2. `take` takes one or waits until there is one. It goes
+back when `turn` ends, also when an exception leaves the task, and the one who has waited
+longest gets it. A wait allocates nothing: its place in the queue lies in the coroutine
+that waits, and takes about a hundred bytes there (the
+[README](README.md#limits-and-frames) has them all).
 
-`exec` and `task` are from [`vtr::executor`](../../io/executor/README.md): an executor
-runs the tasks, and a scope starts some and waits for all. `world` gives this program a
-clock that jumps to the next thing that happens. Your program passes its event source
-there, and `task`s stay as they are. Link `vtr::sync`, and `vtr::simulation` for the
-clock.
+**Give the turn a name.** `co_await site.take();` alone takes and gives back in the same
+statement and holds nobody up. GCC and Clang warn about such a line. They do not warn
+about `auto&& turn = co_await site.take();`, whose `turn` is gone at the semicolon: write
+`auto`.
+
+`exec` and `task` are from [`vtr::executor`](../../io/executor/USAGE.md): `exec::run`
+runs the program, and `with_scope` starts some tasks and waits for all. `world` gives this
+program a clock that jumps to the next thing that happens. Leave it out,
+`exec::run(download_all)`, and the program runs in real time. Link `vtr::sync`, and
+`vtr::simulation` for the clock.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -84,8 +88,9 @@ using tray = sync::channel<page, 2>;
 
 task<void> scan(exec::executor& ex, tray& out, int pages) {
   for (int number = 1; number <= pages; ++number) {
-    co_await ex.sleep_for(time::milliseconds(10));
-    co_await out.send(page{number});
+    co_await ex.sleep_for(10_ms);
+    if (!co_await out.send(page{number})) // nobody saves any more
+      co_return;
     std::printf("%3d ms: page %d scanned\n", ms(ex), number);
   }
   out.close(); // no more pages
@@ -93,17 +98,14 @@ task<void> scan(exec::executor& ex, tray& out, int pages) {
 
 task<void> save(exec::executor& ex, tray& in) {
   while (const auto next = co_await in.receive()) {
-    co_await ex.sleep_for(time::milliseconds(50));
+    co_await ex.sleep_for(50_ms);
     std::printf("%3d ms:    page %d saved\n", ms(ex), next->number);
   }
 }
 
 task<void> copy(exec::executor& ex) {
   tray between(ex);
-  exec::task_scope both(ex);
-  both.spawn(scan(ex, between, 6));
-  both.spawn(save(ex, between));
-  co_await both.join();
+  co_await when_all(scan(ex, between, 6), save(ex, between));
 }
 ```
 
@@ -125,9 +127,10 @@ task<void> copy(exec::executor& ex) {
 
 From the fourth page on, the scanner runs at the speed of the disk. `receive` gives an
 empty `optional` when the channel is closed and nothing is left in it, so the loop ends by
-itself. Several tasks may send, and several may receive. The room for the values is inside
-the channel, and values are moved, so a `std::unique_ptr` or a `vtr::lease` can go through
-one.
+itself. `send` says no when the channel was closed under it, and the compiler warns when
+you do not ask. Several tasks may send, and several may receive. The room for the values
+is inside the channel, and values are moved, so a `std::unique_ptr` or a `vtr::lease` can
+go through one.
 
 `ms(ex)` is a line of the example that turns `ex.now()` into milliseconds.
 
@@ -143,12 +146,12 @@ printer until the document is done:
 <!-- example: examples/printer.hpp#printer -->
 ```cpp
 struct printer {
-  sync::mutex free;
+  sync::mutex one_at_a_time;
   std::string paper; // what came out
 };
 
 task<void> print(exec::executor& ex, printer& p, std::string document, time::duration page) {
-  const auto mine = co_await p.free.lock();
+  const auto mine = co_await p.one_at_a_time.lock();
   for (const char letter : document) {
     co_await ex.sleep_for(page); // other tasks run here
     p.paper += letter;
@@ -158,12 +161,14 @@ task<void> print(exec::executor& ex, printer& p, std::string document, time::dur
 
 <!-- example: examples/sync_printer.cpp#use -->
 ```cpp
-task<void> morning(exec::executor& ex, printer& p) {
-  exec::task_scope people(ex);
-  people.spawn(print(ex, p, "report ", time::milliseconds(30)));
-  people.spawn(print(ex, p, "tickets ", time::milliseconds(5)));
-  people.spawn(print(ex, p, "map ", time::milliseconds(10)));
-  co_await people.join();
+task<void> morning(exec::executor& ex) {
+  printer office{sync::mutex(ex), {}};
+  co_await exec::with_scope([&](exec::open_scope& people) {
+    people.start(print(ex, office, "report ", 30_ms));
+    people.start(print(ex, office, "tickets ", 5_ms));
+    people.start(print(ex, office, "map", 10_ms));
+  });
+  std::printf("%s\n", office.paper.c_str());
 }
 ```
 
@@ -172,9 +177,8 @@ task<void> morning(exec::executor& ex, printer& p) {
 report tickets map
 ```
 
-The lock ends with `mine`, also when an exception leaves the task. **Give it a name.**
-`co_await p.free.lock();` alone locks and unlocks on the same line and keeps nobody out.
-Clang warns about it, GCC does not. Those who wait get it in the order they came.
+The lock ends with `mine`, as a turn does, and needs a name for the same reason. Those who
+wait get it in the order they came.
 
 ## Hand something to another thread
 
@@ -256,76 +260,69 @@ of places, and `std::atomic::wait` for one value that changes.
 
 ## When it goes wrong
 
-**Someone stops waiting.** Every wait but the mutex's takes a token, and whoever holds the
-source of it can call the wait off:
+**Someone stops waiting.** Every wait takes a token that can call it off, so a time limit
+goes around it in one line. Here it is around the wait alone, and not the talk:
 
 <!-- example: examples/sync_phone.cpp#phone -->
 ```cpp
-task<void> call(exec::executor& ex, sync::semaphore& line, const char* name,
-                io::cancel_token hung_up = {}) {
-  const auto connected = co_await line.acquire(hung_up);
+task<void> call(exec::executor& ex, sync::mutex& line, const char* name, time::duration patience) {
+  const auto connected =
+      co_await io::within(ex, patience, [&](auto hung_up) { return line.lock(hung_up); });
   if (!connected) {
-    std::printf("%d min: %s hangs up\n", minutes(ex), name);
+    std::printf("%2d min: %s hangs up\n", minutes(ex), name);
     co_return;
   }
-  std::printf("%d min: %s talks to the doctor\n", minutes(ex), name);
-  co_await ex.sleep_for(time::seconds(5 * 60));
-  line.release();
+  std::printf("%2d min: %s talks to the doctor\n", minutes(ex), name);
+  co_await ex.sleep_for(5_min);
 }
 
 task<void> consulting_hour(exec::executor& ex) {
-  sync::semaphore line(ex, 1);
-  io::cancel_source grace_gives_up;
-  exec::task_scope callers(ex);
-  callers.spawn(call(ex, line, "Ada"));
-  callers.spawn(call(ex, line, "Grace", grace_gives_up.token()));
-  callers.spawn(call(ex, line, "Linus"));
-  co_await ex.sleep_for(time::seconds(2 * 60));
-  grace_gives_up.request_cancel();
-  co_await callers.join();
+  sync::mutex line(ex);
+  co_await exec::with_scope([&](exec::open_scope& callers) {
+    callers.start(call(ex, line, "Ada", 10_min));
+    callers.start(call(ex, line, "Grace", 2_min));
+    callers.start(call(ex, line, "Linus", 10_min));
+  });
 }
 ```
 
 <!-- output: examples/sync_phone.out -->
 ```text
-0 min: Ada talks to the doctor
-2 min: Grace hangs up
-5 min: Linus talks to the doctor
+ 0 min: Ada talks to the doctor
+ 2 min: Grace hangs up
+ 5 min: Linus talks to the doctor
 ```
 
-The one who hung up took nothing, so it has nothing to release. For a time limit, let a
-task sleep and then call `request_cancel()`, as here. If the wait has ended by then, that
-does nothing. `<vtr/sync/sync.hpp>` brings the token and its source.
+The one who hung up took nothing, and the next in the queue is not held up.
 
 | | It says no with | When |
 |---|---|---|
-| `acquire`, `wait` | `io::error::canceled` | called off |
+| `take`, `lock` | a turn or a guard that is `false` | called off, or the semaphore or mutex was destroyed before the task went on |
+| `wait` | `io::error::canceled` | called off |
 | `send` | `io::error::canceled`, `io::error::closed` | called off, or the channel was closed first. The value is lost |
 | `receive` | an empty `optional` | called off, or closed and empty. `token.requested()` tells which |
-| `try_acquire`, `try_receive` | `false`, an empty `optional` | they would have to wait |
-| `try_send` | `false` | it would have to wait, or the channel is closed. The value is lost |
+| `try_receive` | an empty `optional` | it would have to wait |
+| `try_send` | `send_outcome::full`, `send_outcome::closed` | it would have to wait, or never can. The value is still yours |
 
-**Do not repeat `try_send` until it says yes**: on a closed channel it never does. Ask
-`closed()`, and make the value anew for each try. A token that was called off before you
-came does not stop an `acquire` that need not wait: you get your place, and must release
-it.
+None of them throws. A loop that repeats `try_send` ends on `closed`, which does not
+change any more. A token that was called off before you came does not stop a `take` or a
+`lock` that need not wait: you get your place, and it goes back as always.
 
-`acquire`, `wait`, `send` and `receive` return and do not throw, and the compiler does not
-warn when you ignore the answer. The scanner may ignore it, because it closes the channel
-itself. Where someone else can, write `if (!sent)` after
-`const auto sent = co_await out.send(...)`.
+A semaphore can also be counted by hand: `co_await site.acquire()`, `site.try_acquire()`
+and `site.release()`, for a place that one task takes and another gives back. Then each
+way out has to release, an exception too, and an `acquire` with a token has to be asked
+whether it got its place: one that was called off has nothing to release, and GCC does not
+warn when you drop its answer.
 
-- **Two tasks wait for each other.** Nothing reports it. Take two mutexes in the same
-  order everywhere.
-- **A `release` is missing**, because a task threw between `acquire` and `release`. Then
-  there is one less for ever. For a number of one, take a `mutex`, whose guard gives back
-  by itself.
+- **Two tasks wait for each other.** Nothing reports it while the rest of the program goes
+  on, or while a socket is waited for. Take two mutexes in the same order everywhere.
 - **It is destroyed while someone waits.** The program ends with
   `vtr panic: assertion failed: list_.empty()`, and for a mutex that somebody holds with
   `a sync::mutex was destroyed while it was locked`. Once the waiting tasks were let go,
   by `set()`, `release()` or `close()`, you may destroy it, even if they have not run yet.
-  But a task that has its place in a semaphore will want to `release()` it, so there let
-  the scope that holds the tasks end first, as in all the programs here.
+  But a turn gives its place back to the semaphore, which has to be there still, and
+  nothing notices when it is not. So let the scope that holds the tasks end first, as in
+  all the programs here.
 - **It is used from another thread or an interrupt handler.** Nothing notices, and the
   queues break. Use a ring for the one, and for the other `exec::interrupt_source`, the
   executor's way from a handler to a task.
@@ -339,28 +336,30 @@ another time. The seed decides the times, so a morning that fails, fails again:
 ```cpp
 using way_to_print = decltype(print)&; // with the lock or without
 
-task<void> morning(exec::executor& ex, sim::world& world, printer& p, way_to_print print) {
+task<void> people_come(exec::executor& ex, sim::world& world, printer& office, way_to_print print,
+                       exec::open_scope& people) {
   const auto a_while = [&] { return time::milliseconds(1 + int(world.random().below(20))); };
-  exec::task_scope people(ex);
   for (const char* document : {"aaaa", "bbb", "cc"}) {
     co_await ex.sleep_for(a_while());
-    people.spawn(print(ex, p, document, a_while()));
+    people.start(print(ex, office, document, a_while()));
   }
-  co_await people.join();
 }
 
-// Of 1000 mornings, those with each document in one piece, in the order they came.
+// Whether each document came out in one piece, in the order they came.
+task<bool> morning(exec::executor& ex, sim::world& world, way_to_print print) {
+  printer office{sync::mutex(ex), {}};
+  co_await exec::with_scope(
+      [&](auto& people) { return people_come(ex, world, office, print, people); });
+  co_return office.paper == "aaaabbbcc";
+}
+
 int right(way_to_print print) {
-  int whole = 0;
+  int mornings = 0;
   for (std::uint64_t seed = 1; seed <= 1000; ++seed) {
     sim::world world(seed);
-    sim::virtual_clock clock(world);
-    exec::executor ex{time::clock_ref(clock)};
-    printer office{sync::mutex(ex), {}};
-    exec::run(ex, morning(ex, world, office, print), world);
-    whole += office.paper == "aaaabbbcc";
+    mornings += exec::run(world, [&](auto& ex) { return morning(ex, world, print); });
   }
-  return whole;
+  return mornings;
 }
 
 int main() {
@@ -374,9 +373,9 @@ with the lock 1000 of 1000, without it 39
 ```
 
 A few come out right without the lock too, which is why one try is no test. A test in
-which tasks wait for each other ends with `nothing can happen any more in the simulated
-world`. The world cannot say which tasks those are: look for the unlock or release that
-is missing.
+which tasks wait for each other ends with
+`nothing can happen any more in the simulated world`. The world cannot say which tasks
+those are: look for the guard or turn that is held too long.
 
 ## Where it stands
 
@@ -388,15 +387,8 @@ one to the other is the rough one.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `site.release();` breaks 1: every way out of a task must release, an exception too, and
-  the mutex has a guard for this. Wanted: `const auto turn = co_await site.acquire();`,
-  which gives back by itself.
-- `co_await out.send(page{number});` breaks 2: when the channel was closed, the page is
-  gone and nothing says so. Wanted: the same line, and a warning from the compiler when
-  the answer is not used.
-- `const auto connected = co_await line.acquire(hung_up);` breaks 3: a mutex takes no
-  token, so whoever waits for one cannot give up, and this program takes a semaphore of
-  one instead. Wanted: `co_await line.lock(hung_up)`.
+- `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: the page that
+  was not sent is gone. Wanted: it back, as `try_send` leaves it.
 - `display_sleeps.prepare_sleep();` breaks 1: the display needs five lines in the right
   order to sleep without missing a level. Wanted: `levels.wait(bell)`.
 - "an awaitable cross-core channel is not provided" breaks 4: a task cannot `co_await`

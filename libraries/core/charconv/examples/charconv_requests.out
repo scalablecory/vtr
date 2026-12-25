@@ -1,0 +1,5 @@
+00c0ffee / -> 200 in 0.4 ms
+00c0ffef /report -> 200 in 1234.5 ms
+00c0fff0 /nowhere -> 404 in 0.0 ms
+0.437 ms
+"99": give a number from 0 to 17

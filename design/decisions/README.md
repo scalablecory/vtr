@@ -193,9 +193,9 @@ record needs only its file; the record holds the full status.
 | [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | auto-accepted |
 | [0250](0250-what-machine-this-is-in-the-words-of-the-question.md) | What machine this is, in the words of the question | auto-accepted |
 | [0251](0251-an-arena-says-where-its-memory-comes-from.md) | An arena says where its memory comes from | auto-accepted |
-| [0252](0252-a-program-is-its-tasks.md) | A program is its tasks: started, awaited together, limited and stopped in a line | proposed |
-| [0253](0253-numbers-and-text.md) | Numbers and text, in one call each | proposed |
+| [0252](0252-a-program-is-its-tasks.md) | A program is its tasks: started, awaited together, limited and stopped in a line | auto-accepted |
+| [0253](0253-numbers-and-text.md) | Numbers and text, in one call each | auto-accepted |
 | [0254](0254-an-effect-for-everything-an-output-plays.md) | An effect for everything that a Windows output plays | proposed |
 
-Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0252](0252-a-program-is-its-tasks.md), [0253](0253-numbers-and-text.md), [0254](0254-an-effect-for-everything-an-output-plays.md).
+Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md).
 <!-- end generated -->
