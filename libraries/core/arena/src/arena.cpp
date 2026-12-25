@@ -130,31 +130,36 @@ B* take_block(page_supply& memory, B* next, std::size_t n, std::size_t align) no
   if (memory.spare.page != nullptr && (memory.pages != nullptr || page <= header))
     memory.spare.drain();
   const std::size_t serial = next_serial(memory);
-  void* got = nullptr;
-  void* kind = nullptr; // the block's ctx
-  std::size_t bytes = page;
   if (page > header && need <= page - header) {
-    kind = heap_page;
+    B* fresh = nullptr;
     if (memory.pages != nullptr) {
       if (vtr::lease lent = memory.pages->try_acquire()) {
         const vtr::lease::raw raw = lent.detach();
-        ++memory.stats.pages_taken;
-        return ::new (static_cast<void*>(raw.storage))
+        fresh = ::new (static_cast<void*>(raw.storage))
             B{next, raw.release, raw.ctx, raw.capacity, 0, serial};
       }
-      kind = page_run; // a page all the same, for the small pieces that follow
     }
-    got = take_page(memory, page); // with a pool there is no spare: from the heap
+    if (fresh == nullptr) {
+      // With a pool there is no spare: a page from the heap, for the small pieces to come.
+      if (void* got = take_page(memory, page)) {
+        fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};
+        if (memory.pages != nullptr) [[unlikely]] {
+          ++memory.stats.runs_taken;
+          fresh->ctx = page_run;
+          return fresh;
+        }
+      }
+    }
+    if (fresh != nullptr) [[likely]] {
+      ++memory.stats.pages_taken;
+      return fresh;
+    }
   }
-  if (got == nullptr) {
-    kind = nullptr;
-    bytes = header + need;
-    got = memory.take(memory.ctx, bytes, arena::fast_align);
-    if (got == nullptr)
-      return nullptr;
-  }
-  ++(kind == heap_page ? memory.stats.pages_taken : memory.stats.runs_taken);
-  return ::new (got) B{next, nullptr, kind, bytes, 0, serial};
+  void* got = memory.take(memory.ctx, header + need, arena::fast_align);
+  if (got == nullptr)
+    return nullptr;
+  ++memory.stats.runs_taken;
+  return ::new (got) B{next, nullptr, nullptr, header + need, 0, serial};
 }
 
 } // namespace
