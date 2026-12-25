@@ -103,6 +103,11 @@ bool take_part(linked& to, std::string_view part) noexcept {
     what.pinned = true;
     return fits;
   }
+  if (key == "css") {
+    const bool fits = value == "oklch" && !what.unrounded;
+    what.unrounded = true;
+    return fits;
+  }
   if (key == "made") {
     const auto code = read_code(value, 8);
     if (!code || *code == 0 || to.made != 0)
@@ -166,6 +171,8 @@ link_text write_link(const design& what, std::uint32_t made) noexcept {
     out.add("&leave=").add(each.first.name).add(".").add(each.second.name);
   if (what.pinned)
     out.add("&pin=1");
+  if (what.unrounded)
+    out.add("&css=oklch");
   out.add("&made=");
   add_code(out, made, 8);
   return out;

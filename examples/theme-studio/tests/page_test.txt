@@ -31,6 +31,12 @@ added: 3 lines, true
 pinned: true
 high: true
 sheet: true, true, true
+its switch: there: true, the other gone: true
+before rounding: --accent: oklch(0.49067 0.24123 292.581); no hex: true, the same roles: true, in the address: true
+on a screen of 24 bits: as many: true, the brand: true, nearly all the same: true, and none more than a step off: true
+each has its patch: true
+undone: true
+the C++ says nothing of it: true
 seen by others: form field track knob chip partner snippet button
 what stays: the theme: true, #dc2626, #dc2626
 the samples are the library's: rgb(143, 128, 27), rgb(143, 128, 27), #8f801b
@@ -58,7 +64,7 @@ pasted, no snippet: Line 7: Here should be a color like 0x6d28d9, not '<'. Marke
 pasted, too long: This is longer than any snippet.
 typed, it waits for the button: true, still open: true
 told: The theme of the snippet is here. Everything here can be read and told apart.
-a snippet back: true, in the address: true, closed: true
+a snippet back: true, in the address: true, the sheet as before: true, closed: true
 undone: true
 pasted, an old one: This snippet is from another version of the library: the same choices give somewhat other colors today.
 snippets: true, others: 0

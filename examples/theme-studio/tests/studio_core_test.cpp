@@ -59,6 +59,10 @@ TEST_CASE("a link reads back as the design that it was written from, whatever th
   CHECK_EQ(read("seed=6d28d9")->made, 0u);
   CHECK_EQ(link_of(design_of("seed=6d28d9&second=0ea5e9")),
            "seed=6d28d9&second=0ea5e9&made=1234abcd");
+  CHECK(!design_of(full).unrounded);
+  CHECK(design_of("seed=6d28d9&css=oklch").unrounded);
+  CHECK_EQ(link_of(design_of("seed=6d28d9&css=oklch&pin=1")),
+           "seed=6d28d9&pin=1&css=oklch&made=1234abcd");
 }
 
 TEST_CASE("a link that the studio did not write is refused whole") {
@@ -90,6 +94,8 @@ TEST_CASE("a link that the studio did not write is refused whole") {
                                       "seed=6d28d9&series=3&series=4",
                                       "seed=6d28d9&pin=0",
                                       "seed=6d28d9&pin=1&pin=1",
+                                      "seed=6d28d9&css=hex",
+                                      "seed=6d28d9&css=oklch&css=oklch",
                                       "seed=6d28d9&made=0",
                                       "seed=6d28d9&made=00000000",
                                       "seed=6d28d9&made=1234abcd&made=1234abcd",

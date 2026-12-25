@@ -55,23 +55,32 @@ struct hex {
 
   // What theme::fitted gives. A theme's compiler is written for any type of color that has
   // this, as<Space>(), css(), tone_of and luminance, and that a hex converts to.
-  [[nodiscard]] static constexpr hex fitted(tone wanted) noexcept {
-    const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
-    if (wanted[1] > 0)
-      wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
-    wanted[0] = lightness;
-    return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))};
+  [[nodiscard]] static constexpr hex fitted(tone wanted) noexcept;
+  // The color of a tone that sRGB has.
+  [[nodiscard]] static constexpr hex rounded(const tone& exact) noexcept {
+    return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(exact))};
   }
 
   friend constexpr bool operator==(hex, hex) = default;
 };
 
 namespace detail {
+// A tone with the lightness and the hue as asked, and the chroma cut to what sRGB has there.
+constexpr tone cut_to_srgb(tone wanted) noexcept {
+  const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
+  if (wanted[1] > 0)
+    wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
+  wanted[0] = lightness;
+  return wanted;
+}
+
 template <class Color>
 concept shown_color = requires(tone wanted) {
   { Color::fitted(wanted) } -> std::same_as<Color>;
 };
 } // namespace detail
+
+constexpr hex hex::fitted(tone wanted) noexcept { return rounded(detail::cut_to_srgb(wanted)); }
 
 // A color as lightness, chroma and hue. A grey has chroma 0 and hue 0, without the traces
 // that rounding leaves.
