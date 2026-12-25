@@ -3,7 +3,7 @@ project(vtr-async-io VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME async-io KIND portable HEADER_ONLY DEPS core buffer coro time)
-vtr_test(NAME async_io_test SOURCES tests/async_io_test.cpp tests/async_io_legacy_test.cpp tests/async_io_packet_test.cpp tests/async_io_stream_test.cpp tests/async_io_adapters_test.cpp tests/async_io_growing_table_test.cpp tests/async_io_accept_gate_test.cpp tests/async_io_within_test.cpp DEPS async-io pools)
+vtr_test(NAME async_io_test SOURCES tests/async_io_test.cpp tests/async_io_legacy_test.cpp tests/async_io_packet_test.cpp tests/async_io_stream_test.cpp tests/async_io_adapters_test.cpp tests/async_io_growing_table_test.cpp tests/async_io_accept_gate_test.cpp tests/async_io_within_test.cpp tests/async_io_link_change_test.cpp DEPS async-io pools)
 # What io::within cannot give a limit does not compile (tests/async_io_within_refused.cpp):
 # case 0 must compile, each other fails with its static_assert's message. The include
 # directories and definitions are async_io_test's, in a response file.

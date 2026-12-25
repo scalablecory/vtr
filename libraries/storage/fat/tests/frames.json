@@ -1,6 +1,6 @@
 {
- "why": "Per-coroutine frame budgets of the volume's operations and its repair (fat_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. Under Clang a call awaited at once is part of its caller's frame, once for each place that awaits it (coro's VTR_CORO_AWAIT_ELIDABLE), but for the coroutines that are `noinline`: sector, load, sync, search, find, truncate, and the checker's walk. Raise a budget only with the reason in the commit; examples/fat_cost.cpp shows what an operation takes in all. Keys are the compiler and build type of linux-gcc and linux-clang.",
- "pattern": "^vtr::fat::(volume<.*>::(mount|open|mkdir|remove|search|find|truncate|create_entry|write|sync|sector)|checker<.*>::(run|walk|scan|settle|survey_dir))\\(",
+ "why": "Per-coroutine frame budgets of the volume's operations and its repair (fat_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. Under Clang a call awaited at once is part of its caller's frame, once for each place that awaits it (coro's VTR_CORO_AWAIT_ELIDABLE), but for the coroutines that are `noinline`: sector, load, sync, search, find, locate, truncate, and the checker's walk. Raise a budget only with the reason in the commit; examples/fat_cost.cpp shows what an operation takes in all. Keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::fat::(volume<.*>::(mount|open|mkdir|remove|rename|search|find|truncate|create_entry|write|sync|sector)|checker<.*>::(run|walk|scan|settle|survey_dir))\\(",
  "budgets": {
   "GNU-Debug": {
    "vtr::fat::volume<>::create_entry": 4608,
@@ -9,6 +9,7 @@
    "vtr::fat::volume<>::mount": 576,
    "vtr::fat::volume<>::open": 2816,
    "vtr::fat::volume<>::remove": 1664,
+   "vtr::fat::volume<>::rename": 4288,
    "vtr::fat::volume<>::search": 3648,
    "vtr::fat::volume<>::sector": 256,
    "vtr::fat::volume<>::sync": 384,
@@ -27,6 +28,7 @@
    "vtr::fat::volume<>::mount": 1216,
    "vtr::fat::volume<>::open": 7232,
    "vtr::fat::volume<>::remove": 5888,
+   "vtr::fat::volume<>::rename": 7360,
    "vtr::fat::volume<>::search": 3648,
    "vtr::fat::volume<>::sector": 448,
    "vtr::fat::volume<>::sync": 640,

@@ -47,10 +47,19 @@ using small_on = fs<fat::volume<Device, 4>, disk_of<Device>>; // the smallest ca
 struct on_fat {
   using disk = disk_of<failing>;
   using error = fat::error;
-  static constexpr bool renames = false;
+  static constexpr bool renames = true;
   struct volume : small_on<failing> {
     using small_on<failing>::small_on;
     bool sound() { return check().clean(); }
+    // As a program does it that looks for both names: a repair may have left one of them empty.
+    fat::result<void> rename(std::string_view from, std::string_view to) {
+      if (const auto moved = stat(to); moved && moved->size != 0)
+        return stat(from) ? remove(from) : fat::result<void>{};
+      else if (moved)
+        if (auto gone = remove(to); !gone)
+          return gone;
+      return small_on<failing>::rename(from, to);
+    }
     fat::result<fat::check_report> repair() {
       std::vector<std::uint64_t> bits(fat::repair_bitmap_words(vol.geometry()));
       return wait(drive.dev, fat::repair(vol, std::span(bits)));
@@ -367,4 +376,19 @@ TEST_CASE("fat: every error has a text of its own") {
     texts.push_back(text);
   }
   CHECK_EQ(std::string(fat::describe(static_cast<error>(0))), std::string("unknown error"));
+}
+
+TEST_CASE("fat: an error that is thrown keeps its code and its text") {
+  const errc codes[] = {
+      errc::io_failure, errc::unsupported,      errc::unsupported,      errc::malformed,
+      errc::not_found,  errc::exists,           errc::invalid_argument, errc::invalid_argument,
+      errc::not_empty,  errc::no_space,         errc::invalid_argument, errc::out_of_range,
+      errc::read_only,  errc::invalid_argument, errc::read_only,        errc::io_failure};
+  CHECK_EQ(std::size(codes), static_cast<std::size_t>(error::writes_lost));
+  for (std::size_t i = 0; i < std::size(codes); ++i) {
+    const auto why = static_cast<error>(i + 1);
+    CHECK(to_errc(why) == codes[i]);
+    CHECK_EQ(std::string(domain_of(why).describe(static_cast<std::uint16_t>(why))),
+             std::string(fat::describe(why)));
+  }
 }

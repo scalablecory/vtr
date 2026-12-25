@@ -39,52 +39,18 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
-#include <map>
 #include <span>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/cadence/gem.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/phy/testing/sim_mdio.hpp>
 #include <vtr/regs/sim.hpp>
 
 namespace vtr::cadence::testing {
 
-// A machine::dma_domain over host memory that keeps the books an IOMMU would.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-  // A lease that is mapped now.
-  struct entry {
-    std::size_t size;
-    direction dir;
-  };
-  long live = 0, live_static = 0;
-  long capacity = -1; // lease mappings available (-1: unlimited)
-  long refused = 0, mismatched = 0;
-  bool refuse_static = false;
-  std::uint64_t static_bias = 0; // added to static mappings' addresses (a translating domain)
-  std::uint64_t lease_bias = 0;  // added to lease mappings' addresses
-  std::map<const std::byte*, entry> held;
-  std::map<const std::byte*, std::size_t> held_static;
-  // Called at the start of every lease mapping: the device's own thread getting a turn in
-  // the middle of the driver's work (a frame written back while the driver posts buffers),
-  // which the model cannot otherwise interleave with driver code.
-  void (*on_map)(void* ctx) = nullptr;
-  void* on_map_ctx = nullptr;
-
-  static dma_addr address_of(const void* memory) noexcept;
-  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction dir) noexcept;
-  void unmap(const lease& buffer, direction dir) noexcept;
-  std::expected<dma_addr, machine::dma_error>
-  map_static(std::span<const std::byte> memory) noexcept;
-  void unmap_static(std::span<const std::byte> memory) noexcept;
-  // Whether the `size` bytes at `at` lie in one mapping that the device may access in this
-  // direction; and whether they lie in one of map_static's.
-  bool covers(const std::byte* at, std::size_t size, direction dir) const noexcept;
-  bool covers_static(const std::byte* at, std::size_t size) const noexcept;
-};
-static_assert(machine::dma_domain<host_dma>);
+using machine::testing::host_dma;
 
 // How the simulated GEM is built, and the faults it has.
 struct sim_gem_options {

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `receiver`, in a header of its own: where the receiver is and what time it is, each with
+  how good that is, from the bytes, the machine's clock and the pulse (decision 0249).
+  `nmea` depends on `core`, `time` and `timebase` for it. Known hazard: a receiver that is
+  wrong from the start.
+- `decode<T>`, `degrees`, and decoders for VTG, GLL, GST and TXT. The examples use them.
 - `describe` for `errc`, `reject` and `write_error`: what is wrong with a sentence, for
   the person who runs the program. `errc` is in `error.hpp`, which `fields.hpp` includes.
 - `writer::field` of an integer of more than 64 bits, a `double`, a `float`, a `bool` or an

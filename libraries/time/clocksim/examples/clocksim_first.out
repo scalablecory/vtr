@@ -1,4 +1,5 @@
                  after an hour     a day           a week
-watch crystal     +0.018016 s    +0.435299 s    +2.952420 s
-phone (TCXO)      +0.001799 s    +0.043195 s    +0.303416 s
-oven (OCXO)       +0.000004 s    +0.000086 s    +0.000604 s
+watch crystal     +0.024279 s    +0.579833 s    +4.051516 s
+TCXO              -0.001535 s    -0.036812 s    -0.252438 s
+OCXO              +0.000130 s    +0.001622 s    +0.011869 s
+12 hours without a pulse in a year

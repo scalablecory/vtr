@@ -237,7 +237,7 @@ TEST_CASE("twin: from power-on the composition warms, acquires and locks within 
   std::printf("last epoch: gnss %.3f ns, ocxo %.3f ns, uncertainty %.3f ns; OCXO member %.3f ns\n",
               static_cast<double>(h.last.gnss_offset) / 65536.0,
               static_cast<double>(h.last.ocxo_offset) / 65536.0,
-              static_cast<double>(h.last.time_uncertainty) / 65536.0,
+              static_cast<double>(h.last.time_sigma) / 65536.0,
               static_cast<double>(h.last.members[0].phase) / 65536.0);
   CHECK(std::fabs(static_cast<double>(h.last.gnss_offset) / 65536e9) < 4 * p.receiver.noise);
 }
@@ -245,7 +245,7 @@ TEST_CASE("twin: from power-on the composition warms, acquires and locks within 
 TEST_CASE("twin: locked, the phase against true time is within the budget's averaging") {
   auto r = power_on(32);
   REQUIRE(run_to_lock(*r) > 0);
-  const hat_params p = hardware();
+  const hat_params board = hardware();
   const gpsdo::discipline_config c = loop();
   std::vector<double> err;
   bool stayed = true;
@@ -253,8 +253,10 @@ TEST_CASE("twin: locked, the phase against true time is within the budget's aver
   // OCXO against GNSS against the truth, within 3 sigma of its own covariance. Its TCXO
   // member is weighted as untrained (config.hpp, the L8 finding): with the table's 46 h
   // of training not done, a 20 ps weighting would over-trust it.
-  int inside = 0;
+  // What the board tells its host, epoch's good_to(), against the same truth.
+  int inside = 0, promised = 0;
   for (int k = 0; k < 4 * 3600; ++k) {
+    r->b.frames.clear();
     const second_report& rep = r->step();
     stayed = rep.loop.m == gpsdo::mode::lock && stayed;
     err.push_back(r->error());
@@ -263,10 +265,14 @@ TEST_CASE("twin: locked, the phase against true time is within the budget's aver
                                         3 * std::sqrt(rep.ensemble.covariance(0, 0))
                   ? 1
                   : 0;
+    const hatproto::epoch told = decode_frames(r->b.frames).last;
+    promised += std::fabs(rep.ensemble.phase - truth) <= told.good_to().seconds() ? 1 : 0;
   }
-  std::printf("ensemble: %d of %zu s within 3 sigma\n", inside, err.size());
+  std::printf("ensemble: %d of %zu s within 3 sigma, %d within the host's good_to\n", inside,
+              err.size(), promised);
   CHECK(inside >= static_cast<int>(0.99 * static_cast<double>(err.size())));
-  const double pred = predicted_rms(p, c);
+  CHECK(promised >= static_cast<int>(0.95 * static_cast<double>(err.size())));
+  const double pred = predicted_rms(board, c);
   const double e = rms(err), m = mean(err);
   const double n_eff = static_cast<double>(err.size()) / (2 * c.tc_lock);
   std::printf("locked 4 h: phase rms %.2f ns (predicted %.2f ns), mean %.2f ns (3 sigma %.2f ns)\n",
@@ -275,7 +281,7 @@ TEST_CASE("twin: locked, the phase against true time is within the budget's aver
   // A factor of two covers the prediction's independence assumption and the steering's
   // lag; the budget's per-pulse receiver error is 13.6 ns.
   CHECK(e < 2 * pred);
-  CHECK(e < p.receiver.noise);
+  CHECK(e < board.receiver.noise);
   // No bias: the qErr each $PSTMPPSDATA carried was applied (without it the sawtooth's
   // mean, half a 15.3 ns tick, would remain).
   CHECK(std::fabs(m) < 3 * pred / std::sqrt(n_eff));
@@ -288,7 +294,7 @@ TEST_CASE("twin: a two-hour GNSS outage drifts within the filter's 3 sigma and r
   const double start = r->error();
   const double bound = 3 * r->fw.core().loop().holdover_sigma(7200.0);
   const std::int64_t k = r->hat.now() + 1;
-  r->hat.receiver().add_outage(k, k + 7200);
+  REQUIRE(r->hat.receiver().add_outage(k, k + 7200));
   r->b.text.clear();
   bool entered = false;
   for (int s = 0; s < 7200; ++s)
@@ -324,7 +330,7 @@ TEST_CASE("twin: a receiver time jump is quarantined, then followed without a ph
   auto r = power_on(34);
   REQUIRE(run_to_lock(*r) > 0);
   const double jump = 300e-9;
-  r->hat.receiver().add_jump(r->hat.now() + 1, jump);
+  REQUIRE(r->hat.receiver().add_jump(r->hat.now() + 1, jump));
   bool saw_step = false, stepped = false;
   double max_freq = 0;
   for (int s = 0; s < 3 * 3600; ++s) {

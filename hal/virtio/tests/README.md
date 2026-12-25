@@ -42,7 +42,8 @@ probe under a queue panics. `tests/virtio_reinit_test.cpp` (in `virtio_test`) an
 device's failure had stopped, and shut down a device that has left the bus. A function
 that is there and does not reset, one that has left and one that is only slow to come back
 are three registers pages of `tests/deaf_page.hpp`, which loses the driver's writes
-(x86-64 only).
+(x86-64 only). `net_config::valid()` and `blk_config::valid()` are checked at the last
+value inside each limit and the first outside, here and in `virtio_blk_test`.
 
 ## virtio_blk_test (virtio-blk)
 

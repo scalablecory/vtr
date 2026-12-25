@@ -40,7 +40,7 @@ void run(const char* name, board hardware) {
   double sum = 0;
   // guide: dac
   gpsdo::discipline_config about;
-  about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // the quartz, as in the first program
+  about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared
   about.measurement_variance = 2.4e-9 * 2.4e-9;         // the pulse, and the timer's 4 ns steps
   about.monitor.bias_allowance = 2.1e-9;                // half such a step, see below
   about.max_steer = 1e-7;                               // the DAC can do no more

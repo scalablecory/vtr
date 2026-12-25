@@ -2,40 +2,25 @@
 // that can be trusted.
 #include <chrono>
 #include <cstdio>
-#include <format>
-#include <optional>
-#include <vtr/nmea/nmea.hpp>
+#include <vtr/nmea/receiver.hpp>
+#include <vtr/timebase/text.hpp>
 
-namespace nmea = vtr::nmea;
-using namespace std::chrono;
+using namespace vtr;
 
-// guide: utc
-constexpr sys_days released = 2026y / January / 1; // no time this program sees is older
-
-std::optional<sys_seconds> utc(const nmea::sentence& s) {
-  const auto fix = nmea::parse(s).and_then(nmea::decode_rmc);
-  if (!fix || !fix->fix_ok() || !fix->date || !fix->time)
-    return std::nullopt;
-  const nmea::civil_date date = fix->date->in_century_from(1980); // GPS began in 1980
-  sys_days day = year(date.year) / date.month / date.day;
-  while (day < released) // GPS counts weeks to 1024 and starts again
-    day += weeks(1024);
-  return day + seconds(fix->time->second_of_day());
-}
-// guide: end
+time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch().count()}; }
 
 int main() {
-  nmea::framer framer;
-  std::optional<sys_seconds> now;
-  for (int c; !now && (c = std::getchar()) != EOF;) {
-    const char byte = static_cast<char>(c);
-    framer.feed_all({&byte, 1}, [&](const nmea::sentence& s) { now = utc(s); });
+  // guide: utc
+  nmea::receiver gps({.released = {2026, 1, 1}});
+  for (int c; (c = std::getchar()) != EOF;) {
+    gps.feed(char(c), now());
+    if (const auto time = gps.time(now())) {
+      std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
+                  time->good_to.seconds());
+      return 0;
+    }
   }
-  if (!now) {
-    std::puts("no time: the receiver had no fix");
-    return 1;
-  }
-  const auto line =
-      std::format("{:%F %T} UTC, Unix time {}", *now, now->time_since_epoch().count());
-  std::puts(line.c_str());
+  // guide: end
+  std::printf("no time: %s\n", describe(gps.time(now()).error()));
+  return 1;
 }

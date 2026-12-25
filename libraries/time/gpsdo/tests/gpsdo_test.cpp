@@ -393,7 +393,7 @@ TEST_CASE("gpsdo: holdover stays within its predicted bound and recovers without
   REQUIRE(d.disc.current_mode() == mode::lock);
   const double start_err = d.true_error();
   const double bound = 3 * d.disc.holdover_sigma(7200.0);
-  d.rx.add_outage(d.k, d.k + 7200); // two hours without GNSS
+  REQUIRE(d.rx.add_outage(d.k, d.k + 7200)); // two hours without GNSS
   bool entered = false;
   for (int s = 0; s < 7200; ++s)
     entered = (d.step().m == mode::holdover) || entered;
@@ -414,6 +414,45 @@ TEST_CASE("gpsdo: holdover stays within its predicted bound and recovers without
   CHECK(max_freq < 5e-9 + 1e-9);
   CHECK(d.disc.current_mode() == mode::lock);
   CHECK(std::fabs(d.true_error()) < 20e-9);
+}
+
+// A phase that is not a number (a driver's division by nothing) counts as no pulse, from the
+// first second on: with it the loop does to the bit what it does with an absent one.
+TEST_CASE("gpsdo: a phase that is not finite counts as no pulse and is counted") {
+  const double bad[] = {std::nan(""), HUGE_VAL, -HUGE_VAL};
+  discipline told(config(true)), absent(config(true));
+  clocksim::normal_source noise(5);
+  std::uint32_t given = 0;
+  bool same = true, finite = true;
+  for (std::int64_t k = 0; k < 4 * 3600; ++k) {
+    // Now and then before the lock, a run of six in it, and a run at the start.
+    const bool broken = k < 7 || k % 601 == 5 || (k >= 10000 && k < 10006);
+    const phase_sample s{true, k, 3e-9 * noise.normal()};
+    const auto a = told.update(broken ? phase_sample{true, k, bad[k % 3]} : s);
+    const auto b = absent.update(broken ? phase_sample{false, k, 0.0} : s);
+    told.applied(a.request);
+    absent.applied(b.request);
+    given += broken ? 1 : 0;
+    same = same && a.m == b.m && a.request == b.request && a.phase == b.phase &&
+           a.sigma_phase == b.sigma_phase && a.used == b.used;
+    finite = finite && std::isfinite(a.request) && std::isfinite(a.phase);
+  }
+  CHECK(same);
+  CHECK(finite);
+  CHECK(told.current_mode() == mode::lock);
+  CHECK_EQ(told.not_finite(), given);
+  CHECK_EQ(absent.not_finite(), 0u);
+}
+
+TEST_CASE("gpsdo: a qErr that is not finite refuses its pulse and no other") {
+  pps_phase<32> pps(pps_config{capture_hz, 0.0, 1e-4});
+  CHECK_EQ(pps.add(1000, 0, 1e-9).phase, 1e-9);
+  CHECK(!pps.add(1000 + capture_hz, 1, std::nan("")).valid);
+  CHECK(!pps.add(1000 + 2 * capture_hz, 2, HUGE_VAL).valid);
+  CHECK_EQ(pps.refused(), 2u);
+  const auto next = pps.add(static_cast<std::uint32_t>(1000 + 3 * capture_hz), 3, 2e-9);
+  CHECK(next.valid);
+  CHECK_EQ(next.phase, 2e-9);
 }
 
 TEST_CASE("gpsdo: isolated outliers are rejected and do not disturb the output") {
@@ -592,6 +631,23 @@ TEST_CASE("gpsdo: the ensemble attributes a fault to GNSS, the OCXO or the TCXO"
 // Review NM-12: a GNSS step is reacquired as a re-alignment of both clocks' states (each
 // is measured against GNSS), with the rate and a re-opened covariance as discipline does;
 // shifting the OCXO's phase alone made the next cross measurement look like a TCXO step.
+TEST_CASE("gpsdo: the ensemble takes a phase that is not finite for an absent one") {
+  ensemble_config c;
+  c.ocxo = {0.0, 1e-24, 1e-30, 0.0};
+  c.tcxo = {0.0, 1e-20, 1e-26, 0.0};
+  c.gnss_variance = 9e-18;
+  c.capture_variance = 1e-22;
+  ensemble told(c), absent(c);
+  const phase_sample none{};
+  for (std::int64_t k = 0; k < 40; ++k) {
+    const phase_sample good{true, k, 1e-9}, bad{true, k, std::nan("")};
+    told.update(k % 4 == 1 ? bad : good, k % 4 == 2 ? bad : good);
+    absent.update(k % 4 == 1 ? none : good, k % 4 == 2 ? none : good);
+  }
+  for (std::size_t i = 0; i < 6; ++i)
+    CHECK_EQ(told.filter().state()[i], absent.filter().state()[i]);
+}
+
 TEST_CASE("gpsdo: the ensemble reacquires a GNSS step without blaming the TCXO") {
   clocksim::oscillator_params po = ocxo_params();
   po.warmup_amplitude = 0;
@@ -730,7 +786,7 @@ double holdover_in(temperature_feedforward* ff, const clocksim::oscillator_param
   }
   REQUIRE(d.disc.current_mode() == mode::lock);
   const double start = d.true_error();
-  d.rx.add_outage(d.k, d.k + 7200);
+  REQUIRE(d.rx.add_outage(d.k, d.k + 7200));
   for (int s = 0; s < 7200; ++s) {
     d.temperature = room_at(d.k);
     d.step();
@@ -879,7 +935,7 @@ TEST_CASE("gpsdo: temperature feed-forward learns nothing at a constant temperat
     }
     REQUIRE(d.disc.current_mode() == mode::lock);
     const double start = d.true_error();
-    d.rx.add_outage(d.k, d.k + 7200);
+    REQUIRE(d.rx.add_outage(d.k, d.k + 7200));
     for (int s = 0; s < 7200; ++s) {
       d.temperature = room_at(d.k);
       d.step();

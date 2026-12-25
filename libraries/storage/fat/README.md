@@ -11,12 +11,15 @@ not exFAT, which cards over 32 GB usually have (`exfat`). [USAGE.md](USAGE.md) s
 use.
 
 - Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
-  (extending, zero-filling a gap), truncate, mkdir, remove, stat, list.
+  (extending, zero-filling a gap), truncate, mkdir, remove, rename, stat, list.
 - mkfs: the type by size or as asked, two FATs, an optional label; FAT32 with FSInfo and
   a backup boot sector.
 - A read-only consistency check as `fsck.fat -n` makes it, and a repair (below).
+- `fat::drive`, which finds, mounts and repairs the volume of a card by itself, for a
+  program that keeps a few files there. The library [`drive`](../drive/README.md) has its
+  contract.
 
-API: `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp`
+API: `vtr/fat/drive.hpp` (`fat::drive`), `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp`
 (`fat::format`), `vtr/fat/check.hpp` (`fat::check`, `fat::repair`), `vtr/fat/name.hpp`
 (UTF-8 and UTF-16, 8.3 and numeric-tail short names, the long-name checksum); each
 header's comments give the contracts.
@@ -38,6 +41,10 @@ Header-only.
   flag, the FAT and the chain walks.
 - `include/vtr/fat/detail/fat_dir_impl.hpp`: the bodies of the writes, directory
   entries and FSInfo.
+- `include/vtr/fat/detail/fat_rename_impl.hpp`: the bodies of `rename`, and of
+  `delete_entry`, which `remove` uses too.
+- `include/vtr/fat/drive.hpp`: `drive`, and `drive_system`, FAT as the library `drive`
+  wants a file system to be.
 - `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
   folding, validity, numeric-tail short names and the short-name checksum.
 - `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,
@@ -84,7 +91,8 @@ lost, torn or reordered):
    cache, or written there directly by `write`) is flushed before the next FAT write.
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
-   reused at once.
+   reused at once. `remove` deletes the entry in that sync, and the parts of its long name
+   after it: a cut leaves the file under its whole name or not at all.
 3. **What a completed `sync()` or `unmount()` wrote stays on the volume.** When the file
    is changed again and power fails during that change, a device that tears a sector can
    mix the bytes of its size. A size that comes out too small hides synced bytes:
@@ -98,8 +106,9 @@ lost, torn or reordered):
    long-name entries, and, for a file being written, truncated, created or removed when
    power failed, a size that disagrees with its chain or a chain that ends in a free
    cluster; and on FAT32 a FSInfo free count that disagrees with the FAT (`fsinfo_stale`).
-   Never a broken `.` or `..`, and never two entries that claim one cluster, also when a
-   sector was torn between the bytes of a cluster's number. An entry of size 0 claims no
+   Never a broken `.` or `..`, and never two entries that claim one cluster but the two
+   names of a file that was being renamed (point 11), also when a sector was torn between
+   the bytes of a cluster's number. An entry of size 0 claims no
    cluster, whatever it names, and a number is only ever written into an entry that claims
    none: a file's first cluster reaches the device before its size does, a file made empty
    loses its size before its cluster, a new directory's cluster stands in its slot before
@@ -111,29 +120,30 @@ lost, torn or reordered):
    which has none, bit 0 of the boot sector's `BS_Reserved1` (byte 37), where Windows NT
    and Linux keep theirs.
 6. **A volume found dirty is not written until it is repaired.** A chain into a free
-   cluster is one allocation away from a cross-link (the next file takes the cluster,
-   and the file's next append writes into it), so a writable mount of a dirty volume
-   sets `needs_repair()`, and every write (`open` with create or truncate, `write`,
-   `truncate`, `mkdir`, `remove`) fails with `needs_repair` until `fat::repair()`
-   succeeds. Reads work throughout. Repair walks the tree as the checker does and fixes
-   what it finds: a chain that reaches a free, bad, out-of-range or already reached
-   cluster is ended before it (the size then cut to the chain, or the entry's first
-   cluster cleared when that one is unusable), a size the chain cannot hold is cut,
-   orphan long-name entries are deleted, the entry changes are synced before lost
-   clusters are freed (so a cut during repair never leaves a freed cluster named), FAT
-   copies are rewritten from the active one, and FSInfo's count is recomputed. Then the
-   volume takes writes, and `unmount()` clears the dirty flag. Repair refuses
-   (`corrupt`, `unsupported`) a volume whose root chain starts in an unusable cluster or
-   whose tree is deeper than `max_check_depth`: it stays readable and refuses writes.
-   It leaves a wrong `..` (which a power cut never makes) as the checker reports it.
-   The sweeps below check, after every cut, that repair leaves a clean volume and that
-   writes after it (removes, then a file that reuses what they freed) keep it so.
+   cluster is one allocation away from a cross-link (the next file takes the cluster, and
+   the file's next append writes into it), so a writable mount of a dirty volume sets
+   `needs_repair()`, and every write (`open` with create or truncate, `write`, `truncate`,
+   `mkdir`, `remove`, `rename`) fails with `needs_repair` until `fat::repair()` succeeds.
+   Reads work throughout. Repair walks the tree as the checker does and fixes what it
+   finds: a chain that reaches a free, bad, out-of-range or already reached cluster is
+   ended before it (the size then cut to the chain, or the entry's first cluster cleared
+   when that one is unusable), a size the chain cannot hold is cut, orphan long-name
+   entries are deleted, the entry changes are synced before lost clusters are freed (so a
+   cut during repair never leaves a freed cluster named), FAT copies are rewritten from
+   the active one, and FSInfo's count is recomputed. Then the volume takes writes, and
+   `unmount()` clears the dirty flag. Repair refuses (`corrupt`, `unsupported`) a volume
+   whose root chain starts in an unusable cluster or whose tree is deeper than
+   `max_check_depth`: it stays readable and refuses writes. It leaves a wrong `..` (which
+   a power cut never makes) as the checker reports it. The sweeps below check, after every
+   cut, that repair leaves a clean volume and that writes after it (removes, then a file
+   that reuses what they freed) keep it so.
 7. **FSInfo is a hint.** Its free count is not trusted on a dirty volume, and a count of
    zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
    a scan that found nothing.
 8. **Repair decides whose a cluster is before it changes anything.** Two entries on one
-   cluster come from damage or from another system's writes, never from a power cut under
-   this library, so that a repair after one leaves nothing undecided. A file proves its
+   cluster come from damage or from another system's writes, and from a power cut under
+   this library only as the two names of a renamed file, which say the same, so that a
+   repair after one leaves nothing undecided. A file proves its
    clusters when its chain ends and has as many as its size needs; a directory, which has
    no size, when its first cluster begins with a `.` and a `..` that name itself and its
    parent; and either only in a directory that proves its own. An entry that proves
@@ -163,6 +173,15 @@ lost, torn or reordered):
     its last step, clearing the flag, leaves everything safe and the volume `read_only`:
     unmount again, or `abandon()`. A repair writes and flushes the flag before it changes
     anything, unless its mount has.
+11. **A rename that is cut leaves the old name, the new one, or both, never neither**, and
+    one that returned is durable. The new entry is written whole into a slot that still
+    says deleted; then one byte makes it count, which a torn write leaves old or new; then
+    one byte deletes the old entry. A `sync()` follows each. With both names the repair
+    empties the one that it finds second (of a directory it deletes that entry). So a
+    program that renames looks for both names after a cut, and goes on with the one that
+    has bytes. An empty file can keep both. When a failed request breaks a rename off once
+    the disk may have the second name, the volume asks for a repair (`needs_repair()`);
+    before that the new entry is taken back.
 
 ### Ownership and frames
 
@@ -172,14 +191,14 @@ the cache, except for two or more whole neighbouring sectors, which go between t
 and the caller's lease in one request ("Limits and frames"). Operations are not
 cancellable, must not run concurrently on one volume (there is no lock), and each must
 finish before the volume is destroyed. A `fat::file` is a plain value (first cluster,
-size, entry position): two handles writing one file, or a handle kept across `remove` of
-its file, are not supported (the volume cannot see them). A handle or cursor of an earlier
-mount is refused (`invalid_argument`; after 65,536 mounts of one volume object it fits
-again). `open` with `write = false` gives a handle whose writes fail with `read_only`. No
-allocation; coroutine frames come from the default pool (the deepest chain is a path
-lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
-`write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a scan state
-with another).
+size, entry position): two handles writing one file, or a handle kept across `remove` or
+`rename` of its file, are not supported (the volume cannot see them). A handle or cursor
+of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one volume
+object it fits again). `open` with `write = false` gives a handle whose writes fail with
+`read_only`. No allocation; coroutine frames come from the default pool (the deepest chain
+is a path lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`,
+`sync`, `write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a
+scan state with another).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -193,6 +212,9 @@ on a directory of a few thousand slots.
   when formatting).
 - Files up to 4 GiB - 1 bytes (`too_large`); names up to 255 UTF-16 units; paths of any
   length (no `.` or `..` components: `invalid_name`).
+- A directory has at most 65536 entries, as the specification says. One more is
+  `no_space`. What stands behind them on a damaged or foreign volume is not read
+  (`corrupt`), but `check` and `repair` read it.
 - Long names compare case-insensitively for ASCII letters only.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
@@ -256,7 +278,8 @@ on a directory of a few thousand slots.
   to the other file's cluster. Repair the volume before another system writes to it.
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that
   mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
-  whose root chain runs into a free cluster (damage, not a power cut) needs it too.
+  whose root chain runs into a free cluster (damage, not a power cut) needs it too. Until
+  the repair such a mount writes nothing, not even the mark.
 - **Two sound entries that claim one cluster differently stop a repair** (`corrupt`,
   point 8). Every file stays readable and no write is taken until a repair with
   `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
@@ -274,8 +297,8 @@ on a directory of a few thousand slots.
   coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost
   room and no data; `fat::repair()` gives them back, also on a volume that does not ask
   for one.
-- **Two handles to one file** (or a handle to a removed file) can corrupt the volume;
-  the API does not track open files.
+- **Two handles to one file** (or a handle to a removed or renamed file) can corrupt the
+  volume; the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
 - **A caller's loop of awaits that complete at once grows the stack** in a build whose
   compiler makes no tail call of them ("Ownership and frames"). GCC 14 with
@@ -284,17 +307,19 @@ on a directory of a few thousand slots.
 
 ## Not supported
 
-exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, rename and move,
-timestamps from a clock (the composition sets one date and time with `set_time()`, which
-a mount keeps; access dates are not updated), setting or clearing the read-only mark (a
-file that has it is not written), case folding beyond ASCII, OEM code pages (short names
-with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
+exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, moving a directory into
+another one (`rename` gives it a new name where it is), a `rename` over a file that
+exists, timestamps from a clock (the composition sets one date and time with `set_time()`,
+which a mount keeps; access dates are not updated), setting or clearing the read-only mark
+(a file that has it is not written), case folding beyond ASCII, OEM code pages (short
+names with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
 
 - `fat_test`: every operation on each FAT type, each kind of damage found and repaired,
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
+- `fat_directory_test` (2 cases): a directory's limit, met by a loop and by a full one.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with
   lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
   each write of one.
@@ -303,9 +328,11 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
+- `fat_rename_test` (9 cases): point 11, with a cut at each write of five renames and the
+  sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
-- `fat_flush_test` (13 cases): points 9 and 10. Each write and flush of eight changes, a
+- `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a
   mount and an unmount fails in turn; what is then called saved survives a power cut, and
   a cut in the next try costs no other file.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.

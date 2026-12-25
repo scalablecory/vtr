@@ -249,12 +249,12 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   // Zero the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
-  std::uint64_t chunk = scratch.size() / bps;
+  std::size_t chunk = scratch.size() / bps;
   if (chunk > shape.max_transfer_blocks)
     chunk = shape.max_transfer_blocks;
   std::memset(scratch.data(), 0, chunk * bps);
   for (std::uint64_t at = 0; at < zero_end;) {
-    const std::uint64_t n = zero_end - at < chunk ? zero_end - at : chunk;
+    const std::size_t n = zero_end - at < chunk ? static_cast<std::size_t>(zero_end - at) : chunk;
     vtr::lease w = vtr::lease::borrow(scratch.first(n * bps));
     w.commit(static_cast<std::uint32_t>(n * bps));
     auto r = co_await dev.write_blocks(at, std::move(w));

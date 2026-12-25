@@ -43,6 +43,8 @@ Footprint gate: `executor_footprint`
   profile uses atomics; `basic_interrupt_source`, whose `wait` opens the line on a machine
   that shuts lines (decision 0237); `interrupt_sink`, the part of both that a handler
   needs.
+- `include/vtr/exec/on_line.hpp`: `on_line`, a device with the line that it holds until it
+  is served, as one source for the loop (decision 0246).
 
 ## Ownership, cancellation, allocation
 

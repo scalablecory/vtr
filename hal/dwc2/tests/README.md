@@ -88,7 +88,9 @@ The mutation entries are in `libraries/platform/usb/tests/root_watch_mutations.j
 `tests/dwc2_sockets_test.cpp`: the contract of `usb::sockets` and `usb::stick`
 (`vtr/usb/testing/sockets.hpp`) on the core's one port, a turn each 125 us. A hub is broken
 at every third of its requests, and stopped at every seventh of the moments that the other
-controllers' tests try. The mutation entries are in
+controllers' tests try; the time without memory for a task begins every 200 turns (25 ms)
+and lasts 600. Each of the contract's four parts is a case and a shard. The mutation
+entries are in
 `libraries/platform/usb/tests/sockets_mutations.json`.
 
 ## QEMU

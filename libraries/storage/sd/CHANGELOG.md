@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `card::find_medium()`, another name for `init()`, by which a `fat::drive` looks for
+  the card (decision 0245).
+- New: `sim_card::removed_after_writes`, a card that is pulled out behind so many blocks.
+- The usage guide keeps its station's lines with a `fat::drive`: one call for a line, and
+  the card may be another one the next time.
+- Fixed: a block that the card cannot correct is `io_failure`, not `timed_out`. Such a
+  card sends no data, and says CARD_ECC_FAILED in its next status, which the driver now
+  reads. `sim_card::unreadable` has such blocks.
 - Changed: `init()` returns `not_connected`, not `unsupported`, where nothing answers: an
   empty slot without card detect, or an MMC card, which is silent too. `unsupported` is
   left for a card that answers and cannot be used.

@@ -5,7 +5,7 @@
 - Phase: 12m (batch 9)
 - Governs: `libraries/platform/machine/`, `libraries/platform/regs/`,
   `libraries/platform/devicetree/`, `libraries/platform/acpi/`,
-  `libraries/platform/pci/`, `libraries/platform/topology/`
+  `libraries/platform/pci/`, `libraries/platform/topology/`, `hal/linux/topology-linux/`
 
 ## Context
 
@@ -32,10 +32,9 @@ batch.
 The wishes are Claude's, from writing the guides (phase 12m, batch 9). The owner has not
 asked for them.
 
-Batch 15 (decision record 0246, branch `driver-apis`, not on main yet) has built
-`pci::host`: find a device, `open` its registers, `send_interrupts`. That is the largest
-wish for `pci`, and it is not built twice. The same branch adds
-`machine::testing::host_dma`.
+Batch 15 (decision record 0246) has built `pci::host`: find a device, `open` its
+registers, `send_interrupts`. That is the largest wish for `pci`, and it is not built
+twice. It also added `machine::testing::host_dma`.
 
 ## Alternatives
 
@@ -134,11 +133,11 @@ for (const topo::cpu_group group : pc.groups(work, 3)) ... // group.cpus, group.
 - **12. `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`** for tests and for
   kernels that know, and **`add_cpu`**, which refuses a double and counts what does not
   fit, as `add_cache` does.
-- **13. `cpu_time` and `node_of(device)` are functions of `topology-linux`**, not members
-  of `machine` as the wish had them: only a Linux process has a quota or a sysfs, and a
-  member would grow every machine. `linux_sysfs::cpu_time()` gives the smallest quota on
-  the way up the cgroup tree in processors (1.5), or nothing without one.
-  `linux_sysfs::node_of_interface("eth0")` gives the node or nothing.
+- **13. `cpu_time()` and `node_of_interface("eth0")` are functions of `topology-linux`**,
+  not members of `machine` as the wish had them: only a Linux process has a quota or a
+  sysfs, and a member would grow every machine. `cpu_time()` gives the smallest quota on
+  the way up the cgroup tree (version 1 or 2) in processors (1.5), or nothing without
+  one. `node_of_interface` gives the node of a network card, or nothing.
 
 ### `devicetree`
 
@@ -272,7 +271,7 @@ return transfer->received(512);
 
 ### `pci`
 
-Built on `pci::host` once batch 15 is on main, not before.
+Built on batch 15's `pci::host`.
 
 - **33. `device.kind()`** and the names in `pci::kind` (`nvme`, `ahci`, `xhci`,
   `ethernet`, `bridge`, ...), with `describe`. A kind may leave the programming interface
@@ -291,12 +290,12 @@ Built on `pci::host` once batch 15 is on main, not before.
 
 1. `regs`, `topology`, `devicetree`: nothing outside the claim is touched.
 2. `acpi`, `machine`.
-3. `pci`, after batch 15 has merged.
+3. `pci`.
 
 The six target programs are in `plan/adhoc/scratch-machine-targets.md`, written before the
 code, and each is its library's example at the end. Parsers
 that gain a walk (`devicetree`, `acpi`) gain it in their fuzz targets in the same commit.
-The gates run once for each of the two merges, 1 with 2, and 3.
+The gates run once, at the end of all three.
 
 ## What needs another's file
 

@@ -2,12 +2,27 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/time/nmea/tests/mutations.json`),
-each killed by `nmea_test`.
+each killed by `nmea_test`, `nmea_gnu_test` or `nmea_receiver_test`.
+
+## nmea_receiver_test
+
+`tests/nmea_receiver_test.cpp`: each reason for no answer; what is in `within_metres` and
+`good_to`; a week count that wrapped once and twice; a leap second that the table knows
+and one that it does not; one wrong sentence, ten that agree, and ninety that do not; the
+pulse, a missing one and a false one. The last two cases count how often the truth was
+within the figure: six hours of a made-up receiver in each of eight situations (sentences
+only, with the pulse, a machine's clock as wrong as it may be, silence, a wrong time for a
+while, leap seconds unknown), 100% in each run; and 2000 places at each of three HDOPs,
+over 95%.
+
+`nmea_receiver_fuzz` (`fuzz/receiver_fuzz.cpp`) gives sentences right checksums, moves the
+clock and sends pulses between them; every answer is a place on the earth and a figure
+that is finite and above zero.
 
 ## nmea_test
 
-`tests/framer_test.cpp`, `tests/fields_test.cpp`, `tests/sentences_test.cpp` and
-`tests/pstm_writer_test.cpp`.
+`tests/framer_test.cpp`, `tests/fields_test.cpp`, `tests/sentences_test.cpp`,
+`tests/nmea_more_sentences_test.cpp` and `tests/pstm_writer_test.cpp`.
 
 Sample sources (data only): the examples of the Quectel LC29T(AA)&LC99T(IA) GNSS Protocol
 Specification V1.0 ([PS]: RMC, GGA, GSV, GSA, ZDA, every PSTM message and command, whose

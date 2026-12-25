@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
 - `mapped_page_sizes`, as on `x86_64-uefi`; `a64_paging_qemu` checks it against the page
   tables.
 - `rtc_seconds()`: the device tree's PL031 (the RTC AAVMF's GetTime reads; the runtime

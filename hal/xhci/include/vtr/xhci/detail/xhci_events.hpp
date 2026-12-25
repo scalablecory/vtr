@@ -609,6 +609,12 @@ template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 bool host<B, Dma, A>::leave_quarantine() noexcept {
   if (!at_halt())
     return false;
+  end_quarantine();
+  return true;
+}
+
+template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+void host<B, Dma, A>::end_quarantine() noexcept {
   wedged_ = false;
   for (slot* s : slots_)
     if (s != nullptr)
@@ -618,7 +624,6 @@ bool host<B, Dma, A>::leave_quarantine() noexcept {
           e.kept = vtr::lease{};
         }
   give_memory();
-  return true;
 }
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>

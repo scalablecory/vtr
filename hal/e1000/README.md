@@ -1,6 +1,6 @@
 # e1000
 
-Status: experimental (0.1.0). Decisions 0025, 0039, 0060.
+Status: experimental (0.1.0). Decisions 0025, 0039, 0060, 0246.
 
 Names: target `vtr::e1000`, include `<vtr/e1000/...>`, namespace `vtr::e1000`.
 
@@ -16,8 +16,12 @@ device's `machine::dma_domain` (decision 0039). [USAGE.md](USAGE.md) shows it in
   ring each, receive and link changes on MSI-X vectors or polled.
 - The PCI function: BAR0 mapped, memory decoding and bus mastering on, the MSI-X table
   mapped and enabled.
+- `card`: all of it as one object that starts in one call, over a `pci::host` (decision
+  0246). It takes its rings from the page heap, ends its DMA before it gives them back,
+  and notices within a second that the card is gone or was reset.
 
-API: `vtr/e1000/nic.hpp` (`nic_device`, `nic_config`, `nic_stats`, `init_error`),
+API: `vtr/e1000/card.hpp` (`card`, `e1000e_card`, `igb_card`); below it
+`vtr/e1000/nic.hpp` (`nic_device`, `nic_config`, `nic_stats`, `init_error`),
 `vtr/e1000/e1000e.hpp` (`e1000e_device`), `vtr/e1000/igb.hpp` (`igb_device`) and
 `vtr/e1000/pci.hpp` (`pci_function`); the contracts are in the headers' comments.
 
@@ -36,6 +40,8 @@ Footprint gate: `e1000_footprint`, `m1_footprint_uefi_e1000e`, `m1_footprint_uef
 
 Header-only.
 
+- `include/vtr/e1000/card.hpp`: `card`, `card_options`, `card_error` and `is_card`;
+  `include/vtr/e1000/detail/card_impl.hpp` has its bodies.
 - `include/vtr/e1000/nic.hpp`: `nic_device`, the common driver (one receive and one
   transmit ring) over a register bus, a DMA domain and a `chip`; `nic_config`,
   `nic_stats`, and `init_error` with its words, `describe`.
@@ -46,6 +52,8 @@ Header-only.
 - `include/vtr/e1000/testing/sim_nic.hpp`: the register models of both chips, for this
   library's tests and a program's own (bodies in
   `include/vtr/e1000/testing/detail/sim_nic_impl.hpp`).
+- `include/vtr/e1000/testing/sim_pc.hpp`: `sim_pc`, a PC with such cards in its slots, for
+  a program over `card`: frames, the cable, a card pulled out, a line that never fires.
 - `include/vtr/e1000/pci.hpp`: `pci_function`: BAR0 and the MSI-X table mapped, memory
   decoding and bus mastering enabled.
 
@@ -91,12 +99,15 @@ pool during unwinding.
   and header, 4 bytes more with a VLAN tag (`io::frame_fits`), or one shorter than 17
   bytes whose lease has no room to fill it.
 
-Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than
-a caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
+Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than a
+caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
 length); `no_buffer_space` from a second receive while one waits, and from `try_transmit`
 for a full ring or a lease the DMA domain cannot map. `init()` is not converted: it
-returns `std::expected<void, init_error>`. The callers' conversion boundary is netstack's
-`attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+returns `std::expected<void, init_error>`. `card::start()` throws, and holds nothing then:
+`io_failure` with `not_connected` (nobody there), `timed_out` or `io_failure`;
+`invalid_argument` (`unsupported`); `out_of_space` (`no_space`). The callers' conversion
+boundary is netstack's `attach_device` and receive loops (`libraries/net/netstack`,
+README, Errors).
 
 ### Cancellation
 
@@ -146,12 +157,15 @@ whose software reset leaves the link down, restarts auto-negotiation through MDI
 address 1, bounded waits; a PHY that never answers fails init with `phy_timeout`).
 
 ## Limits and frames
-None allocated. DMA memory for the rings (`memory_needed(rx_ring, tx_ring)`: 16 bytes per
-descriptor, 128-byte aligned) and the receive pool are supplied by the caller. Fixed
-limits: rings of 8 to `max_ring` (256) descriptors, a multiple of 8; sent frames of 1 to
-1514 bytes without FCS, 1518 with an 802.1Q tag the stack wrote (no jumbo frames, no
-VLAN tag insertion); receive
-buffers of 2048 bytes; register waits bounded by `reset_polls` (one million reads),
+`card` takes 8 KB from the page heap at `start()` and 255 buffers from its pool, until
+`shutdown()`. It looks at the card once a second while a receive waits or a frame is out;
+without an interrupt it is polled every 100 µs then. A broken card holds the core for 1.5
+seconds at most. `nic_device` allocates nothing. DMA memory for the rings
+(`memory_needed(rx_ring, tx_ring)`: 16 bytes per descriptor, 128-byte aligned) and the
+receive pool are supplied by the caller. Fixed limits: rings of 8 to `max_ring` (256)
+descriptors, a multiple of 8; sent frames of 1 to 1514 bytes without FCS, 1518 with an
+802.1Q tag the stack wrote (no jumbo frames, no VLAN tag insertion); receive buffers of
+2048 bytes; register waits bounded by `reset_polls` (one million reads),
 `master_disable_polls`, `mdic_polls` and `queue_enable_polls` (100,000 each). No
 coroutines: receive is an awaiter and takes no frame.
 
@@ -201,6 +215,10 @@ the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx in
   contract, ring wrap and full rings, receive errors and forged write-backs, DMA refusals,
   small caller leases, the interrupts and link changes, shutdown with buffers in flight, a
   removed device (STATUS all ones), and the PCI probe.
+- `e1000_card_test`: 28 cases of `card` over `sim_pc`, 13 of them on each chip: nobody
+  there, a start that fails half way, no interrupts, a line that never fires or that two
+  cards share, a card pulled out or reset while it receives or sends, cancellation and
+  shutdown.
 - `e1000_writeback_fuzz`: a hostile device; every buffer and mapping comes back.
 - QEMU (`kvm-x86_64`): `m1_uefi_e1000e` and `m1_uefi_igb` run the web application with a
   link flap; the simulated twins `m1_sim_e1000e` and `m1_sim_igb` run its link fault

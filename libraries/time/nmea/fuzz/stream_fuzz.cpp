@@ -23,6 +23,11 @@ void check_sentence(const sentence& s) {
   (void)decode_gbs(*p);
   if (const auto g = decode_gsv(*p); g && g->count > 4)
     __builtin_trap();
+  (void)decode_vtg(*p);
+  (void)decode_gll(*p);
+  (void)decode_gst(*p);
+  if (const auto t = decode_txt(*p); t && !p->fields.text().ends_with(t->text))
+    __builtin_trap();
   (void)decode_pstm_ppsdata(*p);
   (void)decode_pstm_utc(*p);
   (void)decode_pstm_poshold(*p);

@@ -12,6 +12,8 @@ enum class error : std::uint8_t {
   other_version, // the value in force has another version, or the same and another size
   damaged,       // both copies were this program's, and neither is whole
   no_room,       // the place does not fit on the device, or the value does not fit the place
+  not_aligned,   // the place on blocks does not begin at a multiple of 4096 bytes
+  small_page,    // a cut damages more of the chip than in_flash::page says
 };
 
 // What happened, for the person who runs the program.
@@ -26,6 +28,12 @@ enum class error : std::uint8_t {
     return "what was kept here is damaged, and cannot be read any more";
   case error::no_room:
     return "this place does not fit on the device, or the device is not open";
+  case error::not_aligned:
+    return "this place has to begin at a multiple of 4096 bytes: on a disk with blocks of 512, "
+           "at a block whose number is a multiple of 8";
+  case error::small_page:
+    return "a power cut can damage a larger piece of this chip than `page` says: set `page` to "
+           "the page of the chip";
   }
   return "unknown error";
 }
@@ -43,6 +51,9 @@ constexpr errc to_errc(error why) noexcept {
     return errc::unsupported;
   case error::damaged:
     return errc::malformed;
+  case error::not_aligned:
+  case error::small_page:
+    return errc::invalid_argument;
   case error::no_room:
     break;
   }

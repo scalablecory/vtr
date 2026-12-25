@@ -33,10 +33,13 @@ The FUA write-back mutation survived until the FUA test overwrote an unflushed b
 
 ## block_power_test
 
-`tests/block_power_test.cpp`, on `block::memory_device`: a flush does not cover a write that
-is in flight when it is asked for; a flush that failed loses some of the writes it covered,
-and the next one succeeds without them, unless `failed_flush_loses` is off; without a
-volatile cache, and with FUA, a cut tears the write on its way and no completed one.
+`tests/block_power_test.cpp`, on `block::memory_device`: a flush does not cover a write
+that is in flight when it is asked for; a flush that failed loses some of the writes it
+covered, and the next one succeeds without them, unless `failed_flush_loses` is off;
+without a volatile cache, and with FUA, a cut tears the write on its way and no completed
+one. With `torn_blocks_fail()` a torn sector fails its reads, with all of its blocks,
+until each is written; a later write in the cache hides that, and a cut that loses the
+write shows it.
 
 ## block_cache_test
 

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The twin counts how often the truth lies within the figure that the board tells its host
+  (`hatproto::epoch::good_to()`, decision 0249). A pulse whose phase is no number counts as
+  no pulse (`gpsdo`'s fix), for 84 bytes of code.
 - A converter that gave no result for a second is asked with `check()`: one that lost its
   settings is started again at that second's end, where it stayed silent until the image
   started again. New counters: `converter_restarts`, `converter_absent`.

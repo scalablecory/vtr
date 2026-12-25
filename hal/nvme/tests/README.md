@@ -31,6 +31,27 @@ namespace) and reports any it breaks:
   format index; a controller left enabled by firmware; the PCI register window; a second
   probe of one object, taken, refused, and under a driver whose DMA is on (a panic).
 
+## nvme_drive_test
+
+`tests/nvme_drive_test.cpp`: `drive` on a simulated PC (`vtr/nvme/testing/sim_pc.hpp`),
+whose clock is simulated and whose late answers come only when somebody looks:
+
+- the words, codes and kinds of the errors; the options' bounds;
+- a start, one that takes 20 seconds while another task runs, and every way to fail: a
+  table of faults, a drive that goes mute or is pulled out after each command of the start,
+  no memory, no interrupts. After each, no memory is held, no DMA is on and the next start
+  works;
+- the limit on requests, which an answer in time moves; the buffers are back and the drive
+  writes to none;
+- interrupts: a line that never fires, one lost interrupt, two drives on one line, one MSI
+  message for many answers, and how often the program wakes with a line and without;
+- a drive that is pulled out, reset or breaks while requests are out, and starts again;
+- `find_medium()` on one that runs, one that was mute, and with a stop;
+- a `flush()` that fails once after unconfirmed writes, across another start too, and not
+  without a volatile cache;
+- `shutdown()` with requests and in a start, a start whose task is destroyed, and a start
+  at another drive.
+
 ## nvme_fuzz
 
 Drives identify data (with a doorbell stride and register window from its first byte;
@@ -43,7 +64,8 @@ with the fuzzer's bytes.
 QEMU's emulated controller, formats a FAT volume on it and writes a file that the host
 then checks with fsck.fat and reads with mtools.
 `guides_nvme_qemu` (`platforms/x86_64-uefi`) boots `examples/nvme_pc.cpp` on two
-controllers, one with 4096-byte blocks, and checks that the first disk is unchanged.
+controllers, one with 4096-byte blocks, and checks that the drives' interrupts woke the
+processor and that the first disk is unchanged.
 
 ## Equivalent mutants
 
