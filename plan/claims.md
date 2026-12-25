@@ -81,7 +81,8 @@ Claude's reading, the protocol both leads follow:
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
   far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
   `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
-  `dns-linux` in `hal/linux/`, decision 0248. The hook in `netstack` has landed too
+  `dns-linux` in `hal/linux/`, decision 0248, then its sibling `dns-windows` in
+  `hal/windows/` with the part that the two share in `dns`. The hook in `netstack` has landed too
   (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
   servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
   `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,

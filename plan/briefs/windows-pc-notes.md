@@ -77,7 +77,11 @@ Since a596484f9:
   `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
   start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
   mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
-  empty until its loop has been read. For `new-library`: `gate NAME --only release` on the
+  empty until its loop has been read; a test that something does not happen has a twin in the
+  same fixture in which it does, since the fixture may be unable to show it. For the worker
+  file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
+  component is asked for when the change is designed; a component meets its first real peer
+  with its first working version, not at the end. For `new-library`: `gate NAME --only release` on the
   skeleton, before the tests.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
