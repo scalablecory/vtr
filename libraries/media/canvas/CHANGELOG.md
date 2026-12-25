@@ -57,3 +57,10 @@ Usage guide unchanged: the bars' look changes no call and no text the guide show
 
 Usage guide unchanged: the table's size and the layout's names change no call the guide
 makes and no text it shows.
+- `zoned_sink::busy(percent)`: the status bar shows "X% busy" between the operations in
+  flight and those served once the host gives a share; a sink never given one draws as
+  before. The bar's right part is `status_counts` wide (`zoned_layout.hpp`), so the host's
+  text has 105 columns at 1280 pixels, 120 before.
+
+Usage guide unchanged: the guide's example gives no busy share, and its status bar reads
+as before.

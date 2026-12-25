@@ -14,6 +14,9 @@ inline constexpr std::int32_t scale_width = 1280;
 inline constexpr std::int32_t scale_height = 720;
 // The status bar's height, its bottom rule included.
 inline constexpr std::int32_t status_height = 40;
+// The status bar's right part, which the host's text never reaches: "N in flight   X% busy
+// M served".
+inline constexpr std::int32_t status_counts = 400;
 // From the status bar down to the first lane: the caption's top, its row, the gap below.
 inline constexpr std::int32_t caption_top = 14;
 inline constexpr std::int32_t caption_height = 16;

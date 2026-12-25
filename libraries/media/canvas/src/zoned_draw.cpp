@@ -77,8 +77,8 @@ void zoned_sink::lay_out() noexcept {
                lanes * at.lane_pitch};
   at.row_height = row_height * scale;
   lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
-  status_columns_ = static_cast<std::uint32_t>(
-      std::max<std::int32_t>(0, (wide - 40 * scale - 280 * scale) / (8 * scale)));
+  status_columns_ = static_cast<std::uint32_t>(std::max<std::int32_t>(
+      0, (wide - 2 * margin * scale - status_counts * scale) / (glyph_width * scale)));
   // The zones' rows share what is left by the weights of the zones that start them; the last
   // row takes the remainder. A row's zones split its width evenly, the last the remainder; on
   // a screen narrower than beside_min_width they split its height instead, each at full
@@ -225,6 +225,7 @@ void zoned_sink::draw_status() noexcept {
   sig.add({status_, status_used_});
   sig.add(in_flight());
   sig.add(served_);
+  sig.add(busy_);
   if (sig.value == status_sig_)
     return;
   status_sig_ = sig.value;
@@ -233,15 +234,23 @@ void zoned_sink::draw_status() noexcept {
   const std::int32_t y = (area.height - glyph_height * scale) / 2;
   draw_text(canvas_, 20 * scale, y, {status_, status_used_}, colors.text, scale,
             static_cast<std::int32_t>(status_columns_) * glyph_width * scale);
-  // At the right: "N in flight   M served", the numbers bright.
-  char flight[24], served[24];
+  // At the right: "N in flight   M served", the numbers bright; with the busy share given,
+  // "X% busy" between them.
+  char flight[24], served[24], busy[24];
   const std::string_view a = number(flight, in_flight()), b = number(served, served_);
-  constexpr std::string_view in = " in flight   ", done = " served";
-  const std::int64_t width =
+  const std::string_view c = busy_ == no_busy ? std::string_view{} : number(busy, busy_);
+  constexpr std::string_view in = " in flight   ", share = "% busy   ", done = " served";
+  std::int64_t width =
       text_width(a, scale) + text_width(in, scale) + text_width(b, scale) + text_width(done, scale);
-  std::int32_t x = area.width - 20 * scale - static_cast<std::int32_t>(width);
+  if (!c.empty())
+    width += text_width(c, scale) + text_width(share, scale);
+  std::int32_t x = area.width - margin * scale - static_cast<std::int32_t>(width);
   x = draw_text(canvas_, x, y, a, colors.text, scale);
   x = draw_text(canvas_, x, y, in, colors.text_faint, scale);
+  if (!c.empty()) {
+    x = draw_text(canvas_, x, y, c, colors.text, scale);
+    x = draw_text(canvas_, x, y, share, colors.text_faint, scale);
+  }
   x = draw_text(canvas_, x, y, b, colors.text, scale);
   draw_text(canvas_, x, y, done, colors.text_faint, scale);
   present(area);

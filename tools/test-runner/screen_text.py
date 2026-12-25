@@ -589,14 +589,31 @@ def waterfall_text(lanes):
                      for i, lane in enumerate(lanes))
 
 
-def read_status(rgb, width, height, font=None):
-    """The status bar's left text of a zoned display."""
+def _status_text(rgb, width, height, font, x, cells):
+    """CELLS glyphs of a zoned display's status bar from layout pixel X (its scale applied),
+    and the scale."""
     font = font or load_font()
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     paper = _pixel(rgb, width, 4 * s, 2 * s)
-    return read_text(rgb, width, 20 * s, (40 * s - s - GLYPH_H * s) // 2,
-                     (width - 40 * s - 280 * s) // (GLYPH_W * s), s, shapes, paper)
+    top = (L['status_height'] * s - s - GLYPH_H * s) // 2
+    return read_text(rgb, width, x(s), top, cells(s), s, shapes, paper)
+
+
+def read_status(rgb, width, height, font=None):
+    """The status bar's left text of a zoned display (the host's)."""
+    return _status_text(rgb, width, height, font, lambda s: L['margin'] * s,
+                        lambda s: (width - 2 * L['margin'] * s - L['status_counts'] * s) //
+                        (GLYPH_W * s))
+
+
+def read_counts(rgb, width, height, font=None):
+    """The status bar's right part of a zoned display: "N in flight   M served", with
+    "X% busy" between them where the host gives its busy share. Right-aligned in a part
+    status_counts wide, a whole number of glyphs, so its glyphs fall on that part's cells."""
+    return _status_text(rgb, width, height, font,
+                        lambda s: width - (L['margin'] + L['status_counts']) * s,
+                        lambda s: L['status_counts'] // GLYPH_W).lstrip(' ')
 
 
 def zones_text(zones, names=None):
@@ -637,6 +654,7 @@ def main(argv=None):
         lanes, weights = int(lanes_text), parse_weights(weights_text)
         w, h, rgb = read_ppm(args.ppm)
         parts = ['status: %s' % read_status(rgb, w, h),
+                 'counts: %s' % read_counts(rgb, w, h),
                  waterfall_text(read_waterfall(rgb, w, h, lanes)),
                  zones_text(read_zones(rgb, w, h, lanes, weights))]
         shown = '\n'.join(part for part in parts if part) + '\n'

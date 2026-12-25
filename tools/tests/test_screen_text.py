@@ -546,10 +546,10 @@ class ZonedReadTest(unittest.TestCase):
         d = tempfile.mkdtemp()
         p, want = Path(d) / 's.ppm', Path(d) / 'want.txt'
         p.write_bytes(ppm(64, 48, bytes(canvas(64, 48))))
-        want.write_text('status: \nzone 0\n', encoding='utf-8')
+        want.write_text('status: \ncounts: \nzone 0\n', encoding='utf-8')
         self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
                          0)
-        want.write_text('status: \nzone 0\n  v x\n', encoding='utf-8')
+        want.write_text('status: \ncounts: \nzone 0\n  v x\n', encoding='utf-8')
         self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
                          1)
 

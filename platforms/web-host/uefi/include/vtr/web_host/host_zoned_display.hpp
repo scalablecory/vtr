@@ -3,7 +3,9 @@
 // sink, which this header gives it (display_of): the firmware's framebuffer
 // (platform::display()), a back buffer of its size and the sink itself from the page heap,
 // taken when the display opens, and canvas's paint
-// task beside the log's drain, with the status bar the text grid's status line would show.
+// task beside the log's drain, with the status bar the text grid's status line would show,
+// and the core's busy share beside the counts (<vtr/web_host/busy_meter.hpp>: the option
+// makes the run loop time its idle waits).
 // Without a display, without room for the back buffer, or with a screen under
 // canvas::zoned_sink's minimum, the console alone shows the log and says why.
 #pragma once
@@ -11,12 +13,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/web_host/busy_meter.hpp>
 #include <vtr/web_host/host_log.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 
@@ -123,6 +127,11 @@ public:
       line[at + from - end] = line[from];
     return {line.data(), used - (end - at)};
   }
+  // Gives the sink the core's busy share since the last call, when the host measures it.
+  void show_busy(time::instant now) noexcept {
+    if (const std::optional<std::uint8_t> share = busy_.read(web_host::host_busy_meter(), now))
+      sink_->busy(*share);
+  }
   // The paint task over the sink (with a display), its status from `status`.
   template <class Status>
   vtr::task<void> paint(exec::executor& ex, Status& status, io::cancel_token stop) {
@@ -137,6 +146,7 @@ private:
   sink_type* sink_ = nullptr;
   std::span<std::byte> sink_room_; // the sink's pages, while sink_ is set
   std::span<std::byte> back_;      // the back buffer's pages, likewise
+  web_host::busy_share busy_;      // the busy share's last reading (show_busy)
 };
 
 // With web::zoned_display, the event log's part draws the zoned screen.

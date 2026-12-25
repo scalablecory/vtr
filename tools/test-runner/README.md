@@ -71,7 +71,10 @@ architectures use the system QEMU on `PATH`.
 `screen_text.py --console [--status REGEX]` checks a host's event log
 (`text_grid::log_sink`) instead of `screen:` lines: the console's SGR-coloured log lines
 are the replay, and the status line is read back from the screendump and matched
-(`hello_web_qemu` calls its `check` this way).
+(`hello_web_qemu` calls its `check` this way). `screen_text.py --zones LANES:WEIGHTS`
+reads a zoned display (`canvas::zoned_sink`) back by the distances in
+`canvas/zoned_layout.hpp`: the status bar's text and its counts (`read_status`,
+`read_counts`: "N in flight   X% busy   M served"), each lane's bars and each zone's rows.
 
 **As a module.** The Python drivers of the network tests (`examples/web-app/tests/m1_test.py`,
 `interop_test.py`, the multiqueue and storage tests, `tools/netns/m1_lab.py`) import it:

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/canvas/text.hpp>
+#include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/log/logger.hpp>
@@ -880,6 +881,40 @@ TEST_CASE("zoned: the status bar shows the host's text and the counts") {
   CHECK(s.sink.stats().pixels_presented > before);
   CHECK_EQ(s.sink.served(), 1u);
   CHECK(s.sink.status_columns() >= 60u);
+}
+
+namespace {
+// The status bar's pixels of colour `ink` in its right part (the counts').
+std::size_t status_ink(const screen& s, std::uint32_t ink) {
+  std::size_t n = 0;
+  for (std::int32_t y = 0; y < layout::status_height - 1; ++y)
+    for (std::int32_t x = 1024 - layout::margin - layout::status_counts; x < 1024; ++x)
+      n += s.pixel(x, y) == ink ? 1 : 0;
+  return n;
+}
+} // namespace
+
+TEST_CASE("zoned: the status bar shows the busy share beside the counts once the host gives "
+          "one, at most 100%") {
+  screen s;
+  s.sink.status("host");
+  s.paint();
+  const std::size_t bright = status_ink(s, config.palette.text);
+  const std::size_t faint = status_ink(s, config.palette.text_faint);
+  CHECK_EQ(bright, text_ink("0") + text_ink("0")); // "0 in flight   0 served"
+  s.sink.busy(37);
+  s.paint();
+  CHECK_EQ(status_ink(s, config.palette.text), bright + text_ink("37"));
+  std::vector<std::uint32_t> pixels(128 * 16);
+  surface on(pixels, 128, 16, 128);
+  draw_text(on, 0, 0, "% busy   ", config.palette.text_faint);
+  const auto share =
+      static_cast<std::size_t>(std::count(pixels.begin(), pixels.end(), config.palette.text_faint));
+  CHECK(share > 0);
+  CHECK_EQ(status_ink(s, config.palette.text_faint), faint + share);
+  s.sink.busy(250);
+  s.paint();
+  CHECK_EQ(status_ink(s, config.palette.text), bright + text_ink("100"));
 }
 
 namespace {

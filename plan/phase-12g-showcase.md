@@ -2195,6 +2195,25 @@ line), each part's absence still proven by a footprint gate.
           ("timer, 180 ms left"). Later, not M5: fault toggles in lab builds only, h2 and
           h3 streams drawn inside their connection's bar, pause and rewind on the page,
           a memory gauge.
+      - [x] The busy share: with web::zoned_display the UEFI host's run loop runs over
+            `web_host::timed_idle` (`busy_meter.hpp`), which times each idle wait (the
+            halt) on the stack's clock, and the zoned status refresh gives the sink the
+            share of each second spent outside them (`busy_share`, rounded);
+            `zoned_sink::busy` draws "N in flight   X% busy   M served". A NIC with its
+            own run loop (Hyper-V's) leaves the meter unstarted, and the bar shows no
+            share, never 0. hello_web on QEMU reads "0 in flight   3% busy   51 served".
+            Bytes, hello_web against the merge base after item 6: kvm-x86_64 symbols
+            +1,479 (draw_status +959, the timed event loop +66 net); hello_web_events,
+            hello_minimal and web_app_uefi +0 from it. Tests: hello_web_twin's "the
+            display's busy share is the time outside the run loop's idle waits ...",
+            canvas_zoned_test's "the status bar shows the busy share ...",
+            hello_web_qemu's ZONED_COUNTS (screen_text's new `read_counts`).
+      - [ ] The causal chain: a start's parent is in its console and `/log` line ("(in
+            #N)"), but neither the display nor the dashboard's operations panel draws it,
+            nor highlights a selected request's chain.
+      - [ ] The QR code for `http://vtr.local`, a visitor's own request highlighted, boot
+            as the first screen's timeline, and what a live operation waits on: not
+            started (each needs drawing and state the sink lacks; the QR code an encoder).
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:
