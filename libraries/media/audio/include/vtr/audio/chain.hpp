@@ -46,7 +46,23 @@ concept has_form = requires(const T& source) {
   { source.form() } -> std::convertible_to<form>;
 };
 
-// An effect that is a description, as those of effects.hpp: the chain runs its `running`.
+// A whole sound in memory: an `audio_sample::sound`, or what has its `form()` and `samples`.
+template <class T>
+concept whole_sound =
+    has_form<T> && requires(const T& sound) { std::span<const float>(sound.samples); };
+
+// An effect that is a description, as those of effects.hpp and band.hpp, or of another
+// library: a few numbers that can be compared, with a `name()` for the text of a refusal, and
+// `at` if it has a pitch. The chain keeps its `running<Room>`, whose calls are `noexcept`:
+//
+//   std::expected<void, error> start(const T& how, double rate, unsigned channels)
+//       once, before the rest, with 1 to 10^7 frames a second and 1 to `Room` channels
+//   std::expected<void, error> change(const T& how)
+//       from the next frame, without a click; on an error the old one goes on
+//   void process(std::span<double> frames)
+//       1 to 64 whole frames, finite, changed in place to finite ones
+//   void settle()
+//       after every 64th frame of the sound: what is nearly nothing becomes 0
 template <class T>
 concept described = requires(const T& how) {
   typename T::template running<1>;

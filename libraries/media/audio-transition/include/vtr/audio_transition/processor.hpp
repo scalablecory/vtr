@@ -1,21 +1,20 @@
-// A structural change between two filter banks without a click: the processor plays an
-// active bank and, on `transition_to`, runs a separately prepared target bank beside it
-// (an optional warmup, publishing the source), then fades linearly from source to
-// target and makes the target active once the last fade frame commits. `cancel` fades
-// back to the source from the last published weight.
+// A structural change between two filter banks without a click: the processor plays an active bank
+// and, on `transition_to`, runs a separately prepared target bank beside it (an optional warmup,
+// publishing the source), then fades from source to target and makes the target active once the
+// last fade frame commits. `cancel` fades back to the source from the last published weight.
 //
-// Lifecycle (`phase`): unbound -> `bind` -> idle -> `transition_to` -> warming ->
-// fading -> idle (target now active); `cancel` from warming drops the target at once,
-// from fading goes through returning -> idle. A failure is sticky (phase failed)
-// until `reset` (resets only the active bank and releases the target) or `unbind`
-// (releases both banks, resetting neither). The active bank is borrowed until replaced
-// or unbound, the target from accepted admission until the fade or cancellation
-// completes; neither may be processed, reset, rebound or moved by the caller meanwhile.
-// Output frames commit whole; a bank may advance on a failed frame. Weights are linear
-// (not equal power) and sum to one; output is converted to float32 once, and values
-// beyond float32 fail rather than clip. No allocation.
+// Lifecycle (`phase`): unbound -> `bind` -> idle -> `transition_to` -> warming -> fading -> idle
+// (target now active); `cancel` from warming drops the target at once, from fading goes through
+// returning -> idle. A failure is sticky (phase failed) until `reset` (resets only the active bank
+// and releases the target) or `unbind` (releases both banks, resetting neither). The active bank is
+// borrowed until replaced or unbound, the target from accepted admission until the fade or
+// cancellation completes; neither may be processed, reset, rebound or moved by the caller
+// meanwhile. Output frames commit whole; a bank may advance on a failed frame. Weights are linear
+// and sum to one, unless the type says `shape::equal_power`; output is converted to float32 once,
+// and values beyond float32 fail rather than clip. No allocation.
 #pragma once
 #include <vtr/audio_process/cascade.hpp>
+#include <vtr/fmath/fmath.hpp>
 
 namespace vtr::audio_transition {
 // `busy`: a bind during a transition, a transition while one runs, or a second cancel;
@@ -72,10 +71,15 @@ enum class phase { unbound, idle, warming, fading, returning, failed };
 // configuration as the active bank, so nothing changes (the target is not borrowed).
 enum class admission { accepted, unchanged };
 // A transition's timing in frames: `warmup_frames` with both banks running and the
-// source published, then `fade_frames` (at least 2) of linear fade.
+// source published, then `fade_frames` (at least 2) of fade.
 struct options {
   std::size_t fade_frames = 2, warmup_frames = 0;
 };
+// How loud both banks are together during the fade, chosen by the processor's type. `linear`:
+// the weights sum to one, for two versions of one sound. `equal_power`: their squares do, for
+// two sounds that have nothing to do with each other, which linear weights make 3 dB softer
+// half way. Two like sounds are 3 dB louder there with it.
+enum class shape { linear, equal_power };
 // The doubles each of the two frame buffers needs (one per channel), and alignment.
 struct storage {
   std::size_t source, target;
@@ -103,7 +107,7 @@ inline std::expected<storage, error> requirements(std::size_t channels) noexcept
 // Bank&)`, `reset()` and `process(span<const float>, span<double>, budget)` returning
 // a `progress_type`. A cascade's wet stage must supply `ready` and `conflicts`, or the
 // cascade is never ready and always conflicts (cascade.hpp), and transitions are refused.
-template <class Bank>
+template <class Bank, shape Shape = shape::linear>
 class processor {
   static_assert(std::is_same_v<typename Bank::output_type, double>);
 
@@ -333,12 +337,17 @@ public:
                                                                static_cast<double>(length_ - 1);
         weight = phase_ == phase::returning ? return_weight_ * (1 - fraction) : fraction;
       }
+      double old = 1 - weight, fresh = weight;
+      if constexpr (Shape == shape::equal_power) {
+        old = fmath::cos(weight * (fmath::pi / 2));
+        fresh = fmath::sin(weight * (fmath::pi / 2));
+      }
       // Compute every channel before publishing, including range checks.
       for (std::size_t c = 0; c < channels_; ++c) {
         const double value =
-            weight == 0 ? work_.source[c]
-                        : (weight == 1 ? work_.target[c]
-                                       : (1 - weight) * work_.source[c] + weight * work_.target[c]);
+            weight == 0
+                ? work_.source[c]
+                : (weight == 1 ? work_.target[c] : old * work_.source[c] + fresh * work_.target[c]);
         if (!fmath::isfinite(value) || fmath::fabs(value) > std::numeric_limits<float>::max())
           return fail({error::output_overflow});
         work_.source[c] = value;
