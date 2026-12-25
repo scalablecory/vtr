@@ -57,12 +57,14 @@ using request_op_t = decltype(std::declval<E&>().request_started(
 
 namespace detail {
 
-// What a report names besides the outcome: the request's head, its peer, and the connection
-// the events follow it on (null: none, or events that follow no connection).
+// What a report names besides the outcome: the request's head, its peer, the connection
+// the events follow it on (null: none, or events that follow no connection), and its
+// HTTP/2 stream (0: none; logged_handler::stream_started).
 struct request_seen {
   const http::request_head* head;
   io::ipv6_address peer;
   connection_watch* conn = nullptr;
+  std::uint32_t stream = 0;
 };
 
 // `events.request_started` for `seen`: with its connection when the events take one.
@@ -76,7 +78,11 @@ template <class Events>
 // `events.request` for `seen`'s answer of `status`, likewise.
 template <class Events, class Op>
 void answered(Events& events, Op& op, const request_seen& seen, std::uint16_t status) noexcept {
-  if constexpr (requires { events.request(op, *seen.head, seen.peer, status, seen.conn); })
+  if constexpr (requires {
+                  events.request(op, *seen.head, seen.peer, status, seen.conn, seen.stream);
+                })
+    events.request(op, *seen.head, seen.peer, status, seen.conn, seen.stream);
+  else if constexpr (requires { events.request(op, *seen.head, seen.peer, status, seen.conn); })
     events.request(op, *seen.head, seen.peer, status, seen.conn);
   else
     events.request(op, *seen.head, seen.peer, status);
@@ -199,7 +205,7 @@ public:
   // Throws: what the handler throws (reported as a failure first).
   decltype(auto) operator()(const http::request& rq, http::response& rs,
                             const io::ipv6_address& peer) {
-    const detail::request_seen seen{&rq.head, peer, conn_};
+    const detail::request_seen seen{&rq.head, peer, conn_, stream_};
     using answer = decltype((*handler_)(rq, rs));
     // A plain route's throw comes from the call, a coroutine route's from the await.
     detail::request_report<Events> report(*events_, seen, rs, detail::started(*events_, seen));
@@ -239,7 +245,7 @@ public:
                          io::ipv6_address peer)
     requires(http::mixed_handler<Handler>)
   {
-    const detail::request_seen seen{&head, peer, conn_};
+    const detail::request_seen seen{&head, peer, conn_, stream_};
     detail::request_report<Events, Out> report(*events_, seen, out,
                                                detail::started(*events_, seen));
     co_await handler_->stream(head, body, out);
@@ -288,12 +294,27 @@ public:
       if (conn_ != nullptr)
         events_->response_written(*conn_);
   }
+  // The HTTP/2 server's hooks (http2's server.hpp, "Told"), with events that follow
+  // connections: the stream each call serves, which its report names, and each stream's
+  // response written whole, after which its held end waits for those bytes to be sent.
+  void stream_started(std::uint32_t stream) noexcept
+    requires requires(Events& e, connection_watch& c) { e.response_written(c, stream); }
+  {
+    stream_ = stream;
+  }
+  void response_written(std::uint32_t stream) noexcept
+    requires requires(Events& e, connection_watch& c) { e.response_written(c, stream); }
+  {
+    if (conn_ != nullptr)
+      events_->response_written(*conn_, stream);
+  }
 
 private:
   Handler* handler_;
   Events* events_;
   web::cause_source* causes_;        // set for each call when given; null: no route takes a cause
   connection_watch* conn_ = nullptr; // set in a with_connection copy; null: none
+  std::uint32_t stream_ = 0;         // the HTTP/2 stream of the next call; set by stream_started
 };
 
 // The handler a host serves: `Handler` wrapped in a logged_handler over `Events`, or, when

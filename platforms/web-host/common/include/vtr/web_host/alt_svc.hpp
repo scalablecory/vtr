@@ -173,6 +173,17 @@ public:
   {
     inner().response_written();
   }
+  // The HTTP/2 server's hooks, passed on (logged_handler::stream_started, response_written).
+  void stream_started(std::uint32_t stream) noexcept
+    requires requires(Handler& h) { h.stream_started(stream); }
+  {
+    inner().stream_started(stream);
+  }
+  void response_written(std::uint32_t stream) noexcept
+    requires requires(Handler& h) { h.response_written(stream); }
+  {
+    inner().response_written(stream);
+  }
 
 private:
   using held_type = std::conditional_t<follows, Handler, Handler*>;

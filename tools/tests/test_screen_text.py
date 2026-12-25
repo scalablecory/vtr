@@ -383,6 +383,25 @@ class ZonedLayoutTest(unittest.TestCase):
         zones, _, _ = st.zoned_layout(1280, 4000, 1, [1])
         self.assertEqual(zones[0][3], st.ZONE_LINES)
 
+    def test_the_distances_are_read_from_the_canvas_header(self):
+        # Each `inline constexpr std::int32_t` line of a header, by name; others are not.
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / 'zoned_layout.hpp'
+            header.write_text('// margin = 3;\n'
+                              'inline constexpr std::int32_t margin = 20;\n'
+                              'inline constexpr std::int32_t row_height = 21;\n'
+                              'constexpr int other = 5;\n')
+            self.assertEqual(st.load_layout(header), {'margin': 20, 'row_height': 21})
+        # The tree's header gives every distance zoned_layout and the readers use.
+        layout = st.load_layout()
+        for name in ('scale_width', 'status_height', 'caption_top', 'caption_height',
+                     'caption_gap', 'lane_pitch', 'waterfall_foot', 'margin', 'lane_names',
+                     'lane_counts', 'zones_top', 'zones_bottom', 'zone_gap', 'zone_header_top',
+                     'zone_header_height', 'zone_inset', 'row_height', 'mark_box'):
+            self.assertIn(name, layout)
+        self.assertEqual(st.LANE_TOP, 78)  # canvas_zoned_test's lanes_top at scale 1
+        self.assertEqual(st.TRACK_LEFT, 74)  # and its track_left
+
 
 class WaterfallReadTest(unittest.TestCase):
     """read_waterfall on a 1280x800 screen at scale 1, its lanes drawn by hand at
@@ -527,10 +546,10 @@ class ZonedReadTest(unittest.TestCase):
         d = tempfile.mkdtemp()
         p, want = Path(d) / 's.ppm', Path(d) / 'want.txt'
         p.write_bytes(ppm(64, 48, bytes(canvas(64, 48))))
-        want.write_text('status: \nzone 0\n', encoding='utf-8')
+        want.write_text('status: \ncounts: \nzone 0\n', encoding='utf-8')
         self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
                          0)
-        want.write_text('status: \nzone 0\n  v x\n', encoding='utf-8')
+        want.write_text('status: \ncounts: \nzone 0\n  v x\n', encoding='utf-8')
         self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
                          1)
 

@@ -10,9 +10,10 @@
 // evenly spaced (vtr::theme mixes its roles there, at compile time); it is not a model of
 // light adding, and would brighten the rim of a dark shape on a light ground instead.
 //
-// The tables: linear_of (256 entries of 16 bits) and srgb_of (4096 entries, indexed by a
-// linear value's top 12 bits, the nearest code). A code goes through both unchanged (the
-// test checks all 256). A program that blends nothing holds neither.
+// The tables: linear_of (256 entries of 16 bits) and srgb_of (1024 entries, indexed by a
+// linear value's top 10 bits), which srgb_code refines by a few comparisons against linear_of
+// to the code nearest the whole value. A code goes through both unchanged (the test checks
+// all 256). A program that blends nothing holds neither.
 #pragma once
 
 #include <array>
@@ -40,24 +41,54 @@ consteval std::array<std::uint16_t, 256> make_linear() noexcept {
 inline constexpr std::array<std::uint16_t, 256> linear_of = detail::make_linear();
 
 namespace detail {
-// For each 12-bit step of linear light (its middle: step * 16 + 8), the code whose linear
-// value is nearest.
-consteval std::array<std::uint8_t, 4096> make_srgb() noexcept {
-  std::array<std::uint8_t, 4096> out{};
+// Whether `linear` is nearer code + 1's linear value than code's (a tie stays at code).
+constexpr bool nearer_above(unsigned code, unsigned linear) noexcept {
+  return code < 255 && linear_of[code] + linear_of[code + 1] < 2 * linear;
+}
+// For each 10-bit step of linear light, the code nearest the step's lowest value (step * 64):
+// the nearest code of any value in the step is this one or a few above it.
+consteval std::array<std::uint8_t, 1024> make_srgb() noexcept {
+  std::array<std::uint8_t, 1024> out{};
   unsigned code = 0;
-  for (unsigned step = 0; step < 4096; ++step) {
-    const unsigned at = step * 16 + 8;
-    while (code < 255 && linear_of[code + 1] <= at)
+  for (unsigned step = 0; step < 1024; ++step) {
+    while (nearer_above(code, step * 64))
       ++code;
-    const bool up = code < 255 && linear_of[code + 1] - at < at - linear_of[code];
-    out[step] = static_cast<std::uint8_t>(up ? code + 1 : code);
+    out[step] = static_cast<std::uint8_t>(code);
   }
   return out;
 }
 } // namespace detail
 
-// The sRGB code nearest a linear value's top 12 bits (srgb_of[linear >> 4]).
-inline constexpr std::array<std::uint8_t, 4096> srgb_of = detail::make_srgb();
+// The sRGB code nearest a linear value's lowest value in its step of 64 (srgb_of[linear >>
+// 6]); srgb_code refines it to the value's own nearest code.
+inline constexpr std::array<std::uint8_t, 1024> srgb_of = detail::make_srgb();
+
+namespace detail {
+// The most codes above srgb_of's that a value in one step can be nearer: srgb_code's steps.
+// The nearest code only grows with the value, so each step's last value is its farthest.
+consteval unsigned most_steps_up() noexcept {
+  unsigned most = 0;
+  for (unsigned step = 0; step < 1024; ++step) {
+    const unsigned linear = step * 64 + 63;
+    unsigned code = srgb_of[step], up = 0;
+    while (nearer_above(code, linear)) {
+      ++code;
+      ++up;
+    }
+    most = up > most ? up : most;
+  }
+  return most;
+}
+inline constexpr unsigned srgb_steps_up = most_steps_up();
+} // namespace detail
+
+// The sRGB code whose linear value is nearest `linear` (0 to 65535; a tie takes the lower).
+[[nodiscard]] constexpr std::uint8_t srgb_code(unsigned linear) noexcept {
+  unsigned code = srgb_of[linear >> 6];
+  for (unsigned i = 0; i < detail::srgb_steps_up; ++i)
+    code += detail::nearer_above(code, linear) ? 1u : 0u;
+  return static_cast<std::uint8_t>(code);
+}
 
 // `under` with `over` laid on it at `coverage` (0: none, 255: all), each channel mixed in
 // linear light; colours are 0xRRGGBB. Coverage 0 gives `under` and 255 `over` exactly.
@@ -72,7 +103,7 @@ inline constexpr std::array<std::uint8_t, 4096> srgb_of = detail::make_srgb();
     const int a = linear_of[(under >> shift) & 0xffu];
     const int b = linear_of[(over >> shift) & 0xffu];
     const int linear = a + ((b - a) * static_cast<int>(coverage) + (b >= a ? 127 : -127)) / 255;
-    out |= std::uint32_t{srgb_of[static_cast<unsigned>(linear) >> 4]} << shift;
+    out |= std::uint32_t{srgb_code(static_cast<unsigned>(linear))} << shift;
   }
   return out;
 }

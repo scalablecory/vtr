@@ -8,5 +8,6 @@
 <section id="ntp"><h2><em>01</em> Time ensemble</h2><p id="n">Discovering independent NTP sources…</p><table id="s"></table></section>
 <section id="stab"><h2><em>02</em> Stability</h2><div id="t"></div><div class="charts"><figure><figcaption>Frequency deviation · ADEV / MDEV</figcaption><svg id="a" viewBox="0 0 360 200" role="img" aria-label="Frequency stability"></svg></figure><figure><figcaption>Time deviation · TDEV</figcaption><svg id="d" viewBox="0 0 360 200" role="img" aria-label="Time stability"></svg></figure></div></section>
 <section id="srv"><h2><em>03</em> Server</h2><div id="u"></div><table id="m"></table></section>
-<section id="log"><h2><em>04</em> Live event log</h2><pre id="l"></pre></section></main>
-<script src="/dashboard.js"></script><script src="/metrics.js"></script><script src="/log.js"></script></body></html>
+<section id="ops"><h2><em>04</em> Operations, last 4 s</h2><canvas id="wc" width="1000" height="160"></canvas><div class="zones"><pre id="z0"></pre><pre id="z1"></pre><pre id="z2"></pre></div></section>
+<section id="log"><h2><em>05</em> Live event log</h2><pre id="l"></pre></section></main>
+<script src="/dashboard.js"></script><script src="/metrics.js"></script><script src="/log.js"></script><script src="/waterfall.js"></script></body></html>

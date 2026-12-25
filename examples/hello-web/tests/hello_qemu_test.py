@@ -80,10 +80,10 @@ NTP's, under 3 s), and QEMU's screendump (through its monitor) is the text grid 
 console lines draw (tools/test-runner/screen_text.py's console replay), pixel for pixel, its status
 line read back and matched to STATUS_LINE (the clock's offset under a second shown, not "ntp not
 synchronized"). With web::zoned_display (the console's `display: WxH, zoned, ...` line) the
-screendump is read back instead (screen_text.read_zones): the status bar, the requests' lines ended
-with a check; then GET /log held open is a live line, and once closed the same line ends with a
-check. --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice
-beside it.
+screendump is read back instead (screen_text.read_zones): the status bar (its counts with the core's
+busy share, ZONED_COUNTS), the requests' lines ended with a check; then GET /log held open is a live
+line, and once closed the same line ends with a check. --save-screen PNG (or $VTR_SAVE_SCREEN_DIR)
+keeps the screendump, and a copy zoomed twice beside it.
 
 With --h3 too (hello_web_qemu: hello.cpp passes web::h3{}), after the certificate's checks:
 aioquic (h3_fetch.py, h3_client.py) GETs /, /items/1, /items/9, /metrics and the dashboard
@@ -165,6 +165,11 @@ STATUS_LINE = re.compile(
 ZONED_STATUS_LINE = re.compile(STATUS_LINE.pattern.replace(r'UTC  requests (\d+)  ', 'UTC  '))
 ZONED_STATUS_HEAD = re.compile(
     r'vtr  192\.168\.100\.\d+  (?P<utc>[0-2]\d:[0-5]\d:[0-5]\d) UTC(?P<rest>.*)…$')
+# The zoned status bar's right part (canvas's zoned_draw.cpp, draw_status: change both): the
+# operations in flight, the core's busy share (the host times its run loop's idle waits,
+# platforms/web-host/common/include/vtr/web_host/busy_meter.hpp; a whole percentage), the
+# requests served.
+ZONED_COUNTS = re.compile(r'\d+ in flight   (?P<busy>\d{1,3})% busy   \d+ served$')
 # The columns of " from SERVER" (either server the line may name: both are as long).
 STATUS_SERVER_COLUMNS = len(' from 192.168.100.1')
 # How far the status line's UTC may be behind the host's when read: the paint task's status
@@ -926,9 +931,13 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
     if not status.match(shown):
         return getattr(status, 'problem', None) or \
             'the status bar %r does not match %r' % (shown, status.pattern)
+    counts = st.read_counts(rgb, width, height)
+    busy = ZONED_COUNTS.match(counts)
+    if not busy or int(busy.group('busy')) > 100:
+        return 'the status bar\'s counts %r do not match %r' % (counts, ZONED_COUNTS.pattern)
     zones = st.read_zones(rgb, width, height, shape[3], shape[4])
-    print('hello_qemu: the status bar is %r; the zones:\n%s'
-          % (shown, st.zones_text(zones, ['Web', 'Network', 'Time'])))
+    print('hello_qemu: the status bar is %r, %r; the zones:\n%s'
+          % (shown, counts, st.zones_text(zones, ['Web', 'Network', 'Time'])))
     for row in zones[0]:
         if row and row['state'] == state and re.search(label, row['label']) and \
                 start in (None, row['start']):

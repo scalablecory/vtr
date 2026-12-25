@@ -75,7 +75,11 @@ serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
   (`http::fielded_handler`) adds the host's fields (Alt-Svc) to every response (decision
   0108 item 17); one with `alt_svc()` (`http2::alt_svc_handler`) has its value sent once
   per connection in an ALTSVC frame on stream 0 (RFC 7838 4), for the origin `https://`
-  and the first request's `:authority` (lower case, port 443 dropped). The handler's
+  and the first request's `:authority` (lower case, port 443 dropped). A handler with
+  `response_written(std::uint32_t)` is told each stream once its last frame has been
+  written to the transport (and with `stream_started(std::uint32_t)`, each call's stream
+  before it), so an event log can end a request when its answer is queued; a handler
+  without them compiles to the same code. The handler's
   response is an `http2::response`, which also takes an HPACK prepared set. Each request's
   head (method, path, authority, fields) and trailers are copied into its stream's
   `alloc::arena` over the composition's `alloc::arena_memory` (as `http`'s server: one of
@@ -340,6 +344,9 @@ Every limit is a template argument or a config value; the defaults:
   authority it cannot name skipped for the next request's, the authority length at its
   limit and one past, an empty value or no `alt_svc()` sending none, the peer's frame size
   at its limit and one past, an output buffer one octet short.
+- `http2_told_test` (1 case): a handler's `stream_started` before each call, and its
+  `response_written` per stream only after the write that carried its END_STREAM, the
+  small response told before the large one's last frame.
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
