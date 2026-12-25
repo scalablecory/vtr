@@ -2676,6 +2676,11 @@ Done:
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N75.** From the self-review of the `.local` names (2026-12-25): a script in
+  `tools/compliance/`, given an RFC's number and a word, prints each sentence that has the
+  word and a MUST, SHOULD or MAY, with its section; and `compliance.py` names the sections
+  with such a sentence that no row of the matrix cites. Today a MUST without a row is
+  reported by nothing, and one was missing from a question to the owner.
 - [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
   runs `git diff --check` on what is staged, and `tools/boards.py check` (10 s) when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
