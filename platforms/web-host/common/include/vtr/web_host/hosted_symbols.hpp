@@ -76,14 +76,14 @@ struct hosted_symbols {
     return table->application_at(offset_of(pc) - 1) ? web::frame_origin::application
                                                     : web::frame_origin::platform;
   }
-  // Where the call that returns to `pc` stands in the application's sources, from the line
-  // table behind the names; empty for a call that has nothing of the application's.
+  // Where the call that returns to `pc` stands, and that line's text, from the line table
+  // behind the names, which has the calls of the application's functions; empty for another.
   static web::frame_place place_at(std::uintptr_t pc, std::span<char> out) noexcept {
     const auto& lines = appended().lines();
     if (!lines || !in_program(pc))
       return {};
     const auto place = lines->place_at(offset_of(pc), out);
-    return {.inlined = place.inlined, .at = place.at, .source = place.source};
+    return {.at = place.at, .source = place.source};
   }
   // The demangled type name (std::type_info::name's mangled form), or `mangled` as is.
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {

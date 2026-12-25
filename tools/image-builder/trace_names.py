@@ -54,8 +54,7 @@ libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); litt
     call or the file changes; then the inlined call's difference and the file; the line's
     difference)
   inlined calls, 32 a block, numbered from 1: (the inlined call it stands in or 0, file,
-    line, twice the function plus 1 when it is one of the application's); the first number is
-    always smaller than the call's own
+    line, function); that number is always smaller than the call's own
   functions, then files, 16 a block: (length shared with the one before, length of the rest,
     the rest)
   source lines, one block: (file, line, length, the line's text); only of the application's
@@ -326,11 +325,10 @@ def part_of(rows, per_block):
 
 def encode_lines(calls, inlined, functions, files, sources=()):
     """The line table from calls [(offset it returns to, inlined call or 0, file, line)], inlined
-    calls [(the inlined call it stands in or 0, file, line, function, whether that is one of the
-    application's)], numbered from 1, the names (bytes) that the function and file numbers
-    mean, and the text of source lines [(file, line, bytes)]."""
+    calls [(the inlined call it stands in or 0, file, line, function)], numbered from 1, the
+    names (bytes) that the function and file numbers mean, and the text of source lines [(file,
+    line, bytes)]."""
     calls = sorted(calls)
-    inlined = [(i, file, line, 2 * function + mine) for i, file, line, function, mine in inlined]
 
     def call(i):
         at, inner, file, line = calls[i]
@@ -384,13 +382,11 @@ def symbolized(path, addresses):
     return [json.loads(line).get('Symbol') or [] for line in found.splitlines()]
 
 
-def application_places(path, application, functions, mine):
-    """[(return address, functions as `symbolized` gives them)] of the calls of the ELF at
-    `path` that have something of the application's: those in the functions at the addresses
-    `application`, and those where a function of the application's is inlined (`mine` tells
-    which are) into one of the platform's, such as a short handler into the router. Of the
-    functions inlined at a call only the application's are kept: the line is then always one
-    of the application's own, if the call is in its code at all.
+def application_places(path, application, functions):
+    """[(return address, [place])] of the calls in the functions at the addresses
+    `application` of the ELF at `path`, each where it stands in the function itself (not
+    where in a function inlined there): the error page names the function that a frame
+    returns to, and the line has to be one of that function's.
 
     An awaited coroutine has no call that it returns to, only its destroy function (or the
     cleanup function that stands in for it), which `symbols` looks up at the byte after its
@@ -402,12 +398,9 @@ def application_places(path, application, functions, mine):
     def held(at):
         i = bisect.bisect_left(starts, at) - 1
         return i >= 0 and at <= spans[i][1]
-    out = []
-    returns = return_addresses(path)
-    for a, chain in zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True):
-        inlined = [s for s in chain[:-1] if mine(s)]
-        if inlined or held(a):
-            out.append((a, inlined + chain[-1:]))
+    returns = [a for a in return_addresses(path) if held(a)]
+    out = [(a, chain[-1:]) for a, chain in
+           zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)]
     # Clang's cleanup function has no beginning of its own: another clone's is the same.
     # Of GCC's coroutines the symbolizer knows no file (declaring_files), so where it knows
     # none of any clone, the function's first line is taken.
@@ -425,11 +418,10 @@ def application_places(path, application, functions, mine):
     return out
 
 
-def lines(path, base, places=None, mine=lambda _: False, text=None):
+def lines(path, base, places=None, text=None):
     """The line table of the ELF at `path`, its offsets from the address `base`: every call's
-    place, or only those of `places` (application_places). `mine` tells which of the inlined
-    functions are the application's (application_test). `text` gives the source line of a call
-    (source_text), which the table then holds, unless two files of one name differ there."""
+    place, or only those of `places` (application_places). `text` gives the source line of a
+    call (source_text), which the table then holds, unless two files of one name differ there."""
     if places is None:
         returns = return_addresses(path)
         places = zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)
@@ -444,8 +436,7 @@ def lines(path, base, places=None, mine=lambda _: False, text=None):
         outer = 0
         for inner, s in zip(chain[-2::-1], chain[:0:-1]):
             name = functions.setdefault(inner['FunctionName'], len(functions))
-            outer = inlined.setdefault((outer, file_of(s), s['Line'], name, mine(inner)),
-                                       len(inlined) + 1)
+            outer = inlined.setdefault((outer, file_of(s), s['Line'], name), len(inlined) + 1)
         calls.append((at - base, outer, file_of(chain[0]), chain[0]['Line']))
         if text and 'FunctionName' in chain[0]:
             texts.setdefault(calls[-1][2:], set()).add(text(chain[0]))
@@ -454,7 +445,7 @@ def lines(path, base, places=None, mine=lambda _: False, text=None):
     functions, function_at = sorted_names(short_names(list(functions)))
     files, file_at = sorted_names(list(files))
     return encode_lines([(a, i, file_at[f], n) for a, i, f, n in calls],
-                        [(i, file_at[f], n, function_at[g], m) for i, f, n, g, m in inlined],
+                        [(i, file_at[f], n, function_at[g]) for i, f, n, g in inlined],
                         functions, files,
                         [(file_at[f], n, t.pop()) for (f, n), t in texts.items()
                          if len(t) == 1 and t != {b''}])
@@ -530,18 +521,6 @@ def classes(path, functions, sources, root=None):
         raise Unclassable('no function is declared in the application\'s sources (%s)' %
                           ', '.join(sorted(mine)))
     return with_clones(out, functions)
-
-
-def application_test(sources, root=None):
-    """A function that tells whether one of `symbolized`'s functions is the application's:
-    declared in one of `sources`, as `classes` asks of a whole function."""
-    mine = {os.path.realpath(s) for s in sources}
-    root = os.path.realpath(root) if root else None
-
-    @functools.lru_cache(maxsize=None)
-    def ours(file):
-        return is_source(os.path.realpath(file), mine, root)
-    return lambda s: ours(s['StartFileName'] or s['FileName'])
 
 
 def coroutine_base(mangled):
@@ -620,29 +599,49 @@ def appended(data, path=None, sources=(), root=None, with_lines=False):
 
 def tables(elf, path, sources, root, base, with_lines):
     """The name table (`table`) and the line table behind it: every call's place
-    `with_lines`, else, when `sources` class the functions, those of the application's code
-    alone (application_places: a few hundred bytes), which web's error page shows. No line
-    table when it would be empty."""
-    if not sources:
-        names = table(elf, path, base=base)
-        return followed(names, lines(path, base)) if with_lines else names
-    functions, _, _, _ = symbols(elf)
-    application = classes(path, functions, sources, root)
-    names = table(elf, path, base=base, application=application)
-    mine = application_test(sources, root)
+    `with_lines`, else, when `sources` class the functions, the places in the application's
+    functions alone, with the text of those lines (hello-web's: under a kilobyte), which web's
+    error page shows. No line table when it would be empty."""
+    names = table(elf, path, sources, root, base)
     if with_lines:
-        return followed(names, lines(path, base, mine=mine))
-    places = application_places(path, application, functions, mine)
+        return followed(names, lines(path, base))
+    if not sources:
+        return names
+    functions, _, _, _ = symbols(elf)
+    places = application_places(path, classes(path, functions, sources, root), functions)
     if not places:
         return names
-    return followed(names, lines(path, base, places, mine, source_text(sources, root)))
+    return followed(names, lines(path, base, places, source_text(sources, root)))
+
+
+def excerpt(row):
+    """The source line `row` as the error page shows it: its words with one space between
+    them, "..." at an end where the statement goes on in another line, or where the text is
+    cut at MAX_SOURCE bytes. Where it goes on is told by the brackets and the last character,
+    with strings and a closing comment left out."""
+    row = ' '.join(row.split())
+    code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '0', row)
+    code = re.sub(r'\s*(?://.*|/\*[^*]*\*/)$', '', code)
+    depth = lowest = 0
+    for c in code:
+        depth += (c in '([') - (c in ')]')
+        lowest = min(lowest, depth)
+    if not code:
+        return row.encode('utf-8')[:MAX_SOURCE].decode('utf-8', 'ignore').encode('utf-8')
+    before = '... ' if lowest < 0 else ''
+    goes_on = depth > lowest or code[-1] not in ';{}):'
+    out = (before + row).encode('utf-8')
+    if len(out) + 4 * goes_on > MAX_SOURCE:
+        cut = out[:MAX_SOURCE - 4].decode('utf-8', 'ignore').rstrip()
+        return cut.encode('utf-8') + b' ...'
+    return out + b' ...' * goes_on
 
 
 def source_text(sources, root=None):
     """A function that gives the text (bytes) of the source line where a call stands (one of
-    `symbolized`'s functions): of a file of `sources` alone (is_source), without its
-    indentation and cut at MAX_SOURCE; empty for another file. A row of application_places for
-    a coroutine's start, which is no call, has none either."""
+    `symbolized`'s functions), as `excerpt` cuts it: of a file of `sources` alone
+    (is_source), empty for another. A row of application_places for a coroutine's start,
+    which is no call, has none either."""
     root = os.path.realpath(root) if root else None
 
     @functools.lru_cache(maxsize=None)
@@ -655,8 +654,7 @@ def source_text(sources, root=None):
 
     def text(s):
         rows = read(s['FileName']) if 'FunctionName' in s else []
-        row = ' '.join(rows[s['Line'] - 1].split()) if s['Line'] <= len(rows) else ''
-        return row.encode('utf-8')[:MAX_SOURCE].decode('utf-8', 'ignore').encode('utf-8')
+        return excerpt(rows[s['Line'] - 1]) if s['Line'] <= len(rows) else b''
     return text
 
 
@@ -665,11 +663,10 @@ def followed(names, line_table):
     return names[:7] + bytes([names[7] | LINES_FOLLOW]) + names[8:] + line_table
 
 
-def table(elf, path=None, sources=(), root=None, base=None, application=None):
+def table(elf, path=None, sources=(), root=None, base=None):
     """The table of the ELF image `elf` (bytes), its offsets from `base`, or from
     `__image_start` when that is None; classed when `sources` (the application's, under the
-    tree `root`) are given, from the debug information of the same ELF at `path`, or by
-    `application`, what `classes` said."""
+    tree `root`) are given, from the debug information of the same ELF at `path`."""
     functions, types, image_start, _ = symbols(elf)
     if base is not None:
         image_start = base
@@ -680,10 +677,10 @@ def table(elf, path=None, sources=(), root=None, base=None, application=None):
     rows = [(a - image_start, functions[a][0], n) for a, n in zip(starts, names)]
     type_at = sorted(a for a in types if a >= image_start)
     tnames = type_names([types[a] for a in type_at])
+    application = None
     if sources:
-        application = classes(path, {a: functions[a] for a in starts}, sources, root)
-    if application is not None:
-        application = {a - image_start for a in application}
+        kept = {a: functions[a] for a in starts}
+        application = {a - image_start for a in classes(path, kept, sources, root)}
     return encode(rows, [(a - image_start, n) for a, n in zip(type_at, tnames)], application)
 
 
@@ -702,15 +699,16 @@ def fixture():
 def lines_fixture():
     """The line table throw_trace_lines_test reads (libraries/core/throw-trace/tests/
     throw_trace_lines_test.cpp checks these rows: change both): 100 calls that return to
-    0x10 * (i + 1), 41 inlined calls, every fifth inside the one before, the first of
-    every three of a function of the application's, 21 functions, the last with a name of 255
-    bytes, and three files."""
+    0x10 * (i + 1), 41 inlined calls, every fifth inside the one before, 21 functions, the last
+    with a name of 255 bytes, three files, and the text of three lines: of the calls that
+    return to 0x10 (a.cpp:100) and 0x50 (ab.hpp:128), and one of no call before them."""
     calls = [(0x10 * (i + 1), 0 if i % 4 == 0 else 1 + i % 41, i % 3, 100 + i * 7 % 50)
              for i in range(100)]
-    inlined = [(n - 1 if n % 5 == 0 else 0, n % 3, 1000 + n, n % 21, n % 3 == 1)
-               for n in range(1, 42)]
+    inlined = [(n - 1 if n % 5 == 0 else 0, n % 3, 1000 + n, n % 21) for n in range(1, 42)]
     functions = [b'ns::f%02d(...)' % i for i in range(20)] + [b'n' * MAX_NAME]
-    return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'])
+    return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'],
+                        [(0, 7, b'no call();'), (0, 100, b'throw oops{};'),
+                         (1, 128, b'take(db, 9);')])
 
 
 def append_to(argv):

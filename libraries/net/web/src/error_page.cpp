@@ -219,11 +219,8 @@ struct naming {
   [[nodiscard]] frame_place place(std::uintptr_t pc, std::span<char> out) const noexcept {
     return symbols.place_at != nullptr ? symbols.place_at(pc, out) : frame_place{};
   }
-  // Whether the frame is the application's, or has one of its functions inlined.
   [[nodiscard]] bool application(std::uintptr_t pc) const noexcept {
-    char room[line_room];
-    return marked && (origin(symbols, pc) == frame_origin::application ||
-                      !place(pc, std::span<char>(room)).inlined.empty());
+    return marked && origin(symbols, pc) == frame_origin::application;
   }
   // The name of the function holding `pc`, into `out`, and pc's offset in it.
   std::string_view function(std::uintptr_t pc, bool awaited, std::span<char> out,
@@ -234,40 +231,29 @@ struct naming {
 };
 
 // The name of a frame and, for one of the application's (`mine`), its place. The layout
-// leaves out what only the plain text needs: the offset, and which function of the
-// platform's one of the application's is inlined into.
+// leaves out the offset, which only the plain text needs.
 [[gnu::noinline]] void write_name(page& p, std::uintptr_t frame, bool awaited, bool mine,
                                   const naming& names) noexcept {
   char buffer[line_room];
   char digits[24];
   const std::span<char> room(buffer);
   const std::uintptr_t pc = frame + (awaited ? 1 : 0);
-  frame_place place = mine ? names.place(pc, room) : frame_place{};
-  const bool inlined = !place.inlined.empty();
-  if (inlined) {
-    p.strong(place.inlined);
-    p.raw(" at ");
+  std::uintptr_t offset = 0;
+  const std::string_view fn = names.function(pc, awaited, room, offset);
+  if (fn.empty() && p.markup)
+    p.text(number(frame, 16, digits));
+  else if (mine)
+    p.strong(fn);
+  else
+    p.text(fn);
+  // The name is written: its room is free for the place.
+  const frame_place place = mine ? names.place(pc, room) : frame_place{};
+  if (!place.at.empty()) {
+    p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
     p.strong(place.at);
-    if (!p.markup)
-      p.raw(", inlined into ");
-    place.at = {}; // written, so its room is free
-  }
-  if (!inlined || !p.markup) {
-    std::uintptr_t offset = 0;
-    const std::string_view fn = names.function(pc, awaited, room.subspan(place.at.size()), offset);
-    if (fn.empty() && p.markup)
-      p.text(number(frame, 16, digits));
-    else if (mine)
-      p.strong(fn);
-    else
-      p.text(fn);
-    if (!place.at.empty()) {
-      p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
-      p.strong(place.at);
-    } else if (!awaited && !p.markup && !fn.empty()) {
-      p.raw("+");
-      p.raw(number(offset, 16, digits));
-    }
+  } else if (!awaited && !p.markup && !fn.empty()) {
+    p.raw("+");
+    p.raw(number(offset, 16, digits));
   }
   if (!awaited && !place.source.empty()) {
     p.raw(p.markup ? "<code>" : "\n       ");

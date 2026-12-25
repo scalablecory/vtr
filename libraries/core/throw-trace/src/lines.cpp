@@ -129,9 +129,7 @@ line_table::inlined(std::uint32_t number) const noexcept {
   inlined_call call;
   for (std::uint32_t i = 0; i <= (number - 1) % rows_per_block; ++i) {
     call.at = {.inlined = rows.number(), .file = rows.number(), .line = rows.number()};
-    const std::uint32_t function = rows.number();
-    call.function = function >> 1;
-    call.application = (function & 1U) != 0;
+    call.function = rows.number();
   }
   if (rows.past || call.at.inlined >= number)
     return std::nullopt;
@@ -165,13 +163,10 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
 [[gnu::cold]] line_table::named_place line_table::place_at(std::uint32_t offset,
                                                            std::span<char> out) const noexcept {
   std::optional<position> at = call_returning_to(offset);
-  std::optional<inlined_call> in; // the application's function that `at` lies in, once found
   // Each inlined call stands in one with a smaller number (inlined checks it), so this ends.
   while (at && at->inlined != 0) {
-    in = inlined(at->inlined);
-    if (in && in->application)
-      break;
-    at = in ? std::optional(in->at) : std::nullopt;
+    const std::optional<inlined_call> call = inlined(at->inlined);
+    at = call ? std::optional(call->at) : std::nullopt;
   }
   if (!at)
     return {};
@@ -184,11 +179,7 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
     return {};
   out[name] = ':';
   std::reverse_copy(digits, digits + count, out.begin() + static_cast<std::ptrdiff_t>(name + 1));
-  const std::size_t size = name + 1 + count;
-  return {.inlined =
-              at->inlined != 0 ? function(in->function, out.subspan(size)) : std::string_view(),
-          .at = {out.data(), size},
-          .source = source(at->file, at->line)};
+  return {.at = {out.data(), name + 1 + count}, .source = source(at->file, at->line)};
 }
 
 // The text of a line, or empty: the part's rows one after the other, since it has only those

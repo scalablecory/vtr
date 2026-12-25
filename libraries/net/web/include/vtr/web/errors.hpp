@@ -54,12 +54,10 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // (web_host::image_symbols: "build <id> at 0x<start>"), which the page prints as its
 // "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
-// which the page marks: application frames with a `*` (shaded in HTML); in HTML the
-// platform's are muted, and two or more of them in a row folded; and `place_at(pc, out)`,
-// where the call that returns to `pc` stands in the application's sources (`frame_place`),
-// which the page shows after the name of an application's frame; a frame of the platform's
-// into which one of the application's functions is inlined counts as the application's, that
-// function named first. For an awaited coroutine the page asks with the byte after its destroy
+// which the page marks: application frames with a `*` (shaded in HTML, where the platform's
+// are folded); and `place_at(pc, out)`, where the call that returns to `pc` stands in the
+// application's sources (`frame_place`), which the page shows with the name of an
+// application's frame. For an awaited coroutine the page asks with the byte after its destroy
 // function's start: the line where the coroutine begins.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
@@ -75,11 +73,9 @@ concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::ui
 enum class frame_origin : std::uint8_t { unclassed, platform, application };
 
 // Where a frame stands in the application's sources (a source's `place_at`): the file and
-// line, "hello.cpp:104", empty when the source does not know; and, when the compiler inlined a
-// function of the application's there, that function, in which the line then lies; and the
-// text of the line, empty when the source does not have it.
+// line, "hello.cpp:104", empty when the source does not know; and the text of the line, empty
+// when the source does not have it.
 struct frame_place {
-  std::string_view inlined;
   std::string_view at;
   std::string_view source;
 };

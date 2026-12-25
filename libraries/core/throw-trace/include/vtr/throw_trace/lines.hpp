@@ -27,18 +27,15 @@ public:
     std::uint32_t file = 0;
     std::uint32_t line = 0;
   };
-  // An inlined call: where it stands, which function was inlined there, and whether that is
-  // one of the application's (never in a table written without the application's sources).
+  // An inlined call: where it stands, and which function was inlined there.
   struct inlined_call {
     position at;
     std::uint32_t function = 0;
-    bool application = false;
   };
-  // A place as text, "hello.cpp:104", and the application's function inlined there that it
-  // lies in, or empty when it lies in the function that holds the call; and the line's own
-  // text, without its indentation, in the table: empty when the table does not have it.
+  // A place as text, "hello.cpp:104", and the line's own text as the table holds it (without
+  // its indentation; "..." where the statement goes on in another line), empty when it does
+  // not.
   struct named_place {
-    std::string_view inlined;
     std::string_view at;
     std::string_view source;
   };
@@ -61,11 +58,9 @@ public:
   // to its size); empty when there is none.
   [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
-  // Where the call that returns to `offset` stands for a reader of the application's sources:
-  // in the innermost of the application's functions inlined there, else in the function that
-  // holds the call; what else is inlined there is passed over. Name and place lie in `out`, the
-  // function's cut to what the place leaves. All are empty when the table has no such call or
-  // `out` is too short for the place.
+  // Where the call that returns to `offset` stands in the function that holds it, not in one
+  // inlined there. `at` lies in `out`, `source` in the table. Both are empty when the table has
+  // no such call or `out` is too short for all of `at`.
   [[nodiscard]] named_place place_at(std::uint32_t offset, std::span<char> out) const noexcept;
 
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
