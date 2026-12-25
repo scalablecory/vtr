@@ -208,6 +208,14 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   each name across the tree first and fix them in one pass, not one build error at a
   time; then run `tools/check-deps/docs_check.py` for stale paths in documents, before
   `ci.sh deps`.
+- Before changing what a program prints (console lines, display rows), grep its old
+  lines across every consumer: the twins, the `.py` script tests, the drivers under
+  `tools/` (`tools/hyperv/hv_hello.py`, `tools/test-runner/screen_text.py`), `.out` files
+  and `USAGE.md` output blocks.
+- A changed `platforms/web-host` header is consumed by the web app as well as hello-web:
+  at the first build, build `vtr/web-app/all`, `vtr/hello-web/all` and each image preset's
+  images, and a host without the option you changed (a header that includes the option's
+  code breaks it).
 - Before a long mutation selection with an affected frame-budget oracle, check its
   clean frame selectors and verify that the claimed growth fault exceeds the unchanged
   cap on the effective compiler. A smaller frame can make an old perturbation fit;
@@ -323,8 +331,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit. A record starts as `proposed`, subject to `plan/rules.md` item 6's
   `auto-accepted` and active-goal delegation provisions. Number it as the brief reserves,
-  else take one with `tools/decisions.py reserve`; say the number in your report (the lead
-  renumbers at merge).
+  else take one with `tools/decisions.py reserve`, never a free number from the directory,
+  and check it against origin's `plan/claims.md` before your report; say the number in
+  your report (the lead renumbers at merge).
 
 ## Commits and gates
 
