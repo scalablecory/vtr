@@ -1,0 +1,147 @@
+[
+  {
+    "file": "examples/website/make_site.py",
+    "from": "    for path in re.findall(re.escape(REPOSITORY) + r'/blob/main/([^\"#]+)', page):",
+    "to": "    for path in re.findall(re.escape(REPOSITORY) + r'/blob/main/([^\"#]+)', page)[:0]:",
+    "test": "website_make_test",
+    "why": "a link to a file that the repository no longer has is refused"
+  },
+  {
+    "file": "examples/website/make_site.py",
+    "from": "    if names != set(known):",
+    "to": "    if names - set(known):",
+    "test": "website_make_test",
+    "why": "a value that the page no longer uses is refused, as is a name without a value"
+  },
+  {
+    "file": "examples/website/make_site.py",
+    "from": "    if known:\n        raise Stale('hello.cpp no longer has '",
+    "to": "    if known and False:\n        raise Stale('hello.cpp no longer has '",
+    "test": "website_make_test",
+    "why": "words about a line that hello.cpp no longer has are refused"
+  },
+  {
+    "file": "examples/website/make_site.py",
+    "from": "        if 'rows' in line and not found:",
+    "to": "        if 'rows' in line and not found and False:",
+    "test": "website_make_test",
+    "why": "a new recording without the rows that a line is about is refused"
+  },
+  {
+    "file": "examples/website/make_site.py",
+    "from": "(guess - corner), 2, corner))[2]",
+    "to": "(guess - corner), 2, corner))[1]",
+    "test": "website_make_test",
+    "why": "a row of a PNG with the fourth filter is read"
+  },
+  {
+    "file": "examples/website/make_site.py",
+    "from": "(left, top + i * high, wide, high)",
+    "to": "(left, top + (i + 1) * high, wide, high)",
+    "test": "website_make_test",
+    "why": "a line's place is that of its text"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  const wanted = paused || chosen || !started ? still : moving;",
+    "to": "  const wanted = chosen || !started ? still : moving;",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "Pause stops the recording"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  if (chosen && !oneColumn.matches) bringIntoView();",
+    "to": "  if (chosen && !oneColumn.matches && false) bringIntoView();",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the screen is whole beside the last line in a low window"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "    own.push(lightnessOf(color));",
+    "to": "    own.push(lightnessOf(\"#ff0000\"), lightnessOf(color));",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the gray strip is of the slider's own colors"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": "  .glass img { max-height: 40vh; object-fit: contain; }",
+    "to": "  .glass img { object-fit: contain; }",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "in one column the screen leaves the lines more than half of the window"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": "  grid-template-columns: minmax(0, 1fr) min(60.5%, 72vh * 1.6);",
+    "to": "  grid-template-columns: minmax(0, 1fr) 60.5%;",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "in two columns the screen is no higher than a low window"
+  },
+  {
+    "file": "examples/website/page/index.html",
+    "from": "    <p class=\"live running\" hidden><strong>This page is running vtr.",
+    "to": "    <p class=\"live running\"><strong>This page is running vtr.",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the page does not say that it runs vtr before the module has come"
+  },
+  {
+    "file": "examples/website/page/index.html",
+    "from": "    <a class=\"tag\" href=\"#notice\">",
+    "to": "    <a class=\"tag\" href=\"#whole\">",
+    "test": "website_make_test",
+    "why": "the marker in the header leads to the disclaimer"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  if (chosen && oneColumn.matches) chosen.after(answer);",
+    "to": "  if (chosen && oneColumn.matches && false) chosen.after(answer);",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "on a telephone the words stand under the line that was chosen"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  studio.href = `${studioPage}#${module.ask(\"link\")}`;",
+    "to": "  studio.href = `${studioPage}#`;",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "the studio opens with the color that the page has"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": "font-size: 0.875rem; overflow-wrap: anywhere; }",
+    "to": "font-size: 0.875rem; }",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "a long name does not make the page wider than a telephone"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": ".try pre { background: var(--raised); color: var(--text);",
+    "to": ".try pre { background: var(--raised); color: var(--outline);",
+    "test": "website_page_test",
+    "preset": "wasm",
+    "why": "a text that is too faint is found"
+  },
+  {
+    "file": "examples/website/page/site.css",
+    "from": ".top :focus-visible { outline-color: var(--on-accent); }",
+    "to": ".top :focus-visible { outline-color: var(--focus); }",
+    "test": "website_keys_test",
+    "preset": "wasm",
+    "why": "the ring is seen on the band, which has its color"
+  },
+  {
+    "file": "examples/website/page/site.js",
+    "from": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)} degrees`);",
+    "to": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)}`);",
+    "test": "website_keys_test",
+    "preset": "wasm",
+    "why": "a screen reader gets the hue with its unit"
+  }
+]

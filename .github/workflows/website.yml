@@ -1,0 +1,47 @@
+name: website
+# Builds the website (examples/website/README.md), tests it in a browser and publishes it on
+# GitHub Pages. Started by hand alone: Actions, website, Run workflow. It publishes nothing
+# before Settings, Pages, Source is "GitHub Actions" (decision 0258).
+on: workflow_dispatch
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false # a publication that has begun ends
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/setup-github.sh
+      # The runner has Chrome, and tools/browser/browser.py looks for Playwright's shell. Without
+      # a browser the tests skip, which check.py takes for a failure.
+      - name: Give the tests the runner's Chrome
+        run: |
+          shell="$HOME/.cache/ms-playwright/chromium_headless_shell-runner/chrome"
+          mkdir -p "$shell"
+          ln -s "$(command -v google-chrome)" "$shell/chrome-headless-shell"
+      - run: tools/check.py test website_colors_runs,website_make_test -p linux-clang
+      - run: tools/check.py build -p wasm website
+      - run: tools/check.py test website_page_test,website_keys_test,theme_studio_page_test,theme_studio_keys_test -p wasm
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: build/wasm/vtr/website/site/vtr
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write # Pages checks with it which workflow it is that publishes
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,79 @@
+# website
+
+The project's website: static files for GitHub Pages, which nothing else depends on
+(decision 0258). The first page has hello-web's program beside the recorded screen of the
+machine that boots from it; `theme-studio/` is the [theme studio](../theme-studio/README.md),
+as its own build makes it.
+
+- A line of the program, when it is chosen, shows on the recorded screen what it did, in a
+  sentence, and how much of the image its part is.
+- A slider gives the page another color. vtr's theme library, compiled to WebAssembly, works
+  out the rest in the browser, and the studio opens with that color.
+- Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
+  system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
+  "The whole program", and nothing can be chosen or dragged; the studio says that it needs
+  them.
+- No request to another host, no cookie, nothing stored.
+
+## Build and open it
+
+```sh
+tools/check.py build -p wasm website
+python3 -m http.server --directory build/wasm/vtr/website/site
+```
+
+Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub serves a
+project's pages below its name. The folder is the whole site, and any server of plain files
+will do.
+
+The first page is 877 KB as the files are, 815 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 62 KB. The picture of an
+error page (57 KB) and the studio's module for the slider (508 KB, 104 when compressed)
+come when the page is scrolled to them.
+
+## What is read from the tree
+
+`make_site.py` fills `page/index.html` in: the program, the root README's license, the
+image's sizes, the recording's date and speeds. It reads the recording's last frame with
+`tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what
+it says. When something is not there or has changed its shape, it says what and makes
+nothing.
+
+- **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
+- **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
+  refused; take another expression, or say why it is not seen.
+- **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
+
+The page's own sentences are checked by nobody but their readers: read them again when
+hello-web changes.
+
+## Publish it
+
+`.github/workflows/website.yml` builds the site on GitHub, tests it there and publishes it. A
+person starts it: Actions, website, Run workflow, on `main`. It needs one setting, once:
+Settings, Pages, Source: "GitHub Actions".
+
+## Files
+
+- `page/index.html`, `page/site.css`, `page/site.js`: the first page, with `{{names}}` to
+  fill in.
+- `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
+- `make_site.py`: makes the site.
+- `colors.cpp`: the theme; `colors.css` is what it prints.
+
+## Tests
+
+- `website_make_test`: the page from this tree has the whole program, all sizes, the
+  license and one disclaimer; each kind of thing that is missing is refused; the pictures'
+  format.
+- `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
+- `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
+  chosen, the recording stopped and started, the contrast of every text in light, in dark
+  and over the hues, the way into the studio, a snippet copied and pasted there, that a
+  chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
+  pixels wide, what is asked for from where, the links.
+- `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
+  is seen, and what the browser tells a screen reader.
+
+Not tested: another browser than Chromium's, a real screen reader, and the fonts of other
+systems, with which lines break elsewhere. Mutations are in `tests/mutations.json`.

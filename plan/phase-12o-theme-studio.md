@@ -138,12 +138,21 @@ Claude's reading:
   - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
     rather than RGB-snapped colors."
 
-  Claude's reading of the last one: the colors are written as derived, before any rounding
-  to 8 bits, and the checks run on the values as written. Of the one before it: the theme
-  library supports these colors, and not the page alone; Rec. 2100 includes light above a
-  page's white. Names, hex values and the snippet keep the true color while a color-blind
-  view is on. Two choices of the lead's went with it: a limit at Display P3, and HDR's
-  brightness unused.
+  The owner (2026-12-25): "update theme studio to have a permanently visible scroll bar.
+  right now it shows and hides depending on content, and that available width change in
+  the page moves everything around in a weird way as the content dynamically adds enough
+  to overflow the page."
+  - [x] The page's scroll bar is always there (`theme_studio_page_test`). Claude's
+    reading: what else moved for such a reason stays, too: the field, under the row of
+    colors when it gets a bar of its own; "Paste" and "Copy", beside "Does not compile
+    yet" and "Copied".
+
+  Claude's reading of the wish for oklch: the colors are written as derived, before any
+  rounding to 8 bits, and the checks run on the values as written. Of the one before it:
+  the theme library supports these colors, and not the page alone; Rec. 2100 includes
+  light above a page's white. Names, hex values and the snippet keep the true color while
+  a color-blind view is on. Two choices of the lead's went with it: a limit at Display P3,
+  and HDR's brightness unused.
 
   From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
   to drag and a page that wears the theme, stays:

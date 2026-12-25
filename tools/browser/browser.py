@@ -16,7 +16,7 @@ WINDOWS = '/mnt/c/Windows/System32/'
 # --headless=new: without it msedge.exe would open a window.
 OPTIONS = ('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
            '--disable-background-networking', '--disable-component-update', '--disable-sync',
-           '--disable-extensions', '--mute-audio', '--hide-scrollbars')
+           '--disable-extensions', '--mute-audio')
 # The color profile of a screen: a page sees it as the media feature color-gamut.
 SCREENS = {'srgb': 'srgb', 'p3': 'display-p3-d65'}
 
@@ -117,6 +117,8 @@ def command(browser, inside, url, shot, size, screen=None, tools=None):
              '--window-size=%d,%d' % size]
     if screen:
         argv.append('--force-color-profile=' + SCREENS[screen])
+    if shot:  # a page that is tested has them, with the room that they take
+        argv.append('--hide-scrollbars')
     if tools:
         site = '/'.join(url.split('/')[:3])
         return [*argv, '--remote-debugging-port=0', '--remote-allow-origins=' + site, url]
