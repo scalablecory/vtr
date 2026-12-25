@@ -45,11 +45,12 @@ vtr_example(NAME gpsdo_dac SOURCES examples/gpsdo_dac.cpp DEPS gpsdo clocksim se
   OUTPUT examples/gpsdo_dac.out)
 vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_timer.out)
-vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
-  OUTPUT examples/gpsdo_trouble.out)
-if(CMAKE_CROSSCOMPILING_EMULATOR) # only built: emulated, it runs for over a minute
+if(CMAKE_CROSSCOMPILING_EMULATOR) # only built: emulated, each runs for over a minute
+  vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim)
   vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim)
 else()
+  vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
+    OUTPUT examples/gpsdo_trouble.out)
   vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim
     OUTPUT examples/gpsdo_days.out)
 endif()
