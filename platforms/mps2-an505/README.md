@@ -20,6 +20,8 @@ in the code SRAM. This directory is the composition root; the machine is `hal/co
   (decisions 0040 and 0113 item 6): one region, every byte from the end of .bss to the
   bottom of the main stack, from `link.ld`'s symbols, installed by `startup.cpp` after
   the .bss is cleared.
+- `../uefi-common/src/trace.cpp` (shared with every no-OS platform): `print_trace()`,
+  linked only into an image that calls it. A panic prints no trace.
 - `link.ld`: code and read-only data at 0x10000000 (code SRAM, Secure alias). Data and
   .bss start at 0x38000000 (SSRAM2, Secure alias, 2 MiB); the main stack takes the top
   16 KiB, and the system pages (`__pages_start`, `__pages_end`, `__pages_bytes`) all

@@ -156,8 +156,10 @@ extern "C" reason __gxx_personality_v0(int state, exception_header* header,
       return verdict.code;
     }
     if (verdict.code == reason::install_context) {
-      return !verdict.cleanup || vtr::cxxabi::begin_cleanup(header) ? verdict.code
-                                                                    : reason::failure;
+      if (verdict.cleanup) {
+        vtr::cxxabi::begin_cleanup(header);
+      }
+      return verdict.code;
     }
     if (verdict.code != reason::continue_unwind) {
       return reason::failure;

@@ -54,6 +54,9 @@ generic over a `regs` bus, so the host tests run them against simulated register
   `interrupt_source`, `enable_line`, `lines`, `empty_claims`) and `detail::claim_all`, the
   claim loop bounded at 1023 claims, generic over the claim read.
 - `src/machine.cpp`: the machine: traps, time, idle, the PMP stack guard and exit.
+- `src/interrupted_frames.cpp`: the unwind tables of the trap entry and of the switch to
+  the interrupted stack, through which a backtrace goes on from an interrupt hook into the
+  interrupted code; linked only by an image that asks (decision 0257 item 13).
 - `src/plic.cpp`: the PLIC driver: claim, hand to the sink, complete.
 - `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
   register save and restore of the `unwind` library (decision 0096 item 2).
@@ -157,9 +160,9 @@ on the chip in phase 15:
   `rv_guard_top_qemu`, `rv_guard_load_qemu`), frame exhaustion (`rv_frames_qemu`), halting
   without semihosting (`rv_*halt_qemu`), a second hart parked (`rv_smp2_qemu`), PLIC
   device lines (`rv_plic_qemu`) and a console that nobody reads (`rv_console_stall_qemu`).
-  The interrupt hook on the machine timer, a backtrace from it ending at the stack switch
-  with the trap stack under half used, and a throw from it into std::terminate:
-  `interrupt_hook_qemu`, `interrupt_hook_throw_qemu`
+  The interrupt hook on the machine timer, a backtrace from it into the interrupted code
+  and its registers with the trap stack under half used, and a throw from it into
+  std::terminate: `interrupt_hook_qemu`, `interrupt_hook_throw_qemu`
   (`tests/freestanding/interrupt_hook.cpp`); without a hook, `vtr_rv_route` stays an alias
   and the stack switch is not linked (`interrupt_hook_unused_footprint`, which also checks
   `vtr_rv_console_put`). An image's own console: `rv_spi_nor_sifive_u_qemu`.

@@ -3,6 +3,7 @@
 // nothing of coro. Not for applications.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace vtr::throw_trace::detail {
@@ -14,5 +15,11 @@ using awaited_walk = std::uint8_t (*)(void* frame, std::uintptr_t* out, bool& ou
 // Gives the live record of `object` on this core (hosted: across all threads) the awaited
 // frames `walk` finds from `frame`, unless it has some already. No record: nothing.
 void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept;
+
+// Memory from the system for one more block of a hosted program's records, `block_bytes`
+// zeroed bytes aligned to a page, which nobody gives back; null when there is none
+// (hal/linux/throw-trace-linux's).
+inline constexpr std::size_t block_bytes = 16384;
+[[nodiscard]] void* block_memory() noexcept;
 
 } // namespace vtr::throw_trace::detail

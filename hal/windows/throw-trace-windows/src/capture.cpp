@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -15,9 +16,13 @@
 #include <exception>
 #include <intrin.h>
 #include <iterator>
+#include <memory>
+#include <new>
 #include <optional>
+#include <span>
 #include <vtr/throw_trace/attach.hpp>
 #include <vtr/throw_trace/microsoft_abi.hpp>
+#include <vtr/throw_trace/printer.hpp>
 #include <vtr/throw_trace/trace.hpp>
 #include <vtr/throw_trace/windows.hpp>
 
@@ -67,7 +72,16 @@ namespace {
 
 // The records; one whose `object` is null is free. Every access holds the lock, and nothing
 // is called under it but what is in this namespace.
-constinit record table[hosted_slots];
+// The table begins with static records and grows by a block of the system's memory when all
+// are taken; a block stays for the next peak.
+struct block {
+  std::span<record> records;
+  block* next = nullptr;
+};
+constinit record first_records[hosted_slots];
+constinit block table{.records = first_records};
+constinit std::uint32_t lost = 0; // throws that found no memory for a record, on any thread
+constexpr std::size_t added_bytes = 65536; // what VirtualAlloc reserves at the least
 constinit SRWLOCK table_lock = SRWLOCK_INIT;
 struct table_guard {
   table_guard() noexcept { AcquireSRWLockExclusive(&table_lock); }
@@ -81,19 +95,38 @@ constinit thread_local std::uint32_t dropped = 0;
 
 // Under the lock.
 record* record_at(const void* object) noexcept {
-  for (record& r : table)
-    if (r.object == object)
-      return &r;
+  for (block* b = &table; b != nullptr; b = b->next)
+    for (record& r : b->records)
+      if (r.object == object)
+        return &r;
   return nullptr;
+}
+
+// A free record of a new block, or null without memory. Under the lock; no throw comes from
+// here, so the memory is the system's and not the program's heap's.
+record* grown() noexcept {
+  void* const memory = VirtualAlloc(nullptr, added_bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  if (memory == nullptr)
+    return nullptr;
+  auto* const records = reinterpret_cast<record*>(static_cast<std::byte*>(memory) +
+                                                  std::max(sizeof(block), alignof(record)));
+  const std::size_t count = (added_bytes - sizeof(block) - alignof(record)) / sizeof(record);
+  std::uninitialized_default_construct_n(records, count);
+  block* last = &table;
+  while (last->next != nullptr)
+    last = last->next;
+  last->next = new (memory) block{.records = {records, count}};
+  return records;
 }
 
 // Frees the records of objects in [low, high). Under the lock.
 void forget_between(std::uintptr_t low, std::uintptr_t high) noexcept {
-  for (record& r : table) {
-    const auto object = reinterpret_cast<std::uintptr_t>(r.object);
-    if (object >= low && object < high)
-      r.object = nullptr;
-  }
+  for (block* b = &table; b != nullptr; b = b->next)
+    for (record& r : b->records) {
+      const auto object = reinterpret_cast<std::uintptr_t>(r.object);
+      if (object >= low && object < high)
+        r.object = nullptr;
+    }
 }
 
 // Before `object` is raised by a function whose stack begins at `here`: frees the records of
@@ -116,9 +149,13 @@ void keep(const record& held) noexcept {
   if (at == nullptr)
     at = record_at(nullptr);
   if (at == nullptr)
+    at = grown();
+  if (at == nullptr) {
     ++dropped;
-  else
+    ++lost;
+  } else {
     *at = held;
+  }
 }
 
 void forget(const void* object) noexcept {
@@ -159,6 +196,15 @@ struct rethrow {
 constinit thread_local rethrow* rethrowing = nullptr;
 // The object a throw on this thread is about to raise.
 constinit thread_local const void* announced = nullptr;
+
+// What this thread raised last, until the runtime ends it: the object, its _ThrowInfo and that
+// one's image. For a terminate handler that runs before a handler got the exception.
+struct raise {
+  const void* object;
+  const void* info;
+  const void* image;
+};
+constinit thread_local raise raised = {};
 
 // Makes `r` the thread's innermost rethrow while it is in scope, which ends by the exception.
 struct rethrow_scope {
@@ -228,8 +274,14 @@ void keep_frames(void* const* taken, std::size_t count, record& out) noexcept {
   }
 }
 
-// A thread that ends: nothing on its stack lives on.
+// What print_uncaught asks for on each thread that starts.
+constinit std::atomic<void (*)() noexcept> at_thread_start = nullptr;
+
+// A thread that starts, and one that ends: nothing on its stack lives on.
 void NTAPI on_thread(void* /*module*/, DWORD reason, void* /*reserved*/) {
+  if (reason == DLL_THREAD_ATTACH)
+    if (auto* const run = at_thread_start.load(std::memory_order_acquire))
+      run();
   if (reason != DLL_THREAD_DETACH)
     return;
   ULONG_PTR low = 0, high = 0;
@@ -244,9 +296,31 @@ std::optional<record> find(const std::exception& thrown_object) noexcept {
   return copy_of(dynamic_cast<const void*>(&thrown_object)); // the most derived object
 }
 
+std::optional<record> find(const std::exception_ptr& held) noexcept {
+  return copy_of(detail::object_of(held));
+}
+
 stats counters() noexcept { return {.thrown = thrown, .torn = 0, .dropped = dropped}; }
 
 namespace detail {
+
+std::optional<record> find_at(const void* object) noexcept { return copy_of(object); }
+
+std::uint32_t dropped_in_all() noexcept {
+  const table_guard guard;
+  return lost;
+}
+
+view on_its_way() noexcept {
+  // An object below this function's frame was left behind by an exception that ended unseen.
+  if (std::uncaught_exceptions() == 0 || raised.object < _AddressOfReturnAddress())
+    return {};
+  return view_of_throw(raised.object, raised.info, raised.image);
+}
+
+void on_each_new_thread(void (*run)() noexcept) noexcept {
+  at_thread_start.store(run, std::memory_order_release);
+}
 
 void attach_awaited(const void* object, void* frame, awaited_walk walk) noexcept {
   record awaited;
@@ -268,8 +342,9 @@ namespace windows_runtime {
 std::size_t records_in_use() noexcept {
   const table_guard guard;
   std::size_t used = 0;
-  for (const record& r : table)
-    used += r.object != nullptr ? 1 : 0;
+  for (const block* b = &table; b != nullptr; b = b->next)
+    for (const record& r : b->records)
+      used += r.object != nullptr ? 1 : 0;
   return used;
 }
 
@@ -309,8 +384,11 @@ using namespace vtr::throw_trace;
 // throw, and look for traces, itself.
 void __wrap___DestructExceptionObject(void* record, int abnormal) {
   const auto* const bytes = static_cast<const std::byte*>(record);
-  if (bytes != nullptr && microsoft::is_cxx(bytes))
+  if (bytes != nullptr && microsoft::is_cxx(bytes)) {
     forget(microsoft::object_of(bytes));
+    if (raised.object == microsoft::object_of(bytes))
+      raised = {};
+  }
   __real___DestructExceptionObject(record, abnormal);
 }
 
@@ -319,6 +397,10 @@ void __wrap_RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR
   if (code == microsoft::cxx_exception && count == microsoft::cxx_parameters) {
     const auto* const object = reinterpret_cast<const void*>(parameters[1]);
     rethrow* const pending = rethrowing;
+    if (object != nullptr) // a `throw;` raises none, and goes on with what is being handled
+      raised = {.object = object,
+                .info = reinterpret_cast<const void*>(parameters[2]),
+                .image = reinterpret_cast<const void*>(parameters[3])};
     if (object != nullptr && object == announced) {
       announced = nullptr;
     } else if (object != nullptr && pending != nullptr && object != handled_object() &&

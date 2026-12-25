@@ -12,9 +12,6 @@
   `cmake/`, `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
   `tests/freestanding/coro_exceptions.cpp`,
-  `tests/freestanding/exception_capacity_refused.cpp`,
-  `tests/freestanding/runtime_selection_refused.cmake`,
-  `tests/freestanding/lifetime_without_tests.cmake`,
   `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
   `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
   `platforms/rp2350-gpsdo-hat/`

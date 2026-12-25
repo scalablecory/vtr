@@ -1,12 +1,12 @@
 // Exceptions across co_await in a no-OS image (decision 0096 items 5, 6 and 16), on the
 // in-tree unwinder and C++ runtime: `task`, `when_all`, `exec::task_scope` and a detached
 // task, driven by an executor over a stepped clock. Every case prints a line the QEMU
-// test expects and checks that the core's exception pool ends empty.
+// test expects and checks that no exception is left on the core.
 //
 // Cases:
 // - chain: a throw at the bottom of eight awaits is caught at the top; every frame's
-//   locals were destroyed; while it propagates, the pool holds two slots (the exception
-//   and the dependent record of the rethrow), however deep the chain; the exception's
+//   locals were destroyed; while it propagates, two records live (the exception and the
+//   dependent one of the rethrow), however deep the chain; the exception's
 //   trace record (throw-trace's capture, decision 0107 item 3) holds the chain of
 //   coroutines it left, printed as frame lines tools/symbolize/symbolize.py names;
 // - when_all: two children throw, the parent resumes after both and catches the first;
@@ -15,14 +15,13 @@
 //   after the last child, with the other child's exception counted as dropped;
 // - join: the same three tasks under `exec::when_all` with a cancel source: the first
 //   throw requests it, and the join rethrows that exception after the last task;
-// - held: two tasks hold an exception_ptr across a suspension while a third propagates
-//   through an await: four slots, the pool's size, and nothing fails;
+// - held: twenty tasks hold an exception_ptr across a suspension while another exception
+//   propagates through an await: twenty-two live, and nothing fails;
 // - cancel: a sleep a deadline cancels returns `canceled` as a value up two frames.
 //
 // With VTR_CORO_EXCEPTIONS_FATAL defined the image runs those, then one case that must
 // panic, printing its first line: 1, a spawned task's escaping exception (the panic names
-// the task and the type); 2, a third task holding an exception_ptr while a fourth
-// propagates (five slots: the pool's exhaustion).
+// the task and the type).
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -59,7 +58,7 @@ using vtr::time::duration;
 using vtr::time::instant;
 using vtr::time::milliseconds;
 
-std::size_t pool_in_use() noexcept { return vtr::cxxabi::this_core_state().pool.in_use(); }
+std::size_t live_now() noexcept { return vtr::cxxabi::this_core_state().live(); }
 
 // A clock the loop steps to each deadline: the image runs in no real time.
 struct step_clock {
@@ -94,8 +93,8 @@ std::size_t peak_in_flight = 0;
 struct frame_guard {
   ~frame_guard() {
     ++frames_unwound;
-    if (pool_in_use() > peak_in_flight)
-      peak_in_flight = pool_in_use();
+    if (live_now() > peak_in_flight)
+      peak_in_flight = live_now();
   }
 };
 
@@ -172,9 +171,10 @@ bool prints_chain(const chain_seen& seen) {
 bool chain_case() {
   chain_seen seen;
   vtr::start_detached(chain_top(&seen));
-  bool ok = seen.caught == 42 && frames_unwound == 9 && peak_in_flight == 2 && pool_in_use() == 0;
-  vtr::platform::print("coro chain %s: caught %d, frames %d, peak slots %d\n", ok ? "ok" : "FAILED",
-                       seen.caught, frames_unwound, static_cast<int>(peak_in_flight));
+  bool ok = seen.caught == 42 && frames_unwound == 9 && peak_in_flight == 2 && live_now() == 0;
+  vtr::platform::print("coro chain %s: caught %d, frames %d, peak records %d\n",
+                       ok ? "ok" : "FAILED", seen.caught, frames_unwound,
+                       static_cast<int>(peak_in_flight));
   ok = prints_chain(seen) && ok;
   return ok;
 }
@@ -199,7 +199,7 @@ bool when_all_case() {
   int caught = 0;
   instant resumed{};
   vtr::exec::run(e.ex, joins_two(e.ex, &caught, &resumed), e.source);
-  const bool ok = caught == 1 && resumed.ns == milliseconds(5).ns && pool_in_use() == 0;
+  const bool ok = caught == 1 && resumed.ns == milliseconds(5).ns && live_now() == 0;
   vtr::platform::print("coro when_all %s: caught %d at %d ms\n", ok ? "ok" : "FAILED", caught,
                        static_cast<int>(resumed.ns / milliseconds(1).ns));
   return ok;
@@ -246,7 +246,7 @@ bool scope_case() {
   vtr::exec::run(e.ex, scope_main(e.ex, logs, &seen), e.source);
   const bool ok = seen.caught == 1 && logs[0].canceled && logs[0].ended.ns == milliseconds(3).ns &&
                   !logs[1].canceled && seen.joined.ns == milliseconds(9).ns && seen.dropped == 1 &&
-                  pool_in_use() == 0;
+                  live_now() == 0;
   vtr::platform::print("coro scope %s: caught %d, sibling canceled %d at %d ms, joined at %d ms, "
                        "dropped %d\n",
                        ok ? "ok" : "FAILED", seen.caught, logs[0].canceled ? 1 : 0,
@@ -282,7 +282,7 @@ bool join_case() {
   vtr::exec::run(e.ex, join_main(e.ex, logs, &seen), e.source);
   const bool ok = seen.caught == 1 && seen.requested && logs[0].canceled &&
                   logs[0].ended.ns == milliseconds(3).ns && !logs[1].canceled &&
-                  seen.joined.ns == milliseconds(9).ns && pool_in_use() == 0;
+                  seen.joined.ns == milliseconds(9).ns && live_now() == 0;
   vtr::platform::print("coro join %s: caught %d, sibling canceled %d at %d ms, joined at %d ms\n",
                        ok ? "ok" : "FAILED", seen.caught, logs[0].canceled ? 1 : 0,
                        static_cast<int>(logs[0].ended.ns / milliseconds(1).ns),
@@ -306,14 +306,14 @@ task<void> holds(vtr::exec::executor& ex, duration d) {
   (void)co_await ex.sleep_for(d);
 }
 
-// `holders` tasks each hold one slot while a throw propagates through one await (two
-// slots more, counted by chain's guards).
+// `holders` tasks each hold one exception while a throw propagates through one await (two
+// records more, counted by chain's guards).
 task<void> held_main(vtr::exec::executor& ex, int holders, std::size_t* held, std::size_t* peak) {
   vtr::exec::task_scope scope(ex);
   for (int i = 0; i < holders; ++i)
     scope.spawn(holds(ex, milliseconds(10)));
-  (void)co_await ex.sleep_for(milliseconds(1)); // every holder now holds its slot
-  *held = pool_in_use();
+  (void)co_await ex.sleep_for(milliseconds(1)); // every holder now holds its own
+  *held = live_now();
   peak_in_flight = 0;
   int caught = 0;
   try {
@@ -331,9 +331,9 @@ bool held_case() {
   env e;
   std::size_t held = 0;
   std::size_t peak = 0;
-  vtr::exec::run(e.ex, held_main(e.ex, 2, &held, &peak), e.source);
-  const bool ok = held == 2 && peak == vtr::cxxabi::slots_per_core && pool_in_use() == 0;
-  vtr::platform::print("coro held %s: %d held across a suspension, peak %d slots while one "
+  vtr::exec::run(e.ex, held_main(e.ex, 20, &held, &peak), e.source);
+  const bool ok = held == 20 && peak == 22 && live_now() == 0;
+  vtr::platform::print("coro held %s: %d held across a suspension, peak %d records while one "
                        "propagates\n",
                        ok ? "ok" : "FAILED", static_cast<int>(held), static_cast<int>(peak));
   return ok;
@@ -353,7 +353,7 @@ bool cancel_case() {
   vtr::io::result<void> r;
   vtr::exec::run(e.ex, cancel_top(e.ex, &r), e.source);
   const bool ok = !r && r.error() == vtr::io::error::canceled &&
-                  e.clock.at.ns == milliseconds(4).ns && pool_in_use() == 0;
+                  e.clock.at.ns == milliseconds(4).ns && live_now() == 0;
   vtr::platform::print("coro cancel %s: a value, no exception\n", ok ? "ok" : "FAILED");
   return ok;
 }
@@ -363,17 +363,10 @@ task<void> spawns_failing(vtr::exec::executor& ex) {
   co_return;
 }
 
-int fatal_case(int which) {
+int fatal_case(int) {
   env e;
-  if (which == 1) {
-    vtr::platform::print("coro fatal: an exception escapes a spawned task\n");
-    vtr::exec::run(e.ex, spawns_failing(e.ex), e.source);
-  } else {
-    vtr::platform::print("coro fatal: three held and one propagating\n");
-    std::size_t held = 0;
-    std::size_t peak = 0;
-    vtr::exec::run(e.ex, held_main(e.ex, 3, &held, &peak), e.source);
-  }
+  vtr::platform::print("coro fatal: an exception escapes a spawned task\n");
+  vtr::exec::run(e.ex, spawns_failing(e.ex), e.source);
   vtr::platform::print("coro fatal FAILED: no panic\n");
   return 1;
 }

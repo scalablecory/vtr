@@ -15,7 +15,8 @@ SECTIONS {
   /* Page permissions (machine.cpp): text read-execute up to here, rodata read-only up to
      __data_start, everything else no-execute. */
   __rodata_start = .;
-  .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
+  /* Its end tells libraries/core/cxxabi's stdexcept.cpp which texts are the image's own. */
+  .rodata : ALIGN(4096) { *(.rodata .rodata.*) __rodata_end = .; } :rodata
   /* The image's build id (decision 0107 item 10; --build-id, cmake/vtr-native.cmake): the
      GNU note, which the panic and the error page print so tools/symbolize names their
      addresses from the matching ELF. */

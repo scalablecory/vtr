@@ -38,6 +38,8 @@ vtr_rv_trap_entry:
   sw t5, 56(sp)
   sw t6, 60(sp)
   mv a0, sp
+  .globl vtr_rv_trap_call
+vtr_rv_trap_call:             # interrupted_frames.cpp describes the stack at this call
   call vtr_rv_route
   lw ra, 0(sp)
   lw t0, 4(sp)
@@ -74,8 +76,12 @@ vtr_rv_call_on_interrupted_stack:
   mv s0, sp
   csrr t0, mscratch
   sw t0, 4(sp)
+  csrr t1, mepc
+  sw t1, 0(sp)                # for a backtrace alone
   csrw mscratch, s0
   andi sp, t0, -16
+  .globl vtr_rv_switch_call
+vtr_rv_switch_call:           # interrupted_frames.cpp describes this frame at this call
   jalr a0
   mv sp, s0
   lw t0, 4(sp)

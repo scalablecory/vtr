@@ -9,37 +9,36 @@ image. A program on Linux or Windows has its compiler's own and needs nothing fr
 
 What you know from a hosted program works in an image: `throw` and `catch`, by type and by
 base class; destructors on the way; `throw;`; `std::exception_ptr`, also across a
-`co_await`; `std::throw_with_nested`; `dynamic_cast` and `typeid`. There is nothing to
-call and nothing to include.
+`co_await`; `std::throw_with_nested`; `dynamic_cast` and `typeid`; and `<stdexcept>`, with
+`std::runtime_error`, `std::invalid_argument` and the others. There is nothing of vtr's to
+call or to include.
 
-Nothing comes from the heap. An exception lies in one of a few places that each processor
-has from the start, and that is where the limits are:
+You may keep as many exceptions as the image has memory for, of any size. And **a failure
+can still be thrown when memory is out**: each processor has places that are kept for
+that, for up to three exceptions of at most 64 bytes, `std::bad_alloc` among them. Only a
+throw that finds neither memory nor such a place ends the program, with `vtr panic: no
+memory for an exception, and every slot is taken`.
 
-- **Four exceptions at once** on a processor. One counts until its last handler has ended,
-  and until the last `std::exception_ptr` to it is gone. The fifth ends the program with
-  `vtr panic: exception pool exhausted`.
-- **64 bytes for each.** Throwing something larger ends the program too, with `vtr panic:
-  exception object larger than a pool slot`. As members, give it numbers and pointers to
-  constant texts, not a buffer.
-- **`<stdexcept>` does not compile** in an image, so there is no `std::runtime_error`.
-  Derive from `std::exception`, as below, or throw one of
-  [core's kinds of failure](../core/USAGE.md#say-which-thing-was-wrong), which have an
-  error code.
+What is different from a hosted program:
+
+- **An error's text is a `const char*`,** as an image has no `std::string`. A literal
+  takes no memory; a text that you put together in a buffer is copied. If there is no
+  memory for the copy, the same exception is thrown all the same, and its `what()` is
+  `(no memory was left for this error's text)`.
 - **An exception stays on the processor that threw it.** Releasing its
   `std::exception_ptr` on another ends the program.
-- **An interrupt handler must not throw,** not even what it catches itself: the four
-  places belong to the code that it interrupted, which may be in the middle of a throw.
+- **An interrupt handler must not throw,** not even what it catches itself: the code that
+  it interrupted may be in the middle of a throw, or of taking memory.
   Mark it `noexcept`, and pass a failure on as a value.
 
-What nobody catches ends the program with `vtr panic: std::terminate`. That names neither
-the type nor its `what()`, so catch in `app_main` what you want to read. The addresses
-that a [panic prints](../unwind/USAGE.md) on some boards do not help here: `app_main` is
-`noexcept`, the stack is taken down to it first, and the function that threw is gone.
-[throw-trace](../throw-trace/USAGE.md) keeps the way to each throw. In a task you get the
-type, but not its `what()` either: `vtr panic: exception escaped the detached task
-exec::run (10pump_stuck)`, where 10 is the length of the name.
+What nobody catches ends the program, and the last lines say what it was: `uncaught
+St13runtime_error: the pump does not turn`, then `vtr panic: std::terminate`. The type is
+spelled as the compiler does it inside, `St` for `std::` and a length before each name.
+Where it was thrown is not there. With [throw-trace](../throw-trace/USAGE.md) linked in,
+one line at the start of `app_main` prints that too, and the type as you wrote it, also
+for a task: `vtr::throw_trace::print_uncaught()`.
 
-It costs about 4 KB of code in an x86-64 image, 21 KB more for
+It costs about 7 KB of code in an x86-64 image, 21 KB more for
 [unwind](../unwind/USAGE.md), which finds the handler, and 768 bytes of memory for each
 processor that the image is built for.
 
@@ -51,15 +50,9 @@ A coffee machine. Its valve closes on every way out of `brew`, a failure include
 
 <!-- example: examples/cxxabi_image.cpp#image -->
 ```cpp
-#include <exception>
+#include <stdexcept>
 
 using say = void (&)(const char*);
-
-struct machine_failed : std::exception {};
-
-struct pump_stuck : machine_failed {
-  const char* what() const noexcept override { return "the pump does not turn"; }
-};
 
 struct open_valve {
   say print;
@@ -72,14 +65,14 @@ struct open_valve {
 void brew(int pump_turns, say print) {
   const open_valve valve(print);
   if (pump_turns == 0)
-    throw pump_stuck();
+    throw std::runtime_error("the pump does not turn");
   print("coffee");
 }
 
 void button_pressed(int pump_turns, say print) {
   try {
     brew(pump_turns, print);
-  } catch (const machine_failed& e) {
+  } catch (const std::exception& e) {
     print(e.what());
   }
 }
@@ -98,10 +91,10 @@ valve closed
 the pump does not turn
 ```
 
-**A panic runs no destructors.** The valve stays open when a fifth exception is thrown, or
-one that is too large, when a destructor lets one out, and when any check in the program
-fails. If open is dangerous, the hardware must close it: a valve that shuts when it has no
-power, or a watchdog that resets the board, whose pins then go back to their start.
+**A panic runs no destructors.** The valve stays open when a destructor lets an exception
+out, when nobody catches one, and when any check in the program fails. If open is
+dangerous, the hardware must close it: a valve that shuts when it has no power, or a
+watchdog that resets the board, whose pins then go back to their start.
 
 `print` is a parameter only so that this file needs no header of vtr's. Another test boots
 the same kinds of throw and catch on all five no-OS targets, 32-bit Arm and RISC-V among
@@ -109,17 +102,10 @@ them, and compares 91 casts and catches with what GCC's own runtime answers.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The language works, and vtr's own libraries throw through it. The standard library's
-exception classes with a text do not, and the limits are fixed.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const char* what() const noexcept override { return "the pump does not turn"; }`
-  breaks 4: each failure needs a class of its own. Wanted:
-  `throw std::runtime_error("the pump does not turn");`.
-- "Throwing an object larger than" breaks 4: that is found when it is thrown, by a panic.
-  Wanted: a build that fails.
-- "`slots_per_core` exceptions in flight" breaks 3: nobody can choose another number for
-  an image. Wanted: a setting of the image, where many tasks keep a failure at once.
+The language and its standard exceptions work as in a hosted program, and vtr's own
+libraries throw through them. An exception that nobody catches is named with its text
+before the program ends, as on Linux, but for the spelling of the type. Not there: a text
+from a `std::string`, `std::system_error`, and an exception that crosses from one
+processor to another.

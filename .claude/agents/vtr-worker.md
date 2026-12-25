@@ -239,7 +239,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   cases.
 - Footprint and `insn` diffs compare against the merge base:
   `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
-  --base-rev` take it by default.
+  --base-rev` take it by default. A change to a hot path of the runtime (throw, allocate,
+  resume) runs `insn.py` at its first build: it needs no quiet window.
 - When main has moved, merge it before the first full two-compiler run, not after.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
@@ -248,6 +249,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
   the first tests are green, before mutants, documents and gates.
+- When the brief leaves you to choose what is built, the choice and what a person uses it
+  for go to the lead in two sentences before its first file; go on with the rest of the
+  batch until the answer. Asked to justify something already begun, say that it is begun,
+  and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations and a fresh reader come after their last remark. A request of
   theirs that changes the files under test ends the running check.

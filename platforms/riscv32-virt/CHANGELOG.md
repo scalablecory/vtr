@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
+  (decision 0257 item 20).
+- `print_trace()`: the calls that lead to it, also from an interrupt hook (decision 0257
+  items 12 to 14). The platform depends on `unwind`.
 - Breaking: `route_device_lines` takes the program's `riscv::plic::interrupt_source` first,
   whose `wait` opens its line (decision 0237).
 - `rv_guides_demo` with `rv_guides_qemu`: the example of `riscv`'s usage guide, booted.

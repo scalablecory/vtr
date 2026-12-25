@@ -48,6 +48,12 @@ frame_counters default_frames() noexcept;
 // Bytes of the system pages' region: the RAM link.ld leaves free.
 std::size_t frame_pool_bytes() noexcept;
 
+// --- where the program is --------------------------------------------------------------------
+// Prints the calls that lead here (platforms/x86_64-uefi's platform.hpp has the contract).
+// After interrupted code it prints that the next lines can be wrong: on Arm the tables do not
+// describe the stack in a function's first and last instructions.
+void print_trace() noexcept;
+
 // --- end of run -----------------------------------------------------------------------------
 // Exits QEMU through semihosting with status 33 for 0 and 35 otherwise (the statuses the
 // UEFI platforms give).

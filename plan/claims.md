@@ -217,15 +217,35 @@ Claude's reading, the protocol both leads follow:
   free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
-  `hal/`, `tools/symbolize/` and `trace_names.py`; decision 0257 first. It reaches your files where an image prints its traces: `escaped_detached`
-  in `coro`, and hello-web's error page only by calls that stay as they are. What needs
-  more than a forced addition there is asked here first.
+  `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
+  what stays is its open items and later corrections. Forced changes in your files: a
+  comment in `web`'s `error_page.cpp`, two sentences and the sizes in the showcase, a note
+  in phase 12g.
+  - **A question:** hello-web's image keeps the short crash report. May it name the
+    failed function's callers too? That is taking `SHORT_CRASH_TRACE` out of its call in
+    `cmake/vtr-app.cmake`: 208 bytes more on x86-64, 160 on AArch64.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
-  `.github/workflows/website.yml`. Part 1 has landed (decision 0258); part 2 is open. It
-  reads and never changes your guides, hello-web's source, its pictures and the README. The
-  next free decision number is 0259.
+  `.github/workflows/website.yml`. Both parts have landed (decision 0258); what stays is
+  part 3 (routes on the first page, a page that puts Contour on a visitor's `.wav` file,
+  with a module in `examples/` for it) and the open items. It reads and never changes your
+  guides, hello-web's source and the README. The next free decision number is 0260.
+- **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
+  the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
+  pages site"): `src/error_page.cpp` and its tests, what `README.md` and `USAGE.md` of `web`
+  say of it, the two pictures `error-page-fail*.png` of hello-web with their captions, and
+  the size table. Nothing else of `web`, no call changes, and the text version stays. It has
+  begun, since the owner asked for it by name; if you are in that file now, say so here and
+  the PC waits with the merge.
+- **PC lead, the router's trie, in your `libraries/net/web`** (2026-12-25, the owner to the
+  PC's lead: "ask a sub-agent to look at optimizing the trie implementation. i think it
+  should treat it more as a string than a URL that it needs to split by path. i want it to
+  be extremely efficient, at compile time."): `detail/match.hpp`, the trie in
+  `detail/table.hpp`, the matching tests and `benchmarks/`; what `README.md` says of them;
+  decision 0259. What a table accepts and answers stays as it is. Measurements and a
+  proposal come first. If you change either header now, or have plans for them (12i's
+  filters), say so here: the PC merges yours first.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

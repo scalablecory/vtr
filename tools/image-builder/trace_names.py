@@ -32,14 +32,31 @@ A coroutine's clones are classed together (`with_clones`).
 The layout, read by libraries/core/throw-trace/include/vtr/throw_trace/names.hpp (change
 both), little-endian:
   header, 24 bytes: magic b'VTRN', u16 version (2), u8 block (names per restart point),
-    u8 flags (bit 0: the functions are classed), u32 total bytes, u32 functions, u32
-    types, u32 names
+    u8 flags (bit 0: the functions are classed; bit 1: a line table follows this one), u32
+    total bytes, u32 functions, u32 types, u32 names
   functions × (u32 start, u32 size, u32 name), by start; the name's bit 31 (APPLICATION)
     set for an application's function
   types × (u32 at, u32 name), by at
   restarts: one u32 per block of names, the block's offset in the name bytes
   name bytes: the names sorted, front-coded: a block's first is (u8 length, bytes), each
     other (u8 shared with the one before, u8 suffix length, suffix bytes)
+
+The line table (decision 0257 item 7), which a program can have right behind that one, says
+for each call the file, the line and the functions inlined there, as llvm-symbolizer-20 reads
+them from the debug information. Its reader is
+libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); little-endian:
+  header, 32 bytes: magic b'VTL1', u32 total bytes, u32 calls, u32 inlined calls, u32 size of
+    each of the four parts, which follow
+  each part: one u32 per block of rows, where the block starts in the part, then the rows,
+    whose numbers are in seven-bit groups (`number`), signed ones folded (`difference`)
+  calls, 32 a block, by the offset each returns to: a block's first is (offset, inlined call
+    or 0, file, line); each other (twice the difference in offset, plus 1 when the inlined
+    call or the file changes; then the inlined call's difference and the file; the line's
+    difference)
+  inlined calls, 32 a block, numbered from 1: (the inlined call it stands in or 0, file,
+    line, function); that number is always smaller than the call's own
+  functions, then files, 16 a block: (length shared with the one before, length of the rest,
+    the rest)
 
 A hosted program (a Linux executable, a twin's test binary) has no linker script to put
 the table in memory: `--append` writes it after the last byte of the program's file, its
@@ -56,8 +73,9 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...
        trace_names.py IMAGE.elf --check-size --max-bytes N [--app-sources SOURCE...]
                       [--source-root DIR]
          (same generation and cap, entirely in memory; OUT is forbidden and N required)
-       trace_names.py --append PROGRAM [--app-sources SOURCE...] [--source-root DIR]
-         (appends the table to PROGRAM, replacing one appended before)
+       trace_names.py --append PROGRAM [--app-sources SOURCE...] [--source-root DIR] [--lines]
+         (appends the table to PROGRAM, replacing one appended before; with --lines, the
+         line table too)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
 import argparse
@@ -72,13 +90,19 @@ MAGIC = b'VTRN'
 VERSION = 2
 BLOCK = 16
 CLASSED = 1
+LINES_FOLLOW = 2
 APPLICATION = 0x80000000
 MAX_NAME = 255
 # After a table appended to a hosted program's file: the table's size, then MAGIC.
 FOOTER = struct.Struct('<I4s')
 PT_LOAD = 1
+LINES_MAGIC = b'VTL1'
+CALLS_PER_BLOCK = 32
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
+OBJDUMP = '/usr/bin/llvm-objdump-20'
+# A line of llvm-objdump's with a call: the address, the instruction's bytes, its name.
+CALL = re.compile(r'^\s*([0-9a-f]+):\s((?:[0-9a-f]{2,8} )+)\s*(?:callq?|blr?)\s', re.M)
 
 
 def offline_env():
@@ -267,6 +291,123 @@ def encode(functions, types, application=None):
     return header + body + blob
 
 
+def number(value):
+    """`value` in seven-bit groups, the lowest first, each but the last with bit 7 set."""
+    out = bytearray()
+    while value > 127:
+        out.append(value & 127 | 128)
+        value >>= 7
+    out.append(value)
+    return bytes(out)
+
+
+def difference(value):
+    """A signed `value` as `number`: 0, -1, 1, -2 become 0, 1, 2, 3."""
+    return number(2 * value if value >= 0 else -2 * value - 1)
+
+
+def part_of(rows, per_block):
+    """A part of the line table from `rows`, a list of functions that give the row's bytes when
+    told whether it is the first of its block: a word for each block, then the rows."""
+    blocks = [b''.join(row(i == 0) for i, row in enumerate(rows[at:at + per_block]))
+              for at in range(0, len(rows), per_block)]
+    starts, at = [], 4 * len(blocks)
+    for block in blocks:
+        starts.append(at)
+        at += len(block)
+    return struct.pack('<%dI' % len(starts), *starts) + b''.join(blocks)
+
+
+def encode_lines(calls, inlined, functions, files):
+    """The line table from calls [(offset it returns to, inlined call or 0, file, line)], inlined
+    calls [(the inlined call it stands in or 0, file, line, function)], numbered from 1, and the
+    names (bytes) that the function and file numbers mean."""
+    calls = sorted(calls)
+
+    def call(i):
+        at, inner, file, line = calls[i]
+
+        def row(first):
+            if first:
+                return number(at) + number(inner) + number(file) + number(line)
+            before = calls[i - 1]
+            moved = before[1:3] != (inner, file)
+            out = number((at - before[0]) * 2 + moved)
+            if moved:
+                out += difference(inner - before[1]) + number(file)
+            return out + difference(line - before[3])
+        return row
+
+    def text(names, i):
+        def row(first):
+            shared = 0 if first else len(os.path.commonprefix([names[i - 1], names[i]]))
+            return number(shared) + number(len(names[i]) - shared) + names[i][shared:]
+        return row
+
+    parts = [part_of([call(i) for i in range(len(calls))], CALLS_PER_BLOCK),
+             part_of([lambda _, c=c: b''.join(number(n) for n in c) for c in inlined],
+                     CALLS_PER_BLOCK),
+             part_of([text(functions, i) for i in range(len(functions))], BLOCK),
+             part_of([text(files, i) for i in range(len(files))], BLOCK)]
+    total = 32 + sum(len(p) for p in parts)
+    return LINES_MAGIC + struct.pack('<7I', total, len(calls), len(inlined),
+                                     *(len(p) for p in parts)) + b''.join(parts)
+
+
+def return_addresses(path):
+    """The address after each call instruction of the ELF at `path` (x86-64 or AArch64), from
+    llvm-objdump-20's text."""
+    needs(OBJDUMP)
+    text = subprocess.run([OBJDUMP, '-d', path], capture_output=True, text=True,
+                          check=True).stdout
+    return [int(m.group(1), 16) + len(m.group(2).replace(' ', '')) // 2
+            for m in CALL.finditer(text)]
+
+
+def lines(path, base):
+    """The line table of the ELF at `path`, its offsets from the address `base`."""
+    returns = return_addresses(path)
+    needs(SYMBOLIZER)
+    found = subprocess.run([SYMBOLIZER, '--obj=' + path, '--output-style=JSON', '--no-demangle'],
+                           input=''.join('%#x\n' % (a - 1) for a in returns), text=True,
+                           capture_output=True, check=True, env=offline_env()).stdout
+    calls, inlined, functions, files = [], {}, {}, {}
+    for at, line in zip(returns, found.splitlines(), strict=True):
+        chain = json.loads(line).get('Symbol') or []  # innermost first, the function itself last
+        if not chain or any(not s['FileName'] or not s['Line'] for s in chain):
+            continue
+
+        def file_of(s):
+            name = os.path.basename(s['FileName']).encode('utf-8')[:MAX_NAME]
+            return files.setdefault(name, len(files))
+        outer = 0
+        for inner, s in zip(chain[-2::-1], chain[:0:-1]):
+            name = functions.setdefault(inner['FunctionName'], len(functions))
+            outer = inlined.setdefault((outer, file_of(s), s['Line'], name), len(inlined) + 1)
+        calls.append((at - base, outer, file_of(chain[0]), chain[0]['Line']))
+    if not calls:
+        raise Unclassable('no debug information (build it with -g)')
+    functions, function_at = sorted_names(short_names(list(functions)))
+    files, file_at = sorted_names(list(files))
+    return encode_lines([(a, i, file_at[f], n) for a, i, f, n in calls],
+                        [(i, file_at[f], n, function_at[g]) for i, f, n, g in inlined],
+                        functions, files)
+
+
+def sorted_names(names):
+    """`names` sorted, each once, and for each number of a name before its number now: sorted
+    names share more of their beginnings."""
+    ordered = sorted(set(names))
+    index = {n: i for i, n in enumerate(ordered)}
+    return ordered, [index[n] for n in names]
+
+
+def needs(tool):
+    """Fails with the package's name when `tool` is not installed."""
+    if not os.path.exists(tool):
+        raise Unclassable('%s is missing (package llvm-20)' % tool)
+
+
 def declaring_files(path, addresses):
     """{address: the file declaring the function that starts there} of the ELF at `path`,
     from its debug information (llvm-symbolizer's StartFileName), each path made real; an
@@ -388,14 +529,22 @@ def without_appended(data):
     return data
 
 
-def appended(data, path=None, sources=(), root=None):
+def appended(data, path=None, sources=(), root=None, with_lines=False):
     """The hosted program's file `data` (bytes, an ELF executable, perhaps with a table
     appended already, which is replaced) with its table appended, offsets from its first
     loaded byte (load_base), and the footer throw_trace::name_table::appended_at reads:
-    the table's size (u32) and MAGIC."""
+    the table's size (u32) and MAGIC. `with_lines`: the line table of the same ELF at
+    `path` behind the names, within that size."""
     elf = without_appended(data)
     names = table(elf, path, sources, root, base=load_base(elf))
+    if with_lines:
+        names = followed(names, lines(path, load_base(elf)))
     return elf + names + FOOTER.pack(len(names), MAGIC)
+
+
+def followed(names, line_table):
+    """The name table `names` with `line_table` behind it, and the flag that says so."""
+    return names[:7] + bytes([names[7] | LINES_FOLLOW]) + names[8:] + line_table
 
 
 def table(elf, path=None, sources=(), root=None, base=None):
@@ -431,6 +580,18 @@ def fixture():
     return encode(functions, types, {0x200, 0x2700})
 
 
+def lines_fixture():
+    """The line table throw_trace_lines_test reads (libraries/core/throw-trace/tests/
+    throw_trace_lines_test.cpp checks these rows: change both): 100 calls that return to
+    0x10 * (i + 1), 41 inlined calls, every fifth inside the one before, 21 functions, the last
+    with a name of 255 bytes, and three files."""
+    calls = [(0x10 * (i + 1), 0 if i % 4 == 0 else 1 + i % 41, i % 3, 100 + i * 7 % 50)
+             for i in range(100)]
+    inlined = [(n - 1 if n % 5 == 0 else 0, n % 3, 1000 + n, n % 21) for n in range(1, 42)]
+    functions = [b'ns::f%02d(...)' % i for i in range(20)] + [b'n' * MAX_NAME]
+    return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'])
+
+
 def append_to(argv):
     """`--append PROGRAM [--app-sources ...] [--source-root DIR]`: the table appended to
     PROGRAM in place (through a temporary file beside it, so an interrupted run leaves the
@@ -439,11 +600,12 @@ def append_to(argv):
     parser.add_argument('program')
     parser.add_argument('--app-sources', nargs='+', default=[])
     parser.add_argument('--source-root')
+    parser.add_argument('--lines', action='store_true')
     args = parser.parse_args(argv)
     with open(args.program, 'rb') as f:
         data = f.read()
     try:
-        out = appended(data, args.program, args.app_sources, args.source_root)
+        out = appended(data, args.program, args.app_sources, args.source_root, args.lines)
     except (Unreadable, Unclassable) as e:
         sys.exit('trace_names: %s: %s' % (args.program, e))
     temporary = args.program + '.names'
@@ -457,9 +619,9 @@ def append_to(argv):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == '--fixture':
+    if len(argv) == 3 and argv[1] in ('--fixture', '--fixture-lines'):
         with open(argv[2], 'wb') as f:
-            f.write(fixture())
+            f.write(fixture() if argv[1] == '--fixture' else lines_fixture())
         return 0
     if len(argv) >= 3 and argv[1] == '--append':
         return append_to(argv[2:])

@@ -133,26 +133,24 @@ A handler in library code does no I/O and calls nothing that throws.
 What takes a waiter off a list does nothing after it that can throw, or makes the failure
 that waiter's outcome: a waiter that is on no list waits for ever.
 
-## The exception pool
+## Where an exception lies in an image
 
-An image has four exception slots per core, and exhausting them panics. A thrown
-exception holds one slot until its last handler ends; a rethrow through an `await` takes
-a second until the next frame's handler ends; an `exception_ptr` (a stored task
-failure, a `task_scope`'s first) holds one across every suspension until released. So
-library code keeps no `exception_ptr` across a suspension, and a boundary catches,
-records what it needs as values, and lets the exception go before it suspends: then any
-number of tasks can fail on one core, each holding the pool only while it unwinds.
+A core's first exception lies in a static slot. Further ones, and any over 64 bytes, take
+memory from the page heap, as many as it has room for; when it has none, three more slots
+are there, for a `bad_alloc` before all. Only a throw that finds neither panics (decision
+0257 item 18). An `exception_ptr` (a stored task failure, a `task_scope`'s first) keeps
+its exception until released. So library code still keeps none across a suspension: a
+boundary catches, records what it needs as values, and lets the exception go before it
+suspends. A thousand waiting tasks then hold no memory for their failures, and the slots
+are free when memory is out.
 
 ## Causes (decision 0107 item 8)
 
 - Only an application, or a conversion boundary in an application, wraps an exception
   in another (`std::throw_with_nested(app_error{})` in a handler); library code never
   does: it raises one exception per failure, and its callers see the kind and code it
-  documents. A nest holds a pool slot per level for as long as the outermost lives, and
-  naming each cause (`throw_trace::cause_of`, the error page) takes one more while it
-  runs: a wrap with three slots already held, or a page asked of a three-level nest with
-  a fourth exception in flight, panics with the pool exhausted. In an image wrap once,
-  at most twice.
+  documents. A nest holds an exception per level for as long as the outermost lives
+  (naming each cause, `throw_trace::print`, `cause_of` or the error page, takes none).
 - The wrapper is the application's own class, not final. vtr's failure kinds are final,
   so `std::throw_with_nested(vtr::state_conflict(...))` throws the kind alone and
   silently drops the cause (`throw_trace_causes_test` shows it). Never wrap with a kind.

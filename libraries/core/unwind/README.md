@@ -56,8 +56,9 @@ while (c.locate().value_or(false) && c.step()) {
 }
 ```
 
-Examples: `examples/unwind_example.cpp` (the rows of a prologue, and one step up a stack),
-`examples/unwind_image.cpp` (a running image prints the way to where it is).
+Example: `examples/unwind_example.cpp` (the rows of a prologue, and one step up a stack).
+A running image prints the way to where it is with `vtr::platform::print_trace()`
+(`platforms/uefi-common/src/trace.cpp`).
 
 Standards: DWARF 5 (section 6.4, call frame information; 2.5, expressions); Linux
 Standard Base Core 5.0 (10.5 and 10.6, `.eh_frame` and `.eh_frame_hdr`); Itanium C++
@@ -156,9 +157,15 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
   lr). The interrupted frame is looked up at its pc and unwound by its function's
   instructions, which are exact only past the prologue and before the epilogue: a
   backtrace from an interrupt that landed in either may report wrong callers.
-- On DWARF targets a backtrace from an interrupt handler ends at the HAL's entry stub
-  (or RV32's switch to the interrupted stack), which has no CFI: the interrupted code is
-  not reported.
+- On DWARF targets a backtrace from an interrupt handler goes on into the interrupted code
+  only in an image that links `vtr_interrupted_frames` (each HAL's
+  `interrupted_frames.cpp`), as `vtr::platform::print_trace` does; in any other it ends at
+  the HAL's entry stub, or RV32's switch to the interrupted stack.
+- The callers of interrupted code are exact on x86-64 and RV32, whose tables are true at
+  every instruction. On AArch64 Clang describes the stack only after the prologue, so an
+  interrupt in a function's first or last instructions can give a missing or wrong caller
+  (37 of 6,219 instructions in a probe of real functions). `print_trace` marks such
+  callers. `-fasynchronous-unwind-tables` makes them exact, for 48,372 bytes in hello_web.
 - A floating-point pop (VFP, or a WMMX control pop) is skipped, not restored: as on the
   DWARF side, the cleanup phase and the forced walk refuse to install a landing pad
   above such a frame. The Cortex-M images are soft-float, so none has one.
@@ -181,9 +188,10 @@ row interpreter, the walks and both engines, with every malformed and unsupporte
 `x86_64_unwind_frames_test` (`hal/x86_64`) walks a compiler's own tables.
 `unwind_frames_qemu` raises, unwinds and backtraces on real frames on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, `interrupt_hook_qemu`
-backtraces from an interrupt handler there, and `guides_panic_qemu` boots the usage
-guide's panic. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz` replay their seeds in ctest. What
-each test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
+backtraces from an interrupt handler into the code that it interrupted, and
+`guides_panic_qemu` boots the usage guide's program, which crashes. `unwind_cfi_fuzz` and
+`unwind_ehabi_fuzz` replay their seeds in ctest. What each test covers is in
+`tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 Not measured: `unwind_bench` (FDE search through `.eh_frame_hdr` and by scan, row

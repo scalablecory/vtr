@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- A backtrace from an interrupt or a fault goes on into the interrupted code, in an image
+  that links `vtr_interrupted_frames` (decision 0257 item 13). The usage guide's crash
+  names its function and line through `tools/symbolize/symbolize.py`.
 - `bind_checked_spi(id, line, edge)`, for a platform that takes the program's source itself.
 - Breaking: `bind_spi(id, line)` binds an edge-triggered SPI only. A level SPI takes
   `bind_level_spi(source, id, line)`, whose `source` is an `aarch64::interrupt_source`,

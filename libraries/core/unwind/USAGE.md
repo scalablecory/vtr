@@ -12,10 +12,13 @@ In an image, without a call to this library:
 
 - **An exception gets to its handler,** and the destructors on the way run.
   [cxxabi](../cxxabi/USAGE.md) is the other half of that, and says what you can throw.
-- **A panic tells how it came to that,** on the boards that start with UEFI and on the
-  Raspberry Pi: below its message, on the same console, it prints the address of each
-  function that was running. On the microcontroller boards a panic prints its message
-  alone.
+- **A crash or a panic tells how it came to that,** on the boards that start with UEFI and
+  on the Raspberry Pi: below its message, on the same console, it prints the address of
+  each function that was running. A crash's trace goes on from the handler into the
+  function that failed. On the microcontroller boards the message comes alone.
+- **`vtr::platform::print_trace()` prints the same trace anywhere,** on every board, and
+  the program goes on. Call it from an interrupt too: it shows what the program was doing
+  just then, which is how you find a loop that never ends.
 
 The addresses become names, files and lines on your desk. Save what the board printed as
 `serial.log`, and run `tools/symbolize/symbolize.py coffee.elf serial.log`, with the
@@ -23,8 +26,8 @@ The addresses become names, files and lines on your desk. Save what the board pr
 refuses the `.elf` file of another.
 
 The walk allocates nothing and takes no lock, so it also works when the program is in a
-bad state. A damaged stack or table ends it with an error. In a small x86-64 image it is
-21 KB of code, whether you throw or not, since vtr's own runtime has a `catch` in it.
+bad state. A damaged stack or table ends it. In a small x86-64 image it is 21 KB of code,
+whether you throw or not, since vtr's own runtime has a `catch` in it.
 
 [throw-trace](../throw-trace/USAGE.md) keeps the way to each exception that is thrown.
 
@@ -32,61 +35,60 @@ bad state. A damaged stack or table ends it with an error. In a small x86-64 ima
 
 ## What then works
 
-This image runs out of water two calls deep:
+This image asks who fills the tank, and then makes coffee from a tank that is not there:
+
+<!-- example: ../../../platforms/x86_64-uefi/demo/guides_panic_demo.cpp#image -->
+```cpp
+#include <vtr/platform/platform.hpp>
+
+struct tank {
+  int liters;
+};
+
+void fill(tank& t) {
+  t.liters = 2;
+  vtr::platform::print_trace(); // who fills it, and when?
+}
+
+void make_coffee(const tank* t) {
+  if (t->liters == 0)
+    vtr::platform::print("no water\n");
+}
+
+tank big;
+tank* spare = nullptr; // nobody has put one in
+
+int vtr::platform::app_main() noexcept {
+  fill(big);
+  make_coffee(&big);
+  make_coffee(spare);
+  return 0;
+}
+```
+
+After `symbolize.py` the output has these parts, which a test holds:
 
 <!-- expected: ../../../platforms/x86_64-uefi/CMakeLists.txt#guides_panic_qemu -->
 ```text
-vtr panic: the tank is empty
-pump_water(int)
-make_coffee(int)
+fill(tank&)
+vtr: null pointer dereference
+(interrupted)    make_coffee(tank const*)
 app_main()
 ```
 
-These are the parts that a test holds, of the output after `symbolize.py`. Each of the
-three stands in a line with its number, its address, and the file and the line of the
-call. The program is
-[`guides_panic_demo.cpp`](../../../platforms/x86_64-uefi/demo/guides_panic_demo.cpp).
-Its functions are marked `noinline`. Without that the compiler may build one into its
-caller, and `symbolize.py` then prints both in one line, as `inlined into`.
+Each function stands in a line with its number, its address, its file and its line. What
+is `(interrupted)` was running when the fault or the interrupt came, and the lines after
+it are its callers. The compiler may build a function into its caller: `symbolize.py` then
+prints both in one line, as `inlined into`.
 
-**To print the way without a panic,** the same program has this. `_Unwind_Backtrace` calls
-a function of yours for each frame, as in GCC, but the types have vtr's names, so a
-callback written for `<unwind.h>` does not compile unchanged:
+**On 32-bit and 64-bit Arm** the lines after `(interrupted)` can be wrong, when that
+function was in its first or last instructions. The trace says so there. On x86-64 and
+RISC-V they are exact.
 
-<!-- example: examples/unwind_image.cpp#image -->
-```cpp
-#include <cstddef>
-#include <cstdint>
-#include <vtr/unwind/abi.hpp>
-
-// "build ID at 0xSTART". The board's code has it, and no header declares it.
-extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;
-
-struct way {
-  void (*print)(const char* format, ...) noexcept;
-  unsigned frames = 0;
-};
-
-vtr::unwind::reason print_frame(vtr::unwind::context* frame, void* argument) {
-  auto& to_here = *static_cast<way*>(argument);
-  const std::uintptr_t address = _Unwind_GetIP(frame);
-  if (address == 0) // nobody called this one
-    return vtr::unwind::reason::end_of_stack;
-  to_here.print("#%u 0x%lx\n", to_here.frames++, static_cast<unsigned long>(address));
-  return vtr::unwind::reason::no_reason;
-}
-
-void print_way_here(way to_here) { // print_way_here({vtr::platform::print})
-  char image[96] = {};
-  vtr_image_line(image, sizeof image - 1);
-  to_here.print("image: %s\n", image);
-  _Unwind_Backtrace(print_frame, &to_here);
-}
-```
-
-Print the `image:` line first. It says where in memory the image lies, and without it
-`symbolize.py` has only addresses that mean nothing in the file. `vtr_image_line` is there
-on the boards whose panic prints a trace.
+**From an interrupt,** write `VTR_X86_64_INTERRUPT_HOOK(vector, function);` once in your
+program, and call `vtr::platform::print_trace()` in the function. The other processors
+have the same in their own `interrupt_hook.hpp`. Printing takes milliseconds on a serial
+line, and nothing else runs meanwhile.
 
 **For a tool of your own:** the readers of the tables take bytes, not addresses in the
 running program, so they work on a file or on a stack that you copied, on any system. Two
@@ -97,19 +99,9 @@ elfutils' `libdw`, which also finds the files and the registers for you.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Exceptions and panics rely on it in every image. What is missing shows where a backtrace
-meets an interrupt, and where you want one yourself.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "the interrupted code is not reported" breaks 4: on x86-64, 64-bit Arm and RISC-V a
-  backtrace from an interrupt handler ends at the handler. Wanted: the code that was
-  interrupted too, as on Cortex-M.
-- "may report wrong callers" breaks 4: on Cortex-M, when the interrupt came in a
-  function's first or last instructions. Wanted: a walk that knows where in the function
-  it is.
-- `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;` breaks 5:
-  a program declares a function of the board's by hand. Wanted:
-  `vtr::platform::print_trace()`.
+Exceptions, crashes and panics rely on it in every image. A fault inside an interrupt
+handler on 64-bit Arm names the function that failed and not its callers, and says so. A
+web application's image, from `vtr_app`, prints the address of the instruction that failed
+and no callers: `SHORT_CRASH_TRACE` in `cmake/vtr-app.cmake`.

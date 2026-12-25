@@ -13,7 +13,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-kernel KIND platform DEPS ${kernel_deps}
-    SOURCES src/entry.cpp src/board.cpp src/smp.cpp src/pci.cpp ${runtime})
+    SOURCES src/entry.cpp src/board.cpp src/smp.cpp src/pci.cpp ${runtime}
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   # The QEMU machines' trees (QEMU makes none for raspi3b, raspi4b or xlnx-zcu102).
@@ -349,7 +350,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "guides: arm: sold 4006381333931" "guides: arm: sold 5901234123457" "guides demo ok"
     "second 1, timer interrupts: 1" "second 2, timer interrupts: 2"
     "second 3, timer interrupts: 3" "vtr: null pointer dereference"
-    "vtr panic: unhandled exception")
+    "vtr panic: unhandled exception"
+    SYMBOLIZED "\\(interrupted\\) +watch\\(.*aarch64_greenhouse.cpp:21" " greenhouse\\(")
   # And of the guides of bcm2835 and the bus libraries, on raspi3b: the board's health, an
   # EEPROM on BSC1, a flash chip on SPI0, a keyboard on the USB port. The same three keys again
   # and again: the first ones come before the keyboard is ready.

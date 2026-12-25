@@ -68,6 +68,11 @@ public:
   // `out`; empty when the table has no type there.
   [[nodiscard]] std::string_view type_at(std::uint32_t offset, std::span<char> out) const noexcept;
 
+  // Whether a line table (lines.hpp) starts right behind this one.
+  [[nodiscard]] bool lines_follow() const noexcept {
+    return (static_cast<unsigned>(bytes_[7]) & 2U) != 0; // the header's second flag
+  }
+
   // The table's size in bytes, and its counts.
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
   [[nodiscard]] std::uint32_t functions() const noexcept { return functions_; }

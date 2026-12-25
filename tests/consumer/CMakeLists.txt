@@ -9,7 +9,7 @@ if(VTR_BUILD_TESTS AND WIN32)
   set_tests_properties(consumer_every_library PROPERTIES TIMEOUT 60 LABELS "build-nothing")
 endif()
 if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND NOT CMAKE_CROSSCOMPILING)
-  foreach(way include subdirectories package own_pages every_library)
+  foreach(way include subdirectories package own_pages traced every_library)
     add_test(NAME consumer_${way} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.py
       ${way} --cxx ${CMAKE_CXX_COMPILER})
     set_tests_properties(consumer_${way} PROPERTIES TIMEOUT 60 LABELS "build-nothing")

@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Pictures of a site's pages, to look at while they are made.
+
+    look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] PICTURE...
+
+A PICTURE is one argument, "NAME PATH WIDTHxHEIGHT [WORD...]": PATH is the page's address on
+the site, with its ? and #; the words are any of
+    light | dark      what the person asked their system for (light)
+    bars              with scroll bars
+    at=SELECTOR       scrolled to that element
+    click=SELECTOR    that element is clicked first; more than one, in their order
+    wait=SECONDS      before the picture (1)
+
+It writes OUT/NAME.png and prints each path. --build builds first, through check.py; --from
+then copies the built folder over DIR. The page is in a frame, so it can be narrower than a
+browser's window. The old picture is deleted first, so one that is there is new. Exit status:
+0 all made, 1 not (it says which, and what the site did not have), 77 no browser. Tests:
+tools/tests/test_look.py; mutations: tools/tests/look_mutations.json."""
+import argparse
+import html
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import urllib.parse
+from pathlib import Path
+
+import browser
+import run_page
+
+CHECK = Path(__file__).resolve().parents[1] / 'check.py'
+LEAST = 500  # a browser's window is no narrower
+# /_test/hold keeps the browser from its picture until the frame reports, as in run_page.py.
+FRAME = """<!DOCTYPE html><title>look</title>
+<style>body{margin:0;background:#888}iframe{display:block;border:0}img{position:absolute}</style>
+<iframe id="page" width="%d" height="%d" src="%s"></iframe><img src="/_test/hold" alt="">
+<script>
+const { at, clicks, wait } = %s, page = document.getElementById("page");
+const rest = (ms) => new Promise((done) => setTimeout(done, ms));
+const say = (passed, text) =>
+  fetch("/_test/report", { method: "POST", body: JSON.stringify({ passed, text }) });
+const none = (what) => { throw Error(`nothing is ${what}`); };
+page.onload = async () => {
+  const find = (what) => page.contentDocument.querySelector(what) ?? none(what);
+  try {
+    await rest(300);
+    for (const what of clicks) { find(what).click(); await rest(200); }
+    if (at) find(at).scrollIntoView();
+    await rest(wait * 1000);
+    await say(true, "");
+  } catch (error) { await say(false, error.message); }
+};
+</script>"""
+
+
+class Bad(Exception):
+    """An argument that is no picture."""
+
+
+def picture(text):
+    """What a PICTURE asks for, a dict."""
+    parts = text.split()
+    try:
+        name, path, size = parts[:3]
+        width, height = (int(n) for n in size.split('x'))
+    except ValueError:
+        raise Bad('not "NAME PATH WIDTHxHEIGHT [WORD...]": %s' % text) from None
+    if '/' in name or width < 1 or height < 1:
+        raise Bad('no such name or size: %s' % text)
+    out = {'name': name, 'path': '/' + path.lstrip('/'), 'size': (width, height),
+           'looks': ['light'], 'at': '', 'clicks': [], 'wait': 1.0}
+    for word in parts[3:]:
+        key, _, value = word.partition('=')
+        if word in ('light', 'dark'):
+            out['looks'][0] = word
+        elif word == 'bars':
+            out['looks'].append(word)
+        elif key == 'at' and value:
+            out['at'] = value
+        elif key == 'click' and value:
+            out['clicks'].append(value)
+        elif key == 'wait' and value.replace('.', '', 1).isdigit():
+            out['wait'] = float(value)
+        else:
+            raise Bad('no such word: %s' % word)
+    return out
+
+
+def frame(want):
+    """The page around the page of WANT, a picture()."""
+    asked = json.dumps({key: want[key] for key in ('at', 'clicks', 'wait')})
+    return FRAME % (*want['size'], html.escape(want['path']), asked.replace('<', '\\u003c'))
+
+
+class Site(run_page.Site):
+    """run_page's server, whose frame is the picture's, and a folder's address its index."""
+
+    def __init__(self, folder, want):
+        super().__init__([('/', str(folder))], '', 30 + want['wait'])
+        self.frame = frame(want)
+
+    def file_of(self, path):
+        return super().file_of(path + 'index.html' if path.endswith('/') else path)
+
+
+def take(folder, out, want, found, visit=browser.visit):
+    """Makes the picture WANT; returns what went wrong, lines, none when it is there."""
+    path = Path(out) / (want['name'] + '.png')
+    path.unlink(missing_ok=True)
+    site = Site(folder, want)
+    threading.Thread(target=site.serve_forever, args=(0.05,), daemon=True).start()
+    size = (max(want['size'][0], LEAST), want['size'][1])
+    try:
+        for _ in range(6):  # Windows learns late of a new port (run_page.run)
+            visit(found, 'http://localhost:%d/_test/frame' % site.server_port,
+                  site.timeout_seconds + 20, str(path), size, looks=want['looks'])
+            if site.reached:
+                break
+    finally:
+        site.shutdown()
+        site.server_close()
+    wrong = ['not found: ' + urllib.parse.quote(name) for name in site.missing]
+    if site.report and not site.report.get('passed'):
+        wrong.append(str(site.report.get('text')))
+    if not path.exists():
+        wrong.append('no picture')
+    return wrong
+
+
+def build(target, built, folder):
+    """Builds PRESET:TARGET, and copies the folder BUILT, if one is named, to FOLDER."""
+    preset, _, name = target.partition(':')
+    if not name:
+        raise Bad('--build takes PRESET:TARGET')
+    if subprocess.run([sys.executable, CHECK, 'build', '-p', preset, name], check=False).returncode:
+        return False
+    if built:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(built, folder)
+    return True
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--site', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--out', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--build', metavar='PRESET:TARGET')
+    parser.add_argument('--from', dest='built', type=Path, metavar='DIR')
+    parser.add_argument('pictures', nargs='+', metavar='PICTURE')
+    args = parser.parse_args(argv)
+    try:
+        wanted = [picture(text) for text in args.pictures]
+        if args.build and not build(args.build, args.built, args.site):
+            return 1
+    except Bad as bad:
+        parser.error(str(bad))
+    found = browser.find()
+    if found is None:
+        print('SKIP: no headless browser here')
+        return run_page.NO_BROWSER
+    os.makedirs(args.out, exist_ok=True)
+    status = 0
+    for want in wanted:
+        wrong = take(args.site, args.out, want, found)
+        print('%s%s' % (args.out / (want['name'] + '.png'), ''.join('\n  ' + w for w in wrong)))
+        status = 1 if wrong else status
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -1,12 +1,12 @@
 // The bakery on the web. Each price comes later, and then the event loop goes on with the
 // task that waits for it.
-#include "print_trace.hpp"
-
 #include <coroutine>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/throw_trace/print.hpp>
 
 std::coroutine_handle<> waiting; // stands in for your event loop: whom to go on with
 
@@ -33,8 +33,7 @@ vtr::task<void> order_page() {
     const double sum = co_await bill();
     std::printf("%.2f euros\n", sum);
   } catch (const std::exception& e) {
-    std::printf("%s\n", e.what());
-    print_trace(e);
+    vtr::throw_trace::print(e);
   }
 }
 // guide: end

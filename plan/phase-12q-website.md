@@ -86,14 +86,13 @@ Claude's reading:
   another color.
 - [x] The theme studio as a page of the site, built from `examples/theme-studio/` with
   nothing copied; below `/vtr/` a design's address, the snippet and a pasted one work.
-  - [ ] The studio's page has no link to the first page: it is the same page wherever it is
-    served, and a link would be a change to the studio.
+  - [x] The way back from the studio is in the site's copy alone (part 2).
 - [x] The build: `tools/check.py build -p wasm website` makes the site in a directory, and
   its tests serve it from below `/vtr/` in a headless browser (`website_page_test`,
   `website_keys_test`).
 - [x] Quality, checked and not only looked at: keyboard, the names a screen reader gets,
   contrast by the theme library, a telephone's width, light and dark, no request to another
-  host, no broken link, the first page's weight (877 KB, 815 of them the recording), and
+  host, no broken link, the first page's weight (797 KB, 731 of them the recording), and
   something to read where scripts or WebAssembly are off.
   - [ ] No person has used it with a screen reader or on a telephone, and no browser but
     Chromium's has shown it.
@@ -115,24 +114,56 @@ Claude's reading:
 ## Part 2: more to see
 
 - [ ] First, from part 1's self-review:
-  - [ ] A script look.py in `tools/browser/` builds a site, serves it and takes named pictures by address,
-    size and light or dark, down to a telephone's width; it says which picture was not made
-    and leaves no old one behind.
-  - [ ] `run_page.py --write-expected` shows the difference and writes what a page reports
+  - [x] `tools/browser/look.py` builds a site, serves it and takes named pictures by
+    address, size and light or dark, down to a telephone's width; it says which picture
+    was not made and leaves no old one behind.
+  - [x] `run_page.py --write-expected` shows the difference and writes what a page reports
     into its expected text; a page test can run one of its cases.
   - [ ] A tier runs the site's and the studio's page tests when the theme and color
     libraries, `hal/wasm`, hello-web's program or the pages change. No tier runs the wasm
     preset today, so such a change can break the public site with every tier green.
     `tools/ci/` is asked of the Linux lead first (`plan/briefs/windows-pc-notes.md`).
-  - [ ] A chosen chip in the studio is as wide as before it was chosen (its bold text moves
-    the chips after it).
-- [ ] Two or three small live pieces beside the studio, in which a library's own code
-  answers what the visitor types or moves. Each is worth having besides being live.
-- [ ] The libraries: each with its sentence, grade and first program, by area, read from
-  the tree. Whether whole guides become pages is decided when this is seen: a link to the
-  guide on GitHub may serve as well, and needs no Markdown translator of our own.
-- [ ] The boards: 12n's support pages, read from the tree.
-- [ ] A check in a tier that a changed guide, board or program did not leave the site
-  stale, within the tier's time.
+  - [x] A chosen chip in the studio is as wide as before it was chosen (its bold text
+    moved the chips after it).
+- [x] The live pieces are the studio and the first page's slider, and no more are added. A
+  page on which a visitor breaks a TCP connection of vtr's own was built and shown: commit
+  fd11b9463 has it, with its module and what it needed of the wasm toolchain, so nobody
+  builds it a second time. The owner on it (2026-12-25): "i'm not sure this tcp page needs
+  to be part of the github page. it seems fun but not useful. the libraries page and
+  boards page look great." Claude's reading: what stands on the site has to be of use to
+  the visitor, and fun alone does not carry a page.
+- [x] The libraries (`examples/website/page/libraries.html`): each that has a guide, by
+  area, with its sentence, how finished it is, its first program and a link to its guide
+  on GitHub, read from the tree, with a search in the page. No guide becomes a page. The
+  lead's decision: the page does not say "shippable", which beside the notice of the first
+  page reads as a promise; it says "polished" or "rough edges", what that measures, and
+  that it is not about bugs. The guides keep their terms.
+- [x] The boards (`examples/website/page/boards.html`): 12n's support pages, a square for
+  each function by its level, read from the tree.
+- [x] Every page has the same way to the others, and the site's copy of the studio has a
+  link back; the studio itself, which is served alone elsewhere too, has none.
+- [ ] A changed guide, board or program that the site does not follow is found by
+  linux-gcc's tests: `website_make_test` and `website_lists_make_test` make the pages from
+  the tree as it is. A new guide or board needs no edit of the site.
+  - [ ] A tier runs the two when only a guide, a board's page or the program changed:
+    today it does when the website itself changed, or with the whole tree. It is one
+    question with the tier above.
+- [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
+  riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
+  the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
 
-**Reached when** both parts' items are done and the owner has what they need to turn it on.
+## Part 3: what the owner asked for next (2026-12-25)
+
+- [ ] The routes: "the github pages site --- lets show the routes in another section, noting
+  how they decompose into an efficient trie at compile time". A section of the first page:
+  hello-web's routes and the compiler's own trie of them.
+- [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
+  .wav file and it outputs a .wav with contour applied. all client-side with wasm."
+  Claude's reading: the file never leaves the browser; the result is what
+  `examples/contour-wav` writes for the same settings; a whole album's file works without
+  a copy of it in memory; the knobs are Contour's own.
+- [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
+  pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
+  handler throws, and not only its picture here; the text version for `curl` stays.
+
+**Reached when** the parts' items are done and the owner has what they need to turn it on.

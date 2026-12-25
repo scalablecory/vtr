@@ -11,8 +11,14 @@ vtr_library(NAME throw-trace-windows KIND hosted DEPS throw-trace SOURCES src/ca
 # The names are src/capture.cpp's. The library is linked whole: nothing names its functions
 # before the linker replaces the runtime's.
 add_library(vtr_throw_trace_windows_capture INTERFACE)
+# What names a place for throw_trace::print, from the program's .pdb file: not linked whole,
+# so that only a program that prints loads dbghelp.dll.
+add_library(vtr_throw_trace_windows_places STATIC src/places.cpp)
+target_link_libraries(vtr_throw_trace_windows_places PUBLIC vtr_throw_trace dbghelp
+  PRIVATE vtr_warnings vtr_profile)
 target_link_libraries(vtr_throw_trace_windows_capture INTERFACE
-  "$<LINK_LIBRARY:WHOLE_ARCHIVE,vtr_throw_trace_windows>" vtr_throw_trace)
+  "$<LINK_LIBRARY:WHOLE_ARCHIVE,vtr_throw_trace_windows>" vtr_throw_trace
+  vtr_throw_trace_windows_places)
 set(wrapped _CxxThrowException __DestructExceptionObject RaiseException
   ?__ExceptionPtrCurrentException@@YAXPEAX@Z ?__ExceptionPtrRethrow@@YAXPEBX@Z
   ?__ExceptionPtrDestroy@@YAXPEAX@Z ?__ExceptionPtrAssign@@YAXPEAXPEBX@Z)
@@ -26,15 +32,15 @@ vtr_test(NAME throw_trace_windows_test SOURCES tests/throw_trace_windows_test.cp
 vtr_example(NAME throw_trace_windows_example SOURCES examples/throw_trace_windows_example.cpp
   DEPS throw-trace-windows OUTPUT examples/throw_trace_windows_example.out)
 vtr_example(NAME throw_trace_windows_first SOURCES examples/throw_trace_windows_first.cpp
-  DEPS throw-trace-windows OUTPUT examples/throw_trace_windows_first.out)
+  DEPS throw-trace-windows OUTPUT examples/throw_trace_windows_first.out
+  DRIVER ../../../libraries/core/throw-trace/examples/on_terminal.py)
 if(TARGET throw_trace_windows_first)
-  target_link_libraries(throw_trace_windows_first PRIVATE dbghelp)
+  vtr_throw_trace(throw_trace_windows_first)
 endif()
 vtr_benchmark(NAME throw_trace_windows_bench SOURCES benchmarks/throw_bench.cpp
   DEPS throw-trace-windows core)
 vtr_benchmark(NAME throw_untraced_windows_bench SOURCES benchmarks/throw_bench.cpp DEPS core)
-foreach(t throw_trace_windows_test throw_trace_windows_example throw_trace_windows_first
-    throw_trace_windows_bench)
+foreach(t throw_trace_windows_test throw_trace_windows_example throw_trace_windows_bench)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_windows_capture)
   endif()

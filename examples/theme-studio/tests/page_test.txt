@@ -61,6 +61,7 @@ changed there: true
 done: the field in sight: false, the part moved by 0, the row: false
 wide again: the row is over the previews: shown
 copied, nothing moves: true
+another color chosen, the chips stay: true, chosen: true
 a browser that does not copy: Failed, Not copied. Select the text to copy it. Nothing moves: true
 each second color, nothing moves: true
 the bar of the page: fits: true, then does not: true, as wide: true, a bar that takes room: true

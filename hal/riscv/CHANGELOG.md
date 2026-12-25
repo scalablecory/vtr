@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- A backtrace from an interrupt hook goes on into the interrupted code, in an image that
+  links `vtr_interrupted_frames` (decision 0257 item 13). An interrupt with a hook takes
+  two more instructions, which keep the interrupted address.
+  Usage guide unchanged: `unwind`'s shows it.
 - Breaking: `plic::setup` takes the program's `plic::interrupt_source`, new, whose `wait`
   completes the claim of its line (decision 0237), and panics when that is not the
   interrupt sink. A driver no longer calls `plic::enable_line` before it waits.

@@ -9,11 +9,10 @@
 // toolchain's runtime, which defines the same names; this header declares nothing there.
 //
 // Defined in src/abi.cpp, src/personality.cpp, src/std_exceptions.cpp and
-// src/type_info.cpp. Exhaustion panics (`vtr::panic`, the platform's): a thrown object
-// larger than `object_capacity`, a full exception pool, a caught stack deeper than
-// `caught_depth`, an `exception_ptr` used on a core other than its exception's. A throw
-// nothing catches, a rethrow with nothing caught and a call the compiler marked as never
-// throwing end in `std::terminate`, the platform's panic.
+// src/type_info.cpp. Two things panic (`vtr::panic`, the platform's): an exception that
+// finds neither memory nor a slot (runtime.hpp), and an `exception_ptr` used on a core other
+// than its exception's. A throw nothing catches, a rethrow with nothing caught and a call
+// the compiler marked as never throwing end in `std::terminate`, the platform's panic.
 //
 // Context: any code on a core but an interrupt handler (decision 0096 item 6: handlers
 // are `noexcept`, and a throw inside one would share the interrupted code's state).
@@ -74,10 +73,6 @@ namespace vtr::cxxabi {
 // The running core's exception state (the platform's `vtr_cpu_index()` picks it when the
 // toolchain builds more than one core, VTR_ALLOC_MAX_CPUS).
 core_state& this_core_state() noexcept;
-// Explicit static runtime compositions encode capacity in the accessor's symbol.
-// Only capacities supplied by the selected runtime archive are linkable.
-template <std::size_t Capacity>
-basic_core_state<Capacity>& configured_core_state() noexcept;
 // A native exception's unwind cleanup (the header's `cleanup`): a foreign runtime that
 // caught it lets it go (Itanium 2.4.2); any other reason terminates.
 void native_cleanup(unwind::reason why, unwind::exception_header* header) noexcept;
@@ -94,9 +89,8 @@ void native_cleanup(unwind::reason why, unwind::exception_header* header) noexce
 unwind::section<unwind::native_arch::word> except_table() noexcept;
 #if defined(VTR_UNWIND_EHABI)
 // The exception whose cleanup the personality routine is installing goes on this core's
-// stack of cleanups in progress, which `__cxa_end_cleanup` pops; false when it is full
-// (`caught_depth` entries: the caller fails the unwind).
-bool begin_cleanup(unwind::exception_header* header) noexcept;
+// list of cleanups in progress, which `__cxa_end_cleanup` takes it from.
+void begin_cleanup(unwind::exception_header* header) noexcept;
 #endif
 
 } // namespace vtr::cxxabi

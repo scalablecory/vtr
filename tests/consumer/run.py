@@ -6,7 +6,9 @@
 WAY is a directory here with the program's CMakeLists.txt: `include` (vtr's CMake file and
 vtr_require), `subdirectories` (add_subdirectory of two libraries), `package` (each library
 installed, then find_package), `own_pages` (programs that bring their own page source, and
-one that takes no memory) or `every_library` (all that a hosted build has: configured, where
+one that takes no memory), `traced` (throw-trace's guide's project, which lies with its
+examples; its program prints where it threw) or `every_library` (all that a hosted build
+has: configured, where
 the project's own CMakeLists.txt refuses a target that is no library of vtr's, and every
 public header compiled, with the compiler's extensions on and off). `every_library` runs no
 program, so it alone takes a toolchain file, Windows'; it is then only configured. The
@@ -31,12 +33,17 @@ HELLO = {'hello': 'hello from vtr\n'}
 PRINTS = {'include': HELLO, 'subdirectories': HELLO, 'package': HELLO,
           'own_pages': {'own_file': 'from its own source\n',
                         'own_library': 'from its own source\n', 'takes_none': 'no buffer\n'},
+          'traced': {'bakery': ('6.00 euros\n', 'std::invalid_argument: stod\n',
+                                ' add_up(...) at bakery.cpp:10\n',
+                                ' main at bakery.cpp:17\n')},  # each, among other lines
           'every_library': {}}
+# The project of a way that lies elsewhere, and its program's source, copied beside it.
+TRACED = ROOT / 'libraries/core/throw-trace/examples'
 # What is built of a project, when not all of it.
 TARGETS = {'every_library': ('headers_extensions_ON', 'headers_extensions_OFF')}
 # vtr's page source is in a program when its name for the reuse list is.
 PAGE_SOURCE = 'vtr::alloc::(anonymous namespace)::reuse'
-WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none')
+WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none', 'bakery')
 # A file of the project's own that uses no vtr: both compilers' default is gnu++17.
 PLAIN = '''#if __cplusplus >= 202002L || defined(__STRICT_ANSI__)
 #error "vtr changed the including project's C++ standard or its extensions"
@@ -88,7 +95,9 @@ def left_alone(project, build):
 
 def check(way, cxx, toolchain, work):
     project = work / 'project'
-    shutil.copytree(HERE / way, project)
+    shutil.copytree(TRACED / 'bakery' if way == 'traced' else HERE / way, project)
+    if way == 'traced':
+        shutil.copy(TRACED / 'throw_trace_example.cpp', project / 'bakery.cpp')
     options = ['-DCMAKE_TOOLCHAIN_FILE=%s' % toolchain.resolve()] if toolchain else []
     if 'hello' in PRINTS[way]:
         shutil.copy(HERE / 'hello.cpp', project)
@@ -106,7 +115,7 @@ def check(way, cxx, toolchain, work):
         run(['cmake', '--build', build, *only], project)
     for name, wanted in PRINTS[way].items():
         said = run([build / name], project)
-        if said != wanted:
+        if said != wanted if isinstance(wanted, str) else any(x not in said for x in wanted):
             raise Failed('%s printed %r' % (name, said))
         has = PAGE_SOURCE in run(['nm', '-C', build / name], project)
         if has == (name in WITHOUT_PAGE_SOURCE):

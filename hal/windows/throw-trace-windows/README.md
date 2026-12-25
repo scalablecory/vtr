@@ -1,6 +1,6 @@
 # throw-trace-windows
 
-Status: experimental (0.1.0). Decision 0230.
+Status: experimental (0.1.0). Decisions 0230 and 0257.
 
 Names: target `vtr::throw-trace-windows`, include `<vtr/throw_trace/windows.hpp>`, namespace
 `vtr::throw_trace::windows_runtime`: throw-trace's capture on Windows.
@@ -26,14 +26,14 @@ API: `vtr/throw_trace/windows.hpp` (`windows_runtime::records_in_use`). Lookup i
 throw-trace's `find`. [USAGE.md](USAGE.md) shows it in use.
 
 ```cmake
-target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
+vtr_throw_trace(my_server)  # every throw traced, and a .pdb file with the names
 ```
 
-A record holds addresses. DbgHelp names them inside the program, from its PDB
-(`examples/throw_trace_windows_first.cpp`). To name them later, subtract where the program was
-loaded, add the image base in its file, and give them to `llvm-symbolizer --obj=PROGRAM.exe`
-(`examples/throw_trace_windows_example.cpp`). A return address is the instruction after the
-call: subtract one for the call's line.
+A record holds addresses. `throw_trace::print` names them inside the program through
+DbgHelp, from its PDB (`examples/throw_trace_windows_first.cpp`). To name them later,
+subtract where the program was loaded, add the image base in its file, and give them to
+`llvm-symbolizer --obj=PROGRAM.exe` (`examples/throw_trace_windows_example.cpp`). A return
+address is the instruction after the call: subtract one for the call's line.
 
 Untrusted input: none.
 Footprint gate: `throw_trace_windows_unselected`
@@ -43,13 +43,17 @@ Footprint gate: `throw_trace_windows_unselected`
   and `records_in_use`.
 - `src/capture.cpp`: the replacements, the table, `find`, `counters` and the awaited part's
   writer.
+- `src/places.cpp`: what `print` asks of Windows: the name, file and line of an address
+  through DbgHelp, and standard error.
 - `linker.cmake`: refuses another linker than LLD and the runtime as a DLL.
 
 ## Ownership, cancellation, allocation
-A static table of `hosted_slots` (32) records that all threads share, under one lock, and
-five words per thread. Nothing is allocated. The stack is walked before the lock is taken;
-under it no code of the program's, the runtime's or the system's runs. A throw that finds the
-table full is untraced and counted (`counters().dropped`).
+A table of records that all threads share, under one lock, and a few words per thread. The
+first `hosted_slots` (32) records are static. When all are taken, the table grows by 64
+KiB from `VirtualAlloc`, which it keeps; without that memory a throw is untraced and
+counted (`counters().dropped`). The stack is walked before the lock is taken; under it
+runs no code of the program's or the runtime's, and of the system's only that call.
+`print` holds a lock of its own around DbgHelp, which allocates.
 
 An exception that is caught takes one record, one that a `std::exception_ptr` holds another,
 and its rethrow a third while that is handled. `web_error_test` needs 7 at its peak, for one
@@ -60,9 +64,11 @@ page about nested exceptions on one thread.
 out of a `noexcept` function ends the program as it does without the capture.
 
 ## Limits and frames
-`hosted_slots` records of `max_frames` (16) frames, both throw-trace's. No coroutines.
+Records of `max_frames` (16) frames, throw-trace's. No coroutines.
 
 ## Known hazards
+- **DbgHelp serves one thread at a time**: a program that calls it itself must not do so
+  while another thread prints a trace.
 - **A new toolset**: it can change what the seven functions do, or how a
   `std::exception_ptr` is laid out, which no header states (its source is the installed
   `crt/src/stl/excptptr.cpp`). A name that is gone stops the link. A changed layout is

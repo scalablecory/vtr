@@ -1,14 +1,20 @@
-// One core's exception state (runtime.hpp): the pool and its exhaustion, the caught
-// stack, handler counts through catch, rethrow and nested catches, reference counts of
-// exception_ptr and dependent exceptions, foreign exceptions, and the core check. The
-// cases follow what compiled code calls in each situation (Itanium C++ ABI, 2.4 and
-// 2.5): __cxa_allocate_exception, __cxa_throw, __cxa_begin_catch, __cxa_end_catch,
-// __cxa_rethrow, std::current_exception and std::rethrow_exception.
+// One core's exception state (runtime.hpp): where records come from (a slot, the program's memory,
+// a slot again without memory), the caught list, handler counts through catch, rethrow and nested
+// catches, reference counts of exception_ptr and dependent exceptions, foreign exceptions, the core
+// check, and the text of an uncaught one. The cases follow what compiled code calls in each
+// situation (Itanium C++ ABI, 2.4 and 2.5): __cxa_allocate_exception, __cxa_throw,
+// __cxa_begin_catch, __cxa_end_catch, __cxa_rethrow, std::current_exception and
+// std::rethrow_exception.
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <new>
 #include <optional>
+#include <string_view>
 
 #include <vtr/cxxabi/runtime.hpp>
+#include <vtr/cxxabi/uncaught.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::cxxabi;
@@ -35,103 +41,163 @@ void delete_foreign(reason why, exception_header* /*header*/) noexcept {
   foreign_deleted += why == reason::foreign_exception_caught ? 1 : 100;
 }
 
-template <class State>
-void check_slot_indices() {
-  State state;
-  record* entries[5]{};
-  const std::size_t capacity = state.pool.capacity;
-  for (std::size_t i = 0; i < capacity; ++i) {
-    void* object = allocate_exception(state, 1);
-    REQUIRE(object != nullptr);
-    entries[i] = record_of(object);
-    CHECK_EQ(state.pool.index(entries[i]), i);
+// The program's memory, as an image's heap would give it: pieces counted, filled with what
+// must not be read as a record, refused when a case says that there is none.
+bool memory_left = true;
+std::size_t pieces = 0;
+std::size_t piece_bytes = 0;
+
+struct without_memory {
+  without_memory() { memory_left = false; }
+  without_memory(const without_memory&) = delete;
+  without_memory& operator=(const without_memory&) = delete;
+  ~without_memory() { memory_left = true; }
+};
+
+// Every slot taken and no memory left: nothing more can be thrown.
+struct nothing_free {
+  without_memory none;
+  core_state* state;
+  std::array<void*, slots_per_core> objects{};
+  explicit nothing_free(core_state& s) : state(&s) {
+    for (void*& o : objects)
+      if (state->pool.in_use() < slots_per_core)
+        o = allocate_exception(*state, 1);
   }
-  state.pool.put(entries[1]);
-  CHECK_EQ(state.pool.index(entries[1]), capacity);
-  const auto* interior =
-      reinterpret_cast<const record*>(reinterpret_cast<const std::byte*>(entries[0]) + 1);
-  CHECK_EQ(state.pool.index(interior), capacity);
-  State other;
-  void* foreign = allocate_exception(other, 1);
-  CHECK_EQ(state.pool.index(record_of(foreign)), capacity);
-  free_exception(other, foreign);
-  void* reused = allocate_exception(state, 1);
-  REQUIRE(reused != nullptr);
-  CHECK_EQ(record_of(reused), entries[1]);
-  CHECK_EQ(state.pool.index(record_of(reused)), 1U);
-  for (std::size_t i = 0; i < capacity; ++i)
-    state.pool.put(entries[i]);
-}
+  nothing_free(const nothing_free&) = delete;
+  nothing_free& operator=(const nothing_free&) = delete;
+  ~nothing_free() {
+    for (void* o : objects)
+      if (o != nullptr)
+        free_exception(*state, o);
+  }
+};
 
 } // namespace
 
-TEST_CASE("pool: four slots per core, then refused; an oversized object is refused") {
+void* vtr_exception_take(std::size_t bytes) noexcept {
+  void* const memory = memory_left ? ::operator new(bytes, std::nothrow) : nullptr;
+  if (memory == nullptr)
+    return nullptr;
+  std::memset(memory, 0xa5, bytes);
+  ++pieces;
+  piece_bytes += bytes;
+  return memory;
+}
+
+void vtr_exception_give(void* memory, std::size_t bytes) noexcept {
+  --pieces;
+  piece_bytes -= bytes;
+  ::operator delete(memory);
+}
+
+TEST_CASE("memory: the first exception lies in a slot, every further one in memory") {
   core_state state;
-  void* objects[4]{};
-  for (auto& o : objects) {
+  std::array<void*, 20> objects{};
+  for (void*& o : objects) {
     o = allocate_exception(state, 64); // object_capacity, as a literal
     REQUIRE(o != nullptr);
     CHECK_EQ(reinterpret_cast<std::uintptr_t>(o) % 16, 0U);
   }
+  CHECK_EQ(state.pool.in_use(), 1U);
+  CHECK_EQ(state.pool.index(record_of(objects[0])), 0U);
+  CHECK_EQ(state.from_memory, 19U);
+  CHECK_EQ(state.live(), 20U);
+  CHECK_EQ(pieces, 19U);
+  // The slot is free again: the next exception takes it, although others are held.
+  free_exception(state, objects[0]);
+  objects[0] = allocate_exception(state, 1);
+  CHECK_EQ(state.pool.in_use(), 1U);
+  CHECK_EQ(pieces, 19U);
+  for (void* o : objects)
+    free_exception(state, o);
+  CHECK_EQ(state.live(), 0U);
+  CHECK_EQ(pieces, 0U);
+  CHECK_EQ(piece_bytes, 0U); // each given back with the size it was taken with
+}
+
+TEST_CASE("memory: an object larger than a slot has room for every byte, aligned") {
+  core_state state;
+  for (const std::size_t size : {std::size_t{65}, std::size_t{80}, std::size_t{5000}}) {
+    void* const object = allocate_exception(state, size);
+    REQUIRE(object != nullptr);
+    CHECK_EQ(reinterpret_cast<std::uintptr_t>(object) % 16, 0U);
+    CHECK_EQ(state.pool.in_use(), 0U);
+    CHECK(piece_bytes >= sizeof(record) + size);
+    CHECK_EQ(piece_bytes % 16, 0U);
+    std::memset(object, 0x5a, size);
+    free_exception(state, object);
+    CHECK_EQ(piece_bytes, 0U);
+  }
+  CHECK(allocate_exception(state, SIZE_MAX) == nullptr); // no size that wraps
+  CHECK(allocate_exception(state, SIZE_MAX - sizeof(record)) == nullptr);
+  CHECK_EQ(state.live(), 0U);
+}
+
+TEST_CASE("memory: with none left the slots are used, and refused only when all are taken") {
+  core_state state;
+  void* const held = allocate_exception(state, 8);
+  void* const in_memory = allocate_exception(state, 8);
+  const without_memory none;
+  CHECK(allocate_exception(state, 65) == nullptr); // no slot holds it
+  std::array<void*, 3> objects{};
+  for (void*& o : objects) {
+    o = allocate_exception(state, 64);
+    REQUIRE(o != nullptr);
+  }
   CHECK_EQ(state.pool.in_use(), 4U);
   CHECK(allocate_exception(state, 1) == nullptr);
-  free_exception(state, objects[2]);
-  CHECK_EQ(state.pool.in_use(), 3U);
-  void* again = allocate_exception(state, 8);
-  CHECK(again == objects[2]);
-  free_exception(state, again);
-  CHECK(allocate_exception(state, 65) == nullptr);
-  CHECK_EQ(state.pool.in_use(), 3U);
+  free_exception(state, objects[1]);
+  CHECK(allocate_exception(state, 1) == objects[1]);
+  // What came from memory goes back there, not to a slot.
+  free_exception(state, in_memory);
+  CHECK_EQ(state.pool.in_use(), 4U);
+  CHECK_EQ(pieces, 0U);
+  for (void* o : objects)
+    free_exception(state, o);
+  free_exception(state, held);
+  CHECK_EQ(state.live(), 0U);
 }
 
-TEST_CASE("pool: explicit five-slot storage preserves exhaustion and core-local release") {
-  static_assert(sizeof(core_state) == sizeof(basic_core_state<4>));
-  static_assert(sizeof(exception_pool) == sizeof(basic_exception_pool<4>));
-  basic_core_state<5> state;
-  state.core = 2;
-  void* objects[5]{};
-  destroyed = 0;
-  for (auto& object : objects) {
-    object = allocate_exception(state, 64);
-    REQUIRE(object != nullptr);
-    auto* entry = init_primary(object, &type_tag, &count_destroy);
-    CHECK(add_ref(state, entry) == ref_outcome::done);
+TEST_CASE("pool: slot indices reject freed, interior and other pools' records") {
+  exception_pool pool;
+  std::array<record*, slots_per_core> entries{};
+  for (std::size_t i = 0; i < slots_per_core; ++i) {
+    entries[i] = pool.take(0);
+    REQUIRE(entries[i] != nullptr);
+    CHECK_EQ(pool.index(entries[i]), i);
   }
-  CHECK_EQ(state.pool.in_use(), 5U);
-  CHECK(allocate_exception(state, 1) == nullptr);
-  CHECK(allocate_exception(state, 65) == nullptr);
-  basic_core_state<5> other;
-  CHECK(release(other, record_of(objects[0])) == ref_outcome::wrong_core);
-  CHECK_EQ(destroyed, 0);
-  for (auto* object : objects)
-    CHECK(release(state, record_of(object)) == ref_outcome::done);
-  CHECK_EQ(destroyed, 5);
-  CHECK_EQ(state.pool.in_use(), 0U);
-  void* reused = allocate_exception(state, 1);
-  CHECK(reused == objects[0]);
-  free_exception(state, reused);
+  CHECK(pool.take(0) == nullptr);
+  pool.put(entries[1]);
+  CHECK_EQ(pool.index(entries[1]), slots_per_core);
+  const auto* interior =
+      reinterpret_cast<const record*>(reinterpret_cast<const std::byte*>(entries[0]) + 1);
+  CHECK_EQ(pool.index(interior), slots_per_core);
+  exception_pool other;
+  CHECK_EQ(pool.index(other.take(0)), slots_per_core);
+  CHECK(pool.take(0) == entries[1]);
+  CHECK_EQ(pool.index(entries[1]), 1U);
 }
 
-TEST_CASE("pool: slot indices reject freed interior and foreign entries at both capacities") {
-  check_slot_indices<core_state>();
-  check_slot_indices<basic_core_state<5>>();
-}
-
-TEST_CASE("pool: a slot is zeroed when taken, and records its core") {
+TEST_CASE("a record is zeroed when taken, in a slot and in memory, and knows its core") {
   core_state state;
   state.core = 3;
-  void* object = allocate_exception(state, 8);
-  record* r = record_of(object);
-  r->handlers = 5;
-  r->references = 9;
-  free_exception(state, object);
-  void* again = allocate_exception(state, 8);
-  REQUIRE(again == object);
-  CHECK_EQ(record_of(again)->handlers, 0);
-  CHECK_EQ(record_of(again)->references, 0U);
-  CHECK_EQ(record_of(again)->core, 3U);
-  CHECK(state.pool.owns(record_of(again)));
-  CHECK(!state.pool.owns(record_of(again) + 1));
+  void* const first = allocate_exception(state, 8);
+  record_of(first)->handlers = 5;
+  record_of(first)->references = 9;
+  free_exception(state, first);
+  void* const slot = allocate_exception(state, 8);
+  REQUIRE(slot == first);
+  void* const memory = allocate_exception(state, 8);
+  for (void* const object : {slot, memory}) {
+    const record& r = *record_of(object);
+    CHECK_EQ(r.handlers, 0);
+    CHECK_EQ(r.references, 0U);
+    CHECK(r.primary == nullptr);
+    CHECK_EQ(r.unwind.exception_class, 0U);
+    CHECK_EQ(r.core, 3U);
+    free_exception(state, object);
+  }
 }
 
 TEST_CASE("throw and catch: one handler, the object destroyed at its end") {
@@ -149,7 +215,7 @@ TEST_CASE("throw and catch: one handler, the object destroyed at its end") {
   CHECK(current(state) == r);
   end_catch(state);
   CHECK_EQ(destroyed, 1);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
   CHECK(state.caught.top() == nullptr);
   CHECK(current(state) == nullptr);
   end_catch(state); // nothing caught: nothing happens
@@ -162,7 +228,7 @@ TEST_CASE("nested: an exception caught inside another's handler ends first") {
   exception_header* outer = throw_one(state, 1);
   (void)begin_catch(state, outer);
   exception_header* inner = throw_one(state, 2);
-  CHECK_EQ(state.pool.in_use(), 2U);
+  CHECK_EQ(state.live(), 2U);
   CHECK(*static_cast<std::uint32_t*>(*begin_catch(state, inner)) == 2U);
   CHECK_EQ(state.caught.size(), 2U);
   CHECK(current(state) == record_of(inner));
@@ -171,7 +237,7 @@ TEST_CASE("nested: an exception caught inside another's handler ends first") {
   CHECK(current(state) == record_of(outer));
   end_catch(state);
   CHECK_EQ(destroyed, 2);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
 }
 
 TEST_CASE("rethrow: the exception stays caught until its handler's frame is left") {
@@ -184,7 +250,7 @@ TEST_CASE("rethrow: the exception stays caught until its handler's frame is left
   CHECK_EQ(r->handlers, -1);
   CHECK_EQ(state.uncaught, 1U);
   // Caught again in an outer frame: the rethrowing handler's cleanup ran first and
-  // ended its catch, which takes it off the stack without destroying it.
+  // ended its catch, which takes it off the list without destroying it.
   end_catch(state);
   CHECK_EQ(r->handlers, 0);
   CHECK(state.caught.top() == nullptr);
@@ -231,16 +297,16 @@ TEST_CASE("exception_ptr: a captured exception outlives its handler") {
   CHECK_EQ(dependent->unwind.exception_class, dependent_class);
   CHECK_EQ(captured->references, 2U);
   CHECK_EQ(state.uncaught, 1U);
-  CHECK_EQ(state.pool.in_use(), 2U);
+  CHECK_EQ(state.live(), 2U);
   const std::optional<void*> object = begin_catch(state, &dependent->unwind);
   CHECK(object == object_of(captured));
   CHECK(current(state) == captured);
   end_catch(state);
-  CHECK_EQ(state.pool.in_use(), 1U); // the dependent's slot back
+  CHECK_EQ(state.live(), 1U); // the dependent's record back
   CHECK_EQ(destroyed, 0);
   CHECK(release(state, captured) == ref_outcome::done); // the last exception_ptr
   CHECK_EQ(destroyed, 1);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
 }
 
 TEST_CASE("exception_ptr: make_exception_ptr's record starts with no reference") {
@@ -253,7 +319,7 @@ TEST_CASE("exception_ptr: make_exception_ptr's record starts with no reference")
   CHECK(add_ref(state, r) == ref_outcome::done);
   CHECK(release(state, r) == ref_outcome::done);
   CHECK_EQ(destroyed, 1);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
 }
 
 TEST_CASE("exception_ptr: a record of another core is refused, not counted") {
@@ -266,19 +332,48 @@ TEST_CASE("exception_ptr: a record of another core is refused, not counted") {
   CHECK(release(other, r) == ref_outcome::wrong_core);
   CHECK(make_dependent(other, r, &no_cleanup) == nullptr);
   CHECK_EQ(r->references, 0U);
-  CHECK_EQ(other.pool.in_use(), 0U);
+  CHECK_EQ(other.live(), 0U);
 }
 
-TEST_CASE("exception_ptr: a rethrow with the pool full is refused, the primary unchanged") {
+TEST_CASE("exception_ptr: a rethrow finds memory, a slot without it, then is refused") {
   core_state state;
-  void* objects[4]{};
-  for (auto& o : objects) {
-    o = allocate_exception(state, 4);
+  record* const r = init_primary(allocate_exception(state, 4), &type_tag, nullptr);
+  record* const in_memory = make_dependent(state, r, &no_cleanup);
+  REQUIRE(in_memory != nullptr);
+  CHECK_EQ(state.from_memory, 1U);
+  {
+    const without_memory none;
+    record* const in_slot = make_dependent(state, r, &no_cleanup);
+    REQUIRE(in_slot != nullptr);
+    CHECK_EQ(state.pool.in_use(), 2U);
+    (void)begin_catch(state, &in_slot->unwind);
+    end_catch(state);
   }
-  record* r = init_primary(objects[0], &type_tag, nullptr);
-  CHECK(make_dependent(state, r, &no_cleanup) == nullptr);
-  CHECK_EQ(r->references, 0U);
-  CHECK_EQ(state.uncaught, 0U);
+  {
+    const nothing_free full(state);
+    CHECK(make_dependent(state, r, &no_cleanup) == nullptr);
+  }
+  CHECK_EQ(r->references, 1U); // the primary unchanged by the refusal
+  CHECK_EQ(state.uncaught, 1U);
+  (void)begin_catch(state, &in_memory->unwind);
+  end_catch(state); // and with it the primary's last reference
+  CHECK_EQ(state.live(), 0U);
+  CHECK_EQ(pieces, 0U);
+}
+
+TEST_CASE("another runtime's end of a dependent gives back it and its primary's reference") {
+  core_state state;
+  destroyed = 0;
+  record* const r = init_primary(allocate_exception(state, 4), &type_tag, &count_destroy);
+  CHECK(add_ref(state, r) == ref_outcome::done);
+  record* const dependent = make_dependent(state, r, &no_cleanup);
+  REQUIRE(dependent != nullptr);
+  CHECK(release_caught(state, dependent) == ref_outcome::done);
+  CHECK_EQ(state.live(), 1U);
+  CHECK_EQ(destroyed, 0);
+  CHECK(release_caught(state, r) == ref_outcome::done);
+  CHECK_EQ(state.live(), 0U);
+  CHECK_EQ(destroyed, 1);
 }
 
 TEST_CASE("foreign: caught, then deleted through its cleanup at the handler's end") {
@@ -303,30 +398,88 @@ TEST_CASE("foreign: rethrown, it leaves at its handler's end undeleted, and the 
   exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
   (void)begin_catch(state, &foreign);
   CHECK(prepare_rethrow(state) == &foreign);
-  CHECK(state.caught.top() == &foreign); // until the handler's end
-  end_catch(state);                      // the rethrowing handler's frame is left
+  CHECK(innermost(state) == &foreign); // until the handler's end
+  end_catch(state);                    // the rethrowing handler's frame is left
   CHECK_EQ(foreign_deleted, 0);
-  CHECK(state.caught.top() == outer); // the outer handler's exception is still caught
+  CHECK(innermost(state) == outer); // the outer handler's exception is still caught
   CHECK(state.rethrown_foreign == nullptr);
   // Caught again further up, it is deleted at that handler's end.
   (void)begin_catch(state, &foreign);
   end_catch(state);
   CHECK_EQ(foreign_deleted, 1);
-  CHECK(state.caught.top() == outer);
+  CHECK(innermost(state) == outer);
   end_catch(state);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
 }
 
-TEST_CASE("caught stack: refused past its depth") {
+TEST_CASE("foreign: caught again inside the handler that rethrew it, it has one record") {
   core_state state;
-  exception_header foreign[9]{};
-  for (std::size_t i = 0; i < 8; ++i) { // caught_depth, as a literal
-    foreign[i].exception_class = 0x1234;
-    CHECK(begin_catch(state, &foreign[i]).has_value());
+  exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
+  (void)begin_catch(state, &foreign);
+  CHECK(prepare_rethrow(state) == &foreign);
+  CHECK(begin_catch(state, &foreign) == &foreign + 1);
+  CHECK_EQ(state.caught.size(), 1U);
+  CHECK_EQ(state.live(), 1U);
+}
+
+TEST_CASE("foreign: with neither memory nor a slot for its place in the list, refused") {
+  core_state state;
+  foreign_deleted = 0;
+  exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
+  {
+    const nothing_free full(state);
+    CHECK(!begin_catch(state, &foreign).has_value());
+    CHECK_EQ(state.caught.size(), 0U);
   }
-  foreign[8].exception_class = 0x1234;
-  CHECK(!begin_catch(state, &foreign[8]).has_value());
-  CHECK_EQ(state.caught.size(), 8U);
+  CHECK(begin_catch(state, &foreign).has_value());
+  CHECK_EQ(state.live(), 1U);
+  end_catch(state);
+  CHECK_EQ(foreign_deleted, 1);
+  CHECK_EQ(state.live(), 0U);
+}
+
+TEST_CASE("caught list: fifty handlers inside each other, native and foreign, end in order") {
+  core_state state;
+  destroyed = 0;
+  foreign_deleted = 0;
+  std::array<exception_header, 25> foreign{};
+  std::array<exception_header*, 50> caught{};
+  for (std::size_t i = 0; i < caught.size(); ++i) {
+    if (i % 2 == 0) {
+      caught[i] = throw_one(state);
+    } else {
+      foreign[i / 2].exception_class = 0x1234;
+      foreign[i / 2].cleanup = &delete_foreign;
+      caught[i] = &foreign[i / 2];
+    }
+    CHECK(begin_catch(state, caught[i]).has_value());
+  }
+  CHECK_EQ(state.caught.size(), 50U);
+  for (std::size_t i = caught.size(); i-- > 0;) {
+    CHECK(innermost(state) == caught[i]);
+    end_catch(state);
+  }
+  CHECK(innermost(state) == nullptr);
+  CHECK_EQ(destroyed, 25);
+  CHECK_EQ(foreign_deleted, 25);
+  CHECK_EQ(state.live(), 0U);
+  CHECK_EQ(pieces, 0U);
+}
+
+std::array<char, 32> console{};
+std::size_t console_size = 0;
+void to_console(char c) noexcept {
+  if (console_size < console.size())
+    console[console_size++] = c;
+}
+
+TEST_CASE("an uncaught exception's text is one line, each control character a question mark") {
+  console_size = 0;
+  put("no\n\x1b[2Jw\xc3\xa4ter", to_console);
+  CHECK(std::string_view(console.data(), console_size) == "no??[2Jw\xc3\xa4ter");
+  put(nullptr, to_console); // a what() may return null
+  put("", to_console);
+  CHECK_EQ(console_size, std::strlen("no??[2Jw\xc3\xa4ter"));
 }
 
 TEST_CASE("a handler's null object (a thrown null pointer) is caught, not refused") {
@@ -338,5 +491,5 @@ TEST_CASE("a handler's null object (a thrown null pointer) is caught, not refuse
   CHECK(*caught == nullptr);
   CHECK_EQ(state.caught.size(), 1U);
   end_catch(state);
-  CHECK_EQ(state.pool.in_use(), 0U);
+  CHECK_EQ(state.live(), 0U);
 }
