@@ -1159,8 +1159,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
             `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
             first programs need another task: the log, and a power cut in a reader's own code.
+      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
+            machine.
+      - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
+            `spi-nor` chip's model, a card's, or a disk of QEMU's.
       - Holds 2: each failure is thrown, with a text that says what to do.
-      - Holds 3: the same three calls on a chip, a file, a card and the devices in memory.
+      - Holds 3: the same three calls on every block device and every flash device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
