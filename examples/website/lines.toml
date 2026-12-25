@@ -52,7 +52,7 @@ rows = '/metrics'
 ["web::mdns("]
 says = "Answers for the name `vtr.local`, so a machine on the same network finds it with no DNS set up."
 parts = ["mDNS"]
-rows = '^mDNS '
+unseen = "Its probes and its announcement are done before the first row that this picture still has."
 
 ["web::ipv6{}"]
 says = "Takes an IPv6 address without asking a server, and listens on IPv4 and IPv6 alike."
