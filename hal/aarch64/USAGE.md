@@ -173,9 +173,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: every image
   begins with a clock, an executor and an idle source, always the same three. Wanted:
   `vtr::platform::run(watch(sensor));`.
-- `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: `print`
-  takes the types of C, and a 64-bit number has to be made one. Wanted: a `print` that
-  knows its arguments.
+- `const unsigned long long alarms = a64::interrupts_taken().timer - before;` breaks 1:
+  `print` takes the types of C, and a 64-bit number has to be made one. Wanted: a `print`
+  that knows its arguments.
 - "naming the place of a fault" breaks 2: the report has the address, and the reader does
   the subtraction. Wanted: the function and the line in the report, or a tool that reads
   it.

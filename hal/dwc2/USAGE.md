@@ -510,14 +510,11 @@ the third socket.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 Everything that `usb` can drive works on QEMU's Pi, and slow devices behind a fast hub
-work on our model of one. The first keyboard on a real Pi 3B is what is missing most.
+work on our model of one. This guide keeps the hub in your hands: four calls come before
+the first socket, and you give out the addresses. `usb::sockets` does both by itself. The
+first keyboard on a real Pi 3B is what is missing most.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
-  breaks 1: four calls come before the first socket. Wanted:
-  `const auto hub = co_await usb::start_hub(host, time);`.
-- `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1` breaks 1:
-  the program gives out the addresses. Wanted: `hub.meet(socket)`, which takes a free one.
 - "Isochronous transfers, high-bandwidth endpoints" breaks 4: headsets and cameras do not
   work. Wanted: isochronous transfers.

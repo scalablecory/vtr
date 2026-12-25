@@ -2005,10 +2005,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       comes and goes, directly in the port or behind a hub, in one loop over keys.
       - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
         wanted `const auto device = co_await usb::meet(host, time, stop);`.
-      - `while (host.port().enabled && !stop.requested()) {` breaks 4: wanted `keys.run()`
-        that returns `not_connected`.
-      - `while (const auto key = keys.next())` breaks 1: wanted
-        `co_await keys.pressed(stop)`.
+      - [x] `co_await keys.pressed(stop)` gives the next key of every keyboard, which may
+            come and go meanwhile (`usb::keyboards`, decision 0246, item 13;
+            `usb_keyboards_test`).
+      - `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
+        breaks 1: a program with one keyboard runs two objects, and ends both in the right
+        order. Wanted `usb::keyboards` that needs nothing beside it.
       - [x] A request that outlives the library's own limit says `timed_out`, not
         `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
@@ -2022,8 +2024,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (`usb::sockets`), and a stick in any of them is one block device (`usb::stick`),
             over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
             `dwc2_sockets_test`).
-        - [ ] No real hub or stick has been used with them, no QEMU image runs them yet,
-              and no hub of USB 3 was tried but the model's.
+        - [ ] No real hub, keyboard or stick has been used with them. On QEMU
+              `usb::sockets` runs with a keyboard behind a hub (`kernel_guides_desk_qemu`),
+              and not with `usb::stick`. No hub of USB 3 was tried but the model's.
         - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
               stay under a minute with AddressSanitizer.
   - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
@@ -2897,11 +2900,12 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - [x] `describe(started.error())` says why the card does not start, the model is
             `<vtr/e1000/testing/sim_nic.hpp>` for a program's own tests, and `nic_config`
             has `valid()` for its rings (the vectors depend on the chip: `init` checks them).
-      - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
-        each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
-        library, with the memory in its object.
-      - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
-        wanted `co_await card.link_change(stop)`, for every packet device.
+      - [x] `e1000::card` starts with one call, takes its memory itself, sleeps between
+            interrupts and notices within a second that the card is gone (decision 0246,
+            item 7; `e1000_card_test`, `guides_e1000_qemu`). `virtio`'s guide still has its
+            `vm_card`: that driver is in hello-web's image.
+      - [x] `co_await io::link_change(card, time, stop)` waits for the cable, for every
+            packet device with `link_changed()` (`async_io_test`, `e1000_card_test`).
       - A frame that the card drops because no buffer waits is counted by the card and
         read by nobody: wanted it in `nic_stats`.
       - Holds 3: the same `check_socket` runs on the model and on both chips.
@@ -2914,19 +2918,18 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - [x] `describe(started.error())` says why the drive does not start, the model is
             `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and `config`
             has `valid()`.
-      - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
-        `drive.start(device, bridge, map, dma)`, with its memory in the object.
+      - [x] `nvme::drive` starts with one call on a machine's `pci::host`, and takes its
+            memory itself (decision 0246, item 5; `nvme_drive_test`, `guides_nvme_qemu`).
       - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
         breaks 1: a reader's first write failed for want of the `commit` after it. Wanted
         `write_blocks(place, bytes, block_write::fua)` on a span, for every block device.
-      - `disk.shutdown();` breaks 4: a request has no time limit. Wanted
-        `{.time_limit = seconds(30)}`, for `virtio`'s disk too, whose guide has the same
-        guard.
-      - `init` has no clock: `config::ready_polls` counts register reads, and the limit
-        that the controller reports (CAP.TO, up to 127 s) is not used, so a drive that is
-        slow after a power cut can be refused. Wanted a clock in `init`, as `xhci` has it.
-      - `struct no_sleep { // the loop asks the drive again and again` breaks 4: wanted
-        `{.vector = 0}`, an MSI-X interrupt for the completions.
+      - [x] Each request to `nvme::drive` has a limit, `{.time_limit = seconds(30)}`, after
+            which every request ends and the drive is switched off.
+      - [ ] `virtio`'s disk has no such limit, and its guide keeps the guard. That driver is
+            in hello-web's image, which must not grow for it.
+      - [x] `nvme::drive` waits for as long as the controller reports (CAP.TO), and lets the
+            rest of the program run meanwhile. `init` still counts register reads.
+      - [x] The completions of `nvme::drive` come by MSI-X or MSI, `{.interrupt = line}`.
       - `using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;` breaks 4:
         gone when `fat` takes a converted device (13j's E9).
       - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
@@ -2940,12 +2943,11 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
             `unsupported`, so an empty slot without card detect is called one.
       - `inline const char* why(vtr::io::error e) {` breaks 2: wanted
         `describe(met.error())`, the shared item on errors.
-      - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
-        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out
-        `bcm2835_emmc` too: a program that leaves that name out works in QEMU, may fail on
-        the board, and nothing tells it.
-      - `struct no_sleep { // the loop asks the slot again and again` breaks 4: wanted the
-        interrupt in `init`, as `virtio` has it.
+      - [x] `pi::card_slot slot(board)`, in the new component `raspberry-pi`, has the
+            address, the pins, the clock and this chip's wait between two writes
+            (decision 0246, item 16; `raspberry_pi_card_slot_test`,
+            `kernel_guides_sd_qemu`).
+      - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
         breaks 4: gone when `fat` takes a converted device (13j's E9).
       - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
@@ -2957,16 +2959,15 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       lines.
       Target example: examples/dwc2_target.cpp (new): the program that reads a keyboard
       in any socket, without its sink, its addresses or its board code, on public headers.
-      - `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
-        breaks 1: wanted `const auto hub = co_await usb::start_hub(host, time);`, in `usb`.
-      - `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1`
-        breaks 1: wanted `hub.meet(socket)`, which takes a free address.
-      - `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {`
-        breaks 1: wanted `usb::keyboards keys(hub)`, for `xhci`'s ports too.
-      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: wanted
-        `pi::usb_port port(clock)`, in `bcm2835`.
-      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
-        in `init`, as `virtio` has it.
+      - [x] `usb::sockets` starts the hubs and gives out the addresses, on every controller
+            (decision 0246, items 9 to 12). `dwc2`'s own guide keeps the hub in the
+            program's hand, for one that wants it so.
+      - [x] `usb::keyboards` is every keyboard in every socket, `co_await keys.pressed()`
+            (item 13; `usb_keyboards_test`, `raspberry_pi_usb_port_test`,
+            `kernel_guides_desk_qemu`). It tells of presses, not of releases.
+      - [x] `pi::usb_port usb(board)`, in `raspberry-pi`, is switched on and started by one
+            call (item 17).
+      - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
@@ -2981,8 +2982,13 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - `using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches`
         breaks 4: wanted the GEM over `noncoherent_dma`, as the Pi's drivers have it.
       - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
-        wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
+        wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item
+        (`io::link_change`, which the GEM does not fit: its cable is `phy`'s), with the
         transmit clock.
+      - [x] The example for a board sleeps between interrupts, by `exec::on_line`
+            (`kernel_guides_cadence_qemu`).
+      - [ ] `gem_device::poll()` leaves the controller's level interrupt held, so a program
+            wraps it to call `acknowledge()` first. `exec::on_line` should take it as it is.
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.
@@ -2994,15 +3000,17 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
       without the card, the path and the keeper, on public headers.
       - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
-        breaks 1: wanted `pi::network_socket socket(usb, time);`, in `bcm2835`.
+        breaks 1: wanted `pi::network_socket socket(usb, time);`. It is step 7 of decision
+        0246, in `raspberry-pi`, as a taker of `usb::sockets`: until then a program on a 3B
+        has the keyboards or the network, and not both.
       - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
         plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
       - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
         breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
       - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
-      - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
-        `dwc2`'s item.
+      - [x] The example for a Pi starts `raspberry-pi`'s USB port, and sleeps between
+            interrupts. It has run nowhere: QEMU's Pi has no such chip.
       - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
       - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
             during an attempt, does not hold `no_buffer_space` when the pool had no scratch
@@ -3018,17 +3026,31 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
       - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does not
         start.
       - Holds 3: the same `wake` runs on the model and compiles for the board.
+- [ ] `raspberry-pi` ([guide](../hal/raspberry-pi/USAGE.md)), new with decision 0246: the
+      parts of a Pi 3 as objects that start with one call.
+      - [x] The board, the card slot and the USB port, on a simulated Pi and on QEMU's
+            (`raspberry_pi_board_test`, `raspberry_pi_card_slot_test`,
+            `raspberry_pi_usb_port_test`, `kernel_guides_desk_qemu`).
+        - [ ] Nothing of it has run on a real Pi: the interrupts, the firmware's answers and
+              split transactions for a slow keyboard behind the 3B's own hub (QEMU's hub is
+              full speed, and makes none).
+      - `static pi::usb_port usb(board);` breaks 4: a 3B has its network on the same hub, and
+        a program cannot have both. Wanted `pi::network_socket`, step 7 of the record.
+      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
+        breaks 1: each program repeats three lines about interrupts, and binds the numbers.
+        Wanted `pi::interrupts`, which does both.
+      - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
       ports, its pause or its addresses, on public headers.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/xhci/testing/sim_xhci.hpp>` for a program's own tests.
-      - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
-        breaks 1: wanted `co_await controller.meet(port)`.
-      - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
-        plugged in needs a second sink, of another shape. Wanted `usb::hub_watcher` with
-        this sink: the open item under `usb::root_watcher` below.
+      - [x] `xhci::controller` starts with one call, sleeps between interrupts, and gives
+            its memory back when it is pulled out (decision 0246, item 7;
+            `xhci_controller_test`, `kernel_guides_virt_qemu`, `guides_qemu`).
+      - [x] Addresses, and a second sink for a hub, are not the program's any more:
+            `usb::sockets` has both (items 9 to 11).
       - [x] `usb::root_watcher` (`vtr/usb/root_watch.hpp`) watches a controller's root
             ports, gives out the addresses and tries a device twice. It replaces the
             guide's `watch`, with its table of ports, and its wait of 5 s for each device
@@ -3227,7 +3249,7 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
         - Not in it: `rpi_usb.hpp`. Its supervisor already looks at the port every 250 ms
           and starts its one function again; a second watcher would do that twice. It may
           take the shorter first try later.
-      - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
-        that asks the driver for `next_due()`.
+      - [x] No example has a `no_sleep` any more: `exec::run` asks each device for its next
+            deadline, and those for a machine wait for an interrupt.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
         transfers.

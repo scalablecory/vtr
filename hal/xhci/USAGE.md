@@ -598,17 +598,11 @@ nothing about cables, power or the habits of a real chip.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 What `usb` can drive works in every port, on the bench and in QEMU, and the watcher says
-what comes and goes. A program that wants one port still writes `meet` itself, and no real
-controller has been tried.
+what comes and goes. For devices behind hubs too, and without a sink of your own, there is
+`usb::sockets` in [`usb`'s guide](../../libraries/platform/usb/USAGE.md). A program that
+wants one port still writes `meet` itself, and no real controller has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
-  1: without the watcher or a `usb::shared_bus` the program gives out the addresses, and
-  with either it still writes the steps around them. Wanted:
-  `const auto device = co_await controller.meet(port);`.
-- `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
-  plugged in needs a second sink, of another shape, for its own ports. Wanted: one sink
-  for `usb::hub_watcher` and this.
 - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: headsets and cameras do not work.
   Wanted: isochronous transfers.

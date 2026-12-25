@@ -28,66 +28,7 @@ Where it works today:
 ## A first program
 
 It says which card is in the slot, and shows each line that is typed on any keyboard,
-until somebody types "bye". The first part is the program. It works with any slot and any
-USB, so it is in a file of its own:
-
-<!-- example: examples/desk.hpp#desk -->
-```cpp
-using print_function = void (*)(const char*, ...);
-
-// It writes nothing on the card.
-template <class Slot>
-vtr::task<void> tell_card(Slot& slot, vtr::exec::executor& time, print_function print) {
-  vtr::sd::card card(slot, time);
-  const auto met = co_await card.init({});
-  if (!met) {
-    const char* why = to_string(met.error()).data(); // it ends in a zero
-    print("the card: %s\n", met.error() == vtr::io::error::not_connected ? "nobody answers" : why);
-    co_return;
-  }
-  const auto name = vtr::sd::parse_cid(card.info().cid);
-  print("the card: %s, %u MB\n", name.product,
-        static_cast<unsigned>(card.info().blocks * vtr::sd::block_bytes / 1'000'000));
-}
-
-// Shows what is typed on any keyboard, in any socket, until somebody types "bye".
-template <class Usb>
-vtr::task<void> show_lines(Usb& usb, vtr::exec::executor& time, auto& buffers,
-                           print_function print) {
-  vtr::usb::keyboards keys(usb, time, buffers);
-  vtr::usb::sockets sockets(usb, time, buffers, keys);
-  vtr::io::cancel_source end;
-  vtr::exec::task_scope beside(time);
-  beside.spawn(sockets.run(end.token()));
-
-  std::array<char, 64> line{};
-  std::size_t length = 0;
-  while (const auto key = co_await keys.pressed()) {
-    if (key->ascii == '\n') {
-      print("typed: %s\n", line.data());
-      if (std::string_view(line.data()) == "bye")
-        break;
-      line = {};
-      length = 0;
-    } else if (key->ascii != 0 && length + 1 < line.size()) {
-      line[length++] = key->ascii;
-    }
-  }
-
-  end.request_cancel();
-  co_await beside.join();
-  co_await keys.close();
-}
-
-template <class Slot, class Usb>
-vtr::task<void> sit_at_desk(Slot& slot, Usb& usb, vtr::exec::executor& time, auto& buffers,
-                            print_function print) {
-  co_await tell_card(slot, time, print);
-  co_await show_lines(usb, time, buffers, print);
-}
-```
-
-The second part makes a Pi, a keyboard and a card, and runs it:
+until somebody types "bye". Here a Pi, a keyboard and a card are made of models:
 
 <!-- example: examples/raspberry_pi_first.cpp -->
 ```cpp
@@ -167,6 +108,64 @@ int main() {
 the card: SDSIM, 2 MB
 typed: hi
 typed: bye
+```
+
+What it does at the desk works with any slot and any USB, so it is in a file of its own:
+
+<!-- example: examples/desk.hpp#desk -->
+```cpp
+using print_function = void (*)(const char*, ...);
+
+// It writes nothing on the card.
+template <class Slot>
+vtr::task<void> tell_card(Slot& slot, vtr::exec::executor& time, print_function print) {
+  vtr::sd::card card(slot, time);
+  const auto met = co_await card.init({});
+  if (!met) {
+    const char* why = to_string(met.error()).data(); // it ends in a zero
+    print("the card: %s\n", met.error() == vtr::io::error::not_connected ? "nobody answers" : why);
+    co_return;
+  }
+  const auto name = vtr::sd::parse_cid(card.info().cid);
+  print("the card: %s, %u MB\n", name.product,
+        static_cast<unsigned>(card.info().blocks * vtr::sd::block_bytes / 1'000'000));
+}
+
+// Shows what is typed on any keyboard, in any socket, until somebody types "bye".
+template <class Usb>
+vtr::task<void> show_lines(Usb& usb, vtr::exec::executor& time, auto& buffers,
+                           print_function print) {
+  vtr::usb::keyboards keys(usb, time, buffers);
+  vtr::usb::sockets sockets(usb, time, buffers, keys);
+  vtr::io::cancel_source end;
+  vtr::exec::task_scope beside(time);
+  beside.spawn(sockets.run(end.token()));
+
+  std::array<char, 64> line{};
+  std::size_t length = 0;
+  while (const auto key = co_await keys.pressed()) {
+    if (key->ascii == '\n') {
+      print("typed: %s\n", line.data());
+      if (std::string_view(line.data()) == "bye")
+        break;
+      line = {};
+      length = 0;
+    } else if (key->ascii != 0 && length + 1 < line.size()) {
+      line[length++] = key->ascii;
+    }
+  }
+
+  end.request_cancel();
+  co_await beside.join();
+  co_await keys.close();
+}
+
+template <class Slot, class Usb>
+vtr::task<void> sit_at_desk(Slot& slot, Usb& usb, vtr::exec::executor& time, auto& buffers,
+                            print_function print) {
+  co_await tell_card(slot, time, print);
+  co_await show_lines(usb, time, buffers, print);
+}
 ```
 
 - `pi::board` is what the parts have in common, and there is one in a program. `pi::pi3`

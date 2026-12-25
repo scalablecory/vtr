@@ -443,7 +443,8 @@ task<void> stops(bench<Chip>& b) {
   start_detached(keep(b.receive(stop.token()), canceled));
   co_await b.sleep(milliseconds(10));
   stop.request_cancel();
-  co_await b.sleep(e1000::status_period * 2); // nothing else wakes the program
+  CHECK(b.card.next_deadline() == b.time.now()); // the loop looks before it sleeps
+  co_await b.sleep(e1000::status_period * 2);    // nothing else wakes the program
   REQUIRE(canceled.has_value());
   CHECK(canceled->code == errc::canceled);
   CHECK(canceled->kind == thrown::none);

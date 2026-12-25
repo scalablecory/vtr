@@ -64,6 +64,11 @@ task<void> wait_for(bench_type& b, std::optional<io::result<usb::key>>& out) {
   out = co_await b.keys.pressed(b.stop.token());
 }
 
+task<void> read_back(bench_type& b, std::optional<bool>& out) {
+  auto read = co_await b.stick.read_blocks(7, 1, lease::borrow(b.block));
+  out = read.status.has_value();
+}
+
 // A key is waited for and pressed, and a block goes to the stick and back.
 task<void> use(bench_type& b, time::duration late) {
   std::optional<io::result<usb::key>> got;
@@ -84,8 +89,13 @@ task<void> use(bench_type& b, time::duration late) {
   auto written = co_await b.stick.write_blocks(7, std::move(data));
   CHECK(written.status.has_value());
   b.block.fill(std::byte{0});
-  auto read = co_await b.stick.read_blocks(7, 1, lease::borrow(b.block));
-  CHECK(read.status.has_value());
+  std::optional<bool> read;
+  start_detached(read_back(b, read));
+  CHECK(!read);
+  (void)b.part.poll(); // the transfer runs from here on
+  CHECK(b.part.next_deadline() - b.time.now() == pi::look_period);
+  co_await b.sleep(late);
+  CHECK(read == true);
   CHECK(b.block[511] == std::byte{0x5a});
 }
 

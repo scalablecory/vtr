@@ -184,7 +184,8 @@ has both its halves.
 host with a hub: the keys of two keyboards in order, each with its socket; one pulled out
 with keys waiting, and back; a full queue; a wait that is canceled, and a second one; a
 keyboard that refuses the boot protocol, or finds no buffer or no memory, asked again
-once a second; a device that is no keyboard; the end of the controller.
+once a second; a device that is no keyboard; the end of the controller. The mutation
+entries are in `keyboards_mutations.json`.
 
 ## Frames
 

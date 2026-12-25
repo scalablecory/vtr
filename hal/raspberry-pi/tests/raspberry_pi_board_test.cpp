@@ -38,6 +38,11 @@ TEST_CASE("pi board: the registers, the memory and the interrupts of a Raspberry
   CHECK_EQ(pi::pi3.registers, 0x3f00'0000u);
   pi::mapped_chip<pi::testing::memory> chip(pi::pi3);
   CHECK(std::is_same_v<decltype(chip.at(0)), regs::mmio_bus<>>);
+  static volatile std::uint32_t words[4] = {0, 0x1111, 0x2222, 0x3333};
+  pi::model here = pi::pi3;
+  here.registers = reinterpret_cast<std::uintptr_t>(words);
+  const pi::mapped_chip<pi::testing::memory> mapped(here);
+  CHECK_EQ(mapped.at(4).read<std::uint32_t>(4), 0x2222u);
   alignas(4096) static std::array<std::byte, 4096> page{};
   const auto seen = chip.dma().map_static(std::span(page).subspan(64, 16));
   REQUIRE(seen.has_value());

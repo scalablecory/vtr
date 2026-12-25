@@ -172,8 +172,7 @@ claimed.
   for every card with `link_changed()`: `e1000`, `virtio`, `lan95xx` and `usb`'s ECM
   adapter. It looks four times a second and names no interrupt, because two of the four
   have none for it. A card that is gone ends it with a throw, also when it told of its
-  cable first. `cadence` has its cable from
-  `phy` and is not one of them yet.
+  cable first. `cadence` has its cable from `phy` and is not one of them yet.
 
 ### USB as a person thinks of it
 
@@ -429,18 +428,32 @@ with a mute device on a full hub is annoyed.
 
 ## Evidence
 
-Steps 1 and 2 are built. One contract for `usb::sockets` and `usb::stick` holds over the
-models of `usb`, `xhci` and `dwc2`, with GCC, Clang and AddressSanitizer
-(`usb_sockets_test`, `xhci_sockets_test`, `dwc2_sockets_test`; the cases are in
+Steps 1 to 6 are built, and step 7 is not. No real PC, controller or Pi has run any of
+this. The interrupts of items 3 and 4 have been seen on QEMU only, and `lan95xx` not even
+there. One contract for `usb::sockets` and `usb::stick` holds over the models of `usb`,
+`xhci` and `dwc2`, with GCC, Clang and AddressSanitizer (`usb_sockets_test`,
+`xhci_sockets_test`, `dwc2_sockets_test`; the cases are in
 `libraries/platform/usb/tests/README.md`). Over `dwc2` a hub is broken at every third of
-its requests only. The rest is not built. No real PC, controller or Pi has run any of this:
-the interrupts of items 3 and 4 will have been seen on QEMU only, and `lan95xx` not even
-there. These numbers go here:
+its requests only.
 
-- `nvme`: a drive that needs 20 s to get ready while another task runs; one that goes mute
-  at each step of the start and at each request; an answer whose interrupt was lost; a
-  pull at each step; a flush after each kind of end. As many expiries as places, and one
-  more;
+The three objects for a PC run on one simulated PC (`vtr/pci/testing/sim_pc.hpp`), and the
+Pi's on a simulated Pi. Each has the side by side above as cases: nobody there, a start
+that fails at each step and the next one, a line that never fires, one that two devices
+share, a pull and a shutdown in the middle. The models record a device that gets the bus
+before its reset, or keeps it when its memory is given back. That found one mistake in
+`e1000::card`: a card that somebody else had reset lost the bus after its memory was
+given back. What was shown:
+
+- `nvme` (`nvme_drive_test`): a drive that needs 20 s to get ready while another task runs;
+  one that goes mute at each step of the start and at each request; an answer whose
+  interrupt was lost; a pull at each step; a flush after each kind of end;
+- `e1000` and `xhci` (`e1000_card_test`, `xhci_controller_test`): a frame or a transfer
+  whose interrupt never comes is a second late, and a card that is gone is noticed within a
+  second;
+- `usb::keyboards` (`usb_keyboards_test`): the task that a keyboard holds while it is
+  plugged in is 1,536 bytes at most with Clang and 832 with GCC;
+- `raspberry-pi`: QEMU's Pi 3B runs its example with both interrupts bound
+  (`kernel_guides_desk_qemu`);
 - `usb::sockets`, by one contract over the models of `usb`, `xhci` and `dwc2`: two hubs,
   one behind the other; a hub pulled out with a stick at work behind it; a mute device on
   a hub and the time until its neighbour is told; a hub that does not start, at each of
@@ -448,10 +461,12 @@ there. These numbers go here:
   addresses in use; a port that somebody else had enabled;
 - `usb::stick`: a stick with a start-up file there at the start, and then a second one;
   two sticks, the first pulled out; a `wanted` that throws, and a stick pulled out while
-  it reads; a stick given up, and plugged in again;
-- a stick that is exchanged for another during a write, and what `fat::drive` then does;
-- the frame of a hub that waits, and of each task here, with both compilers;
-- footprint: the three images above +0, and each target program against the guide's
-  program that it replaces;
-- the processor's wake-ups for each second of an idle program, on QEMU, with `no_sleep`
-  and with an interrupt.
+  it reads; a stick given up, and plugged in again; one that is exchanged for another
+  during a write;
+- an idle program is woken by nothing but its devices: with nothing running each object's
+  `next_deadline()` is never.
+
+FOOTPRINT
+
+Not shown: what `fat::drive` of decision 0245 does on these; the processor's wake-ups on
+QEMU, which nothing counts there.
