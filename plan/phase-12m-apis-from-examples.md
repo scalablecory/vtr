@@ -1091,23 +1091,28 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
-      examples/office_unplugged.cpp (new): the ticket machine's own cable is pulled and
-      plugged in again, on a cable that loses frames, and the test ends in one line.
-      - `std::abort(); // a task still runs, and uses what the end of main would destroy`
-        breaks 5: wanted `office.finish(stop);`, which stops the tasks, waits, and ends the
-        program with a reason when one stays.
+      `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket
+      machine's own cable is pulled and plugged in again, on a cable that loses frames, and
+      the test ends in one line.
+      - [x] `std::abort();` at the end of a test broke 5: `office.finish(stop);` stops the
+        tasks, waits, and ends the program with a reason when one stays (2026-12-25).
       - `o.network.seg.config().loss = 0.1;` breaks 2: wanted `o.cable.loss = 0.1;`.
-      - "pulling the program's own cable" breaks 4: wanted `office.unplug();` and
-        `office.plug_in();`. `office.card.fail()` has no way back.
-      - [ ] Defects that the guide's second reader found by reading, each to be shown by a
-        test first: after `add_neighbor` has thrown, its host stays on the cable and the
-        next neighbor gets the same address; `laptop_finds` panics for a name without
-        `.local`, where its caller should get the exception; nothing refuses the 31st
-        neighbor, or an `add_host` number that is taken.
-      - [ ] A task that is always ready keeps `run_for` from coming back: wanted a panic
-        that says so after many passes without the clock moving.
+      - [x] "pulling the program's own cable" broke 4: `office.unplug();` and
+        `office.plug_in();` (2026-12-25).
+      - [x] The defects that the guide's second reader found by reading, each shown by a
+        test first: a refused neighbor leaves no machine with an address behind;
+        `laptop_finds` throws `invalid_argument` to its caller; the 31st neighbor is
+        refused, a neighbor skips a number that is taken, and `office.add_machine(100)`
+        refuses one (2026-12-25; `net_config_testing_test`).
+      - [x] A task that goes round without waiting is a panic that says so, after a million
+        turns without the clock moving (2026-12-25).
+      - [ ] A task that never gives the loop a turn still hangs the test: nothing outside
+        it runs. A limit of the test's own ends it.
       - Holds 1: an office is one line, and so is each trouble.
       - Holds 3: seeds, limits, manners and the time between them are the test's to choose.
+      - Holds 4: the bad days of the server, the neighbors and the machine's own cable are
+        each a line, and what such a test cannot tell is in the guide.
+      - Holds 5: no example reaches around a defect, and a test ends in one line.
 
 ### Batch 6, security
 
@@ -1740,8 +1745,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `machine::board_check<my_board, machine::has_dma, machine::has_console>`.
       - [ ] No driver in `hal/` uses `transfers`: each has a ring and its own record of
         what is in flight. It has run against models only.
-      - [ ] A file in `tests/freestanding/` instantiates `transfers`: today the 32-bit
-        probes would miss a fault there.
+      - [x] `tests/freestanding/device_probe.cpp` instantiates `transfers`, over coherent
+        memory and over memory behind a cache (2026-12-25).
       - Holds 3: the board, the port and the domain are types of the user's own.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [x] `regs` ([guide](../libraries/platform/regs/USAGE.md)): graded shippable
@@ -2425,9 +2430,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
         cluster, so the target example fails there. Waits for the owner (0248 item 10).
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
-      - [ ] A hosts file of 100,000 lines, as those that block advertisements have, keeps
-        the executor's core for 2.65 ms at each lookup (`dns_linux_bench`): wanted an index
-        made when the file is read, or a search in steps.
+      - [x] A hosts file of 100,000 lines, as those that block advertisements have, kept
+        the executor's core for 2.65 ms at each lookup, on Windows too: a long file has a
+        table now, made in steps when the file is read (`dns_hosts_table_test`,
+        `dns_linux_test`, `dns_windows_test`; 2026-12-25; 0248 item 10).
+      - [ ] Numbers from a quiet machine for that table, in the README: the new cases of
+        `dns_linux_bench`.
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that
         names it.
