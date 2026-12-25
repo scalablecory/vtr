@@ -33,13 +33,7 @@ def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
     data = samples.tobytes()
-    if channels <= 2:
-        form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
-    else:  # which loudspeaker is which; 0x3F is 5.1
-        places = {6: 0x3F, 8: 0x63F}[channels]
-        form = struct.pack('<HHIIHHHHI', 0xFFFE, channels, rate, rate * channels * 2,
-                           channels * 2, 16, 22, 16, places)
-        form += bytes.fromhex('0100000000001000800000aa00389b71')  # whole numbers
+    form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
     body = b'WAVEfmt ' + struct.pack('<I', len(form)) + form
     body += b'data' + struct.pack('<I', len(data)) + data
     Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
@@ -61,9 +55,8 @@ def read(path):
             if size < 16 or at + size > len(raw):
                 raise NoSound('its format is cut off')
             kind, channels, rate, _, frame, bits = struct.unpack_from('<HHIIHH', raw, at)
-            # QEMU says 4 bytes a frame also when there are six channels.
             if kind not in (1, 0xFFFE) or bits != 16 or not 1 <= channels <= 8 \
-                    or frame not in (2 * channels, 4) or not 8000 <= rate <= 192000:
+                    or frame != 2 * channels or not 8000 <= rate <= 192000:
                 raise NoSound('a format that is not expected')
             form = rate, channels
         elif name == b'data':
@@ -91,6 +84,17 @@ def _window(samples, begin, count, hertz, rate):
         energy += sample * sample
     power = one * one + two * two - twice_cos * one * two
     return 2 * math.sqrt(max(power, 0.0)) / count, math.sqrt(energy / count)
+
+
+def ends(path, hertz):
+    """How loud a tone is when it begins and when it ends, for one that changes meanwhile: the
+    decibels of the first and last second of it in the first channel. Other sounds do not count.
+    """
+    rate, channels = read(path)
+    parts = [level(channels[0][at:at + rate], rate, hertz)
+             for at in range(0, len(channels[0]), rate)]
+    whole = [part['db'] for part in parts if part and part['seconds'] > 0.8]
+    return [whole[0], whole[-1]] if whole else None
 
 
 def decibels(amplitude):

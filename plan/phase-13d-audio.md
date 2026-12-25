@@ -242,9 +242,20 @@ the owner.
                   image".
             - [x] The machine and the steps as one command, `tools/winvm/`, shown as far as
                   that goes without a Windows.
-            - [ ] The run itself. It waits for the evaluation's ISO, which the owner
-                  downloads. No step has run in a Windows yet.
+            - [x] The run, on 2026-12-25 with Windows 11 Enterprise 26300.9457, whose ISO
+                  the owner downloaded. An extension INF for the sound card works, as an
+                  EFX, with a certificate of our own, Secure Boot on and no test mode, also
+                  beside another effect. The engine does not ask for a signature of the DLL.
+                  A pack of ours is installed and not loaded, as an EFX or as an MFX. The
+                  record has the numbers under Evidence.
+            - [ ] Why Windows does not take a pack of ours. Six ways to write it were tried,
+                  on two cards. Without a pack, each card needs its own installation.
             - [ ] Spatial sound (step 8), which a person has to switch on in the machine.
+            - [ ] Sound of 5.1 and 7.1 through the effect in Windows: QEMU records two
+                  channels at most, so only that the effect is loaded there was seen.
+            - [ ] What was not tried in Windows: hours of sound, sleep, a change of the
+                  format or of the output, protected films and music, a vendor's effect that
+                  is named without a list, and a card that leaves the volume to Windows.
 - [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
       operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
       with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
@@ -269,8 +280,9 @@ the owner.
             to AEW-15 fixed, each with a test. AEW-12 (`Reset` keeps the tail) stays, with
             its reason under the README's hazards. Of AEW-16, off needs no memory for a
             chain any more, and the rest are hazards there too.
-      - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
-            reference is not known.
+      - [x] Windows' own engine calls it (the run above). That found one defect: the effect
+            looked for its settings at a part of the sound card and not at the output, so no
+            knob was heard. Mended, with the engine for tests, which had the same mistake.
       - [ ] An effect that began with a setting that it cannot have stays off until the
             output starts anew, also when the knob is turned back.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
@@ -283,13 +295,20 @@ the owner.
             thread, and `settings<Effect>` for a program, against a store of the test's.
       - [x] `default_output()`, `outputs()` and `installed()`: the outputs of a computer,
             read only, for `settings`.
-      - [ ] The store of a real output has not been opened: it needs the installed effect.
-            With it, whether a program without administrator rights may write there.
+      - [x] The store of a real output: a program without administrator rights turned the
+            bass, heard while a tone played and after a restart. The installation has to
+            declare the store (decision 0254 item 11).
       - [x] The command-line program, `contour.exe`: `status`, the knobs, strength, on and
             off, for an output by its name. It installs nothing.
-      - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), after
-            the experiment on the virtual machine.
-      - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
+      - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), for the
+            card of one output. The experiment has shown the form of the files and what a
+            removal must clean up.
+            - [ ] How the files are signed on a listener's computer, without the Windows
+                  SDK's `makecat` and `signtool`.
+            - [ ] The two empty keys of the effect that stay under the output.
+      - [x] The limiter: none of ours. Windows takes away what is over full scale, and a
+            steady tone stays clean (decision 0254 item 10).
+      - [ ] How Windows' limiter treats music with loud bass, by listening.
 - [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
@@ -305,15 +324,19 @@ the owner.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
       real one: install, hear or record the difference, turn it off, remove it, and find
       the output as it was. The removal is written and tested before the installation.
+      - [x] By the scripts of `tools/winvm/`: installed, recorded, removed, and the sound and
+            Windows' own effects as before. The output is another one to Windows afterwards,
+            and two empty keys and an empty list of certificates stay.
+      - [ ] Turned off while it plays there, and all of it by the program that installs.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
       - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
       - [x] The listener's as a draft, in the README of `examples/contour-windows`.
       - [ ] The listener's, true: with the program that installs, and tried in Windows.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
-administrator rights, and is only for after the virtual machine); Microsoft's signature,
-without which it may run on nobody's normal Windows, theirs included, or for their own PC
-one of the two ways around it with what each costs (decision 0254, risk 1); and how it
+administrator rights and a certificate of ours that the whole PC then trusts, and is only for
+after the installer and the virtual machine); Microsoft's signature, which their own PC does
+not need, but which handing Contour out to others does (decision 0254, risk 1); and how it
 sounds.
 
 ## The owner's part (from phase 15)
