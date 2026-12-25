@@ -29,11 +29,18 @@ inline constexpr double kept_clear = 0.05, kept_clear_with_room = 0.053;
 // by side is four times that.
 inline constexpr double one_color = 0.005;
 
-// How many of the visions a set keeps clear for, of `avoided` colors: every one for a single
-// color, and normal vision for more, since four statuses leave a color-blind reader no four
-// colors beside them. A remark says when a member could be taken for one of them.
+// How many of the visions a set keeps clear for whatever it costs, of `avoided` colors: every
+// one for a single color, and normal vision for more, since with lightnesses close together four
+// statuses leave a color-blind reader no four colors beside them. A set that may spread them
+// (spreads) is first tried for every vision. A remark says when a member could be taken for one
+// of the avoided.
 constexpr int clear_kinds(const category_options& options, int count, int avoided) noexcept {
   return options.for_everyone(count) && avoided <= 1 ? sights::kinds : 1;
+}
+// Whether a set is first tried `wide`: with lightnesses farther apart, clear of each avoided
+// color to every vision. Only a good choice is taken, or the set is as without it.
+constexpr bool spreads(const category_options& asked, std::size_t avoided) noexcept {
+  return asked.stagger < 0 && avoided > 1;
 }
 
 // How a set is shown in one mode: its options with nothing left open, and the colors, as they
@@ -41,6 +48,7 @@ constexpr int clear_kinds(const category_options& options, int count, int avoide
 struct category_look {
   category_options options{};
   std::span<const hex> avoid{};
+  bool wide = false; // clear of them to every vision
 };
 
 // What one attempt at a set chose.
@@ -48,6 +56,7 @@ struct category_choice {
   int member[72]{}; // of category_wheel's candidates
   double least = 0; // between the two most alike, in Oklab, to the visions that count
   bool good = false;
+  bool ends = false; // the search: no other attempt is worth its time
 };
 
 // Every color a set could have, when it is shown in one look, or in two that share its hues: a
@@ -70,6 +79,7 @@ public:
     constexpr double room = 0.001; // for the rounding to 8 bits
     needed_ = look.options.least_between(count) + room;
     kinds_ = look.options.for_everyone(count) ? sights::kinds : 1;
+    is_wide_ = look.wide;
     weigh();
     add(look);
   }
@@ -134,8 +144,14 @@ public:
     return other.least > one.least ? other : one;
   }
 
-  // The first attempt that is good, or the best of all; and where that is crowded, the best of
-  // the roomier wheel.
+  // The first attempt that ends the search, or the best of all.
+  [[nodiscard]] constexpr category_choice best_of_all() const noexcept {
+    category_choice best = attempt(0);
+    for (int i = 1; i < attempts() && !best.ends; ++i)
+      best = better(best, attempt(i));
+    return best;
+  }
+  // The same, and where that is crowded, the best of the roomier wheel.
   [[nodiscard]] constexpr category_choice choose() const noexcept {
     const category_choice best = best_of_all();
     return is_crowded(best) ? better(best, roomier().best_of_all()) : best;
@@ -173,12 +189,6 @@ public:
   }
 
 private:
-  constexpr category_choice best_of_all() const noexcept {
-    category_choice best = attempt(0);
-    for (int i = 1; i < attempts() && !best.good; ++i)
-      best = better(best, attempt(i));
-    return best;
-  }
   constexpr bool is_out(int candidate) const noexcept {
     return barred_[candidate] || beside_[candidate];
   }
@@ -204,7 +214,9 @@ private:
     lay_out(looks_, look.options);
     for (const hex other : look.avoid)
       keep_clear(looks_, other, look.options,
-                 clear_kinds(look.options, count_, static_cast<int>(look.avoid.size())));
+                 look.wide
+                     ? sights::kinds
+                     : clear_kinds(look.options, count_, static_cast<int>(look.avoid.size())));
     ++looks_;
   }
 
@@ -274,11 +286,14 @@ private:
 
   // The candidate of the first member in an attempt, or -1.
   constexpr int first_for(int which) const noexcept {
-    for (int i = 0; i < hues_; ++i) {
-      const int turned = i % 2 == 0 ? (hues_ - i / 2) % hues_ : (i + 1) / 2;
-      if (!is_out(turned) && which-- == 0)
-        return turned;
-    }
+    // At the middle lightness, and when what a wide set avoids takes all of that, at the others.
+    const int rows = is_wide_ ? candidates / hues_ : 1;
+    for (int row = 0; row < rows; ++row)
+      for (int i = 0; i < hues_; ++i) {
+        const int turned = i % 2 == 0 ? (hues_ - i / 2) % hues_ : (i + 1) / 2;
+        if (!is_out(row * hues_ + turned) && which-- == 0)
+          return row * hues_ + turned;
+      }
     return -1;
   }
 
@@ -316,10 +331,14 @@ private:
     }
     out.least = fmath::sqrt(least);
     out.good = out.least >= needed_;
+    // A wide set has room, and is to be as far apart as the usual one that it replaces.
+    constexpr double as_usual = 0.045;
+    out.ends = out.good && (!is_wide_ || out.least >= as_usual);
   }
 
   int count_;
-  bool is_over_; // more members were asked for than there are candidates
+  bool is_over_;         // more members were asked for than there are candidates
+  bool is_wide_ = false; // category_look::wide
   int looks_ = 0;
   int hues_;                                                  // on the wheel of one lightness
   int kinds_ = sights::kinds;                                 // of the visions that must agree
@@ -332,26 +351,36 @@ private:
   double seen_[candidates][3 * sights::kinds * most_looks]{}; // Oklab, for each look and vision
 };
 
+// Whether a whole set of these options has the contrasts. `last` is the hue that failed last:
+// the next lightness most likely fails there too.
+constexpr bool is_readable_on(const category_options& options, const needed_contrasts& grounds,
+                              int& last) noexcept {
+  // The members nearest to the grounds decide.
+  const double edge = grounds.roomier_end() == 0 ? options.stagger : -options.stagger;
+  constexpr int hues = 24;
+  constexpr double margin = 1.015; // for the rounding to 8 bits
+  for (int i = 0; i < hues; ++i) {
+    const int now = (last + i) % hues;
+    tone shown{options.lightness + edge, 0, now * 360.0 / hues};
+    shown[1] = color::max_chroma<color::srgb>(shown[0], shown[2], options.chroma);
+    if (!grounds.met_by(color::luminance(shown), margin)) {
+      last = now;
+      return false;
+    }
+  }
+  return true;
+}
+
 // The options with their lightness moved, no further than it takes, to where the whole set has
 // the contrasts. All move together: moved one by one, two could become one.
 constexpr category_options readable_on(category_options options,
                                        const needed_contrasts& grounds) noexcept {
   const double end = grounds.roomier_end();
-  const double edge = end == 0 ? options.stagger : -options.stagger; // towards the grounds
-  constexpr int hues = 24;
-  int last = 0; // the hue that failed last: the next lightness most likely fails there too
+  int last = 0;
   const auto enough = [&](double lightness) {
-    constexpr double margin = 1.015; // for the rounding to 8 bits
-    for (int i = 0; i < hues; ++i) {
-      const int now = (last + i) % hues;
-      tone shown{lightness + edge, 0, now * 360.0 / hues};
-      shown[1] = color::max_chroma<color::srgb>(shown[0], shown[2], options.chroma);
-      if (!grounds.met_by(color::luminance(shown), margin)) {
-        last = now;
-        return false;
-      }
-    }
-    return true;
+    category_options moved = options;
+    moved.lightness = lightness;
+    return is_readable_on(moved, grounds, last);
   };
   if (enough(options.lightness))
     return options;

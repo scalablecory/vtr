@@ -55,6 +55,14 @@ namespace vtr::theme {
   return out;
 }
 
+// The partner of the brand color, given or found, as the theme has it in both modes. It takes a
+// fraction of the work of a theme: for a picker that shows what each harmony would give.
+[[nodiscard]] constexpr hex partner_of(const recipe& from) noexcept {
+  palette out = detail::nothing_yet(from, mode::light);
+  detail::derivation(from, out).run(0);
+  return out.find(roles::partner).value_or(from.seed.value);
+}
+
 namespace detail {
 // The sets that a fingerprint covers beside the library's roles, always these two, since a new
 // version may choose the colors of a set differently too.

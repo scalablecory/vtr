@@ -65,7 +65,8 @@ Hello, whoever you are.
 ```
 
 The page writes text into `shared` and passes its length, and `greet` returns the length
-of its answer; `ask` does the page's half of that. The module has about 1 KB. Make it with
+of its answer; `ask` does the page's half of that, and `tell` is for a function that takes
+a text and answers with a number. The module has about 1 KB. Make it with
 `vtr_wasm_module` (in `cmake/vtr-wasm.cmake`) on the preset `wasm`, and put it beside the
 page and `page/module.js`. Any server of plain files will do, but the page needs one: a
 browser does not load a module from a file that you double-clicked.

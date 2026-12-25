@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The studio, as a person uses it</title>
+<style>iframe { border: 0; width: 1366px; height: 650px }</style>
+<iframe id="page" src="/index.html"></iframe>
+<script type="module">
+import { report, until } from "/_test/page.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
+const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+
+let copied = "";
+Object.defineProperty(page.navigator, "clipboard", { value: { writeText: async (text) => { copied = text; } } });
+const send = (at, kind, name, more = {}) => at.dispatchEvent(new page[kind](name, { bubbles: true, cancelable: true, ...more }));
+const press = (key, more = {}, at = page.document.activeElement) => {
+  send(at, "KeyboardEvent", "keydown", { key, ...more });
+  send(at, "KeyboardEvent", "keyup", { key, ...more });
+};
+const choose = async (what) => { find(what).click(); await drawn(); };
+const type = async (what, value) => {
+  find(what).value = value;
+  send(find(what), "Event", "input");
+  send(find(what), "Event", "change");
+  await drawn();
+};
+const go = async (hash) => {
+  if (page.location.hash === hash) return;
+  const came = new Promise((done) => page.addEventListener("hashchange", done, { once: true }));
+  page.location.hash = hash;
+  await came;
+  await drawn();
+};
+const snippet = async () => { find("#copy").click(); await until(() => copied, "the copy"); const out = copied; copied = ""; return out; };
+const has = async (code) => (await snippet()).includes(code);
+const color = (what) => page.getComputedStyle(find(what)).backgroundColor;
+const title = () => find("#notes-title").textContent;
+const words = () => find("#say-words")?.textContent;
+const isOpen = () => find("#say").matches(":popover-open");
+const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
+const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
+const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
+
+// The first view, on a low screen.
+say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
+say("in sight together", ["#field", "#strength", lightButton, darkButton, "#output .line:nth-child(5)"].every(inSight));
+say("no wider than the window", page.document.documentElement.scrollWidth <= page.innerWidth);
+say("the first snippet", await has("theme::from(0x6d5dfc);\n"));
+
+// A seed, typed, moved with the keys, and dragged.
+await type("#hex", "#6d28d9");
+say("seed typed", `${await has("from(0x6d28d9)")}, ${page.location.hash}, ${color(lightButton)}`);
+await type("#hex", "#6d28");
+say("half a color", `${await has("from(0x6d28d9)")}, the box has ${find("#hex").value}`);
+find("#knob").focus();
+press("ArrowRight");
+await drawn();
+say("one key", `hue ${find("#knob").getAttribute("aria-valuenow")}, ${!page.location.hash.includes("6d28d9")}`);
+press("z", { ctrlKey: true });
+await drawn();
+say("undone", page.location.hash);
+press("y", { ctrlKey: true });
+await drawn();
+say("done again", !page.location.hash.includes("6d28d9"));
+press("z", { ctrlKey: true });
+const field = find("#field"), box = field.getBoundingClientRect();
+field.setPointerCapture = () => {}; // there is no real pointer
+const at = (x, y) => ({ clientX: box.left + box.width * x, clientY: box.top + box.height * y, button: 0 });
+send(field, "PointerEvent", "pointerdown", at(0.1, 0.5));
+const beforeDrag = page.location.hash;
+let asked = 0;
+const really = page.requestAnimationFrame.bind(page);
+page.requestAnimationFrame = (draw) => { asked += 1; return really(draw); };
+await drawn();
+asked = 0;
+for (let i = 0; i < 20; ++i) send(field, "PointerEvent", "pointermove", at(0.2 + i / 50, 0.4));
+say("drawn for 20 moves", asked);
+page.requestAnimationFrame = really;
+await drawn();
+say("the address while dragging", page.location.hash === beforeDrag);
+send(field, "PointerEvent", "pointerup", at(0.6, 0.4));
+await drawn();
+say("dragged", `hue ${find("#knob").getAttribute("aria-valuenow")}, ${page.location.hash !== beforeDrag}`);
+find("#strength").value = 40;
+send(find("#strength"), "Event", "input");
+await drawn();
+const moving = find("#canvas").width;
+send(find("#strength"), "Event", "change");
+await drawn();
+say("the field while the strength moves, and at rest", `${moving}, ${find("#canvas").width}`);
+
+// A second color, and a remark that is mended.
+await go("#seed=6d28d9");
+await choose('#harmony [value="1"]');
+say("triad", await has(".partner(theme::harmony::triad)"));
+say("remark", title());
+find('[data-form="1"] .mark').click();
+say("it says", `${words()} The first way out has the keyboard: ${page.document.activeElement.textContent}`);
+say("now and after", [...find(".samples").querySelectorAll(".sample b")].map((each) => page.getComputedStyle(each).backgroundColor).join(", "));
+page.document.activeElement.click();
+await drawn();
+say("mended", `${await has(".with(theme::dark, accent, 0x8044f2)")}, ${title()}, ${color(darkButton)}, closed: ${!isOpen()}`);
+say("the line of it lights up", [...page.document.querySelectorAll(".line.fresh")].at(-1)?.textContent.trim().startsWith(".with(theme::dark"));
+
+// A color of its own for a part, with the keyboard alone.
+find('[data-form="0"] .view:not([hidden]) .part').focus();
+for (let i = 0; i < 5; ++i) press("ArrowDown");
+press("Enter");
+await drawn();
+say("the part that the keys chose", `${find("#shades [aria-pressed=true]").textContent}, ${find("#where :checked").value}`);
+say("the field moved by", field.getBoundingClientRect().top - box.top + page.scrollY);
+await choose('[data-form="0"] .btn.second');
+await type("#hex", "#0369a1");
+page.scrollTo(0, 0);
+const around = find("#output").getBoundingClientRect(), line = find(".line.fresh").getBoundingClientRect();
+say("its line is in sight", inSight(".line.fresh") && line.top >= around.top && line.bottom <= around.bottom + 1);
+say("given", `${await has(".with(theme::light, second, 0x0369a1)")}, ${find("#chips [aria-pressed=true]").textContent}`);
+await choose('#where [value="2"]');
+await type("#hex", "#0ea5e9");
+say("for both", `${await has(".with(second, 0x0ea5e9)")}, ${await has("light, second")}`);
+[...page.document.querySelectorAll(".line")].find((each) => each.textContent.includes(".with(second")).querySelector("button").click();
+await drawn();
+say("taken back at its line", !(await has(".with(second")));
+
+// A fault.
+await choose('[data-form="0"] .soft');
+await type("#hex", "#9a9a9a");
+say("fault", `${title()}, ${find("#not-yet").textContent}: ${!find("#not-yet").hidden}, still copied: ${await has("0x9a9a9a")}`);
+await choose("#not-yet");
+say("it says", words());
+[...page.document.querySelectorAll("#say .ways button")][0].click();
+await drawn();
+say("mended", `${title()}, does not compile: ${!find("#not-yet").hidden}, ${await has(".with(theme::light, text_soft, 0x")}`);
+
+// A chart, the fingerprint, high contrast, the sheet.
+await choose("#tab-chart");
+say("chart", `${page.document.querySelectorAll('[data-form="0"] .line-of').length} lines, in the theme: ${await has("series")}`);
+await type("#members", "3");
+await choose("#chart-in");
+say("added", `${page.document.querySelectorAll('[data-form="0"] .line-of').length} lines, ${await has('series{"series", 3}')}`);
+await choose("#pin");
+say("pinned", (await snippet()).match(/\.expect\(0x[0-9a-f]{8}\);/) !== null);
+await choose('#contrast [value="1"]');
+say("high", await has(".contrast(theme::level::high)"));
+await choose("#tab-css");
+const sheet = await snippet();
+say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
+await choose("#tab-cpp");
+
+// Addresses from strangers.
+const held = await snippet();
+await go("#seed=6d28d9&second=<img%20src=x%20onerror=alert(1)>");
+say("a bad address", `${find("#notice").textContent} The theme stays: ${held === await snippet()}, no element of it: ${find("#studio img") === null}`);
+await go("#seed=6d28d9&made=00000001");
+say("an old address", find("#notice").textContent);
+await go(`#seed=${"6".repeat(100000)}`);
+say("a long address", find("#notice").textContent);
+
+// Every snippet that compilers are held to (snippets.txt), as the page copies it.
+const kept = (await (await fetch("/snippets.txt")).text()).split("@ ").slice(1);
+let others = 0;
+for (const entry of kept) {
+  const [, faults, link, code] = entry.match(/^(\d+) (\S+)\n([^]*)$/);
+  await go("#" + link);
+  if (await snippet() !== code || find("#not-yet").hidden !== (faults === "0") || !find("#notice").hidden) {
+    others += 1;
+    say("another snippet", link);
+  }
+}
+say("snippets", `${kept.length > 40}, others: ${others}`);
+
+const elsewhere = page.performance.getEntriesByType("resource").filter((each) => new URL(each.name).origin !== page.location.origin);
+say("requests to elsewhere", elsewhere.length);
+say("stopped", !find("#stopped").hidden);
+await report(true, lines.join("\n") + "\n");
+</script>

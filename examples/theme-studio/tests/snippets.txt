@@ -1,0 +1,478 @@
+@ 0 seed=6d5dfc&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d5dfc);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&harmony=triad&made=a979b314
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad);
+constexpr theme::checked<look> colors;
+@ 0 seed=0f766e&harmony=analogous&made=23cc15bc
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x0f766e)
+    .partner(theme::harmony::analogous);
+constexpr theme::checked<look> colors;
+@ 0 seed=1e88e5&harmony=opposite&made=28b49dea
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x1e88e5)
+    .partner(theme::harmony::complement);
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&second=0ea5e9&made=93919eec
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0xdc2626)
+    .partner(0x0ea5e9);
+constexpr theme::checked<look> colors;
+@ 0 seed=000000&made=0e5ff6ff
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x000000);
+constexpr theme::checked<look> colors;
+@ 0 seed=ffffff&contrast=high&made=be2ca98e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0xffffff)
+    .contrast(theme::level::high);
+constexpr theme::checked<look> colors;
+@ 0 seed=808080&second=ffff00&made=e2a76cb9
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x808080)
+    .partner(0xffff00);
+constexpr theme::checked<look> colors;
+@ 0 seed=16a34a&contrast=high&made=f0cd8ede
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x16a34a)
+    .contrast(theme::level::high);
+constexpr theme::checked<look> colors;
+@ 0 seed=e11d48&harmony=triad&contrast=high&pin=1&made=4c0777b7
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0xe11d48)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+    .expect(0x4c0777b7);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&dark.accent=8044f2&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::dark, accent, 0x8044f2);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&light.ground=fff8f0&dark.ground=101418&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::light, ground, 0xfff8f0)
+    .with(theme::dark, ground, 0x101418);
+constexpr theme::checked<look> colors;
+@ 0 seed=0f766e&both.second=f59e0b&made=a2244c5f
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x0f766e)
+    .with(second, 0xf59e0b);
+constexpr theme::checked<look> colors;
+@ 0 seed=1e88e5&light.text-soft=555555&dark.text-soft=b0b0b0&made=3cb7bacf
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x1e88e5)
+    .with(theme::light, text_soft, 0x555555)
+    .with(theme::dark, text_soft, 0xb0b0b0);
+constexpr theme::checked<look> colors;
+@ 0 seed=3b82f6&both.danger=c2185b&light.accent=1d4ed8&dark.border=334155&made=9c777c62
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x3b82f6)
+    .with(danger, 0xc2185b)
+    .with(theme::light, accent, 0x1d4ed8)
+    .with(theme::dark, border, 0x334155);
+constexpr theme::checked<look> colors;
+@ 0 seed=3b82f6&light.success=15803d&light.on-success=ffffff&pin=1&made=9c777c62
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x3b82f6)
+    .with(theme::light, success, 0x15803d)
+    .with(theme::light, on_success, 0xffffff)
+    .expect(0x9c777c62);
+constexpr theme::checked<look> colors;
+@ 0 seed=475569&second=ea580c&light.raised=ffffff&light.surface=f8fafc&made=bcd8a72c
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x475569)
+    .partner(0xea580c)
+    .with(theme::light, raised, 0xffffff)
+    .with(theme::light, surface, 0xf8fafc);
+constexpr theme::checked<look> colors;
+@ 0 seed=3b82f6&both.accent=1d4ed8&light.accent=2563eb&made=9c777c62
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x3b82f6)
+    .with(accent, 0x1d4ed8)
+    .with(theme::light, accent, 0x2563eb);
+constexpr theme::checked<look> colors;
+@ 0 seed=0f766e&light.surface=202020&made=a2244c5f
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x0f766e)
+    .with(theme::light, surface, 0x202020);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&series=2&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 2};
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=0f766e&harmony=opposite&series=3&made=51f5cb5d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 3};
+
+constexpr auto look = theme::from(0x0f766e)
+    .partner(theme::harmony::complement)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&series=4&made=21933a0e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 4};
+
+constexpr auto look = theme::from(0xdc2626)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&series=5&pin=1&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks))
+    .expect(0xcabe858d);
+constexpr theme::checked<look> colors;
+@ 0 seed=1e88e5&contrast=high&series=6&made=69beff90
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 6};
+
+constexpr auto look = theme::from(0x1e88e5)
+    .contrast(theme::level::high)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=f59e0b&series=7&made=170e0ddf
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 7};
+
+constexpr auto look = theme::from(0xf59e0b)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&dark.accent=8044f2&series=8&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 8};
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::dark, accent, 0x8044f2)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&leave=accent.danger&made=21933a0e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0xdc2626)
+    .exempt(accent, danger);
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&series=3&leave=series.danger&leave=accent.danger&made=21933a0e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 3};
+
+constexpr auto look = theme::from(0xdc2626)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks))
+    .exempt(series, danger)
+    .exempt(accent, danger);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&light.text-faint=aaaaaa&leave=text-faint.ground&leave=text-faint.surface&leave=text-faint.raised&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::light, text_faint, 0xaaaaaa)
+    .exempt(text_faint, ground)
+    .exempt(text_faint, surface)
+    .exempt(text_faint, raised);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&dark.accent=8044f2&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::dark, accent, 0x8044f2);
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&light.danger=90002f&made=21933a0e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0xdc2626)
+    .with(theme::light, danger, 0x90002f);
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&leave=accent.danger&made=21933a0e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0xdc2626)
+    .exempt(accent, danger);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&leave=accent.raised&leave=accent.surface&leave=accent.ground&made=7d9e8796
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .exempt(accent, raised)
+    .exempt(accent, surface)
+    .exempt(accent, ground);
+constexpr theme::checked<look> colors;
+@ 0 seed=f59e0b&light.accent=c47d00&made=170e0ddf
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0xf59e0b)
+    .with(theme::light, accent, 0xc47d00);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&light.text-soft=707070&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(theme::light, text_soft, 0x707070);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d5dfc);
+constexpr theme::checked<look> colors;
+@ 2 seed=6d5dfc&both.on-accent=ffb0b0&light.accent=4d2ece&dark.accent-hover=4d2ece&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(on_accent, 0xffb0b0)
+    .with(theme::light, accent, 0x4d2ece)
+    .with(theme::dark, accent_hover, 0x4d2ece);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&dark.danger=896362&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(theme::dark, danger, 0x896362);
+constexpr theme::checked<look> colors;
+@ 0 seed=0ea5e9&light.border=000000&dark.text-faint=888888&made=bc237b27
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x0ea5e9)
+    .with(theme::light, border, 0x000000)
+    .with(theme::dark, text_faint, 0x888888);
+constexpr theme::checked<look> colors;
+@ 0 seed=d97706&harmony=triad&contrast=high&series=6&made=3460903a
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 6};
+
+constexpr auto look = theme::from(0xd97706)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 3 seed=6d5dfc&light.text-soft=9a9a9a&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(theme::light, text_soft, 0x9a9a9a);
+constexpr theme::checked<look> colors;
+@ 6 seed=6d5dfc&dark.text=222222&light.on-accent=6d5dfc&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(theme::dark, text, 0x222222)
+    .with(theme::light, on_accent, 0x6d5dfc);
+constexpr theme::checked<look> colors;
+@ 3 seed=6d5dfc&light.accent=ffe066&dark.text-soft=402020&series=4&made=cabe858d
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 4};
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .with(theme::light, accent, 0xffe066)
+    .with(theme::dark, text_soft, 0x402020)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 9 seed=dc2626&second=0ea5e9&contrast=high&light.text-soft=9a9a9a&both.on-accent=ffb0b0&dark.danger=b00020&leave=accent.danger&pin=1&made=7d3cfa3e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0xdc2626)
+    .partner(0x0ea5e9)
+    .contrast(theme::level::high)
+    .with(theme::light, text_soft, 0x9a9a9a)
+    .with(on_accent, 0xffb0b0)
+    .with(theme::dark, danger, 0xb00020)
+    .exempt(accent, danger)
+    .expect(0x7d3cfa3e);
+constexpr theme::checked<look> colors;
+@ 12 seed=0f766e&light.ground=ffffff&light.surface=202020&made=a2244c5f
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x0f766e)
+    .with(theme::light, ground, 0xffffff)
+    .with(theme::light, surface, 0x202020);
+constexpr theme::checked<look> colors;
+@ 3 seed=0f766e&light.success=b91c1c&dark.focus=0e1a19&made=a2244c5f
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x0f766e)
+    .with(theme::light, success, 0xb91c1c)
+    .with(theme::dark, focus, 0x0e1a19);
+constexpr theme::checked<look> colors;

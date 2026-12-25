@@ -1,7 +1,7 @@
 # examples
 
-Examples that compose several libraries. An example that exercises one library lives in that
-library's own `examples/` directory.
+Examples that compose several libraries. An example that exercises one library lives in
+that library's own `examples/` directory.
 
 - [`contour-wav`](contour-wav/README.md): bounded WAV-to-WAV processing,
   continuous bass/treble/strength and extra peaking bands via a text configuration.
@@ -15,6 +15,8 @@ library's own `examples/` directory.
 
 - [`hello-web`](hello-web/README.md): the one-screen REST hello world on `web`, built by
   `vtr_app` as a Linux process, a UEFI image and a simulated twin; `/now` fetches by name.
+- [`theme-studio`](theme-studio/README.md): a static page that makes a color theme with
+  `vtr::theme`, compiled to WebAssembly, and writes the C++ for it.
 - [`https`](https/README.md): the `http` server and client over `tls-stream` on io_uring
   kernel sockets, with a simulated twin and the curl, OpenSSL, tlsfuzzer and testssl.sh
   interoperability tests.
