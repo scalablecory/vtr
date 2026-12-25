@@ -455,6 +455,11 @@ task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos>
     // A slot that is neither deleted nor empty stood behind the directory's end.
     const bool behind = i == slots.size() || (p[0] != std::byte{0} && p[0] != std::byte{0xe5});
     const bool name_part = whole && i + 1 < slots.size();
+    // The disk may still have a deleted name's part here that counts: remove() leaves those for
+    // the next sync. A torn write of the short entry over it would be a file.
+    if (whole && i + 1 == slots.size() && p[0] == std::byte{0xe5} &&
+        p[11] == std::byte{attr::long_name})
+      claims_set_ = true;
     if (!behind && first_cluster(p) == want && (!name_part || p[11] == std::byte{attr::long_name}))
       continue;
     (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there

@@ -110,12 +110,13 @@ two that confirm it have its rank and 2, and 2 more.
   throws and nothing is written until `claim()`.
 - **What is left**: the copy of a finished save can go bad later, by itself. `load()` then
   gives the value before it, and `may_be_older()` is true. The marks behind the bad copy
-  tell this from a cut, for which it stays false: one that ranks above the copy in force is
-  of a finished save. In flash they are looked for all over the erase unit, since the size
-  in a bad copy may be wrong. When a mark cannot be read either, and for an unreadable
-  copy in flash, it is true to be safe. The sweep in flash gave no false alarm, but where
-  reads fail. A second loss says nothing: the marks of a finished save go bad with its
-  copy, or alone, and the next save is then cut.
+  tell this from a cut, for which it stays false: one that ranks above the copy in force
+  is of a finished save. In flash they are looked for all over the erase unit, since the
+  size in a bad copy may be wrong. When a mark cannot be read either, and for an
+  unreadable copy in flash, it is true to be safe. The sweep in flash gave no false alarm,
+  but where reads fail. On a disk that cannot read a torn sector two cuts in a row can
+  give one: the first in the mark, the second in the copy. A second loss says nothing: the
+  marks of a finished save go bad with its copy, or alone, and the next save is then cut.
 - **In flash, no three broken saves in a row lose a value; four can.** This holds for a
   model of the cells and not for a chip: a cell whose write or erase was cut shows at each
   start ones, noise or anything that was written to it since the last whole erase, and
@@ -224,7 +225,8 @@ erase unit, and a type with pointers.
 - `kept_power_test` (6 cases): the sweeps of "What a broken save leaves", on blocks with
   torn sectors that read as a mixture and as a failure, in flash with program units of 1,
   16 and 256 bytes and cells that settle at a start; a quarter of the runs without
-  optimization, and fewer under an emulator (linux-aarch64), with each step cut still.
+  optimization or with ASan, and fewer under an emulator (linux-aarch64), with each step
+  cut still.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
 - `kept_refused_test`: no memory for a call.

@@ -228,10 +228,9 @@ Read on 2026-12-24; nothing is copied.
 - **7. `fat::drive drive(card, options)`** in `<vtr/fat/drive.hpp>`, and `exfat::drive`
   alike. It takes the whole disk, in the form that throws (decision 0096), and gives the
   volume underneath the old form that it still wants, so no program names `legacy` again.
-  The shared part is a component `drive`, which names neither file system. It asks a file
-  system one thing more than its calls: whether a torn write can make a file's lookup say
-  `corrupt` until a repair. In `exfat` it can, since a file is a set of entries under one
-  checksum, and `append` and `keep` then repair first and try again.
+  The shared part is a component `drive`, which names neither file system. In `exfat` a
+  file is a set of entries under one checksum, so a torn write can hide it (`corrupt`)
+  until a repair, which the next call that opens the drive for writing makes.
 - **8. A call on a drive that is not open opens it, does its work and closes it.** So
   between two calls the card may be another one, and nothing is remembered. `open()` keeps
   it open until `close()`, for a program that writes often. After a failure of the device
@@ -366,8 +365,10 @@ Read on 2026-12-24; nothing is copied.
     the directory had no long name before. `create()` and `rename()` first mark such slots
     as parts of a name, for one more flush there. A test with a name of 124 characters
     found that one; `rename` had it since item 16 was built.
-- **17. The next `keep` tidies up.** When the path has bytes, a file beside it goes; when
-  it has not, the rename is finished first. A person who changes the file on a PC wins,
+- **17. The next `keep` tidies up,** and an `append` before it writes: a cut in the append
+  can make the file look empty or damaged, and a file left beside it from an earlier
+  `keep` would then pass for it. When the path has bytes, a file beside it goes; when it
+  has not, the rename is finished first. A person who changes the file on a PC wins,
   because the path comes first. The exception: somebody who empties it there, after a cut
   and before the next `keep`, gets the bytes back. **After a cut a PC may show only
   `settings.txt.1A2B3C4D.new`**, until the next `keep`. The guide says so where it

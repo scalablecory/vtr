@@ -263,6 +263,32 @@ TEST_CASE("append() goes on with the bytes that a cut keep() left beside the fil
   }
 }
 
+// A log grows from 255 to 256 bytes. Torn between the bytes of FAT's size, that reads 0, and then
+// a file beside the log would pass for it.
+TEST_CASE("what a cut keep() left beside a file goes before append() writes to that file") {
+  const std::string log(255, 'x');
+  card start = with_files({{settings, log}, {beside(settings, "never kept"), "never kept"}});
+  for (unsigned at = 1;; ++at) {
+    card one(start.bytes());
+    rig r(one);
+    one.dev.cut_power_after_writes(at, {.seed = at});
+    const bool done = run(r.in, r.on.append(settings, "+")).ok();
+    one.dev.power_on();
+    const std::string found = loaded(one, settings);
+    CHECK(done ? found == log + "+" : !found.starts_with("never"));
+    bare_volume v(one);
+    REQUIRE(v.mount(true));
+    const auto names = v.names();
+    const bool stale =
+        std::ranges::any_of(names, [](const auto& n) { return n.ends_with(".new"); });
+    CHECK(!stale || found == log); // it is there only while the log is as it was
+    if (done) {
+      CHECK(!stale);
+      return;
+    }
+  }
+}
+
 TEST_CASE("a path so long that no file fits beside it is refused, and the old file stays") {
   card one(prepared());
   rig r(one);

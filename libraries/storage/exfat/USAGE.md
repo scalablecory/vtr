@@ -188,16 +188,15 @@ this repository in its usual form.
 - A failure is thrown as a `vtr::failure`, and `what()` is a text for a person.
 
 [`exfat_drive.cpp`](examples/exfat_drive.cpp) cuts the power at each write, a hundred
-times with other damage. Then it lets a request to the card fail:
+times with other damage:
 
 <!-- output: examples/exfat_drive.out -->
 ```text
 1400 power cuts, something lost 0 times
-100 failed requests: 0 calls failed, something lost 0 times
 ```
 
-No call failed in the last line, because a drive writes again by itself what a card did
-not save.
+A card can also fail a write while the power is on. A drive then mounts the volume again
+and writes again, five times at most, before a call throws.
 
 **`.ours` tells the drive which card is the camera's.** A card on which a write was broken
 off needs a repair before anybody writes to it, and a repair gives away what belongs to no

@@ -5,10 +5,10 @@
 // beside the old one, whose name has their CRC-32. Then the old one is removed, and then the new
 // one gets its name; each step is safe before the next. So whatever a cut leaves is read by one
 // rule: **the file at the path when it has bytes, else the one beside it when its bytes have the
-// checksum of its name.** That is also right after a rename that was broken off and repaired,
-// which may leave either name with the file and the other one empty. exFAT adds a case
-// (System::may_hide_files): a cut can tear the entry of the file at the path, which is `corrupt`
-// until a repair. load() then takes the one beside it, if that is whole, and else says corrupt.
+// checksum of its name.** That is also right after a rename that was broken off and repaired, which
+// may leave either name with the file and the other one empty. exFAT adds a case: a cut can tear
+// the entry of the file at the path, which is `corrupt` until a repair. load() then takes the one
+// beside it, if that is whole, and else says corrupt.
 //
 // After a failure of the device that may pass, a change is made again on a new mount: the volume
 // was marked by the first try, so the mount repairs it, and nothing of that try is left over.
@@ -199,26 +199,17 @@ auto basic_drive<D, System>::append_to(std::string_view path, std::span<const st
 template <io::block_device D, class System>
 auto basic_drive<D, System>::append_once(std::string_view path, std::span<const std::byte> bytes,
                                          std::optional<std::uint64_t>& old_size) -> task<cause> {
-  step_result<typename System::file> file;
-  // A keep() that was cut off may have left the file's bytes beside it: an empty file takes
-  // them. And one that load() could take for this file, when a cut in this call hides it, goes.
-  bool tidied = false;
-  for (bool now = System::may_hide_files;; now = true) {
-    if (now) {
-      bool there = false;
-      const cause failed = co_await tidy(path, there);
-      if (failed)
-        co_return failed;
-      tidied = true;
-    }
-    file = co_await open_or_make(path);
-    if (!file)
-      co_return file.error();
-    if (file->is_dir())
-      co_return volume_error::is_dir;
-    if (file->size != 0 || old_size || tidied)
-      break;
-  }
+  // A keep() that was cut off may have left a file beside this one. If this one is empty, that has
+  // its bytes. If not, it goes: a cut in this call may make the file look empty (FAT, a torn size)
+  // or damaged (exFAT), and load() would take the other one for it.
+  bool there = false;
+  if (const cause failed = co_await tidy(path, there))
+    co_return failed;
+  auto file = co_await open_or_make(path);
+  if (!file)
+    co_return file.error();
+  if (file->is_dir())
+    co_return volume_error::is_dir;
   if (!old_size)
     old_size = file->size;
   if (file->size < *old_size)
@@ -343,8 +334,12 @@ auto basic_drive<D, System>::open_file(std::string_view path, typename System::o
 
 template <io::block_device D, class System>
 auto basic_drive<D, System>::make_file(std::string_view path) -> task<cause> {
-  const auto made = co_await volume_.create(path);
-  co_return made ? cause{} : why(made.error());
+  if constexpr (requires { volume_.create(path); }) {
+    const auto made = co_await volume_.create(path);
+    co_return made ? cause{} : why(made.error());
+  }
+  (void)path;
+  co_return cause{};
 }
 
 // Opens the file, and makes it when it is not there. FAT makes one with create(), so that a power

@@ -16,12 +16,13 @@ using namespace vtr;
 
 namespace {
 
-// A build without optimization, the component's own, does a quarter of the runs: all of them take
-// it 55 s. Under an emulator (CMakeLists.txt) all take 350 s: there each place gets one run, and
-// three broken saves in a row take every 11th of their places, which has each step of each save.
+// A build without optimization, the component's own, or with AddressSanitizer does a quarter of the
+// runs: all of them take it 55 to 76 s. Under an emulator (CMakeLists.txt) all take 350 s: there
+// each place gets one run, and three broken saves in a row take every 11th of their places, which
+// has each step of each save.
 #ifdef KEPT_TESTS_EMULATED
 constexpr unsigned share = 60, stride_of_three = 11;
-#elifdef __OPTIMIZE__
+#elif defined(__OPTIMIZE__) && !__has_feature(address_sanitizer)
 constexpr unsigned share = 1, stride_of_three = 1;
 #else
 constexpr unsigned share = 4, stride_of_three = 1;

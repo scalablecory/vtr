@@ -141,10 +141,11 @@ public:
     const std::optional<T> found = co_await load();
     co_return found.value_or(otherwise);
   }
-  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms,
-  // may be the value before the one that was saved last. Worth a line in the program's log. A
-  // save() cures it. A cut during a save is no such loss and leaves this false, but in flash a
-  // copy that the chip says it cannot read makes it true, whatever the reason was.
+  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms, may
+  // be the value before the one that was saved last. Worth a line in the program's log. A save()
+  // cures it. A cut during a save is no such loss and leaves this false. Two can make it true for
+  // nothing: a copy that the chip or the disk says it cannot read, in flash always and on blocks
+  // when its mark cannot be read either.
   [[nodiscard]] bool may_be_older() const noexcept { return place_.may_be_older(); }
 
   // The value that an older program saved, with its type and version. After it, save() may

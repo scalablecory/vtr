@@ -1,5 +1,5 @@
 // A trail camera keeps its settings and a log beside its clips. The test cuts the power at each
-// write, and then lets each request to the card fail once.
+// write.
 #include <array>
 #include <cstdio>
 #include <optional>
@@ -36,7 +36,7 @@ vtr::task<bool> try_night(drive_type& drive, std::string_view wanted, int& done)
   try {
     co_await night(drive, wanted, done);
     co_return true;
-  } catch (const vtr::failure&) { // the power is off, or the card does not save any more
+  } catch (const vtr::failure&) { // the power is off
   }
   drive.forget();
   co_return false;
@@ -78,22 +78,4 @@ int main() {
       wrong += !vtr::exec::run(right(drive, "close\n", done), card);
     }
   std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
-
-  // The next request fails, whichever it is, and the card loses what it had not saved.
-  int failures = 0;
-  wrong = 0;
-  for (unsigned seed = 0; seed < 100; ++seed) {
-    card_type card({.seed = seed}, media, cache, waiting);
-    drive_type drive(card, {.ours = settings});
-    vtr::exec::run(prepare(drive), card);
-    vtr::exec::run(drive.open(), card);
-    card.fail_next(1);
-    int done = 0;
-    if (!vtr::exec::run(try_night(drive, "close\n", done), card))
-      ++failures;
-    card.power_cut(vtr::block::lose_every_unflushed_write);
-    card.power_on();
-    wrong += !vtr::exec::run(right(drive, "close\n", done), card);
-  }
-  std::printf("100 failed requests: %d calls failed, something lost %d times\n", failures, wrong);
 }

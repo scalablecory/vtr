@@ -40,8 +40,6 @@ struct drive_system {
   // mount()'s answer when no such volume begins there, and identify()'s when one seems to.
   static constexpr error no_volume = error::not_exfat;
   static constexpr partition::contents on_disk = partition::contents::exfat;
-  // Whether a torn write can make a file's lookup say `corrupt` until a repair.
-  static constexpr bool may_hide_files = true;
 
   // The memory of a mount: the sectors, then the volume's table of letters that are alike.
   static constexpr std::size_t memory(std::uint32_t block_size) noexcept {

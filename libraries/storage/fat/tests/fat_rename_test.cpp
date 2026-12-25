@@ -197,6 +197,29 @@ TEST_CASE("fat: a rename makes three flushes, and one more to prepare the slots 
   CHECK_EQ(flushes("/other slots.txt", "/and back again.txt"), 3u); // they have been such parts
 }
 
+// remove() leaves the parts of the long name for the next sync. Until then the disk has them, and
+// a torn write of /NEW.TXT over the first of them would be a file CtW.TXT.
+TEST_CASE("fat: create() saves the removal of a long name before it uses the name's slots") {
+  disk d(image(small, "/A.TXT", false));
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto flushes_of_create = [&](bool saved) {
+    REQUIRE(f.create("/a name of three slots.txt"));
+    REQUIRE(f.sync());
+    REQUIRE(f.remove("/a name of three slots.txt"));
+    if (saved)
+      REQUIRE(f.sync());
+    const auto before = d.dev.stats().flushes;
+    REQUIRE(wait(d.dev, f.vol.create("/NEW.TXT")));
+    const auto after = d.dev.stats().flushes;
+    REQUIRE(f.remove("/NEW.TXT"));
+    REQUIRE(f.sync());
+    return after - before;
+  };
+  CHECK_EQ(flushes_of_create(true), 1u);
+  CHECK_EQ(flushes_of_create(false), 2u);
+}
+
 // A file is found by its long name or not at all, and never as SETTIN~1.TXT.
 TEST_CASE("fat: a remove cut by power loss leaves the file under its whole name, or none") {
   const auto start = image(small, long_name, false);

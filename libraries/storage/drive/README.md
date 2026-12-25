@@ -151,7 +151,7 @@ tests are the same cases over exFAT.
 - `drive_test`, `drive_open_exfat_test` (38 cases, six of them over exFAT only): which
   volume is taken, and what is said when none is; when one is repaired; a card that is
   exchanged, or pulled at any request; `holds`, the memory, and the codes.
-- `drive_files_test` (23 cases), `drive_files_exfat_test`: the three calls; their writes
+- `drive_files_test` (24 cases), `drive_files_exfat_test`: the three calls; their writes
   and flushes counted; files beside a name on a stranger's disk; a write or flush that
   fails; a full card; 520 to 840 power cuts in each of two shapes of a torn sector, and a
   second one. The file is the old one or the new one, and has each line of an earlier

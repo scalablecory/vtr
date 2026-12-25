@@ -178,12 +178,13 @@ lost, torn or reordered):
     says deleted; then one byte makes it count, which a torn write leaves old or new; then
     one byte deletes the old entry. A `sync()` follows each. Before them the slots of a
     long name are marked as parts of one, unless they have been that: a torn part would
-    else be read as a file with a senseless name. With both names the repair
-    empties the one that it finds second (of a directory it deletes that entry). So a
-    program that renames looks for both names after a cut, and goes on with the one that
-    has bytes. An empty file can keep both. When a failed request breaks a rename off once
-    the disk may have the second name, the volume asks for a repair (`needs_repair()`);
-    before that the new entry is taken back.
+    else be read as a file with a senseless name. For the same reason a name removed
+    before is off the disk before its slots are used. With both names the repair empties
+    the one that it finds second (of a directory it deletes that entry). So a program that
+    renames looks for both names after a cut, and goes on with the one that has bytes. An
+    empty file can keep both. When a failed request breaks a rename off once the disk may
+    have the second name, the volume asks for a repair (`needs_repair()`); before that the
+    new entry is taken back.
 12. **A file made by `create()` has its whole name or is not there,** by the same way. One
     that `open` or `mkdir` makes can be left under its short name (`NOTES~1.TXT`) when a
     cut tears the sector, or an empty file with a senseless name beside it: that saves a
@@ -334,7 +335,7 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
-- `fat_rename_test` (11 cases): points 11 and 12, with a cut at each write of six renames
+- `fat_rename_test` (12 cases): points 11 and 12, with a cut at each write of six renames
   and of `create()` and the sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.

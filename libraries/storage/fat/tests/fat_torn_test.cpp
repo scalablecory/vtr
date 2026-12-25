@@ -283,9 +283,9 @@ const std::vector<std::byte>& past_256() {
   return image;
 }
 
-// A sanitizer or an unoptimized build looks at the same code with fewer draws, or the test takes
-// over a minute.
-#if defined(__SANITIZE_ADDRESS__) || !defined(__OPTIMIZE__)
+// A sanitizer, an unoptimized build or an emulator (CMakeLists.txt) looks at the same code with
+// fewer draws, or the test takes over a minute.
+#if defined(__SANITIZE_ADDRESS__) || !defined(__OPTIMIZE__) || defined(FAT_TESTS_EMULATED)
 constexpr unsigned draws = 1000;
 #elif defined(__has_feature)
 constexpr unsigned draws = __has_feature(address_sanitizer) ? 1000 : 5000;
@@ -377,7 +377,7 @@ TEST_CASE("fat: repair keeps the synced bytes of a file whose size was torn, whe
   for (const tear_shape shape : shapes) {
     int torn = 0;
     const unsigned cuts = tear_writes<disk>(
-        image, shape, 5000, 1,
+        image, shape, draws, 1,
         [&](disk& d) {
           fs f(d);
           if (!f.mount())
@@ -404,8 +404,8 @@ TEST_CASE("fat: repair keeps the synced bytes of a file whose size was torn, whe
             CHECK(begins_with(f.get(numbered("/LOG", i)), synced(i)));
         });
     std::printf("torn sizes, %s: %d with a file cut short\n", name_of(shape), torn);
-    CHECK_EQ(cuts, 5000u);
-    CHECK(torn >= 20);
+    CHECK_EQ(cuts, draws);
+    CHECK(torn >= static_cast<int>(draws / 250));
   }
 }
 
