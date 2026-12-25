@@ -214,7 +214,17 @@ Claude's reading, the protocol both leads follow:
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. The rest of 13d stays
-  free. The next free decision number is 0257.
+  free.
+- **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
+  `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
+  `hal/`, `tools/symbolize/` and `trace_names.py`; decision 0257 first (the next free
+  number is 0258). It reaches your files where an image prints its traces: `escaped_detached`
+  in `coro`, and hello-web's error page only by calls that stay as they are. What needs
+  more than a forced addition there is asked here first.
+- **PC lead, tools batch 14** (2026-12-25): `plan/tools.md` A70, A71, C78, N76, N77, N78,
+  E74, E69 and G74: `mutate.py` and `mutate/`, `commit_checks.py`, `check.py`, `gate.py`,
+  `sweep.py`, `source_lint.py`, `usage/`, `footprint/footprint.py`, a new
+  rfc.py in `tools/compliance/`. Not `tools/hooks/`. The tests `allocators_hosted_huge_test` and `gheap_linux_test` for N78.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
