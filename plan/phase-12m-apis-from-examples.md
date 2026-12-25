@@ -912,6 +912,39 @@ Each batch of 12l appends its components' items under its own heading below.
         reference, and Duplicate.
       - Holds 3: the table's size, the blocked streams and the list size are the program's,
         each a value; no OS, no allocation.
+- [ ] `quic` ([guide](../libraries/net/quic/USAGE.md)): a client and a server each one
+      object over today's sockets, streams that a coroutine awaits, storage sized by the
+      config, and a close reason that says itself. Target example:
+      examples/quic_target.cpp (new): the thermometer and both clients in forty lines,
+      with no template argument, no C-style callback and no cast.
+      - `using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;`
+        breaks 1: wanted `quic::driver client(socket, loop, datagrams);` over
+        `uring::udp_socket`, the throwing form.
+      - `using storage = quic::connection_storage<4, 4096>;` breaks 1: wanted storage from
+        the datagram pool's pages, sized by the config's stream limits, which today must
+        agree with it by hand.
+      - `std::puts("connect refused: a config the storage cannot hold, or TLS failed to start");`
+        breaks 2: wanted `invalid_argument` naming the limit, where `connect` says false.
+      - `// in this coroutine's frame, which the connection and the session alone make 50 KiB.`
+        breaks 5: wanted a connection small to hold, its state in its storage.
+      - `static quic::tls_session* make(void* self, std::size_t i) noexcept {` breaks 1:
+        wanted `quic::server server(socket, loop, {.slots = 2, .tls = scfg});`.
+      - `while (c.poll_event(e)) {` breaks 1: wanted `auto stream = co_await
+        connection.open_stream();` and `co_await stream.read_all(answer)`, beside the
+        handler.
+      - `answer.append(reinterpret_cast<const char*>(got.data()), *n);` breaks 1: wanted
+        `c.read_text(stream, answer, fin)`.
+      - `vtr::tls::alert_name(static_cast<vtr::tls::alert>(why.code - 0x100)));` breaks 2:
+        wanted `why.describe()`, "TLS refused by us: bad_certificate".
+      - "0-RTT, NEW_TOKEN issuance" breaks 4: wanted `client_tls::config{.early_data =
+        true}` with a ticket.
+      - Holds 3: the same connection runs over the harness's lossy link with the TLS
+        double, and the driver takes any `io::datagram_socket`.
+      - Held by the release check: `vtr/quic/connection.hpp config`,
+        `vtr/quic/endpoint.hpp endpoint_config`, `tests/adapter_test.cpp`,
+        `tests/codec_test.cpp`, `tests/connection_test.cpp`, `tests/endpoint_test.cpp`,
+        `tests/misbehaviour_test.cpp`, `tests/protection_test.cpp`,
+        `tests/recovery_test.cpp`, `tests/tls_test.cpp`.
 
 ### Batch 4, the network stack, lower layers
 

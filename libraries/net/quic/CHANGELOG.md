@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, graded an informed demo, with tested examples: `quic_first`
+  (a thermometer served over io_uring with TLS 1.3, a client's question and its answer,
+  and a server name the certificate does not hold, refused with `bad_certificate`) and
+  `quic_thermometer_test` (the same two applications, `examples/thermometer.hpp`, over
+  the test harness's lossy link). `quic_initial` and `quic_hq --self-test` now compare
+  their output with `examples/initial.out` and `examples/hq.out`.
+- README in the common shape: a `Names:` line, the guide's link, "Limits and frames" with
+  the storage, connection and TLS session sizes and the driver's coroutine frames, Known
+  hazards before Not supported, a shorter Verification (the detail moved to
+  `tests/README.md`).
+
 - `endpoint::limit_receive`, called by `driver::serve` with its datagram pool's buffer
   size: a server the driver runs advertises what its buffers receive as
   max_udp_payload_size (under a configured value, within the send size and 65527), not

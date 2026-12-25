@@ -454,9 +454,30 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-  - [ ] `http`, `web`, `http2`, `http3` and `quic`: left to the Linux lead, not the PC's
+  - [ ] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
         that item below.
+  - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
+        client's question and its answer, a server name the certificate does not hold
+        (`bad_certificate`) and a port where nobody serves (the handshake's time out);
+        the same two applications over the harness's lossy link, twenty seeds.
+        `quic_initial` and `quic_hq --self-test` now compare their output. `today:`
+        ngtcp2 (the same shape, a TLS library from outside), MsQuic, quiche; not
+        compared. A fresh agent's echo server and client, from the guide alone, compiled
+        and ran; it had to find the libraries to link by hand outside CMake, and asked how
+        to send a stream in pieces, when `readable` comes again, what the ALPN must match
+        and how the server stops: the guide now says each. The sceptic found four wrong
+        claims, now right: `write` takes what fits the ring (the peer's credit holds back
+        the sending), no event follows a `limit` from `open_stream`, the close reason of a
+        timer leaves `local` true and the code 0 (the program named a timeout "closed by
+        us, code 0x0"; it now reads the flags first, and a third client shows it), and a
+        close before the handshake reaches the peer as APPLICATION_ERROR. Also `run`'s
+        return, and the rings `send_rings` lends.
+    - [ ] `vtr/quic/connection.hpp`'s comments disagree with the code: `write` "takes
+          what fits of `data` (the send ring and the peer's credit decide)", where only
+          the ring does (`src/connection.cpp`, `connection::write`); `close_info::local`
+          says "else the peer, a reset or the idle timer", where the idle and handshake
+          timers leave it true (`src/closing.cpp`). A header change, not this batch's.
   - [x] `qpack`: an informed demo. Today: ls-qpack (pylsqpack 1.1.3 run on the guide's
         three responses: 36, 11 and 11 octets, where this encoder writes 21 each time and
         19 once on the encoder stream) or nghttp3. The first program compresses three
