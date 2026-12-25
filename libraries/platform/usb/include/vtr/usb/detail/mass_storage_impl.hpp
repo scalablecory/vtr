@@ -85,11 +85,6 @@ constexpr io::error transport_error(io::error e) noexcept {
              : e;
 }
 
-// A control request's failure: canceled without the caller's token is its time limit.
-inline io::error request_error(io::error e, const io::cancel_token& stop) noexcept {
-  return e == io::error::canceled && !stop.requested() ? io::error::timed_out : e;
-}
-
 // `whole` with room for only `bytes` more, as a controller fills all the room it is given; and
 // uncut() after the transfer. The storage and its owner are the same, so a controller that keeps
 // the lease keeps the storage.
@@ -119,8 +114,7 @@ task<io::result<void>> disk<H, T>::clear(pipe& p, io::cancel_token stop) {
   const auto c =
       co_await control(*h_, *timers_, dev_->ep0, clear_halt(address), vtr::lease{}, stop);
   if (!c.status)
-    co_return std::unexpected(
-        detail::transport_error(detail::request_error(c.status.error(), stop)));
+    co_return std::unexpected(detail::transport_error(c.status.error()));
   p.toggle = false;
   co_return io::result<void>{};
 }
@@ -132,7 +126,7 @@ task<io::result<void>> disk<H, T>::recover(io::cancel_token stop) {
   const auto c = co_await control(*h_, *timers_, dev_->ep0, reset, vtr::lease{}, stop);
   io::result<void> r{};
   if (!c.status)
-    r = std::unexpected(detail::transport_error(detail::request_error(c.status.error(), stop)));
+    r = std::unexpected(detail::transport_error(c.status.error()));
   for (pipe* halted : {&in_, &out_})
     if (r)
       r = co_await clear(*halted, stop);
@@ -289,6 +283,8 @@ std::optional<io::error> disk<H, T>::judge() noexcept {
     lose_medium();
     return io::error::not_connected;
   };
+  if (sense_->deferred) // of an earlier command: this one goes again
+    return std::nullopt;
   switch (sense_->key) {
   case sense_key::not_ready:
     return sense_->code == scsi::code_no_medium ? gone() : io::error::io_failure;
@@ -346,9 +342,11 @@ task<io::result<std::uint32_t>> disk<H, T>::run(request q, io::cancel_token stop
     if (!sense_)
       co_return std::unexpected(r ? io::error::io_failure : r.error());
     unread.of = nullptr;
+    if (scsi::may_lose_cache(*sense_))
+      lose_writes();
     // The command was carried out all the same: a recovered error, or nothing to report.
-    if (sense_->key == scsi::sense_key::recovered_error ||
-        (sense_->key == scsi::sense_key::no_sense && sense_->code == 0))
+    if (!sense_->deferred && (sense_->key == scsi::sense_key::recovered_error ||
+                              (sense_->key == scsi::sense_key::no_sense && sense_->code == 0)))
       co_return moved;
     if (const auto code = judge())
       co_return std::unexpected(*code);
@@ -367,6 +365,7 @@ void disk<H, T>::detach() noexcept {
   VTR_ASSERT(!busy_);
   dev_ = nullptr;
   ready_ = recovery_ = false;
+  lose_writes(); // it may have been without power before the next start()
 }
 
 template <host_controller H, io::timer_service T>
@@ -414,7 +413,7 @@ task<io::result<void>> disk<H, T>::bring_up(storage_function f, io::cancel_token
   auto c = co_await control(*h_, *timers_, dev_->ep0, set_configuration(f.configuration),
                             vtr::lease{}, stop);
   if (!c.status)
-    co_return std::unexpected(detail::request_error(c.status.error(), stop));
+    co_return std::unexpected(c.status.error());
   in_ = endpoint_pipe(dev_->address, f.in, dev_->speed);
   out_ = endpoint_pipe(dev_->address, f.out, dev_->speed);
   interface_ = f.interface;
@@ -422,7 +421,7 @@ task<io::result<void>> disk<H, T>::bring_up(storage_function f, io::cancel_token
                            request_max_unit, 0, interface_, 1};
   c = co_await control(*h_, *timers_, dev_->ep0, units, reply_.borrow(), stop);
   if (!c.status && c.status.error() != io::error::unsupported)
-    co_return std::unexpected(detail::request_error(c.status.error(), stop));
+    co_return std::unexpected(c.status.error());
   if (c.status && *c.status == 1) // the highest unit's number, at most 15
     if (const auto top = std::to_integer<std::uint8_t>(reply_.bytes[0]); top <= 15)
       info_.units = static_cast<std::uint8_t>(top + 1);
@@ -591,8 +590,11 @@ task<io::completion<std::size_t>> disk<H, T>::write(std::uint64_t lba, vtr::leas
     r = std::unexpected(detail::transport_error(moved.error()));
   else if (*moved != bytes)
     r = std::unexpected(io::error::io_failure);
-  if (r)
+  if (r) {
     stats_.blocks_written += *count;
+    if (cache_ == cached::nothing)
+      cache_ = cached::writes;
+  }
   if (r && how == io::block_write::fua)
     r = co_await sync(stop);
   if (!r)
@@ -603,20 +605,30 @@ task<io::completion<std::size_t>> disk<H, T>::write(std::uint64_t lba, vtr::leas
 template <host_controller H, io::timer_service T>
 task<io::result<void>> disk<H, T>::sync(io::cancel_token stop) {
   const auto r = co_await run({.command = scsi::synchronize_cache(), .limit = data_limit}, stop);
-  if (r)
-    co_return io::result<void>{};
-  if (r.error() != io::error::unsupported)
+  const bool no_cache = !r && r.error() == io::error::unsupported;
+  if (!r && r.error() == io::error::canceled)
+    co_return std::unexpected(r.error()); // a loss is still to be told
+  const bool lost = cache_ == cached::lost;
+  if (r || no_cache || lost)
+    cache_ = cached::nothing;
+  if (!r && !no_cache)
     co_return std::unexpected(r.error());
-  ++stats_.sync_refused;
-  co_return io::result<void>{};
+  stats_.sync_refused += no_cache;
+  if (!lost || no_cache)
+    co_return io::result<void>{};
+  ++stats_.writes_lost;
+  co_return std::unexpected(io::error::io_failure);
 }
 
 template <host_controller H, io::timer_service T>
 task<io::outcome<void>> disk<H, T>::empty_cache(io::cancel_token stop) {
   if (stop.requested())
     co_return std::unexpected(io::error::canceled);
-  if (const auto no = refusal())
+  if (const auto no = refusal()) {
+    if (!busy_ && cache_ == cached::lost) // this failure tells it
+      cache_ = cached::nothing;
     co_return io::block_failed(*no);
+  }
   const running now(*this);
   const auto r = co_await sync(stop);
   if (!r)

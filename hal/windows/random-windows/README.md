@@ -9,7 +9,9 @@ The Windows implementation of the `random` entropy-source abstraction, the count
 `hal/linux/random-linux`: `random::bcrypt_source`, over `BCryptGenRandom` with the system's
 generator. Kept out of `random` so that portable library stays free of OS headers.
 
-API: `vtr/random/bcrypt.hpp` (`bcrypt_source`). [USAGE.md](USAGE.md) shows it in use.
+API: `vtr/random/bcrypt.hpp` (`bcrypt_source`), and `vtr/random/system.hpp`, where it is
+`random::system_source`: the name that is the same with `random-linux`, for a program that
+names `random-system` in CMake. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
@@ -17,6 +19,7 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 ## Files
 
 - `include/vtr/random/bcrypt.hpp`: `bcrypt_source`.
+- `include/vtr/random/system.hpp`: `system_source`, its name on every system.
 - `src/bcrypt.cpp`: the call.
 
 ## Ownership, cancellation, allocation
@@ -45,9 +48,9 @@ Other generators than the system's. Windows before Vista SP2.
 
 ## Verification
 
-`random_windows_test` (4 cases), on Windows (decision 0210 item 5), in the `windows-clang`
-preset: the shared entropy contract (`vtr/random/testing/entropy_contract.hpp`), an empty
-request, a refused one, and how a request over 4 GiB is divided.
+`random_windows_test` (5 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+preset: the shared entropy contract (`vtr/random/testing/entropy_contract.hpp`), under both
+names, an empty request, a refused one, and how a request over 4 GiB is divided.
 `random_windows_dropped_*`: a dropped `fill` draws a warning. Mutations:
 `tests/mutations.json`.
 

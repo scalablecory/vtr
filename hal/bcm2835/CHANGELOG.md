@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a request submitted from the completion of one that `sdhost::shutdown()` ended was
+  ended by the same shutdown, also when the program had started the host again. The
+  shutdown ends what was submitted before it.
+  Usage guide unchanged: it names the SD host's header, and starts no card.
 - The register models are public, for a program's own tests: the headers of
   `vtr/bcm2835/testing/`, in namespace `vtr::bcm2835::testing`.
 - Fixed: a second `dma_channel::init` reset the channel under a running transfer, and

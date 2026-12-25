@@ -10,8 +10,9 @@ The Linux implementation of the `random` entropy-source abstraction:
 with no flags (it blocks only until the kernel's pool is initialized, then never). Kept
 out of `random` so that portable library stays free of OS headers.
 
-API: `vtr/random/getrandom.hpp` (`getrandom_source`). [USAGE.md](USAGE.md) shows it in
-use.
+API: `vtr/random/getrandom.hpp` (`getrandom_source`), and `vtr/random/system.hpp`, where it
+is `random::system_source`: the name that is the same with `random-windows`, for a program
+that names `random-system` in CMake. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: `random-linux_footprint`
@@ -39,7 +40,8 @@ No coroutines, no frames, no allocation.
 
 `tests/getrandom_test.cpp` runs the shared entropy contract
 (`vtr/random/testing/entropy_contract.hpp`), the same suite as the simulator's seeded
-source and the bare-metal RDSEED/RDRAND source. `random_linux_dropped_*`
+source and the bare-metal RDSEED/RDRAND source, also under the name `system_source`.
+`random_linux_dropped_*`
 (`tests/random_linux_dropped.cpp`): a `fill` whose answer is dropped draws a warning; its
 mutation is in `tests/mutations.json`.
 

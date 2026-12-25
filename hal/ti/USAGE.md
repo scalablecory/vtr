@@ -5,6 +5,20 @@ one of 65536 steps. Each hangs on a few wires and a data sheet. This library has
 data sheets: you write `measure()` and `write(code)`, and try the whole program on models
 of the chips before the board exists.
 
+Two bytes from a TMP117, taken as one signed number and multiplied by 0.0078125, are a
+temperature too, and for a quick look that is enough. What this adds is the rest: another
+chip at the address, a reading before there is one, a wire that comes off, a conversion
+that never ends, and a bench on which you can make each of them happen. The DAC needs less
+help: its driver is one 16-bit write, and remembers whether it went through. On a board
+that runs Linux, use Linux's own `tmp117` driver.
+
+| Where it works today | |
+|---|---|
+| Models of both chips, on simulated buses | tried: the programs whose output is shown here |
+| The TMP117 on an RP2350, the chip of a Raspberry Pi Pico 2 | compiled, not tried |
+| The DAC8830 on a board | not shown, not tried |
+| Another board | yours to connect: two small classes, [below](#put-it-on-a-board) |
+
 ## A first program
 
 A thermometer. The first function is the program; the second is a bench with a sensor
@@ -60,7 +74,7 @@ no TMP117 answers
 
 The driver believes that it is talking to a real part: it checks the identity, waits for
 the start-up, starts a conversion and polls for the result, and the model takes as long
-over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial-bus`.
+over it as a typical part. Link `vtr::ti` and, for the bench, `vtr::serial-bus`.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -125,21 +139,33 @@ bool thermometer(void (*show)(std::optional<double>)) {
 }
 ```
 
-The build compiles this for the chip and does not link it: an image also needs start-up
-code and a memory map, and this has not run on a chip yet. For one that `hal/` does not
-know, `controller` is a class with `write_read(address, write, read) noexcept`, which
-returns a `serial_bus::bus_result<void>`, and `delay` one with `wait_us(n) noexcept`.
+The build compiles this for the chip, with `vtr::rp2350` and `vtr::regs` linked too. It
+does not make an image, which also needs start-up code and a memory map, and this has not
+run on a chip yet.
+
+For a chip that `hal/` does not know, write two classes. `delay` has
+`wait_us(n) noexcept`. `controller` has `write_read(address, write, read) noexcept` and
+returns a `serial_bus::bus_result<void>`: it sends `write`, then a repeated start, then
+fills `read`, which is empty when there is nothing to read. It must come back with an
+error when the bus hangs, because the driver cannot end a transfer for it.
+
+What the wires need:
+
+- **The address** is set by the sensor's pin ADD0: 0x48 when it is tied to ground, 0x49 to
+  the supply, 0x4a to SDA, 0x4b to SCL.
+- **SDA and SCL** want a pull-up resistor each, about 5 kilohms. The chip's own, which
+  this code turns on, are too weak for the 400 kHz it asks for.
 
 ## Read it without stopping the program
 
-`measure()` waits, 124 ms at the default of eight averages (`averaging::x8`). A program
-with other things to do starts the conversion and looks in on it, for as long as it cares
-to.
+`measure()` waits, typically 124 ms at the default of eight averages (`averaging::x8`). A
+program with other things to do starts the conversion and looks in on it, for as long as
+it cares to.
 
 <!-- example: examples/ti_loop.cpp#loop -->
 ```cpp
-// The program's loop, a millisecond of other work a turn; `work` is that work.
-void read_meanwhile(auto& sensor, auto work) {
+// The program's loop; `work` is what else it does, and takes a millisecond here.
+void read_meanwhile(auto& sensor, const auto& clock, auto work) {
   if (!sensor.probe() ||
       !sensor.configure(
           {.conversion_mode = tmp117::mode::shutdown, .average = tmp117::averaging::x32}) ||
@@ -147,7 +173,8 @@ void read_meanwhile(auto& sensor, auto work) {
     std::puts("the sensor does not start");
     return;
   }
-  for (int turn = 1; turn <= 1000; ++turn) { // a second, twice what the conversion takes
+  const auto give_up = clock.now_us() + 1'000'000; // a second, twice what a conversion takes
+  for (int turn = 1; clock.now_us() < give_up; ++turn) {
     work(turn);
     const auto ready = sensor.data_ready();
     if (ready && !*ready)
@@ -174,20 +201,36 @@ the sensor does not start
 ```
 
 Averaging 32 conversions takes half a second and quiets the last digit, and the loop
-turned 496 times meanwhile. (On the bench, `work` moves the simulated clock on by a
-millisecond.) `tmp117` is short for `vtr::ti::tmp117`. With `mode::continuous` the sensor
-converts by itself, once a second unless `cycle` says otherwise: leave out
-`start_one_shot()` and look for `data_ready()` as here.
+turned 496 times meanwhile. On the bench, `work` is `clock.advance(1000)`, a millisecond
+of simulated time. On a board, `clock` is anything whose `now_us()` counts microseconds.
+`tmp117` is short for `vtr::ti::tmp117`.
+
+- **Give up by a clock**, as here, and not after a number of turns. A conversion takes up
+  to 17.5 ms for each average: 560 ms at `x32`, 1.12 s at `x64`.
+- **Each look** is a transfer of five bytes, about 0.1 ms on a 400 kHz bus. With less time
+  than that, look less often.
+- **For the next reading**, call `start_one_shot()` again; `probe()` and `configure()`
+  only after an error. `probe()` waits up to 12 ms for a sensor that is starting, and no
+  time for one that is not there.
+- **To let the sensor convert by itself**, configure `mode::continuous` and leave out
+  `start_one_shot()`. A reading comes once a second unless `cycle` says otherwise. A look
+  that says yes also clears the flag: read then, for the next look says no. `measure()`
+  and `start_one_shot()` end this mode.
+
+A sensor that lost its power for a moment is back to its stored settings, the factory's
+unless somebody changed them, and nothing tells you. In continuous mode it goes on with
+those. `start_one_shot()` sends the averaging along each time.
 
 Several sensors share one controller: give each its own `i2c_device`, with its address,
 and its own `sensor`.
 
 ## Set a voltage
 
-The DAC sits on SPI, and its bench is made the same way: a simulated controller, and the
-model from `vtr/ti/testing/dac8830_model.hpp`, whose `volts(reference)` is what a meter on
-the pin would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the
-clock it takes (`dac8830` is `vtr::ti::dac8830`).
+The DAC sits on SPI, and its bench is made the same way: a simulated controller, from the
+same `vtr/serial_bus/sim.hpp`, and the model from `vtr/ti/testing/dac8830_model.hpp`,
+whose `volts(reference)` is the voltage of a pin with nothing connected. The driver's
+header, `vtr/ti/dac8830.hpp`, knows the mode and the clock it takes (`dac8830` is
+`vtr::ti::dac8830`).
 
 <!-- example: examples/ti_voltage.cpp#bus -->
 ```cpp
@@ -209,9 +252,12 @@ turn into one.
 ```cpp
 constexpr double reference = 4.096; // volts, on the DAC's VREF pin
 
+// False: the DAC cannot give this voltage and the pin keeps what it has, or the write failed.
 bool set_volts(auto& dac, double volts) {
+  if (!(volts >= 0 && volts <= reference)) // written so that it also refuses NaN
+    return false;
   const double code = std::round(volts / reference * 65536);
-  return dac.write(static_cast<std::uint16_t>(std::clamp(code, 0.0, 65535.0))).has_value();
+  return dac.write(static_cast<std::uint16_t>(std::min(code, 65535.0))).has_value();
 }
 ```
 
@@ -220,19 +266,33 @@ bool set_volts(auto& dac, double volts) {
 asked for 0.5000 V, the pin holds 0.5000 V
 asked for 2.5000 V, the pin holds 2.5000 V
 asked for 3.3000 V, the pin holds 3.3000 V
-asked for 5.0000 V, the pin holds 4.0959 V
+asked for 4.0960 V, the pin holds 4.0959 V
+asked for 5.0000 V: not set, the pin holds 4.0959 V
+asked for -1.0000 V: not set, the pin holds 4.0959 V
 ```
 
-The highest code is one step below the reference, which is where 5 V ends up. When a write
-fails, the pin holds an unknown mix of old and new: `dac.code()` is then empty until a
-write succeeds.
+The highest code is one step below the reference. When a write fails, the pin may hold the
+old voltage, the new one or a mix: `dac.code()` is then empty until a write succeeds.
+Write again before you rely on the voltage.
+
+- **The chip never answers.** It has no data output, so a write to a DAC that is not there
+  succeeds. If the voltage matters, measure it. What must not overheat needs a cut-off of
+  its own, which works without this program.
+- **The pin is not a supply.** It has about 6 kilohms in series and wants 60 or more to
+  feed: an op-amp's input, not a motor or a lamp. The reference needs a buffer, too,
+  because the load on it changes with the code.
+- **The reference** lies between 1.25 V and the DAC's own supply: 4.096 V needs a DAC on
+  5 V.
+- When the DAC gets its power, the pin is at 0 V, and the chip wants 10 µs before the
+  first write. When only your processor restarts, the pin keeps its old voltage.
 
 ## When it goes wrong
 
-A call returns its result or a `serial_bus::device_error`. The driver's own waits all end:
-a sensor that never finishes costs `measure()` 142 ms at eight averages. A loop of
-yours needs a bound of its own, like the 1000 turns above. `describe` puts an error into
-words for the person in front of the program:
+Every call returns its result or a `serial_bus::device_error`. The driver's own waits all
+end, as long as your delay and your controller come back: a sensor that never finishes
+costs `measure()` 142 ms at eight averages, and the bus time of 142 looks. A loop of yours
+needs a bound of its own, like the second above. `describe` puts an error into words for
+the person in front of the program:
 
 <!-- example: examples/ti_faults.cpp#why -->
 ```cpp
@@ -244,18 +304,26 @@ void report(const char* fault, auto& bus, auto& delay) {
 }
 ```
 
-`device_error` is `vtr::serial_bus::device_error`. `not_ready` comes from `probe()` when
-the part does not finish starting, and from `measure()` when it does not finish a
-conversion. After either, a refused address or a glitch, wait as long as your program can
-afford, then `probe()` and `configure()` again: a sensor that lost its power has lost its
-settings too. The texts are the same for every device on a bus, so say in yours which one
-it was.
+What the sensor's own errors mean:
+
+- `wrong_id`: the chip at this address did not name itself a TMP117. It is another one, or
+  the line is bad.
+- `not_ready`: `probe()` found a part that does not finish starting, `measure()` one that
+  does not finish a conversion, or `read()` came before the first conversion.
+- `bad_value`: `read()` or `measure()` got something outside -60 to 160 °C.
+- `verify_failed`: the sensor did not keep what `configure()` wrote.
+- `out_of_range`: a `cycle` over 7. This one is in your program.
+
+After any but the last, wait as long as your program can afford, then `probe()` and
+`configure()` again: a sensor that lost its power has lost its settings too. The texts are
+the same for every device on a bus, so say in yours which one it was.
 
 ## Testing your program
 
 The model is the bench's sensor, and its public members are the world: set `celsius` and
 the next conversion sees it, set `nak` and the wire is off, in the middle of a program
-too. The simulated controller can break any transfer.
+too. `power_on()` is a sensor that lost its power and its settings. The simulated
+controllers, I2C and SPI, can each break any transfer with `inject`.
 
 <!-- example: examples/ti_faults.cpp#faults -->
 ```cpp
@@ -294,7 +362,8 @@ bus glitch:  another controller took the bus, or a line is held low: look for a 
 three parts, each at its address, all on one clock.
 
 Time is simulated as well. A half-second conversion takes no time to test, and
-`clock.now_us()` says how long your program would have waited.
+`clock.now_us()` says how long your program would have waited, without the time on the
+bus.
 
 What the model shows is that your program is right about the data sheet. It says nothing
 about pull-up resistors, noise or a sensor warmed by its neighbour.

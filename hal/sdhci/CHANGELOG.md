@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`,
+  `sdhci_blocks`, `sdhci_log`, `sdhci_faults`, and `sdhci_pi`, booted on QEMU's Pi 3. They
+  replace `sdhci_example`.
+- Fixed: the BCM2835's block could lose a write to Host Control or Clock Control that
+  followed another one at once, and with it the bus power or the SD clock. A
+  `host<bcm2835_emmc<Bus>>` waits for four SD clocks after each, at least 10 µs. A program
+  for a Pi has to name it; a `host<Bus>` is as before. Hazard: lost writes on the BCM2835,
+  not tried on hardware.
+- Fixed: `shutdown()` told the running request before the host's state was final, so a
+  program that called `init` or submitted from there had its new start undone, or its new
+  request ended. It ends what was submitted before it, and nothing else.
 - New: `host::write_protected()`, the card's lock switch, which the card driver asks for
   only in a slot declared `sd::obeys_lock<host<...>>`.
 - Fixed: over a domain that is not coherent, an ADMA2 read whose first or last cache line

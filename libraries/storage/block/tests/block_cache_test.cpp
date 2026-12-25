@@ -1,5 +1,7 @@
 // sector_cache.hpp: which slot a full cache gives up, and that a step which needs several
-// sectors at once gets them all, whatever the cache holds.
+// sectors at once gets them all, whatever the cache holds. flush_state.hpp: what a flush's
+// answer makes of the sectors that were sent.
+#include <vtr/block/flush_state.hpp>
 #include <vtr/block/sector_cache.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -70,6 +72,65 @@ TEST_CASE("block: the slot given up is an unused, clean, data or metadata one, t
   // Then metadata, the oldest. The clean ones stay: a step under way may need them all.
   CHECK_EQ(slot(std::array{last[0], made(3, true, holds::table), last[1], last[2], table}), 4u);
   CHECK_EQ(slot(std::array{last[0], last[1], table, last[2]}), 2u);
+}
+
+TEST_CASE(
+    "block: a sector that no flush has made safe is not clean, and is given up as a dirty one") {
+  entry sent = made(1, false, holds::table), sent_data = made(2, false);
+  sent.unflushed = sent_data.unflushed = true;
+  const entry last[3] = {made(7, false), made(9, false), made(8, false)};
+  CHECK_EQ(slot(std::array{sent, sent_data, made(5, false), last[0], last[1], last[2]}), 2u);
+  CHECK_EQ(slot(std::array{sent, sent_data, last[0], last[1], last[2]}), 1u);
+}
+
+TEST_CASE("block: after a flush every sent sector is clean, and after a failed one dirty again") {
+  std::array<entry, 3> cache{made(1, false), made(2, true), made(3, false)};
+  cache[0].unflushed = cache[0].fresh = true; // sent
+  cache[1].unflushed = cache[1].fresh = true; // sent, and changed since
+  const std::span<entry> all(cache);
+  block::flush_state state;
+  CHECK(!state.needed());
+  state.written();
+  state.asked();
+  state.failed(all);
+  CHECK(state.needed());
+  CHECK(!state.lost());
+  CHECK(cache[0].dirty && cache[0].fresh && cache[0].unflushed);
+  CHECK(cache[1].dirty && cache[1].fresh);
+  CHECK(!cache[2].dirty);
+  cache[0].dirty = false; // sent once more
+  state.succeeded(all);
+  CHECK(!state.needed());
+  CHECK(!cache[0].dirty && !cache[0].fresh && !cache[0].unflushed);
+  CHECK(cache[1].dirty && cache[1].fresh && !cache[1].unflushed);
+  state.unanswered(all); // the last one was answered
+  CHECK(!cache[0].dirty);
+}
+
+TEST_CASE("block: writes are lost when a flush fails after bytes have left the cache, for good") {
+  std::array<entry, 1> cache{made(1, false)};
+  const std::span<entry> all(cache);
+  block::flush_state state;
+  state.written();
+  state.left_cache();
+  state.succeeded(all); // they are safe
+  state.failed(all);
+  CHECK(!state.lost());
+  state.left_cache();
+  cache[0].unflushed = true;
+  state.unanswered(all); // no flush was asked for
+  CHECK(!state.lost());
+  state.asked();
+  state.unanswered(all); // its answer never came
+  CHECK(state.lost());
+  CHECK(!cache[0].dirty && !cache[0].unflushed); // nothing waits to be written
+  state.succeeded(all);
+  CHECK(state.lost());
+
+  block::flush_state durable(false); // the device forgets no completed write
+  durable.left_cache();
+  durable.failed(all);
+  CHECK(!durable.lost());
 }
 
 TEST_CASE("block: a step gets up to four sectors at once, a load for each, from a dirty cache") {

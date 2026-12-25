@@ -25,7 +25,10 @@ multiple of 128, a tail past the ring, a malformed transmit descriptor). Cases:
 - receive interrupts re-armed and none for transmit; link changes on their own vector,
   each acknowledged;
 - shutdown with buffers in flight and a waiting receive; a reset that sticks at shutdown
-  panics;
+  panics; a removal seen by `link_changed()`, or first by `shutdown()`, before its reset
+  and during it;
+- frames of 1 to 17 bytes, and one that its buffer has no room to fill; a frame sent
+  without a link, which leaves when there is one;
 - the PCI probe (BARs, MSI-X table, refusals; a second probe, taken or refused, of one
   object).
 

@@ -11,5 +11,6 @@
   enumerators), soft reset.
 - TMP117, readings: one-shot and continuous conversions, negative temperatures,
   conversions that never finish (bounded), the reset value and implausible readings,
-  Data_Ready clearing, three sensors on one bus.
+  Data_Ready clearing, an earlier result not taken for the new one, three sensors on one
+  bus.
 - Bus errors from every operation, and no spin on a failing bus.

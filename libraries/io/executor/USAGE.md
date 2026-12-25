@@ -114,6 +114,7 @@ Link `vtr::executor`. Beyond the headers above, what follows needs:
 | `<vtr/exec/when_any.hpp>` | the first of several |
 | `<vtr/exec/when_all.hpp>` | all of several, and a failure stops the others |
 | `<vtr/exec/scope.hpp>` | `task_scope` |
+| `<vtr/exec/run.hpp>` | a `run` that gives back what the task returns |
 | `<vtr/core/failure.hpp>` | `failure` and `raise` |
 | `<vtr/sim/world.hpp>` | the simulated clock, from `vtr::simulation` |
 
@@ -504,8 +505,6 @@ struct valve_case {
   int seconds; // how long it takes
 };
 
-task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }
-
 void check(const valve_case& c) {
   sim::world world;
   sim::virtual_clock clock(world);
@@ -513,8 +512,7 @@ void check(const valve_case& c) {
   exec::executor ex{time::clock_ref(clock)};
   world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
 
-  bool open = false;
-  exec::run(ex, keep(open_in_time(ex, c.turns, stop.token()), open), world);
+  const bool open = exec::run(ex, open_in_time(ex, c.turns, stop.token()), world);
   const auto took = world.now() - time::instant{};
   const bool right = open == c.opens && took == time::seconds(c.seconds);
   std::printf("%-22s %s\n", c.name, right ? "ok" : "WRONG");
@@ -557,14 +555,13 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `exec::executor ex{time::clock_ref(machine)};` breaks 1: the machine is handed over
   twice, once wrapped. Wanted: `exec::executor ex(machine);`.
 - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: a time limit
-  takes a source, a deadline and a token. Wanted:
-  `co_await exec::within(ex, seconds(5), [&](auto stop) { return open_valve(ex, 3, stop); })`.
+  takes a source, a deadline and a token. `io::within` (`<vtr/io/within.hpp>`) does it in
+  one line, but only for a call whose result has an error, as a sleep's or a socket's has.
+  Wanted: the same for a `task<bool>`,
+  `co_await io::within(ex, seconds(5), [&](auto stop) { return open_valve(ex, 3, stop); })`.
 - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks 2:
   the winner is a number, also when it was only stopped, and its result is lost. Wanted:
   `when_any` over tasks with results, which gives the winner's.
-- `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
-  breaks 1: `run` takes only a `task<void>`. Wanted:
-  `const bool open = exec::run(ex, open_in_time(ex, turns), world);`.
 - `exec::drain(ex, world); // returns when the beacon is off, too` breaks 2: whoever
   forgets this line gets an assertion about `timers_`. Wanted: an executor that names the
   tasks still running.

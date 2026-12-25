@@ -4,8 +4,9 @@
 - Date: 2026-12-24
 - Phase: 12m (batch 10)
 - Governs: `hal/bcm2835/`, `hal/rp2350/`, `hal/sciosense/`, `hal/skyworks/`,
-  `libraries/io/async-io/`, `libraries/platform/adc/`, `libraries/platform/gpio/`,
-  `libraries/platform/i2c/`, `libraries/platform/pwm/`, `libraries/platform/spi/`
+  `libraries/io/async-io/`, `libraries/io/executor/`, `libraries/platform/adc/`,
+  `libraries/platform/gpio/`, `libraries/platform/i2c/`, `libraries/platform/pwm/`,
+  `libraries/platform/spi/`
 
 ## Context
 
@@ -211,7 +212,7 @@ without an operating system yet, and nothing has run on an RP2350.
 | `measure` | `adc::samples<N>`, the caller's | no | nothing |
 | `within`, around any of them | none | no | nothing; a coroutine inside it has a frame of its own, which Clang does not put into the caller's |
 | `when_ready`, `button.pressed()` | as the call inside; none | one, until it returns | its frame, from the image's frame pool; Clang puts it into the caller's |
-| `exec::run` | none | the starter that it has today | its frame, once |
+| `exec::run` of `run.hpp` | none | no: it resumes the task that it was given | nothing |
 
 The frame pool of a small chip is a fixed piece of its RAM (decision 0113). When it is
 empty, the call throws `out_of_space`. So "allocates nothing" holds for the calls that

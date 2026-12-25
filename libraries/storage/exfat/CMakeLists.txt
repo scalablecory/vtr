@@ -14,6 +14,7 @@ vtr_test(NAME exfat_torn_test SOURCES tests/exfat_torn_test.cpp DEPS exfat block
 vtr_test(NAME exfat_lookup_test SOURCES tests/exfat_lookup_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_repair_check_test SOURCES tests/exfat_repair_check_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_step_test SOURCES tests/exfat_step_test.cpp DEPS exfat block REFUSES_NTH)
+vtr_test(NAME exfat_flush_test SOURCES tests/exfat_flush_test.cpp DEPS exfat block REFUSES_NTH)
 # The guide's programs on cards that show why each of their steps is there.
 vtr_test(NAME exfat_records_test SOURCES tests/exfat_records_test.cpp DEPS exfat block partition)
 vtr_test(NAME exfat_clips_test SOURCES tests/exfat_clips_test.cpp DEPS exfat block)
@@ -43,6 +44,8 @@ vtr_example(NAME exfat_first SOURCES examples/exfat_first.cpp DEPS exfat block
   OUTPUT examples/exfat_first.out FOOTPRINT exfat)
 vtr_example(NAME exfat_card SOURCES examples/exfat_card.cpp DEPS exfat fat block partition
   OUTPUT examples/exfat_card.out)
+vtr_example(NAME exfat_keep SOURCES examples/exfat_keep.cpp DEPS exfat block
+  OUTPUT examples/exfat_keep.out)
 vtr_example(NAME exfat_power SOURCES examples/exfat_power.cpp DEPS exfat block partition
   OUTPUT examples/exfat_power.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.

@@ -24,6 +24,8 @@
 #include <span>
 #include <vtr/crypto/concepts.hpp>
 #include <vtr/crypto/error.hpp>
+#include <vtr/crypto/input.hpp>
+#include <vtr/crypto/key.hpp>
 #include <vtr/crypto/secret.hpp>
 
 namespace vtr::crypto {
@@ -39,19 +41,36 @@ struct ed25519 {
 
   [[nodiscard]] static bool verify(public_key key, std::span<const std::byte> message,
                                    std::span<const std::byte> sig) noexcept;
+  template <text T>
+  [[nodiscard]] static bool verify(public_key key, const T& message,
+                                   std::span<const std::byte> sig) noexcept {
+    return verify(key, bytes_of(message), sig);
+  }
+
+  // The private key to keep (RFC 8032's seed); a signer is made of it.
+  using key = basic_key<ed25519, seed_size>;
+  // For basic_key: anything but zeros.
+  [[nodiscard]] static bool is_key(std::span<const std::byte, seed_size> bytes) noexcept {
+    return detail::any_set(bytes);
+  }
 
   class signer {
   public:
     using signature = ed25519::signature;
 
+    explicit signer(const key& kept) noexcept : signer(from_seed(kept.view())) {}
     [[nodiscard]] static std::expected<signer, error> generate(hmac_drbg& drbg) noexcept;
-    // The 32-byte private key (RFC 8032's seed).
+    // The 32-byte private key (RFC 8032's seed). Zeros are taken too: `key` refuses them.
     [[nodiscard]] static signer from_seed(std::span<const std::byte, seed_size> seed) noexcept;
 
     [[nodiscard]] const std::array<std::byte, public_key_size>& public_key() const noexcept {
       return public_;
     }
     [[nodiscard]] signature sign(std::span<const std::byte> message) const noexcept;
+    template <text T>
+    [[nodiscard]] signature sign(const T& message) const noexcept {
+      return sign(bytes_of(message));
+    }
     [[nodiscard]] std::expected<signature, error>
     sign(hmac_drbg&, std::span<const std::byte> message) const noexcept {
       return sign(message);

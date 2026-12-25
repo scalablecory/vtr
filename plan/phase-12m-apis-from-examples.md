@@ -1043,25 +1043,25 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
-      of chance are nobody's choice. Target example: examples/crypto_target.cpp (new):
-      today's backup and webhook, each a call.
-      - `if (!chance.fill(nonce)) // a new one for each box: never the same twice with one key`
-        breaks 5: wanted `crypto::box(key).lock(name, content)`. First, because the mistake
-        it prevents gives away the key.
-      - `return crypto::equal(right, *sent); // not ==, see below` breaks 5: wanted
-        `hmac<sha256>::verify(secret, body, signature)`.
+      of chance are nobody's choice. The target is met: examples/crypto_backup.cpp and
+      examples/crypto_webhook.cpp are the programs that it asked for.
+      - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
+            draws it (0242 item 2), and a key cannot be empty (item 1).
+      - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
+            `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
       - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
         the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
         missing end; a construction of its own, so with a decision record.
-      - `digits += std::format("{:02x}", std::to_integer<int>(b));` breaks 1: wanted
-        `crypto::hex(hash.finish())` and its opposite.
-      - `byte_view bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
-        breaks 1: wanted functions that take text as it is.
-      - `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` breaks 3:
-        wanted `generate` from the system's source, and `seed()`.
-      - `using system_entropy = vtr::random::getrandom_source;` breaks 3: wanted one name
-        for the source of the system that the program is built for, in `random`.
+      - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
+            `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
+      - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it
+            is (0242 item 5).
+      - [x] `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` broke 3:
+            `ed25519::key::generate(chance)` and `view()`, of which a signer is made (0242
+            item 1).
+      - [x] `using system_entropy = vtr::random::getrandom_source;` broke 3:
+            `random::system_source`, by `vtr::random-system` (0242 item 8).
       - "Not independently reviewed" breaks 4: wanted a review by people outside the
         project. It is not work for a session: the owner decides when to ask for one.
       - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.
@@ -1070,6 +1070,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
         `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
         `tests/x25519_test.cpp`.
+      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in a
+            quiet window, at cfca41241 against 36a483949: the check for overlapping bytes
+            (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
       one call. Target example: examples/x509_target.cpp (new): the first program for a
@@ -1086,7 +1089,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
         breaks 1: wanted one call that makes the key and the certificate, in
         `x509-crypto`, as `x509` knows no algorithm.
-      - `bool is_signed = true;` breaks 5: wanted a signer that can say no to `issue`.
+      - [x] `bool is_signed = true;` broke 5: a signer can say no to `issue` now, which
+            throws (0242 item 12).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 3: the verifier, the signer, the clock and the trusted ones are the
         program's.
@@ -1104,9 +1108,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
         breaks 1: wanted functions that take text as it is, with `crypto`'s.
       - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
-        `x509_crypto::verify_chain`, which takes no verifier. And `x509::verify_chain`
-        should take a `const` one, or refuse it by its concept: today the error comes from
-        inside (`invalid conversion from 'const void*' to 'void*'`, `path.hpp`).
+        `x509_crypto::verify_chain`, which takes no verifier. `x509::verify_chain` takes a
+        `const` one now (0242 item 13).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
         draws a warning.
@@ -1133,6 +1136,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         cut and that the task ended, and refuses a log that ran full.
       - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
         `block::slice::of(file, 100, 2)`, which throws.
+      - `throw std::runtime_error("no score of this game is here, and something else may be");`
+        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns its two
+        blocks. `best.save(next)` refuses blocks without its name, `best.claim()` takes them,
+        for a person to ask for. The name, the number and the checksum are the library's. The
+        guide's 12 bytes have a checksum and no name, so another program with the same layout
+        would pass for the game.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
@@ -1236,6 +1245,11 @@ and is not changed, so nothing that is new here is used by an image yet.
         in the guide was wrong or too weak in five places that three readers and sweeps
         found; most programs will copy it all the same.
       - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
+      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings` and
+        `flash::log` own their erase units: they take blank ones, refuse others by an error
+        that says so, and have a `claim()` for a person to ask for. It is 12 lines in each of
+        the two examples, and it cannot tell a program of somebody else from a first save that
+        the power broke off: that needs a name in a unit of its own, written before the rest.
       - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
@@ -1291,8 +1305,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
-        that says `no space` by itself (E9 as well).
+      - `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2:
+        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
+        is there, `fat::describe`).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
@@ -1300,8 +1315,24 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
         wanted an error that says what stands there: nothing, a FAT volume that was damaged or
         whose `format` was cut short, or another file system.
-      - `volume_type again; // the old one still belongs to the card that went` breaks 2:
-        wanted `volume.abandon();`.
+      - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
+        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat` too
+        (nothing of it is tried):
+        - When it returns, the file holds exactly these bytes and they are safe. It writes a
+          file beside it, syncs, renames and syncs, so a power cut leaves the old or the new.
+        - The caller holds the bytes, borrowed until it returns. So the volume needs no memory
+          for them, and their size has no limit but the free space.
+        - It syncs once before it writes. If that says `writes_lost`, the loss is somebody
+          else's: it throws that, and has changed nothing. It cannot bring back what it was
+          not given.
+        - If its own sync says `writes_lost`, it does what the guide's loop does: `abandon()`,
+          mount, repair, write again, five times at most, then it throws. The volume keeps the
+          arguments of its mount for that, and the repair's bitmap is memory given at the mount.
+        - Open files of others have ended with that mount: their next use says so, as after
+          each `abandon()` (decision 0241). So no other operation may run during it, and a
+          caller may not call `abandon()` meanwhile.
+        - A log that grows is not served by it: that wants an append with the same promise.
+      - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
       - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
         wanted `co_await volume.mount(card, {.repair = true})`.
       - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
@@ -1365,8 +1396,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         `co_await clip.append(second);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
-        that says `no space` by itself (E9 as well).
+      - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a thrown
+        `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
+        `exfat::describe`).
+      - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
+        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The hazard
+        of a rename that was broken off (the README's) has to be answered first.
       - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
@@ -1431,12 +1466,17 @@ and is not changed, so nothing that is new here is used by an image yet.
       `mkdir` and `sync` do not exist.
 - [x] `sd`'s card reports the lock switch: `geometry().read_only`, for a host that is an
       `sd::obeys_lock`.
-- [ ] `fat` and `exfat`: a `sync()` after a failed one reports success for lost data. The
-      sectors are clean once the device took them, so the next `sync()` asks for a flush
-      alone. On `block`'s device in memory the file was gone after the second, good `sync()`
-      and a power cut in 102 of 640 runs (`fat`) and 72 of 448 (`exfat`), and nothing asked
-      for a repair. Wanted: the failure stays until the volume is mounted again.
-      `exfat_step_test` runs with `failed_flush_loses = false` until then.
+- [x] `fat` and `exfat`: a `sync()` that succeeds after a failed one is true (decision
+      0241): the volume writes again what it still has, and says `writes_lost` when it has
+      not. Before, the file was gone after the second, good `sync()` and a power cut in 102
+      of 640 runs (`fat`) and 72 of 448 (`exfat`). The dirty flag is on the disk while the
+      volume takes writes (`fat_flush_test`, `exfat_flush_test`).
+      - [ ] A volume does not hear of a flush that failed for another volume on the same
+            device, unless the program calls `other_flush_failed()`. `partition::slice`
+            could pass it on (decision 0241, item 9).
+      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
+            keeps two copies in files and starts again meanwhile, believes it: no cure is
+            known (both guides, "When `sync` fails").
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds
@@ -1915,8 +1955,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         that returns `not_connected`.
       - `while (const auto key = keys.next())` breaks 1: wanted
         `co_await keys.pressed(stop)`.
-      - `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
-        breaks 2: wanted `timed_out` from the library's own limit.
+      - [x] A request that outlives the library's own limit says `timed_out`, not
+        `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
         brings its own.
       - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
@@ -2745,8 +2785,144 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::round(volts / reference * 65536)` breaks 4: wanted `dac.write_volts(3.3)`.
       - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
+      - Holds 2: the calls (probe, measure, write) say what they do, and each error has a
+        text for a person.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+      - Holds 5: no example goes around a defect, and the models are public.
+- [ ] `e1000` ([guide](../hal/e1000/USAGE.md)): a card that starts in one call, and a
+      cable that a program can wait for.
+      Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
+      the model, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
+        shared items above.
+      - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
+        each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
+        library, with the memory in its object.
+      - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
+        wanted `co_await card.link_change(stop)`, for every packet device.
+      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
+      - A frame that the card drops because no buffer waits is counted by the card and
+        read by nobody: wanted it in `nic_stats`.
+      - Holds 3: the same `check_socket` runs on the model and on both chips.
+      - Holds 4: the same program sleeps until a frame comes, copies none, and names one
+        chip, so its image has the code of one.
+- [ ] `nvme` ([guide](../hal/nvme/USAGE.md)): a drive that starts in one call, has a time
+      limit, and lets the processor sleep.
+      Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
+      the loading of a picture, without the guard, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
+        5: the shared items above.
+      - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
+        `drive.start(device, bridge, map, dma)`, with its memory in the object.
+      - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
+        breaks 1: a reader's first write failed for want of the `commit` after it. Wanted
+        `write_blocks(place, bytes, block_write::fua)` on a span, for every block device.
+      - `disk.shutdown();` breaks 4: a request has no time limit. Wanted
+        `{.time_limit = seconds(30)}`, for `virtio`'s disk too, whose guide has the same
+        guard.
+      - `init` has no clock: `config::ready_polls` counts register reads, and the limit
+        that the controller reports (CAP.TO, up to 127 s) is not used, so a drive that is
+        slow after a power cut can be refused. Wanted a clock in `init`, as `xhci` has it.
+      - `struct no_sleep { // the loop asks the drive again and again` breaks 4: wanted
+        `{.vector = 0}`, an MSI-X interrupt for the completions.
+      - `using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;` breaks 4:
+        gone when `fat` takes a converted device (13j's E9).
+      - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
+        breaks 1: wanted `block::load(disk, first, into)`, for every block device.
+      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
+      - Holds 3: the same functions run on the model and on a PC.
+- [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
+      the card in one type.
+      Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
+      public headers, with one card type.
+      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
+        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+        `describe(met.error())`, the shared item on errors.
+      - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
+        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out
+        `bcm2835_emmc` too: a program that leaves that name out works in QEMU, may fail on
+        the board, and nothing tells it.
+      - `struct no_sleep { // the loop asks the slot again and again` breaks 4: wanted the
+        interrupt in `init`, as `virtio` has it.
+      - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
+        breaks 4: gone when `fat` takes a converted device (13j's E9).
+      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
+        wanted `co_await log.append(line)`, in `fat`.
+      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - Holds 3: the same `report` runs on the model and on QEMU's Pi.
+- [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
+      lines.
+      Target example: examples/dwc2_target.cpp (new): the program that reads a keyboard
+      in any socket, without its sink, its addresses or its board code, on public headers.
+      - `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
+        breaks 1: wanted `const auto hub = co_await usb::start_hub(host, time);`, in `usb`.
+      - `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1`
+        breaks 1: wanted `hub.meet(socket)`, which takes a free address.
+      - `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {`
+        breaks 1: wanted `usb::keyboards keys(hub)`, for `xhci`'s ports too.
+      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: wanted
+        `pi::usb_port port(clock)`, in `bcm2835`.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
+        in `init`, as `virtio` has it.
+      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
+        transfers, as for `xhci`.
+      - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
+        their errors, and `text()` of the examples is one `switch` over them.
+      - Holds 3: the same `list_sockets` runs on the model and on QEMU's Pi.
+- [ ] `cadence` ([guide](../hal/cadence/USAGE.md)): a network card that sets its own speed,
+      and a serial port that a program can wait for.
+      Target example: examples/cadence_target.cpp (new): the list of a network's machines
+      on the model and on a board, on public headers.
+      - `using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches`
+        breaks 4: wanted the GEM over `noncoherent_dma`, as the Pi's drivers have it.
+      - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
+        wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
+        transmit clock.
+      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
+        errors.
+      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
+        `co_await port.read_line(line)`, for every serial port.
+      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
+        shared item on models.
+      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
+        has not the component's name.
+      - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
+- [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
+      finds its chip, its address and its cable by itself.
+      Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
+      without the card, the path and the keeper, on public headers.
+      - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
+        breaks 1: wanted `pi::network_socket socket(usb, time);`, in `bcm2835`.
+      - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
+        plugged in without a hub has no path. Wanted the finder as a parameter, as
+        `hub_path` has it.
+      - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
+        breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
+      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
+        `dwc2`'s item.
+      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
+            during an attempt, does not hold `no_buffer_space` when the pool had no scratch
+            buffer, and is never cleared after a start that succeeded.
+      - [ ] A chip that takes nothing of any frame (its transmitter answers NAK for good) is
+            never started again: only `tx_timeouts` counts it.
+      - [ ] `receive_room()` before the first start is smaller than after it (1526, then
+            2048 at high speed), so a pool sized by it too early is refused later.
+      - [ ] To check in the manual, or on a real Pi: MAC_CR.RCVOWN in half duplex (is it
+            wanted set, so that the chip does not hear itself?), LED_GPIO_CFG (never
+            written: do the socket's lamps work?), and HW_CFG.RXDOFF, which the driver
+            expects to be 0 after a reset.
+      - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does not
+        start.
+      - Holds 3: the same `wake` runs on the model and compiles for the board.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of

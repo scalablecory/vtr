@@ -7,6 +7,7 @@ vtr_test(NAME block_test SOURCES tests/block_test.cpp DEPS block pools)
 vtr_test(NAME block_power_test SOURCES tests/block_power_test.cpp DEPS block)
 vtr_test(NAME block_cache_test SOURCES tests/block_cache_test.cpp DEPS block)
 vtr_test(NAME block_run_test SOURCES tests/block_run_test.cpp DEPS block)
+vtr_test(NAME block_scores_test SOURCES tests/block_scores_test.cpp examples/scores.hpp DEPS block)
 vtr_example(NAME block_first SOURCES examples/block_first.cpp examples/scores.hpp DEPS block
   OUTPUT examples/block_first.out FOOTPRINT block)
 vtr_example(NAME block_file SOURCES examples/block_file.cpp examples/scores.hpp

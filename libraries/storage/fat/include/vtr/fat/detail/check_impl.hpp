@@ -306,12 +306,18 @@ task<result<check_report>> checker<V, Job>::run() {
   const layout& geo = v.l_;
   if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
-  if (fix && v.ro_)
+  if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);
   if (fix)
     v.require_repair();
   if (auto s = co_await v.sync(); !s)
     co_return std::unexpected(s.error());
+  // What the mount read as dirty may be in the device's cache only, after a flush that failed.
+  if (fix && !v.marked_dirty_) {
+    if (auto s = co_await v.set_dirty_flag(true); !s)
+      co_return std::unexpected(s.error());
+    v.marked_dirty_ = true;
+  }
   for (auto& w : bits)
     w = 0;
   if (fix)

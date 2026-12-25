@@ -1,0 +1,80 @@
+// What an operation of an exFAT volume, its checker or format() fails with, and a text for each.
+#pragma once
+
+#include <cstdint>
+#include <expected>
+
+namespace vtr::exfat {
+
+// Why an operation failed. After io, try again; after writes_lost, never.
+enum class error : std::uint8_t {
+  io = 1,      // the device failed a request; the volume still has what it was to write
+  not_exfat,   // sector 0 is not exFAT's (whatever sector 12, the backup, holds), or it is
+               // and both boot regions have a field out of range or a wrong checksum
+  unsupported, // a sector size other than the device's, a revision other than 1.x, an
+               // up-case table with more mappings than the caller's room, a critical
+               // primary entry in the root this library does not know (8.2)
+  corrupt,     // a structure that cannot be right (a cluster out of range, a bad table)
+  not_found,
+  exists,
+  not_dir,
+  is_dir,
+  not_empty,
+  no_space, // no free cluster
+  invalid_name,
+  too_large,        // an offset past 2^63
+  read_only,        // also after an unmount() that failed at its last step
+  invalid_argument, // a bad path or offset, a lease with no room, moving a directory into
+                    // itself, a handle of an earlier mount
+  needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
+  writes_lost,      // a flush failed after file data had left the cache: what was written since
+                    // the last sync() that succeeded may be lost, and nothing more is written
+                    // until a new mount (volume::abandon(); decision 0241)
+};
+
+// What happened, for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::io:
+    return "the disk failed to read or write: see that it is still connected, and try again";
+  case error::not_exfat:
+    return "no exFAT volume was found here: the disk may be empty, or hold another file system";
+  case error::unsupported:
+    return "this kind of exFAT volume, or something on it, is not supported";
+  case error::corrupt:
+    return "the volume is damaged: a repair may help";
+  case error::not_found:
+    return "there is no file or directory of that name";
+  case error::exists:
+    return "there is a file or directory of that name already";
+  case error::not_dir:
+    return "a part of the path is a file, not a directory";
+  case error::is_dir:
+    return "that is a directory, not a file";
+  case error::not_empty:
+    return "the directory is not empty";
+  case error::no_space:
+    return "the volume is full";
+  case error::invalid_name:
+    return "that name cannot be used on an exFAT volume";
+  case error::too_large:
+    return "a file cannot be that large";
+  case error::read_only:
+    return "the file, the volume or the disk can only be read";
+  case error::invalid_argument:
+    return "the program asked for something impossible, or used a file that it opened before "
+           "the volume was mounted again";
+  case error::needs_repair:
+    return "the volume was not unmounted properly the last time: it needs a repair before "
+           "anything can be written";
+  case error::writes_lost:
+    return "the disk failed to save, and what was written last may be lost: mount the volume "
+           "again, repair it, and write that again";
+  }
+  return "unknown error";
+}
+
+template <class T>
+using result = std::expected<T, error>;
+
+} // namespace vtr::exfat

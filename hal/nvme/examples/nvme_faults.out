@@ -1,0 +1,7 @@
+good:        saved
+worn:        I/O failure, after 0 s
+locked:      read-only, after 0 s
+silent:      closed, after 30 s
+broken:      I/O failure, after 0 s
+dead:        does not start: it does not answer in time
+gone:        does not start: nobody answers at its registers

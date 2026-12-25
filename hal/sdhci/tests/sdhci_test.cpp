@@ -14,6 +14,14 @@ using namespace vtr::sdhci::testing;
 namespace {
 using fixture = basic_fixture<sd::card<driver, exec::executor>>;
 using high_speed_fixture = basic_fixture<sd::high_speed_card<driver, exec::executor>>;
+using emmc_driver = sdhci::host<sdhci::bcm2835_emmc<model_bus>>;
+using emmc_fixture = basic_fixture<sd::card<emmc_driver, exec::executor>, emmc_driver>;
+
+model::options emmc_model() {
+  model::options o;
+  o.loses_close_writes = true;
+  return o;
+}
 } // namespace
 
 // --- initialization ------------------------------------------------------------------------
@@ -59,6 +67,63 @@ TEST_CASE("sdhci: no base clock in the capabilities and none given fails init") 
   fixture g({}, mo, o, false);
   CHECK(g.ok);
   CHECK_EQ(g.dev.clock_divider(), 313u); // 250 MHz / 626: 399.4 kHz, not above 400
+}
+
+TEST_CASE("sdhci: the BCM2835 gets the time to take one write before the next to that register") {
+  struct ticking { // 100 ns a reading, about what a register access takes
+    mutable time::instant time{};
+    time::instant now() const noexcept { return time += time::nanoseconds(100); }
+  };
+  sd::testing::sim_card card;
+  model dev{card, emmc_model()};
+  ticking clock;
+  emmc_driver host;
+  REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
+  REQUIRE(host.set_high_speed(true).has_value());
+  REQUIRE(host.set_clock(50'000'000).has_value());
+  CHECK(dev.s.reads() < 3000u); // 11 waits of about 10 us each, not of crossing_polls
+  REQUIRE(host.set_clock(100'000).has_value());
+  const auto before = dev.s.reads();
+  REQUIRE(host.set_bus_width(4).has_value());
+  CHECK(dev.s.reads() - before >= 400u); // four clocks are 40 us now
+  host.shutdown();
+  CHECK(dev.violations.empty());
+}
+
+TEST_CASE("sdhci: a controller that keeps every write is not waited for") {
+  sd::testing::sim_card card;
+  model dev{card};
+  sim::world world; // its clock stands still: a wait would be crossing_polls reads
+  sim::virtual_clock clock{world};
+  driver host;
+  REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
+  const auto before = dev.s.reads();
+  REQUIRE(host.set_bus_width(4).has_value());
+  CHECK_EQ(dev.s.reads() - before, 1u); // Host Control, to change it
+  CHECK(dev.s.reads() < 100u);
+  host.shutdown();
+}
+
+TEST_CASE("sdhci: on the BCM2835 a transfer that goes well has no wait, and a failed one has one") {
+  emmc_fixture f({}, emmc_model());
+  REQUIRE(f.up);
+  auto before = f.dev.s.reads();
+  REQUIRE(f.write(200, 2, 0x42).status.has_value());
+  REQUIRE(f.read(200, 2).status.has_value());
+  CHECK(f.dev.s.reads() - before < sdhci::crossing_polls); // the clock stands still in a wait
+  f.sc.data_crc_errors = 1;
+  before = f.dev.s.reads();
+  CHECK(!f.read(200, 1).status);
+  CHECK(f.dev.s.reads() - before >= sdhci::crossing_polls);
+  CHECK(f.read(200, 1).status.has_value());
+}
+
+TEST_CASE("sdhci: the BCM2835's wait goes through the wrappers for SDIO and for DMA") {
+  CHECK(!driver::writes_apart);
+  CHECK(!dma_driver::writes_apart);
+  CHECK(sdhci::host<sdhci::sdio_slot<sdhci::bcm2835_emmc<model_bus>>>::writes_apart);
+  CHECK(sdhci::host<sdhci::adma2<sdhci::bcm2835_emmc<model_bus>, bounce_dma>>::writes_apart);
+  CHECK_EQ(sizeof(emmc_driver), sizeof(driver));
 }
 
 TEST_CASE("sdhci: a version 2 controller divides by powers of two") {
@@ -399,6 +464,59 @@ TEST_CASE("sdhci: shutdown fails queued requests with closed") {
   f.drv.poll(); // a is written
   f.drv.shutdown();
   CHECK_EQ(closed, 2);
+}
+
+namespace {
+// A program that starts the host again as soon as a request of its own ends with closed.
+struct restarter {
+  explicit restarter(fixture& of) : bench(of) {
+    for (sd::request* r : {&first, &second, &again}) {
+      r->cmd = {sd::cmd::send_status, std::uint32_t{bench.card.info().rca} << 16,
+                sd::response_type::r1};
+      r->context = this;
+      r->on_complete = [](sd::request& q) noexcept { ++static_cast<restarter*>(q.context)->ended; };
+    }
+    first.on_complete = [](sd::request& q) noexcept {
+      auto& self = *static_cast<restarter*>(q.context);
+      ++self.ended;
+      self.started = self.bench.bring_up().has_value();
+      self.bench.drv.submit(self.again);
+    };
+  }
+  fixture& bench;
+  sd::request first, second, again;
+  int ended = 0;
+  bool started = false;
+};
+} // namespace
+
+TEST_CASE("sdhci: a program told of a shutdown may start the host again at once") {
+  fixture f;
+  REQUIRE(f.up);
+  restarter p(f);
+  f.drv.submit(p.first);
+  f.drv.submit(p.second);
+  f.drv.poll(); // the first is written
+  f.drv.shutdown();
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 2); // the new start's request is not among them
+  CHECK(!p.second.status && p.second.status.error() == io::error::closed);
+  CHECK(f.drv.set_bus_width(1).has_value()); // the host runs
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 3);
+}
+
+TEST_CASE("sdhci: a program refused by a stopped host may start it, and is served") {
+  fixture f;
+  REQUIRE(f.up);
+  f.drv.shutdown();
+  restarter p(f);
+  f.drv.submit(p.first);
+  CHECK(f.drv.poll());
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 1);
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 2);
 }
 
 // --- review 2026-12-12-p13b-sd-lan95xx: P13BS-4, 8, 17 -------------------------------------

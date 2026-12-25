@@ -99,9 +99,11 @@ throw (decision 0096), each a failure of the caller's own input:
 - `issue`: `vtr::invalid_argument` (`errc::invalid_argument`) for a profile it cannot
   write (a common name empty, over 64 octets or not printable ASCII; a dNSName that is
   not a host name; an address of other than 4 or 16 octets; a serial that is zero once
-  its top bit is cleared), checked before anything is written; `vtr::out_of_space`
-  (`errc::no_space`) when `out` is too small; and what `sign` throws. After a throw
-  `out` holds nothing usable. No conversion boundaries: nothing in x509 catches.
+  its top bit is cleared), checked before anything is written, and for a `sign` that
+  returned an empty `std::optional`, an error in a `std::expected`, or a signature of no
+  octets; `vtr::out_of_space` (`errc::no_space`) when `out` is too small; and what `sign`
+  throws. After a throw `out` holds nothing usable. No conversion boundaries: nothing in
+  x509 catches.
 
 ## Limits and frames
 

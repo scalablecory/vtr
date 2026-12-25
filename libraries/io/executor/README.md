@@ -31,7 +31,10 @@ Footprint gate: `executor_footprint`
 
 - `include/vtr/exec/executor.hpp`: `executor`, schedule nodes, timers, sleeps,
   `deadline`, `spawn`, stall detection and statistics.
-- `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop` and `loop_config`.
+- `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop`, `loop_config` and the
+  concept `simulated_source`.
+- `include/vtr/exec/run.hpp`: `run` for a task with a result, for sources that cannot
+  sleep, for simulated ones, and without an executor (decision 0243).
 - `include/vtr/exec/scope.hpp`: `task_scope`.
 - `include/vtr/exec/when_all.hpp`: `when_all` over a cancel source, a join that cancels
   the others on the first throw.
@@ -63,12 +66,14 @@ Footprint gate: `executor_footprint`
   under `VTR_DEBUG_CHECKS` (the check climbs the heap). The owner's own `arm` called from
   the wrong core is not checked: the executor knows no core identity.
 - **Allocation:** none by the executor. Coroutine frames, `spawn`'s included, follow
-  decisions 0013 and 0016.
+  decisions 0013 and 0016. `run` for a `task<void>` in `event_loop.hpp` takes a starter's
+  frame; those in `run.hpp` take none.
 - **What is not used costs nothing** but one branch per resumption for stall detection
   when it is off. `when_any`, `when_all`, scopes and interrupts are separate headers.
 
 ### Errors
-Only `run` throws of its own (decision 0096 items 6 and 16):
+Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); those of
+`run.hpp` are `noexcept`:
 
 - `run` throws `out_of_space` (`no_space`) when its starter's frame is refused. The task
   is then destroyed unstarted, no source was polled, and the executor is as it was: call
@@ -137,7 +142,8 @@ Only `run` throws of its own (decision 0096 items 6 and 16):
   the woken task: it still waits for its turn.
 - **A main task that nothing can wake never returns.** `run` cannot tell it from one that
   waits for a peer, unless the blocking source can: `sim::world` panics and says what
-  waits (`stalled`, in `event_loop.hpp`).
+  waits (`stalled`, in `event_loop.hpp`). `run.hpp`'s `run` panics too when every source
+  is simulated, none has anything due and no timer is armed.
 - **A driver that waits for its line without serving the device never lets the core
   sleep.** The wait opens the line and the device interrupts at once. The other tasks still
   run. With `VTR_DEBUG_CHECKS` a source with a gate panics after 100,000 such waits.
@@ -155,12 +161,12 @@ Only `run` throws of its own (decision 0096 items 6 and 16):
 ## Verification
 
 Deterministic tests under `simulation` of the queue, the timers, spawning, draining,
-scopes and races, when a wait opens its interrupt line, a threaded interrupt test under
-TSan, and the ways an exception leaves a task, with the panics' names. A sweep refuses
-each coroutine frame of `run`, `spawn`, scopes and races in turn, and each program ends.
-The timer ownership checks have a binary of their own, built with `VTR_DEBUG_CHECKS`. The
-examples' outputs are tests too. What each file covers and where its mutations are is in
-`tests/README.md`.
+scopes and races, `run` with results and with simulated and real sources, when a wait
+opens its interrupt line, a threaded interrupt test under TSan, and the ways an exception
+leaves a task, with the panics' names. A sweep refuses each coroutine frame of `run`,
+`spawn`, scopes and races in turn, and each program ends. The timer ownership checks have
+a binary of their own, built with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too.
+What each file covers and where its mutations are is in `tests/README.md`.
 
 ## Benchmarks
 

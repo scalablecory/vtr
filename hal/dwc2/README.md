@@ -2,12 +2,14 @@
 
 Status: experimental (0.1.0). Decisions 0070 and 0231.
 
+Names: target `vtr::dwc2`, include `<vtr/dwc2/...>`, namespace `vtr::dwc2`.
+
 A driver for the Synopsys DesignWare USB 2.0 OTG controller (DWC2) as a USB host: the
 BCM2835/6/7's USB on the Raspberry Pi 1 to 3, Zero and Zero 2 W, and QEMU's `raspi3b`.
 `dwc2::host<Bus, Dma>` is a `usb::host_controller` and `usb::root_hub`
 (`libraries/platform/usb`), so the USB core's enumeration and class drivers run over it.
 It is not a device (gadget) driver and does not use the core's slave (FIFO) mode or
-descriptor DMA.
+descriptor DMA. [USAGE.md](USAGE.md) shows it in use.
 
 - Core soft reset, forced host mode, FIFO sizing and flushes, each wait bounded.
 - The root port: connection, speed, reset, enable, overcurrent; port loss (a detach, or
@@ -142,7 +144,8 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
   splits and without; no transfer reports more than it asked for.
 - QEMU raspi3b: `kernel_usb_raspi3b_qemu`, `kernel_usb_kbd_raspi3b_qemu`,
   `kernel_usb_kbd_hub_raspi3b_qemu`, `kernel_usb_hotplug_raspi3b_qemu`,
-  `kernel_usb_storage_raspi3b_qemu`, `kernel_usb_storage_hub_raspi3b_qemu` and the Pi
+  `kernel_usb_storage_raspi3b_qemu`, `kernel_usb_storage_hub_raspi3b_qemu`, the guide's
+  code by `kernel_guides_usb_qemu`, and the Pi
   compositions (`platforms/rpi-3b`, `platforms/rpi-zero-2w`), none of which makes a split
   transaction.
 

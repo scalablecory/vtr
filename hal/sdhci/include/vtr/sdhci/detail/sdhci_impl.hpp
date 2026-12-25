@@ -37,8 +37,8 @@ std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, opti
   hc &= ~(bits::hc_dma_mask | bits::hc_4bit | bits::hc_high_speed);
   if constexpr (takes_dma)
     hc |= (caps & bits::cap_adma2) != 0 ? bits::hc_dma_adma2 : 0u; // used by tm_dma_enable
-  r_.template write<reg::host_control>(hc | bits::pc_volt_33);
-  r_.template write<reg::host_control>(hc | bits::pc_volt_33 | bits::pc_power_on);
+  write_apart<reg::host_control>(hc | bits::pc_volt_33);
+  write_apart<reg::host_control>(hc | bits::pc_volt_33 | bits::pc_power_on);
   r_.template write<reg::interrupt_status>(0xffffffffu); // clear what is pending
   r_.template write<reg::interrupt_enable>(bits::int_used);
   r_.template write<reg::signal_enable>(bits::int_used);
@@ -65,11 +65,11 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
     actual = base_hz_ / (2 * n);
   }
   std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'0000; // timeout
-  r_.template write<reg::clock_control>(cc); // SD clock off while it changes
+  write_apart<reg::clock_control>(cc); // SD clock off while it changes
   cc |= ((n & 0xff) << bits::cc_divider_lo_shift) | (((n >> 8) & 3) << bits::cc_divider_hi_shift);
   cc |= bits::cc_internal_enable;
   cc = (cc & ~(0xfu << bits::timeout_shift)) | (0xeu << bits::timeout_shift);
-  r_.template write<reg::clock_control>(cc);
+  write_apart<reg::clock_control>(cc);
   bool stable = false;
   for (std::uint32_t i = 0; i < reset_polls && !stable; ++i)
     stable = (r_.template read<reg::clock_control>().raw() & bits::cc_internal_stable) != 0;
@@ -77,8 +77,8 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
     ++stats_.reset_timeouts;
     return std::unexpected(io::error::io_failure);
   }
-  r_.template write<reg::clock_control>(cc | bits::cc_sd_enable);
-  clock_hz_ = actual;
+  clock_hz_ = actual; // what the next write waits for
+  write_apart<reg::clock_control>(cc | bits::cc_sd_enable);
   return actual;
 }
 
@@ -88,7 +88,7 @@ io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
     return std::unexpected(io::error::invalid_argument);
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
   hc = width == 4 ? (hc | bits::hc_4bit) : (hc & ~bits::hc_4bit);
-  r_.template write<reg::host_control>(hc);
+  write_apart<reg::host_control>(hc);
   return {};
 }
 
@@ -97,26 +97,17 @@ io::result<void> host<B>::set_high_speed(bool on) noexcept {
   if (!ready_)
     return std::unexpected(io::error::invalid_argument);
   const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
-  r_.template write<reg::clock_control>(cc & ~bits::cc_sd_enable);
+  write_apart<reg::clock_control>(cc & ~bits::cc_sd_enable);
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
   hc = on ? (hc | bits::hc_high_speed) : (hc & ~bits::hc_high_speed);
-  r_.template write<reg::host_control>(hc);
+  write_apart<reg::host_control>(hc);
   return {};
 }
 
 template <regs::bus B>
 bool host<B>::poll() noexcept {
-  if (!ready_) { // not running: what was submitted since is refused
-    bool any = false;
-    while (sd::request* r = q_.pop_front()) {
-      r->status = std::unexpected(io::error::closed);
-      r->on_complete(*r);
-      any = true;
-    }
-    if constexpr (takes_sdio)
-      any |= call_card_waiter();
-    return any;
-  }
+  if (!ready_) // not running: what was submitted since is refused
+    return close_all(nullptr);
   bool any = false;
   if constexpr (takes_sdio) {
     if (r_.template read<reg::interrupt_status>().raw() & bits::int_card)
@@ -186,25 +177,40 @@ bool host<B>::call_card_waiter() noexcept
 
 template <regs::bus B>
 void host<B>::shutdown() noexcept {
-  if constexpr (takes_sdio)
-    (void)call_card_waiter();
-  if (!ready_)
+  if (!ready_) {
+    if constexpr (takes_sdio)
+      (void)call_card_waiter();
     return;
+  }
   if (cur_ != nullptr) {
     const bool stopped = reset(bits::reset_cmd | bits::reset_dat);
     if constexpr (takes_dma)
       stop_dma(stopped);
     else
       (void)stopped;
-    finish(std::unexpected(io::error::closed));
-  }
-  while (sd::request* r = q_.pop_front()) {
-    r->status = std::unexpected(io::error::closed);
-    r->on_complete(*r);
   }
   r_.template write<reg::signal_enable>(0);
-  r_.template write<reg::clock_control>(0);
+  write_apart<reg::clock_control>(0);
   ready_ = false;
+  (void)close_all(std::exchange(cur_, nullptr));
+}
+
+template <regs::bus B>
+bool host<B>::close_all(sd::request* running) noexcept {
+  intrusive_list<sd::request> closed;
+  if (running != nullptr)
+    closed.push_back(*running);
+  while (sd::request* r = q_.pop_front())
+    closed.push_back(*r);
+  bool any = false;
+  if constexpr (takes_sdio)
+    any = call_card_waiter();
+  while (sd::request* r = closed.pop_front()) {
+    r->status = std::unexpected(io::error::closed);
+    r->on_complete(*r);
+    any = true;
+  }
+  return any;
 }
 
 template <regs::bus B>
@@ -520,9 +526,22 @@ bool host<B>::dma_step(sd::request& r, std::uint32_t st) noexcept
 }
 
 template <regs::bus B>
+void host<B>::wait_for_crossing() noexcept
+  requires writes_apart
+{
+  time::duration wait = crossing_time;
+  if (clock_hz_ != 0)
+    wait = std::max<time::duration>(
+        wait, time::microseconds(crossing_clocks * 1'000'000 / clock_hz_ + 1));
+  const time::instant start = clock_.now();
+  for (std::uint32_t i = 0; i < crossing_polls && clock_.now() - start < wait; ++i)
+    (void)r_.template read<reg::present>().raw();
+}
+
+template <regs::bus B>
 bool host<B>::reset(std::uint32_t which) noexcept {
   const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
-  r_.template write<reg::clock_control>(cc | which);
+  write_apart<reg::clock_control>(cc | which);
   for (std::uint32_t i = 0; i < reset_polls; ++i)
     if ((r_.template read<reg::clock_control>().raw() & which) == 0)
       return true;

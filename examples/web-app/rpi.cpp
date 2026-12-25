@@ -46,7 +46,7 @@ using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using host_t = dwc2::host<bus, dma_t>;
 using web_app::rpi::board_name;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-using sd_host_t = sdhci::host<bus>;
+using sd_host_t = sdhci::host<sdhci::bcm2835_emmc<bus>>;
 using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
 sd_host_t sdhc;
 const sd_reader_t* sd_card = nullptr; // for the counters, once the controller is up

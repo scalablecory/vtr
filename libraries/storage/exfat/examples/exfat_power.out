@@ -1,5 +1,5 @@
 3600 power cuts
-37 times the recording's entry was half written, and brought back
+38 times the recording's entry was half written, and brought back
 1 of those times it had other bytes after its last record
 after the next start, a synced record was missing 0 times,
 and the recording had something not its own 0 times

@@ -60,30 +60,57 @@ ecdsa<Curve, H>::signer::generate(hmac_drbg& drbg) noexcept {
 }
 
 template <class Curve, hash H>
+bool ecdsa<Curve, H>::is_key(std::span<const std::byte, scalar_size> d) noexcept {
+  return detail::scalar_in_range<detail::weierstrass<Curve>>(d.data());
+}
+
+template <class Curve, hash H>
+ecdsa<Curve, H>::signer::signer(const key& kept) noexcept : private_(kept.view()) {
+  detail::public_from_private<detail::weierstrass<Curve>>(public_.data(), private_.data());
+}
+
+template <class Curve, hash H>
 std::expected<typename ecdsa<Curve, H>::raw_signature, error>
-ecdsa<Curve, H>::signer::sign_raw(hmac_drbg& drbg,
-                                  std::span<const std::byte> message) const noexcept {
-  secret<scalar_size> extra; // RFC 6979 3.6's k'
-  if (!drbg.generate(extra.view()))
-    return std::unexpected(error::entropy_failure);
+ecdsa<Curve, H>::signer::sign_raw_with(std::span<const std::byte, scalar_size> extra,
+                                       std::span<const std::byte> message) const noexcept {
   raw_signature out;
   auto digest = H::hash(message);
   if (auto ok = detail::ecdsa_sign_digest<detail::weierstrass<Curve>, H>(
-          out.data(), private_.data(), digest, extra.view());
+          out.data(), private_.data(), digest, extra);
       !ok)
     return std::unexpected(ok.error());
   return out;
 }
 
 template <class Curve, hash H>
+std::expected<typename ecdsa<Curve, H>::raw_signature, error>
+ecdsa<Curve, H>::signer::sign_raw(hmac_drbg& drbg,
+                                  std::span<const std::byte> message) const noexcept {
+  secret<scalar_size> extra;
+  if (!drbg.generate(extra.view()))
+    return std::unexpected(error::entropy_failure);
+  return sign_raw_with(extra.view(), message);
+}
+
+template <class Curve, hash H>
 std::expected<typename ecdsa<Curve, H>::signature, error>
-ecdsa<Curve, H>::signer::sign(hmac_drbg& drbg, std::span<const std::byte> message) const noexcept {
-  auto raw = sign_raw(drbg, message);
+ecdsa<Curve, H>::signer::sign_with(std::span<const std::byte, scalar_size> extra,
+                                   std::span<const std::byte> message) const noexcept {
+  auto raw = sign_raw_with(extra, message);
   if (!raw)
     return std::unexpected(raw.error());
   signature s;
   s.size = detail::der_encode<detail::weierstrass<Curve>>(s.bytes.data(), raw->data());
   return s;
+}
+
+template <class Curve, hash H>
+std::expected<typename ecdsa<Curve, H>::signature, error>
+ecdsa<Curve, H>::signer::sign(hmac_drbg& drbg, std::span<const std::byte> message) const noexcept {
+  secret<scalar_size> extra;
+  if (!drbg.generate(extra.view()))
+    return std::unexpected(error::entropy_failure);
+  return sign_with(extra.view(), message);
 }
 
 } // namespace vtr::crypto

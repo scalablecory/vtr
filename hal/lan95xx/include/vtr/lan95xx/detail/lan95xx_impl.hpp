@@ -15,6 +15,8 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
                                                   std::optional<io::mac_address> mac) {
   if (scratch.capacity() < 64 || !usable(f) || !idle())
     co_return std::unexpected(io::error::invalid_argument);
+  if (mac)
+    use_address(*mac);
   ready_ = disconnected_ = discarding_ = phy_pending_ = false;
   stop_src_.reset();
   dev_ = &d;
@@ -31,9 +33,7 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
   if (auto r = co_await reset_until_clear(reg::pm_ctrl, bits::pm_ctrl_phy_rst, stop); !r)
     co_return r;
   // The address.
-  if (mac) {
-    mac_ = *mac;
-  } else if (!started_) {
+  if (!given_ && !started_) {
     auto lo = co_await read(reg::addrl, stop);
     if (!lo)
       co_return std::unexpected(lo.error());
@@ -145,6 +145,8 @@ task<io::result<void>> device<H, T, Slots>::detach(io::cancel_token stop, time::
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 void device<H, T, Slots>::stop() noexcept {
   ready_ = false;
+  if (!started_)
+    lost_ = false;
   stop_src_.request_cancel(); // receives, the notification read, the OUT endpoint's clear
   for (auto& s : tx_) {
     if (s.in_use && !s.cancel.requested()) {
@@ -183,8 +185,6 @@ std::optional<bool> device<H, T, Slots>::link_changed() noexcept {
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 task<void> device<H, T, Slots>::run(io::cancel_token stop) {
-  if (!ready_)
-    co_return;
   while (!stop.requested()) {
     if (ready_) {
       ++run_ops_;
@@ -526,10 +526,11 @@ bool device<H, T, Slots>::take(usb::transfer& t) noexcept {
   if (!t.status) {
     if (t.status.error() != io::error::canceled)
       ++stats_.rx_errors;
+    discarding_ |= t.buffer.size() != 0; // ended inside a frame: its rest comes next
     return true;
   }
   const std::size_t n = *t.status;
-  if (discarding_) { // inside an over-long transfer: up to its short packet
+  if (discarding_) { // inside an over-long transfer or a cut frame: up to its short packet
     discarding_ = n == t.requested;
     return false;
   }

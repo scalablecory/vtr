@@ -36,6 +36,7 @@ void try_it(const char* name, save_function save) {
     for (unsigned seed = 0; seed < 100; ++seed) {
       std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
       disk_type disk({}, media, cache, log); // 16 blocks, and a write cache as disks have
+      run(disk, scores::prepare(disk));
       disk.cut_power_after_writes(write, {.seed = seed * 100 + write});
 
       std::uint32_t saved = 0;

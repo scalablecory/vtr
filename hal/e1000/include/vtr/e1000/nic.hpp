@@ -72,7 +72,10 @@ inline constexpr std::uint32_t ring_align = 128;
 // needs: the device may write this many bytes into any receive buffer.
 inline constexpr std::uint32_t rx_buffer_bytes = 2048;
 // A sent frame is at most the MTU and header, 4 bytes more with a VLAN tag (io::frame_fits),
-// without FCS: no jumbo frames.
+// without FCS: no jumbo frames. A shorter one than this is sent with zeros behind it: the
+// chips need so much to pad a frame to Ethernet's 60 bytes themselves (TCTL.PSP), as
+// Linux's e1000e and igb say.
+inline constexpr std::uint32_t min_sent_bytes = 17;
 inline constexpr std::uint32_t removed_status = 0xffffffff; // STATUS with no device answering
 // Bounded register waits. Each read is an MMIO exit under a hypervisor (microseconds), so
 // the bounds are seconds; on hardware every one of these completes in microseconds.
@@ -346,12 +349,13 @@ public:
   // Resets the device (its DMA stops), then releases every buffer and the ring memory; a
   // waiting receive throws at the next poll (README, Errors). A device that does not
   // reset may still write the buffers it holds: that is fatal (a panic), never a quiet
-  // use after free. A removed device is not reset: it is gone from the bus.
+  // use after free. A removed device is not reset: it is gone from the bus. One found
+  // removed only here fails like one that link_changed() found.
   void shutdown() noexcept {
     if (!started_)
       return;
-    if (!failed_ && !reset_device())
-      panic("e1000: the controller did not reset; its buffers cannot be released");
+    if (!failed_)
+      stop_device();
     release_all();
   }
 
@@ -369,6 +373,12 @@ public:
     reclaim_tx();
     if (!io::frame_fits(capabilities().mtu, l.bytes()))
       io::raise_packet_failure(io::error::invalid_argument);
+    if (l.size() < min_sent_bytes) {
+      const std::uint32_t more = min_sent_bytes - l.size();
+      if (l.tailroom() < more)
+        io::raise_packet_failure(io::error::invalid_argument);
+      std::memset(l.append(more).data(), 0, more);
+    }
     if (tx_in_flight() + 1 >= txn_) {
       ++stats_.tx_full;
       return std::unexpected(io::error::no_buffer_space);
@@ -555,10 +565,24 @@ private:
   }
 
   std::unexpected<init_error> fail(init_error e) noexcept {
-    if (!reset_device())
-      panic("e1000: the controller did not reset; its buffers cannot be released");
+    stop_device();
     release_all();
     return std::unexpected(e);
+  }
+  // Ends the device's DMA: it is reset, or gone from the bus (every register reads all
+  // ones, the reset bit too). A device still there that does not reset is fatal.
+  void stop_device() noexcept {
+    const auto gone = [this]() noexcept {
+      return r_.template read<reg::status>().raw() == removed_status;
+    };
+    if (!gone()) { // else its waits would run to their ends
+      if (reset_device())
+        return;
+      if (!gone())
+        panic("e1000: the controller did not reset; its buffers cannot be released");
+    }
+    ++stats_.removals;
+    failed_ = true;
   }
   // Every lease back to its pool (their mappings ended), then the ring memory. Only after
   // the device was reset.
@@ -573,6 +597,7 @@ private:
       dma_->unmap_static(mem_);
     mem_ = {};
     ready_ = false;
+    link_up_ = false;
     started_ = false;
     rxn_ = txn_ = 0;
     rx_next_ = rx_tail_ = tx_clean_ = tx_tail_ = 0;

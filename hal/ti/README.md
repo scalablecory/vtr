@@ -43,8 +43,8 @@ Footprint gate: `ti_footprint`.
 - `include/vtr/ti/dac8830.hpp`: the DAC8830 driver.
 - `include/vtr/ti/tmp117.hpp`: the TMP117 registers, configuration word and its
   `valid()`, reading decoder and driver.
-- `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`: the
-  register models, for the tests of programs that use the parts.
+- `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`:
+  the register models, for the tests of programs that use the parts.
 - `tests/mutations.json`: the mutations `ti_test` kills.
 
 ### Where it lives, and why
@@ -87,8 +87,18 @@ wait at once (no retry). No coroutines.
 - **The DAC8830's output is unknown after a failed write.** The driver says so
   (`code()` empty) but does not rewrite by itself; the caller (the two-DAC actuator, L5)
   must rewrite before relying on the output.
+- **A DAC8830 that is not there takes every write.** The part has no data output, so
+  `write` succeeds on a loose wire or an empty footprint, and `code()` holds the code.
+- **A TMP117 that lost its power for a moment converts with the EEPROM's settings again.**
+  In continuous mode nothing reports it: the readings are good, their cycle and averaging
+  are the factory's. `measure` and `start_one_shot` write the averaging each time.
+- **Neither driver has met its part.** The models are this library's reading of the data
+  sheets.
 
 ### Datasheet questions
+- TMP117: the data sheet says that a read of the configuration or the temperature clears
+  Data_Ready and does not say what a write does (Table 7-6). The driver assumes that a
+  write leaves it set, and reads before each one-shot; the model does the same.
 - TMP117: the temperature range accepted (-60 to +160 °C) is wider than the part's
   operating range (-55 to +150 °C) so a reading at the edge is not refused; a die beyond
   it reports a value the driver refuses as `bad_value`. Whether the part ever reports
@@ -108,8 +118,7 @@ wait at once (no retry). No coroutines.
   [tests/README.md](tests/README.md).
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
-- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by
-  `ti_test`; the earlier ones are listed in the commit message that added them.
+- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `ti_test`.
 
 ## Benchmarks
 `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once): 0.2 and 0.1

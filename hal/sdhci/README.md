@@ -2,13 +2,15 @@
 
 Status: experimental (0.1.0). Decision 0080.
 
+Names: target `vtr::sdhci`, include `<vtr/sdhci/...>`, namespace `vtr::sdhci`.
+
 A driver for an SD Host Controller (SD Host Controller Simplified Specification 4.20) as
 an `sd::host_controller` (`libraries/storage/sd`): the Arasan controller of the
 BCM2835/6/7 (the "EMMC" block of the Raspberry Pi 1 to 3, Zero and Zero 2 W), QEMU's
 `raspi3b`, and QEMU's `sdhci-pci`. `sd::card` runs over it as a block device, and with its
 SDIO option `sdio::bus` (`libraries/storage/sdio`, decision 0219). It uses programmed I/O
 through the buffer data port, or ADMA2 where the composition selects it; it is not an SDMA
-driver and does not do UHS signalling.
+driver and does not do UHS signalling. [USAGE.md](USAGE.md) shows it in use.
 
 - Software reset, 3.3 V bus power, the version 3 10-bit and version 2 power-of-two clock
   dividers, 1- and 4-bit bus; every wait bounded.
@@ -24,23 +26,27 @@ driver and does not do UHS signalling.
   `host<Bus>` has none of it, in code or in fields.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it; the card's lock switch, for `sd::obeys_lock`.
+- The BCM2835's own fault, a write lost right after another, is waited out with
+  `host<bcm2835_emmc<Bus>>`. A `host<Bus>` has none of it, in code or in time.
 - For an SDIO card, `host<sdio_slot<Bus>>`: the card's interrupt, blocks of any size, and
   a CMD53 the card refuses ended at its response. A `host<Bus>` has none of it, in code or
   in fields.
 
-API: `vtr/sdhci/sdhci.hpp` (`host`, `sdio_slot`, `options`, `host_stats`, `init_error`)
-and `vtr/sdhci/adma2.hpp` (`adma2`, `adma2_table_bytes`, `adma2_stats`); the contracts are
-in their comments. The composition binds the controller's interrupt and calls `poll()`
-when it fires (all status enables and signal enables are on, so a level line asserts while
-anything is pending).
+API: `vtr/sdhci/sdhci.hpp` (`host`, `bcm2835_emmc`, `sdio_slot`, `options`, `host_stats`,
+`init_error`) and `vtr/sdhci/adma2.hpp` (`adma2`, `adma2_table_bytes`, `adma2_stats`); the
+contracts are in their comments. The composition binds the controller's interrupt and
+calls `poll()` when it fires (all status enables and signal enables are on, so a level
+line asserts while anything is pending).
 
-Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
+Untrusted input: the controller's interrupt status while a request runs, fuzzed by
+`sdhci_status_fuzz`.
+
 Footprint gate: `sdhci_footprint`
 
 ## Files
 
-- `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `sdio_slot`, `options`,
-  `host_stats`, `init_error`.
+- `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `bcm2835_emmc`,
+  `sdio_slot`, `options`, `host_stats`, `init_error`.
 - `include/vtr/sdhci/adma2.hpp`: ADMA2 as an option of `host`: the bus wrapper `adma2`,
   the descriptor table, the DMA mappings, `adma2_stats`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
@@ -91,6 +97,11 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
   waits for the inhibit bits at most `inhibit_limit` (750 ms by the clock `init` is
   given, longer than an SDXC erase's 500 ms busy), then the lines are reset and it fails
   with `io_failure`.
+- With `bcm2835_emmc`, after each write to Host Control or Clock Control the driver holds
+  the core for four SD clocks (`crossing_clocks`), at least 10 µs (`crossing_time`), or
+  for `crossing_polls` (4000) reads when its clock stands still: `init` does so six times,
+  `set_clock` three times, and a request that fails or is canceled once, for the line
+  reset. A transfer that goes well does not.
 - Before a command the completion, buffer and error status bits are cleared, so status
   left from an earlier request cannot end it; a Transfer Complete before every block moved
   fails the request (`io_failure`) after a DAT line reset.
@@ -116,6 +127,13 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - High Speed Enable on the BCM2835 is not tried on hardware. From memory, not checked for
   this driver: Linux leaves the bit alone on this block and only raises the clock. If a
   board fails at 41.7 MHz, `sd::high_speed_card` goes back to default speed.
+- Lost writes on the BCM2835: its block can lose the second of two writes to one register
+  within two SD clocks (Linux's `drivers/mmc/host/sdhci-iproc.c`, 6.12). With
+  `host<bcm2835_emmc<Bus>>` the driver waits after each write to Host Control and Clock
+  Control, which it writes several times in a row. Nothing tells a program for a Pi that
+  leaves `bcm2835_emmc` out: QEMU's block loses no write, so it works there. A second
+  clear of the interrupt status can be lost too: the bit then stays set, and the next
+  `poll()` clears it. Not tried on hardware.
 - That the BCM2835's block drops the card interrupt with its status enable, and ignores
   the spare bytes of a block's last word, is assumed from the standard; its manual does
   not say so.
@@ -149,8 +167,9 @@ stay on programmed I/O.
 - `sdhci_sdio_test` (the same presets): the SDIO bus over the driver and the same model.
 - `sdhci_status_fuzz`: hostile status bits and controller faults while requests run, for a
   memory card and an SDIO card, each by the data port and by ADMA2.
-- QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O;
-  `kernel_sd_pci_virt_qemu`, an `sdhci-pci`, by ADMA2.
+- QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O, the guide's code by
+  `kernel_guides_sd_qemu` and `kernel_guides_no_sd_qemu`; `kernel_sd_pci_virt_qemu`, an
+  `sdhci-pci`, by ADMA2.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

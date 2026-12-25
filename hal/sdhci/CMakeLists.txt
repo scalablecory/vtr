@@ -19,9 +19,19 @@ vtr_fuzz(NAME sdhci_status_fuzz SOURCES fuzz/status_fuzz.cpp DEPS sdhci sdio exe
   simulation CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME sdhci_bench SOURCES benchmarks/sdhci_bench.cpp DEPS sdhci executor pools
   simulation)
-vtr_example(NAME sdhci_example SOURCES examples/sdhci_example.cpp DEPS sdhci executor pools
-  simulation RUN FOOTPRINT sdhci)
-foreach(t sdhci_status_fuzz sdhci_bench sdhci_example)
+vtr_example(NAME sdhci_first SOURCES examples/sdhci_first.cpp examples/card_report.hpp
+  examples/slot_bench.hpp DEPS sdhci sd executor OUTPUT examples/sdhci_first.out
+  FOOTPRINT sdhci)
+vtr_example(NAME sdhci_blocks SOURCES examples/sdhci_blocks.cpp examples/slot_bench.hpp
+  DEPS sdhci sd executor OUTPUT examples/sdhci_blocks.out)
+vtr_example(NAME sdhci_log SOURCES examples/sdhci_log.cpp examples/slot_bench.hpp
+  DEPS sdhci sd executor block fat partition OUTPUT examples/sdhci_log.out)
+vtr_example(NAME sdhci_faults SOURCES examples/sdhci_faults.cpp examples/slot_bench.hpp
+  DEPS sdhci sd executor OUTPUT examples/sdhci_faults.out)
+# Booted by kernel_guides_sd_qemu (platforms/aarch64-kernel).
+vtr_example(NAME sdhci_pi SOURCES examples/sdhci_pi.cpp examples/card_report.hpp
+  DEPS sdhci sd executor bcm2835 aarch64 regs BOARD aarch64)
+foreach(t sdhci_status_fuzz sdhci_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()

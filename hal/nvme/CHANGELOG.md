@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
+  boots on two emulated drives (`guides_nvme_qemu`). Its game writes only to a block with
+  the game's mark, and the guide says what a read costs in frames.
+- Fixed: a program that `shutdown()` or `check_device()` woke and that called `init` at
+  once had its new start undone by the rest of the stop. The driver's state is final before
+  the first request is told.
+- Hazard named: "Old and odd controllers".
+- Fixed: `init` waited for an admin command for milliseconds, not for the seconds that
+  `config::admin_polls` stands for, and could refuse a slow drive. Each poll now reads a
+  register. A controller that goes away meanwhile is `absent`; it was `controller_fatal`.
 - Fixed: a refused `pci_registers::probe` kept the first controller's registers. A probe
   while a driver runs on them panics. Breaking: `probe` is `[[nodiscard]]`.
 - Fixed: a read into a lease that holds bytes already is mapped both ways. A domain with
@@ -28,7 +38,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   completion decoder, fuzzed by `nvme_fuzz`. Passes the block contract against the
   simulated controller (`nvme_test`) and on QEMU's emulated controller
   (`storage_demo_uefi`).
-- Known hazards (README): a lost completion is not timed out; polled only.
+- Known hazards (README): a lost completion is not timed out; polled only; the
+  controller's own time limit is not used; no real controller yet.
 - Storage review fixes (2026-12-11, `plan/reviews/2026-12-11-p12-storage.md`):
   `nvme::registers` requires `mapped()`, and init refuses a doorbell stride that puts
   the I/O doorbells past it (`init_error::doorbells_unmapped`, P12S-23: the writes were

@@ -1,12 +1,12 @@
-// Constant-time check (decision 0045): runs each secret-handling operation with its secret
-// inputs marked undefined for valgrind's memcheck (VALGRIND_MAKE_MEM_UNDEFINED). A branch
-// or a memory index that depends on a secret is then a "conditional jump depends on
-// uninitialised value" or "use of uninitialised value" error, and ctest runs this under
-// `valgrind --error-exitcode` so any such error fails the test. Outputs are marked defined
-// again before they are compared (the comparison itself is public). Covered: the hashes,
-// HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed secret), X25519 and P-256/P-384 ECDH
-// (private keys), ECDSA and Ed25519 signing (private keys, nonces), key generation. Public
-// verdicts (a scalar in range, a nonzero r or s, a public key) pass through
+// Constant-time check (decision 0045): runs each secret-handling operation with its secret inputs
+// marked undefined for valgrind's memcheck (VALGRIND_MAKE_MEM_UNDEFINED). A branch or a memory
+// index that depends on a secret is then a "conditional jump depends on uninitialised value" or
+// "use of uninitialised value" error, and ctest runs this under `valgrind --error-exitcode` so any
+// such error fails the test. Outputs are marked defined again before they are compared (the
+// comparison itself is public). Covered: the hashes, HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed
+// secret), X25519 and P-256/P-384 ECDH (private keys), ECDSA and Ed25519 signing (private keys,
+// nonces), key generation, keys as hexadecimal, the box (key, content), hmac::verify (secret, tag).
+// Public verdicts (a scalar in range, a nonzero r or s, a public key) pass through
 // detail::declassify.
 //
 // `--planted` runs a deliberately leaky comparison instead; ctest expects that run to
@@ -16,11 +16,13 @@
 #include <cstring>
 #include <valgrind/memcheck.h>
 #include <vtr/crypto/aes_gcm.hpp>
+#include <vtr/crypto/box.hpp>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
 #include <vtr/crypto/ecdh.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/ed25519.hpp>
+#include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
@@ -229,6 +231,66 @@ void ed25519() {
   expect(crypto::ed25519::verify(pub, msg, sig), "ed25519 sign");
 }
 
+// A key drawn, written as hexadecimal, read back and kept: all of it secret.
+template <class Key>
+Key key_through_text() {
+  secret_source src;
+  const Key drawn = Key::generate(src);
+  auto text = crypto::hex(drawn.view());
+  auto kept = crypto::from_hex<Key::size_bytes>(text);
+  expect(kept.has_value(), "a key through hexadecimal");
+  return Key::from_bytes(*kept);
+}
+
+// A box with a secret key and content; the nonce and the box are public, as is whether it
+// opens.
+void box() {
+  secret_source src;
+  const crypto::box b(key_through_text<crypto::box::key>(), src);
+  std::byte msg[100], locked[128], back[100];
+  std::memset(msg, 0x5a, sizeof msg);
+  secret(msg);
+  (void)b.lock(locked, "name", msg);
+  reveal(locked);
+  const bool opened = b.open(back, "name", locked).has_value();
+  locked[60] ^= std::byte{1};
+  const bool refused = !b.open(back, "name", locked).has_value();
+  bool same = crypto::equal(msg, back);
+  reveal(same);
+  expect(opened && refused && same, "box");
+}
+
+// The calls that take a kept key, or a source of chance in the place of the DRBG.
+void keys_and_verify() {
+  secret_source src;
+  const crypto::ecdsa_p256_sha256::signer p256(key_through_text<crypto::ecdsa_p256_sha256::key>());
+  const crypto::ecdsa_p384_sha384::signer p384(key_through_text<crypto::ecdsa_p384_sha384::key>());
+  const crypto::ed25519::signer ed(key_through_text<crypto::ed25519::key>());
+  auto a = p256.sign(src, "text");
+  auto b = p384.sign(src, "text");
+  auto c = ed.sign("text");
+  reveal(a);
+  reveal(b);
+  reveal(c);
+  auto a_key = p256.public_key();
+  auto b_key = p384.public_key();
+  auto c_key = ed.public_key();
+  reveal(a_key);
+  reveal(b_key);
+  reveal(c_key);
+  expect(crypto::ecdsa_p256_sha256::verify(a_key, "text", a.view()), "p256 key and source");
+  expect(crypto::ecdsa_p384_sha384::verify(b_key, "text", b.view()), "p384 key and source");
+  expect(crypto::ed25519::verify(c_key, "text", c), "ed25519 key");
+
+  using mac = crypto::hmac<crypto::sha256>;
+  std::byte key[32], tag[32];
+  std::memset(key, 0x42, sizeof key);
+  secret(key);
+  std::memset(tag, 0x17, sizeof tag);
+  expect(!mac::verify(key, "text", tag), "hmac verify refuses");
+  expect(mac::verify(key, "text", mac::mac(key, "text")), "hmac verify");
+}
+
 // The controls, which the check must catch in every build: a table load indexed by a
 // secret (a cache-timing leak) and a branch on a secret whose arm has a side effect.
 // (An early-exit comparison is not a reliable control: clang -O2 turns it into a
@@ -267,6 +329,8 @@ int main(int argc, char** argv) {
     ecdsa<crypto::ecdsa_p256_sha256>();
     ecdsa<crypto::ecdsa_p384_sha384>();
     ed25519();
+    box();
+    keys_and_verify();
   }
   const unsigned errors = VALGRIND_COUNT_ERRORS;
   std::printf("crypto ct: %s, %u memcheck errors, %d failures\n",

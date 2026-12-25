@@ -1,5 +1,6 @@
 // Saves a score in a file or a disk image, on blocks 100 and 101 of it, and shows the one that
-// was there:
+// was there. The first line makes the two blocks the game's, whatever is on them:
+//   block_file game.img --new
 //   block_file game.img 700
 #include "scores.hpp"
 
@@ -15,20 +16,33 @@
 vtr::task<void> keep(vtr::io::block_device auto& disk, std::uint32_t points, int& status) {
   try {
     const scores::score before = co_await scores::load(disk);
-    std::printf("the score was %u\n", before.points);
     co_await scores::save(disk, points);
+    std::printf("the score was %u\n", before.points);
     status = 0;
   } catch (const std::exception& e) {
     std::printf("not saved: %s\n", e.what());
   }
 }
 
+vtr::task<void> begin(vtr::io::block_device auto& disk, int& status) {
+  try {
+    co_await scores::prepare(disk);
+    std::puts("ready for a score");
+    status = 0;
+  } catch (const std::exception& e) {
+    std::printf("not ready: %s\n", e.what());
+  }
+}
+
 int main(int argc, char** argv) try {
   std::uint32_t points = 0;
-  const std::string_view number = argc == 3 ? argv[2] : "";
-  const auto parsed = std::from_chars(number.data(), number.data() + number.size(), points);
-  if (number.empty() || parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size()) {
-    std::puts("usage: block_file FILE POINTS");
+  const std::string_view what = argc == 3 ? argv[2] : "";
+  const bool is_new = what == "--new";
+  const auto parsed = std::from_chars(what.data(), what.data() + what.size(), points);
+  if (what.empty() ||
+      (!is_new && (parsed.ec != std::errc{} || parsed.ptr != what.data() + what.size()))) {
+    std::puts("usage: block_file FILE POINTS\n"
+              "       block_file FILE --new     writes over blocks 100 and 101 of FILE");
     return 2;
   }
   vtr::uring::ring ring;
@@ -46,7 +60,7 @@ int main(int argc, char** argv) try {
     return 1;
   }
   vtr::block::slice part(file, /*first=*/100, /*count=*/2); // its block 0 is the file's 100
-  vtr::exec::run(loop, keep(part, points, status), ring);
+  vtr::exec::run(loop, is_new ? begin(part, status) : keep(part, points, status), ring);
   // guide: end
   return status;
 } catch (const std::exception& e) {

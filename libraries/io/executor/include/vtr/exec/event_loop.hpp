@@ -39,6 +39,16 @@ void min_deadline(time::instant& d, S& s) noexcept {
   }
 }
 
+// A source whose time the caller moves, as the simulated bus controllers (`i2c::sim`,
+// `spi::sim` and the like): next_due() is when poll() has something to do, max() for never,
+// and advance_to() moves the time forward only. run.hpp's `run` moves it. The loop here does
+// not, and would leave its time standing, so the `run` below does not take one.
+template <class S>
+concept simulated_source = io::event_source<S> && requires(S& s, time::instant at) {
+  { s.next_due() } -> std::convertible_to<time::instant>;
+  { s.advance_to(at) } -> std::same_as<void>;
+};
+
 // Runs until `done()` returns true. `Blocking` provides wait(); `Polled` are additional
 // non-blocking sources (protocol stacks, secondary devices).
 //
@@ -90,6 +100,7 @@ void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled
 // Throws: out_of_space (no_space) when there is no memory to start `t` (its starter's frame,
 // from the default frame allocator): `t` is destroyed unstarted and the loop never runs.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
+  requires(!simulated_source<Polled> && ...)
 void run(executor& ex, const loop_config& cfg, task<void> t, Blocking& blocking,
          Polled&... polled) {
   struct hook_t : detached_hook {
@@ -101,6 +112,7 @@ void run(executor& ex, const loop_config& cfg, task<void> t, Blocking& blocking,
   event_loop(ex, cfg, [&] { return hook.done; }, blocking, polled...);
 }
 template <io::blocking_event_source Blocking, io::event_source... Polled>
+  requires(!simulated_source<Polled> && ...)
 void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
   run(ex, loop_config{}, std::move(t), blocking, polled...);
 }
