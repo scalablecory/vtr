@@ -26,6 +26,9 @@ to 4). This file is how tests are written here.
 - A script test's temporary directory comes from `run_dir.make(NAME)`
   (`tools/netns/run_dir.py`), not `mkdtemp`: it goes when the process ends, and the next
   run deletes one that a killed run left.
+- A page test (`vtr_browser_test`) runs with what a person's browser has, scroll bars
+  included. Its layout is checked over a grid of window sizes, and one case lets the
+  content grow and compares the places of what must stay.
 - After a change to a peer's timing in a lab (dnsmasq's ping, a delay, a poll), run the
   lab's test with the most protocols five times: a delay can hide a race in the product.
 - Image resource checks use the image's selected features independently of the probes

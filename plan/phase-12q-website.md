@@ -103,6 +103,18 @@ Claude's reading:
 
 ## Part 2: more to see
 
+- [ ] First, from part 1's self-review:
+  - [ ] A script look.py in `tools/browser/` builds a site, serves it and takes named pictures by address,
+    size and light or dark, down to a telephone's width; it says which picture was not made
+    and leaves no old one behind.
+  - [ ] `run_page.py --write-expected` shows the difference and writes what a page reports
+    into its expected text; a page test can run one of its cases.
+  - [ ] A tier runs the site's and the studio's page tests when the theme and color
+    libraries, `hal/wasm`, hello-web's program or the pages change. No tier runs the wasm
+    preset today, so such a change can break the public site with every tier green.
+    `tools/ci/` is asked of the Linux lead first (`plan/briefs/windows-pc-notes.md`).
+  - [ ] A chosen chip in the studio is as wide as before it was chosen (its bold text moves
+    the chips after it).
 - [ ] Two or three small live pieces beside the studio, in which a library's own code
   answers what the visitor types or moves. Each is worth having besides being live.
 - [ ] The libraries: each with its sentence, grade and first program, by area, read from

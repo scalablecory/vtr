@@ -244,6 +244,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
   the first tests are green, before mutants, documents and gates.
+- Work that the owner looks at while it is built: first the tests of what will not change;
+  the page's own mutations and a fresh reader come after their last remark. A request of
+  theirs that changes the files under test ends the running check.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
