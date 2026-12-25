@@ -12,6 +12,7 @@ unlicensed (decision 0001).
 - Status bit 5 alone no longer makes a Winbond W25Q128JV read-only: there it protects
   nothing. New: `protection()`, the protection bits that `open` found set.
 - `geometry()` says the part's page, which a power cut during a program can damage.
+  Usage guide unchanged: `kept` reads it by itself.
 - A usage guide, `USAGE.md`: what chip it is, and a new program written and checked. Its
   examples replace `spi_nor_example`.
 - New: serial NOR flash parts over any `spi::device` as a `flash::device` (decision 0218):

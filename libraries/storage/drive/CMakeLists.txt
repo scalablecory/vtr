@@ -27,6 +27,9 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive
   set_tests_properties(drive_frames PROPERTIES LABELS "build-target:drive_files_test"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
+vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
+  OUTPUT examples/drive_choose.out)
+vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)
 vtr_fuzz(NAME drive_fuzz SOURCES fuzz/drive_fuzz.cpp DEPS drive block fat executor
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH)

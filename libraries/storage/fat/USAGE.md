@@ -142,12 +142,12 @@ vtr::task<void> work(drive_type& drive, std::string_view wanted, int& done) {
 }
 ```
 
-It has `vtr::fat::drive drive(card, {.ours = settings});`, and `card` is any device of this
-repository in its usual form.
+It has `vtr::fat::drive drive(card, {.ours = settings});`, and `card` is any device of
+this repository in its usual form.
 
 - **`append`** adds to the end of a file, and makes the file when there is none.
-- **`keep`** replaces a whole file. When the power goes in the middle, the old contents are
-  there or the new ones, never a mixture. It is for settings, not for films.
+- **`keep`** replaces a whole file. When the power goes in the middle, the old contents
+  are there or the new ones, never a mixture. It is for settings, not for films.
 - **`load`** reads a whole file into your memory. It gives nothing when there is no such
   file, and throws when the file is longer than the memory.
 - **Without `open`** each call looks for the card, uses it and lets go of it, so the card
@@ -201,7 +201,8 @@ vtr::task<void> make_room(drive_type& drive) {
 ```
 
 [`fat_station.cpp`](examples/fat_station.cpp) cuts the power at each write of the station,
-starts again and looks what is there. Then it lists the files of the last run:
+starts again and looks what is there. Then it lists the files of the last run, and cuts
+the power once more ([below](#when-the-power-goes)):
 
 <!-- output: examples/fat_station.out -->
 ```text
@@ -210,6 +211,7 @@ starts again and looks what is there. Then it lists the files of the last run:
       25 cellar-log.txt
 started
 settings changed
+the power went while something was written, and the card is repaired
 ```
 
 While it is open, a drive holds 8 KB of memory for a card with blocks of 512 bytes. An
@@ -392,7 +394,7 @@ one more, sync             2656       2      2       2
 write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
 the next name in a list    5808       1      0       0
-remove the file           11824       3      1       1
+remove the file           11568       3      1       1
 repair                     6176      38      0       0
 the volume: 528 bytes, and 4096 for its sectors
 ```
@@ -529,14 +531,27 @@ too, for the lines of earlier calls. Its `keep` does not: it never writes to a f
 is in force.
 
 The lines that were safe are still on the card, but the repair cuts them off with the
-rest. A drive tells how many files lost such an end, in `tails` of `last_repair()`. To
-keep them, mount the card yourself, as the first program does, and call `fat::repair` with
-`{.keep_tails = true}` before a drive writes to it. The file then
-goes on to the end of its last cluster, with whatever was there before, so read it line by
-line and stop at the first that makes no sense. It does the same to every file whose last
-lines were not synced, because the card looks alike in both cases.
+rest. A drive tells how many files it did this to:
 
-With `.notes` in the options, a list tells the names of such files.
+<!-- example: examples/fat_station.cpp#repaired -->
+```cpp
+// Call it after a call that wrote: the drive tells of a repair once.
+void tell(drive_type& drive) {
+  const auto repaired = drive.last_repair();
+  if (!repaired)
+    return;
+  std::puts("the power went while something was written, and the card is repaired");
+  if (repaired->tails != 0)
+    std::printf("files that may have lost their last lines: %u\n", repaired->tails);
+}
+```
+
+To keep such lines, mount the card yourself, as the first program does, and call
+`fat::repair` with `{.keep_tails = true}` before a drive writes to it. The file then goes
+on to the end of its last cluster, with whatever was there before, so read it line by line
+and stop at the first that makes no sense. It does the same to every file whose last lines
+were not synced, because the card looks alike in both cases. With `.notes` in the options,
+a list tells the names of such files.
 
 So do not keep the only copy of something in a file that you add to. For a log, begin a
 new file now and then: the station does so at each start, and one that runs for months

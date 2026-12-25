@@ -26,7 +26,9 @@ co_await drive.keep("/cellar-weather.set", settings);
 std::optional found = co_await drive.load("/cellar-weather.set", memory);
 ```
 
-Untrusted input: everything on the medium, in `partition` and in the volume, and the names of the files beside; fuzzed by `drive_fuzz`.
+Example: `examples/drive_choose.cpp` (which of several disks is the program's).
+
+Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz`.
 Footprint gate: `drive_footprint`.
 
 ## Files
@@ -96,17 +98,17 @@ frames.
 
 - **A second program with a file of the same name.** The name in `.ours` is all that tells
   whose a card is. Take one that no other program gives a file.
-- **A cut can cost lines that were safe.** On a card that leaves a sector half old and half
-  new, the size of a file that `append()` was changing can come out too small, and the
-  repair cuts the file there. `last_repair()` counts it in `tails`. `keep()` never writes
-  to the file that is in force.
-- **A card that cannot read a sector after a cut.** When that is a sector of the directory,
-  the files in it are lost. `kept` holds one value on such a disk.
+- **A cut can cost lines that were safe.** On a card that leaves a sector half old and
+  half new, the size of a file that `append()` was changing can come out too small, and
+  the repair cuts the file there. `last_repair()` counts it in `tails`. `keep()` never
+  writes to the file that is in force.
+- **A card that cannot read a sector after a cut.** When that is a sector of the
+  directory, the files in it are lost. `kept` holds one value on such a disk.
 - **After a cut a PC may show only `<name>.1A2B3C4D.new`**, with all of the bytes, until
   the next `keep()` or `append()` to that file. A cut in the moment when that file is made
   can also leave an empty one under a short name (`SETTIN~1.NEW`), which nothing removes.
-- **Somebody who empties the file on a PC**, after such a cut and before the next `keep()`,
-  gets the bytes back.
+- **Somebody who empties the file on a PC**, after such a cut and before the next
+  `keep()`, gets the bytes back.
 - **`open({.read_only = true})` and then a change** throws the volume's `read_only`.
 - **A handle of `volume()` can end during a call.** After a failed flush the volume is
   mounted again. An old `file` then gives `invalid_argument`, and reaches no other file.
@@ -141,4 +143,8 @@ All over FAT, on `block::memory_device` in a slot that can be emptied and counts
 
 ## Benchmarks
 
-None: a call's time is the medium's, and "Limits and frames" has its requests.
+`drive_bench` measures what a call costs beside the medium: the disk is in memory, and
+takes no time. Clang 20 on a Ryzen 9 5950X (32 threads) under WSL2, not pinned, beside
+other builds at a load of 4: 64 bytes over FAT take 5.5 us to keep and 0.54 us to load on
+an open drive, 6.6 us and 1.2 us on a closed one. A card's flushes take far longer
+("Limits and frames" counts them). A quiet machine has not measured it yet.

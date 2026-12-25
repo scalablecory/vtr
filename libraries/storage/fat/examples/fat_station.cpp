@@ -111,6 +111,18 @@ vtr::task<void> make_room(drive_type& drive) {
 }
 // guide: end
 
+// guide: repaired
+// Call it after a call that wrote: the drive tells of a repair once.
+void tell(drive_type& drive) {
+  const auto repaired = drive.last_repair();
+  if (!repaired)
+    return;
+  std::puts("the power went while something was written, and the card is repaired");
+  if (repaired->tails != 0)
+    std::printf("files that may have lost their last lines: %u\n", repaired->tails);
+}
+// guide: end
+
 int main() {
   std::vector<std::byte> media(4096 * 512), cache(4096 * 512), waiting(4096 * 512);
   cut_the_power(media, cache, waiting);
@@ -118,4 +130,11 @@ int main() {
   card_type card({}, media, cache, waiting); // as the last run left it
   drive_type drive(card, {.ours = settings});
   vtr::exec::run(make_room(drive), card);
+
+  int done = 0;
+  card.cut_power_after_writes(3, {.seed = 1});
+  vtr::exec::run(try_work(drive, "22 degrees\n", done), card);
+  card.power_on();
+  vtr::exec::run(try_work(drive, "22 degrees\n", done), card);
+  tell(drive);
 }
