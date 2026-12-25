@@ -2680,7 +2680,10 @@ Done:
   of the repository, and `push COMMIT` takes one that was checked before newer merges. The
   skips known on a machine are data, `tools/known_skips.json`. (The Windows PC's lead,
   2026-12-25; the owner had asked for "ways to reduce the amount you repeat yourself to
-  sub-agents", 2026-12-24.)
+  sub-agents", 2026-12-24.) Since then, from the lead's use: `check.py test` runs several
+  tests at a time (`tools/test_jobs.py`), an application that changed is tested on
+  linux-asan alone without its long tests, and `tests --run` begins with an estimate that
+  names each run over 5 minutes (`tools/merge_cost.py`).
 - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
   `DEBUGINFOD_URLS`, with a test each (2026-12-22).
 - [x] `frames.py check --propose`, `list --instances`, `list --nested`, `elided`,
