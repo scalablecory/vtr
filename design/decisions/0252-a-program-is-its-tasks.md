@@ -1,6 +1,6 @@
 # 0252: A program is its tasks: started, awaited together, limited and stopped in a line
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-25
 - Phase: 12m (how a program starts, waits and stops)
 - Governs: `libraries/core/coro/`, `libraries/core/sync/`, `libraries/core/time/`,

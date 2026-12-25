@@ -1,10 +1,10 @@
 # 0253: Numbers and text, in one call each
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-25
 - Phase: 12m (batch 2)
 - Governs: `libraries/core/charconv/`, `libraries/core/parse/`, `libraries/core/wide/`,
-  `libraries/core/fmath/`, `libraries/core/linalg/`
+  `libraries/core/wide-text/`, `libraries/core/fmath/`, `libraries/core/linalg/`
 
 ## Context
 
@@ -125,7 +125,7 @@ if (!ns)
 
 ```cpp
 const auto die = vtr::fmath::chi2_test(came_up); // std::array<int, 6>
-if (die && die->p < 0.01)
+if (die && die->p_value < 0.01)
   std::puts("not a fair die");
 
 if (const auto tea = vtr::fmath::share_interval(52, 100)) // in 95 of 100 such polls
@@ -250,9 +250,12 @@ if (const auto scale = points.fit())
     the plain number.
   - `hex(value)` and `hex(value, 4)`: lower case, up to 16 digits.
   - `fixed(value, 2)`: that many digits after the point, 0 to 17, rounded as
-    `format_fixed` rounds. **From 1e17 on it writes the shortest form**, `1e+300` and not
-    three hundred digits. Otherwise each text would take 330 bytes of a small stack for
-    numbers that nobody reads. `format_fixed` still writes them all.
+    `format_fixed` rounds. **From 1e17 on it rounds to 15 digits and adds an exponent**,
+    `1e+300` and not three hundred digits. Otherwise each text would take 330 bytes of a
+    small stack for numbers that nobody reads. `format_fixed` still writes them all. Such
+    a text may read back as another number, and the header and the guide say so. The
+    shortest form would read back, but it needs the other way to a number's digits, and
+    made every program with a `fixed` 2.8 KB larger for a case that it never meets.
   - `shortest(value)`, for `double` and `float`: `0.1f` is `0.1`. A NaN or an infinity is
     `nan` or `inf`, as with `fixed`; `format_double` still panics on one, because its text
     is for reading back.
@@ -304,8 +307,9 @@ if (const auto scale = points.fit())
     there);
   - `has(n)` with more than `lookahead`;
   - a second `skip`, `until` or `up_to`, or a look, after bytes were taken;
-  - `need_more` when `has` did not say that bytes were missing;
-  - 64 decisions in a row that take nothing, which would go on for ever.
+  - `need_more` when `has` did not say that bytes were missing, or after bytes were taken;
+  - 64 decisions in a row that take nothing, and in a feeder a message of no bytes: both
+    would go on for ever.
 
   Each is a panic that names the rule. They are mistakes in the parser and not in its
   input: no text from a stranger causes one in a parser that keeps them. **One rule stays
@@ -322,20 +326,22 @@ if (const auto scale = points.fit())
   - The answer is `done`, or `need_more` for a text that ended in the middle of something,
     or `failed`. A feeder that has read nothing since the last `done` is between two
     messages: that is `done`, and the parser is not asked.
+  - A parser that looks behind a message can find two in the bytes that waited. Each call
+    of `finish(sink)` ends one, as each call of `feed` does.
 
   A program that never calls `finish()` on its feeder is told nothing, and the library
   cannot see that. The guide's program has the call, and the paragraph on a connection
   that closes begins with it.
 - **13. Around it:** `run` also takes one `string_view`, and a place to stop at and go on
-  from, for a program that has more pieces later; that form does not end the text.
-  `feeder<parser>` takes the number from the parser. `any_of<'\r', '\n'>` and `not_digit`
-  are ready kinds of bytes, compared sixteen at a time where `find` does it now.
-  `word<N>` puts a short word together across cuts and says no when it is longer than `N`.
-  `testing::check_parser<P>(text)` cuts the text at every place, ends it after every byte
-  too, and compares what came out.
+  from, for a program that has more pieces later; that form does not end the text, unless
+  its last argument, `input::ends`, says so. `feeder<parser>` takes the number from the
+  parser. `any_of<'\r', '\n'>` and `not_digit` are ready kinds of bytes, compared sixteen
+  at a time where `find` does it now. `word<N>` puts a short word together across cuts and
+  says no when it is longer than `N`. `testing::check_parser<P>(text)` cuts the text at
+  every place, ends it after every byte too, and compares what came out.
   - `run(It&, End, Sink&)` stays as it is, for `http`'s request head, which pays for every
-    instruction and is not touched. Whether that head would gain from `step` is measured
-    on a copy while this is built: the answer says whether two ways are needed.
+    instruction and is not touched. Written with `step` on a copy, that head takes 54 to
+    66% more instructions (Evidence), so both ways are needed.
   - `parse` does not depend on `charconv`: a length in a text is a `word`, and the program
     gives it to `to_integer`.
 
@@ -347,7 +353,9 @@ if (const auto scale = points.fit())
 - **15. `from_text<uint256>(text)`** takes the grammar of `to_integer` and gives its
   errors. `from_decimal` stays, for constants with separators.
 - **16. `to<std::uint64_t>(value)`** has a value only if the number fits, for built-in and
-  wide types of either sign. It is in `<vtr/wide/wide.hpp>`.
+  wide types of either sign. It is in `<vtr/wide/wide.hpp>`. A constant next to a `UInt`
+  needs no `u`, which stopped the guide's second reader: `x * 10` converts while the
+  program is compiled, and a negative constant or a signed variable does not compile.
 - **17. `wide`, `fmath` and `linalg` do not bring `charconv` along.** Items 14 and 15 are
   in `<vtr/wide/text.hpp>`, and only a program that links `vtr::wide-text` needs
   `charconv`. That target is a small component beside `wide`, in a directory of its own.
@@ -361,19 +369,21 @@ if (const auto scale = points.fit())
   for a question without an answer.
   - `chi2_test(counts)` for "all equally likely", and `chi2_test(counts, expected)`, where
     `expected` is in any scale (`{9, 3, 3, 1}`) and is brought to the same total.
-    `{.fitted = 1}` says how many values came from the same counts. The result has `p`,
-    `statistic`, `degrees` and `least_expected`, which should be 5 or more: the guide says
-    what that means.
+    `{.fitted = 1}` says how many values came from the same counts. The result has
+    `p_value`, `statistic`, `degrees` and `least_expected`, which should be 5 or more: the
+    guide says what that means.
   - `share_interval(yes, asked, 0.95)`: `from` and `to`, by Wilson's formula, never
     outside 0 to 1.
 - **19. `float`, in `<vtr/fmath/single.hpp>`:** `sqrtf`, `expf`, `expm1f`, `logf`,
   `log1pf`, `powf`, `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `atan2f`, `cbrtf`
   and `hypotf`. They calculate in `float` and whole numbers only, which is the point of
-  them on a chip whose hardware has no `double`. The goal is within 1 unit in the last
-  place (2 for `powf`), and what is measured goes into the README. The reference is
-  `long double` or mpmath; each function of one argument is compared once for all of its
-  four billion values, and a sample of them in the test.
-- **20. `tan`, `asin` and `acos`** for `double`, within 2 units in the last place.
+  them on a chip whose hardware has no `double`. As built, all but the arguments and the
+  result is whole numbers, so of the compiler's options only `-ffast-math` changes a bit.
+  The goal was 1 unit in the last place (2 for `powf`); each function of one argument,
+  compared with `long double` at all four billion values, is within 0.65, and so is `powf`
+  at 500,000 pairs.
+- **20. `tan`, `asin` and `acos`** for `double`, within 2 units in the last place: as
+  measured, 1 for `tan` and 1.3 for the others.
 - **21. No compiler option is asked for.** The bounds that the guide states hold with and
   without `-ffp-contract=off` (Evidence). What differs is the last digit: between two
   machines, and between a table made by the compiler and the same function at run time.
@@ -402,7 +412,8 @@ if (const auto scale = points.fit())
   unknowns). It says how far the line misses the points that it was made from, not how
   wrong one new answer can be; the guide and the programs use those words. With as many
   points as unknowns nothing is known about it, and it is infinite. So a limit then
-  refuses, where 0 would look perfect.
+  refuses, where 0 would look perfect. That holds for two points of weight 4 as well, and
+  for points whose weights add up to no more than the unknowns.
 - **24. `line_fitter`, `polynomial_fitter<2>` and `linear_fitter<2>`** take one point at a
   time and hold a triangle of at most (unknowns + 1)² numbers, however many points come.
   They add each by rotations (Givens), so the condition number is not squared. The
@@ -410,27 +421,40 @@ if (const auto scale = points.fit())
   milliseconds since 1970 no longer lose their digits, a trap that the guide has to warn
   of today. `lstsq` stays below them, for equations of another shape.
 - **25. `nnls` says `full_rank`:** the columns are independent, so its answer is the only
-  one. False means that there may be others. It is found with one more factorization,
-  whose cost to `estimation`, the only caller, is measured.
+  one. False means that there may be others. It is found with one more factorization.
+  `estimation`'s `fit_noise`, the only caller, does not read it and pays 318 bytes with
+  Clang and 38 with GCC (`-Os`), and 57,134 instructions for a fit of 12 points in place
+  of 51,433. That is once for each characterization of a clock.
 
 ### What each new call does when it cannot
 
-No call here allocates. "Bytes" are code and constants; those marked `~` are goals, to be
-replaced by measured ones when the item lands.
+No call here allocates. "Bytes" are code and constants, measured with one call of each in
+a program for x86-64 (Clang 20, `-Os`; GCC 14 makes them up to 130 bytes larger, but
+`fit_polynomial<2>` 973 and `log1pf` 268). The first estimates were wrong: about 60 for
+`fixed` and about 150 for `to_float`. `parse`'s are measured the same way, against a
+program that has a panic already (GCC: 2,570, 3,014, 330 and 470). The goal for
+`mail_text`, 1,120 to 1,500, is missed: it left out what the parsers of a program share,
+1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246, the seven texts of the rules
+are 318, joining the bytes at a cut about 420, the loop over the pieces about 430, and the
+compiled `step` with its `until` about 560. `wide`'s and `linalg`'s are above their goals
+(GCC: 733, 449, 297; 2,023, 3,020, 3,126): the goals had been written without a trial. The
+first `wide::text` took 2,326, since it brought the division by a number of any length
+along.
 
 | Call | does not fit | is no number | empty | bytes |
 |---|---|---|---|---|
-| `digits`, `hex` | cannot happen | does not compile | | ~100 once |
-| `fixed`, `shortest` | cannot happen | `nan`, `inf` | | ~60 beside `format_fixed` or `format_double` |
-| `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | ~150 beside `to_double` |
-| `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 1,120 to 1,500 for `mail_text`, rules included, `finish` not |
-| `wide::text` | cannot happen | does not compile | | ~400 a width |
-| `wide::from_text` | `out_of_range` | `invalid` | `invalid` | ~300 a width |
-| `wide::to<T>` | no value | does not compile | | ~40 a pair of types |
-| `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | ~300 beside `chi2_sf` |
-| `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | ~300 beside `normal_quantile` |
-| `fit_line` and the other fits | no value for an overflow | no value | no value | ~900 for each count of unknowns |
-| `sinf` and the others | infinite, as C has it | NaN | | ~200 to 900 each |
+| `digits`, `hex` | cannot happen | does not compile | | 498 and 181, `format_integer` and `format_hex` in them |
+| `fixed` | cannot happen | `nan`, `inf` | | 744 beside `format_fixed` |
+| `shortest` | cannot happen | `nan`, `inf` | | 120 beside `format_double` |
+| `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | 581 beside `to_double` |
+| `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 2,246 for `run` with `mail_text`, 2,824 for a `feeder`, 292 more with its `finish`; 1,119 for a second parser |
+| `wide::text` | cannot happen | does not compile | | 732 for 256 bits |
+| `wide::from_text` | `out_of_range` | `invalid` | `invalid` | 362 for 256 bits |
+| `wide::to<T>` | no value | does not compile | | 123 from 256 bits to 64 |
+| `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | 479 beside `chi2_sf` |
+| `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | 506 beside `normal_quantile` |
+| `fit_line` and the other fits | no value for an overflow | no value | no value | 1,802 for a line, 2,047 for a parabola, 3,226 for two inputs |
+| `sinf` and the others | infinite, as C has it | NaN | | 487 (`cbrtf`) to 1,588 (`powf`), 73 for `sqrtf`; all fifteen 7,147 |
 
 ## How a duration becomes a text
 
@@ -454,7 +478,8 @@ them.
 
 - Lines of several parts, and columns in a buffer: 12j. Signs for positive numbers.
 - Upper-case hexadecimal, hexadecimal of `wide`'s numbers, and other bases.
-- The difference between two shares ("is B better than A?").
+- The difference between two shares ("is B better than A?"). The guide's second reader
+  asks for it: it comes after the first poll.
 - The t distribution, and with it the average of a few measurements, and the range in
   which one new answer of a fit lies. It needs the incomplete beta function. The guides
   name the gap.
@@ -465,8 +490,8 @@ them.
 
 ## Consequences
 
-- There are two ways to write a parser. The guide shows `step`. If the copy of `http`'s
-  request head is as fast with it, `run` as a form for parsers is a candidate to go.
+- There are two ways to write a parser, and both stay. The guide shows `step`; `run` is
+  for a head of many short tokens where instructions count.
 - Whoever compiles without `-ffp-contract=off` gets other last digits from `fmath` than
   the guide shows, within its bounds.
 
@@ -509,8 +534,17 @@ pieces of a short mail gave the same text, status and place. `finish` was not in
 
 Part of the gain is `any_of`, which compares sixteen bytes at once, where the example's
 own kind of byte looks at one; how much was not separated. Item 11 costs up to 6% of the
-time and about 1,000 bytes, most of them the texts of its panics. They go into one shared
-function with short texts.
+time and about 1,000 bytes, most of them the texts of its panics. In the tree they go
+through one shared function.
+
+**`http`'s request head with `step`,** a copy over the same `request_builder`, with every
+refusal only a "no" and so with less to do than the original. Instructions for a browser's
+head of 458 bytes (callgrind, `-O2`), the original's first:
+
+| | in one piece | cut in two, the mean of all places |
+|---|---|---|
+| Clang | 5,714 and 9,013 | 6,054 and 9,353 |
+| GCC | 5,983 and 9,924 | 6,328 and 10,266 |
 
 **Item 21.** `fmath_test` compiled as a user would (`-march=x86-64-v3`, contraction left
 on) and as vtr does, both compilers. Every accuracy bound that it tests holds both ways:

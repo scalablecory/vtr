@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A number becomes a text in one call (decision 0253): `digits`, `hex`, `fixed` and
+  `shortest` return an object that holds the characters and a zero (`text.hpp`), with room
+  for every value of the type. `fixed` rounds to 15 digits with an exponent from 1e17 on.
+- `to_float` and `format_float`: a `float` read without a second rounding, and written in
+  its own shortest digits (0.1f is `0.1`).
+- `format_integer`, `format_double`, `format_fixed` and `format_float` are
+  `[[nodiscard]]`: 0 means that the number did not fit. `format_hex` is not, because its
+  callers write into arrays that always have room.
+- An example with a line of a server's log, and the others without arrays.
 - The time of `to_double` and `format_double` hardly depends on the number any more
   (decision 0253): the shortest digits by Schubfach, texts of up to 19 digits by Lemire's
   method, both on one table of 840 bytes. The texts and the bits are what they were. On

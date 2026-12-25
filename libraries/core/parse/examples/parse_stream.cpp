@@ -14,26 +14,31 @@ public:
   bool take(std::span<const char> piece) {
     using vtr::parse::status;
     status s;
-    while ((s = feeder_.feed(piece, [&](auto part) { append(part); })) == status::done) {
-      if (too_long_)
+    while ((s = feeder_.feed(piece, append_)) == status::done) {
+      if (append_.too_long)
         return false;
-      std::printf("250 got it, %zu bytes\n", text_.size()); // text_ is a whole mail
-      text_.clear();
+      std::printf("250 got it, %zu bytes\n", append_.text.size()); // text is a whole mail
+      append_.text.clear();
     }
-    return s == status::need_more && !too_long_; // or it was `failed`
+    return s == status::need_more && !append_.too_long; // or it was `failed`
   }
+
+  // The other end has closed. False: in the middle of a mail.
+  bool closed() { return feeder_.finish(append_) == vtr::parse::status::done; }
 
 private:
-  void append(std::span<const char> part) {
-    if (text_.size() + part.size() > 10'000'000)
-      too_long_ = true;
-    else
-      text_.append(part.data(), part.size());
-  }
+  struct {
+    std::string text;
+    bool too_long = false;
 
-  vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for
-  std::string text_;
-  bool too_long_ = false;
+    void operator()(std::span<const char> part) {
+      if (text.size() + part.size() > 10'000'000)
+        too_long = true;
+      else
+        text.append(part.data(), part.size());
+    }
+  } append_;
+  vtr::parse::feeder<mail_text> feeder_;
 };
 // guide: end
 
@@ -51,5 +56,7 @@ int main() {
   }
   if (got < 0)
     std::perror("reading");
+  else if (!receiver.closed())
+    std::puts("closed in the middle of a mail");
   return got < 0 || std::ferror(stdout) ? 1 : 0;
 }

@@ -305,9 +305,14 @@ TEST_CASE("fmath: incomplete gamma for large a by Temme's expansion, up to 1e300
   constexpr double cf = vtr::fmath::gamma_q(5000, 8100);
   constexpr double cs = vtr::fmath::gamma_q(0.005, 1.0);
   volatile double a1 = 1e9, a2 = 5000, a3 = 0.005;
-  CHECK(ct == vtr::fmath::gamma_q(a1, 1.0001e9));
-  CHECK(cf == vtr::fmath::gamma_q(a2, 8100));
-  CHECK(cs == vtr::fmath::gamma_q(a3, 1.0));
+#if defined(VTR_FMATH_CONTRACTED) // but for the last digits (fmath_contracted_test.cpp)
+  constexpr std::uint64_t apart = 8;
+#else
+  constexpr std::uint64_t apart = 0;
+#endif
+  CHECK(ulps(ct, vtr::fmath::gamma_q(a1, 1.0001e9)) <= apart);
+  CHECK(ulps(cf, vtr::fmath::gamma_q(a2, 8100)) <= apart);
+  CHECK(ulps(cs, vtr::fmath::gamma_q(a3, 1.0)) <= apart);
   // The guards behind it: the series and the fraction still refuse to truncate (NaN past
   // their bound) where nothing calls them any more.
   CHECK(vtr::fmath::isnan(vtr::fmath::detail::gamma_p_series(1e13, 1e13)));

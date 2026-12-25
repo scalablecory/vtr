@@ -66,7 +66,7 @@ int integer_limit_mismatches() {
   return mismatches;
 }
 
-std::string fixed(double v, int digits) {
+std::string written(double v, int digits) {
   std::vector<char> out(max_fixed_chars(digits));
   const std::size_t n = format_fixed(v, digits, out);
   return {out.data(), n};
@@ -151,41 +151,41 @@ TEST_CASE("an integer that does not fit writes nothing and returns 0") {
 }
 
 TEST_CASE("fixed doubles round to nearest, ties to even, as printf writes them") {
-  CHECK_EQ(fixed(3.14159, 2), "3.14");
-  CHECK_EQ(fixed(2.5, 0), "2"); // ties to even
-  CHECK_EQ(fixed(3.5, 0), "4");
-  CHECK_EQ(fixed(0.5, 0), "0");
-  CHECK_EQ(fixed(1.5, 0), "2");
-  CHECK_EQ(fixed(0.125, 2), "0.12");
-  CHECK_EQ(fixed(0.375, 2), "0.38");
-  CHECK_EQ(fixed(0.15, 1), "0.1"); // 0.1499999999999999944...: not a tie
-  CHECK_EQ(fixed(0.05, 1), "0.1"); // 0.05000000000000000277...
-  CHECK_EQ(fixed(9.995, 2), "9.99");
-  CHECK_EQ(fixed(9.9999, 2), "10.00"); // the carry adds a digit
-  CHECK_EQ(fixed(0.999, 0), "1");
-  CHECK_EQ(fixed(1234.0, 3), "1234.000");
-  CHECK_EQ(fixed(0.0, 2), "0.00");
-  CHECK_EQ(fixed(0.0, 0), "0");
-  CHECK_EQ(fixed(1e-7, 3), "0.000");   // far under the last place
-  CHECK_EQ(fixed(0.0004, 3), "0.000"); // under half of it
-  CHECK_EQ(fixed(0.0006, 3), "0.001"); // over half of it, the first digit past
-  CHECK_EQ(fixed(-1.25, 1), "-1.2");
-  CHECK_EQ(fixed(1e22, 1), "10000000000000000000000.0");
-  CHECK_EQ(fixed(std::numeric_limits<double>::max(), 0),
+  CHECK_EQ(written(3.14159, 2), "3.14");
+  CHECK_EQ(written(2.5, 0), "2"); // ties to even
+  CHECK_EQ(written(3.5, 0), "4");
+  CHECK_EQ(written(0.5, 0), "0");
+  CHECK_EQ(written(1.5, 0), "2");
+  CHECK_EQ(written(0.125, 2), "0.12");
+  CHECK_EQ(written(0.375, 2), "0.38");
+  CHECK_EQ(written(0.15, 1), "0.1"); // 0.1499999999999999944...: not a tie
+  CHECK_EQ(written(0.05, 1), "0.1"); // 0.05000000000000000277...
+  CHECK_EQ(written(9.995, 2), "9.99");
+  CHECK_EQ(written(9.9999, 2), "10.00"); // the carry adds a digit
+  CHECK_EQ(written(0.999, 0), "1");
+  CHECK_EQ(written(1234.0, 3), "1234.000");
+  CHECK_EQ(written(0.0, 2), "0.00");
+  CHECK_EQ(written(0.0, 0), "0");
+  CHECK_EQ(written(1e-7, 3), "0.000");   // far under the last place
+  CHECK_EQ(written(0.0004, 3), "0.000"); // under half of it
+  CHECK_EQ(written(0.0006, 3), "0.001"); // over half of it, the first digit past
+  CHECK_EQ(written(-1.25, 1), "-1.2");
+  CHECK_EQ(written(1e22, 1), "10000000000000000000000.0");
+  CHECK_EQ(written(std::numeric_limits<double>::max(), 0),
            fixed_reference(std::numeric_limits<double>::max(), 0));
-  CHECK_EQ(fixed(5e-324, max_fraction_digits), fixed_reference(5e-324, max_fraction_digits));
+  CHECK_EQ(written(5e-324, max_fraction_digits), fixed_reference(5e-324, max_fraction_digits));
 }
 
 TEST_CASE("fixed doubles keep a negative sign and spell NaN and infinities as printf does") {
-  CHECK_EQ(fixed(-0.0, 1), "-0.0");
-  CHECK_EQ(fixed(-0.001, 2), "-0.00");
-  CHECK_EQ(fixed(-1e-300, 0), "-0");
-  CHECK_EQ(fixed(std::numeric_limits<double>::infinity(), 2), "inf");
-  CHECK_EQ(fixed(-std::numeric_limits<double>::infinity(), 2), "-inf");
-  CHECK_EQ(fixed(std::numeric_limits<double>::quiet_NaN(), 2), "nan");
-  CHECK_EQ(fixed(-std::numeric_limits<double>::quiet_NaN(), 2), "-nan");
+  CHECK_EQ(written(-0.0, 1), "-0.0");
+  CHECK_EQ(written(-0.001, 2), "-0.00");
+  CHECK_EQ(written(-1e-300, 0), "-0");
+  CHECK_EQ(written(std::numeric_limits<double>::infinity(), 2), "inf");
+  CHECK_EQ(written(-std::numeric_limits<double>::infinity(), 2), "-inf");
+  CHECK_EQ(written(std::numeric_limits<double>::quiet_NaN(), 2), "nan");
+  CHECK_EQ(written(-std::numeric_limits<double>::quiet_NaN(), 2), "-nan");
 #ifndef _WIN32 // where printf writes "-nan(ind)"
-  CHECK_EQ(fixed(-std::numeric_limits<double>::quiet_NaN(), 2),
+  CHECK_EQ(written(-std::numeric_limits<double>::quiet_NaN(), 2),
            fixed_reference(-std::numeric_limits<double>::quiet_NaN(), 2));
 #endif
 }
@@ -238,8 +238,8 @@ TEST_CASE("random doubles are written fixed as printf writes them") {
     if (!(v - v == 0))
       continue;
     const int digits = static_cast<int>(rng.next() % 25);
-    if (fixed(v, digits) != fixed_reference(v, digits) && ++mismatches <= 5)
-      CHECK_EQ(fixed(v, digits), fixed_reference(v, digits));
+    if (written(v, digits) != fixed_reference(v, digits) && ++mismatches <= 5)
+      CHECK_EQ(written(v, digits), fixed_reference(v, digits));
   }
   CHECK_EQ(mismatches, 0);
 }
@@ -251,8 +251,8 @@ TEST_CASE("decimal ties at every place round to even, as printf rounds them") {
   for (int n = 1; n <= 20; ++n) {
     for (int k = 1; k < 64; k += 2) {
       const double v = std::ldexp(static_cast<double>(k), -n);
-      if (fixed(v, n - 1) != fixed_reference(v, n - 1) && ++mismatches <= 5)
-        CHECK_EQ(fixed(v, n - 1), fixed_reference(v, n - 1));
+      if (written(v, n - 1) != fixed_reference(v, n - 1) && ++mismatches <= 5)
+        CHECK_EQ(written(v, n - 1), fixed_reference(v, n - 1));
     }
   }
   CHECK_EQ(mismatches, 0);

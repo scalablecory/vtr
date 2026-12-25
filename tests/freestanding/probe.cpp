@@ -44,12 +44,16 @@
 #include <vtr/exec/when_all.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/exec/with_scope.hpp>
+#include <vtr/fmath/single.hpp>
+#include <vtr/fmath/statistics.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/within.hpp>
+#include <vtr/linalg/fit.hpp>
 #include <vtr/parse/feeder.hpp>
+#include <vtr/parse/word.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -57,6 +61,7 @@
 #include <vtr/time/text.hpp>
 #include <vtr/time/timer_heap.hpp>
 #include <vtr/time/timer_queue.hpp>
+#include <vtr/wide/text.hpp>
 
 #if __STDC_HOSTED__
 #error "probe must be compiled freestanding"
@@ -138,16 +143,40 @@ struct pair_kernel {
     return vtr::parse::status::done;
   }
 };
-int bytes_fed() {
-  static vtr::parse::feeder<pair_kernel, 2> feeder;
+// Lines with two bytes at each end, by a parser with a `step`.
+struct line_parser {
+  static constexpr std::size_t lookahead = 2;
+  vtr::parse::decision step(vtr::parse::cursor& text, auto& sink) {
+    if (const auto part = text.until(vtr::parse::any_of<'\r'>); !part.empty()) {
+      sink(part);
+      return word.add(part) ? vtr::parse::decision::next : vtr::parse::decision::failed;
+    }
+    if (!text.has(2))
+      return vtr::parse::decision::need_more;
+    text.skip(2);
+    word.clear();
+    return vtr::parse::decision::done;
+  }
+  bool finish(auto&) { return word.empty(); }
+  vtr::parse::word<8> word;
+};
+template <class Feeder>
+int bytes_fed(Feeder& feeder) {
   int bytes = 0;
   auto count = [&](std::span<const char> part) { bytes += static_cast<int>(part.size()); };
-  for (const std::string_view text : {std::string_view("abc"), std::string_view("d")}) {
+  for (const std::string_view text : {std::string_view("abc\r"), std::string_view("\nd")}) {
     std::span<const char> piece = text;
     while (feeder.feed(piece, count) == vtr::parse::status::done) {
     }
   }
+  if constexpr (requires { feeder.finish(count); })
+    bytes += feeder.finish(count) == vtr::parse::status::done;
   return bytes;
+}
+int bytes_fed() {
+  static vtr::parse::feeder<pair_kernel, 2> pairs;
+  static vtr::parse::feeder<line_parser> lines;
+  return bytes_fed(pairs) + bytes_fed(lines);
 }
 
 // Lists in arenas over a pool and over the default heap.
@@ -160,6 +189,45 @@ int listed(vtr::buffer_pool& pool) {
   return added ? static_cast<int>(numbers.size() + text.size()) : 0;
 }
 } // namespace
+
+// A wide number from a text, back to one, and into a register.
+extern "C" std::size_t vtr_freestanding_wide(const char* digits, std::size_t size) {
+  const auto typed = vtr::wide::from_text<vtr::wide::int256>({digits, size});
+  if (!typed)
+    return 0;
+  return vtr::wide::text(*typed).size() + vtr::wide::to<std::uint32_t>(*typed).value_or(0);
+}
+
+// The three fits, each from points that come one at a time.
+extern "C" double vtr_freestanding_fit(const double* points, std::size_t count) {
+  vtr::linalg::line_fitter line({.typical_miss_below = 2.0});
+  vtr::linalg::polynomial_fitter<2> curve;
+  vtr::linalg::linear_fitter<2> mixture({.through_zero = true});
+  for (std::size_t i = 0; i + 3 <= count; i += 3) {
+    line.add(points[i], points[i + 1]);
+    curve.add(points[i], points[i + 1], points[i + 2]);
+    mixture.add({points[i], points[i + 1]}, points[i + 2]);
+  }
+  const auto straight = line.fit();
+  const auto bent = curve.fit();
+  const auto mixed = mixture.fit();
+  return straight && bent && mixed ? (*straight)(1) + bent->coefficient(2) + (*mixed)(1, 2) : 0.0;
+}
+
+// Every function for float, and the two answers of statistics.
+extern "C" float vtr_freestanding_single(float x, float y) {
+  namespace m = vtr::fmath;
+  const float roots = m::sqrtf(x) + m::cbrtf(x) + m::hypotf(x, y);
+  const float powers = m::expf(x) + m::expm1f(x) + m::powf(x, y);
+  const float logs = m::logf(x) + m::log1pf(x);
+  const float circle = m::sinf(x) + m::cosf(x) + m::tanf(x);
+  return roots + powers + logs + circle + m::asinf(x) + m::acosf(x) + m::atanf(x) + m::atan2f(y, x);
+}
+extern "C" double vtr_freestanding_statistics(const unsigned (&counts)[4]) {
+  const auto luck = vtr::fmath::chi2_test(counts, {9, 3, 3, 1});
+  const auto share = vtr::fmath::share_interval(counts[0], counts[1]);
+  return luck && share ? luck->p_value + share->from + vtr::fmath::tan(share->to) : 0.0;
+}
 
 extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;

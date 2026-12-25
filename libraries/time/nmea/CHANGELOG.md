@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `writer.hpp` writes its numbers with `charconv::digits`; the sentences are the same.
+  Usage guide unchanged: nothing that a caller sees has changed.
 - `receiver`, in a header of its own: where the receiver is and what time it is, each with
   how good that is, from the bytes, the machine's clock and the pulse (decision 0249).
   `nmea` depends on `core`, `time` and `timebase` for it. Known hazard: a receiver that is

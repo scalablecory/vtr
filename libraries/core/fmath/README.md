@@ -14,14 +14,21 @@ errno, no global state, no allocation; every iteration bounded; NaN outside each
 except that the chi-squared functions take a negative x as 0. [USAGE.md](USAGE.md) shows
 it in use.
 
+- `vtr/fmath/angles.hpp`, which `fmath.hpp` includes: `tan`, `asin` and `acos`.
+- `vtr/fmath/single.hpp`: C's functions for `float`, in whole-number arithmetic: `sqrtf`,
+  `cbrtf`, `hypotf`, `expf`, `expm1f`, `logf`, `log1pf`, `powf`, `sinf`, `cosf`, `tanf`,
+  `asinf`, `acosf`, `atanf`, `atan2f` (decision 0253).
+- `vtr/fmath/statistics.hpp`: `chi2_test` and `share_interval`, whose
+  answers are optional.
+
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
 double, and `sqrt` against the hardware's correctly rounded square root; the same on
 x86-64-v3 with FMA, `linux-fma`). One metric for every ulp bound below: the distance in
 ulps from the correctly rounded result (the reference rounded to double), which is what
-the tests check. Against the exact value the error can be up to half an ulp more;
-measured that way (review M3T-14): `atan2` 1.39 (the quotient's rounding;
-y = 0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.47, `log1p` 1.50;
-`log` is checked against the exact value directly (0.511 ulp).
+the tests check. Against the exact value the error can be up to half an ulp more; measured
+that way (review M3T-14): `atan2` 1.39 (the quotient's rounding; y =
+0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.65 (near 1.039), `log1p`
+1.50; `log` is checked against the exact value directly (0.511 ulp).
 
 | Function | Accuracy |
 |---|---|
@@ -38,6 +45,22 @@ y = 0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.47, `log1p` 1.5
 | `cbrt`, `hypot` | within 1 ulp, subnormals and the whole range included |
 | `sin`, `cos` | within 1 ulp for every finite argument (sampled log-uniformly, plus the doubles nearest k pi/2 for every k below 667000 checked against mpmath, worst 0.47 ulp, and Kahan's hardest case) |
 | `atan`, `atan2` | within 1 ulp; `atan2`'s signed zeros and infinities as Annex F |
+| `tan` | within 1 ulp of the exact value for every finite argument (sampled as `sin`, and next to the first 100,000 quarter turns; worst 0.82) |
+| `asin`, `acos` | within 1.3 ulp of the exact value (a million random arguments, most of them small or next to the ends; worst 1.14 and 1.22) |
+
+The functions for `float`, in units of the last place of a `float`, against the exact
+value. Those of one argument were compared with `long double` at every `float` there is
+(`tests/fmath_single_all.cpp`, 2026-12-25), the others at 500,000 pairs in the test:
+
+| Function | Worst |
+|---|---|
+| `sqrtf` | correctly rounded |
+| `logf`, `log1pf` | 0.51 |
+| `cbrtf`, `expf`, `sinf`, `cosf`, `tanf` | 0.53 |
+| `expm1f` | 0.55 |
+| `asinf`, `acosf`, `atanf` | 0.65 |
+| `powf`, `hypotf` | 0.54, 0.51 |
+| `atan2f` | 0.65 (0.61 among the pairs, but `atan2f(x, 1)` is `atanf(x)`) |
 
 The references are glibc's long double functions rounded to double, not its double
 ones: glibc's double `cos` is 8 ulp off at 0x1.6ac5b262ca1ffp+849 (mpmath at 8000 bits
@@ -75,14 +98,28 @@ and `cos` by Cody-Waite reduction with pi/2 in four parts (152 bits) below 2^19 
 Payne-Hanek above (a 192-bit window of a 1280-bit 2/pi table, recomputed in the test
 from Machin's formula), then Taylor kernels on the double-double remainder; `atan` by
 reduction about 1/2, 1, 3/2 and infinity and an odd series. Series coefficients are
-constexpr tables, so no division runs per term.
+constexpr tables, so no division runs per term. `tan` is the quotient of `sin`'s and
+`cos`'s double-double sums, and `asin` and `acos` take `atan` of such a quotient. The
+functions for `float` take the number apart, evaluate one polynomial (Chebyshev's, from
+`tests/single_coefficients.py`) with products of 32 bits, and round once; angles are
+reduced with 96 of the 224 bits of 2/pi that a `float` can need.
 
 Examples: `examples/fmath_first.cpp` (a dimmer's table, computed by the compiler),
-`examples/fmath_dice.cpp` (a chi-squared test), `examples/fmath_poll.cpp` (Wilson's
-interval of a share).
+`examples/fmath_tilt.cpp` (a spirit level, in `float`), `examples/fmath_dice.cpp` (a
+chi-squared test), `examples/fmath_kicks.cpp` (the same against a formula),
+`examples/fmath_poll.cpp` (Wilson's interval of a share).
 
 Untrusted input: none (numbers, not bytes).
 Footprint gate: `fmath_footprint`.
+
+## Files
+- `include/vtr/fmath/fmath.hpp`: the functions for `double` and the distributions.
+- `include/vtr/fmath/sqrt.hpp`: `sqrt` and the classification of doubles alone.
+- `include/vtr/fmath/angles.hpp`: `tan`, `asin`, `acos`.
+- `include/vtr/fmath/statistics.hpp`: `chi2_test`, `share_interval`.
+- `include/vtr/fmath/single.hpp`: the functions for `float`.
+- `include/vtr/fmath/detail/single_impl.hpp`,
+  `include/vtr/fmath/detail/single_tables.hpp`: their bodies and coefficients.
 
 ## Ownership, cancellation, allocation
 Pure functions. No allocation.
@@ -103,20 +140,22 @@ Pure functions. No allocation.
   any binary that calls `gamma_p`, `gamma_q` or the chi-squared functions).
 
 ## Known hazards
-- **Contraction changes the results.** The accuracy above holds when the compiler does
-  not fuse multiplies and adds on its own. vtr builds with `-ffp-contract=off`; a consumer
-  built with FMA enabled (`-march=x86-64-v3`, any AArch64) and the compiler's default
-  contraction gets different results: measured, `pow` reaches 2 ulp, `cbrt` 0.76 ulp, and
-  run time disagrees with constant evaluation. Compile code that includes `fmath` with
-  `-ffp-contract=off` (review 2026-12-09, C-FMA1). The library's own explicit FMA
-  (`two_prod`) does not change results.
+- **Contraction changes the last digits.** vtr builds with `-ffp-contract=off`. A consumer
+  with FMA enabled (`-march=x86-64-v3`, any AArch64) whose compiler joins multiplies and
+  adds gets results within the bounds above (`fmath_contracted_test`), but other last bits
+  than another machine, or than constant evaluation. For equal bits compile with
+  `-ffp-contract=off` (review 2026-12-09, C-FMA1). The functions for `float` are the same
+  either way, and so is the library's own explicit FMA (`two_prod`).
+- **`-ffast-math` gives wrong results,** also from the functions for `float`: checks for a
+  NaN are removed and subnormal numbers become 0 (`log1pf` below -1 was a finite number
+  with GCC 14).
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
 ## Not supported
-Single precision, `tan`, `asin`, `acos`, the gamma function of negative
-arguments, the beta and t distributions (not needed yet), rounding modes other than
-round to nearest.
+The gamma function of negative arguments, a test for the difference between two shares
+(decision 0253, "Not now"), the beta and t distributions (not needed yet),
+the distributions for `float`, rounding modes other than round to nearest.
 
 ## Verification
 `fmath_test` (also in `linux-fma`) checks the accuracy table above against long double
@@ -126,6 +165,13 @@ underflow boundaries) and constant evaluation; results are the same bit for bit 
 hardware FMA and with Clang. The per-test evidence is in `tests/README.md`; the mutation
 specs are in `tests/mutations.json`. It is not built for Windows, whose long double is a
 double; the example and the benchmark run there.
+
+`fmath_single_test` (6 cases) compares the functions for `float` with `long double`, each
+special value with each, and constants with run time; `fmath_angles_test` (3 cases) does
+so for `tan`, `asin` and `acos`; `fmath_statistics_test` (8 cases) compares with exact
+tails and checks each question without an answer. `fmath_contracted_test` runs the
+accuracy tests for `double` where the compiler joins multiplies and adds (`linux-fma`,
+`linux-aarch64`).
 
 `fmath_sqrt_test` (4 cases) compares the two evaluations of `sqrt` bit for bit: run time
 against 600 results computed by the compiler, the integer root against the instruction
@@ -163,4 +209,5 @@ a square root takes longer than an addition, so times fall by less):
 | `fmath: chi2_quantile(0.975, nu)` | 31,197.6 | 19,565.0 |
 | `ntp: full client takes a reply` (`ntp_bench`) | 24,051.6 | 8,383.7 |
 
-The table of times has no run with the instruction yet.
+The table of times has no run with the instruction yet, nor of `tan`, `asin` and the
+functions for `float`, which the benchmark has.

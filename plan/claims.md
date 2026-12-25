@@ -197,11 +197,13 @@ Claude's reading, the protocol both leads follow:
   their guides ask for, decision 0252 first. Additions beside what is there: no call that
   your files use changes or goes without a question here, and `hello_web`'s size is
   measured. Not `log`.
-- **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
-  `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
+- **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
+  `libraries/net/uri`, `field-coding` and `web-json`: the calls that their guides ask for,
+  decision 0255 first. Additions beside what is there: no call that `http`, `web` or
+  hello-web uses changes or goes without a question here.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. The rest of 13d stays
-  free. The next free decision number is 0255.
+  free. The next free decision number is 0256.

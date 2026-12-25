@@ -258,6 +258,11 @@ constexpr nnls_result<M, N> nnls(const matrix<M, N>& a, const vector<M>& b) noex
     return result;
   }
   result.x = answer;
+  // The columns are independent if lstsq can take all of them at once. What it answers then
+  // is not x, so neither is what it says of `finite`.
+  passive.fill(true);
+  result.full_rank = subproblem(answer);
+  result.finite = true;
   return result;
 }
 

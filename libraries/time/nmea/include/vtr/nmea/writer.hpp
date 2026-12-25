@@ -237,10 +237,9 @@ private:
   // `v` with at least `n` digits (1 <= n <= 19), leading zeros first; every caller's `v`
   // has at most `n`, so the field is exactly `n` wide.
   constexpr void put_digits(std::uint64_t v, std::uint8_t n) noexcept {
-    char tmp[charconv::max_integer_chars<std::uint64_t>] = {};
-    const std::size_t length = charconv::format_integer(v, tmp, n);
-    for (std::size_t i = 0; i < length; ++i)
-      put(tmp[i]);
+    const auto digits = charconv::digits(v, n);
+    for (const char c : digits.view())
+      put(c);
   }
   static constexpr std::uint64_t pow10(std::uint8_t n) noexcept {
     std::uint64_t p = 1;

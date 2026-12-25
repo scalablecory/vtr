@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Checks charconv's double conversions against exact rational arithmetic
+"""Checks charconv's double and float conversions against exact rational arithmetic
 (`tools/reference/exact_double.py`), not glibc: every power of ten that they are made
-with; to_double on midpoints between doubles
-(the tie, cut short, one unit over and under, up to 900 digits) at every binary exponent,
-random texts and the overflow edge; format_double's round trip and shortness (as many
-significant digits as Python's repr, dtoa's shortest, and as near); format_fixed's
-digits, ties to even.
+with; to_double on midpoints between doubles (the tie, cut short, one unit over and under,
+up to 900 digits) at every binary exponent, random texts and the overflow edge; to_float on
+the same; format_double's round trip and shortness (as many significant digits as Python's
+repr, dtoa's shortest, and as near); format_fixed's digits, ties to even.
 
     exact_oracle.py [EMULATOR...] PROBE
         PROBE: charconv_exact_probe.cpp built against charconv; EMULATOR: what runs it
@@ -115,6 +114,50 @@ def check_reads(probe, rng):
     return bad
 
 
+def float_text_bits(text):
+    """The bits of the float nearest a decimal text; None past the largest one."""
+    value = exact.text_value(text)
+    sign = 1 << 31 if text.startswith("-") else 0
+    value = abs(value)
+    if value == 0:
+        return sign
+    e = value.numerator.bit_length() - value.denominator.bit_length()
+    if Fraction(2) ** e > value:
+        e -= 1
+    q = max(e - 23, -149)  # the last bit's exponent
+    # round() takes a tie to the even number; a carry goes on into the exponent.
+    bits = ((q + 149) << 23) + round(value / Fraction(2) ** q)
+    return None if bits >= 0x7F800000 else sign | bits
+
+
+def check_float_reads(probe, rng):
+    """to_float on the middles between floats at every exponent, and on random texts."""
+    texts = []
+    lengths = (8, 9, 10, 17, 18, 19, 20, 21, 25, 30, 38, 45, 60, 61, 100)
+    samples = [biased << 23 | rng.getrandbits(23) for biased in range(255) for _ in range(8)]
+    for bits in samples + [0, 1, 2, 0x7FFFFF, 0x800000, 0x7F7FFFFF]:
+        biased = max(bits >> 23, 1)
+        mantissa = bits - ((biased - 1) << 23)  # with the bit that is not stored
+        middle = (2 * mantissa + 1) * Fraction(2) ** (biased - 151)
+        texts += around(middle, lengths)
+    for _ in range(20000):
+        n = rng.choice([1, 2, 5, 8, 9, 12, 17, 19, 20, 25, 60])
+        d = str(rng.randint(1, 9)) + "".join(rng.choice("0123456789") for _ in range(n - 1))
+        texts.append(text_of(d, rng.randint(-50, 40), rng.random() < 0.5))
+    texts += [str(2 * k + 1) for k in range(1 << 23, (1 << 23) + 200)]  # ties of 8 digits
+    texts += ["0", "-0", "-1e-400", "1e400", "1e-46"]
+    bad = 0
+    for t, got in zip(texts, run(probe, ["r " + t for t in texts])):
+        want = float_text_bits(t)
+        expect = "E 2" if want is None else "B %08x" % want
+        if got != expect:
+            bad += 1
+            if bad <= 10:
+                print("float:", t[:60], "length", len(t), "got", got, "want", expect)
+    print("floats read:", len(texts), "mismatches:", bad)
+    return bad
+
+
 def check_formats(probe, rng):
     bits_list = []
     for _ in range(30000):
@@ -178,7 +221,7 @@ def main():
     probe = sys.argv[1:]
     rng = random.Random(20261215)
     bad = (check_powers(probe) + check_reads(probe, rng) + check_formats(probe, rng)
-           + check_fixed(probe, rng))
+           + check_fixed(probe, rng) + check_float_reads(probe, rng))
     return 1 if bad else 0
 
 
