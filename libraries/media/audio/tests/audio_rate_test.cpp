@@ -185,11 +185,17 @@ TEST_CASE("to_rate: a callback may call process and end each time, wherever the 
 }
 TEST_CASE("to_rate: a sound that begins before the last one has ended has nothing of it") {
   const auto in = noise(3000, 0.3F); // so that the limiter has nothing to come back from
-  audio::chain fresh{audio::mono(44100), to_rate(48_kHz), audio::limiter{}}, used = fresh;
-  std::vector<float> block(1000);
-  REQUIRE(used.process(noise(1500, 0.3F), block).given == 1000);
-  CHECK_EQ(used.end(std::span(block).first(10)), std::size_t{10});
-  CHECK(convert(used, in, 100, 100) == convert(fresh, in, 100, 100));
+  const auto check = [&](const auto& made) {
+    auto fresh = made, used = made;
+    std::vector<float> block(1000);
+    REQUIRE(used.process(noise(1500, 0.3F), block).given == 1000);
+    CHECK_EQ(used.end(std::span(block).first(10)), std::size_t{10});
+    CHECK(convert(used, in, 100, 100) == convert(fresh, in, 100, 100));
+    CHECK_EQ(used.needed(480), made.needed(480)); // after its end it is as if it were new
+  };
+  check(audio::chain{audio::mono(44100), to_rate(48_kHz), audio::limiter{}});
+  // Here the ten frames are from before the change of the rate has been told of the end.
+  check(audio::chain{audio::mono(44100), audio::limiter{}, to_rate(48_kHz), audio::limiter{}});
 }
 TEST_CASE("to_rate: the same rate changes no bit, and an empty sound stays empty") {
   const auto in = noise(2000);

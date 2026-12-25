@@ -55,11 +55,10 @@ std::vector<std::vector<float>> hard(double rate) {
 TEST_CASE("limiter: no sample is over the ceiling, nor what the meter finds between them") {
   for (const double rate : {10000., 44100., 48000., 96000., 192000.})
     for (const audio::decibels ceiling : {audio::decibels(-1), audio::decibels(-20)}) {
-      const float most = static_cast<float>(ceiling.factor());
       for (const auto& sound : hard(rate)) {
         auto held = recording(rate, sound);
         REQUIRE(audio::apply(held, limiter{.ceiling = ceiling}));
-        CHECK(signals::peak(held.samples) <= static_cast<double>(most));
+        CHECK(signals::peak(held.samples) <= ceiling.factor());
         const double peak = audio::true_peak_of(held).value;
         CHECK(peak <= ceiling.value + (rate > 10000 ? 0.01 : 0.03));
         CHECK(peak > ceiling.value - 0.3); // and it is used
@@ -67,7 +66,9 @@ TEST_CASE("limiter: no sample is over the ceiling, nor what the meter finds betw
     }
 }
 TEST_CASE("limiter: a sound below its ceiling comes out bit for bit, only later") {
-  const auto in = tone(48000, 1000, 0.8, 5000, 2);
+  auto in = tone(48000, 1000, 0.8, 5000, 2);
+  for (std::size_t i = 1; i < in.size(); i += 2)
+    in[i] *= -0.5F; // so that the right channel is another sound
   audio::chain out{audio::stereo(48000), limiter{}};
   CHECK_EQ(out.delay(), std::size_t{88}); // 16 and 1.5 ms
   auto late = in;

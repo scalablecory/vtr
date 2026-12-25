@@ -151,10 +151,11 @@ all three     -17.4 LUFS, peak  -1.0 dB, 48000 samples a second
 
 Over 0 dB a loudspeaker crackles. `limiter` hears each peak before it comes, and turns the
 sound down for that moment and no longer: the words keep their loudness, and the clap
-keeps its form. No sample is above the ceiling, nor is the curve between two samples (true
-peak, as BS.1770 counts it). A meter that looks closer than the standard asks can find
-0.06 dB more, and 1.3 dB in noise that goes up to half of the rate. The limiter belongs at
-the end: what is made louder after it is over the ceiling again.
+keeps its form. (The 1.4 dB between -16 and -17.4 were the claps' own.) No sample is above
+the ceiling, nor is the curve between two samples (true peak, as BS.1770 counts it). A
+meter that looks closer than the standard asks can find 0.06 dB more, and 1.3 dB in noise
+that goes up to half of the rate. The limiter belongs at the end: what is made louder
+after it is over the ceiling again.
 
 `to_rate` makes the samples for another rate, any from 1 to 4,000,000. Up to 20 kHz a
 pitch is as loud as before, and nothing comes along that anybody could hear:

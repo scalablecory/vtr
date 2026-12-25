@@ -105,6 +105,10 @@ TEST_CASE("wav file: a sound is loaded at the rate that the program has, with ev
     for (std::size_t i = 200 * channels; i < 4600 * channels; ++i)
       off = std::max(off, std::fabs(static_cast<double>(song->samples[i] - right.samples[i])));
     CHECK(off < 1e-6);
+    // To its end, where the tone breaks off and so swings a little.
+    for (std::size_t i = 4600 * channels; i < 4790 * channels; ++i)
+      off = std::max(off, std::fabs(static_cast<double>(song->samples[i] - right.samples[i])));
+    CHECK(off < 0.05);
   }
   const auto what = ramp(1000, 2);
   REQUIRE(wav::save(here / "a.wav", what));

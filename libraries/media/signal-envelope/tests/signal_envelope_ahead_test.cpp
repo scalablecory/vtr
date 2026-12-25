@@ -33,7 +33,7 @@ TEST_CASE("ahead: no frame ever gets more than it may have") {
       for (double& one : most) {
         bits = bits * 1664525 + 1013904223;
         if (bits % 97 == 0) // seldom enough that the gain comes back between two of them
-          one = static_cast<double>(bits >> 8) / 0x1p24;
+          one = static_cast<double>(bits >> 8) / 0x1.1p24; // no whole number of the ring's steps
       }
       ahead<> gain(rate, how);
       const auto made = gains(gain, most);

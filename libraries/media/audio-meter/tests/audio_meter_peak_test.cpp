@@ -207,6 +207,13 @@ TEST_CASE("frame peak: what true_peak finds, at the frame that it belongs to") {
     CHECK(std::fabs(decibels::of(highest).value - peak_of(rate, sound)) < 1e-9);
     // Between this sample and one of its neighbours.
     CHECK(at == 1000 + frame_peak<2>::late || at == 999 + frame_peak<2>::late);
+
+    // A click in silence is highest at its own sample: that frame, and no other.
+    frame_peak click(stereo(rate));
+    for (std::size_t i = 0; i < 100; ++i) {
+      const double size = click.follow(std::array{i == 40 ? 0.9 : 0.0, 0.0});
+      CHECK_EQ(size == 0.9, i == 40 + frame_peak<2>::late);
+    }
   }
 }
 
