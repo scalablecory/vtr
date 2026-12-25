@@ -1,47 +1,44 @@
 // Which card is in the slot of a Raspberry Pi 3, without an operating system? A start-up of your
-// own calls it, with the memory from 0x3f00'0000 on mapped as device memory.
+// own calls it once, with the memory from 0x3f00'0000 on mapped as device memory and the caches on.
 #include "card_report.hpp"
 
 #include <vtr/aarch64/aarch64.hpp>
-#include <vtr/bcm2835/gpio.hpp>
-#include <vtr/bcm2835/pins.hpp>
 #include <vtr/core/failure.hpp>
-#include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
-#include <vtr/regs/regs.hpp>
-#include <vtr/sdhci/sdhci.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/on_line.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/raspberry_pi/board.hpp>
+#include <vtr/raspberry_pi/card_slot.hpp>
 
 // guide: pi
-namespace pi = vtr::bcm2835;
-using registers = vtr::regs::mmio_bus<>;
-using slot_type = vtr::sdhci::host<vtr::sdhci::bcm2835_emmc<registers>>;
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
 
-struct no_sleep { // the loop asks the slot again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
 };
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-vtr::task<void> look(slot_type& slot, vtr::exec::executor& loop, bool& good) {
-  vtr::sd::card card(slot, loop);
-  good = co_await report(card, &vtr::aarch64::print);
+template <class Slot>
+vtr::task<void> look(Slot& slot, vtr::exec::executor& time, bool& good) {
+  vtr::sd::card card(slot, time);
+  good = co_await report(card, &hw::print);
 }
 
-// `clock_hz` is the clock that drives the controller. The Pi's firmware knows it.
-bool card_in_pi(std::uint32_t clock_hz) {
-  // The slot's six wires go to one of the chip's two controllers.
-  pi::gpio_bank<registers> pins(registers(0x3f20'0000));
-  if (!pi::route(pins, pi::pin_groups::card_sdhci))
+// The start-up has bound pi::card_interrupt to line 0 of `interrupts`.
+bool card_in_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  pi::card_slot slot(board); // a vtr::sdhci::host, with what the Pi's needs
+  try {
+    slot.start();
+  } catch (const vtr::failure& e) {
+    hw::print("the card slot: %s\n", e.what());
     return false;
-
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  slot_type slot;
-  if (!slot.init(registers(0x3f30'0000), vtr::time::clock_ref(clock),
-                 {.base_clock_hz = clock_hz, .card_detect_broken = true}))
-    return false;
-  no_sleep idle;
+  }
+  vtr::exec::on_line slot_line(interrupts, 0, slot);
   bool good = false;
-  vtr::exec::run(loop, look(slot, loop, good), idle, slot);
+  vtr::exec::run(time, look(slot, time, good), idle, interrupts, slot_line);
   return good;
 }
 // guide: end

@@ -268,6 +268,11 @@ template <class Gate>
 bool bind_level_spi(exec::basic_interrupt_source<Gate>&, std::uint32_t id, unsigned line) noexcept {
   return detail::bind_wired(id, line, /*edge=*/false);
 }
+// Either kind, for a platform that takes the program's source itself, with a gate that opens a
+// level-sensitive line (bind_irq of aarch64-kernel).
+inline bool bind_checked_spi(std::uint32_t id, unsigned line, bool edge) noexcept {
+  return detail::bind_wired(id, line, edge);
+}
 
 // The blocking event source for the run loop: arms the virtual timer at the deadline and
 // waits for an interrupt (WFI). Returns at once if a device line is already pending.

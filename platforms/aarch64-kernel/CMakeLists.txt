@@ -357,7 +357,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ${guides}/i2c/examples/i2c_pi.cpp ${guides}/spi/examples/spi_pi.cpp
     ${guides}/gpio/examples/gpio_pi.cpp ${guides}/usb/examples/usb_pi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../hal/bcm2835/examples/bcm2835_mast_pi.cpp
-    DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor gpio i2c pools spi usb)
+    DEPS aarch64-kernel aarch64 bcm2835 executor gpio i2c pools raspberry-pi spi usb)
   string(REPEAT "sendkey v\\nsendkey t\\nsendkey r\\n" 20 guides_typed)
   vtr_qemu_test(NAME kernel_guides_raspi3b_qemu IMAGE kernel_guides_pi_demo TIMEOUT 60
     ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
@@ -370,7 +370,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "guides: usb: vtr was typed" "guides pi demo ok")
   # The image code of sdhci's usage guide, with a card of 4 MiB in the slot and without one.
   vtr_kernel_image(NAME kernel_guides_sd_demo SOURCES demo/guides_sd_demo.cpp
-    ${hal_guides}/sdhci/examples/sdhci_pi.cpp DEPS aarch64-kernel aarch64 bcm2835 executor sd sdhci)
+    ${hal_guides}/sdhci/examples/sdhci_pi.cpp DEPS aarch64-kernel aarch64 executor raspberry-pi sd)
   vtr_qemu_test(NAME kernel_guides_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
     ARGS ${raspi3b} --sd-pattern 4
     EXPECT "QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz" "guides sd demo ok")
@@ -379,12 +379,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   # The image code of dwc2's usage guide: a hub, as a Pi 3B has, with a keyboard and a stick.
   vtr_kernel_image(NAME kernel_guides_usb_demo SOURCES demo/guides_usb_demo.cpp
     ${hal_guides}/dwc2/examples/dwc2_pi.cpp
-    DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor pools usb)
+    DEPS aarch64-kernel aarch64 executor pools raspberry-pi usb)
   vtr_qemu_test(NAME kernel_guides_usb_qemu IMAGE kernel_guides_usb_demo TIMEOUT 60
     ARGS ${raspi3b} ${stick_file} 64 --device usb-hub,port=1 --device usb-kbd,port=1.3
     --device usb-storage,drive=d0,port=1.4
     EXPECT "socket 3: 0627:0001, a keyboard" "socket 4: 46f4:0001, a stick or a disk"
     "guides usb demo ok")
+  # The board code of raspberry-pi's usage guide: the card in the slot, and a line that is typed
+  # on a keyboard behind a hub, "bye" and Enter, again and again until it was read.
+  vtr_kernel_image(NAME kernel_guides_desk_demo SOURCES demo/guides_desk_demo.cpp
+    ${hal_guides}/raspberry-pi/examples/raspberry_pi_desk.cpp
+    DEPS aarch64-kernel aarch64 executor pools raspberry-pi sd usb)
+  string(REPEAT "sendkey b\\nsendkey y\\nsendkey e\\nsendkey ret\\n" 20 guides_bye)
+  vtr_qemu_test(NAME kernel_guides_desk_qemu IMAGE kernel_guides_desk_demo TIMEOUT 60
+    ARGS ${raspi3b} --sd-pattern 4 --device usb-hub,port=1 --device usb-kbd,port=1.3
+    --monitor --input "\\x01c${guides_bye}\\x01c" --input-after "the card: QEMU"
+    EXPECT "the card: QEMU!, 4 MB" "typed: bye" "guides desk demo ok")
   # The board code of cadence's usage guide, on QEMU's own network of a router and a name server.
   vtr_kernel_image(NAME kernel_guides_cadence_demo SOURCES demo/guides_cadence_demo.cpp
     ${hal_guides}/cadence/examples/cadence_board.cpp

@@ -1,6 +1,6 @@
-// What card.hpp's e1000::card is made of: the register bus and the waits that it gives its
-// nic_device, and the bodies of its member functions. Their declarations and contracts are in
-// `../card.hpp`, which includes this file at its end.
+// What card.hpp's e1000::card is made of: the waits that it gives its nic_device, and the bodies
+// of its member functions. Their declarations and contracts are in `../card.hpp`, which includes
+// this file at its end.
 #pragma once
 
 #include <vtr/e1000/card.hpp>
@@ -102,7 +102,9 @@ bool card<Chip, Pc, T>::look() noexcept {
     ++dev_.stats_.removals;
   } else if ((function.template read<std::uint32_t>(reg::rctl::offset) & bits::rctl_en) != 0) {
     return true; // and what the cable does is link_changed()'s to tell
-  } // else it was reset, and does not receive any more
+  } else {
+    dev_.around_.end_dma(); // it was reset, and nobody knows by whom or to what end
+  }
   dev_.failed_ = true;
   dev_.ready_ = false;
   dev_.link_up_ = false;

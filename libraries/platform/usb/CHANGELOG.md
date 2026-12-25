@@ -13,7 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the first stick.
 - `usb::keyboards` (`vtr/usb/keyboards.hpp`, decision 0246): a taker that is every keyboard
   that is plugged in, as one queue of keys. Under it, `hid::keyboard::run(stop, buffer,
-  read)` takes a buffer of the caller's, and calls it after each report.
+  read)` takes a buffer of the caller's, and calls it after each report. The guide's
+  keyboards are these, on a Raspberry Pi over `raspberry-pi`.
 - `msc::disk::present(limit)`: whether the device still answers. `usb::stick` asks it after
   a request that failed, so an error of a stick that is plugged in is told at once.
 - `hub_watcher`: a port that gets no memory no longer holds up the hub's other ports.

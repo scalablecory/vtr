@@ -376,6 +376,21 @@ task<void> pulled_out(bench<Chip>& b) {
   CHECK_EQ(b.start().words, "");
 }
 
+// A card that was out has no address, and only the place where it was knows the one it had.
+template <class Chip>
+task<void> goes_to_another_place(bench<Chip>& b) {
+  b.pc.add();
+  CHECK_EQ(b.start().words, "");
+  b.pc.pull(1);
+  b.pc.plug(1);
+  const ended how = b.start(b.pc.place(1));
+  CHECK_EQ(how.words, pci::describe(pci::open_error::unreachable));
+  CHECK(how.code == errc::unsupported);
+  b.clean();
+  CHECK_EQ(b.start().words, "");
+  co_return;
+}
+
 template <class Chip>
 task<void> pulled_out_while_it_sends(bench<Chip>& b) {
   CHECK_EQ(b.start().words, "");
@@ -428,7 +443,7 @@ task<void> stops(bench<Chip>& b) {
   start_detached(keep(b.receive(stop.token()), canceled));
   co_await b.sleep(milliseconds(10));
   stop.request_cancel();
-  co_await b.sleep(microseconds(1));
+  co_await b.sleep(e1000::status_period * 2); // nothing else wakes the program
   REQUIRE(canceled.has_value());
   CHECK(canceled->code == errc::canceled);
   CHECK(canceled->kind == thrown::none);
@@ -525,6 +540,7 @@ WITH_BOTH("a start that fails half way says why, holds nothing, and the next one
 WITH_BOTH("a line that never fires makes a frame a second late at most", line_is_dead)
 WITH_BOTH("a line that two cards share", line_is_shared)
 WITH_BOTH("pulled out while a receive waits, and back", pulled_out)
+WITH_BOTH("another card does not get the address of the last one", goes_to_another_place)
 WITH_BOTH("pulled out while it sends", pulled_out_while_it_sends)
 WITH_BOTH("a reset that nobody asked for ends the receive", reset_by_itself)
 WITH_BOTH("a receive that is canceled, a shutdown, and one that the card does not follow", stops)

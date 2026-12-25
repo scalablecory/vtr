@@ -1,0 +1,9 @@
+[
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "  refused_ = true;", "to": "  refused_ = false;", "test": "usb_keyboards_test", "why": "a keyboard without memory is offered again"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "    if (one.at == at)", "to": "    if (one.at == at || true)", "test": "usb_keyboards_test", "why": "only the keyboard that is gone ends"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "    if (!event->pressed)", "to": "    if (!event->pressed && false)", "test": "usb_keyboards_test", "why": "a release is no key"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "    if (count_ == room) {", "to": "    if (count_ == room && false) {", "test": "usb_keyboards_test", "why": "a full queue keeps the oldest"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "  if (count_ != 0 && waiter_ != nullptr)", "to": "  if (count_ != 0 && waiter_ != nullptr && false)", "test": "usb_keyboards_test", "why": "a key wakes the one that waits"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "  if (waiter_ != nullptr)\n    co_return", "to": "  if (waiter_ != nullptr && false)\n    co_return", "test": "usb_keyboards_test", "why": "one wait at a time"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/keyboards_impl.hpp", "from": "event->ascii, from.at}", "to": "event->ascii, {}}", "test": "usb_keyboards_test", "why": "a key says from which keyboard it is"}
+]

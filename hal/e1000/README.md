@@ -215,7 +215,7 @@ the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx in
   contract, ring wrap and full rings, receive errors and forged write-backs, DMA refusals,
   small caller leases, the interrupts and link changes, shutdown with buffers in flight, a
   removed device (STATUS all ones), and the PCI probe.
-- `e1000_card_test`: 26 cases of `card` over `sim_pc`, 12 of them on each chip: nobody
+- `e1000_card_test`: 28 cases of `card` over `sim_pc`, 13 of them on each chip: nobody
   there, a start that fails half way, no interrupts, a line that never fires or that two
   cards share, a card pulled out or reset while it receives or sends, cancellation and
   shutdown.

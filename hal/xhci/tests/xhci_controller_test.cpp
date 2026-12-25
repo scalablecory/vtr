@@ -161,6 +161,7 @@ task<void> use(bench& b, Stick& stick, std::byte value) {
 task<void> all_works(bench& b) {
   CHECK_EQ(b.start().words, "");
   CHECK(b.usb.ready());
+  CHECK(b.usb.next_deadline() == time::instant::max()); // the processor may sleep
   usb::stick stick(b.usb, b.time);
   start_detached(watch(b, stick));
   co_await b.sleep(seconds(2));
@@ -171,6 +172,8 @@ task<void> all_works(bench& b) {
   start_detached(b.typing.read(report));
   co_await b.sleep(seconds(3));
   CHECK(!report);
+  CHECK(b.usb.next_deadline() - b.time.now() ==
+        (b.options.interrupt ? xhci::status_period : xhci::poll_period));
   b.keyboard.type(0x04);
   co_await b.sleep(seconds(1));
   REQUIRE(report.has_value());

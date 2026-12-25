@@ -41,4 +41,4 @@ foreach(example dwc2_keys dwc2_faults)
 endforeach()
 # Booted by kernel_guides_usb_qemu (platforms/aarch64-kernel).
 vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp
-  DEPS dwc2 executor pools bcm2835 aarch64 machine regs usb BOARD aarch64)
+  DEPS dwc2 executor pools raspberry-pi aarch64 usb BOARD aarch64)

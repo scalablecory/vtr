@@ -43,7 +43,7 @@
 // that reports a fatal status (CSTS.CFS) or disappears (CSTS all ones) is found by
 // check_device(). Both shut the controller down (CC.SHN, bounded), disable it (bounded),
 // and then always turn off its DMA (registers::stop_dma: PCI bus mastering), before any
-// buffer in flight is given back; init turns it on (start_dma).
+// buffer in flight is given back; the start turns it on (start_dma).
 //
 // Ordering (decision 0095, vtr/barrier/dma.hpp): a command and the zeroed queues are
 // stored before their doorbell or CC.EN after a dma_wmb; a phase tag is read before the

@@ -36,14 +36,16 @@ multiple of 128, a tail past the ring, a malformed transmit descriptor). Cases:
 
 `tests/e1000_card_test.cpp`: `card` over `vtr/e1000/testing/sim_pc.hpp`, the same models in
 the slots of a simulated PC, in simulated time. Each case checks at its end that the card
-gave its pages, buffers and mappings back. 12 cases on each chip:
+gave its pages, buffers and mappings back, that it got the bus only after its reset, and
+that it had lost the bus before its memory was given back. 13 cases on each chip:
 
 - found, started, sends and receives; nobody there;
 - a card with MSI alone, or without interrupts: refused with one, and polled without;
 - a start that fails at each step, and the next one, which works;
 - a line that never fires (a frame is a second late at most) and one that two cards share;
-- pulled out while a receive waits, and while it sends; back in its slot; reset by
-  something else while a receive waits;
+- pulled out while a receive waits, and while it sends; back in its slot, and another
+  card, which does not get the last one's address; reset by something else while a
+  receive waits;
 - a canceled receive, a shutdown, and one that the card does not follow; the cable, by
   `io::link_change`.
 

@@ -85,11 +85,11 @@ vtr_benchmark(NAME usb_bench SOURCES benchmarks/usb_bench.cpp DEPS usb)
 vtr_example(NAME usb_first SOURCES examples/usb_first.cpp examples/usb_meet.hpp
   DEPS usb executor simulation OUTPUT examples/usb_first.out FOOTPRINT usb)
 vtr_example(NAME usb_typing SOURCES examples/usb_typing.cpp examples/usb_typing.hpp
-  DEPS usb executor simulation OUTPUT examples/usb_typing.out)
+  DEPS usb executor pools simulation OUTPUT examples/usb_typing.out)
 vtr_example(NAME usb_stick SOURCES examples/usb_stick.cpp DEPS usb executor simulation
   OUTPUT examples/usb_stick.out)
 vtr_example(NAME usb_sockets SOURCES examples/usb_sockets.cpp examples/usb_sockets.hpp
   DEPS usb executor pools simulation OUTPUT examples/usb_sockets.out)
 # Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
-vtr_example(NAME usb_pi SOURCES examples/usb_pi.cpp
-  DEPS usb executor dwc2 bcm2835 aarch64 BOARD aarch64)
+vtr_example(NAME usb_pi SOURCES examples/usb_pi.cpp examples/usb_typing.hpp
+  DEPS usb executor pools raspberry-pi aarch64 BOARD aarch64)

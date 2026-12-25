@@ -113,8 +113,8 @@
  },
  {
   "file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp",
-  "from": "r.start_dma();\n  clear_enable();",
-  "to": "r.start_dma();",
+  "from": "  dma_ = &dma;\n  clear_enable();",
+  "to": "  dma_ = &dma;",
   "test": "nvme_test",
   "why": "init disables a controller left enabled before taking it over"
  },
@@ -188,5 +188,13 @@
  {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    lost = lost || (!written_back && written != confirmed);", "to": "    (void)written_back;\n    lost = lost || written != confirmed;", "test": "nvme_drive_test", "filter": "a flush fails once after writes", "why": "a cache that was written back has lost nothing"},
  {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "      confirmed = covers[tag];\n", "to": "      confirmed = written;\n", "test": "nvme_drive_test", "filter": "a flush fails once after writes", "why": "a flush confirms the writes that were answered before it was sent"},
  {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "return std::exchange(lost, false);", "to": "return lost;", "test": "nvme_drive_test", "filter": "a flush fails once after writes", "why": "a loss is told once"},
- {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    gave_up_ = failed == io::error::timed_out;", "to": "    gave_up_ = false;", "test": "nvme_drive_test", "filter": "a mute drive is waited for once", "why": "a drive that did not get ready is not waited for at every request"}
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    gave_up_ = failed == io::error::timed_out;", "to": "    gave_up_ = false;", "test": "nvme_drive_test", "filter": "a mute drive is waited for once", "why": "a drive that did not get ready is not waited for at every request"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    if (at != before)\n      limit = now + limit_of(at);", "to": "    if (at != before)\n      limit = now;", "test": "nvme_drive_test", "filter": "after a slow one", "why": "each step has a limit of its own"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "  if (memory == nullptr)\n    vtr::raise<vtr::out_of_space>(drive_error::no_memory);", "to": "  if (memory == nullptr)\n    vtr::raise<vtr::out_of_space>(drive_error::busy);", "test": "nvme_drive_test", "filter": "a start that fails says why", "why": "no memory is said to be that: the page source of a hosted test cannot be made to refuse here", "expect": "survives"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "  watch.limit = options_.time_limit;", "to": "  watch.limit = options_.time_limit * 3;", "test": "nvme_drive_test", "filter": "at the limit it is switched off", "why": "a request ends at its limit"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "  watch.look_at = std::min(now + status_period, limit);", "to": "  watch.look_at = limit;", "test": "nvme_drive_test", "filter": "ends its requests within a second", "why": "the drive is looked at once a second without an interrupt"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "  return interrupts_ != pci::interrupt_kind::none ? watch.look_at : timers_->now() + poll_period;", "to": "  return timers_->now() + poll_period;", "test": "nvme_drive_test", "filter": "nothing wakes the program but the drive", "why": "with an interrupt the processor sleeps"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    lost = lost || (!written_back && written != confirmed);", "to": "    lost = !written_back && written != confirmed;", "test": "nvme_drive_test", "filter": "a loss is told although another start", "why": "a loss is kept until a flush has told it"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/drive_impl.hpp", "from": "    if (stop.requested())\n      co_return ending::canceled;", "to": "    if (stop.requested())\n      co_return ending::switched_off;", "test": "nvme_drive_test", "filter": "find_medium ends when it is told to stop", "why": "a stop ends the wait for a drive"},
+ {"file": "hal/nvme/include/vtr/nvme/detail/nvme_impl.hpp", "from": "  dma_ = &dma;\n  clear_enable();", "to": "  dma_ = &dma;\n  r.start_dma();\n  clear_enable();", "test": "nvme_drive_test", "filter": "did not disable may not use memory", "why": "a drive that still runs from before gets no DMA until it is disabled"}
 ]

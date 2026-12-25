@@ -104,7 +104,18 @@ private:
     void write32(std::uint32_t offset, std::uint32_t value) override {
       chip.bus().template write<std::uint32_t>(offset, value);
     }
-    void bus_master(bool on) override { chip.opts().bus_master = on; }
+    // Two rules: a card may use the bus only after a reset, since nobody knows what it did before,
+    // and one that was not reset meanwhile loses the bus before its memory is given back.
+    void bus_master(bool on) override {
+      const bool was_reset = chip.resets != resets_;
+      if (on && !chip.opts().bus_master && !was_reset)
+        chip.violations.push_back("the bus is given to a card that was not reset");
+      if (!on && chip.opts().bus_master && !was_reset && pc_->memory.live_static == 0)
+        chip.violations.push_back("the memory was given back before the card lost the bus");
+      if (on != chip.opts().bus_master)
+        resets_ = chip.resets;
+      chip.opts().bus_master = on;
+    }
     void pulled() override {
       chip.power_on();
       silent_.clear();
@@ -133,6 +144,7 @@ private:
   private:
     sim_pc* pc_;
     std::size_t number_;
+    decltype(chip_model::resets) resets_ = 0;   // when the card got or lost the bus
     std::deque<std::vector<std::byte>> silent_; // frames that nobody was told of
     time::instant silent_since_{};
   };

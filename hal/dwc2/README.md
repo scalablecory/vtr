@@ -26,7 +26,8 @@ descriptor DMA. [USAGE.md](USAGE.md) shows it in use.
 API: `vtr/dwc2/dwc2.hpp` (`host`, `host_stats`, `init_error`) and `vtr/dwc2/splits.hpp`
 (`host<splits<Bus>, Dma>`, `split_stats`); the contracts are in their comments. The
 composition binds the core's interrupt and calls `poll()` when it fires (a level-triggered
-line is re-armed after it).
+line is re-armed after it). A Raspberry Pi's port, whole and started by one call, is
+`usb_port` of [`raspberry-pi`](../raspberry-pi/README.md).
 
 Untrusted input: what the core reports at the end of a stage (HCINT, HCTSIZ's remaining size and packets), fuzzed by `dwc2_channel_fuzz`
 Footprint gate: `dwc2_footprint`

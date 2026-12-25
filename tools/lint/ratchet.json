@@ -1290,7 +1290,7 @@
   "platforms/aarch64-kernel/demo/xhci_demo.cpp": ["local `c` in `vtr::platform::app_main`", "local `d` in `app`"],
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp": ["local `c` in `describe`", "local `c` in `describe`", "local `d` in `describe`", "local `h` in `find_pci_host`", "local `n` in `find_pci_host`", "name `l` in `describe`", "parameter `a` of `pci_unit`", "parameter `d` of `each_free`", "parameter `d` of `release_allowed`", "parameter `d` of `startable_cores`", "parameter `f` of `each_free`", "parameter `t` of `describe`", "parameter `t` of `find_gem`", "parameter `t` of `find_pci_host`", "parameter `t` of `rng_seed`", "parameter `t` of `startable_cores`"],
   "platforms/aarch64-kernel/include/vtr/platform/platform.hpp": ["parameter `n` of `start_cores`", "parameter `r` of `pci_bind_intx`", "parameter `s` of `bind_irq`"],
-  "platforms/aarch64-kernel/src/board.cpp": ["member `k` of `tree_seed_source`", "member `p` of `slot`", "name `l` in `bcm_irq`", "name `l` in `bind_irq`"],
+  "platforms/aarch64-kernel/src/board.cpp": ["member `k` of `tree_seed_source`", "member `p` of `slot`", "name `l` in `bcm_irq`"],
   "platforms/aarch64-kernel/tests/board_test.cpp": ["local `t` in `gem_tree`", "local `t` in `reserving_tree`"],
   "platforms/aarch64-uefi/demo/dma_demo.cpp": ["name `l` in `vtr::platform::app_main`"],
   "platforms/aarch64-uefi/include/vtr/platform/platform.hpp": ["parameter `n` of `start_cores`"],

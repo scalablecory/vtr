@@ -28,13 +28,13 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   interrupt dispatch: `bind_irq` takes the tree's specifier, a GIC SPI's three cells
   (raspi4b, virt, xlnx-zcu102) or a BCM2835 line's two (raspi3b); a level line is masked
   when it fires, and the next wait on a `platform::interrupt_source` (or `rearm_irq`)
-  unmasks it (decision 0237). The BCM2836 per-core controller (each
-  core's timer and mailbox 0, the doorbell); the entropy source (FEAT_RNG, else the
-  BCM2835 RNG, else the firmware's `/chosen/rng-seed`: at least 32 bytes, not one byte
-  repeated, folded into a SipHash key, wiped from the tree, expanded in counter mode;
-  decision 0066; our `zcu102.dts` carries a placeholder that QEMU overwrites with random
-  bytes when it loads the tree, at every reset, and a board's bootloader must replace);
-  power-off and reset.
+  unmasks it (decision 0237), as does a wait on a program's own source whose gate calls
+  `rearm_irq`. The BCM2836 per-core controller (each core's timer and mailbox 0, the
+  doorbell); the entropy source (FEAT_RNG, else the BCM2835 RNG, else the firmware's
+  `/chosen/rng-seed`: at least 32 bytes, not one byte repeated, folded into a SipHash key,
+  wiped from the tree, expanded in counter mode; decision 0066; our `zcu102.dts` carries a
+  placeholder that QEMU overwrites with random bytes when it loads the tree, at every
+  reset, and a board's bootloader must replace); power-off and reset.
 - `src/smp.cpp`: `cores()` and `start_cores` from `/cpus` (decision 0059): each core's
   `enable-method`, `spin-table` with its `cpu-release-addr` (the Pis) or `psci` (virt by
   HVC, xlnx-zcu102 by SMC). A started core entered at EL2 (PSCI starts cores at the

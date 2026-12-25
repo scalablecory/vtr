@@ -67,7 +67,12 @@ are written); other mutation runs were not recorded.
   `arm` with barcodes that the test types, and `aarch64`, which ends the program in the
   report of a null pointer) and `kernel_guides_raspi3b_qemu` (`demo/guides_pi_demo.cpp`:
   the board and its heat from QEMU's firmware, a count in QEMU's EEPROM, its flash chip's
-  identity, a lamp's pin and a button armed, a word typed on a USB keyboard).
+  identity, a lamp's pin and a button armed, a word typed on a USB keyboard). Three more,
+  over a program's own gate on the interrupts: `kernel_guides_sd_qemu` and
+  `kernel_guides_no_sd_qemu` (`sdhci`, with a card and without), `kernel_guides_usb_qemu`
+  (`dwc2`) and `kernel_guides_desk_qemu` (`raspberry-pi`: the card in the slot, and a line
+  typed on a keyboard behind a hub). `kernel_guides_cadence_qemu` is `cadence`'s, on the
+  ZCU102.
 
 ## Footprint gates
 

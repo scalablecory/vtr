@@ -7,7 +7,7 @@
 - Governs: `hal/e1000/`, `hal/nvme/`, `hal/xhci/`, `hal/dwc2/`, `hal/sdhci/`,
   `hal/lan95xx/`, `libraries/platform/usb/`, `libraries/platform/pci/`,
   `libraries/io/executor/`, `libraries/io/async-io/`, `platforms/x86_64-uefi/`,
-  `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`, hal/raspberry-pi/ (new)
+  `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`, `hal/raspberry-pi/`
 
 ## Context
 
@@ -151,17 +151,28 @@ claimed.
   - So `fat::drive.append` on a drive that goes mute takes the limit, 30 s, and then at
     most CAP.TO for the start, once. Each later `append` fails at once with the same
     words. The rest of the program runs on meanwhile.
-- **7. `e1000::card<Chip, Pc> card(pc, buffers)`** and
+- **7. `e1000::card<Chip, Pc> card(pc, time, buffers)`** and
   `card.start(place, {.interrupt = line})`. It is no coroutine: the chip is reset within
   microseconds, by a clock instead of a count of reads, and a chip that is broken holds
-  the core for a second at most. There is no limit on a receive: nobody says when a frame
-  should come. **`xhci::controller usb(pc)`** and
-  `usb.start(place, time, {.interrupt = line})` follow the same rules. Its waits have
-  their bounds by a clock today, 1 s each at most, and stay.
+  the core for 1.1 s. There is no limit on a receive: nobody says when a frame should
+  come. **`xhci::controller usb(pc, time)`** and `usb.start(place, {.interrupt = line})`
+  follow the same rules. Its waits have their bounds by a clock today, 1 s each at most,
+  and stay.
+  - Both look at the device once a second while something waits. So one that was pulled
+    out, or was reset by somebody else, ends what waits within a second, and an interrupt
+    that never comes makes an answer a second late and loses none.
+  - `e1000` needs MSI-X for its interrupt: both chips are set up to route a frame to a
+    vector. Without it the start says so, and the program polls.
+  - **A device gets the bus after its reset, and not before.** Nobody knows what it did
+    before, and a device that still runs writes into memory that is somebody else's now.
+    `nvme::drive` does the same.
+  - A device that was pulled out has lost its addresses. The start on the same place
+    gives back the ones that it had, those of the MSI-X table too.
 - **8. `co_await io::link_change(card, time, stop)`** gives the new state of the cable,
   for every card with `link_changed()`: `e1000`, `virtio`, `lan95xx` and `usb`'s ECM
   adapter. It looks four times a second and names no interrupt, because two of the four
-  have none for it. A card that is gone ends it with a throw. `cadence` has its cable from
+  have none for it. A card that is gone ends it with a throw, also when it told of its
+  cable first. `cadence` has its cable from
   `phy` and is not one of them yet.
 
 ### USB as a person thinks of it
@@ -228,14 +239,17 @@ claimed.
   that hub, which wait for it; those of other hubs go on once it has let go of address 0.
   The numbers are to be measured before this is final (Evidence).
 - **13. `usb::keyboards keys(host, time, buffers)`** takes every keyboard, and
-  `co_await keys.pressed(stop)` gives the next key of any of them, with its socket. Keys
-  wait in one queue of 512, 2 KB in the object. A program that writes each line to a stick
+  `co_await keys.pressed(stop)` gives the next key of any of them, with its socket. It
+  tells of presses only: `hid::keyboard` has the releases, for one keyboard. Keys wait in
+  one queue of 512, 4.5 KB in the object. A program that writes each line to a stick
   may be away for 35 s: 30 s for one request that the stick does not answer, and 5 s for
   the repair that fails then. A fast typist makes 15 keys a second, 525 in that time, and
   a barcode is read into it 16 times. A full queue drops the newest and counts it. Each
   keyboard's report is read into a buffer of the pool, not into the object as
   `hid::keyboard` does today: a controller that does not let go of it keeps a buffer and
-  not somebody's freed memory.
+  not somebody's freed memory. A keyboard that cannot be started, or for which there is no
+  memory, is tried again once a second. `keys.close()` ends the reading before the object
+  goes.
 - **14. `usb::stick stick(host, time)`** is a block device that is whichever stick is
   plugged in: the first that comes, and when that one is gone, the next. A second object
   takes a second stick. `connected` only notes the device, and `find_medium()` starts it,
@@ -276,12 +290,21 @@ claimed.
   It is made with the processor's memory type, so it names no assembly. The start-up maps
   the registers and binds the interrupts, whose numbers have names (`pi::usb_interrupt`).
   The first start asks the firmware which board this is, and refuses another one by its
-  name.
+  name. `pi::pi3` stands for every board with that chip: the 3 A+, B and B+, the Zero 2 W,
+  the Compute Module 3 and the later 2B.
+  - Only the memory's type is named by a program. The clock is held by reference, and a
+    simulated Pi puts another chip in the place of the mapped registers.
+  - Both parts have the loop look at them every 100 ms while something runs. So a dead
+    interrupt line makes answers late and loses none. A slow device behind a fast hub is
+    the exception: its two-step packets need an answer within a millisecond.
 - **16. `pi::card_slot slot(board)`** is `sdhci`'s host with the wait that this chip needs
   in its type, so nobody can leave it out. Its start sets the pins and asks the firmware
-  for the clock. `sd::card` takes it like any other.
+  for the clock. `sd::card` takes it like any other. While a card is busy with the last
+  request it is looked at each millisecond, because the end of that interrupts nobody.
 - **17. `pi::usb_port usb(board)`** is `dwc2`'s host with split transactions, for the
-  keyboards that need them. Its start switches the port on.
+  keyboards that need them. Its start switches the port on. When the firmware refuses, the
+  controller decides: one that answers is started, and otherwise the error has the
+  firmware's reason.
 - **18. `pi::network_socket network(usb, board, time, buffers)`** is a taker of item 9 and
   a packet device: `lan95xx`'s driver with the address that the firmware has for this Pi.
   It starts the chip whenever it appears, and tries again each second when that fails.
@@ -303,7 +326,7 @@ claimed.
 | `io::link_change` | nothing | one, until the change | `canceled` returned; the card's failure thrown |
 | `exec::on_line` | nothing | no | nothing |
 | `usb.run` | one buffer while it runs; for each hub its frame and one buffer | one, and one for each hub | `out_of_space` if it cannot begin; a taker's own throw comes out |
-| `keys.pressed` | nothing; for each keyboard its task's frame and one buffer | no | `canceled` returned |
+| `keys.pressed` | for each keyboard its task's frame and one buffer | one, while it waits | `canceled` returned |
 | `stick.find_medium` | nothing | one, over the disk's and the program's `wanted` | `io::result`, as `usb::msc::disk`; what `wanted` threw |
 | `board`, `card_slot.start`, `usb_port.start` | nothing | no | item 2; the firmware's |
 | `network.run` | as `lan95xx`'s start | one | nothing |
@@ -317,7 +340,7 @@ with Clang and 2,096 with GCC. `usb_sockets_frames` and `usb_sockets_test` hold 
 | | `nvme::drive` | `e1000::card` | `xhci::controller` | `usb::sockets` with its takers | `pi::card_slot` | `pi::network_socket` |
 |---|---|---|---|---|---|---|
 | nobody there | `start`: `not_connected` | the same | the same | nothing is told; `stick`: `not_connected` | the slot starts; the card says `not_connected`, "no card answers: is one in, and is it an SD card?", since an MMC card is as silent as none | `try_transmit` throws `not_connected`; the task goes on looking |
-| pulled out in the middle | requests end with `io_failure` within 1 s | `receive` waits until `link_change` or a send looks; then `io_failure` | transfers end with `closed`, and it stays `wedged()`: its buffers are not given back | requests end, then `disconnected`; the next stick is a new medium | the request fails, by the card's own limits | `receive` throws; it starts again when it is back |
+| pulled out in the middle | requests end with `io_failure` within 1 s | `receive` ends with `io_failure` within 1 s | transfers end with `closed` within 1 s, and the buffers are given back | requests end, then `disconnected`; the next stick is a new medium | the request fails, by the card's own limits | `receive` throws; it starts again when it is back |
 | a reset | `start` or `find_medium()`; a lost write is told by the next flush | `start`; what was in the rings is gone | `start`; every device is told as gone and met anew | a port that is reset is a device that goes and comes | `slot.start()`, then the card's `init` | as pulled out |
 | a limit that expires | switched off; `timed_out` | none on a receive | `closed` for all after 5 s without an answer to a command, as today | `timed_out` for that request; a mute device `failed` | the card's, as today | the start is tried again |
 | a stop | `shutdown()`: requests end with `closed`, the cache is written back | `shutdown()`: `closed`, the buffers are back | `shutdown()`: `closed` | `stop`: the hubs' tasks end; devices stay as they are and nobody is told | `shutdown()`: `closed` | `stop`: the chip is detached |
@@ -394,9 +417,11 @@ port enabled, so one that is enabled and not its own was enumerated by somebody 
 that panics with a sentence. It finds whoever came first. Somebody who comes later is not
 found, and the header says so.
 
-An xHCI card that is pulled out of a running PC keeps its buffers for good, as today: its
-registers read all ones, which proves nothing about its DMA. The `wedged()` driver says
-it.
+An xHCI card that is pulled out of a running PC gives its buffers back. Its own registers
+read all ones, which proves nothing about its DMA, so `xhci::controller` ends that at the
+PCI function, and tells the driver so (`host::dma_ended()`). A program that starts
+`xhci::host` with its own registers has no such function, and there it stays `wedged()`
+and keeps them.
 
 We revisit item 6 when a program without a file system needs a drive that comes back by
 itself, item 8's quarter of a second when somebody needs less, and item 12 when a person

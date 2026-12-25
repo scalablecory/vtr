@@ -171,6 +171,11 @@ TEST_CASE("usb keyboards: a full queue keeps the oldest keys and counts the othe
       CHECK_EQ(one->ascii, static_cast<char>('a' + i % 26));
     }
     CHECK_EQ(on.keys.waiting(), 0u);
+    on.second.type(key_a + 25); // the queue goes round
+    const auto after = co_await on.keys.pressed();
+    REQUIRE(after.has_value());
+    CHECK_EQ(after->ascii, 'z');
+    CHECK(after->at == at_second);
   }(b));
 }
 
