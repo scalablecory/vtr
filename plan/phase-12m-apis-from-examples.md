@@ -2179,6 +2179,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
       10; the target program is `examples/envelope_needle.cpp`).
       - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
       - Held by the release check: `tests/test.cpp`.
+- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and graded
+      shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
+      and 22; the target program is `examples/resample_card.cpp`).
+      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
+      - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
+      - [ ] A processor without a floating-point unit wants a shorter filter.
+      - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
       (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
       `examples/filter_heart.cpp`).
