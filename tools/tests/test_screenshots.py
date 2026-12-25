@@ -707,6 +707,8 @@ class MainTest(unittest.TestCase):
                 mock.patch.object(lab.ntp_peer, 'Chronyd') as chronyd, \
                 mock.patch.object(shots, 'delay_link') as delay, \
                 mock.patch.object(shots, 'boot', return_value=None) as boot, \
+                tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(shots.tempfile, 'mkdtemp', return_value=tmp), \
                 mock.patch('sys.stdout', io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, 'in each of 1 boots'):
                 shots.take(args, ('oxipng', 'x'))
