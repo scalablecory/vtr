@@ -59,6 +59,9 @@ struct h1_h2 {
     // A request's whole receipt, as HTTP/1.1's head and body deadlines bound it together.
     cfg.request_timeout = h1.head_timeout + h1.body_timeout;
     cfg.write_timeout = h1.write_timeout;
+    // A response held back by a closed window, as HTTP/1.1's write_timeout bounds a send
+    // the client does not take.
+    cfg.window_timeout = h1.write_timeout;
     cfg.accept_backoff = h1.accept_backoff;
   }
 

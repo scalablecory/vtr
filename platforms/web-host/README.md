@@ -292,7 +292,9 @@ handler: one table for both versions, coroutine routes included) and any other w
 HTTP/2 server takes HTTP/1.1's config: its name, limits and timeouts, and as its
 `request_timeout` (a request's whole receipt) HTTP/1.1's `head_timeout` plus
 `body_timeout`, so a client that keeps a stream open with a frame now and then is
-answered 408 when an HTTP/1.1 one would be. An HTTP/2
+answered 408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's
+`write_timeout`, so a response whose window the client keeps closed is reset when an
+HTTP/1.1 send the client does not take would fail. An HTTP/2
 connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
 (a frame longer than the buffer comes in pieces), its output while it has something to
 send, and its request bodies: a router with a body route pulls each body as its DATA

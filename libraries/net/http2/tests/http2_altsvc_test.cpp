@@ -144,11 +144,12 @@ TEST_CASE("h2 altsvc: a port other than 443 stays in the origin, and an IPv6 lit
            R"(https://[2001:db8::1]|h3=":443"; ma=86400)"sv);
 }
 
-TEST_CASE("h2 altsvc: an empty authority, one with userinfo or another octet is not announced, "
-          "the next request's is") {
+// An authority with userinfo is not here: the connection refuses its request as malformed
+// (RFC 9113 8.3.1), so it never reaches the announcement.
+TEST_CASE("h2 altsvc: an empty authority or one with another octet is not announced, the next "
+          "request's is") {
   std::vector<frame> frames;
-  const auto got =
-      announced<announcing>({"", ":443", "user@h.example", "h.example%41", "h.example"}, frames);
+  const auto got = announced<announcing>({"", ":443", "h.example%41", "h.example"}, frames);
   REQUIRE(got.size() == 1u);
   CHECK_EQ(got[0], R"(https://h.example|h3=":443"; ma=86400)"sv);
 }

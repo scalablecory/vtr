@@ -58,6 +58,8 @@ int main(int argc, char** argv) {
   vtr::http2::server_config h2_config; // 100 streams a connection
   // Each request's head and body within 40 s, as HTTP/1.1's 10 s and 30 s: none unless set.
   h2_config.request_timeout = vtr::time::seconds(40);
+  // A response held back by a closed window for 30 s, as HTTP/1.1's write_timeout: reset.
+  h2_config.window_timeout = vtr::time::seconds(30);
   vtr::http2::server_stats h2_stats;
   vtr::exec::run(executor,
                  vtr::http2::serve(*h2, executor, executor, connections, answers, handler,

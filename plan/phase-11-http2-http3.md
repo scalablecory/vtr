@@ -38,11 +38,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         against main): .text +320 (`expire_requests` 211, `start_deadline` 91, `run`
         -285 with `stop_handlers` out of line); qemu-aarch64 .text +0 (symbols +348);
         hello_minimal +0 on both.
-        - [ ] A response held back by its stream's window has no deadline: a client that
-          never reopens a stream's window, and sends a frame before each
-          `read_timeout`, holds that buffered response's buffers (README "Known
-          hazards"). `write_timeout` bounds each write and a streaming handler's piece,
-          not a response waiting for window; a whole-exchange deadline would close it.
+        - [x] A response held back by its stream's or the connection's window has a
+          deadline: `server_config::window_timeout` (none by default, as
+          `request_timeout`), a stall bound that each DATA frame of the stream restarts,
+          past it RST_STREAM CANCEL, a streaming handler stopped, buffers back, counted
+          in `window_timeouts`; the web hosts set it to HTTP/1.1's `write_timeout`. Eight
+          `http2_window_test` cases, twelve mutations; survey row 68 covered. The README
+          names what is left: "A slow reader of a response is bounded per window update
+          only", as HTTP/1.1's per-buffer bound.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
@@ -442,6 +445,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             row 2, above); 166 is listed as not supported (13.2.4's "could").
       - [ ] `rfc9000.md` row 178: its PTO-per-space and reset parts are covered; no
             1-RTT PTO before confirmation is the Recovery item's row 8 sub-item above.
+      - [x] The `rfc9113.md` rows but 53: each covered by a case or table entry cited in
+            the survey: 88, 89, 91, 93, 96, 112 rows of `http2_connection_test`'s
+            malformed-request table, 116 and 122 of its response table, 97 a trailer
+            case; 12, 22, 36, 41, 57, 74, 120, 132, 138, 146 in `http2_edges_test` (the
+            connection test was at its 1,500-line limit), 129 in `http2_window_test` (an
+            order of the server's writes). None failed; 22 mutations killed, one
+            defensive survivor (a late response pseudo field refused twice).
+      - [ ] `rfc9113.md` row 53: a client out of stream IDs. `write_request` refuses past
+            2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
+            start its IDs high; a test needs such a constructor argument or a
+            test-only hook.
     - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
           makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
           with a method other than OPTIONS is not refused), 109 (`:authority` with
@@ -457,6 +471,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
           (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
           offered nor listed): each built or listed in its README's Not supported.
+      - [x] `rfc9113.md` 142: a server's stream error on a stream the peer opened whose
+            response has not ended spends `reset_budget` as the peer's reset does
+            (`stream_fail`); one on an answered or refused stream, and a client's, spend
+            none (three `http2_connection_test` cases). 107 and 109: `:path` "*" with a
+            method other than OPTIONS, and userinfo in an http, https or CONNECT
+            `:authority`, are malformed (table rows and accepted twins). 68: the window
+            deadline, `server_config::window_timeout` (the HTTP/2 item above).
       - [x] `rfc9000.md` 162 and 184 are listed in quic's README's Not supported (MAYs:
             an ACK of a packet never sent is still PROTOCOL_VIOLATION; the window stays
             reduced after a spurious loss); 210 is built as `connection::ping()`, driven
@@ -592,16 +613,24 @@ Not adopted, by the note's own conditions:
 - Arrival timestamps taken from the NIC: they belong to a transport capability, with
   phase 13's hardware timestamping.
 - From phase 12m, the http and http2 guides' defects (M5's path; the lead, 2026-12-25):
-  - [ ] A body that the client ends early (its side closed before a declared length, or
-        before the last chunk) reaches a streaming handler as `connection_reset`, and the
-        server then sends the handler's answer: an empty `200` when the handler stopped
-        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
-        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
-        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
-        neither. The README's hazard says so until it is fixed.
-  - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
-        a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
-        ends nor resets it, so the client waits for `read_timeout` (the guide's
-        reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
-        30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
-        fix with a case in `http2_pool_test`.
+  - [x] A body that the client ends early (its side closed before a declared length, or
+        before the last chunk) is never answered with a success (RFC 9112 section 8):
+        `body_reader::fail` gives a streaming handler's response up at the failure, so
+        nothing it writes, flushes or finishes after goes out, and the server answers 400
+        ("request body incomplete", `bad_requests`) when none of the response went out,
+        over a throw's 500 too, else closes with the response cut short (no last chunk);
+        a reset gets nothing; a body that fails in the drain after the handler is
+        answered the same; a buffered handler's cut body gets the 400 (it was closed
+        without one). Nine cases of `http_cut_test`, one more of `http_pulled_test` (a
+        pulling handler's throw after the cut), the old pulled case now expecting the
+        400; `word_counter` lost its own 400 (`http_count_test.out`: `bad 4`); against
+        `http_first`, 4 of 100 bytes and `SHUT_WR` get the 400. The README's hazard is
+        removed. Ten mutations killed (`tests/mutations.json`).
+  - [x] The defect behind it, `http2`'s own: a streaming handler's
+        `response_stream::write` that finds no `resp_pool` buffer is answered at once and
+        counted in `no_response_buffer`: 503 when the handler returns if the head has not
+        gone out, else the stream reset (INTERNAL_ERROR) while the handler still runs. Two
+        `http2_pool_test` cases (three rounds each, the next request served, the pool
+        given back, `timeouts` 0); five mutations killed. hello_web kvm-x86_64 .text +144
+        (`response_stream::write` +148); hello_minimal and web_app_uefi +0 on kvm-x86_64
+        and qemu-aarch64.

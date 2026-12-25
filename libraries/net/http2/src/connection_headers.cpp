@@ -301,7 +301,13 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
       return stream_fail(id, error_code::protocol_error);
   } else if (!has_scheme || !has_path || ev.path.empty()) {
     return stream_fail(id, error_code::protocol_error);
+  } else if (ev.path == "*" && ev.method != "OPTIONS") {
+    return stream_fail(id, error_code::protocol_error); // 8.3.1: "*" is OPTIONS's alone
   }
+  // 8.3.1: no userinfo in :authority for http and https (nor in CONNECT's host and port).
+  if (ev.authority.find('@') != std::string_view::npos &&
+      (ev.method == "CONNECT" || ev.scheme == "http" || ev.scheme == "https"))
+    return stream_fail(id, error_code::protocol_error);
   std::string_view host = ev.authority;
   priority prio{};
   if (!check_fields(f, pseudo, *s, true, &host, &prio))

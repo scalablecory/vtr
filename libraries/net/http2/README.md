@@ -180,7 +180,11 @@ write has a deadline (`read_timeout` while streams are open, `idle_timeout` othe
 `write_timeout`), always armed (decision 0093), except that a read has no deadline while
 an awaited handler runs (the peer is waiting for its answer, not idle). A request still
 arriving when `request_timeout` (none by default) passes bounds every read too, and is
-answered 408 (`request_timeouts`). Stopping the
+answered 408 (`request_timeouts`). A response that waits for flow-control window with no
+DATA of it sent for `window_timeout` (none by default) has its stream reset (CANCEL) and
+its buffers given back (`window_timeouts`); that deadline bounds every read too, and each
+DATA frame of the stream restarts it, so a long response whose window keeps reopening is
+never cut. Stopping the
 server sends GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the
 connection closes when none is left.
 
@@ -196,12 +200,14 @@ before it acknowledged a smaller one) is parked in the input buffer, counted in
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
-(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response.
-A streaming response is copied into `resp_pool` buffers, one in flight at a time: a
-write returns once the connection has taken the buffer before it. Its head goes out with
-the first piece or flush, with content-length only when the handler declared one or
-finished before flushing. The handler's task frame is from `alloc::default_pool` as an
-awaited one's, its body_reader and response_stream in it.
+(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
+streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
+returns once the connection has taken the buffer before it. A write that finds the pool
+empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
+handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
+head goes out with the first piece or flush, with content-length only when the handler
+declared one or finished before flushing. The handler's task frame is from
+`alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No
@@ -242,8 +248,9 @@ Every limit is a template argument or a config value; the defaults:
   A server's connection with it and its 100 stream slots is 115,576 bytes (GCC 14, the
   usage guide's station handler over a TCP stream), in the connection's coroutine frame.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
-  32 CONTINUATION frames per block, a reset budget of 200 peer resets of unfinished
-  streams (one earned back per stream answered in full), 1000 control frames without
+  32 CONTINUATION frames per block, a reset budget of 200 resets of unfinished streams,
+  the peer's and those its frames make us send (CVE-2023-44487 and CVE-2025-8671; one
+  earned back per stream answered in full), 1000 control frames without
   progress, 4 PING and 4 SETTINGS answers owed, 16 RST_STREAM frames owed; each past its
   bound ends the connection with ENHANCE_YOUR_CALM and a count in `stats`.
 - Frames: one coroutine per server connection (`serve_connection`), plus the frames of
@@ -272,17 +279,16 @@ Every limit is a template argument or a config value; the defaults:
   `read_timeout` holds its request buffer (at most `max_request_buffers` per connection)
   as long as it likes. Set, the request is answered 408 at it (the web hosts set it to
   HTTP/1.1's `head_timeout` plus `body_timeout`).
-- **A response held back by its stream's window has no deadline.** A client that never
-  reopens a stream's window, and sends a frame before each `read_timeout`, holds that
-  response's buffers: `write_timeout` bounds each write to the stream, and a streaming
-  handler's piece waiting to be taken, but not a buffered response waiting for window.
-- **A streamed write that finds no response buffer is not answered.** When a streaming
-  handler's `response_stream::write` cannot take a buffer of `resp_pool`, it returns
-  false and marks the stream failed, but the stream is neither ended nor reset: the slot
-  stays held and the client waits until `read_timeout` closes the whole connection
-  (counted in `timeouts`, not `no_response_buffer`). A streamed response holds two
-  `resp_pool` buffers at a time (one being sent, one being filled), so a pool sized for
-  one per stream reaches this.
+- **No window deadline unless one is configured.** `server_config::window_timeout` has no
+  default: unset, a client that never reopens a stream's window, and sends a frame before
+  each `read_timeout`, holds that response's buffers. Set, the stream is reset (CANCEL)
+  once its response has waited that long with no DATA sent (the web hosts set it to
+  HTTP/1.1's `write_timeout`).
+- **A slow reader of a response is bounded per window update only.** `window_timeout`
+  bounds a stall, not the whole response: a client that reopens a stream's window by a
+  few octets just inside each deadline holds the response as long as it lasts, as an
+  HTTP/1.1 client that takes a buffer just inside each `write_timeout` does (`http`'s
+  README).
 
 ## Not supported
 - TLS itself: the server runs over any byte stream, and the composition chooses it on
@@ -302,11 +308,13 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - HPACK against RFC 7541 Appendix C and the hpack-test-case corpus (`http2_hpack_test`).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
-  (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); prepared sets and
+  (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
+  other suites test (10 cases of `http2_edges_test`); prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
-  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); dry
+  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
+  window deadline and control frames before DATA (9 cases of `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
   `http2_altsvc_test`) and the written-stream hook (1 case of `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

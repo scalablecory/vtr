@@ -4,13 +4,14 @@
 // What it leaves is read and discarded after it; a body that fails is answered by its
 // status. Over simulated streams with a virtual clock.
 #include "http_fixture.hpp"
+#include <stdexcept>
 #include <string>
 #include <vtr/testing/testing.hpp>
 
 namespace {
 
 // Reads the body unless the path is /ignore (/slow sleeps 10 ms per piece), then answers
-// "read <bytes>"; records what it saw.
+// "read <bytes>" (/throw throws instead); records what it saw.
 struct pulling_h {
   static constexpr bool pulls_body = true;
   exec::executor* ex = nullptr;
@@ -39,6 +40,8 @@ struct pulling_h {
           co_await ex->sleep_for(milliseconds(10));
       }
     }
+    if (rq.path() == "/throw")
+      throw std::runtime_error("after the body");
     (void)rs.write("read ");
     (void)rs.write_number(got);
   }
@@ -141,15 +144,34 @@ TEST_CASE("http: a declared length over max_body is refused before the pulling h
   CHECK_EQ(f.h.calls, 0);
 }
 
-TEST_CASE("http: a peer that closes mid-body ends the pulling handler's read with an error") {
+TEST_CASE("http: a peer that closes mid-body ends the pulling handler's read with an error, "
+          "answered 400") {
   pfixture f;
   std::string reply;
   std::string text = post("/big", 100000);
   text.resize(text.size() - 60000); // the rest never comes: the client half-closes
   REQUIRE(f.run(exchange(f, text, &reply, 4096)));
   CHECK(f.h.failed);
-  CHECK(reply.empty()); // no answer to a request the client abandoned
+  // An incomplete request (RFC 9112 section 8): the server's error, never the handler's
+  // answer, and the connection closes.
+  CHECK(reply.starts_with("HTTP/1.1 400 "));
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
+  CHECK(reply.find("request body incomplete") != std::string::npos);
+  CHECK_EQ(f.stats.bad_requests, 1u);
   CHECK_EQ(f.h.got, 40000u);
+}
+
+TEST_CASE("http: a pulling handler that throws after a body the client closed early gets the "
+          "400, not a 500") {
+  pfixture f;
+  std::string reply;
+  std::string text = post("/throw", 100000);
+  text.resize(text.size() - 60000);
+  REQUIRE(f.run(exchange(f, text, &reply, 4096)));
+  CHECK(f.h.failed);
+  CHECK(reply.starts_with("HTTP/1.1 400 "));
+  CHECK_EQ(count(reply, "HTTP/1.1 "), 1u);
+  CHECK_EQ(f.stats.handler_failures, 1u);
 }
 
 TEST_CASE("http: a body that stops arriving ends the pulling handler's read with 408") {

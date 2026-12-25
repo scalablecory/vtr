@@ -1,10 +1,10 @@
-// The HTTP/2 server's connection buffers (server.hpp, "Memory"): what a connection holds
-// idle and busy, buffers smaller than a frame, and a pool that runs dry, which is out of
-// memory answered at once (decision 0124): a connection that finds no pair of buffers is
-// closed, counted in no_buffer; a request that finds no output buffer closes its
-// connection; one that finds no buffer for its body is refused (REFUSED_STREAM). None waits
-// for a buffer to come back, and the next connection or request is served once buffers are
-// back. Over simulated streams with a virtual clock.
+// The HTTP/2 server's connection buffers (server.hpp, "Memory"): what a connection holds idle and
+// busy, buffers smaller than a frame, and a pool that runs dry, which is out of memory answered at
+// once (decision 0124): a connection that finds no pair of buffers is closed, counted in no_buffer;
+// a request that finds no output buffer closes its connection; one that finds no buffer for its
+// body is refused (REFUSED_STREAM); a streamed response that finds no response buffer is answered
+// 503, or reset after its head. None waits for a buffer to come back, and the next connection or
+// request is served once buffers are back. Over simulated streams with a virtual clock.
 #include "adapter_fixture.hpp"
 #include <string>
 #include <vector>
@@ -45,6 +45,33 @@ std::vector<lease> drain(buffer_pool& pool) {
   }
   return held;
 }
+
+// A streaming handler whose response pool runs dry while it writes: /dry takes every
+// response buffer before its first write, /dry-late after a piece it wrote and flushed (the
+// head out); any other path answers "ok". `refused` counts the writes that returned false.
+struct dry_h {
+  buffer_pool* pool = nullptr;
+  exec::executor* ex = nullptr; // /dry-late sleeps a second after its refused write
+  std::vector<lease> held;
+  int refused = 0;
+  vtr::task<void> stream(const http::request_head& head, auto&, auto& out) {
+    const std::string_view path = head.target;
+    if (path != "/dry" && path != "/dry-late") {
+      (void)co_await out.write(std::string_view("ok"));
+      co_return;
+    }
+    if (path == "/dry-late") {
+      (void)co_await out.write(std::string_view("piece"));
+      (void)co_await out.flush();
+    }
+    held = drain(*pool);
+    const bool written = co_await out.write(std::string_view("more"));
+    refused += written ? 0 : 1;
+    if (path == "/dry-late") // still running: the reset goes out without waiting for its end
+      (void)co_await ex->sleep_for(seconds(1));
+  }
+};
+using dry_fixture = fixture_t<dry_h>;
 
 task<void> get(client_t& c, slot& sl, bool* done) {
   const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
@@ -193,5 +220,65 @@ TEST_CASE("h2 pool: a connection that finds the pool dry is closed at once, coun
   CHECK_EQ(sl.r.status, 200);
   CHECK_EQ(sl.text(), "ok");
   CHECK_EQ(f.sstats.no_buffer, 1u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 pool: a streamed write that finds no response buffer before its head is "
+          "answered 503 at once, counted in no_response_buffer, and the next is served") {
+  dry_fixture f;
+  f.h.pool = &f.resp_pool;
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  for (std::uint64_t round = 1; round <= 3; ++round) {
+    slot s1, s2;
+    bool d1 = false, d2 = false;
+    const instant start = f.w.now();
+    f.ex.spawn(send(c, {.authority = "h", .path = "/dry"}, s1, &d1));
+    REQUIRE(f.run_until([&] { return d1; }, seconds(10)));
+    CHECK(f.w.now() - start < milliseconds(100)); // not left for the client's read_timeout
+    CHECK(s1.r.result == http2::outcome::complete);
+    CHECK_EQ(s1.r.status, 503);
+    CHECK_EQ(f.sstats.no_response_buffer, round);
+    CHECK_EQ(f.h.refused, static_cast<int>(round));
+    f.h.held.clear();
+    CHECK_EQ(f.resp_pool.stats().live_bytes, 0u);
+    f.ex.spawn(send(c, {.authority = "h", .path = "/"}, s2, &d2));
+    REQUIRE(f.run_until([&] { return d2; }, seconds(5)));
+    CHECK_EQ(s2.r.status, 200);
+    CHECK_EQ(s2.text(), "ok");
+  }
+  CHECK_EQ(f.sstats.timeouts, 0u);
+  CHECK(!c.protocol().failed());
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 pool: a streamed write that finds no response buffer after its head resets "
+          "the stream at once, counted in no_response_buffer, and the next is served") {
+  dry_fixture f;
+  f.h.pool = &f.resp_pool;
+  f.h.ex = &f.ex;
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  for (std::uint64_t round = 1; round <= 3; ++round) {
+    slot s1, s2;
+    bool d1 = false, d2 = false;
+    const instant start = f.w.now();
+    f.ex.spawn(send(c, {.authority = "h", .path = "/dry-late"}, s1, &d1));
+    REQUIRE(f.run_until([&] { return d1; }, seconds(10)));
+    CHECK(f.w.now() - start < milliseconds(100));
+    CHECK(s1.r.result == http2::outcome::reset);
+    CHECK(s1.r.code == http2::error_code::internal_error);
+    CHECK_EQ(s1.r.status, 200); // the head went out before the pool ran dry
+    CHECK_EQ(f.sstats.no_response_buffer, round);
+    CHECK_EQ(f.h.refused, static_cast<int>(round));
+    f.h.held.clear();
+    CHECK_EQ(f.resp_pool.stats().live_bytes, 0u);
+    f.ex.spawn(send(c, {.authority = "h", .path = "/"}, s2, &d2));
+    REQUIRE(f.run_until([&] { return d2; }, seconds(5)));
+    CHECK_EQ(s2.r.status, 200);
+    CHECK_EQ(s2.text(), "ok");
+  }
+  CHECK_EQ(f.sstats.timeouts, 0u);
+  CHECK(!c.protocol().failed());
   REQUIRE(f.run(close(c)));
 }
