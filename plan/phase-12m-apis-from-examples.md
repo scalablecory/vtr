@@ -488,6 +488,19 @@ Each batch of 12l appends its components' items under its own heading below.
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
+        Measured again after decision 0251 (2026-12-25, load 1.0, three runs;
+        `results-2026-12-25.txt`): the same picture. In random order, GCC 14, pool, `new`
+        and `gheap`: 1000 alive, 18.0, 9.7 and 10.1 for 20 bytes, 18.7, 19.5 and 19.2 for
+        1500; 100,000 alive, 49.7, 27.3 and 19.6, and 115.4, 85.4 and 68.8.
+  - [x] The times of `arena_bench` and `pools_bench` before and after decision 0251
+        (`1a7571b73` against `c6da6d28b`; 2026-12-25, Ryzen 9 5950X, linux-clang, load
+        0.93 to 1.11): no cost shown. The arena's inline calls and `rewind` are within
+        1.1%, a page 11.0 and 11.3 ns, a run 15.2 and 14.6. In `pools_bench` the short
+        loops moved both ways (a fixed pool's buffer 3.6 and 4.4 ns, a paged one's 5.3 and
+        4.7, an object 5.3 and 5.7, an empty pool's refusal 1.3 and 1.5), but every
+        function they run has the same instructions in both programs, 32 bytes further
+        along in the second. Claude's reading: that is the code's place, not 0251; a run
+        with the place held equal was not made.
   - [x] `fixed_buffer_pool<0, N>` does not compile, and a pool made with a size of 0
         panics; the first use divided by zero (found by a reader, 2026-12-24).
   - [x] A buffer that is handed out starts with the free list's words, the address of
