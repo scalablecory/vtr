@@ -53,9 +53,9 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn inside
-      it; a color picked beyond sRGB is still kept as its nearest there, and the page says
-      so (the next item but three);
+    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn
+      inside it; a color picked beyond sRGB is still kept as its nearest there, and the page
+      says so (the next item but three);
     - [x] a color-blind view, one switch over the whole page, field and sliders included;
     - [x] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [x] a telephone: the field stays in sight while a part is changed;
@@ -64,8 +64,10 @@ Claude's reading:
       - [x] the rules and the checks as templates over the color, with today's output;
       - [ ] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
         from their colors measured, and the hardest theme within Clang's step limit;
-      - [ ] the sheet: `oklch()`, wide colors, and the options `rec2020_on_hdr` and
-        `wide_pixel` (items 11 to 17);
+      - [x] the sheet of an sRGB theme in `oklch()`, as it was before it was rounded to 24
+        bits (items 11 to 13), with its switch on the page (part of item 25);
+      - [ ] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
+        (items 14 to 17), then that sheet on a page of its own for the owner's one look;
       - [ ] light above white (items 18 to 21);
       - [ ] the studio with all of that (items 22 to 29);
       - [ ] charts keep sRGB colors on every screen (item 8);
@@ -99,16 +101,17 @@ Claude's reading:
     too, basically the entire page's colors to be a live preview."
 
   - of the hues around blue, which had been given more width to soften an edge there: "i
-    actually don't think i like the stretched hue as a fix. it makes blue have way too much
-    representation on the gradient."
+    actually don't think i like the stretched hue as a fix. it makes blue have way too
+    much representation on the gradient."
   - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
     rather than RGB-snapped colors."
 
   Claude's reading of the last one: the colors are written as derived, before any rounding
-  to 8 bits, and the checks run on the values as written. Of the one before it: the theme library supports these colors, and not the
-  page alone; Rec. 2100 includes light above a page's white. Names, hex values and the
-  snippet keep the true color while a color-blind view is on. Two choices of the lead's
-  went with it: a limit at Display P3, and HDR's brightness unused.
+  to 8 bits, and the checks run on the values as written. Of the one before it: the theme
+  library supports these colors, and not the page alone; Rec. 2100 includes light above a
+  page's white. Names, hex values and the snippet keep the true color while a color-blind
+  view is on. Two choices of the lead's went with it: a limit at Display P3, and HDR's
+  brightness unused.
 
   From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
   to drag and a page that wears the theme, stays:

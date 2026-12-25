@@ -13,6 +13,7 @@
 //   leave=ROLE.ROLE      a pair that is not checked
 //   series=2 to 8        the colors of a chart
 //   pin=1                the snippet has the fingerprint
+//   css=oklch            the style sheet has the colors as they were before they were rounded
 //   made=XXXXXXXX        the fingerprint of the seeds when the link was made
 #pragma once
 

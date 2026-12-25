@@ -79,3 +79,4 @@ as a coroutine's local or by-value parameter.
   component uses it (`tests.md`).
 - A model states, in its header comment, which registers and behaviours it models, which
   it does not, and the datasheet sections it follows.
+- A model records breaks of the DMA and memory order from its first version.

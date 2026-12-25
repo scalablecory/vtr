@@ -48,25 +48,27 @@ constexpr auto explain(const report& found, mode shown, std::string_view what = 
 }
 
 // The theme after part `Part`, and the findings. Compilers limit the steps of one constant
-// expression (clang to about a million), so each part is one.
+// expression (clang to about a million), so each part is one. Whatever the type of color, the
+// colors of a set are placed in the theme of hex.
 template <const addition& Set, const palette& Light, const palette& Dark>
 struct placement;
-template <const recipe& Recipe, mode Mode, int Part = derivation<hex>::parts(Recipe) - 1>
-inline constexpr palette derived = [] {
-  using work = derivation<hex>;
-  palette out = derived<Recipe, Mode, Part - 1>;
+template <const recipe& Recipe, mode Mode, int Part = derivation<hex>::parts(Recipe) - 1,
+          class Color = hex>
+inline constexpr basic_palette<Color> derived = [] {
+  using work = derivation<Color>;
+  basic_palette<Color> out = derived<Recipe, Mode, Part - 1, Color>;
   if constexpr (constexpr const addition* set = work::set_of(Recipe, Part); set != nullptr)
     work(Recipe, out)
         .take(*set, placement<*set, derived<Recipe, mode::light, Part - 1>,
-                              derived<Recipe, mode::dark, Part - 1>>::both);
+                              derived<Recipe, mode::dark, Part - 1>>::template both<Color>);
   else
     work(Recipe, out).run(Part);
   return out;
 }();
-template <const recipe& Recipe, mode Mode>
-inline constexpr palette derived<Recipe, Mode, 0> = [] {
-  palette out = nothing_yet<hex>(Recipe, Mode);
-  derivation<hex>(Recipe, out).run(0);
+template <const recipe& Recipe, mode Mode, class Color>
+inline constexpr basic_palette<Color> derived<Recipe, Mode, 0, Color> = [] {
+  basic_palette<Color> out = nothing_yet<Color>(Recipe, Mode);
+  derivation<Color>(Recipe, out).run(0);
   return out;
 }();
 // What category_wheel::choose gives, each attempt an expression of its own.
@@ -113,13 +115,15 @@ struct placement {
     else
       return best_attempt<wide::wheel>().good;
   }
-  static consteval both_sets place() {
+  template <class Color>
+  static consteval basic_both_sets<Color> place() {
     if constexpr (is_wide())
-      return sets_of(Set, wide::wheel, best_attempt<wide::wheel>());
+      return sets_of<Color>(Set, wide::wheel, best_attempt<wide::wheel>());
     else
-      return sets_of(Set, usual::wheel, chosen<usual::wheel>());
+      return sets_of<Color>(Set, usual::wheel, chosen<usual::wheel>());
   }
-  static constexpr both_sets both = place();
+  template <class Color>
+  static constexpr basic_both_sets<Color> both = place<Color>();
 };
 
 template <const recipe& Recipe, const palette& Colors, int Part>
@@ -142,7 +146,7 @@ consteval const palette& from_seeds() {
 template <const recipe& Recipe, int Which>
 inline constexpr const both_sets& probed =
     placement<probes[Which], from_seeds<Recipe, mode::light>(),
-              from_seeds<Recipe, mode::dark>()>::both;
+              from_seeds<Recipe, mode::dark>()>::template both<hex>;
 
 template <const recipe& Recipe, const palette& Colors>
 consteval report whole_report() {

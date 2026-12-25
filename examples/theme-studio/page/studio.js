@@ -505,11 +505,11 @@ function openAt(over, from) {
 // ---- the snippet
 
 // The sheet, which the library writes without a space, a declaration on each line.
-function sheet() {
+function sheet(inOklch = module.call("unrounded")) {
   let deep = 0;
-  return module.ask("sheet").split(/(?<=[{};])/).map((piece) => {
+  return module.ask("sheet", "", inOklch).split(/(?<=[{};])/).map((piece) => {
     if (piece.endsWith("}")) deep -= 1;
-    const line = "  ".repeat(Math.max(0, deep)) + piece.replace(/:(?=#|light)/, ": ").replace(/\{$/, " {");
+    const line = "  ".repeat(Math.max(0, deep)) + piece.replace(/:(?=#|oklch|light)/, ": ").replace(/\{$/, " {");
     if (piece.endsWith("{")) deep += 1;
     return line;
   }).join("\n") + "\n";
@@ -519,6 +519,8 @@ function drawOutput() {
   for (const each of $("outputs").children) select(each, each.dataset.output === output);
   $("pin-row").hidden = output !== "cpp";
   $("pin").checked = module.call("pinned") === 1;
+  $("oklch-row").hidden = output !== "css";
+  $("oklch").checked = module.call("unrounded") === 1;
   const place = $("output");
   const text = output === "cpp" ? module.ask("snippet", "", 1) : sheet();
   const key = output + text;
@@ -526,12 +528,15 @@ function drawOutput() {
   const bare = (line) => line.replace(/;$/, ""); // the last call of a recipe has the ';'
   const before = place.dataset.key?.startsWith("cpp") ? new Set(place.dataset.key.slice(3).split("\n").map(bare)) : null;
   const seen = new Set();
+  // The 24 bits of an oklch() are those of the same line of the other sheet.
+  const codes = output === "css" && $("oklch").checked ? sheet(0).match(/#[0-9a-f]{6}/g) : [];
   rebuild(place, key, () => text.trimEnd().split("\n").map((line) => {
     const [part, code] = output === "cpp" ? line.split("\t") : ["", line];
     const words = make("span");
     // A small patch before each color; the pieces between are text.
-    for (const piece of code.split(/((?:0x|#)[0-9a-f]{6}\b)/)) {
+    for (const piece of code.split(/((?:0x|#)[0-9a-f]{6}\b|oklch\([^)]*\))/)) {
       if (/^(0x|#)[0-9a-f]{6}$/.test(piece)) words.append(patch(codeOf(piece)));
+      if (piece.startsWith("oklch(")) words.append(patch(codeOf(codes.shift())));
       words.append(piece);
     }
     const out = make("div", { class: "line" }, words);
@@ -739,6 +744,7 @@ function listen() {
   });
   $("contrast").onchange = () => change(() => module.call("set_contrast", Number(chosenIn("contrast"))));
   $("pin").onchange = () => change(() => module.call("set_pinned", Number($("pin").checked)));
+  $("oklch").onchange = () => change(() => module.call("set_unrounded", Number($("oklch").checked)));
 
   tabs("views", (tab) => { view = tab.dataset.view; drawNow(); });
   tabs("outputs", (tab) => { output = tab.dataset.output; drawNow(); });
