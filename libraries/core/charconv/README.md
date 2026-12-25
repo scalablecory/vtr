@@ -14,35 +14,37 @@ it in use.
 - Integers of every standard width to and from decimal text, exact, a value outside the
   type an `out_of_range` value; written zero-padded to a minimum width on request.
 - Unsigned integers to and from hexadecimal, either case in, lower case out.
-- Text to double, correctly rounded (ties to even) for any number of digits and any
-  exponent.
-- Double to its shortest text that reads back, in `std::to_chars`'s layout.
+- Text to double or float, correctly rounded (ties to even) for any number of digits and
+  any exponent.
+- Double or float to its shortest text that reads back, in `std::to_chars`'s layout.
 - Double to a given number of fraction digits, correctly rounded, as `printf("%.*f")`.
+- Each number written in one call, into an object that holds its characters and a zero at
+  the end (`text<N>`), or into a buffer of the caller's.
 - An integer-only program links no floating-point code: the integer conversions are
-  header templates, each double conversion an object file of its own.
+  header templates, each other conversion an object file of its own.
 
-API: `vtr/charconv/integer.hpp` (`to_integer`, `format_integer`, `max_integer_chars`,
-the `integer` concept), `vtr/charconv/hex.hpp` (`hex_to_integer`, `format_hex`,
-`max_hex_chars`, `hex_digit`), `vtr/charconv/floating.hpp` (`to_double`, `format_double`,
-`max_double_chars`, `format_fixed`, `max_fixed_chars`, `max_fraction_digits`),
-`vtr/charconv/error.hpp` (`error`, `describe`).
+API, each header with both directions: `vtr/charconv/integer.hpp` (`to_integer`,
+`digits`, `format_integer`), `vtr/charconv/hex.hpp` (`hex_to_integer`, `hex`,
+`format_hex`, `hex_digit`), `vtr/charconv/floating.hpp` (`to_double`, `to_float`, `fixed`,
+`shortest`, `format_fixed`, `format_double`, `format_float`), `vtr/charconv/text.hpp`
+(`text<N>`), `vtr/charconv/error.hpp` (`error`, `describe`). The `format_` functions fill
+a buffer, which `max_integer_chars`, `max_hex_chars`, `max_double_chars`,
+`max_float_chars` and `max_fixed_chars` size.
 
 ```cpp
 namespace cc = vtr::charconv;
 const auto port = cc::to_integer<std::uint16_t>("8080");  // std::expected: invalid, out_of_range
-char hh[2];
-cc::format_integer(7, hh, 2);                              // "07"
+std::puts(cc::digits(7, 2).c_str());                       // 07
+std::puts(cc::fixed(2.0 / 3, 3).c_str());                  // 0.667
 const auto x = cc::to_double("0.1");                       // the double nearest 0.1
 char out[cc::max_double_chars];
 const std::size_t n = cc::format_double(*x, out);          // "0.1"
-char fixed[cc::max_fixed_chars(3)];
-cc::format_fixed(2.0 / 3, 3, fixed);                       // "0.667"
 ```
 
 Examples: `examples/charconv_first.cpp` (a sum of what people typed),
 `examples/charconv_settings.cpp` (a port read with its range checked, a time written with
 its zeros; no double code is linked), `examples/charconv_same_number.cpp` (the shortest
-text that reads back).
+text that reads back), `examples/charconv_requests.cpp` (a line of a server's log).
 
 Untrusted input: number text from any peer (a header field, a JSON body, a sentence);
 fuzzed by `charconv_fuzz`.
@@ -51,13 +53,14 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
 
 ## Files
 
-- `include/vtr/charconv/integer.hpp`: `to_integer` and `format_integer` (constexpr, in
-  the header); every `format_integer` calls one writer the compiler never inlines
+- `include/vtr/charconv/text.hpp`: `text<N>`, the characters of one number in an object.
+- `include/vtr/charconv/integer.hpp`: `to_integer`, `format_integer` and `digits`
+  (constexpr, in the header); each number written calls one writer never inlined
   (`detail::format_decimal`), so a program holds one copy however many places format
   an integer (`charconv_integer_only_footprint` requires it).
 - `include/vtr/charconv/hex.hpp`: hexadecimal, constexpr and apart from the decimal
   conversions, so neither costs a program that uses only the other.
-- `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`, `format_fixed`.
+- `include/vtr/charconv/floating.hpp`: doubles and floats, both directions.
 - `include/vtr/charconv/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/charconv/detail/powers.hpp`: what reading and writing share; not part of
   the API. `src/powers.cpp`: powers of ten to 128 bits, from a table that the compiler
@@ -65,12 +68,18 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
   (Schubfach). `src/nearest_bits.cpp`: the binary number nearest to up to 19 digits
   (Lemire's method).
 - `include/vtr/charconv/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
-  digits) of `format_fixed`, and of `to_double` for a few long texts; not part of the API.
-- `src/to_double.cpp`: reading a double: the grammar, the short path, `nearest_bits`, and
-  the decimal when the first 19 digits do not decide: a first attempt at 60 digits, and
-  the exact one when that is too close to a half to call.
-- `src/format_double.cpp`: writing a double: whole numbers, `shortest_digits`, layout.
+  digits) of `format_fixed`, and of a few long texts that are read; not part of the API.
+- `include/vtr/charconv/detail/number_text.hpp`: what a double and a float share, not part
+  of the API. Reading: `src/number_text.cpp` (the grammar), the short path,
+  `nearest_bits`, and `src/exact_bits.cpp` when the first 19 digits do not decide: the
+  decimal, first with 60 digits, then with all when that is too close to a half to call.
+  Writing: `src/shortest_text.cpp` (whole numbers, `shortest_digits`, the layout).
+- `src/to_double.cpp`, `src/to_float.cpp`, `src/format_double.cpp`,
+  `src/format_float.cpp`: these four for their type.
 - `src/format_fixed.cpp`: writing a double to a number of fraction digits.
+- `src/fixed.cpp`, `src/shortest.cpp`, `src/shortest_float.cpp`: what the texts add: the
+  words for what is no number (`include/vtr/charconv/detail/not_finite.hpp`), and
+  `fixed`'s form from 1e17 on.
 - `fuzz/charconv_fuzz_grammar.hpp`: the fuzz target's oracle (the double and integer
   grammars, a refusal's error), unit-tested by `charconv_fuzz_check_test`.
 - `tests/exact_oracle.py`, `tests/charconv_exact_probe.cpp`: the doubles against exact
@@ -80,21 +89,26 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
 
 ## Ownership, cancellation, allocation
 
-Nothing is owned: every function reads the caller's text or writes the caller's buffer
-and returns. Nothing allocates, nothing suspends, there is nothing to cancel; every
-function may be called from any context, an interrupt handler included (they touch no
-shared state).
+Every function reads the caller's text, and writes the caller's buffer or returns an
+object with the characters in it. A pointer or a view of such an object ends with it:
+Clang warns of one that is kept (`-Wdangling`), GCC does not. Nothing allocates, nothing
+suspends, there is nothing to cancel; every function may be called from any context, an
+interrupt handler included (they touch no shared state).
 
 ### Errors
 
-Nothing throws. `to_integer` and `to_double` return `std::expected<T, error>`: `invalid`
+Nothing throws. What reads a text returns `std::expected<T, error>`: `invalid`
 for a text outside the grammar, `out_of_range` for a value the type cannot hold. Both
 are values because number text comes from peers at line rate (decision 0096 item 4).
-`format_integer` and `format_fixed` return 0 and write nothing when the buffer is too
-small (an outcome the caller sizes away with `max_integer_chars` or `max_fixed_chars`).
-Misuse panics (`VTR_ASSERT`), the caller's bug: `format_double` given a NaN or an
-infinity (`format_fixed` writes them), `format_fixed` given fraction digits outside 0
-to `max_fraction_digits`.
+`format_integer`, `format_hex` and `format_fixed` return 0 and write nothing when the
+buffer is too small (an outcome the caller sizes away with `max_integer_chars`,
+`max_hex_chars` or `max_fixed_chars`). The compiler warns when a `format_` function's
+length is dropped, but for `format_hex`, whose callers fill arrays of a known width. The
+texts have room for every value.
+Misuse panics, the caller's bug: `format_double` or `format_float` given a NaN or an
+infinity (`format_fixed`, `fixed` and `shortest` write a word), and a count of digits
+outside its range: 0 to `max_fraction_digits` for `format_fixed`, 0 to 17 for `fixed`, 1
+to 20 for `digits`, 1 to 16 for `hex`.
 `domain_of` and `to_errc` let a caller raise a code as a vtr failure; no conversion
 boundary.
 
@@ -107,6 +121,8 @@ boundary.
   is already out of range or zero.
 - Fixed doubles: up to `max_fraction_digits` (1074, every digit a double's exact value
   has); up to `max_fixed_chars(digits)` characters.
+- A text is its characters, a zero and a byte for the length: 38 bytes for `fixed`, 26 for
+  `shortest` (17 of a `float`), 22 or 23 for `digits`, 18 for `hex`.
 - Stack, on the caller's: `format_double` under 0.5 KiB, `to_double` the same, and up to
   1.3 KiB for a long text that needs the 820-byte decimal, `format_fixed` up to 1.2 KiB.
   Measured with `-fstack-usage` on 2026-12-25 at linux-gcc's `-Og`, linux-clang's `-O2`
@@ -125,27 +141,39 @@ boundary.
   read twice. Of random long texts about one in a thousand comes that close. So a peer's
   text costs at most about 90 ns per byte (see "Benchmarks" for the machine): a caller
   that reads doubles from a peer still bounds the text it accepts.
-- `format_fixed` of a large value with many digits expands the whole exact value (up to
-  767 significant digits), which takes microseconds.
+- `format_fixed` of a large value with many digits, and `fixed` of one, expand the whole
+  exact value (up to 767 significant digits), which takes microseconds.
 
 ## Not supported
 
-- Bases other than 10 and 16, signed integers in hexadecimal, `0x`, upper-case output,
-  hexadecimal floating point, `inf` and `nan` as text, a leading `+`, digit separators,
-  locales: `invalid`.
-- Integers wider than 64 bits, `bool` and the character types: refused at compile time
-  (the `integer` concept).
-- `float` and `long double`: a `float` converts through `double` (exact for a `float`
-  read from its shortest text, not always shortest when written).
+- Read, all `invalid`: `0x`, hexadecimal floating point, `inf` and `nan`, a leading `+` or
+  space, digit separators, a comma.
+- A number at the front of a longer text (`12.5 kg`): the caller finds its end first.
+- Bases other than 10 and 16, upper-case output, locales.
+- Integers wider than 64 bits, `bool` and the character types, and signed integers in
+  hexadecimal: refused at compile time (the `integer` concept).
+- A formatter for `std::format`, whose header costs each file that includes it about two
+  seconds: `std::format("{}", fixed(x, 2).view())`.
+- `long double` and the 16-bit floating-point types.
 - Scientific notation to a given precision (`%e`, `%g`): only the shortest form
-  (`format_double`) and fixed fraction digits.
+  (`shortest`) and fixed fraction digits.
+- A line of several numbers and words in one object: `printf`, or a buffer and the
+  `format_` functions.
 
 ## Verification
 
 - `charconv_exact_oracle` (9 s quiet, 23 s at load 10): the reference for doubles is exact
   rational arithmetic (`tools/reference/exact_double.py`), not glibc: 194,550 texts read
   (midpoints at every binary exponent, cut and one unit off, to 900 digits), 36,284
-  doubles written (read back, as short and as near as dtoa's), 20,942 fixed writes.
+  doubles written (read back, as short and as near as dtoa's), 20,942 fixed writes, and
+  63,377 texts read as a float.
+- `charconv_float_test` (7 cases): a million floats of every exponent written as
+  `std::to_chars` writes them and read back, a text that by way of a double would be
+  rounded twice, ties, the ends of the range. Run once by hand on all 2,139,095,040 floats
+  from 0 to the largest (2026-12-25): no difference.
+- `charconv_text_test` (15 cases): the texts: every way to the characters, room for every
+  value, counts out of range, `fixed`'s change at 1e17 on both sides and 50,000 numbers
+  above it against `printf("%.15g")`, what is no number.
 - `charconv_values_qemu` (every no-OS preset; `tests/freestanding/charconv_values.cpp`
   at the root): 145 reads, 176 writes and 146 fixed
   writes on the image's soft float and libgcc division, answers from exact rationals.
@@ -157,8 +185,8 @@ boundary.
 - `charconv_hex_test` (7 cases): every character as a digit, each width's limits,
   refusals, padding, and `std::to_chars` in base 16 at every bit length.
 - `charconv_fuzz`: hexadecimal against `std::from_chars`, texts against
-  `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by `charconv_fuzz_check_test`), strtod and
-  strtoll; doubles written and read back.
+  `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by `charconv_fuzz_check_test`), strtod,
+  strtof and strtoll; doubles and floats written and read back.
 - `charconv_integer_only_footprint`: the example links no double conversion.
 - Mutations: `tests/mutations.json` (three entries run on QEMU presets).
 

@@ -250,9 +250,12 @@ if (const auto scale = points.fit())
     the plain number.
   - `hex(value)` and `hex(value, 4)`: lower case, up to 16 digits.
   - `fixed(value, 2)`: that many digits after the point, 0 to 17, rounded as
-    `format_fixed` rounds. **From 1e17 on it writes the shortest form**, `1e+300` and not
-    three hundred digits. Otherwise each text would take 330 bytes of a small stack for
-    numbers that nobody reads. `format_fixed` still writes them all.
+    `format_fixed` rounds. **From 1e17 on it rounds to 15 digits and adds an exponent**,
+    `1e+300` and not three hundred digits. Otherwise each text would take 330 bytes of a
+    small stack for numbers that nobody reads. `format_fixed` still writes them all. Such
+    a text may read back as another number, and the header and the guide say so. The
+    shortest form would read back, but it needs the other way to a number's digits, and
+    made every program with a `fixed` 2.8 KB larger for a case that it never meets.
   - `shortest(value)`, for `double` and `float`: `0.1f` is `0.1`. A NaN or an infinity is
     `nan` or `inf`, as with `fixed`; `format_double` still panics on one, because its text
     is for reading back.
@@ -416,13 +419,16 @@ if (const auto scale = points.fit())
 ### What each new call does when it cannot
 
 No call here allocates. "Bytes" are code and constants; those marked `~` are goals, to be
-replaced by measured ones when the item lands.
+replaced by measured ones when the item lands. `charconv`'s are measured, one call of each
+in a program for x86-64 (Clang 20, `-Os`; GCC 14 makes them up to 130 bytes larger). The
+first estimates were wrong: about 60 for `fixed` and about 150 for `to_float`.
 
 | Call | does not fit | is no number | empty | bytes |
 |---|---|---|---|---|
-| `digits`, `hex` | cannot happen | does not compile | | ~100 once |
-| `fixed`, `shortest` | cannot happen | `nan`, `inf` | | ~60 beside `format_fixed` or `format_double` |
-| `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | ~150 beside `to_double` |
+| `digits`, `hex` | cannot happen | does not compile | | 498 and 181, `format_integer` and `format_hex` in them |
+| `fixed` | cannot happen | `nan`, `inf` | | 744 beside `format_fixed` |
+| `shortest` | cannot happen | `nan`, `inf` | | 120 beside `format_double` |
+| `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | 581 beside `to_double` |
 | `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 1,120 to 1,500 for `mail_text`, rules included, `finish` not |
 | `wide::text` | cannot happen | does not compile | | ~400 a width |
 | `wide::from_text` | `out_of_range` | `invalid` | `invalid` | ~300 a width |

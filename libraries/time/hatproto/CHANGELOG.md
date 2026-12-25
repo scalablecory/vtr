@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `text.hpp` writes its numbers with `charconv::digits`; the lines are the same.
+  Usage guide unchanged: nothing that a caller sees has changed.
 - `text_reader` (`text_reader.hpp`, decision 0249): the serial line read back, with a fuzz
   target, and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
 - `frame_view::as<T>()`, with the new `error::another_kind`; `epoch` and `pvtrt` say their

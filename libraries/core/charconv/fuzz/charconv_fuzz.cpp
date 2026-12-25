@@ -1,14 +1,15 @@
 // Fuzzes the number conversions two ways:
-// - the input as a number's text: `to_double` agrees with glibc's strtod (correctly
-//   rounded) on every text floating.hpp's grammar accepts and refuses every other text,
-//   and `to_integer` with strtoll / strtoull where it succeeds, refusing a text with a
-//   byte that is not a digit (after a leading `-` for a signed type); and
-//   `hex_to_integer` with std::from_chars in base 16, `format_hex` writing it back;
+// - the input as a number's text: `to_double` agrees with glibc's strtod (correctly rounded) on
+//   every text floating.hpp's grammar accepts and refuses every other text, `to_float` with strtof,
+//   and `to_integer` with strtoll / strtoull where it succeeds, refusing a text with a byte that is
+//   not a digit (after a leading `-` for a signed type); and `hex_to_integer` with std::from_chars
+//   in base 16, `format_hex` writing it back;
 // - the first eight bytes as a double's bits: `format_double` writes what std::to_chars
 //   writes, within `max_double_chars`, and `to_double` reads it back to the same bits;
 //   `format_fixed` with the ninth byte's fraction digits (up to 63) writes what glibc's
-//   snprintf("%.*f") writes; and the bits as integers are written as std::to_chars
-//   writes them, each into an exact-size buffer.
+//   snprintf("%.*f") writes; `fixed` writes that below 1e17 and as "%.15g" from there; half
+//   of the bits as a float's are written and read back; and the bits as integers are
+//   written as std::to_chars writes them, each into an exact-size buffer.
 // Nothing here throws: the conversions return values. The grammars and the refusals'
 // errors are `charconv_fuzz_grammar.hpp`, unit-tested by `charconv_fuzz_check_test`.
 #include "charconv_fuzz_grammar.hpp"
@@ -46,6 +47,15 @@ void check_text(std::string_view text) {
       check(std::bit_cast<std::uint64_t>(*d) == std::bit_cast<std::uint64_t>(reference));
     else
       check(d.error() == error::out_of_range && reference - reference != 0);
+  }
+  const auto f = to_float(text);
+  check(d.has_value() || (!f.has_value() && f.error() == d.error()));
+  if (d.has_value()) {
+    const float reference = std::strtof(copy.c_str(), nullptr);
+    if (f.has_value())
+      check(std::bit_cast<std::uint32_t>(*f) == std::bit_cast<std::uint32_t>(reference));
+    else
+      check(f.error() == error::out_of_range && reference - reference != 0);
   }
   const auto i = to_integer<std::int64_t>(text);
   check(i.has_value() || i.error() == fuzz::integer_refusal(text, true));
@@ -98,6 +108,31 @@ void check_double(double v) {
   check(back.has_value() && std::bit_cast<std::uint64_t>(*back) == std::bit_cast<std::uint64_t>(v));
 }
 
+void check_float(float v) {
+  if (v - v != 0)
+    return;
+  std::vector<char> out(max_float_chars); // exact size
+  const std::size_t n =
+      format_float(v, std::span<char, max_float_chars>(out.data(), max_float_chars));
+  char reference[64];
+  const auto r = std::to_chars(reference, reference + sizeof reference, v);
+  check(std::string_view(out.data(), n) == std::string_view(reference, r.ptr));
+  const auto back = to_float(std::string_view(out.data(), n));
+  check(back.has_value() && std::bit_cast<std::uint32_t>(*back) == std::bit_cast<std::uint32_t>(v));
+}
+
+// `fixed` of any double, not finite ones too, against snprintf.
+void check_fixed_text(double v, int places) {
+  const auto text = fixed(v, places);
+  check(text.size() <= text.capacity && text.c_str()[text.size()] == '\0');
+  char reference[64];
+  if (v < 1e17 && v > -1e17)
+    std::snprintf(reference, sizeof reference, "%.*f", places, v);
+  else
+    std::snprintf(reference, sizeof reference, "%.15g", v);
+  check(text == std::string_view(v != v ? "nan" : reference));
+}
+
 void check_fixed(double v, int digits) {
   std::string reference(max_fixed_chars(digits) + 1, '\0');
   reference.resize(static_cast<std::size_t>(
@@ -131,6 +166,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::memcpy(&bits, data, 8);
     check_double(std::bit_cast<double>(bits));
     check_fixed(std::bit_cast<double>(bits), size > 8 ? data[8] % 64 : 0);
+    check_fixed_text(std::bit_cast<double>(bits), size > 8 ? data[8] % (max_places + 1) : 0);
+    check_float(std::bit_cast<float>(static_cast<std::uint32_t>(bits)));
     check_integer(bits);
     check_integer(static_cast<std::int64_t>(bits));
     check_integer(static_cast<std::int8_t>(bits));

@@ -663,19 +663,25 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: it is the language; nothing of vtr's is in the example.
       - Holds 2: a limit that is passed ends the program with its name.
       - Holds 5: the example includes only `<exception>`.
-- [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
-      call. Target example: examples/charconv_target.cpp (new): the form's sum and the
-      clock with no array, length or cast.
-      - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
-        `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
-      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
-        that the compiler does not let you drop.
-      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
-      - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
-        depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
-        them against an image's size.
-      - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
-        around.
+- [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
+      call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
+      charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line
+      of a server's log with no array, length or cast.
+      - Holds 1: a text, `cc::fixed(sum, 2)`, is an object that holds its characters.
+      - Holds 2: a text has room for every value, and the length that `format_integer`,
+        `format_fixed`, `format_double` or `format_float` returns cannot be dropped
+        without a warning.
+      - Holds 3: the integer half links none of the other.
+      - Holds 4: a `float` has conversions of its own, and the time hardly depends on the
+        number.
+      - Holds 5: nothing is worked around.
+  - [ ] `std::format("{}", cc::fixed(x, 2))` needs `.view()`: a formatter in a header of its
+        own, for hosted programs, where decisions 0005 and 0038 allow `<format>`.
+  - [ ] GCC 14 says nothing of a pointer kept from a text that is gone
+        (`const char* s = cc::fixed(x, 2).c_str();`); Clang does. GCC has no attribute for
+        it: look again with the next one.
+  - [ ] `theme`'s `finding.hpp` and theme-studio's `link.cpp` and `paste.cpp` may take
+        `digits`, `hex` and `fixed` in place of an array and a length; none has to.
   - [ ] The Linux lead's callers may take the one-number texts (decision 0253 item 3) in
         place of an array, a length and a `string_view`; none has to: `log`
         (`log/text.hpp`, `detail/text_impl.hpp`), `json` (`detail/writer_impl.hpp`),
