@@ -104,6 +104,16 @@ A hub on the watcher's bus takes turns with the root ports. The mutation entries
 socket: the half of USB 2 works, and the other is told as unsupported. The mutation
 entries are in `libraries/platform/usb/tests/sockets_mutations.json`.
 
+## xhci_controller_test
+
+`tests/xhci_controller_test.cpp`, 12 cases: `controller` over
+`vtr/xhci/testing/sim_pc.hpp`, the same model in the slots of a simulated PC. A stick and a
+keyboard at work by MSI-X, by MSI and polled; a line that never fires, and one that fires
+for another device; nobody there, and a start that fails at each step, after which the
+next one works; pulled out while a read waits, and back; an error of the chip's own; a
+chip that does not halt, whose DMA is ended at its PCI function; a shutdown with a read
+waiting. Each case checks that the pages and mappings came back.
+
 ## xhci_storage_test
 
 `tests/xhci_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on

@@ -13,6 +13,7 @@
 // The arch-neutral names at the end are decision 0036's, as on aarch64-uefi.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -121,11 +122,20 @@ struct irq_gate {
 // The source for wired interrupts: its wait opens the line (decision 0237). A program with
 // MSIs and software lines alone can take exec::interrupt_source.
 using interrupt_source = exec::basic_interrupt_source<irq_gate>;
+namespace detail {
+bool bind_line(const devicetree::blob::specifier& s, unsigned line) noexcept;
+}
 // Takes the source that is, or will be, this core's sink: the tree says whether the line is
-// level-triggered, so one that never opens a line does not compile. False for a controller
-// or specifier this platform does not route (a PPI, a falling edge or low level, another
-// controller's specifier), or a line bound already.
-bool bind_irq(interrupt_source& sink, const devicetree::blob::specifier& s, unsigned line) noexcept;
+// level-triggered, so one that never opens a line does not compile. `Gate` is irq_gate, or
+// one of the program's over rearm_irq. False for a controller or specifier this platform does
+// not route (a PPI, a falling edge or low level, another controller's specifier), or a line
+// bound already.
+template <class Gate>
+  requires(!std::same_as<Gate, exec::no_gate>)
+bool bind_irq(exec::basic_interrupt_source<Gate>&, const devicetree::blob::specifier& s,
+              unsigned line) noexcept {
+  return detail::bind_line(s, line);
+}
 
 // --- PCI Express (src/pci.cpp: linked only into images that use it; decision 0090) --------
 // The tree's pci-host-ecam-generic host bridge (QEMU's virt). Its description, read from

@@ -38,8 +38,7 @@
     "simulation": ["vtr/sim/stream.hpp stream_config", "vtr/sim/devices.hpp datagram_config", "vtr/sim/devices.hpp link_config"],
     "spi": ["vtr/spi/spi.hpp device_config"],
     "tcp": ["vtr/tcp/tcp.hpp config"],
-    "tls": ["vtr/tls/client.hpp client_config", "vtr/tls/server.hpp server_config"],
-    "virtio": ["vtr/virtio/blk.hpp blk_config", "vtr/virtio/net.hpp net_config"]
+    "tls": ["vtr/tls/client.hpp client_config", "vtr/tls/server.hpp server_config"]
   }},
   "headings": {"held": {
     "aarch64-kernel": ["Known hazards after Not supported"],

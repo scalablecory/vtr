@@ -9,7 +9,8 @@
 //    written 1. The interrupt line is (GINTSTS & GINTMSK) with GAHBCFG.GLBL_INTR_EN;
 //  - HPRT0: CONNSTS while a function is attached; releasing RST resets the function's bus
 //    state and sets ENA and ENACHG; CONNDET, ENA, ENACHG and OVRCURRCHG clear when written
-//    1 (a 1 written to ENA disables the port, which the driver must never do: recorded);
+//    1 (a 1 written to ENA disables the port, which the driver must never do: recorded).
+//    Without PWR neither CONNSTS nor ENA is set; with it again, who is attached is seen anew;
 //  - each host channel: setting HCCHAR.CHENA starts what HCCHAR, HCTSIZ and HCDMA
 //    describe; step() moves one packet on each enabled channel to or from the attached
 //    usb::testing::function, counting HCTSIZ's PKTCNT and XFERSIZE down and HCDMA up, and

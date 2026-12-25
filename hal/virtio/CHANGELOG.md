@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `net_config::valid()` and `blk_config::valid()`: whether `init` takes the settings as they
+  are written. It rounds a queue's size down otherwise, as before.
+  Usage guide unchanged: it gives no size that is not valid.
 - `describe` of an `init_error` and of a `blk_init_error`: why the device does not start, in
   words for the person who runs the program.
 - Fixed: a program that a `blk_device`'s `shutdown()` woke and that called `init` at once

@@ -1,36 +1,24 @@
-// The board's side of xhci_ports.hpp: an xHCI controller on PCI Express, on a 64-bit Arm
-// machine without an operating system.
+// The same on a 64-bit Arm machine with PCI Express, where no firmware has given the devices
+// their addresses, and without an interrupt.
 #include "xhci_board.hpp"
 
-#include <cstdint>
-#include <optional>
 #include <vtr/aarch64/aarch64.hpp>
+#include <vtr/pci/host.hpp>
 #include <vtr/pci/topology.hpp>
 
-std::optional<vtr::pci::resource> find_usb(vtr::pci::ecam_access config,
-                                           const vtr::pci::resources& free);
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
-
-// guide: find
+// guide: board
+namespace hw = vtr::aarch64;
 namespace pci = vtr::pci;
+using pc_type = pci::host<pci::ecam_access, hw::device_mmio, hw::identity_dma>;
 
-// Gives the PCI devices their addresses and turns the USB controller on. Returns where its
-// registers are on the bus. `free` is the memory that the board has for devices.
-std::optional<pci::resource> find_usb(pci::ecam_access config, const pci::resources& free) {
+// Gives the PCI devices their addresses. `free` is the memory that the board has for devices.
+void give_addresses(pci::ecam_access config, const pci::resources& free) {
   static pci::topology<32> found;
   pci::assign(config, free, found);
-  for (const pci::node& node : found) {
-    if (node.class_code != 0x0c0330 || !node.complete()) // serial bus, USB, xHCI
-      continue;
-    pci::device(config, node.addr).set_command(pci::cmd::memory | pci::cmd::bus_master);
-    return node.bar[0];
-  }
-  return std::nullopt;
 }
-// guide: end
 
-// guide: show
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
-  return show_on<vtr::aarch64::identity_dma, vtr::aarch64::counter_clock>(registers, size, show);
+bool show_usb(pc_type& pc, vtr::exec::executor& time, hw::idle_source& idle,
+              void (*show)(const plugged_in&)) {
+  return show_on(pc, time, {}, show, idle); // without an interrupt it is asked 8000 times a second
 }
 // guide: end

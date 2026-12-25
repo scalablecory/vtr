@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `vtr/nvme/drive.hpp` (decision 0246): `nvme::drive`, a PC's drive that starts in one
+  call with the time that the drive asks for, sleeps until its interrupt (MSI-X or MSI),
+  ends each request within a limit, and starts again with `find_medium()`. Its memory
+  comes from the page heap. `nvme::is_drive`; `errc`s and words for an `init_error`.
+- `vtr/nvme/testing/sim_pc.hpp`: a simulated PC with drives that are slow, mute, broken,
+  pulled out and plugged in. `sim_controller` answers after a time, or no more after a
+  count, and can be reset.
+- `device` has a fourth template parameter, what watches its requests; without one it is
+  as it was, and its start is 96 bytes smaller in an image (`storage_demo_uefi`).
+- The guide uses `drive`: nothing in it polls or guards any more.
+- Hazards named: "One lost answer ends every request of a `drive`", "An interrupt line
+  that never fires is a slow drive", "`drive.shutdown()` waits busily", "A drive that was
+  pulled out and is back may be out of reach". Now said of `device` alone: "A lost
+  completion is not timed out by `device`", "`device` is polled only", "`device` does not
+  use the controller's own time limit".
 - `describe` of an `init_error` and of a `namespace_error`: why the drive does not start,
   in words for the person who runs the program. `config::valid()`.
 - The simulated drive is public, for a program's own tests:

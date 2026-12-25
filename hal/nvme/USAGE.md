@@ -244,87 +244,58 @@ vtr::task<void> save(Disk& disk, std::uint64_t at, std::span<std::byte> bytes) {
 
 ## Use the real drive
 
-On a PC the firmware has given the drive its address, and the driver finds it on the PCI
-bus. A drive is then four things together: its registers, the way it sees your memory,
-the memory for the rings, and the driver.
+On a PC the firmware has given the drive its address, and `nvme::drive` finds it on the
+PCI bus. It is the driver, its memory and its interrupt in one object, which starts with
+one call. This goes through all drives of a machine:
 
-<!-- example: examples/nvme_pc.cpp#drive -->
+<!-- example: examples/look_at_drives.hpp#look -->
+```cpp
+// `pc` is the machine's PCI bus, and `line` the message that a drive sends when it has done
+// something. Returns how many drives there are.
+template <class Pc, class Drive, class Print>
+vtr::task<int> look(Pc& pc, Drive& drive, vtr::machine::msi_message line, Print print) {
+  alignas(4) static std::array<std::byte, 4096> block; // the drive writes here
+  int found = 0;
+  for (const vtr::pci::address place : pc.all(vtr::nvme::is_drive)) {
+    print("drive %d: ", ++found);
+    try {
+      co_await drive.start(place, {.interrupt = line}); // which leaves the one before
+      if (const auto size = drive.geometry().block_size; size > block.size())
+        print("blocks of %u bytes, too large for this program\n", size);
+      else
+        co_await report(drive, vtr::lease::borrow(block), print);
+    } catch (const vtr::failure& failed) {
+      print("%s\n", failed.what());
+    }
+  }
+  co_return found;
+}
+```
+
+If your PC has one drive, `co_await drive.start(pc.first(nvme::is_drive), {.interrupt =
+line})` is all. The program sleeps until the drive calls. What is left is to say on which
+machine:
+
+<!-- example: examples/nvme_pc.cpp#pc -->
 ```cpp
 namespace hw = vtr::x86_64; // the processor's side of an image
-namespace nvme = vtr::nvme;
-using pci_device = vtr::pci::device<hw::pci_config_access>;
+using pc_type = vtr::pci::host<hw::pci_config_access, hw::uncached_mmio, hw::identity_dma>;
 
-// One drive of the machine, and all that its driver works with.
-struct pc_drive {
-  using registers_type = nvme::pci_registers<hw::pci_config_access>;
-  using driver = nvme::device<registers_type, hw::identity_dma>;
-
-  registers_type registers;
-  hw::identity_dma dma; // the drive sees memory as the processor does
-  alignas(4096) std::array<std::byte, driver::memory_needed> memory{};
-  alignas(4) std::array<std::byte, 4096> block{}; // the drive writes here
-  driver disk; // the last member, so that it stops the drive before the others go
-
-  bool start(pci_device& device, const vtr::pci::host_bridge& bridge) {
-    return registers.probe(device, bridge, hw::uncached_mmio{}) &&
-           disk.init(registers, dma, memory).has_value();
-  }
-};
-```
-
-`probe` finds the registers, and `init` waits until the drive is ready. The program takes
-one drive after the other. `guarded`, from [further down](#when-it-goes-wrong), ends the
-wait for a drive that has fallen silent:
-
-<!-- example: examples/nvme_pc.cpp#drives -->
-```cpp
-struct no_sleep { // the loop asks the drive again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-vtr::task<void> look(pc_drive& drive, vtr::exec::executor& loop, void (*print)(const char*, ...)) {
-  if (const auto size = drive.disk.geometry().block_size; size > drive.block.size()) {
-    print("a drive with blocks of %u bytes: too large for this program\n", size);
-    co_return;
-  }
-  try {
-    co_await guarded(drive.disk, loop, report(drive.disk, vtr::lease::borrow(drive.block), print));
-  } catch (const vtr::failure& failed) {
-    print("the drive fails: %s\n", failed.what());
-  }
-}
-} // namespace
-
-// Returns how many drives there are. `bridge` tells where the processor sees their registers.
-int report_drives(hw::pci_config_access config, const vtr::pci::host_bridge& bridge,
+// Returns how many drives there are.
+int report_drives(pc_type& pc, vtr::exec::executor& time, hw::idle_source& idle,
+                  vtr::exec::interrupt_source& interrupts, vtr::machine::msi_message line,
                   void (*print)(const char*, ...)) {
-  static pc_drive drive; // 45 KB: too large for most stacks
-  static hw::tsc_clock clock;
-  static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  int found = 0;
-  vtr::pci::enumerate(config, [&](pci_device& device) {
-    if (!pc_drive::registers_type::is_nvme(device))
-      return;
-    ++found;
-    if (!drive.start(device, bridge)) {
-      print("a drive that does not start\n");
-      return;
-    }
-    no_sleep idle;
-    vtr::exec::run(loop, look(drive, loop, print), idle, drive.disk);
-    drive.disk.shutdown(); // before `drive` takes the next one
-  });
-  return found;
+  vtr::nvme::drive drive(pc, time);
+  return vtr::exec::run(time, look(pc, drive, line, print), idle, interrupts, drive);
 }
 ```
 
-These are the parts for x86-64, from `vtr::x86_64`; `config` and `bridge` come from your
-image's start-up code. This repository's
-[`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) is complete start-up code, and
-[calls this function](../../platforms/x86_64-uefi/demo/guides_nvme_demo.cpp) with
-`pci_config()`, `pci_bridge()` and `&print`. A test boots it on two drives of QEMU, both
-empty:
+These are the parts for x86-64, from `vtr::x86_64`; the clock, the sleep and the interrupt
+line come from your image's start-up code. This repository's
+[`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) is complete start-up code: its
+`pci_devices()` gives `pc`, and
+[this program](../../platforms/x86_64-uefi/demo/guides_nvme_demo.cpp) shows the rest. A
+test boots it on two drives of QEMU, both empty:
 
 <!-- expected: ../../platforms/x86_64-uefi/CMakeLists.txt#guides_nvme_qemu -->
 ```text
@@ -333,23 +304,27 @@ empty:
 2 drives
 ```
 
-- **The loop never sleeps.** The driver uses no interrupt, so somebody has to ask it: the
-  `drive.disk` at the end of `run` is that. A program with other work does the work in
-  other tasks, and one that may sleep a little asks once a millisecond, say, and each
-  answer comes up to that much later.
+- **Name the drive among the sources of `run`**, as `drive` is here: that is where its
+  answers are taken. Two drives are two objects, and both are named; they may share a
+  line.
+- **Without `.interrupt` it works too**, and the processor then wakes every 10 µs while a
+  request is out. A line that never fires loses nothing, but each answer may come a second
+  late: the drive is looked at once a second in any case.
+- **A start takes 45 KB** from the page heap, and `shutdown()` gives them back. After a
+  start that throws, the drive holds no memory and writes nowhere.
 - **`identity_dma` says that the drive reaches memory directly** and sees what the
   processor sees. Take it only for such a machine: the firmware must not have left an
   IOMMU on in between. The driver does not compile with a type that says that devices do
   not see the processor's caches. But it can only believe the type: with
   `aarch64::identity_dma` it compiles for a Raspberry Pi 5 too, and goes wrong there.
-- **Stop a drive before you give its `registers` to another.** `probe` panics while a
-  driver runs on them. To use two drives at once, make two `pc_drive`s and name both at
-  the end of `run`. `config` has to live as long as they do.
-- `enumerate` goes from the first bus through all that is behind it. A large server can
-  have more than one first bus, and drives there are not found.
+- `pc.all` goes from the first bus through all that is behind it. A large server can have
+  more than one first bus, and drives there are not found.
 - A drive can be divided into namespaces, which look like several drives. The driver takes
-  the first; `init(registers, dma, memory, {.nsid = 2})` takes the one with number 2. A
-  very old drive (NVMe 1.0) cannot say which it has: give it `{.nsid = 1}`.
+  the first; `drive.start(place, {.nsid = 2})` takes the one with number 2. A very old
+  drive (NVMe 1.0) cannot say which it has: give it `{.nsid = 1}`.
+- `nvme::device`, which the bench above uses, is the driver without all this: you give it
+  the registers and the memory, and ask it for its answers. Take it where there is no PCI
+  or no page heap.
 
 ## Read a file
 
@@ -464,144 +439,161 @@ the drive's queue: when others fill the queue meanwhile, it throws too.
 
 ## When it goes wrong
 
-`init` returns what is wrong, as a value of `nvme::init_error`, and `describe` says it in
-words for the person who runs the program:
-
-<!-- example: examples/nvme_faults.cpp#why -->
-```cpp
-if (const auto started = on.start(); !started) {
-  std::printf("does not start: %s\n", describe(started.error()));
-  return;
-}
-```
-
-A drive has `ready_polls` looks at its registers to get ready, 4 million, which is some
-seconds: a look takes about a microsecond. After a power cut a drive may need longer. It
-says how long at most, in `caps().timeout_500ms` of the driver, and that times 500'000 is
-a good value for `{.ready_polls = ...}` in a second `init`. The whole program stands still
-while `init` waits, and so it does in `shutdown`, up to some seconds, for a drive that
-does not react.
-
-After that, a failed read, write or flush throws a `vtr::failure`:
+Every failure is a `vtr::failure` with words for the person who runs the program in
+`what()`, from the start as from a request:
 
 | kind | |
 | --- | --- |
-| `io_failure` | the drive reports an error, has given up or is gone |
-| `state_conflict` | the drive is write-protected, or somebody has stopped the driver |
-| `invalid_argument` | not whole blocks, too many at once, past the end of the drive, or memory not at a multiple of 4 |
+| `io_failure` | nobody is there, the drive reports an error, has fallen silent or is gone |
+| `state_conflict` | the drive is write-protected, or it is switched off |
+| `invalid_argument` | not whole blocks, too many at once, past the end of the drive, or memory not at a multiple of 4; from `start`: a drive that this driver cannot use |
+| `out_of_space` | from `start`: no memory for the rings |
 
-A drive that reports an error for one request serves the next one.
-
-The driver keeps no clock. A request that the drive never answers is waited for until
-somebody stops the driver, so let somebody ask:
-
-<!-- example: examples/disk_guard.hpp#guard -->
-```cpp
-// Beside a program that waits for the drive. Once a second it asks whether the drive has given up.
-// One that has work and finishes nothing at all for `limit` is switched off, so that nobody waits
-// for it any longer.
-template <class Disk>
-vtr::task<void> guard(Disk& disk, vtr::exec::executor& loop, vtr::time::duration limit,
-                      vtr::io::cancel_token stop) {
-  auto well = loop.now(); // when the drive last finished something, or had nothing to do
-  std::size_t finished = disk.table_stats().completed;
-  while (!disk.check_device() && loop.now() - well < limit) {
-    if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
-      co_return; // the program is done
-    if (disk.in_flight() == 0 || disk.table_stats().completed != finished)
-      well = loop.now();
-    finished = disk.table_stats().completed;
-  }
-  disk.shutdown();
-}
-
-// Runs `work`, which uses the drive. Throws what `work` throws, and that is `closed` or an I/O
-// failure when the drive has been silent for 30 seconds or has given up.
-template <class Disk>
-vtr::task<void> guarded(Disk& disk, vtr::exec::executor& loop, vtr::task<void> work) {
-  vtr::io::cancel_source stop;
-  co_await vtr::exec::when_any(stop, std::move(work),
-                               guard(disk, loop, vtr::time::seconds(30), stop.token()));
-}
-```
-
-`check_device` is true once, when it finds that the drive has given up or is gone, and
-then its requests have failed already; afterwards `disk.running()` says it. After
-`shutdown`, whoever waits gets the failure `closed`. A single lost answer among many good
-ones goes unnoticed here, and whoever waits for it waits on.
-
-This program saves a block so, on seven drives:
+This program saves a block on eight drives, of which one is well:
 
 <!-- example: examples/nvme_faults.cpp#life -->
 ```cpp
 // It writes without a look at what is there, because these drives are the bench's own.
-vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
+template <class Drive>
+vtr::task<void> life(Drive& drive, vtr::pci::address place, vtr::machine::msi_message line,
+                     vtr::exec::executor& time, std::span<std::byte> block) {
+  auto began = time.now();
   try {
-    co_await guarded(on.disk, on.loop, save(on.disk, 7, block));
+    co_await drive.start(place, {.interrupt = line, .time_limit = seconds(30)});
+    began = time.now();
+    co_await save(drive, 7, block);
     std::puts("saved");
   } catch (const vtr::failure& failed) {
-    std::printf("%s, after %d s\n", failed.what(),
-                static_cast<int>(on.clock.now().ns / 1'000'000'000));
+    std::printf("%s\n%14s after %d s\n", failed.what(), "",
+                static_cast<int>((time.now() - began).ns / 1'000'000'000));
   }
 }
 ```
 
-
 <!-- output: examples/nvme_faults.out -->
 ```text
-good:        saved
-worn:        I/O failure, after 0 s
-locked:      read-only, after 0 s
-silent:      closed, after 30 s
-broken:      I/O failure, after 0 s
-dead:        does not start: the drive does not get ready in time: does it need longer after a power cut?
-gone:        does not start: no drive answers at its registers
+good:          saved
+worn:          I/O failure
+               after 0 s
+locked:        read-only
+               after 0 s
+silent:        the drive stopped answering and was switched off: it can be started again
+               after 30 s
+pulled out:    I/O failure
+               after 5 s
+dead:          the drive is there and does not get ready in the time that it asked for
+               after 1 s
+foreign:       the drive's blocks carry extra bytes, which this driver cannot use: format it without
+               after 0 s
+empty slot:    there is no device in this place: is it plugged in?
+               after 0 s
+back again:    saved at try 2
 ```
 
-After `shutdown` the buffers are yours again, also when the drive does not react to it:
-the driver takes away its right to touch memory. A new `init` starts it again, and the
-program that got the failure may call it at once. Choose the
-limit with care: some drives stop for seconds to clean up. A block that `save` was
-writing at that moment may be the old one, the new one, or on a drive without protection
-against it, unreadable.
+- **A drive that reports an error** for one request serves the next one.
+- **A drive that does not answer** for `time_limit`, 30 seconds if you say nothing, is
+  switched off. That ends all requests that are out, not only the late one, so choose the
+  limit with care: some drives stop for seconds to clean up. Your buffers are yours again,
+  because the driver takes away the drive's right to touch memory.
+- **One that was pulled out**, or has given up, is noticed within a second.
+- **A start waits** as long as the drive says that it needs, two minutes at most, and
+  other tasks run meanwhile. `shutdown()` is the exception: the whole program stands
+  still, up to some seconds for a drive that does not react.
+
+The drive does not start again by itself, because a block that `save` was writing at that
+moment may be the old one, the new one, or on a drive without protection against it,
+unreadable. Only your program knows what to do then. This one writes the block again:
+
+<!-- example: examples/nvme_faults.cpp#again -->
+```cpp
+// Writes the block until it is on the medium, on a drive that may be switched off meanwhile.
+template <class Drive>
+vtr::task<void> persist(Drive& drive, std::span<std::byte> block) {
+  for (int tries = 0; tries < 3; ++tries) {
+    if (!co_await drive.find_medium()) // starts it again, if it is off
+      break;
+    try {
+      co_await save(drive, 7, block);
+      std::printf("saved at try %d\n", tries + 1);
+      co_return;
+    } catch (const vtr::io_failure&) {
+      // find_medium() waits as long as the drive needs, before the next try.
+    }
+  }
+  std::puts("not saved");
+}
+```
+
+What was written before and never flushed may be lost too. The next `flush()` says so: it
+fails once.
 
 ## Testing your program
 
-The drives above are the model, with a little done to each:
+`sim_pc` is a PC with simulated drives, and stands where the machine's `pc` does. So the
+function from [above](#use-the-real-drive) runs at your desk as it is:
+
+<!-- example: examples/nvme_drives.cpp#bench -->
+```cpp
+vtr::sim::world world;
+vtr::sim::virtual_clock clock{world};
+vtr::exec::executor time{vtr::time::clock_ref(clock)};
+
+vtr::nvme::testing::sim_pc pc(world);
+pc.add({.blocks = 1'000'000});
+pc.add({.never_ready = true});
+pc.add({.metadata_bytes = 8});
+pc.add({.blocks = 1'000'000, .mute_after = 6}); // it answers its start, and then no more
+
+vtr::nvme::drive drive(pc, time);
+vtr::exec::run(time, look(pc, drive, pc.line(0), &std::printf), world, pc, drive);
+```
+
+<!-- output: examples/nvme_drives.out -->
+```text
+drive 1: 512 MB, in blocks of 512 bytes
+  no partitions
+drive 2: the drive is there and does not get ready in the time that it asked for
+drive 3: the drive's blocks carry extra bytes, which this driver cannot use: format it without
+drive 4: 512 MB, in blocks of 512 bytes
+the drive stopped answering and was switched off: it can be started again
+```
+
+The drives of the last section are the same model, with a little done to each:
 
 <!-- example: examples/nvme_faults.cpp#drives -->
 ```cpp
-drive good;
-try_on("good:", good);
+try_on("good:", pc.add());
 
-drive worn;
-worn.force_status = 0x281; // "unrecovered read error"
+const auto worn = pc.add();
+pc.drive(worn).force_status = 0x281; // "unrecovered read error"
 try_on("worn:", worn);
 
-drive locked({.write_protected = true});
+const auto locked = pc.add();
+pc.drive(locked).chosen().write_protected = true;
 try_on("locked:", locked);
 
-drive silent;
-silent.stall = true; // it takes requests and never answers
+const auto silent = pc.add({.mute_after = 6}); // it answers its start, and then no more
 try_on("silent:", silent);
 
-drive broken;
-broken.stall = true;
-try_on("broken:", broken, [](drive& chip) { chip.set_fatal(); }); // after it has started
+const auto pulled = pc.add({.mute_after = 6});
+world.after(seconds(5), [&] { pc.pull(pulled); });
+try_on("pulled out:", pulled);
 
-drive dead({.never_ready = true});
-try_on("dead:", dead);
-
-drive gone({.absent = true});
-try_on("gone:", gone);
+try_on("dead:", pc.add({.never_ready = true}));
+try_on("foreign:", pc.add({.metadata_bytes = 8}));
+try_on("empty slot:", 15);
 ```
 
-`chip.media()` is all of its bytes, for you to prepare and to look at afterwards.
-`violations` lists each rule of the specification that the driver broke, and stays empty
-unless you change the driver. A `drive` has 2048 blocks of 512 bytes, all zero, and
-`drive({.block_size = 4096, .blocks = 1000})` is one with other blocks. With `hold` you
-choose the moment of the answers: `release()` gives all that wait, and with `reverse` the
-newest first. The bench's clock is only a number, so 30 seconds take no time.
+`pc.drive(n)` is the model of drive `n`. Its `media()` is all of its bytes, for you to
+prepare and to look at afterwards, and `violations` lists each rule of the specification
+that the driver broke, and stays empty unless you change the driver. A drive has 2048
+blocks of 512 bytes, all zero, if you do not say otherwise. `pc.pull(n)`, `pc.plug(n)` and
+`pc.reset(n)` do what they say, and `pc.break_line(0)` is a line that never fires. The
+clock is simulated, so 30 seconds take no time.
+
+`nvme::testing::sim_controller`, on which the first program runs, is one drive without its
+PC. There you choose the moment of the answers with `hold`: `release()` gives all that
+wait, and with `reverse` the newest first.
 
 For a run with QEMU, give it `-drive if=none,id=d0,format=raw,file=disk.img` and `-device
 nvme,drive=d0,serial=1`.
@@ -611,23 +603,14 @@ nvme,drive=d0,serial=1`.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 It reads and writes QEMU's drive and passes the same tests as our other disks. It knows no
-interrupts, no way to tell a drive which blocks are free (trim), and one queue. Before you
-trust it with data, try it on your drive, with nothing on it that you would miss.
+way to tell a drive which blocks are free (trim), and one queue. Before you trust it with
+data, try it on your drive, with nothing on it that you would miss.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: finding,
-  waking and greeting a drive are two calls, with the memory by their side. Wanted:
-  `drive.start(device, bridge, map, dma)`, with its memory in the object.
 - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
   breaks 1: a program that has bytes and a place for them needs a `save` of its own.
   Wanted: `co_await disk.write_blocks(place, bytes, block_write::fua)`.
-- `disk.shutdown();` breaks 4: a request has no time limit, and `init` counts reads of a
-  register, not seconds, though the drive says how long it may take. Wanted: a clock in
-  `init`, and `{.time_limit = seconds(30)}`.
-- `struct no_sleep { // the loop asks the drive again and again` breaks 4: a program that
-  waits for its drive keeps the processor awake. Wanted: `{.vector = 0}`, as `virtio` has
-  it.
 - `using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;` breaks 4: files
   need another type of driver than blocks do. Wanted: `fat::volume` on `nvme::device`.
 - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`

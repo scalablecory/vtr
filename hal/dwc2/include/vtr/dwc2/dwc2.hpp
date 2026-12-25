@@ -72,6 +72,7 @@
 #include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
@@ -204,6 +205,24 @@ enum class init_error : std::uint8_t {
   }
   return "unknown error";
 }
+// For an object that throws them (raspberry-pi's usb_port).
+constexpr vtr::errc to_errc(init_error why) noexcept {
+  switch (why) {
+  case init_error::no_device:
+    return vtr::errc::not_connected;
+  case init_error::reset_timeout:
+  case init_error::mode_timeout:
+    return vtr::errc::timed_out;
+  case init_error::unsupported:
+  case init_error::no_memory:
+    return vtr::errc::unsupported;
+  }
+  return vtr::errc::io_failure;
+}
+inline constexpr vtr::error_domain init_error_domain{
+    "dwc2 start",
+    [](std::uint16_t why) noexcept { return describe(static_cast<init_error>(why)); }};
+constexpr const vtr::error_domain& domain_of(init_error) noexcept { return init_error_domain; }
 
 struct host_stats {
   std::uint64_t transfers = 0, stages = 0;

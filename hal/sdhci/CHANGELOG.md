@@ -5,7 +5,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased
 
 - `describe(init_error)`: why the slot does not start, in words for the person who runs the
-  program.
+  program. Its codes can be thrown (`to_errc`, `domain_of`), which `raspberry-pi`'s
+  `card_slot` does.
+- `host::has_requests()` and `host::waits_for_card()`, for a program that decides when to
+  poll next.
 - The register model is public, for a program's own tests:
   `vtr/sdhci/testing/sim_sdhci.hpp`.
 - `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`,

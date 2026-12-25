@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `vtr/xhci/controller.hpp` (decision 0246): `controller`, a PC's USB controller that starts
+  in one call over a `pci::host`, throws in words, sleeps until the controller interrupts,
+  and has its memory back though the chip does not halt or was pulled out.
+  `vtr/xhci/testing/sim_pc.hpp` is a simulated PC for programs over it.
+- `host::init` takes a callable that it calls when the controller was reset, and
+  `host::dma_ended()` gives back what a controller that did not halt had kept.
 - `describe(init_error)`: why the controller does not start, in words for the person who
   runs the program.
 - The register model is public, for a program's own tests:

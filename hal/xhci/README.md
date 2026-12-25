@@ -1,6 +1,6 @@
 # xhci
 
-Status: experimental (0.1.0). Decision 0091.
+Status: experimental (0.1.0). Decisions 0091, 0246.
 
 Names: target `vtr::xhci`, include `<vtr/xhci/...>`, namespace `vtr::xhci`.
 
@@ -41,10 +41,14 @@ controller asks and devices come, from the allocator (the page heap by default).
 - Cancellation by Stop Endpoint; port loss by Disable Slot (`not_connected`); a command
   that never completes or a host error halts the controller (`closed`).
 
-API: `vtr/xhci/xhci.hpp` (`host`, `port_view`) and `vtr/xhci/spec.hpp` (the register and
-data-structure layouts); the contracts are in the headers' comments. The composition binds
-the controller's MSI-X, MSI or INTx and calls `poll()` when it fires (a level-triggered
-line is re-armed after); `poll()` alone works without an interrupt.
+`controller` is a `host` with its PCI function, memory and interrupt as one object that
+starts in one call, over a `pci::host` (decision 0246).
+
+API: `vtr/xhci/controller.hpp` (`controller`), `vtr/xhci/xhci.hpp` (`host`, `port_view`)
+and `vtr/xhci/spec.hpp` (the register and data-structure layouts); the contracts are in
+the headers' comments. Over `host` the composition binds the controller's MSI-X, MSI or
+INTx and calls `poll()` when it fires (a level-triggered line is re-armed after); `poll()`
+alone works without an interrupt.
 
 Examples: `examples/xhci_first.cpp` (what is plugged in), `examples/xhci_watch.cpp` (what
 comes and goes), `examples/xhci_stick.cpp` (a stick read), `examples/xhci_drawer.cpp`
@@ -59,6 +63,9 @@ Footprint gate: `kernel_xhci_footprint`.
 
 - `include/vtr/xhci/spec.hpp`: register offsets and bits, TRB types and fields,
   completion codes, slot and endpoint context fields, the event parser.
+- `include/vtr/xhci/controller.hpp`: `controller`, `controller_options`,
+  `controller_error` and `is_controller`; `include/vtr/xhci/detail/controller_impl.hpp`
+  has its bodies.
 - `include/vtr/xhci/xhci.hpp`: `host`, `port_view`, `host_stats`, `init_error` with its
   words (`describe`), declared with their contracts.
 - `include/vtr/xhci/detail/xhci_impl.hpp`: the bodies of `host`'s bring-up, port, ring,
@@ -71,6 +78,8 @@ Footprint gate: `kernel_xhci_footprint`.
 - `include/vtr/xhci/testing/host_dma.hpp`: its coherent DMA domain, which gives each
   mapping a bus address of its own and checks every controller access against live
   mappings.
+- `include/vtr/xhci/testing/sim_pc.hpp`: `sim_pc`, a PC with such controllers in its slots,
+  over the simulated PC that it is given (`pci::testing::sim_pc`).
 - `include/vtr/xhci/testing/late_start.hpp`: its fault of an endpoint that starts later
   than its doorbell, written from Linux's description.
 - `tests/caps_model.hpp`: a register window whose layout the test or the fuzzer writes,
@@ -125,6 +134,11 @@ Destroying a wedged driver leaks its pages and leases, so what the leases came f
 the class drivers that lend their own members (`usb::cdc::ecm_device`,
 `usb::hid::keyboard`) need static storage; the `host` object does not, since the
 controller sees none of it. The header's comment has the contract ("Quarantine").
+
+A `controller` is not wedged for long: it ends the DMA of such a chip at its PCI function
+(`host::dma_ended()` then gives everything back), and lets a chip master the bus only after
+its reset. Its `start()` throws, and holds nothing then: `io_failure` (`not_connected`,
+`timed_out`), `invalid_argument` (`unsupported`), `out_of_space` (`no_space`).
 
 Everything the controller sees is in pages from the allocator, mapped with `map_static`:
 
@@ -210,6 +224,8 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
 - `xhci_root_watch_test`: 6 cases of `usb::root_watcher` on three ports, two of them a pair.
 - `xhci_sockets_test`: 2 cases of `usb::sockets` and `usb::stick`: their contract, and a hub
   of USB 3.
+- `xhci_controller_test`: 12 cases of `controller` over `sim_pc`: MSI-X, MSI and polled, a
+  line that never fires or fires for another, a start that fails, pulled out, stopped.
 - `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model.
 - `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
 - QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`

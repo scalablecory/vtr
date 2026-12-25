@@ -50,10 +50,23 @@ struct bed {
   lease buffer() { return pool.try_acquire(); }
 };
 
+std::string contract(usb::testing::sockets_part part) {
+  return usb::testing::sockets_contract<refused_frames::emptied_pool>(
+      [] { return std::make_unique<bed>(); }, part);
+}
+
 } // namespace
 
-TEST_CASE("dwc2 sockets: the contract") {
-  CHECK_EQ(usb::testing::sockets_contract<refused_frames::emptied_pool>(
-               [] { return std::make_unique<bed>(); }),
-           std::string());
+// A test each (SHARDS in CMakeLists.txt): the model steps through each microframe.
+TEST_CASE("dwc2 sockets: devices that come and go, a stick, and a taker that throws") {
+  CHECK_EQ(contract(usb::testing::sockets_part::devices), std::string());
+}
+TEST_CASE("dwc2 sockets: a hub that breaks at one of its requests") {
+  CHECK_EQ(contract(usb::testing::sockets_part::broken_hub), std::string());
+}
+TEST_CASE("dwc2 sockets: a stop and a halt at any moment") {
+  CHECK_EQ(contract(usb::testing::sockets_part::stop), std::string());
+}
+TEST_CASE("dwc2 sockets: no memory for a task at any turn") {
+  CHECK_EQ(contract(usb::testing::sockets_part::no_frames), std::string());
 }

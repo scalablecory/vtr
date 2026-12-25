@@ -50,6 +50,6 @@ struct bench {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   driver host{};
 
-  bool start() { return host.init(slot.chip.bus(), vtr::time::clock_ref(clock)).has_value(); }
+  auto start() { return host.init(slot.chip.bus(), vtr::time::clock_ref(clock)); }
   void run(vtr::task<void> work) { vtr::exec::run(loop, std::move(work), clock, slot, host); }
 };
