@@ -909,12 +909,6 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const char* said(http2::outcome result) {` breaks 2: wanted `to_string(outcome)`.
       - "A streamed write that finds no response buffer is not answered" breaks 5: wanted
         the stream reset, or answered 503 before its head, at once and counted.
-      - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
-            a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
-            ends nor resets it, so the client waits for `read_timeout` (the guide's
-            reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
-            30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
-            fix with a case in `http2_pool_test`.
       - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
         a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
@@ -972,13 +966,6 @@ Each batch of 12l appends its components' items under its own heading below.
         whole response or its progress.
       - Holds 5: no example reaches into `detail/`; the cut upload's 400 is written by the
         handler, which the friction above names.
-  - [ ] A body that the client ends early (its side closed before a declared length, or
-        before the last chunk) reaches a streaming handler as `connection_reset`, and the
-        server then sends the handler's answer: an empty `200` when the handler stopped
-        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
-        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
-        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
-        neither. The README's hazard says so until it is fixed.
 - [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
       with lengths, a section written whole, streams whose cut instructions and owed
       acknowledgments the library keeps, and the blocked-stream limit counted. Target

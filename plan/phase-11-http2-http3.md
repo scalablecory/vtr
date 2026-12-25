@@ -509,3 +509,17 @@ Not adopted, by the note's own conditions:
 - A general request lifecycle observer.
 - Arrival timestamps taken from the NIC: they belong to a transport capability, with
   phase 13's hardware timestamping.
+- From phase 12m, the http and http2 guides' defects (M5's path; the lead, 2026-12-25):
+  - [ ] A body that the client ends early (its side closed before a declared length, or
+        before the last chunk) reaches a streaming handler as `connection_reset`, and the
+        server then sends the handler's answer: an empty `200` when the handler stopped
+        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
+        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
+        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
+        neither. The README's hazard says so until it is fixed.
+  - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
+        a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
+        ends nor resets it, so the client waits for `read_timeout` (the guide's
+        reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
+        30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
+        fix with a case in `http2_pool_test`.
