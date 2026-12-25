@@ -33,7 +33,9 @@ first distinct compiler errors, failed checks, or the tail of the output) and th
 the full log under build/logs/. A build's line says what ninja did (`N steps` or `up to
 date`), and fails when a dry run still finds a compile or link of a named target out of
 date. The exit status is 0 only if every step passed; it is 2 when nothing was built or run
-(a refusal, wrong usage) and 1 for a failure. The output is already short: don't filter it
+(a refusal, wrong usage) and 1 for a failure. A test that this machine is known to skip
+(tools/known_skips.json) is `[SKIP]` with the reason, and `test` ends with 4 when nothing else
+kept it from passing; any other skip is a failure. The output is already short: don't filter it
 through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
@@ -787,6 +789,14 @@ REFUSE_STEPS = 600
 # The status of a command that neither built nor ran anything: argparse's for wrong usage. A
 # failed build or test is 1, so a caller (mutate.py) can tell them apart.
 DID_NOT_RUN = 2
+# The status of `test` when every test passed but for those that this machine is known to skip,
+# as mutate.py's: no failure, and no pass.
+KNOWN_SKIPS = 4
+
+
+def worst(statuses):
+    """The status of a run made of runs with these."""
+    return next((s for s in (1, DID_NOT_RUN, KNOWN_SKIPS) if s in statuses), 0)
 
 
 def refuse(why, option):
@@ -884,8 +894,9 @@ def test_presets(args, presets):
         for line in lines:
             print(line)
         if ran and status != DID_NOT_RUN:
-            print('[%s] %s: %d test(s) (%.1f s)' % ('FAIL' if status else 'ok', preset,
-                                                    len(ran), time.monotonic() - start),
+            print('[%s] %s: %d test(s) (%.1f s)' % (
+                {0: 'ok', KNOWN_SKIPS: 'SKIP'}.get(status, 'FAIL'), preset, len(ran),
+                time.monotonic() - start),
                   flush=True)
         statuses.append(status)
     missing = [n for n in dict.fromkeys((args.test or '').split(',')) if n and n not in found]
@@ -893,7 +904,7 @@ def test_presets(args, presets):
         print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(missing) or
                                             'any test asked for'))
         return 1
-    return 1 if 1 in statuses else max(statuses)
+    return worst(statuses)
 
 
 def test_preset(args, preset, several=None):
@@ -958,17 +969,15 @@ def test_preset(args, preset, several=None):
             return DID_NOT_RUN
         if not build(preset, [] if whole_tree else sorted(targets)):
             return 1
-    status = 0
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
     if not repeat and most > 1 and len(infos) > 1:
-        return test_jobs.run_all(
+        return worst(test_jobs.run_all(
             build_dir, infos, most,
             lambda t: started(args, preset, build_dir, t[0], *t[1]),
-            lambda t, ran: tell_test(args, preset, t[0], ran))
+            lambda t, ran: tell_test(args, preset, t[0], ran)))
     run_test = repeat_one_test if repeat else run_one_test
-    for name, (command, props) in infos:
-        status |= run_test(args, preset, build_dir, name, command, props)
-    return status
+    return worst([run_test(args, preset, build_dir, name, command, props)
+                  for name, (command, props) in infos])
 
 
 def planned_steps(build_dir, targets):
@@ -1103,16 +1112,32 @@ def started(args, preset, build_dir, name, command, props):
     return *run(cmd, log, timeout=timeout, env=env, memory=True), log
 
 
+def told_known_skip(preset, name, what, out, secs):
+    """Prints the line of a test that skipped, when this machine is known to skip it for what it
+    says (tools/known_skips.json); whether it did."""
+    why = known_skips.why(preset, name, out, known_skips.here())
+    if why:
+        print('[SKIP] %s: SKIPPED, not passed; known on this machine: %s (%.1f s)' % (
+            what, why, secs))
+        # In the test's words; tools/mutate/oracle.py reads them too.
+        print('\n'.join('    ' + l.strip() for l in out.splitlines()
+                        if known_skips.REASON.search(l)))
+    return bool(why)
+
+
 def tell_test(args, preset, name, ran):
-    """Prints what `started` gave; 1 unless the test passed."""
+    """Prints what `started` gave; 0 when the test passed, KNOWN_SKIPS when this machine is known
+    to skip it, 1 otherwise."""
     st, out, secs, log = ran
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
-    report_test(args, preset, name, what, got, st, out, secs, log)
+    known = got == 'skip' and told_known_skip(preset, name, what, out, secs)
+    if not known:
+        report_test(args, preset, name, what, got, st, out, secs, log)
     if getattr(args, 'show', None):
         show_lines(args.show, out, log)
-    return int(got != 'ok')
+    return KNOWN_SKIPS if known else int(got != 'ok')
 
 
 def report_test(args, preset, name, what, got, st, out, secs, log):
@@ -1459,7 +1484,8 @@ import gate  # noqa: E402  `gate` and `precheck`
 import listing  # noqa: E402  `list`
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
-import memory_use  # noqa: E402  a run's peak resident size, kills for memory
+import known_skips  # noqa: E402  the tests that this machine cannot run
+import memory_use  # noqa: E402 a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)

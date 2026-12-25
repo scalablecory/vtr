@@ -41,9 +41,10 @@ class Run(unittest.TestCase):
         """(status, [(test, its result) as told], output)."""
         told, out = [], io.StringIO()
         with contextlib.redirect_stdout(out):
-            status = test_jobs.run_all(self.dir, tests, most, run, lambda t, ran: (
+            statuses = test_jobs.run_all(self.dir, tests, most, run, lambda t, ran: (
                 told.append((t[0], ran[0])), int(ran[0] != 0))[1])
-        return status, told, out.getvalue()
+        self.assertEqual(len(statuses), len(told))
+        return max(statuses), told, out.getvalue()
 
     def test_as_many_run_at_a_time_as_asked_and_no_more(self):
         lock, now, most = threading.Lock(), [0], [0]

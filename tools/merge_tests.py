@@ -14,7 +14,6 @@ import check  # the component of a name
 import cmake_tests  # a preset's tests, without a configure
 import gate  # the component of a file
 import gate_record  # what a gate passed
-import known_skips
 import merge_cost
 from merge_state import (GOOD, MAIN, REFUSED, base_of, changed, code_of, content, load, out, save,
                          say, state_path)
@@ -119,33 +118,23 @@ def split_gated(root, commands, results):
     return left, done
 
 
-def failures(root, preset, text, code, known):
-    """(the skips known here, the lines of the failures) in the output of one `check.py test`: of
-    a failure its line and those indented below it. A skip is judged by the test's log, which has
-    every reason."""
+def failures(preset, text, code):
+    """(the skips known here, the lines of the failures) in the output of one `check.py test`,
+    which tells the two apart: of a failure its line and those indented below it."""
     skips, bad = [], []
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        if not line.startswith(('[FAIL]', '[REFUSED]')):
-            continue
-        why = None
-        m = re.match(r'\[FAIL\] test %s (\S+): .*SKIPPED' % re.escape(preset), line)
-        log = next((x for x in lines[i + 1:i + 40] if x.startswith('    log: ')), None)
-        if m and log:
-            try:
-                with open(os.path.join(root, log[9:]), errors='replace') as f:
-                    why = known_skips.split(preset, f.read(), known)[0].get(m.group(1))
-            except OSError:
-                pass
-        if why:
-            skips.append('%s: %s' % (m.group(1), why))
-        else:
+        m = re.match(r'\[SKIP\] test %s (\S+): .*known on this machine: (.*) \(\S+ s\)$'
+                     % re.escape(preset), line)
+        if m:
+            skips.append('%s: %s' % m.groups())
+        if line.startswith(('[FAIL]', '[REFUSED]')):
             bad.append(line)
             for more in lines[i + 1:]:
                 if not more.startswith(' '):
                     break
                 bad.append(more)
-    if code and not skips and not bad:
+    if code and not bad and not (skips and code == check.KNOWN_SKIPS):
         bad.append('exit status %d: %s' % (code, lines[-1] if lines else 'no output'))
     return skips, bad
 
@@ -156,7 +145,7 @@ class Runner:
     def __init__(self, root, code, commands, jobs):
         self.root, self.code, self.commands, self.jobs = root, code, commands, jobs
         self.lock, self.running, self.stopped = threading.Lock(), set(), False
-        self.known, self.skips = known_skips.here(), []
+        self.skips = []
         self.results = dict(load(root).get('tested', {}).get(code, {}))
         self.results.update({self.key(c): 'not finished' for c in commands})
         self.keep()
@@ -191,7 +180,7 @@ class Runner:
             if self.stopped:
                 return
             with open(log, encoding='utf-8', errors='replace') as f:
-                skips, bad = failures(self.root, preset, f.read(), ended, self.known)
+                skips, bad = failures(preset, f.read(), ended)
             verdict = 'failed' if bad else 'known skips' if skips else 'passed'
             self.results['%s %s' % (preset, word)] = verdict
             self.keep()
