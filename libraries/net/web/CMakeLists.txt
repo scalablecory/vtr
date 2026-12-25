@@ -34,6 +34,10 @@ if(TARGET web_error_test)
 endif()
 vtr_test(NAME web_fetch_test SOURCES tests/web_fetch_test.cpp
   DEPS web dns netstack executor simulation)
+vtr_example(NAME web_first SOURCES examples/web_first.cpp examples/lamps.hpp
+  DEPS web uring executor pools OUTPUT examples/web_first.out DRIVER examples/web_first.py)
+vtr_example(NAME web_lamps_test SOURCES examples/web_lamps_test.cpp examples/lamps.hpp
+  DEPS web web-json OUTPUT examples/web_lamps_test.out)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate and no coroutine route, and its state no
 # error handler, so none of their code (negotiation, media types, case-blind compares; the

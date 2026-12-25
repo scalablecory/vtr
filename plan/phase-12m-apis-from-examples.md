@@ -906,6 +906,38 @@ Each batch of 12l appends its components' items under its own heading below.
         compile: "non-constant condition for static assertion", from
         `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
         fine). It is `web`'s, the Linux lead's.
+- [ ] `http` ([guide](../libraries/net/http/USAGE.md)): a server started from a listener
+      and a handler, with named body and response types, and a client that fetches a URL
+      and keeps its answer's head itself. Target example: examples/http_target.cpp (new):
+      the word counter, the report and the station's two questions in fifty lines, with
+      no pool sized by hand, no template over unnamed types and no arena for the client.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, counter,
+        config, stats, connections, stop.token())` breaks 1: wanted
+        `http::serve(listener, counter)`, the rest defaulted.
+      - `vtr::uring::legacy::listen(ring, {...})` breaks 2: wanted the server over
+        `uring::tcp_listener`, the throwing form.
+      - `template <class Body, class Out> vtr::task<void> stream(const
+        vtr::http::request_head& request, Body& body, Out& out)` breaks 2: wanted
+        `http::body_reader&` and `http::response_writer&`, types a reader can look up.
+      - `config.limits.max_body = 1ull << 30;` breaks 3: a body the handler reads itself is
+        held to the buffered kind's 64 KiB. Wanted: a limit the handler sets for its own.
+      - `vtr::alloc::arena heads{memory};` breaks 1: wanted `co_await client.receive()`, the
+        head kept by the client until the next request.
+      - `vtr::to_string(head.error())` breaks 2: a timeout reads `canceled`. Wanted:
+        `timed_out`.
+      - "redirects, cookies, ... and connection pooling or name resolution (the
+        composition connects the stream)" breaks 4: wanted `co_await http::fetch(url)`.
+      - `bool run_until(Done done)` breaks 3: wanted `http::testing::bench` with
+        `talk(request)`, so a test does not write the loop of the world.
+      - Holds 5: no example reaches into `detail/` or works around a defect; the cut upload
+        below is a hazard, not a line of the examples.
+  - [ ] A body that the client ends early (its side closed before a declared length, or
+        before the last chunk) reaches a streaming handler as `connection_reset`, and the
+        server then sends the handler's answer: an empty `200` when the handler stopped
+        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
+        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
+        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
+        neither. The README's hazard says so until it is fixed.
 - [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
       with lengths, a section written whole, streams whose cut instructions and owed
       acknowledgments the library keeps, and the blocked-stream limit counted. Target
