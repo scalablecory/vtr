@@ -177,7 +177,7 @@ TEST_CASE("net-config: another machine has the name, and this one takes the next
 TEST_CASE("net-config: a service is offered with the name, and copied but for its texts") {
   office o;
   o.give_addresses();
-  auto& other = o.add_neighbor("kettle", page); // the same service name as ours
+  auto& other = o.add_neighbor("coffee", page); // our name, and that of our service
   o.run_for(seconds(4));
   std::string host = "coffee";
   mdns::service first = page, second{.instance = "Settings", .type = "_http._tcp", .port = 81};
@@ -187,7 +187,8 @@ TEST_CASE("net-config: a service is offered with the name, and copied but for it
   io::cancel_source stop;
   o.loop.spawn(names.run(stop.token()));
   o.run_for(seconds(8));
-  CHECK(std::strcmp(names.name(), "coffee") == 0);
+  REQUIRE(names.name() != nullptr);
+  CHECK(std::strcmp(names.name(), "coffee-2") == 0);
   CHECK(std::strcmp(names.service_name(0), "Coffee machine (2)") == 0);
   CHECK(std::strcmp(names.service_name(1), "Settings") == 0);
   CHECK(names.service_name(2) == nullptr);
@@ -285,6 +286,24 @@ TEST_CASE("net-config: a name without memory for its messages says so, and comes
   o.run_for(seconds(4));
   CHECK(names.now().trouble == trouble::none);
   CHECK(names.name() != nullptr);
+  stop.request_cancel();
+  CHECK(o.run_to_the_end());
+}
+
+TEST_CASE("net-config: with memory again and no address, a name waits for the address") {
+  office o;
+  using pages = alloc::allocator_ref<sim::faulty_allocator<>>;
+  sim::faulty_allocator<> source(1);
+  source.fail_after = 0;
+  machine_name<0, pages> names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"},
+                               pages(source));
+  io::cancel_source stop;
+  o.loop.spawn(names.run(stop.token()));
+  o.run_for(seconds(3));
+  CHECK(names.now().trouble == trouble::no_buffer);
+  source.recover();
+  o.run_for(seconds(3));
+  CHECK(names.now().trouble == trouble::no_address);
   stop.request_cancel();
   CHECK(o.run_to_the_end());
 }
@@ -465,6 +484,47 @@ TEST_CASE("net-config: find believes nobody from another network") {
   CHECK(found.error == io::error::timed_out);
   stop.request_cancel();
   CHECK(o.run_to_the_end());
+}
+
+namespace {
+// Answers the first question that comes to the group with its own address, from `port`.
+task<void> answer_from(net::stack& net, std::uint16_t port, io::ipv4_address address) {
+  fixed_buffer_pool<2048, 2> pool;
+  net::legacy::udp_socket heard(net.udp_bind(mdns::port));
+  std::optional<net::legacy::udp_socket> other;
+  if (port != mdns::port)
+    other.emplace(net.udp_bind(port));
+  REQUIRE(net.join_group(mdns::group));
+  const auto got = co_await heard.receive_from(pool.try_acquire());
+  REQUIRE(got.status);
+  dns::reader r(got.buffer.bytes());
+  dns::reader::question asked;
+  REQUIRE(r.read_header() && r.read_question(asked));
+  lease message = pool.try_acquire();
+  dns::writer w(message.spare());
+  w.write_header({.flags = 0x8400, .ancount = 1});
+  std::byte octets[4];
+  store_be32(octets, address.value);
+  w.write_record(asked.qname, dns::type_a, dns::class_in, 10, octets);
+  message.commit(static_cast<std::uint32_t>(w.size()));
+  (void)co_await (other ? *other : heard).send_to(std::move(message), got.status->source);
+}
+} // namespace
+
+TEST_CASE("net-config: find takes an answer from port 5353 alone") {
+  for (const std::uint16_t port : {std::uint16_t{5353}, std::uint16_t{40000}}) {
+    office o;
+    o.give_addresses();
+    machine_name names(o.machine, o.loop, {.seed = secret, .hostname = "coffee"});
+    o.loop.spawn(answer_from(o.network.add_host(30).net, port, addr(30)));
+    answer found;
+    o.loop.spawn(find(names, o.loop, "grinder.local", found, seconds(3)));
+    CHECK(o.run_to_the_end()); // the question has been answered
+    if (port == mdns::port)
+      CHECK(found.address == addr(30));
+    else
+      CHECK(found.error == io::error::timed_out);
+  }
 }
 
 TEST_CASE("net-config: a name that is none under .local is refused where find is called") {

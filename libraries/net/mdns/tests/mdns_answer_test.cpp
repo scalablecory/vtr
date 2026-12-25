@@ -38,6 +38,13 @@ TEST_CASE("mdns-answer: the address of the host that was asked for, wherever it 
   CHECK(asked_in(both.question(named("grinder.local"), dns::type_a)
                      .a("kettle.local", other)
                      .a("grinder.local", grinder)) == grinder);
+  for (const std::size_t section : {8u, 10u}) { // the counts of authority and additional records
+    const auto whole = both.bytes();
+    std::vector<std::byte> moved(whole.begin(), whole.end());
+    store_be16(moved.data() + 6, 1);
+    store_be16(moved.data() + section, 1);
+    CHECK(asked_in(moved) == grinder);
+  }
 }
 
 TEST_CASE("mdns-answer: what is no answer gives none") {
@@ -45,7 +52,8 @@ TEST_CASE("mdns-answer: what is no answer gives none") {
   CHECK(!asked_in(message(0).a("grinder.local", grinder)));        // a question, with known answers
   CHECK(!asked_in(message().a("grinder.local", grinder, 0)));      // it takes it back
   CHECK(!asked_in(message().a("grinder.local", grinder, 120, 3))); // another class
-  const std::byte six[6]{};
+  std::byte six[6]{};
+  store_be32(six, grinder.value);
   CHECK(!asked_in(message().record(named("grinder.local"), dns::type_a, unique, 120, six)));
   CHECK(!asked_in(
       message().record(named("grinder.local"), dns::type_aaaa, unique, 120, std::span(six, 4))));
@@ -77,13 +85,15 @@ TEST_CASE("mdns-browse: news that nobody takes is due, and the next question is 
   CHECK(table.next_news(now) == instant::max());
   CHECK(table.write_question(out, now) > 0);
   message m;
-  m.printer("Laser", "printer.local", grinder);
+  m.ptr(instance("Laser"))
+      .srv(instance("Laser"), "printer.local", 631)
+      .a("printer.local", grinder, 60);
   table.heard(m.bytes(), io::ipv6_address::mapped(grinder), now);
   CHECK(table.next_news(now) == now);
   CHECK(table.next_question(now) > now);
   CHECK(table.next_due(now) == now);
   REQUIRE(table.take_news(now).has_value());
-  CHECK(table.next_news(now) == now + seconds(120)); // when its address runs out
+  CHECK(table.next_news(now) == now + seconds(60)); // when its address runs out
 }
 
 TEST_CASE("mdns-browse: asked anew, the type is asked for as at the start") {
