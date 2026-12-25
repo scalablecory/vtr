@@ -1868,6 +1868,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       processor twice if the tree lists it twice. Read from the code; no machine with such a
       tree is known. After batch 9, with its own check on QEMU. `rtc_seconds` reads a clock
       that the firmware marks disabled, on purpose: it needs `dt::every`.
+- [ ] `topology` knows at most 256 processors, a number fixed when it is compiled; more are
+      counted and left out, so a larger server uses a part of itself. `plan/rules.md`
+      ("Between embedded and general purpose") wants a size that depends on the machine to
+      be a run-time value. Not in batch 9 (decision 0250, "Not now"): `cpu_set` is a value
+      with its bits inside, and a `machine` holds its lists inside, so both need memory from
+      somewhere, also in a kernel that has no heap yet. `topology-linux` and
+      `examples/multicore-http/` use both.
 
 ### Batch 10, platform, the buses
 
