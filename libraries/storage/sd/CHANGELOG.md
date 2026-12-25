@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a block that the card cannot correct is `io_failure`, not `timed_out`. Such a
+  card sends no data, and says CARD_ECC_FAILED in its next status, which the driver now
+  reads. `sim_card::unreadable` has such blocks.
 - Changed: `init()` returns `not_connected`, not `unsupported`, where nothing answers: an
   empty slot without card detect, or an MMC card, which is silent too. `unsupported` is
   left for a card that answers and cannot be used.

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <vtr/core/failure.hpp>
 
 namespace vtr::fat {
 
@@ -68,6 +69,43 @@ enum class error : std::uint8_t {
            "again, repair it, and write that again";
   }
   return "unknown error";
+}
+
+// The codes as details of a vtr failure (decision 0096), for a caller that throws one.
+inline constexpr error_domain fat_error_domain{
+    "fat", [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
+constexpr const error_domain& domain_of(error) noexcept { return fat_error_domain; }
+
+constexpr errc to_errc(error why) noexcept {
+  switch (why) {
+  case error::io:
+  case error::writes_lost:
+    return errc::io_failure;
+  case error::not_fat:
+  case error::unsupported:
+    return errc::unsupported;
+  case error::corrupt:
+    return errc::malformed;
+  case error::not_found:
+    return errc::not_found;
+  case error::exists:
+    return errc::exists;
+  case error::not_empty:
+    return errc::not_empty;
+  case error::no_space:
+    return errc::no_space;
+  case error::too_large:
+    return errc::out_of_range;
+  case error::read_only:
+  case error::needs_repair: // until then nothing can be written
+    return errc::read_only;
+  case error::not_dir:
+  case error::is_dir:
+  case error::invalid_name:
+  case error::invalid_argument:
+    break;
+  }
+  return errc::invalid_argument;
 }
 
 template <class T>

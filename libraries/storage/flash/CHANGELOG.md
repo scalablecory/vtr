@@ -8,6 +8,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   unit keeps its value until the next `power_on()`, as a real cell may, and takes another one
   then. A program that reads twice to see whether its data are sound passes with the default
   and fails with this.
+- New: `geometry::page`, the page that a power cut can damage, or 0 when a device does not
+  know it. A program that spreads its data over pages can refuse a wrong size.
+- New: `memory_config::unspecified_fails`. Half of the reads of what a cut damaged then
+  fail, as on a part that checks its cells.
 - A usage guide, `USAGE.md`: a thermostat's settings and a lift's log that survive a power
   cut, and the test of it. They take blank erase units and their own, and refuse a chip that
   holds something else. Its examples replace `flash_example`.

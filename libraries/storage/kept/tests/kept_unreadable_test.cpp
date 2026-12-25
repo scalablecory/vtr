@@ -264,6 +264,26 @@ TEST_CASE("kept: a mark that cannot be read is a missing one: the next copy goes
   }
 }
 
+TEST_CASE("kept: the only whole copy is never written over, with its mark or without") {
+  // A save saw this copy's mark in the disk's cache, began to write over the other one, and a
+  // cut then took both that copy and the mark.
+  for (const bool readable : {true, false}) {
+    bad_disk d;
+    d.fill();
+    const std::uint64_t only = d.newer(), torn = d.older();
+    std::ranges::fill(std::span(d.bytes).subspan((only + to_mark) * 512, 512), std::byte{0});
+    if (readable)
+      std::ranges::fill(std::span(d.bytes).subspan(torn * 512 + 40, 100), std::byte{0x77});
+    else
+      d.spoil(torn);
+    d.dev.fail_writes(torn, 1);
+    auto kept = d.place<settings>();
+    CHECK(d.run(kept.save({.celsius = 32})).kind == thrown::io_failure); // it tried the other one
+    CHECK_EQ(d.run(kept.load_or({})).value.celsius, 31);
+    CHECK(!kept.may_be_older());
+  }
+}
+
 TEST_CASE("kept: an area's older mark does not count for the copy that went over its own") {
   bad_disk d;
   d.fill();

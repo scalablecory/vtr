@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <vtr/coro/task.hpp>
+#include <vtr/partition/identify.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace listing {
@@ -46,7 +47,8 @@ vtr::task<void> show(Disk& disk) {
     co_return;
   }
   if (table->k == partition::kind::none) {
-    std::puts("no table is found: do not take that for an empty disk");
+    const auto what = co_await partition::identify(disk, buffer);
+    std::puts(what ? partition::describe(*what) : partition::describe(what.error()));
     co_return;
   }
   std::puts("type          first      blocks  name");

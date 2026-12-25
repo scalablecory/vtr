@@ -368,3 +368,18 @@ TEST_CASE("fat: every error has a text of its own") {
   }
   CHECK_EQ(std::string(fat::describe(static_cast<error>(0))), std::string("unknown error"));
 }
+
+TEST_CASE("fat: an error that is thrown keeps its code and its text") {
+  const errc codes[] = {
+      errc::io_failure, errc::unsupported,      errc::unsupported,      errc::malformed,
+      errc::not_found,  errc::exists,           errc::invalid_argument, errc::invalid_argument,
+      errc::not_empty,  errc::no_space,         errc::invalid_argument, errc::out_of_range,
+      errc::read_only,  errc::invalid_argument, errc::read_only,        errc::io_failure};
+  CHECK_EQ(std::size(codes), static_cast<std::size_t>(error::writes_lost));
+  for (std::size_t i = 0; i < std::size(codes); ++i) {
+    const auto why = static_cast<error>(i + 1);
+    CHECK(to_errc(why) == codes[i]);
+    CHECK_EQ(std::string(domain_of(why).describe(static_cast<std::uint16_t>(why))),
+             std::string(fat::describe(why)));
+  }
+}

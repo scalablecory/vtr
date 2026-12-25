@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/partition/identify.hpp>
 #include <vtr/partition/partition.hpp>
 
 using namespace vtr;
@@ -25,6 +26,10 @@ task<void> run(device& d, lease& s, bool& done) {
     if (t->count > 8)
       __builtin_trap();
   }
+  // identify() and read_table() agree on whether there is a table, damaged or not.
+  const auto what = co_await pt::identify(d, s);
+  if (!what || (*what == pt::contents::table) != (!t || t->k != pt::kind::none))
+    __builtin_trap();
   done = true;
 }
 } // namespace

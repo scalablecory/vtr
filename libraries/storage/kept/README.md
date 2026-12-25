@@ -213,7 +213,7 @@ erase unit, and a type with pointers.
 
 ## Verification
 
-- `kept_test` (50 cases): whose a place is, with `claim()`; places that overlap; versions
+- `kept_test` (51 cases): whose a place is, with `claim()`; places that overlap; versions
   and sizes; damage; copies and marks that cannot be read; a device that fails, lies,
   misreads or goes away; the largest value; pieces; that nothing else is touched. Its
   format cases hold the bytes above, with checksums from zlib.

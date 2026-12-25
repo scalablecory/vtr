@@ -4,8 +4,8 @@ FAT32          2048        2048  -
 Linux          4096        6144  -
 Linux         12288        4096  -
 $ partition_file blank.img
-no table is found: do not take that for an empty disk
+nothing known is on this disk
 $ partition_file letter.txt
-no table is found: do not take that for an empty disk
+this disk holds something that this program does not know
 $ partition_file nowhere.img
 nowhere.img: I/O failure

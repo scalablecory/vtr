@@ -265,6 +265,8 @@ Read on 2026-12-24; nothing is copied.
   answers.
   - It reads the first 34 blocks (the MBR, and the GPT behind it), the last 33 (the second
     GPT), and block 2048, where most first partitions begin.
+  - It has two answers more than that list: `empty_table`, an MBR without partitions, and
+    `lost_table`, a GPT whose block 0 is gone.
   - `nothing_known` is a disk with only zeros, or only ones, in all of these. Its text is
     "nothing known is on this disk": most of it was not read, so no text calls it blank or
     advises to format it. A second GPT without the first is a damaged table.

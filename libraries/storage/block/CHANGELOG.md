@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   a flush that fails loses some of what it covered, and the next one succeeds
   (`memory_options::failed_flush_loses`, on by default); a power cut can tear a FUA write
   on its way, or any write on its way to a disk without a cache.
+- New: `memory_device::torn_blocks_fail()`. What a cut has torn fails its reads until it
+  is written again, as on most drives, by sectors of one block or of several.
 - New: `flush_state.hpp` and `cached_sector::unflushed`: which sectors of a file system's
   cache a failed flush has to have written again, and whether writes are lost (used by
   `fat` and `exfat`; decision 0241). New: `testing/failed_flush.hpp`, sweeps that fail

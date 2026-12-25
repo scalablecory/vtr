@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `domain_of` and `to_errc`, for a caller that throws an `error`.
 - Fixed: a `sync()` after a failed one could report success for lost data. What the volume
   still has is now written again; when it no longer has all of it, changes, `sync()` and
   `unmount()` fail with the new `error::writes_lost` until another mount

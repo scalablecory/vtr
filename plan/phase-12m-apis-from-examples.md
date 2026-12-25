@@ -1153,12 +1153,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
       - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
             chip (a phase with hardware).
-      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
-            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
-            would hide that a newer one may be lost: decide which, for disks first.
+      - [x] A half written copy that the medium cannot read: `load()` gives the good one beside
+            it, and `may_be_older()` is true when that can be an older value than the last
+            finished save's (`kept_unreadable_test.cpp`, `kept_power_test`; decision 0245
+            items 3 and 4). It took a new format on blocks, with a mark behind each copy.
+      - [ ] In flash a copy whose bytes went bad later, and can be read, gives the older value
+            with no word: its marks are found by its size, which is then not to be trusted.
       - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
             `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
             first programs need another task: the log, and a power cut in a reader's own code.
+            The score's `make_sure` loses a score on a disk that cannot read a torn sector.
       - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
             machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
@@ -1204,9 +1208,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       found, opened and made, with no buffer or wrapper.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
-      - `std::puts("no table is found: do not take that for an empty disk");` breaks 2:
-        wanted a different answer for a blank disk, a file system without a table, a GPT
-        without its mark and an MBR without partitions.
+      - [x] `partition::identify(disk, buffer)` has another answer for a blank disk, a file
+            system without a table, a GPT without its mark and an MBR without partitions
+            (decision 0245 item 11). It took the guide's list from one answer to these.
       - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
         `co_await partition::read_table(disk)`.
       - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
