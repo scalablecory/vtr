@@ -9,6 +9,7 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -87,12 +88,33 @@ std::vector<std::byte*> fill(std::size_t count, std::size_t bytes) {
 // Whether the system backs an aligned, advised mapping with a huge page at all.
 bool has_huge_pages() { return alloc::mmap_provider{}.page_sizes().contains(alloc::huge_page_2m); }
 
+// Why /proc/self/smaps says nothing here, or null: asked of a mapping of the test's own, so that
+// no fault of the heap can hide behind it. qemu's user mode answers with a file of its own, where
+// nothing is resident and no advice is shown.
+const char* smaps_is_silent() {
+  void* const at =
+      ::mmap(nullptr, 4 * mib, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  REQUIRE(at != MAP_FAILED);
+  auto* const page = static_cast<std::byte*>(at);
+  const bool took_advice = ::madvise(at, 4 * mib, MADV_HUGEPAGE) == 0;
+  std::memset(page, 0x5a, 4 * mib);
+  const backing own = backing_of({page});
+  ::munmap(at, 4 * mib);
+  if (own.resident == 0)
+    return "/proc/self/smaps counts no byte of a mapping that was just written";
+  if (took_advice && !own.all_advised())
+    return "/proc/self/smaps does not show the advice that the kernel took";
+  return nullptr;
+}
+
 } // namespace
 
 TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while more of the "
           "heap is used than free") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
+  if (const char* const why = smaps_is_silent())
+    SKIP(why);
   const auto blocks = fill<eager_heap>(16000, 4000); // some 63 MiB in 2 MiB segments
   const backing full = backing_of(blocks);
   std::printf("  %zu MiB resident, %zu MiB in huge pages, %zu of %zu mappings advised\n",
@@ -170,6 +192,8 @@ TEST_CASE("gheap linux: under a steady load no huge page of a segment is split")
 TEST_CASE("gheap linux: a large block asks for huge pages, and goes back whole") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
+  if (const char* const why = smaps_is_silent())
+    SKIP(why);
   const auto blocks = fill<eager_heap>(1, 32 * mib);
   const backing full = backing_of(blocks);
   std::printf("  %zu MiB in huge pages, %zu of %zu mappings advised\n", full.huge / mib,
@@ -181,6 +205,8 @@ TEST_CASE("gheap linux: a large block asks for huge pages, and goes back whole")
 }
 
 TEST_CASE("gheap linux: above its memory target free pages of segments in use go back") {
+  if (const char* const why = smaps_is_silent())
+    SKIP(why);
   const auto blocks = fill<frugal_heap>(16000, 4000);
   std::vector<std::byte*> kept;
   for (std::size_t i = 0; i < blocks.size(); ++i)

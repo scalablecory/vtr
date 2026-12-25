@@ -704,16 +704,28 @@ class CommandLine(unittest.TestCase):
                  for l in p.stdout.splitlines() if ': tools/mutate.py ' in l]
         return {k: shlex.split(v) for k, v in found}
 
+    def test_as_many_mutants_compile_at_once_as_was_said(self):
+        class Asked(Exception):
+            pass
+        for given, jobs in ((3, 3), (0, 1)):
+            a = mock.Mock(no_compile=False, jobs=given)
+            with mock.patch.object(cli.compile_, 'compile_pass', side_effect=Asked) as asked, \
+                    mock.patch.object(cli.apply, 'applicable', return_value=([], 0)), \
+                    self.assertRaises(Asked):
+                cli.run_groups(a, [('s', [])], mock.Mock(), 1, 1, [], None, 0, 0, None, None,
+                               None)
+            self.assertEqual(asked.call_args.args[-1], jobs)
+
     def test_a_refused_run_names_a_part_that_fits(self):
         spec = self.slow('a', *[130] * 6)  # 14 min; each fits alone at any load of a test run
-        got = self.offered('--spec', spec, '-q', '--timeout', '9')
+        given = ['--spec', spec, '-q', '-j', '2', '--timeout', '9']
+        got = self.offered(*given)
         part = got.pop('a part that fits')
         self.assertEqual(got, {
-            'then what is left, again in parts': ['--spec', spec, '-q', '--timeout', '9',
-                                                  '--skip-proven'],
-            'all at once': ['--spec', spec, '-q', '--timeout', '9', '--yes']})
+            'then what is left, again in parts': [*given, '--skip-proven'],
+            'all at once': [*given, '--yes']})
         self.assertEqual([part[0], part[2], *part[4:]],
-                         ['--spec', '--only', '--timeout', '9', '--quiet'])
+                         ['--spec', '--only', '-j', '2', '--timeout', '9', '--quiet'])
         self.assertRegex(part[3], r'^0(-[1-3])?$')
         p = self.run_tool(*part)
         self.assertEqual(p.returncode, 0, p.stdout)

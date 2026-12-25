@@ -227,10 +227,6 @@ Claude's reading, the protocol both leads follow:
   `scheduled.yml`, which stay as they are. It reads and never changes your guides,
   hello-web's source, its pictures and the README. Decision 0258; the next free number is
   0259.
-- **PC lead, tools batch 14** (2026-12-25): `plan/tools.md` A70, A71, C78, N76, N77, N78,
-  E74, E69 and G74: `mutate.py` and `mutate/`, `commit_checks.py`, `check.py`, `gate.py`,
-  `sweep.py`, `source_lint.py`, `usage/`, `footprint/footprint.py`, a new
-  rfc.py in `tools/compliance/`. Not `tools/hooks/`. The tests `allocators_hosted_huge_test` and `gheap_linux_test` for N78.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

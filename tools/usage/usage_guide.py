@@ -45,6 +45,8 @@ MARKER = re.compile(r'^<!-- (example|output|expected): ([^\s#]+)(?:#([\w-]+))? -
 IMAGE = re.compile(r'!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)')
 FENCE = re.compile(r'^(\s*)(`{3,}|~{3,})\s*(\w*)')
 GUIDE_LINE = re.compile(r'^\s*(?://|#) guide: ([\w-]+)\s*$')
+GUIDE_START = re.compile(r'^\s*(?://|#) guide: ')
+MARKS = re.compile(r'\s*<!--\s*(?:example|output|expected):')
 FRICTION = re.compile(r'^`([^`]+)` breaks (\d+)\b')
 GAP = re.compile(r'^"([^"]+)" breaks (\d+)\b')
 GAP_WORDS = 3  # a shorter quotation says nothing of what the README states
@@ -80,6 +82,14 @@ def blocks(text):
     return out
 
 
+def lone_markers(text):
+    """A line for each marker that has no code block right below it: nothing is shown there."""
+    lines = text.split('\n')
+    return ['line %d: a marker with no code block on the line below it, so nothing is shown'
+            % n for n, line in enumerate(prose(text).split('\n'), 1)
+            if MARKS.match(line) and not (n < len(lines) and FENCE.match(lines[n]))]
+
+
 def prose(text):
     """The text with the lines of its code blocks, fences included, blank."""
     lines = text.split('\n')
@@ -112,6 +122,10 @@ def regions(text):
     out, name = {}, None
     for n, line in enumerate(text.split('\n'), 1):
         m = GUIDE_LINE.match(line)
+        if not m and GUIDE_START.match(line):
+            raise ValueError('line %d: `%s` has more than a name; the formatter joins it with a '
+                             'comment right below it: put a blank line between them' % (
+                                 n, line.strip()[:40]))
         if not m:
             if name:
                 out[name].append(line)
@@ -216,7 +230,7 @@ def picture_problems(d, text):
 def block_problems(d, text):
     """A line for each code block that is not the text of the example it names, and for each
     picture that is no example's."""
-    out = picture_problems(d, text)
+    out = picture_problems(d, text) + lone_markers(text)
     for b in blocks(text):
         if b.indent:
             out.append('line %d: indent no code block' % b.line)
@@ -254,7 +268,10 @@ def in_list(lines, i):
 
 def synced(d, text):
     """The guide with each block's text taken from its example; ValueError on a block whose
-    marker names nothing."""
+    marker names nothing, and on a marker without a block."""
+    lone = lone_markers(text)
+    if lone:
+        raise ValueError(lone[0])
     lines = text.split('\n')
     for b in reversed([b for b in blocks(text) if b.kind != 'expected']):
         try:

@@ -92,10 +92,14 @@ class Select(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('FILTER applies to one TEST, not to --like', out)
 
-    def test_a_missing_name_fails_without_skip_missing(self):
-        status, out, ran, _ = self.run_cmd(test='tcp_test,gone_test')
+    def test_the_known_names_run_and_a_missing_one_fails_at_the_end(self):
+        status, out, ran, _ = self.run_cmd(test='gone_test,tcp_test,no_test,x_test')
         self.assertEqual(status, 1)
-        self.assertEqual(ran, [])
+        self.assertEqual(ran, ['tcp_test', 'x_test'])
+        self.assertEqual(out.splitlines()[-1], '[FAIL] not run, for linux-gcc has no such test: '
+                                               'gone_test, no_test')
+        status, out, ran, _ = self.run_cmd(test='gone_test')
+        self.assertEqual((status, ran), (1, []))
 
     def test_skip_missing_leaves_out_a_missing_name_after_one_configure(self):
         status, out, ran, configures = self.run_cmd(test='tcp_test,gone_test,new_test',

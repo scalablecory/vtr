@@ -1,10 +1,11 @@
 """tools/lint/source_lint.py: the source checks of `check.py lint` (phase 13h B3, B4, B9,
 B14, B15, B16) and the ratchet that holds their backlog. Every test works on text in memory
-or in a temporary directory: no git, no build, no subprocess."""
+or in a temporary directory: no build, and git only in a repository of the test's own."""
 import contextlib
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -129,6 +130,36 @@ class Size(unittest.TestCase):
                                              'libraries/xy/src/c.cpp': 1100,
                                              'hal/z/src/d.cpp': 1100, 'hal/z/src/gone.cpp': 1100})
             self.assertEqual(data['functions'], {'hal/z/src/d.cpp:g': 200})
+
+    def test_prune_is_refused_while_a_source_is_untracked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            (root / 'libraries').mkdir()
+            (root / '.gitignore').write_text('made.cpp\n')
+            (root / 'libraries/new.cpp').write_text(self.BIG)
+            (root / 'libraries/made.cpp').write_text('')  # git ignores it: no source of the tree
+            sizes, ratchet = root / 'exceptions.json', root / 'ratchet.json'
+            sizes.write_text(json.dumps({'files': {'libraries/new.cpp': 1300},
+                                         'functions': {}}))
+            ratchet.write_text(json.dumps({'history': {'libraries/new.cpp': ['a']}}))
+            before = sizes.read_text(), ratchet.read_text()
+
+            def pruned(tool, path, **how):
+                with redirect_stdout(io.StringIO()) as out:
+                    return tool.prune(str(root), str(path), **how), out.getvalue()
+            for tool, path in ((size_check, sizes), (sl, ratchet)):
+                status, out = pruned(tool, path)
+                self.assertEqual(status, 1)
+                self.assertIn('git does not have 1 source(s)', out)
+                self.assertIn('libraries/new.cpp', out)
+            self.assertEqual((sizes.read_text(), ratchet.read_text()), before)
+            # Of a part of the tree that has none, the prune goes on.
+            self.assertEqual(pruned(size_check, sizes, only=['hal'])[0], 0)
+            subprocess.run(['git', 'add', '-A'], cwd=root, check=True)
+            for tool, path in ((size_check, sizes), (sl, ratchet)):
+                self.assertEqual(pruned(tool, path)[0], 0)
+            self.assertEqual(json.loads(sizes.read_text())['files'], {'libraries/new.cpp': 1200})
 
     def test_prune_paths_from_the_command_line(self):
         from unittest import mock
