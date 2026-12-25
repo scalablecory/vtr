@@ -12,6 +12,8 @@ the fallback), exits boot services, sets up the CPU and memory, then calls
 `vtr::platform::app_main()`. The boot line gives each stage: on QEMU/KVM the platform
 takes about 11 ms.
 
+## Files
+
 - `include/vtr/platform/pci_devices.hpp`: `pci_devices()`, the machine's PCI as one object
   for the drivers that start in one call (decision 0246).
 - `include/vtr/platform/platform.hpp`: the machine services under their platform names
@@ -27,6 +29,7 @@ takes about 11 ms.
 - `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`,
   `rtc_seconds()` (GetTime through the runtime services the platform keeps mapped; linked
   only into an image that calls it: `rtc_footprint_absent`; `hello_web_qemu` reads it).
+- `src/smp.cpp`: `start_cores`, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
 - `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the

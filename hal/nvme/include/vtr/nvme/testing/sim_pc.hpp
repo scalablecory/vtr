@@ -59,9 +59,9 @@ struct sim_pc_parts {
 // the PC's end.
 template <class World>
 class sim_pc : private sim_pc_parts,
-               public pci::host<pci::testing::sim_slots::config, pci::testing::sim_slots::map,
+               public pci::host<pci::testing::sim_slots::space, pci::testing::sim_slots::map,
                                 machine::testing::host_dma_ref> {
-  using host_type = pci::host<pci::testing::sim_slots::config, pci::testing::sim_slots::map,
+  using host_type = pci::host<pci::testing::sim_slots::space, pci::testing::sim_slots::map,
                               machine::testing::host_dma_ref>;
 
 public:

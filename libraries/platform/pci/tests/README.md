@@ -30,9 +30,9 @@ form), each with its bound.
 `tests/pci_test.cpp`: ECAM addressing, the read-only scan (vendor IDs that mean no
 function or not ready, a bus two bridges name), BAR sizing, host bridge windows.
 
-## host_test.cpp
+## pci_host_test.cpp
 
-`tests/host_test.cpp`: `host::all` and `first` against `enumerate` on one tree, in the
+`tests/pci_host_test.cpp`: `host::all` and `first` against `enumerate` on one tree, in the
 order of the bus numbers, and on bridges that name one bus or their own; `open` with its
 three errors, what it leaves on and off, a BAR cut to what the driver wants, accesses past
 it, and a device whose BAR reads 0 with and without its address of before;

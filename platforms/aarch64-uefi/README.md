@@ -11,6 +11,8 @@ the configuration table, ExitBootServices, the memory map), the machine descript
 `devicetree`. It reads the device tree, exits boot services, maps RAM and the image, sets
 up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
 
+## Files
+
 - `include/vtr/platform/platform.hpp`: the same platform names as `x86_64-uefi` (decision
   0036: `clock`, `entropy`, `interrupt_lines`, `mmio`, `config_access` and `pci_config()`
   (ECAM), `identity_dma`, `idle_source`, `memory()`, `print`, `finish()`, ...) over
@@ -23,6 +25,7 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
   window and the CPU count from the tree and refuses a tree without a GICv2; the memory
   provider; `finish()`; `rtc_seconds()`, the device tree's PL031 (AAVMF's RTC)
   mapped on first use, linked only into an image that calls it.
+- `src/smp.cpp`: `start_cores`, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `x86_64-uefi`): the C functions, frame
   pools, the panic handler.
 - `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the

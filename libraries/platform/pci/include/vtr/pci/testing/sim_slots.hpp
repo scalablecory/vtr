@@ -1,5 +1,5 @@
 // The slots of a simulated PC, for the models of PCI cards. Not for images. A component's sim_pc
-// puts a pci::host over it, with `config` and `map` below, and its models into the slots.
+// puts a pci::host over it, with `space` and `map` below, and its models into the slots.
 //
 // It models what lies between a driver and a card: the configuration space (sim_config, one
 // function to a slot, all on bus 0, addressed as firmware leaves them), the routing of a register
@@ -149,7 +149,7 @@ public:
 
   // --- for pci::host, which copies them ---
   // The way to the configuration space.
-  struct config {
+  struct space {
     sim_slots* to;
     std::uint32_t read32(address at, std::uint16_t offset) const {
       return to->config_.read32(at, offset);

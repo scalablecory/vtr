@@ -143,7 +143,7 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
   (`tests/topology_test.cpp`); extended capabilities, MSI, MSI-X, link state, AER and
   every outcome of the reset stepper (`tests/pcie_test.cpp`); ECAM addressing, the
   read-only scan, BAR sizing and host bridge windows (`tests/pci_test.cpp`); `host`'s
-  loops, opening and interrupts (`tests/host_test.cpp`). The cases
+  loops, opening and interrupts (`tests/pci_host_test.cpp`). The cases
   each source covers are listed in `tests/README.md`.
 - `pci_config_fuzz`, `pci_topology_fuzz` (corpora in `fuzz/corpus/`,
   `fuzz/topology_corpus/`, replayed by `*_fuzz_replay`).
