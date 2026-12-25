@@ -14,9 +14,9 @@
   start with a real Windows, because `winvm.py prove` had shown each of them with a small
   Linux. What `prove` could not reach, the PowerShell of `guest/job.ps1`, is where nearly
   all faults of the scripts were.
-- **I would rehearse each kind of step first, by plan.** The rehearsal that runs every
-  step in one start came after two failed runs. It found several faults for one start
-  each.
+- **The rehearsal should have been part of the tool.** A scratch script ran every kind of
+  step in one start, after the baseline's first run. Its four starts found most faults of
+  `job.ps1`, which the full run would have met one by one, each after a restored snapshot.
 - **A knob should have been the second thing to try, not the eighth.** The step order of
   the record puts all forms, both signing modes, the vendor's effect and the removal
   before the first setting. The only defect of the library was behind that last step.
@@ -36,8 +36,8 @@ The machine was started 120 times between 09:36 and 12:15.
   in ten minutes of reading that it records two channels at most.
   `.claude/rules/drivers.md` has the rule ("read its source" before a test on a QEMU
   device); I had applied it to the firmware and not to the sound.
-- The packs took 24 starts with their variations. After the second refusal the reading of
-  Windows' own pack, which is a placeholder, should have ended it.
+- The packs took about 35 starts with their removals and variations. After the second
+  refusal the reading of Windows' own pack, which is a placeholder, should have ended it.
 
 ## 4. Rework
 
@@ -81,8 +81,8 @@ The machine was started 120 times between 09:36 and 12:15.
 
 - The brief's "record a time-out's cause before you call it a refusal by Windows" was good: no
   result here rests on a time-out.
-- "Tell the lead at (a) and (b)" was right too. It cost nothing and gave the owner the main
-  answer an hour early.
+- "Tell the lead at (a) and (b)" was right too. It cost nothing, and the main answer was
+  there long before the report.
 - `.claude/rules/tests.md` says that a stand-in refuses what the system is documented to
   refuse. It says nothing of what the documents leave open. Ours looked as sure as the rest.
 
