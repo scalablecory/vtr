@@ -7,8 +7,7 @@ Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`,
 
 A network that exists only in the program, for testing what a program on the native stack
 does in good networks and bad ones. It is a component beside `net-config` because it needs
-the simulator, which no image links. The section "Testing your program" of
-[net-config's guide](../net-config/USAGE.md) shows it in use.
+the simulator, which no image links. [USAGE.md](USAGE.md) shows it in use.
 
 - One cable with a machine that has no address yet, a laptop, a DHCP server, a DHCPv6
   server, an IPv6 router and a name server, whose manners a test changes at any time.
@@ -43,8 +42,8 @@ None known: it holds no state outside the object, and nothing in it runs in a pr
 
 ## Not supported
 - More than one cable, and a router that sends anything on.
-- A cable that loses or delays frames: `office.network` is a `sim_network`, whose link has
-  such faults.
+- Losing or delaying frames by a member of its own: `office.network.seg.config()` has the
+  cable's faults.
 
 ## Verification
 `net_config_testing_test`: two runs with one seed, a task that does not end, neighbors that
