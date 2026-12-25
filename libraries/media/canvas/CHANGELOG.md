@@ -41,3 +41,8 @@ shows.
 - Usage guide updated: its example draws on 1280 by 800 with Time beside Network, as
   hello-web's display does, and paints ten frames so the lanes' heights settle before its
   screen is read back; its NTP end gives the offset alone, as the web host's does.
+- A live waterfall bar has a bright head at its growing end, and an ended bar is drawn
+  fainter than before, so a finished request's bar no longer reads as one in flight
+  beside a zone whose header says it is idle.
+
+Usage guide unchanged: the bars' look changes no call and no text the guide shows.

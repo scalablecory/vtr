@@ -1,5 +1,5 @@
 // Texts the event log (event_log.hpp's host_events) writes into its lines: a DNS lookup's
-// status, and a UTC time in RFC 3339's form.
+// status, a count's noun, and a UTC time in RFC 3339's form.
 #pragma once
 
 #include <cstdint>
@@ -34,6 +34,11 @@ namespace vtr::web_host {
     return "canceled";
   }
   return "unknown";
+}
+
+// The noun after a connection's count of requests: "1 request", "3 requests".
+[[nodiscard]] constexpr std::string_view requests_noun(std::uint32_t count) noexcept {
+  return count == 1 ? std::string_view("request") : std::string_view("requests");
 }
 
 // `unix_s` as "2026-12-15T10:20:30Z" in `out` (years 0 to 9999; others as "?").

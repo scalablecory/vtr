@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a handler's `response_written(std::uint32_t)` is told each stream once its last
+  frame (END_STREAM, or the reset of an orphaned task) has been written to the transport,
+  up to eight streams held for one flush (past that they are told a flush early), and
+  `stream_started(std::uint32_t)` each call's stream before the call (decision 0108 item
+  24's shape). A handler without them compiles to the same code.
 - Added: `server_config::request_timeout`, a whole-request deadline from a request's
   HEADERS to its END_STREAM, with no default (zero: none). Past it a buffered body is
   answered 408 and its stream ended (RST_STREAM NO_ERROR), a pulled body fails its reader

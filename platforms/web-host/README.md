@@ -345,39 +345,40 @@ handler threw; a request an events route streams is reported when its stream end
 its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), the line
 fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
 path (`request_line.hpp`); on the native stack a request ends when its response's last
-byte is sent, with a "sending" step when it waits for the window, and each server
-connection is an operation, the parent of its handshake and requests (`delivery.hpp`,
-decision 0244 A1; a Linux socket's request ends at its write); each DNS answer of the NTP
-service's and the fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS
-handshake and its failure (an HTTP/3 connection's too, from its first Initial to its
-confirmation or close, `h3_handshakes.hpp`), the NTP pool's sources added and replaced,
-each source's state change and kiss, each step and slew of the clock, each mDNS state
-change and before it the change of addresses that caused it, as every address the
-responder now advertises, a line each, numbered, with those gained marked, then a line per
-address lost ("vtr.local advertises A (1 of 2)", "vtr.local advertises B (2 of 2, added)",
-"vtr.local no longer advertises C"; "advertises no address" when none is left; all at
-warning when one was lost; the responder's observer, `native_mdns.hpp`), each address a
-field of its own so none is cut, the lines logged whole or not at all
-(`log::logger::room`), with `web::link_local` (UEFI and the twin) each change of the
-link-local address ("link-local address A bound", "given up for a lease", "given up", and
-a warning for "lost to a conflict"), and on UEFI the lease and the carrier. The sinks: on
-Linux the console on stderr, coloured on a terminal unless `NO_COLOR` is set, written
-without ever blocking the server (`fd_out::never_blocking`: a reader that stalls costs
-dropped lines, counted and noted in the log once it reads again; the host ignores SIGPIPE,
-so a reader that goes costs the same); on UEFI the serial console coloured and paced
-(`log::paced_console`: the drain writes what the UART's FIFO takes and suspends while it
-is full, so a line never holds the only core for its transmit time), and the GOP display
-when the firmware gives one (`text_grid::log_sink`, with a status line of the address, the
-time, requests, the clock's offset after the last NTP adjustment and the server it was
-made from, and a recent kiss-o'-death (`status_line.hpp`; the server and the kiss as the
-grid's columns allow; only a host with `web::ntp` keeps them), painted at most once per 50
-ms, a bounded pass at a time); in the twin a `log::recording_sink` the test reads through
-`environment::log`. Each line's time is UTC once web::ntp's clock is set (`HH:MM:SS.mmm`),
-on every sink that shows one, and the status line's time likewise (`HH:MM:SS UTC`): the
-NTP service reports the clock's UTC after each adjustment (`ntp_wall_time`). Before that,
-on a host whose NTP part seeds the clock from an RTC (the UEFI and simulated hosts), the
-RTC's time, marked approximate (`~HH:MM:SS.cc`, `~HH:MM:SS UTC`; `ntp_rtc_time`, decision
-0108 amendment A4); the uptime `+S.mmm` with neither. The mark is chosen at compile time
+byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
+a "sending" step when it waits for the window, and each server connection is an operation,
+the parent of its handshake and requests (`delivery.hpp`, decision 0244 A1; a Linux
+socket's request ends at its write); each DNS answer of the NTP service's and the
+fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its
+failure (an HTTP/3 connection's too, from its first Initial to its confirmation or close,
+`h3_handshakes.hpp`), the NTP pool's sources added and replaced, each source's state
+change and kiss, each step and slew of the clock, each mDNS state change and before it the
+change of addresses that caused it, as every address the responder now advertises, a line
+each, numbered, with those gained marked, then a line per address lost ("vtr.local
+advertises A (1 of 2)", "vtr.local advertises B (2 of 2, added)", "vtr.local no longer
+advertises C"; "advertises no address" when none is left; all at warning when one was
+lost; the responder's observer, `native_mdns.hpp`), each address a field of its own so
+none is cut, the lines logged whole or not at all (`log::logger::room`), with
+`web::link_local` (UEFI and the twin) each change of the link-local address ("link-local
+address A bound", "given up for a lease", "given up", and a warning for "lost to a
+conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the console on
+stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
+server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
+noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
+costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
+drain writes what the UART's FIFO takes and suspends while it is full, so a line never
+holds the only core for its transmit time), and the GOP display when the firmware gives
+one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
+clock's offset after the last NTP adjustment and the server it was made from, and a recent
+kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
+only a host with `web::ntp` keeps them), painted at most once per 50 ms, a bounded pass at
+a time); in the twin a `log::recording_sink` the test reads through `environment::log`.
+Each line's time is UTC once web::ntp's clock is set (`HH:MM:SS.mmm`), on every sink that
+shows one, and the status line's time likewise (`HH:MM:SS UTC`): the NTP service reports
+the clock's UTC after each adjustment (`ntp_wall_time`). Before that, on a host whose NTP
+part seeds the clock from an RTC (the UEFI and simulated hosts), the RTC's time, marked
+approximate (`~HH:MM:SS.cc`, `~HH:MM:SS UTC`; `ntp_rtc_time`, decision 0108 amendment A4);
+the uptime `+S.mmm` with neither. The mark is chosen at compile time
 (`host_events<..., true>`, `console_sink<Out, true>`, `text_grid::marked_log_sink`), so a
 host without web::ntp builds the plain sinks. `dns`, `http`, `ntp`, `mdns` and `tls` do
 not depend on `log`: each part that reports takes a `Reports` parameter (`reports.hpp`):

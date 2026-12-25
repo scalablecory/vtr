@@ -40,8 +40,39 @@ auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
-  if (stream_ctx* c = ctx(id))
+  if (stream_ctx* c = ctx(id)) {
     c->clear();
+    if constexpr (tells_streams)
+      stream_done(id);
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::stream_started(
+    std::uint32_t id) noexcept {
+  if constexpr (requires { h_->stream_started(id); })
+    h_->stream_started(id);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::stream_done(std::uint32_t id) noexcept {
+  static_assert(noexcept(h_->response_written(id)), "response_written is noexcept");
+  if (out_.size() == 0) { // nothing unflushed: what it wrote is with the stream already
+    h_->response_written(id);
+    return;
+  }
+  written_streams& held = written_;
+  if (held.count == held.ids.size())
+    told_written(); // no room: these are told a flush early
+  held.ids[held.count++] = id;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::told_written() noexcept {
+  written_streams& held = written_;
+  for (std::uint8_t i = 0; i < held.count; ++i)
+    h_->response_written(held.ids[i]);
+  held.count = 0;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -545,6 +576,7 @@ void server_connection<Stream, Timers, Handler, Storage>::complete(stream_ctx& s
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::call_handler(
     std::uint32_t id, std::span<const std::byte> body, stream_ctx* c) noexcept {
+  stream_started(id);
   vtr::lease rb = resp_pool_->try_acquire();
   if (rb.empty()) {
     ++stats_->no_response_buffer;
@@ -628,6 +660,12 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush() {
   auto c = co_await io::write_all(*s_, std::move(out_), src.token());
   out_ = std::move(c.buffer);
   out_.clear();
+  if constexpr (tells_streams) {
+    if (c.status)
+      told_written();
+    else
+      written_.count = 0; // the connection ends: nothing more is sent
+  }
   co_return c.status.has_value();
 }
 

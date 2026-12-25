@@ -2089,14 +2089,37 @@ line), each part's absence still proven by a footprint gate.
                 states its version and requests so far after each request ends (decision
                 0244 A2); a request's own steps are still none.
           - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
-          - [ ] HTTP/2 requests end when the answer is queued: http2's server has no
-                `response_written` hook yet, and its connection's bytes interleave
-                streams.
+          - [x] HTTP/2 requests on the native stack end when their own response's last
+                byte is sent, as HTTP/1.1's do: http2's server tells a handler with
+                `response_written(stream)` each stream once the write carrying its
+                END_STREAM (or an orphaned task's reset) is done, and `stream_started`
+                each call's stream before it; a handler without them compiles to the same
+                code. The host holds each request's end by its stream and arms it at its
+                own stream's tell (`deliveries::written(conn, stream)`), so one stream's
+                answer no longer ends another's. hello_minimal and web_app_uefi +0 on
+                kvm-x86_64 and qemu-aarch64; hello_web +2,449 symbol bytes on kvm-x86_64
+                (+1,284 on qemu-aarch64), hello_web_events +1,227 (+1,024), most of it the
+                connection status's count noun. Tests: http2_told_test's "each call is
+                told its stream first ...", hello_web_events_h2_twin's "each HTTP/2
+                request ends when its own response's last byte is sent ...".
+            - [ ] Up to eight streams wait for one flush to be told; past eight, the
+                  oldest are told a flush early (their end can come before their last
+                  frame is written).
+            - [ ] HTTP/3 requests still end at the answer: quic's stream slot knows when
+                  its FIN is packed (`fin_pending` cleared), but neither quic nor http3
+                  reports it, and the server would need a per-turn watch over a public
+                  accessor quic lacks, as `h3_handshakes.hpp` has for the handshake.
           - [ ] Over TLS the written mark is the TCP stream's when http::connection
                 tells: a record TLS still holds then is not counted, so such an end can
                 come early.
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
+        - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
+              "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside a
+              Web zone saying idle were ended bars, drawn at the alpha a live one nearly
+              had: an ended bar is now fainter and a live one has a bright head at its
+              growing end, so the lane and the zone agree (canvas_zoned_test's "a live bar
+              has a bright head ...").
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a

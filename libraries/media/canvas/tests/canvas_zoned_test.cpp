@@ -2,6 +2,7 @@
 // cancelled, an event, a drop warning), pinning a live line at its zone's foot, a zone with
 // more live operations than slots, the status bar's counts, the pixels a line's mark draws,
 // repainting only what changed (nothing for a still screen), and the paint task's timing.
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -347,6 +348,49 @@ TEST_CASE("zoned: a bar that ends at the window's right edge moves left to show 
     ++shown;
   CHECK(shown >= bar_min_width);
   CHECK(shown <= bar_min_width + 2);
+}
+
+// The pixels of a bar on the HTTP lane's middle row at scale 1: from the track's last
+// pixel of its own colour on, up to the row's ground.
+std::vector<std::uint32_t> bar_at_right(const screen& s) {
+  const std::int32_t y = 78 + 3 + 7;
+  std::int32_t last = -1;
+  for (std::int32_t x = 0; x < 1024; ++x)
+    if (s.pixel(x, y) == config.palette.track)
+      last = x;
+  std::vector<std::uint32_t> out;
+  for (std::int32_t x = last + 1; last >= 0 && x < 1024 && s.pixel(x, y) != config.palette.ground;
+       ++x)
+    out.push_back(s.pixel(x, y));
+  return out;
+}
+
+// How far `v`'s green channel is from the track's, in eighths of the way to `ink`'s.
+int eighths_toward(std::uint32_t v, std::uint32_t ink) {
+  const int track = int(config.palette.track >> 8 & 0xff);
+  return (int(v >> 8 & 0xff) - track) * 8 / (int(ink >> 8 & 0xff) - track);
+}
+
+TEST_CASE("zoned: a live bar has a bright head at its growing end; an ended bar has none and "
+          "is faint") {
+  screen s;
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  s.at(300);
+  s.paint();
+  REQUIRE(s.sink.scale() == 1);
+  const std::vector<std::uint32_t> live = bar_at_right(s);
+  REQUIRE(live.size() >= 4);
+  CHECK(std::count(live.begin(), live.end(), config.palette.text) >= 1);
+  op.done<"200">();
+  s.at(301);
+  s.paint();
+  const std::vector<std::uint32_t> ended = bar_at_right(s);
+  REQUIRE(ended.size() >= 4);
+  CHECK(std::count(ended.begin(), ended.end(), config.palette.text) == 0);
+  // The ended bar's body, short of the now mark: well short of the lane's ink.
+  const int toward = eighths_toward(ended[1], lanes[0].ink);
+  CHECK(toward >= 1);
+  CHECK(toward <= 4);
 }
 
 TEST_CASE("zoned: operations of one lane in flight together stack in sub-rows, a bar each") {

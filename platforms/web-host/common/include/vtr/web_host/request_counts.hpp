@@ -63,18 +63,27 @@ public:
       return inner_->request_started(head, peer);
   }
   void request(op_type& op, const http::request_head& head, const io::ipv6_address& peer,
-               std::uint16_t status, connection_watch* conn = nullptr) noexcept {
+               std::uint16_t status, connection_watch* conn = nullptr,
+               std::uint32_t stream = 0) noexcept {
     counts_.count(head.version_major, status);
-    if constexpr (requires { inner_->request(op, head, peer, status, conn); })
+    if constexpr (requires { inner_->request(op, head, peer, status, conn, stream); })
+      inner_->request(op, head, peer, status, conn, stream);
+    else if constexpr (requires { inner_->request(op, head, peer, status, conn); })
       inner_->request(op, head, peer, status, conn);
     else
       inner_->request(op, head, peer, status);
   }
-  // A followed connection's response written whole (logged_handler::response_written).
+  // A followed connection's response written whole (logged_handler::response_written):
+  // HTTP/1.1's, or HTTP/2 stream `stream`'s.
   void response_written(connection_watch& conn) noexcept
     requires requires(Events& e) { e.response_written(conn); }
   {
     inner_->response_written(conn);
+  }
+  void response_written(connection_watch& conn, std::uint32_t stream) noexcept
+    requires requires(Events& e) { e.response_written(conn, stream); }
+  {
+    inner_->response_written(conn, stream);
   }
   void request_failed(op_type& op, const http::request_head& head,
                       const io::ipv6_address& peer) noexcept {

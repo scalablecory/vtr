@@ -55,6 +55,9 @@ constexpr std::int32_t lane_pitch_for(std::int32_t sub_rows) noexcept {
 }
 // How far a lane's height moves toward its target in a frame, at scale 1.
 constexpr std::int32_t lane_step = 3;
+// An ended bar's coverage over its track (a live bar's is whole, with a bright head): faint
+// enough that a finished bar never reads as one in flight.
+constexpr unsigned ended_bar_alpha = 90;
 } // namespace
 
 void zoned_sink::lay_out() noexcept {
@@ -365,7 +368,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     const std::int32_t left = std::min(x_of(begin), track.right() - width);
     const rect shape{left, first_top + b.sub_row * (bar_height + scale), width, bar_height};
     color fill_ink = ink;
-    unsigned alpha = 140;
+    unsigned alpha = ended_bar_alpha;
     if (b.state == line_state::failed)
       fill_ink = colors.danger;
     else if (b.state == line_state::unknown)
@@ -378,6 +381,12 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
       alpha = 255;
     }
     fill_rounded(canvas_, shape, 5 * scale, fill_ink, alpha);
+    // A live bar's head: a bright cap at its growing end, so a bar still going on reads
+    // apart from one that ended, which its zone's lines no longer count.
+    if (open)
+      fill(canvas_,
+           {shape.right() - 3 * scale, shape.top + scale, 2 * scale, shape.height - 2 * scale},
+           colors.text);
   }
   blend(canvas_, {track.right() - 2 * scale, track.top, 2 * scale, track.height}, colors.text, 128);
   canvas_.reset_clip();
