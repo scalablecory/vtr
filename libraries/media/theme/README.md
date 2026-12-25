@@ -40,7 +40,8 @@ API (each header's comments are the reference): `vtr/theme/recipe.hpp` (`from` a
 (`contrast`, `apart`, `seen`, `in_order`), `checked.hpp` (`checked`), `derive.hpp`
 (`derive`, `partner_of`, `fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp`
 (`repair`, of a role or of one finding or remark),
-`css.hpp` (`css_sheet`, `write_css`), `terminal.hpp` (`terminal256`, `nearest`), and the
+`css.hpp` (`css_sheet`, `write_css`), `unrounded.hpp` (`unrounded`, `derive_unrounded`,
+whose sheet is in `oklch()`), `terminal.hpp` (`terminal256`, `nearest`), and the
 parts that need no theme: `harmony.hpp` (`complement`, `triad`, `ramp`, `readable`, `ink`)
 and `categories.hpp` (`categories`, `distinct`).
 
@@ -64,6 +65,15 @@ shade of that color. What the library chose and could not make better is a remar
 one exception: a set in which two members are one color is refused, since that is not the
 set that was asked for.
 
+`unrounded` (decision 0239) is the same derivation with a type of color that remembers
+what each was rounded from. All that the theme must hold is then checked again on the
+decimals of these, as a sheet has them. Where one is missed, one color of the pair goes
+back to the decimals of its hex, until nothing is: of 48,000 colors that a rule chose, 91
+in 100 stay unrounded, and four rounds were the most in 20,000 seeds. Exactly computed,
+every color rounds to that of the plain theme. A browser computes in less than double:
+Edge 159 shows about one channel in 80 of random colors one step of 255 beside it, and of
+110,000 hex colors 217, strong colors with a red of 1 to 13.
+
 A set aims at 0.03 in Oklab between each two, to every vision (simulated) for `distinct`
 and for up to four `categories`, to normal vision for more; and at 0.05 from what
 `clear_of` names, to every vision when that is one color and to normal vision for several.
@@ -81,12 +91,12 @@ members are one color, and the theme is refused; no set of up to 24 came to that
 themes of each kind; one of 40 beside eight colors can, and any above 72 does. An override
 of a member, or a `least_apart` that the program wrote, is checked as an error.
 
-Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
-picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
-(a program's own roles), `examples/theme_picker.cpp` (a theme at run time),
-`examples/theme_terminal.cpp` (terminal colors), `examples/theme_repair.cpp` (findings and
-a repair), `examples/theme_app.cpp` with
-`examples/app_colors.cpp` (one file for the theme).
+Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_oklch.cpp` (the same
+in `oklch()`), `examples/theme_picture.cpp` (the picture in the guide),
+`examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp` (a program's own
+roles), `examples/theme_picker.cpp` (a theme at run time), `examples/theme_terminal.cpp`
+(terminal colors), `examples/theme_repair.cpp` (findings and a repair),
+`examples/theme_app.cpp` with `examples/app_colors.cpp` (one file for the theme).
 
 Standards: WCAG 2.2 (contrast, criteria 1.4.3, 1.4.6 and 1.4.11); Machado, Oliveira and
 Fernandes 2009 (color vision, in `color`).
@@ -114,6 +124,8 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/checked.hpp`: a theme the compiler has checked.
 - `include/vtr/theme/repair.hpp`: a shade that settles the findings of a role.
 - `include/vtr/theme/css.hpp`: custom properties, at compile time and at run time.
+- `include/vtr/theme/shade.hpp`: a color in Oklch, in the decimals that a sheet has.
+- `include/vtr/theme/unrounded.hpp`: a theme before its colors are rounded to 24 bits.
 - `include/vtr/theme/terminal.hpp`: the nearest colors of a terminal.
 - `include/vtr/theme/detail/category_search.hpp`: how the hues of a set are chosen.
 - `include/vtr/theme/detail/demands.hpp`: the nearest shade that has all that is asked of
@@ -125,6 +137,8 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/detail/surfaces.hpp`: where the surfaces go that a recipe with one or
   two of its own did not give.
 - `include/vtr/theme/detail/examination.hpp`: `check`, in such parts.
+- `include/vtr/theme/detail/settling.hpp`: which colors of an unrounded theme go back to
+  their hex.
 
 ## Ownership, cancellation, allocation
 Values only: no allocation, no state, nothing to cancel. A role's name is a
@@ -145,9 +159,11 @@ color, and are reported as outside sRGB.
   limit, never cut in silence.
 - A report keeps 48 findings and counts the rest.
 - Stack at run time, at -O2 (GCC 14 and Clang 20, the larger): `derive` 18 KiB, or 77 for
-  a recipe with a set of categories; `check` 27 KiB, or 115 for a recipe with a
-  fingerprint. A `recipe` is 39 KB, and each call in a chain can hold another: on a small
-  stack keep it in static storage. `repair` tries up to 100 shades.
+  a recipe with a set of categories; `derive_unrounded` 86 KiB, or 156 with a set
+  (measured another way, by which `derive` in both modes takes 38 and 113); `check` 27
+  KiB, or 115 for a recipe with a fingerprint. A `recipe` is 39 KB, and each call in a
+  chain can hold another: on a small stack keep it in static storage. `repair` tries up to
+  100 shades.
 - Compiling: see "Compiling a theme takes seconds" below.
 
 ## Known hazards
@@ -188,12 +204,14 @@ findings, that nobody takes one of up to six chart colors for a status, and that
 page colors, from white to a middling grey, each give a theme. `theme_checked_test` (3
 cases) checks that run time gives the colors of compile time, for a usual theme and for
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
-included. `theme_refused_0` to `theme_refused_13` compile `tests/theme_refused.cpp` and
-check that each bad theme is refused with its message, and that a demanding one stays a
-tenth below clang's limit on one constant expression. `theme_only_constants_footprint`
-checks that a program keeps the colors it reads and nothing of the library. The
-freestanding link probe derives a theme on every image preset. More in `tests/README.md`,
-mutations in `tests/mutations.json`.
+included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
+each color rounds to the plain one, and that every contrast holds for the decimals in the
+sheet. `theme_refused_0` to `theme_refused_15` compile `tests/theme_refused.cpp` and check
+that each bad theme is refused with its message, and that a demanding one stays a tenth
+below clang's limit on one constant expression. `theme_only_constants_footprint` checks
+that a program keeps the colors it reads and nothing of the library. The freestanding link
+probe derives a theme on every image preset. More in `tests/README.md`, mutations in
+`tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-24, AMD Ryzen 9 5950X (32 threads),
@@ -205,11 +223,15 @@ the machine lock, at a load average of 11:
 | derive, one mode | 111.6 |
 | check, one mode | 51.8 |
 | derive with a role and 8 categories, both modes | 368.0 |
+| derive_unrounded, both modes (one run, load 10) | 698.0 |
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC
 14, 3.4 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.6
 and 1.4 s. A theme with eight `distinct` colors beside the four statuses takes 2.2 and 5.0
 s (without the wider spread it was 1.9 and 3.8 s; the faster of two, at a load average of
-11), and compiles in half of clang's default limit of steps. At a load of 25 and more the
-same compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.
+11), and compiles in half of clang's default limit of steps. With its whole style sheet,
+the first of these themes takes 2.0 s (GCC) and 3.7 s (Clang), and with the sheet of
+`unrounded` instead 3.4 and 7.7 s (fastest of 3, load 9); a program that does not include
+`unrounded.hpp` pays nothing for it. At a load of 25 and more the same compile took up to
+twice that. The object holds 80 bytes, 40 bytes for each mode.

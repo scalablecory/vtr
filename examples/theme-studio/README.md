@@ -14,8 +14,9 @@ when the page says so.
 - What the library finds stands at the part that it is about, in a person's words, with
   the two colors now and after a mend, and one click that mends it without breaking
   another pair.
-- The snippet, or a style sheet, to copy. Each line can be taken back where it stands. A
-  snippet can be pasted back, spaced and commented as it now stands in somebody's code;
+- The snippet, or a style sheet, to copy, the sheet in hex or in `oklch()`: the same
+  colors before they are rounded to 24 bits. Each line can be taken back where it stands.
+  A snippet can be pasted back, spaced and commented as it now stands in somebody's code;
   what is no snippet of the studio is refused with its line and the reason.
 - The address holds the whole design, so a link is a theme. Undo and redo.
 - Everything can be done with the keyboard.

@@ -9,6 +9,9 @@
 //
 // A role's property is its name, and a member of a set adds its number, from 0. For a page that
 // uses few of the roles, name them, and only those are written.
+//
+// The colors are the 24 bits that the program has too. For a sheet with the colors before that
+// rounding, in oklch(), give the same functions the theme that unrounded.hpp makes.
 #pragma once
 
 #include <array>
@@ -45,7 +48,8 @@ constexpr bool named(const role& who, std::span<const role> only) noexcept {
   return only.empty();
 }
 
-constexpr void write_properties(css_writer& to, const palette& colors,
+template <class Color>
+constexpr void write_properties(css_writer& to, const basic_palette<Color>& colors,
                                 std::span<const role> only) noexcept {
   for (int i = 0; i < colors.count; ++i) {
     if (!named(colors.who[i], only))
@@ -58,7 +62,7 @@ constexpr void write_properties(css_writer& to, const palette& colors,
                  .add_number(static_cast<std::uint64_t>(colors.who[i].member))
                  .view());
     to.add(":");
-    to.add(colors.value[i].css());
+    to.add(colors.value[i].css().view());
     to.add(";");
   }
 }
@@ -71,7 +75,8 @@ constexpr void write_properties(css_writer& to, const palette& colors,
 // text; when that is more than out.size(), `out` holds the beginning.
 //
 // Names are written as they are, so take them from a theme that check has passed.
-constexpr std::size_t write_css_properties(std::span<char> out, const palette& colors,
+template <class Color>
+constexpr std::size_t write_css_properties(std::span<char> out, const basic_palette<Color>& colors,
                                            std::span<const role> only = {}) noexcept {
   detail::css_writer to{out};
   detail::write_properties(to, colors, only);
@@ -80,7 +85,9 @@ constexpr std::size_t write_css_properties(std::span<char> out, const palette& c
 
 // The whole sheet: the light theme, and the dark one where the reader prefers it. The same
 // rules as for write_css_properties.
-constexpr std::size_t write_css(std::span<char> out, const palette& light, const palette& dark,
+template <class Color>
+constexpr std::size_t write_css(std::span<char> out, const basic_palette<Color>& light,
+                                const basic_palette<Color>& dark,
                                 std::span<const role> only = {}) noexcept {
   detail::css_writer to{out};
   to.add(":root{color-scheme:light dark;");
@@ -95,7 +102,7 @@ namespace detail {
 template <const auto& Theme, const auto&... Only>
 inline constexpr auto css_bytes = [] {
   constexpr std::array<role, sizeof...(Only)> only{role(Only)...};
-  constexpr const palette &light = Theme.in_light.colors, &dark = Theme.in_dark.colors;
+  constexpr const auto &light = Theme.in_light.colors, &dark = Theme.in_dark.colors;
   for (const role& each : only)
     if (light.all(each).empty())
       the_theme_has_no_such_role_add_it_to_the_recipe();

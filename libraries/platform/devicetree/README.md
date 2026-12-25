@@ -78,9 +78,9 @@ only what `parse` checked.
 ## Ownership, cancellation, allocation
 
 Nothing is allocated or copied: `blob`, `node`, `property` and the ranges are small values
-holding spans into the bytes given to `parse`, which must outlive them. Nothing throws, blocks or
-is cancellable. The walks are `noexcept`, the caller's function included: an exception out
-of it terminates.
+holding spans into the bytes given to `parse`, which must outlive them. Nothing throws,
+blocks or is cancellable. The walks are `noexcept`, the caller's function included: an
+exception out of it terminates.
 
 ## Limits and frames
 
@@ -100,8 +100,8 @@ through the caller's array for each processor.
 
 ## Known hazards
 
-- `usable_memory` knows only what the tree says. The program's own image, its stack and the
-  tree itself (`where()`) are the caller's to name; under UEFI the memory map is the
+- `usable_memory` knows only what the tree says. The program's own image, its stack and
+  the tree itself (`where()`) are the caller's to name; under UEFI the memory map is the
   authority, not the tree. A child of `/reserved-memory` with only a `size` asks for
   memory and reserves none yet: a program that serves such requests does so itself.
 - `blob::at` cannot check that `limit` bytes can be read at the address.

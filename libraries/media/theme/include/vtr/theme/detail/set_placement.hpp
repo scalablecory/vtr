@@ -14,9 +14,11 @@
 namespace vtr::theme::detail {
 
 // The colors of a set in both modes.
-struct both_sets {
-  hex value[2][palette::most]{}; // by mode, then by member
+template <class Color>
+struct basic_both_sets {
+  Color value[2][palette::most]{}; // by mode, then by member
 };
+using both_sets = basic_both_sets<hex>;
 
 // What the rule of a set asks in one theme.
 struct set_look {
@@ -57,19 +59,21 @@ constexpr set_look look_of(const addition& set, const palette& theme, bool wide 
 }
 
 // The colors of a choice from the wheel.
-constexpr both_sets sets_of(const addition& set, const category_wheel& wheel,
-                            const category_choice& chosen) noexcept {
+template <class Color = hex>
+constexpr basic_both_sets<Color> sets_of(const addition& set, const category_wheel& wheel,
+                                         const category_choice& chosen) noexcept {
   constexpr int most = category_wheel::candidates;
-  both_sets out;
+  basic_both_sets<Color> out;
   for (int look = 0; look < 2; ++look)
     for (int i = 0; i < set.who.count && i < palette::most; ++i)
       out.value[look][i] =
-          i < most ? wheel.color_of(look, chosen.member[i]) : out.value[look][i % most];
+          i < most ? wheel.color_of<Color>(look, chosen.member[i]) : out.value[look][i % most];
   return out;
 }
 
-constexpr both_sets place_sets(const addition& set, const palette& light,
-                               const palette& dark) noexcept {
+template <class Color = hex>
+constexpr basic_both_sets<Color> place_sets(const addition& set, const palette& light,
+                                            const palette& dark) noexcept {
   const set_look in_light = look_of(set, light), in_dark = look_of(set, dark);
   if (spreads(set.how.options, in_light.avoided)) {
     const set_look wide_light = look_of(set, light, true), wide_dark = look_of(set, dark, true);
@@ -77,10 +81,10 @@ constexpr both_sets place_sets(const addition& set, const palette& light,
         category_wheel(set.who.count, wide_light.view()).with(wide_dark.view());
     if (const category_choice best = wide.best_of_all();
         best.good && wide_light.readable && wide_dark.readable)
-      return sets_of(set, wide, best);
+      return sets_of<Color>(set, wide, best);
   }
   const category_wheel wheel = category_wheel(set.who.count, in_light.view()).with(in_dark.view());
-  return sets_of(set, wheel, wheel.choose());
+  return sets_of<Color>(set, wheel, wheel.choose());
 }
 
 } // namespace vtr::theme::detail
