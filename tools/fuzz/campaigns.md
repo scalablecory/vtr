@@ -108,6 +108,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `quic_connection_fuzz` | 2026-12-23 | 120 | 4,708 | 1840 / 3438 | 177 | clean (new target, as above) |
 | `crypto_aead_fuzz` | 2026-12-24 | 60 | 217,294 | 284 / 649 | 109 | clean (Ryzen 9 5950X, 1 in parallel; `box` and `from_hex` added; hand-written seeds kept) |
 | `studio_link_fuzz` | 2026-12-24 | 120 | 3,852,358 | 350 / 765 | 149 | clean (new target; Ryzen 9 5950X, 1 in parallel; the 4 hand-written seeds kept) |
+| `studio_link_fuzz` | 2026-12-24 | 60 | 2,134,669 | 343 / 804 | 150 | clean (after `css=oklch` in an address; the committed corpus kept, with a seed for it) |
 | `studio_paste_fuzz` | 2026-12-24 | 120 | 4,377,592 | 607 / 1617 | 340 | clean (new target; Ryzen 9 5950X, 1 in parallel; the corpus is an earlier run's, with the 2 hand-written seeds) |
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |

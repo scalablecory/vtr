@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Twelve usage guides are yours to take; the PC does not write them** (the owner's word,
+  2026-12-24): `http`, `http2`, `http3`, `web`, `qpack`, `quic`, `netstack`, `ntp`, `tls`,
+  `tls-stream`, `async-io` and `uring`. `plan/claims.md`, "Free to take", says what a guide
+  includes and how to see what each lacks.
 - **Effects on sound by name** (decision 0247, items 1 to 13): the new library `audio`
   (`high_pass(80_Hz)`, `compressor`, `chain`, `apply`), and `wav::load` and `save`. The seven
   audio libraries are in the Windows preset too. `examples/contour-wav` grew by 272 bytes,
