@@ -254,7 +254,10 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
-  leave the path untaken and its mutants alive.
+  leave the path untaken and its mutants alive. The same for work done in steps: the
+  test checks the state in which its input is cut.
+- A mutant that makes code only slower, or lets it take more memory, survives a test of
+  answers: bound the time or count the memory.
 - `--quiet` prints only what was not killed and the summary: use it for output an agent
   reads. `--estimate` says how long a selection takes; `--indices` prints it without
   running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs

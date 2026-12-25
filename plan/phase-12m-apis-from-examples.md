@@ -1111,6 +1111,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         it runs. A limit of the test's own ends it.
       - [ ] The benchmark's number in the README is from before `pluggable_card`: wanted a
         new one from a quiet machine (`net_config_testing_bench`).
+      - [ ] `simulation`'s `network.add_host` refuses a number that a host of the network
+        has: today only the office checks, for its own machines (the 12m hosts-table
+        self-review, 2026-12-25).
       - Holds 1: an office is one line, and so is each trouble.
       - Holds 3: seeds, limits, manners and the time between them are the test's to choose.
       - Holds 4: the bad days of the server, the neighbors and the machine's own cable are

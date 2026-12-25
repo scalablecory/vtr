@@ -2170,6 +2170,9 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I64.** `campaign.py --merge` keeps the old corpus files where their coverage is the
+  same: one merge took 499 files to 734 and showed 650 changed ones that nobody reads.
+  (From the 12m hosts-table self-review, 2026-12-25.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
