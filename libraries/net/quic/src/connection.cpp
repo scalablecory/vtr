@@ -1003,8 +1003,12 @@ bool connection::on_retire_connection_id(const frame& f, std::span<const std::by
 }
 
 void connection::start_validation(std::size_t p, instant now) noexcept {
+  paths_[p].verified = false;
+  challenge(p, now);
+}
+
+void connection::challenge(std::size_t p, instant now) noexcept {
   auto& pa = paths_[p];
-  pa.verified = false;
   if (!cfg_.entropy.fill(pa.challenge)) {
     ++stats_.path_failures;
     return;
@@ -1068,6 +1072,11 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const 
       rtt_.reset();
     }
     start_validation(p, now);
+    // 9.3.3: the previous path is challenged too, still the fallback while it answers.
+    // A copy an off-path attacker forwards looks like a rebinding; the peer's answer on
+    // the old path (a non-probing packet) moves the connection back.
+    if (paths_[old].verified)
+      challenge(old, now);
   }
 }
 

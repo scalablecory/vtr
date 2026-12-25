@@ -1,5 +1,6 @@
 // The QUIC connection's closing and timers: the closing and draining states (RFC 9000
-// 10.2), the idle timeout (10.1), the AEAD limits (RFC 9001 6.6), and the timer that runs
+// 10.2), the idle timeout (10.1) and its keep-alive PING (10.1.2), the AEAD limits (RFC
+// 9001 6.6), and the timer that runs
 // them with path validation's and the loss timer. The rest of the connection is in
 // connection.cpp and send.cpp.
 #include <algorithm>
@@ -33,6 +34,14 @@ void connection::close(std::uint64_t app_code, std::span<const std::byte> reason
   close_pending_ = true;
   closed_event_ = true;
   close_deadline_ = now_ + pto() * 3;
+}
+
+bool connection::ping() noexcept {
+  if (state_ != conn_state::established)
+    return false;
+  // A probe owed with nothing ack-eliciting to send goes as a PING.
+  spaces_[static_cast<std::size_t>(level::application)].probe = true;
+  return true;
 }
 
 void connection::enter_draining(instant now) noexcept {

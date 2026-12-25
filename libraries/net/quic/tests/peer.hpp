@@ -71,12 +71,14 @@ struct established {
     h.record = false;
   }
 
-  // A 1-RTT packet from the client to the server with these frames.
-  void to_server(std::span<const std::byte> f, std::uint8_t reserved = 0) {
+  // A 1-RTT packet from the client (its socket `local`) to the server with these frames.
+  void to_server(std::span<const std::byte> f, std::uint8_t reserved = 0, std::uint8_t local = 0) {
     packet_key k;
     REQUIRE(k.install(suite, h.ctls.secret(level::application, true)));
-    h.inject(dir::to_server, seal_packet(k, packet_type::one_rtt, server_cid, {}, pn++, f, 0,
-                                         h.client.key_phase(), reserved));
+    h.inject(dir::to_server,
+             seal_packet(k, packet_type::one_rtt, server_cid, {}, pn++, f, 0, h.client.key_phase(),
+                         reserved),
+             local);
   }
   void to_client(std::span<const std::byte> f) {
     packet_key k;

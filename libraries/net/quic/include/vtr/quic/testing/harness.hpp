@@ -133,7 +133,9 @@ public:
       }
       any = true;
       ++server_datagrams;
+      tap_to = d.to;
       emit(dir::to_client, std::span(buf.data(), d.size), server_addr, local_of(d.to));
+      tap_to = server_addr;
     }
     flooded = flooded || i == 256;
     return any;
@@ -271,9 +273,11 @@ public:
   tls_session* client_tls = nullptr;
   std::function<tls_session*()> server_tls;
   // Sees each datagram as it is sent; returning false drops it. `tap_local` is the
-  // client's socket it leaves from or goes to, while the tap runs.
+  // client's socket it leaves from or goes to, and `tap_to` the address the server sent
+  // it to (to_client; the server's address to_server), while the tap runs.
   std::function<bool(dir, std::vector<std::byte>&)> tap;
   std::uint8_t tap_local = 0;
+  path_address tap_to = server_addr;
   // Every datagram sent, in order (when record is on).
   bool record = false;
   std::vector<std::pair<dir, std::vector<std::byte>>> log;
@@ -325,7 +329,9 @@ private:
       const auto r = ep->receive(p.data, p.from, now, reply);
       if (r.reply) {
         ++replies;
+        tap_to = p.from;
         emit(dir::to_client, std::span(reply.data(), r.reply), server_addr, p.local);
+        tap_to = server_addr;
       }
     } else {
       client.receive(p.data, p.from, p.local, now);
