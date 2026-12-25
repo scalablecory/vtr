@@ -288,7 +288,7 @@ TEST_CASE("twin: a two-hour GNSS outage drifts within the filter's 3 sigma and r
   const double start = r->error();
   const double bound = 3 * r->fw.core().loop().holdover_sigma(7200.0);
   const std::int64_t k = r->hat.now() + 1;
-  r->hat.receiver().add_outage(k, k + 7200);
+  REQUIRE(r->hat.receiver().add_outage(k, k + 7200));
   r->b.text.clear();
   bool entered = false;
   for (int s = 0; s < 7200; ++s)
@@ -324,7 +324,7 @@ TEST_CASE("twin: a receiver time jump is quarantined, then followed without a ph
   auto r = power_on(34);
   REQUIRE(run_to_lock(*r) > 0);
   const double jump = 300e-9;
-  r->hat.receiver().add_jump(r->hat.now() + 1, jump);
+  REQUIRE(r->hat.receiver().add_jump(r->hat.now() + 1, jump));
   bool saw_step = false, stepped = false;
   double max_freq = 0;
   for (int s = 0; s < 3 * 3600; ++s) {

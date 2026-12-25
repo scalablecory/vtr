@@ -512,6 +512,34 @@ fault_run step_in(culprit who, bool external_present = true) {
 
 } // namespace
 
+TEST_CASE("clock ensemble: a phase that is not finite is an absent sample") {
+  clock_ensemble_config<2> c;
+  c.local = {0.0, 1e-24, 1e-30, 0.0};
+  c.members = {reference(9e-18), oscillator(1e-20, 1e-22)};
+  clock_ensemble<2> told(c), absent(c);
+  auto seen = std::make_unique<characterizer<2, 2>>(),
+       missed = std::make_unique<characterizer<2, 2>>();
+  clocksim::normal_source noise(13);
+  for (std::int64_t k = 0; k < 200; ++k) {
+    const phase_sample a = at(true, k, 3e-9 * noise.normal());
+    const phase_sample b = at(true, k, 1e-11 * noise.normal());
+    const phase_sample bad = at(true, k, k % 2 == 0 ? std::nan("") : HUGE_VAL);
+    const std::array<phase_sample, 2> with{k % 7 == 3 ? bad : a, k % 11 == 0 ? bad : b};
+    const std::array<phase_sample, 2> without{k % 7 == 3 ? at(false, k, 0) : a,
+                                              k % 11 == 0 ? at(false, k, 0) : b};
+    told.update(with);
+    absent.update(without);
+    seen->add(with);
+    missed->add(without);
+    CHECK_EQ(told.status(0).present, k % 7 != 3);
+  }
+  CHECK_EQ(told.time().phase, absent.time().phase);
+  CHECK_EQ(told.time().covariance(0, 0), absent.time().covariance(0, 0));
+  CHECK(std::isfinite(told.time().phase));
+  const auto x = seen->pair_avar(0, 1, 0), y = missed->pair_avar(0, 1, 0);
+  CHECK_EQ(x, y);
+}
+
 TEST_CASE("clock ensemble: a step is attributed to the member, the shared source or the local "
           "oscillator") {
   const auto g = step_in(culprit::gnss), e = step_in(culprit::external), t = step_in(culprit::tcxo),

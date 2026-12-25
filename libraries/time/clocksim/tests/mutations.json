@@ -110,5 +110,13 @@
   "test": "clocksim_hat_test",
   "filter": "OCXO step reach the firmware",
   "why": "an OCXO frequency step reaches the oscillator"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp",
+  "from": "if (outages_ >= 8)\n      return false;",
+  "to": "if (outages_ >= 8)\n      return true;",
+  "test": "clocksim_test",
+  "filter": "the ninth outage is refused",
+  "why": "an outage that is not kept is told"
  }
 ]

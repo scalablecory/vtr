@@ -83,8 +83,9 @@ and the clock's:
 <!-- example: examples/clocksim_outage.cpp#outage -->
 ```cpp
 clocksim::oscillator clock({.y0 = 2e-8, .noise = {.q1 = 1e-20, .q2 = 1e-22}}, 1);
-clocksim::gnss_receiver gps({}, 2); // the defaults are those of a good timing receiver
-gps.add_outage(4 * 3600, 7 * 3600); // the antenna is gone from 4 o'clock to 7
+clocksim::gnss_receiver gps({}, 2);      // the defaults are those of a good timing receiver
+if (!gps.add_outage(4 * 3600, 7 * 3600)) // the antenna is gone from 4 o'clock to 7
+  return 1;                              // it has eight already
 
 // The program under test: a loop with a time constant of ten minutes.
 servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
@@ -120,23 +121,22 @@ std::printf("the same seed twice: %s\n",
             after_loss(1) == after_loss(1) ? "the same" : "different");
 
 clocksim::gnss_receiver gps({}, 1);
-for (int hour = 0; hour < 10; ++hour)
-  gps.add_outage(hour * 3600, hour * 3600 + 60); // ten outages of a minute
-int missing = 0;
-for (std::int64_t second = 0; second < 36000; ++second)
-  missing += gps.pps(second).valid ? 0 : 1;
-std::printf("pulses missing in ten outages of 60 s: %d\n", missing);
+for (int hour = 0; hour < 10; ++hour) // ten outages of a minute
+  if (!gps.add_outage(hour * 3600, hour * 3600 + 60))
+    std::printf("the outage of hour %d was refused\n", hour);
 ```
 
 <!-- output: examples/clocksim_hundred.out -->
 ```text
 three hours alone: half are within 4.4 us, 90 of 100 within 9.8 us, the worst is 15.9 us off
 the same seed twice: the same
-pulses missing in ten outages of 60 s: 480
+the outage of hour 8 was refused
+the outage of hour 9 was refused
 ```
 
-- **480 and not 600**: a receiver keeps eight outages, and drops the ninth without a word.
-  For more, leave out the pulses yourself. The ninth `add_jump` returns false.
+- **Refused**: a receiver keeps eight outages and eight jumps. For more, leave out the
+  pulses yourself. The compiler warns if you do not look at the answer: a test whose
+  outage never came passes for nothing.
 - **The same twice** is the point of a seed. It also means that two oscillators with the
   same seed err in the same way, and a comparison between them looks far too good. Give
   each its own.
@@ -155,7 +155,8 @@ without GPS. Was that the program, or luck? Ask a hundred clocks:
 double after_loss(std::uint64_t seed) {
   clocksim::oscillator clock({.y0 = 2e-8, .noise = {.q1 = 1e-20, .q2 = 1e-22}}, seed);
   clocksim::gnss_receiver gps({}, seed + 1000);
-  gps.add_outage(4 * 3600, 7 * 3600);
+  if (!gps.add_outage(4 * 3600, 7 * 3600))
+    std::abort(); // no outage, no test
   servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
   for (std::int64_t second = 0; second < 7 * 3600; ++second) {
     if (const auto pulse = gps.pps(second); pulse.valid)
@@ -197,7 +198,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   and `ocxo`, each with a source for its numbers.
 - `clock.step(1, 25, 0, loop.output());` breaks 2: four bare numbers, two of them only
   there to reach the last. Wanted: `clock.step(1s, {.steered_by = loop.output()})`.
-- `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is lost, and the
-  test then passes for the wrong reason. Wanted: `bool`, as `add_jump` has.
 - Held by the release check: `tests/hat_loop_test.cpp`.
 - Held by the release check: `tests/hat_test.cpp`.

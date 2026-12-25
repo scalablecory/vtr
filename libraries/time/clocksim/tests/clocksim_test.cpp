@@ -84,7 +84,7 @@ TEST_CASE("clocksim: receiver PPS sawtooth, qErr correction and outages") {
   p.bias = 50e-9;
   p.qerr_noise = 0.0;
   gnss_receiver rx(p, 4);
-  rx.add_outage(100, 110);
+  REQUIRE(rx.add_outage(100, 110));
   double corrected_sq = 0, raw_sq = 0;
   for (std::int64_t k = 0; k < 2000; ++k) {
     const auto e = rx.pps(k);
@@ -99,6 +99,15 @@ TEST_CASE("clocksim: receiver PPS sawtooth, qErr correction and outages") {
   }
   CHECK(std::fabs(std::sqrt(corrected_sq / 2000) - 1e-9) < 0.1e-9);
   CHECK(std::sqrt(raw_sq / 2000) > 2e-9); // the sawtooth adds about 8 ns / sqrt(12) more
+}
+
+TEST_CASE("clocksim: the ninth outage is refused, and the eight before it are kept") {
+  gnss_receiver rx({}, 4);
+  for (int k = 0; k < 8; ++k)
+    CHECK(rx.add_outage(10 * k, 10 * k + 2));
+  CHECK(!rx.add_outage(80, 82));
+  for (std::int64_t k = 0; k < 90; ++k)
+    CHECK_EQ(rx.pps(k).valid, k >= 80 || k % 10 >= 2);
 }
 
 TEST_CASE("clocksim: a receiver clock at a multiple of the period hangs the sawtooth") {

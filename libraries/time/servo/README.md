@@ -56,11 +56,6 @@ Values only; no allocation.
 - **A wrong EFC sign** (the oscillator rises with code where the model was told it falls)
   makes any loop unstable; the model learns the sign from data, but the loop must not
   start steering until the model has seen frequency at two codes.
-- **A tuning model fed at one setting forgets the slope.** `efc_model::learn` forgets
-  over some ten thousand updates. In nine simulated runs at nearly one code, with 0.01 ppm
-  of noise and an update a second, the slope was off by up to 11% after a day, and after
-  three days it had the wrong sign in three of them. Learn while the
-  codes vary, or refresh the slope with `set_gain`.
 - **Second-order dither is wrong near the ends of the range**: `sigma_delta<2>` needs
   codes a few steps beyond the request, and one that is clamped loses its error (0.25 on
   average for a request of 0.1). Order 1 is right up to the ends.
@@ -91,8 +86,9 @@ from the EFC model at construction), and outlier rejection of the ratio estimate
 - `servo_test` (`tests/servo_test.cpp`): the PI loop settles in its time constant,
   recovers from saturation at once and changes gains without a bump; sigma-delta averages
   stay within two codes of the request at every step; the EFC model learns a quadratic
-  tuning curve from noisy data and inverts it within 3e-12; the NCO's average and the
-  feed-forward's coefficient.
+  tuning curve from noisy data and inverts it within 3e-12, and keeps its slope through
+  three days at one setting; the NCO's average and the feed-forward's coefficient.
+  Mutations: `tests/mutations.json`.
 - `two_dac_test` (`tests/servo_two_dac_test.cpp`), with the HAT's numbers against a pin
   model: recentring steps leave the phase and frequency alone when the ratio is exact,
   stay within the excursion bound when it is 1% wrong, and teach the ratio; the coarse

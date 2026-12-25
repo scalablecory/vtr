@@ -18,7 +18,8 @@ void jump() {
   // guide: jump
   clocksim::oscillator quartz({.noise = wander}, 7);
   clocksim::gnss_receiver gps({}, 107);
-  gps.add_jump(7200, 1e-6); // after two hours each pulse is 1 us late
+  if (!gps.add_jump(7200, 1e-6)) // after two hours each pulse is 1 us late
+    return;
 
   gpsdo::discipline_config about;
   about.ocxo = wander;

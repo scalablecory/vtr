@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A sample whose phase is a NaN or an infinity counts as no pulse in `discipline`,
+  `clock_ensemble` and `ensemble`; it became the clock's phase for good
+  before, in a loop that went on saying that it was locked. `discipline::not_finite()`
+  counts them. `pps_phase` refuses an edge whose qErr is not finite. With finite input
+  nothing changed by a bit (decision 0249).
 - `describe` for `capture_error` and `fault`: each in words, for the person who runs the
   program.
 - A usage guide, `USAGE.md`, and its examples: a quartz through eight hours without GPS,

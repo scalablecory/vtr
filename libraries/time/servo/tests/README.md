@@ -11,7 +11,9 @@ changes and hand-over; sigma-delta averages within two codes of the request at e
 exact recovery after saturation, and second-order shaping (CIC^2-filtered error less than
 half of first order's); the EFC model learns a quadratic tuning curve from noisy data with
 a 20%-wrong prior and inverts it within 3e-12, and takes a measured gain at a code
-(`set_gain`) keeping its curvature and level; the NCO realizes 1/38 of an addend step on
+(`set_gain`) keeping its curvature and level; nine runs of three days at one setting leave
+its slope within 5% (what five measurements can tell) and its level within 1 ppb, and a
+number that is not finite teaches it nothing (`mutations.json`); the NCO realizes 1/38 of an addend step on
 average; feed-forward learns a temperature coefficient.
 
 ## two_dac_test

@@ -3,8 +3,7 @@
 - Status: proposed (the PC lead agreed to it, 2026-12-24; auto-accepted once it is built)
 - Date: 2026-12-24
 - Phase: 12m (batch 8)
-- Governs: none yet. When it is built: `libraries/time/` (the ten libraries below) and
-  `platforms/rp2350-gpsdo-hat/`
+- Governs: `libraries/time/` (the ten libraries below), `platforms/rp2350-gpsdo-hat/`
 
 ## Context
 

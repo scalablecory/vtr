@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <vtr/clocksim/clocksim.hpp>
 #include <vtr/servo/pi.hpp>
 
@@ -16,7 +17,8 @@ namespace {
 double after_loss(std::uint64_t seed) {
   clocksim::oscillator clock({.y0 = 2e-8, .noise = {.q1 = 1e-20, .q2 = 1e-22}}, seed);
   clocksim::gnss_receiver gps({}, seed + 1000);
-  gps.add_outage(4 * 3600, 7 * 3600);
+  if (!gps.add_outage(4 * 3600, 7 * 3600))
+    std::abort(); // no outage, no test
   servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
   for (std::int64_t second = 0; second < 7 * 3600; ++second) {
     if (const auto pulse = gps.pps(second); pulse.valid)
@@ -44,11 +46,8 @@ int main() {
               after_loss(1) == after_loss(1) ? "the same" : "different");
 
   clocksim::gnss_receiver gps({}, 1);
-  for (int hour = 0; hour < 10; ++hour)
-    gps.add_outage(hour * 3600, hour * 3600 + 60); // ten outages of a minute
-  int missing = 0;
-  for (std::int64_t second = 0; second < 36000; ++second)
-    missing += gps.pps(second).valid ? 0 : 1;
-  std::printf("pulses missing in ten outages of 60 s: %d\n", missing);
+  for (int hour = 0; hour < 10; ++hour) // ten outages of a minute
+    if (!gps.add_outage(hour * 3600, hour * 3600 + 60))
+      std::printf("the outage of hour %d was refused\n", hour);
   // guide: end
 }

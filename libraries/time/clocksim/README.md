@@ -64,7 +64,8 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
 ## Limits and frames
 - Flicker covers about K/2 decades from its lower corner (default K = 16 poles, two per
   decade, from 1 s; one per decade rippled enough to read as random walk).
-- The receiver keeps at most 8 outage intervals and 8 time jumps.
+- The receiver keeps at most 8 outage intervals and 8 time jumps, and refuses the ninth of
+  each (`add_outage` and `add_jump` return false).
 - Capture counts use double time: exact to well under one count for runs up to about
   10^7 s at 240 MHz.
 
@@ -72,9 +73,6 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
 - **The flicker generator is an approximation** (within roughly a factor 1.5 of flat
   between its corners, tested); use it for qualitative effects, not for verifying an
   estimator's flicker response to better than that.
-- **The ninth outage is dropped without a word**: `add_outage` returns nothing, where
-  `add_jump` returns whether the jump was kept. A test with more must leave out the pulses
-  itself.
 - **Two models with one seed have the same noise**, so a comparison between them looks far
   too good. Give each its own seed.
 

@@ -195,14 +195,14 @@ public:
     kf_.init(vec{}, mat::diagonal(p0));
   }
 
-  // One epoch: z[i] is member i's sample (invalid when absent). Members whose role is
-  // derived are compared with their expect() value.
+  // One epoch: z[i] is member i's sample (absent when invalid or not finite). Members whose
+  // role is derived are compared with their expect() value.
   ensemble_epoch update(const std::array<phase_sample, N>& z) noexcept {
     predict();
     for (std::size_t i = 0; i < N; ++i) {
       member_status& s = st_[i];
       s.absent = s.present ? 0 : s.absent; // last epoch's presence ended a gap
-      s.present = z[i].valid;
+      s.present = z[i].usable();
       s.used = false;
       s.kind = fault::none;
       s.residual = s.innovation_variance = s.gain = 0.0;

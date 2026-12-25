@@ -156,13 +156,12 @@ after:  for +0.5 ppm, code 40180 gives +0.4992 ppm
 ```
 
 Give it two settings at least before the loop relies on it: from one, it cannot tell a
-frequency that sits high from a knob that pulls hard. That holds later too. The oldest
-measurements fade over some ten thousand new ones, and a loop that has settled stays near
-one setting. Go on calling `learn` there, and the model forgets what the knob does. In
-nine simulated runs with 0.01 ppm of noise and a measurement a second, it was up to a
-tenth off after a day, and after three days three of them had the sign wrong. Learn while
-the settings vary, then stop, and go through a few settings again when the oscillator has
-aged.
+frequency that sits high from a knob that pulls hard. After that go on calling `learn`
+where the loop has settled. The model follows the oscillator as it ages, over some ten
+thousand measurements, and remembers what the knob does: from one setting it learns
+nothing about that. In nine simulated runs of three days at one setting, with 0.01 ppm of
+noise and a measurement a second, the slope stayed as good as the first five measurements
+had made it.
 
 For a coarse DAC and a fine one that work on the same pin there is `two_dac_actuator`: it
 moves the coarse one without a bump in the frequency.
@@ -272,9 +271,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 3: it is made for a clock, and what an output of 1 does to anything else has no
   place in it. And three bare numbers, of which one means nothing here. Wanted:
   `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`, without the step limit.
-- `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell` breaks 2:
-  told the same setting for a day, it forgets the slope. Wanted: a model that keeps what a
-  new measurement says nothing about.
 - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4: the
   controller knows that it is at its limit, and does not say. Wanted:
   `steering.limited()`, and a count of the measurements it refused.

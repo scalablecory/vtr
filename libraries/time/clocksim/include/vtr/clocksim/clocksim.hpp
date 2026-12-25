@@ -216,15 +216,18 @@ public:
     e.valid = !in_outage(k);
     return e;
   }
-  // Outages: no edges for k in [from, to).
-  constexpr void add_outage(std::int64_t from, std::int64_t to) noexcept {
-    if (outages_ < 8)
-      outage_[outages_++] = {from, to};
+  // Outages: no edges for k in [from, to). At most 8; returns whether it was kept, and the
+  // compiler insists on a look: a test whose outage never came passes for nothing.
+  [[nodiscard]] constexpr bool add_outage(std::int64_t from, std::int64_t to) noexcept {
+    if (outages_ >= 8)
+      return false;
+    outage_[outages_++] = {from, to};
+    return true;
   }
   // A time jump: from second k on, every edge comes `size` seconds later (a receiver that
   // re-solves its time or changes its delay; the qErr still describes its own grid). At
   // most 8; returns whether it was kept.
-  constexpr bool add_jump(std::int64_t from, double size) noexcept {
+  [[nodiscard]] constexpr bool add_jump(std::int64_t from, double size) noexcept {
     if (jumps_ >= 8)
       return false;
     jump_[jumps_++] = {from, size};

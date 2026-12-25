@@ -1,0 +1,34 @@
+[
+ {
+  "file": "libraries/time/servo/include/vtr/servo/actuator.hpp",
+  "from": "p_(0, 0) = wider(0, walk_);",
+  "to": "p_ = (1.0 / 0.9999) * p_;",
+  "test": "servo_test",
+  "filter": "keeps its slope through three days",
+  "why": "the slope does not forget as the level does"
+ },
+ {
+  "file": "libraries/time/servo/include/vtr/servo/actuator.hpp",
+  "from": "p_(0, 0) = wider(0, walk_);",
+  "to": "p_(0, 0) = wider(0, walk_ * 0);",
+  "test": "servo_test",
+  "filter": "keeps its slope through three days",
+  "why": "the level follows the oscillator's aging"
+ },
+ {
+  "file": "libraries/time/servo/include/vtr/servo/actuator.hpp",
+  "from": "if (!fmath::isfinite(code) || !fmath::isfinite(measured_frequency))",
+  "to": "if (!fmath::isfinite(code))",
+  "test": "servo_test",
+  "filter": "learns nothing from a number that is not finite",
+  "why": "a frequency that is not finite is refused"
+ },
+ {
+  "file": "libraries/time/servo/include/vtr/servo/actuator.hpp",
+  "from": "if (!fmath::isfinite(code) || !fmath::isfinite(measured_frequency))",
+  "to": "if (!fmath::isfinite(measured_frequency))",
+  "test": "servo_test",
+  "filter": "learns nothing from a number that is not finite",
+  "why": "a code that is not finite is refused"
+ }
+]

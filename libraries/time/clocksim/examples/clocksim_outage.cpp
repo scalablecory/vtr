@@ -25,8 +25,9 @@ int main() {
 
   // guide: outage
   clocksim::oscillator clock({.y0 = 2e-8, .noise = {.q1 = 1e-20, .q2 = 1e-22}}, 1);
-  clocksim::gnss_receiver gps({}, 2); // the defaults are those of a good timing receiver
-  gps.add_outage(4 * 3600, 7 * 3600); // the antenna is gone from 4 o'clock to 7
+  clocksim::gnss_receiver gps({}, 2);      // the defaults are those of a good timing receiver
+  if (!gps.add_outage(4 * 3600, 7 * 3600)) // the antenna is gone from 4 o'clock to 7
+    return 1;                              // it has eight already
 
   // The program under test: a loop with a time constant of ten minutes.
   servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);

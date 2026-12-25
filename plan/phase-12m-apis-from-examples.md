@@ -1578,10 +1578,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
         breaks 3: made for a clock only, and bare numbers; wanted
         `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
-      - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
-        breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
-        three days of one a second gave the wrong sign in three runs of nine); wanted
-        one that keeps what a new measurement says nothing about.
+      - [x] `knob.learn(code, measured_ppm(code) * 1e-6);` keeps the slope through three
+        days at one setting; the level follows the oscillator as it ages (decision 0249).
       - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
         wanted `steering.limited()`, and a count of the measurements refused.
       - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
@@ -1654,8 +1652,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         for its numbers.
       - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
         `clock.step(1s, {.steered_by = loop.output()})`.
-      - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
-        without a word; wanted `bool`, as `add_jump` has.
+      - [x] `gps.add_outage(hour * 3600, hour * 3600 + 60)` says whether it was kept, and
+        the compiler insists on a look.
       - Holds 3: every noise, fault and receiver property is a field, and the program under
         test is the caller's own.
       - Holds 5: no example reaches inside the library or works around a defect.

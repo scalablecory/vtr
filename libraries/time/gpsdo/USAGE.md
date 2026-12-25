@@ -34,7 +34,8 @@ int main() {
   clocksim::oscillator quartz({.y0 = 2e-8, .noise = {.q1 = 1e-24, .q2 = 1e-29}}, 7);
   clocksim::gnss_receiver gps({}, 107);
   const int hour = 3600;
-  gps.add_outage(4 * hour, 12 * hour);
+  if (!gps.add_outage(4 * hour, 12 * hour))
+    return 1;
 
   gpsdo::discipline_config about;
   about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared
@@ -323,7 +324,8 @@ a chip that sees picoseconds, the AS6500.
 ```cpp
 clocksim::oscillator quartz({.noise = wander}, 7);
 clocksim::gnss_receiver gps({}, 107);
-gps.add_jump(7200, 1e-6); // after two hours each pulse is 1 us late
+if (!gps.add_jump(7200, 1e-6)) // after two hours each pulse is 1 us late
+  return;
 
 gpsdo::discipline_config about;
 about.ocxo = wander;

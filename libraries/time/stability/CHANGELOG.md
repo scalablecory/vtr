@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A `history<0>` takes 8 bytes for each sample, as its comments said; it took 16.
 - `describe(error)`: each error in words, for the person who runs the program.
 - Fixed in `wide`: `gcodev<K, 64>` and `gcodev<K, 128>` did not see their sum overflow and
   gave a wrong covariance, of the wrong sign at first. With `gcodev<1, 128>` and phases

@@ -222,5 +222,53 @@
   "test": "gpsdo_ensemble_test",
   "filter": "contradict themselves",
   "why": "an ensemble's valid() refuses a monitor configuration the monitor refuses"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "if (s.usable()) {",
+  "to": "if (s.valid) {",
+  "test": "gpsdo_test",
+  "filter": "counts as no pulse and is counted",
+  "why": "a phase that is not finite does not reach the loop's filter"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "if (s.valid && !s.usable())\n      ++not_finite_;",
+  "to": "if (s.valid && !s.usable())\n      (void)0;",
+  "test": "gpsdo_test",
+  "filter": "counts as no pulse and is counted",
+  "why": "such phases are counted"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/pps.hpp",
+  "from": "if (qerr && !fmath::isfinite(*qerr)) {",
+  "to": "if (false) {",
+  "test": "gpsdo_test",
+  "filter": "a qErr that is not finite",
+  "why": "a qErr that is not finite refuses its pulse"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/ensemble.hpp",
+  "from": "if (zg.usable()) {",
+  "to": "if (zg.valid) {",
+  "test": "gpsdo_test",
+  "filter": "takes a phase that is not finite for an absent one",
+  "why": "the receiver's phase in the two-clock ensemble"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/ensemble.hpp",
+  "from": "if (zc.usable()) {",
+  "to": "if (zc.valid) {",
+  "test": "gpsdo_test",
+  "filter": "takes a phase that is not finite for an absent one",
+  "why": "the second quartz's phase in the two-clock ensemble"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp",
+  "from": "s.present = z[i].usable();",
+  "to": "s.present = z[i].valid;",
+  "test": "gpsdo_ensemble_test",
+  "filter": "a phase that is not finite is an absent sample",
+  "why": "a member's phase that is not finite is absent"
  }
 ]
