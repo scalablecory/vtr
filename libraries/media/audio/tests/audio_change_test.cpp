@@ -80,19 +80,31 @@ TEST_CASE("audio: a new filter is heard after seven of its time constants, and n
 
 TEST_CASE("audio: a filter that needs an hour to settle is heard after ten seconds") {
   audio::chain chain{audio::mono(1000), audio::peak(100_Hz, 0_dB)};
-  const auto sound = tone(1000, 5, 0.5, 11000);
-  auto made = sound;
+  auto made = tone(1000, 5, 0.5, 11000);
   CHECK(chain.set(audio::notch(audio::hertz(0.01), 1000)));
   chain.process(made);
-  std::size_t heard = 0;
-  while (heard < made.size() && std::fabs(made[heard] - sound[heard]) < 1e-6F)
-    ++heard;
   // The old filter leaves the sound alone, and so does the new one: they differ by less than
   // can be heard, but the change itself is over.
   CHECK(chain.set(audio::peak(5_Hz, 20_dB, 0.5)));
   auto after = tone(1000, 5, 0.01, 2000);
   chain.process(after);
   CHECK(signals::peak(std::span(after).last(500)) > 0.09);
+}
+
+TEST_CASE("audio: a filter so wide that it never settles is heard after ten seconds too") {
+  // Down to where rounding leaves no filter that is stable, which `set` refuses.
+  int taken = 0;
+  for (double q = 1e-6; q > 1e-20; q /= 1.1) {
+    audio::chain chain{audio::mono(1000), audio::peak(100_Hz, 0_dB)};
+    if (!chain.set(audio::notch(100_Hz, q)))
+      continue;
+    ++taken;
+    std::vector<float> made(10100, 0.5F);
+    chain.process(made);
+    REQUIRE(made[9990] == 0.5F);
+    REQUIRE(made[10050] < 0.45F); // of a constant so little is through by then
+  }
+  CHECK(taken > 10);
 }
 
 TEST_CASE("audio: a wish during a change waits, and the last one wins") {

@@ -303,7 +303,7 @@ TEST_CASE("audio: a refusal leaves the whole sound as it was") {
 TEST_CASE("audio: nothing on the audio thread allocates, and none of it can throw") {
   auto chain = everything();
   auto sound = noise(2 * 4800);
-  static_assert(noexcept(chain.process(sound)));
+  static_assert(noexcept(chain.process(std::span<float>())));
   static_assert(noexcept(chain.set(audio::gain(1_dB))));
   static_assert(noexcept(chain.set_strength(1)));
   const unsigned before = allocations;

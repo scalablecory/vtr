@@ -5,10 +5,18 @@
 #include <span>
 #include <vtr/audio_sample/decoder.hpp>
 #include <vtr/audio_sample/dither.hpp>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace samples = vtr::audio_sample;
 
 int main() {
+#ifdef _WIN32 // whose pipes are text, with line ends, until the program says otherwise
+  _setmode(_fileno(stdin), _O_BINARY);
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   // guide: pipe
   samples::decoder in(samples::format::pcm_s24); // keeps the part of a sample
   samples::dither noise;

@@ -172,7 +172,7 @@ TEST_CASE("wav file: a file is not written while it is read") {
   fs::remove(here / "folder");
   CHECK(content(here / "a.wav") == before && here.count() == 1);
   // Nor the part of a recording that a program has left.
-  fs::rename(here / "a.wav", here / "b.wav.part");
+  put(here / "b.wav.part", before);
   auto part = wav::open(here / "b.wav.part");
   REQUIRE(part);
   CHECK(wav::save(here / "b.wav", *part, {}, unchanged) == refused(file_error::same_file));

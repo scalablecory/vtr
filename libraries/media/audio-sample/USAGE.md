@@ -157,6 +157,8 @@ out  -54 dB in 8 bits, 60000 samples, exit status 0
 one byte short: exit status 1, the sound ended inside a sample
 ```
 
+(On Windows a program's pipes are text until it says otherwise; the whole example does.)
+
 One `decoder` and one `dither` belong to one sound, from its first piece to its last. No
 sample is refused here: one that is no number becomes silence, one that is too loud is
 held at the loudest, and `replaced()` and `clipped` count them. A 16-bit sound that nobody

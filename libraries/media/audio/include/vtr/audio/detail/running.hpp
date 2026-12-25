@@ -119,6 +119,8 @@ double slowest(const sections<Sections>& filter) noexcept {
     radius = std::max(radius, under < 0 ? fmath::sqrt(one.a2)
                                         : (fmath::fabs(one.a1) + fmath::sqrt(under)) / 2);
   }
+  if (radius >= 1) // so near to it that rounding says 1, as with a q of 1e-9
+    return fmath::inf;
   return radius > 0 ? -1 / fmath::log(radius) : 0;
 }
 
