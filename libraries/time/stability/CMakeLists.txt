@@ -7,10 +7,14 @@ vtr_library(NAME stability KIND portable HEADER_ONLY
 vtr_test(NAME stability_test SOURCES tests/stability_test.cpp DEPS stability TIMEOUT 300)
 vtr_test(NAME confidence_test SOURCES tests/confidence_test.cpp DEPS stability TIMEOUT 300)
 vtr_test(NAME stability_windowed_test SOURCES tests/windowed_test.cpp DEPS stability)
-vtr_test(NAME stability_steadiness_test SOURCES tests/steadiness_test.cpp DEPS stability)
+vtr_test(NAME stability_steadiness_test SOURCES tests/stability_steadiness_test.cpp DEPS stability)
 if(TARGET stability_steadiness_test)
   # It measures 6000 made-up records: 40 s at -O0.
   target_compile_options(stability_steadiness_test PRIVATE -O2)
+  # Emulated, 90 s even so. There it measures fewer: the arithmetic is the same to the bit.
+  if(CMAKE_CROSSCOMPILING_EMULATOR)
+    target_compile_definitions(stability_steadiness_test PRIVATE VTR_FEWER_RECORDS)
+  endif()
 endif()
 vtr_test(NAME total_edf_test SOURCES tests/total_edf_test.cpp DEPS stability TIMEOUT 600)
 vtr_benchmark(NAME stability_bench SOURCES benchmarks/stability_bench.cpp DEPS stability)

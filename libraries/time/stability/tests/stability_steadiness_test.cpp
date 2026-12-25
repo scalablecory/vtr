@@ -121,8 +121,8 @@ TEST_CASE("steadiness: a reading that is no number, or years off, is a hole") {
                          std::numeric_limits<double>::infinity(), -1e9};
   for (int i = 0; i < 30; ++i) {
     const auto off = ahead(timebase::ns(i * i % 7));
-    const bool hole = i == 9 || i == 15 || i == 22;
-    clock.add(hole ? ahead(s(odd[static_cast<std::size_t>(i / 9)])) : off);
+    const bool hole = i == 9 || i == 15 || i == 21;
+    clock.add(hole ? ahead(s(odd[static_cast<std::size_t>(i / 6 - 1)])) : off);
     hole ? skipped.skip() : skipped.add(off);
   }
   CHECK_EQ(clock.skipped(), 3u);
@@ -200,11 +200,19 @@ std::array<double, 3> share_inside(noise kind, int records, int length, double o
 } // namespace
 
 TEST_CASE("steadiness: the range holds the truth 19 times in 20, for each kind of noise") {
+  // Less than 95 of 100 by three standard deviations of the count is chance.
+#ifdef VTR_FEWER_RECORDS // emulated (CMakeLists.txt)
+  constexpr int records = 300;
+  constexpr double enough = 0.91;
+#else
+  constexpr int records = 1000;
+  constexpr double enough = 0.93;
+#endif
   for (const noise kind : {noise::jitter, noise::steps, noise::walk}) {
     for (const int length : {400, 5000}) {
-      const auto share = share_inside(kind, 1000, length, 0);
+      const auto share = share_inside(kind, records, length, 0);
       for (const double one : share)
-        CHECK(one >= 0.93); // of 1000 records, two of a hundred less than 95 is chance
+        CHECK(one >= enough);
     }
   }
   // A clock that is fast by a millionth, too: that is no noise.

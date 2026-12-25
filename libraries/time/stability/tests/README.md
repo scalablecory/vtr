@@ -5,11 +5,11 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## stability_steadiness_test
 
-`tests/steadiness_test.cpp` (9 cases). `steadiness` equals `adev` to the bit, and
-`left_alone` equals `holdover`, on records without a hole; with 48 holes in 3000 readings
-(39 in 1500) they equal their definitions, written straight into the test. How often the
-range held the true deviation, which is known for these three kinds of noise, in 1000
-records each (linux-gcc):
+`tests/stability_steadiness_test.cpp` (9 cases). `steadiness` equals `adev` to the bit,
+and `left_alone` equals `holdover`, on records without a hole; with 48 holes in 3000
+readings (39 in 1500) they equal their definitions, written straight into the test. How
+often the range held the true deviation, which is known for these three kinds of noise, in
+1000 records each (linux-gcc):
 
 | | 400 readings: over 1, 10, 100 | 5000 readings: over 1, 10, 100 |
 |---|---|---|

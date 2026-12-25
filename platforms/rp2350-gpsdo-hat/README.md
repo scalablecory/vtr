@@ -13,10 +13,8 @@ board, so the same code runs on three boards:
 - the simulated twin (`tests/twin.hpp`, item F4): the drivers' register models on
   simulated buses, behind which `clocksim/hat.hpp` (item L8) runs the HAT's clocks.
 
-Untrusted input: the Pi's UART bytes (`gpsdo_hat_commands_fuzz`, `hatproto_command_fuzz`),
-the receiver's (`nmea_stream_fuzz`) and the converters' and sensors' register reads
-(`sciosense_as6500_fuzz`, `ti_tmp117_fuzz`) Footprint gate: `gpsdo_hat_fw_footprint`
-(qemu-cortex-m)
+Untrusted input: the Pi's UART bytes (`gpsdo_hat_commands_fuzz`, `hatproto_command_fuzz`), the receiver's (`nmea_stream_fuzz`) and the converters' and sensors' register reads (`sciosense_as6500_fuzz`, `ti_tmp117_fuzz`)
+Footprint gate: `gpsdo_hat_fw_footprint` (qemu-cortex-m)
 
 ## The composition
 
