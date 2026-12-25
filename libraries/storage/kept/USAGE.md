@@ -115,7 +115,7 @@ has to say once that the place may be used, and `claim` is the call for it:
 
 <!-- example: examples/kept_score.cpp -->
 ```cpp
-// Keeps a game's best score in a file or a disk image, on its blocks 100 to 115:
+// Keeps a game's best score in a file or a disk image, on its blocks 104 to 135:
 //   kept_score game.img --new     makes these blocks the game's, whatever is on them
 //   kept_score game.img 700       shows the best score, and saves this one if it is better
 #include <charconv>
@@ -133,7 +133,7 @@ struct score {
 
 // The same for each vtr::io::block_device: a file, a card, a drive.
 vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
-  auto best = vtr::kept::value<score>(disk, {.at = 100, .name = "game score"});
+  auto best = vtr::kept::value<score>(disk, {.at = 104, .name = "game score"});
   try {
     if (what == "--new") {
       co_await best.claim();
@@ -147,6 +147,8 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
       co_return 2;
     }
     const score before = co_await best.load_or(score{});
+    if (best.may_be_older())
+      std::puts("the disk has lost a score: this may be the one before the last");
     if (now.points > before.points)
       co_await best.save(now);
     std::printf("the best score was %u\n", before.points);
@@ -194,17 +196,30 @@ $ kept_score small.img 5
 not saved: this place does not fit on the device, or the device is not open
 $ kept_score nowhere.img 5
 nowhere.img: I/O failure
-blocks of game.img that changed: 100 108
+blocks of game.img that changed: 104 112 120 128
 ```
 
 `.at` is a block's number and has no default, since block 0 of a disk is where its
-partitions are listed. The place is 8192 bytes from there on, so blocks 100 to 115 here.
-**Those blocks must be free**: on a card with files they are not, whatever is in them
-today. Use a disk of your own, or a partition of your own ([block](../block/USAGE.md) has
-a window onto one).
+partitions are listed. The place is 16 KiB from there on, so blocks 104 to 135 here. It
+has to begin at a multiple of 4096 bytes, because a cut can damage that much around the
+block that was being written. With blocks of 512 bytes, as here and on most cards, `.at`
+is therefore a multiple of 8; on a disk with blocks of 4096 it is any number and counts
+those, and the place is 4 of them. Another one is refused. **Those blocks must be free**:
+on a card with files they are not, whatever is in them today. Use a disk of your own, or a
+partition of your own ([block](../block/USAGE.md) has a window onto one).
 
 Call `claim` where a person has asked for it, as `--new` does here, and never because
 `save` threw: that would wipe the very thing that `save` spared.
+
+The first `save` after a start always writes, also the value that is there: only so is it
+sure that the value outlasts the next cut. This program saves only a better score, and one
+that saves its settings at every start should compare them first, too.
+
+**A cut in the middle of a write can leave a part of the disk that cannot be read.** Then
+`load_or` gives the other copy, which is the right one, and the next `save` mends the
+disk. But a disk can also go bad by itself, and then the score that you get is the one
+before the last. `may_be_older()` is true in that case, and the program above tells its
+user.
 
 ## Add a setting in the next version
 
@@ -263,23 +278,27 @@ tells them apart, as in the example above:
 - **`this place does not fit on the device, or the device is not open`** (`no_room`). Open
   the chip or the card first, if its driver has an `open`. Or the value is too large for
   the place.
+- **`this place has to begin at a multiple of 4096 bytes: ...`** (`not_aligned`). Take the
+  next `.at` that is a multiple of 8.
+- **`a power cut can damage a larger piece of this chip than `page` says: ...`**
+  (`small_page`). Leave out `.page`, or give the page of the chip's data sheet.
 
-These four come again when you try again. The device's own failures come as it throws
-them, `not connected` or `I/O failure`, and `out_of_space` when there is no memory for the
-call. A result such as `canceled`, which the device returns, is thrown here too. After one
-of these a second try can help. Do not try for ever: in flash each save that fails counts
-as broken, and wears the chip.
+These come again when you try again. The device's own failures come as it throws them,
+`not connected` or `I/O failure`, and `out_of_space` when there is no memory for the call.
+A result such as `canceled`, which the device returns, is thrown here too. After one of
+these a second try can help. Do not try for ever: in flash each save that fails counts as
+broken, and wears the chip.
 
-Some disks and chips answer a read of what a power cut left half written with a failure.
-Then every call says `I/O failure`, and only `claim` helps, which empties the place.
+When every call says `I/O failure`, no copy can be read, or the only one there was. Then
+`claim` helps, which empties the place, if the disk itself still works.
 
 What no error tells you:
 
 - **In flash, four broken saves in a row can lose the settings.** Three do not: after a
   cut during a save, and during the two after it, the settings are there. We tried every
   order of those, on a model of the cells. No real chip has been cut yet. A save that
-  returns starts the count again. On blocks we broke up to three in a row, and lost
-  nothing either.
+  returns starts the count again. On blocks no number of them does; we broke up to three
+  in a row, on a model of a disk, and lost nothing.
 - **A save that was cut may have worked.** The next start can find the new settings,
   though the program never heard of it, or the old ones. It can even find the new ones
   once and the old ones at the start after that. For a temperature that is no harm. Where
@@ -292,7 +311,8 @@ What no error tells you:
   smaller than 4096 bytes, nothing fits. `.page = 32`, beside `.name`, makes room, if the
   data sheet says that a cut damages only what was being written.
 - **The medium can lose a copy.** There are two, of the last two saves. If the newer one
-  goes bad, `load` gives the older one, and if there was only one, nothing.
+  goes bad, `load` gives the older one, and if there was only one, nothing. On a disk
+  `may_be_older()` says so. In flash it knows only of a copy that the chip cannot read.
 - **What you load is as good as the medium.** The checksum finds accidents, and nobody who
   writes to the card on purpose. Check that a number is in its range before you turn a
   motor by it.
@@ -307,7 +327,8 @@ always writes. So a sensor that wakes, saves and sleeps should compare first wit
 loaded, and save only what is new.
 
 In flash with erase units of 4096 bytes a value has at most 1728 bytes, or 3744 with
-`.page = 32`. On blocks it has at most 4032, or more with a larger `.room`.
+`.page = 32`. On blocks it has at most 4032, or more with a larger `.room`. A save there
+is two writes, each waiting until the disk has it.
 
 Each call takes 4096 bytes from the page heap, or what a larger value needs, and gives
 them back when it ends. A `save` in the first program has a coroutine frame of 3432 bytes
@@ -320,11 +341,11 @@ The chip in the first program is for that. `chip.cut_at(n)` cuts the power after
 steps. Each page written and each unit erased is two, for a cut while it runs and one
 right after it, and a read is none. Try each `n` from 0 on until `chip.powered()` is still
 true after the save; `chip.power_on()` starts again. With
-`{.damage = vtr::flash::cut_damage::whole_page, .unspecified =
-vtr::flash::unspecified_reads::settle_at_start}` as the last argument of the chip, a cut
-does the worst that we know of. For blocks
-there is `vtr::block::memory_device`, whose power can go at each write. Make a new `value`
-after each start, as your program would.
+`{.damage = vtr::flash::cut_damage::whole_page, .unspecified = vtr::flash::unspecified_reads::settle_at_start}`
+as the last argument of the chip, a cut does the worst that we know of. For blocks there
+is `vtr::block::memory_device`, whose power can go at each write, and whose torn blocks
+fail their reads after `torn_blocks_fail`. Make a new `value` after each start, as your
+program would.
 
 Neither chip nor disk forgets, so run your test on a used one as well.
 

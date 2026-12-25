@@ -81,8 +81,11 @@ Read on 2026-12-24; nothing is copied.
   arguments or none, so a function names `T` and deduces the medium.
   - `load_or(otherwise)` is there as well. GCC 14 refuses
     `(co_await kept.load()).value_or(settings{})` in a function template.
-  - On blocks the copies are 4096 bytes apart, or `.room`, so a place is 16 blocks of 512
-    bytes. There `at` has no default: block 0 is a partition table's.
+  - On blocks each copy has 4096 bytes, or `.room`, and its mark (item 3) 4096 more, so a
+    place is 32 blocks of 512 bytes or 4 of 4096. There `at` has no default: block 0 is a
+    partition table's. It has to be at a multiple of 4096 bytes, and another one is
+    refused: a disk that reports blocks of 512 can have sectors of 4096, and a cut damages
+    a whole one.
 - **2. The place says whose it is.** Each copy begins with a head: a mark of the format,
   the program's name in full (at most 32 bytes, so that a person who looks at the bytes
   can read it), the version, the number of the save, the size, and a CRC-32 of all. A
@@ -92,18 +95,34 @@ Read on 2026-12-24; nothing is copied.
   - on flash alone, both units all ones, as on a new chip. A block of zeros is no such
     sign: files have many.
 
-  A place with a whole copy of another name beside one of its own is `foreign` as well: two
-  places overlap there, and the next save would erase the neighbour's.
+  A place with a whole copy of another name beside one of its own is `foreign` as well:
+  two places overlap there, and the next save would erase the neighbour's. On blocks a
+  save also looks for such a copy where it will write its mark: two places set 4096 bytes
+  apart meet there.
 
   What a power cut leaves of the very first save, or of a `claim()`, may be `foreign` too,
   since nothing on the medium tells it from somebody else's data. It takes another
   `claim()`, so a device that nobody can reach later gets its first save where it is made.
-- **3. The copy in force is confirmed before the other is touched**: at the first save
-  after a start, and after each save that failed. After a start a program cannot tell a
-  copy that was reported as saved from one that only looks whole today.
-  - On blocks, confirming writes the same bytes to the same place again, and flushes. A
-    cut in there leaves old or new bytes, which are the same. This is the guide's
-    `make_sure`.
+- **3. A copy is written over only when the other one is known to outlast it.** After a
+  start a program cannot tell a copy that was reported as saved from one that only looks
+  whole today. So a mark behind each copy says it, written once the copy is there to stay.
+  - On blocks a save writes the copy, flushes, writes the mark into a sector of its own,
+    and flushes. A mark that can be seen proves that its copy was durable before it. The
+    newest whole copy is in force, with its mark or without. The next copy goes beside it
+    when its mark is seen, or when this object saved it. It goes **over** it when the mark
+    is missing or cannot be read: then its save never returned, and the one beside it may
+    be the value that was reported.
+  - "When the other copy is not whole, write over that one" needs no mark. A copy is only
+    ever written over when the one beside it was seen marked, so the one that is left is
+    safe. That holds also for a mark that was seen in the disk's cache and is then lost.
+  - The mark carries the CRC and the rank of its copy, so an area's older mark does not
+    count for its new copy.
+  - **This record's first rule for blocks was wrong.** It wrote the copy in force again,
+    the same bytes to the same place, because a cut there leaves old or new bytes, which
+    are the same. A disk that checks its sectors leaves neither: the torn sector cannot be
+    read, and it was in the only good copy. As soon as the model had such sectors, 26 of
+    1,080 runs with a single trouble lost a finished save. That rule is the block guide's
+    `make_sure` too, whose examples go with this work.
   - On flash a copy counts only with a mark in a page of its own, programmed after the
     copy's program has succeeded. (This record said "in a program unit". Some chips damage
     the whole page that they were programming, and marks that share one lost 200 of 1,000
@@ -140,10 +159,44 @@ Read on 2026-12-24; nothing is copied.
     `save()`, and `claim()` starts the count anew.
 - **4. What `load()` gives**: the newest complete copy; nothing for a place that was
   claimed, or a chip that is blank, and never saved. A value whose save did not return may
-  be seen, and the one before it again after a second cut. A copy that cannot be read is a
-  failure, not an old value: it may be the newest. Only `claim()` goes on then. It is an
-  open question for disks that answer a half written sector with a failure, since the good
-  copy beside it is lost by that.
+  be seen, and the one before it again after a second cut.
+  - **When the medium cannot read one copy and the other is whole, `load()` gives that
+    one.** By far the most likely reason is the save that was cut, whose old value is the
+    right answer. This record first made it a failure, since the unreadable copy may be
+    the newest; then every cut on an ordinary disk ended in `claim()`, which threw away
+    the good copy.
+  - **It is told apart from a finished save whose sector went bad later**, for which the
+    value is the one before. On blocks the mark behind the lost copy says which it was. A
+    cut tears a copy before its mark is written, so there the area still has an older mark
+    or none: the value is right, and nobody is alarmed. A mark that ranks above the copy
+    in force belongs to a save that had got its copy onto the disk. After that load
+    `may_be_older()` is true. It is true as well when that mark cannot be read either, and
+    in flash, where nothing can tell. A copy that reads but whose CRC is wrong goes by the
+    same rule.
+  - A new copy ranks also above such a mark of the area that it goes to. Else the same
+    value saved again could have the very bytes of the lost copy, and the old mark would
+    speak for it before it is on the disk.
+  - `save()` goes on: it writes over what cannot be read, which mends the sector, and
+    leaves the good copy alone. It does so also for an equal value.
+  - Nothing whole beside an unreadable copy: `io_failure`, and nothing is written.
+  - Each read is tried twice, and the copy in force is read once more before it is given.
+    So a device that goes away between the two copies is a failure and not an old value.
+  - Only `io_failure` with the code `io_failure` counts as "of the medium". Everything
+    else is thrown, and nothing is decided from it. What each device says:
+
+    | | a sector that cannot be read | gone, or not answering |
+    |---|---|---|
+    | `nvme` | `io_failure` | `closed` after a fatal state, `timed_out`; the request that meets the fatal state says `io_failure` once |
+    | `usb` storage | `io_failure` (medium or hardware error) | `not_connected`, `closed`, `timed_out` |
+    | `sd` | `io_failure`: a card that cannot correct a block sends nothing, so the driver asks for its status (it said `timed_out` before this work) | `timed_out`, `not_connected`, `not_found` |
+    | `virtio` | `io_failure` | `io_failure` for the requests under way, then `closed` |
+    | StorVSC | `io_failure`, also for a disk that is not ready in time | `io_failure` for an unreachable host or a disk that is gone |
+    | Linux, `uring` | `io_failure` (`EIO`) | the same |
+    | flash on SPI | cannot be: a read checks nothing | a part that is gone reads as ones |
+
+    Where both columns say `io_failure`, the later reads tell them apart: a device that is
+    gone fails those too. One that is back within a load is taken for a bad sector, and a
+    cached read on Linux hides it (the README's hazard).
 - **5. A changed `T` is a new version.** `load()` of another version fails with
   `other_version`, and so does `save()`. `load_as<Old>(version)` reads it, and what has
   been read may then be replaced. Without that rule a program that was put back to an
@@ -159,12 +212,13 @@ Read on 2026-12-24; nothing is copied.
     constant for it.
   - Two members of one size that change places, or a number that gets another meaning, no
     check sees. The guide says so: then change the version by hand.
-- **6. A `save()` of the value in force writes nothing**, once it is confirmed. A chip
-  wears out by erases. **In flash the first save after a start writes a copy all the
-  same.** This record let it only confirm, and that loses the value at two cuts: the other
-  unit can hold a mark of an earlier broken save, which does not show at this start and
-  outranks the confirming marks at the next. Only the erase takes it away. So a device
-  that wakes, saves and sleeps compares with what it loaded.
+- **6. A `save()` of the value that this object saved last writes nothing.** A chip wears
+  out by erases. **The first save after a start writes a copy all the same.** On blocks
+  the mark that it reads may be in the disk's cache only. For flash this record let it
+  only confirm, and that loses the value at two cuts: the other unit can hold a mark of an
+  earlier broken save, which does not show at this start and outranks the confirming marks
+  at the next. Only the erase takes it away. So a device that wakes, saves and sleeps
+  compares with what it loaded.
 
 ### A drive: a card or a disk with its volume
 
@@ -319,7 +373,7 @@ other, and `io::within` around the device's requests is the driver's matter.
 | a power cut | the old value or the new; on flash also after three broken saves in a row, and not surely after four | earlier lines stay, this one whole, in part or not; the next open repairs, and says what it cut | the old file or the new |
 | either, in the first call ever on a card that the program did not format | as above, or `foreign` (item 2) | the next call may say `needs_repair` until a person says `repair()`; the card's files stay | the same |
 | a pull or a cut while only reading | nothing was written | nothing was written | nothing was written |
-| a failed flush | the call fails; the next one confirms first (item 3) | written again, five times at most; else it throws, and what is lost is this line | the same; else the old file or the new |
+| a failed flush | the call fails; the next one looks at the marks again (item 3) | written again, five times at most; else it throws, and what is lost is this line | the same; else the old file or the new |
 | somebody else's disk | `foreign`, nothing written | a line is added to a sound card with this file system: a card is made for that. A damaged one is `needs_repair`, nothing written. Another system, or a card with nothing known on it, is named | the same; a file of that name is replaced |
 
 One hazard stays from `fat` (README, point 3): a disk that tears a sector can mix the
@@ -355,20 +409,21 @@ The order of the work, each step whole by itself: `kept` on blocks and flash; `i
 and the domains; `fat::rename`; `drive` with `append`, `load` and `keep`, for `fat` and
 then for `exfat`. The batch can end after any of them.
 
-Costs accepted: one flush, or two small programs, more at the first save after a start,
-and in flash an erase then even for an equal value; nine pages of each erase unit for
-marks; for a `keep` about 14 flushes of the device, against 4 for writing one file, and
-the file's room twice. The 14 are added up from the READMEs' orders; its test counts them,
-and that number then stands here. `keep` is for settings and not for films.
+Costs accepted: on blocks two writes and two flushes for each save, against one of each,
+and 16 KiB for a place; in flash two small programs more at the first save after a start,
+and nine pages of each erase unit for marks; on both, at that first save, a whole copy
+even for an equal value; for a `keep` about 14 flushes of the device, against 4 for
+writing one file, and the file's room twice. The 14 are added up from the READMEs' orders;
+its test counts them, and that number then stands here. `keep` is for settings and not for
+films.
 
 The `drive` component depends on `partition` and `block`, and `fat` and `exfat` on it, for
 a header that a program includes only when it wants it. The CRC-32 was `partition`'s;
 `kept` cannot depend on that, so it is in `core` now, and its old header stays as an
 include.
 
-We revisit item 3 when a flash with error correction gets a driver: there a half written
-unit may fail to be read, not only read as anything, and `flash::device` does not promise
-anything about that today. We revisit item 9's refusal of two partitions if people meet it
+We revisit item 3 when a flash with error correction gets a driver, or when a real chip or
+disk is cut. We revisit item 9's refusal of two partitions if people meet it
 often.
 
 ## Evidence
@@ -376,11 +431,14 @@ often.
 `kept` is built, and `drive` is not. `kept_power_test` cuts it at each step, on devices in
 memory whose cells keep a half written value until the next start:
 
-- in flash, with program units of 1, 16 and 256 bytes and a chip that damages whole pages:
-  0 of 8,000 runs of two broken saves in a row lost the value, and 0 of 16,000 of three.
-  With saves that return in between, 0 of 4,000 runs with 36,000 cuts;
-- on blocks, by a cut at each write and by a flush that fails and loses, with and without
-  a new start between: 0 of 14,952 runs of one to three;
+- in flash, with program units of 1, 16 and 256 bytes and a chip that damages whole pages,
+  and with one that fails half of the reads of what a cut damaged: 0 of 12,000 runs of two
+  broken saves in a row lost the value, and 0 of 24,000 of three. With saves that return
+  in between, 0 of 6,000 runs with 54,000 cuts;
+- on blocks, by a cut in the copy, in the mark and later, by a flush that fails and loses,
+  and by a program that is killed between, with and without a new start: 0 of 41,148 runs
+  of one to three. A third of them each with torn blocks that read as a mixture, that
+  cannot be read, and that take a sector of 4096 bytes with them;
 - the search of the model is `libraries/storage/kept/tests/kept_search.py`. Three broken
   saves take it 98 s, so the tests run five starts of it, and two broken saves to the end.
 

@@ -54,6 +54,7 @@ task<std::uint32_t> load(Kept& kept) {
 // What a sweep did and found.
 struct tally {
   unsigned runs = 0, cuts = 0, lost = 0;
+  unsigned alarms = 0; // blocks: loads after which may_be_older() was true
 };
 
 // --- flash -----------------------------------------------------------------------------------
@@ -289,6 +290,7 @@ void block_run(torn how, unsigned deep, unsigned at, std::uint64_t seed, tally& 
   const auto look = [&] {
     const std::uint32_t seen = d.load();
     lost |= seen < safe || seen > number;
+    all.alarms += d.program->may_be_older();
   };
   for (unsigned i = 0; i < deep; ++i, at /= block_troubles) {
     const auto what = static_cast<trouble>(at % block_troubles);
@@ -334,9 +336,9 @@ tally block_sweep(torn how, unsigned deep, unsigned seeds) {
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       block_run<T>(how, deep, at, at * 1009ull + seed + 1, all);
   std::printf("  blocks, %4zu bytes, torn sectors %s %u, %u in a row: %u runs, %u failed saves, "
-              "%u lost\n",
+              "%u lost, %u alarms\n",
               sizeof(T), how == torn::mixed ? "mixed" : "fail by", static_cast<unsigned>(how), deep,
-              all.runs, all.cuts, all.lost);
+              all.runs, all.cuts, all.lost, all.alarms);
   return all;
 }
 
@@ -346,6 +348,8 @@ void no_value_is_lost(torn how) {
     for (const tally& all :
          {block_sweep<counted>(how, deep, seeds), block_sweep<long_counted>(how, deep, seeds)}) {
       CHECK_EQ(all.lost, 0u);
+      if (deep == 1) // no save that ended was lost, and none is said to be
+        CHECK_EQ(all.alarms, 0u);
       // Each trouble but the last one broke its save.
       CHECK_EQ(all.cuts * block_troubles, all.runs * deep * (block_troubles - 1));
     }

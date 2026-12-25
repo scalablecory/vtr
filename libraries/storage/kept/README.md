@@ -44,18 +44,23 @@ Header-only.
 
 ### On the medium
 
-This is the whole format, number 1. Media hold it, so it does not change; another format
-would have another number, which this one answers with `other_version`. Each format keeps
+This is the whole format, number 2. Media hold it, so it does not change; a place of
+another format, number 1 among them, is answered with `other_version`. Each format keeps
 bytes 0 to 15, those of the name, and the rule for the checksum, so that a broken copy of
-one does not pass for another one. All numbers are
-little-endian. A place has two areas: on blocks `room` bytes each, rounded up to whole
-blocks, from block `at` on; in flash one erase unit each, from unit `at` on. Each area
-begins with a copy:
+one does not pass for another one. All numbers are little-endian. A sector here is 4096
+bytes, or a block when that is larger. A place has two areas, one behind the other:
+
+- on blocks, from block `at` on, each `room` bytes, rounded up to whole sectors, and a
+  sector more. `at` is at a multiple of 4096 bytes. A sector is the most that a cut
+  damages, so a copy and a mark never share one;
+- in flash, from unit `at` on, one erase unit each.
+
+Each area begins with a copy:
 
 | Bytes | |
 |---|---|
 | 0 to 6 | `vtrkept` in ASCII |
-| 7 | the format, 1 |
+| 7 | the format, 2 |
 | 8 to 11 | CRC-32 (that of zlib) of byte 7, then of bytes 12 to 63, then of the value |
 | 12 to 15 | the size of the value, in bytes; 0 for a place that was claimed |
 | 16 to 23 | the rank, 1 to 2^62; the higher one is in force |
@@ -64,39 +69,57 @@ begins with a copy:
 | 32 to 63 | the name, zeros behind it |
 | 64 on | the value, as it is in memory: a machine with another byte order reads another value |
 
-The rest of the last block is zeros. In flash it is ones, and marks stand behind the copy.
-The first one begins at the next multiple of `page` (256 unless told otherwise, at least
-32, rounded up to whole program units), and each other one as much further on. There are
-as many places as the erase unit has, up to 15. A mark:
+The rest of its last block is zeros, and in flash, of its last program unit, ones. Behind
+the copy stand its marks. On blocks there is one, at the start of the area's last sector,
+with zeros up to the end of its block. In flash the first one begins at the next multiple
+of `page` (256 unless told otherwise, at least 32, rounded up to whole program units), and
+each other one as much further on. There are as many places as the erase unit has, up to
+15. A mark:
 
 | Bytes | |
 |---|---|
 | 0 to 6 | `vtrmark` in ASCII |
-| 7 | the format, 1 |
+| 7 | the format, 2 |
 | 8 to 11 | CRC-32 of bytes 12 to 31 |
 | 12 to 15 | the CRC-32 of the copy that it belongs to |
 | 16 to 23 | a rank |
 | 24 to 31 | zeros |
 
-A copy in flash counts only with a mark, and its rank is the highest one of its marks. The
-first copy has rank 3. A new one has the rank in force and 3; the two marks that confirm a
-copy have its rank and 2, and 2 more.
+A mark is written once its copy is there to stay: on blocks after a flush. The first copy
+has rank 3, and a new one has the rank in force and 3, or that of a higher mark in its own
+area and 3. On blocks the mark has the rank of
+its copy, and the copy with the higher rank is in force, with its mark or without. In
+flash a copy counts only with a mark, and its rank is the highest one of its marks; the
+two that confirm it have its rank and 2, and 2 more.
 
 ### What a broken save leaves
 
-- **On blocks**: the old value or the new one. The sweep breaks one to three saves in a
-  row, by a cut in each write and by a flush that fails and loses what it covered, with
-  and without a new start between. The rule itself does not count them: before a copy is
-  written, the other one's bytes are written again and flushed.
+- **On blocks**: the old value or the new one, however many broken saves there are. A new
+  copy goes over the older one only when the newer one's mark was seen, or this object
+  wrote both. Without that mark the newer copy is of a save that never returned, and the
+  next copy goes over it. When only one copy is whole, the next one goes beside it. The
+  sweep breaks one to three saves in a row, 41,148 times, and none loses a value: by a cut
+  in the copy, in the mark or later, by a failed flush that loses what it covered, and by
+  a program that is killed between two steps, with and without a new start.
+- **A copy that cannot be read** counts as one that is not whole. Most disks answer so for
+  a sector that a cut has torn, and the sweep has such disks, with sectors of 512 bytes
+  and of 4096. `load()` gives the other copy, which is then the right one, and the next
+  save writes over what cannot be read. It is read twice before it is given up, and only
+  `io_failure` with the code `io_failure` counts: a device that is gone, late or canceled
+  throws, and nothing is decided from it. When nothing whole is beside it, each call
+  throws and nothing is written until `claim()`.
+- **What is left**: the copy of a finished save can go bad later, by itself. `load()` then
+  gives the value before it, and `may_be_older()` is true. On blocks the mark behind the
+  bad copy tells this from a cut, for which it stays false; when the mark cannot be read
+  either, and for an unreadable copy in flash, it is true to be safe. A second loss says
+  nothing: the mark of a finished save goes bad by itself, and the next save is then cut.
 - **In flash, no three broken saves in a row lose a value; four can.** This holds for a
   model of the cells and not for a chip: a cell whose write or erase was cut shows at each
   start ones, noise or anything that was written to it since the last whole erase, and
   keeps that until the next start. No real chip has been cut yet. A save that returns
   starts the count again.
-- **A cut leaves something that can be read**, in both. A disk or a flash with error
-  correction may answer a read of a half written sector or page with a failure instead.
-  Then each call throws `io_failure` until `claim()`, which empties the place. The older
-  copy is there, and is not used: the one that cannot be read may be the newer one.
+  The sweep also has a part that fails some reads of such cells: a mark that cannot be
+  read is a broken one, as if it read as noise.
 - `tests/kept_search.py` tries every order of cuts in that model. With two in a row, and
   with three, it ends by itself: no number of starts loses a value. For three that takes
   98 s (16,770 states, `--starts 30`), so ctest runs five starts of it.
@@ -104,7 +127,9 @@ copy have its rank and 2, and 2 more.
   a save that only confirms a value which is in force already (two cuts, `--skip-same`: a
   mark of a broken save that did not show comes back above it); places for seven marks
   (three cuts); marks that share a page, on a chip whose cut damages all of it (200 of
-  1,000 single cuts).
+  1,000 single cuts). On blocks: writing the copy in force again, byte for byte, to be
+  sure of it (26 of 1,080 single troubles, on a disk whose torn sectors cannot be read:
+  the cut in that write takes the only good copy).
 
 ## Ownership, cancellation, allocation
 
@@ -116,29 +141,32 @@ is no cancellation token. A call that is destroyed while it waits leaves what a 
 would, and its memory comes back when the device lets go of it.
 
 ### Errors
-- All: `invalid_argument` (`no_room`); `out_of_space` (`no_buffer_space`) without memory;
-  `state_conflict` (`foreign`, `other_version`); `malformed_data` (`damaged`) when both
-  copies are there and neither is whole; and what the device throws. What the device
-  returns as a value (`canceled`, `no_buffer_space`) is thrown here too. `claim()` throws
-  none of the three about the content, and takes a failed read for an empty place.
+- All: `invalid_argument` (`no_room`; `not_aligned` on blocks; `small_page` in flash);
+  `out_of_space` (`no_buffer_space`) without memory; `state_conflict` (`foreign`,
+  `other_version`); `malformed_data` (`damaged`) when both copies are there and neither is
+  whole; `io_failure` (`io_failure`) when one cannot be read and the other is not whole;
+  and what the device throws. What the device returns as a value (`canceled`,
+  `no_buffer_space`) is thrown here too. `claim()` throws none of those about the content,
+  and writes over what cannot be read.
 - `save()` in flash throws `io_failure` when the chip said that it had written, and
   reading shows otherwise.
 - Values: no value for a place that was never saved to.
-- After a throw nothing was written for `no_room`, `foreign`, `other_version` and
-  `damaged`, and the same call fails again. After another one the old value is in force or
-  the new one, and the same call can be made again. In flash each such failure of a save
-  counts as a broken one.
+- After a throw nothing was written for `kept`'s own errors, and the same call fails
+  again. After another one the old value is in force or the new one, and the same call can
+  be made again. In flash each such failure of a save counts as a broken one.
 
 ## Limits and frames
 
 - A name has 1 to 32 bytes. A value has at most `room` - 64 bytes on blocks: 4032 without
   another `room`. In flash the copy and nine marks fit in an erase unit: 1728 bytes in one
   of 4096 with pages of 256, and 3744 with pages of 32.
-- On blocks a place without another `room` is 16 blocks of 512 bytes, or 2 of 4096.
-- A load reads both copies, and in flash the up to 15 mark places of each.
-- A save writes one copy and flushes; the first one after a start or a failure writes the
-  other copy again and flushes, before that. In flash a save is one erase, the copy and a
-  mark; the first one, two marks more.
+- On blocks a place without another `room` is 32 blocks of 512 bytes, or 4 of 4096.
+- A load reads both copies, and in flash the up to 15 mark places of each; then the copy
+  in force once more, so that a device that went away in between is a failure. On blocks
+  it also reads the mark of a copy that is not whole.
+- A save on blocks is two writes and two flushes, the copy and its mark, after three
+  reads; the first one after a start or a failure reads a mark more. In flash a save is
+  one erase, the copy and a mark; the first one, two marks more.
 - **A device that wakes, saves and sleeps** makes a first save each time: four short
   programs in place of two, about 46.6 ms in place of 45.8 with the times that
   `memory_device` assumes (0.4 ms for a program, 45 ms for an erase). The wear is the
@@ -153,38 +181,46 @@ would, and its memory comes back when the device lets go of it.
 - **The very first save is not protected.** When the power goes in it, or in a `claim()`,
   the place can read as somebody else's: nothing on the medium tells it from that. It
   takes another `claim()`, so save once where the device is made.
-- **One damaged copy says nothing.** `load()` then gives the value of the other one, which
-  is older, or none when there was only one.
+- **One damaged copy is no failure.** `load()` then gives the value of the other one,
+  which can be older, or none when there was only one. On blocks `may_be_older()` says it;
+  in flash only when the chip failed to read the copy, not when its bytes are wrong.
+- **A cached read can hide a disk that is gone.** `load()` gives an older value only after
+  it has read that one twice. Where the system answers the second read from its memory, as
+  Linux does for a file that is not opened `direct`, a disk that went away in between is
+  not noticed.
 - **Two places that overlap.** A neighbour's whole copy in one of the two areas is
-  `foreign`. In flash a neighbour whose second unit is still blank is not seen, and one of
-  the two is refused later. Data without a `kept` head beside a copy of ours pass for a
-  save that was cut, and are written over. Two objects for one place write over each
-  other.
+  `foreign`, and on blocks also one where this place has a mark. In flash a neighbour
+  whose second unit is still blank is not seen, and one of the two is refused later. Data
+  without a `kept` head beside a copy of ours pass for a save that was cut, and are
+  written over. Two objects for one place write over each other.
 - **A smaller `page` than the chip's.** On a chip whose cut damages the whole page, one
-  cut can then lose the value. Leave it at 256 when in doubt.
+  cut can then lose the value. It is refused (`small_page`) where the device says its page
+  (`flash::geometry::page`), as `spi_nor::device` does. Leave it at 256 when in doubt.
+- **A slice that does not begin at a multiple of 4096 bytes.** `at` counts from its start,
+  so `not_aligned` cannot see it. A cut can then damage a copy and a mark together.
 - **`page`, `room` and `at` can never change.** They say where the bytes are.
 - **Two members that change places are not seen**, nor a number that means something else
   now, as long as the size is the same. Change the version by hand.
 - **The medium can lie.** The CRC-32 finds accidents. Somebody who writes to the medium
   can write a value with the right one. Check what a wrong number would harm.
 - **A card may damage sectors beside the one that it was writing** when the power goes.
-  The two copies are 4096 bytes apart, and no more is done about it.
+  The two copies are 8192 bytes apart, and no more is done about it.
 
 ## Not supported
 
 Many keys, a log, wear levelling over more than two units, a value larger than a flash
-erase unit, a type with pointers, and a medium on which a half written copy cannot be read
-("What a broken save leaves").
+erase unit, and a type with pointers.
 
 ## Verification
 
-- `kept_test` (32 cases): whose a place is, with `claim()`; places that overlap; versions
-  and sizes; damage; a device that fails, lies or misreads; the largest value; pieces;
-  that nothing else is touched. Its format cases hold the bytes above, with checksums from
-  zlib.
-- `kept_power_test`: the sweeps of "What a broken save leaves", in flash with program
-  units of 1, 16 and 256 bytes, on `memory_device` with cells that settle at a start; a
-  quarter of the runs without optimization.
+- `kept_test` (50 cases): whose a place is, with `claim()`; places that overlap; versions
+  and sizes; damage; copies and marks that cannot be read; a device that fails, lies,
+  misreads or goes away; the largest value; pieces; that nothing else is touched. Its
+  format cases hold the bytes above, with checksums from zlib.
+- `kept_power_test` (6 cases): the sweeps of "What a broken save leaves", on blocks with
+  torn sectors that read as a mixture and as a failure, in flash with program units of 1,
+  16 and 256 bytes and cells that settle at a start; a quarter of the runs without
+  optimization.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
 - `kept_refused_test`: no memory for a call.

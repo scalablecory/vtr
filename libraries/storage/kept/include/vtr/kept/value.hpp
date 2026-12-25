@@ -17,7 +17,7 @@
 // A copy that the medium cannot read. Most disks answer so for a sector that a cut has torn, and
 // then the other copy is the right one: load() gives it, and the next save() writes over what
 // cannot be read. But a copy that was saved long ago can go bad too, and then the other one is
-// the value before it. missed_a_copy() says that one of the two has happened.
+// the value before it: may_be_older() is true.
 //
 // Whose place it is. Flash that reads as a new chip is taken by the first save. Everything else
 // that is not of this name is refused with `foreign`, a block of zeros too: many files have
@@ -141,10 +141,12 @@ public:
     const std::optional<T> found = co_await load();
     co_return found.value_or(otherwise);
   }
-  // Whether the last load, in each of its forms, did without a copy that the medium could not
-  // read. Then what it gave is right when the power went during the last save, and else it is
-  // the value before the last one. Worth a line in the program's log. A save() cures it.
-  [[nodiscard]] bool missed_a_copy() const noexcept { return place_.missed_a_copy(); }
+  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms,
+  // may be the value before the one that was saved last. Worth a line in the program's log. A
+  // save() cures it. A cut during a save is no such loss, and one of them leaves this false on
+  // blocks. In flash a copy that cannot be read makes it true, whatever the reason was, and one
+  // whose bytes are wrong does not.
+  [[nodiscard]] bool may_be_older() const noexcept { return place_.may_be_older(); }
 
   // The value that an older program saved, with its type and version. After it, save() may
   // write the new type over it. Without it, save() refuses: a program that was put back to an

@@ -30,8 +30,8 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
       co_return 2;
     }
     const score before = co_await best.load_or(score{});
-    if (best.missed_a_copy())
-      std::puts("a part of the disk cannot be read: this may be the score before the last");
+    if (best.may_be_older())
+      std::puts("the disk has lost a score: this may be the one before the last");
     if (now.points > before.points)
       co_await best.save(now);
     std::printf("the best score was %u\n", before.points);

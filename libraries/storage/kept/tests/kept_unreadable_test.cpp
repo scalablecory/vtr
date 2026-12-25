@@ -75,6 +75,27 @@ struct failing_reads {
   unsigned reads = 0;
 };
 
+// A chip that cannot read the unit at `bad`.
+struct bad_chip {
+  [[nodiscard]] flash::geometry geometry() const noexcept { return part->geometry(); }
+  task<io::completion<std::size_t>> read(std::uint64_t at, std::uint32_t bytes, lease into,
+                                         io::cancel_token stop = {}) {
+    if (fails && at >= bad && at < bad + chip::area)
+      co_return io::completion<std::size_t>{std::unexpected(io::error::io_failure),
+                                            std::move(into)};
+    co_return co_await part->read(at, bytes, std::move(into), stop);
+  }
+  auto program(std::uint64_t at, lease data, io::cancel_token stop = {}) {
+    return part->program(at, std::move(data), stop);
+  }
+  auto erase(std::uint64_t at, std::uint64_t bytes, io::cancel_token stop = {}) {
+    return part->erase(at, bytes, stop);
+  }
+  flash::memory_device* part;
+  std::uint64_t bad;
+  bool fails = true;
+};
+
 } // namespace
 
 TEST_CASE("kept: when the newer copy cannot be read, load() gives the older one and says so") {
@@ -82,13 +103,13 @@ TEST_CASE("kept: when the newer copy cannot be read, load() gives the older one 
   d.fill();
   auto kept = d.place<settings>();
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 31);
-  CHECK(!kept.missed_a_copy());
+  CHECK(!kept.may_be_older());
   d.spoil(d.newer());
   const auto found = d.run(kept.load());
   CHECK(found.kind == thrown::none);
   REQUIRE(found.value.has_value());
   CHECK_EQ(found.value->celsius, 30);
-  CHECK(kept.missed_a_copy());
+  CHECK(kept.may_be_older());
 
   // A save writes over what cannot be read, and not over the good copy, also the equal value.
   const std::uint64_t good = d.newer() == disk::one ? disk::two : disk::one;
@@ -98,20 +119,75 @@ TEST_CASE("kept: when the newer copy cannot be read, load() gives the older one 
   CHECK(std::equal(before.begin(), before.end(), d.bytes.begin() + block));
   CHECK(d.can_read_all());
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 30);
-  CHECK(!kept.missed_a_copy());
+  CHECK(!kept.may_be_older());
 }
 
-TEST_CASE("kept: when the older copy cannot be read, load() gives the newer one and says so") {
+TEST_CASE("kept: when the older copy cannot be read, load() gives the newer one and no alarm") {
   bad_disk d;
   d.fill();
   d.spoil(d.older());
   auto kept = d.place<settings>();
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 31);
-  CHECK(kept.missed_a_copy());
+  CHECK(!kept.may_be_older()); // the mark behind it is of an earlier save
   CHECK(d.run(kept.save({.celsius = 32})).kind == thrown::none);
   CHECK(d.can_read_all());
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 32);
-  CHECK(!kept.missed_a_copy());
+}
+
+TEST_CASE("kept: a finished save whose bytes went bad is told from a cut, also with its mark") {
+  for (const int state : {0, 1, 2}) {
+    bad_disk d;
+    d.fill();
+    const std::uint64_t newer = d.newer();
+    if (state == 0) // the bytes are read, and are not what was written
+      d.bytes[newer * 512 + 64] ^= std::byte{1};
+    else // the copy, and its mark with it or older than it, as before a save that was cut
+      d.spoil(newer);
+    if (state == 1)
+      d.spoil(newer + to_mark);
+    else if (state == 2)
+      std::ranges::fill(std::span(d.bytes).subspan((newer + to_mark) * 512, 512), std::byte{0});
+    auto kept = d.place<settings>();
+    CHECK_EQ(d.run(kept.load_or({})).value.celsius, 30);
+    CHECK_EQ(kept.may_be_older(), state != 2);
+  }
+}
+
+TEST_CASE("kept: a new copy ranks above the mark of the one that was lost in its place") {
+  bad_disk d;
+  d.fill();
+  const std::uint64_t bad = d.newer();
+  const auto rank_in = [&](std::uint64_t block) {
+    return load_le64(d.bytes.data() + block * 512 + 16);
+  };
+  const std::uint64_t lost = rank_in(bad + to_mark);
+  d.spoil(bad);
+  auto kept = d.place<settings>();
+  // The value that was lost: with the lost rank too, the old mark would be this copy's.
+  CHECK(d.run(kept.save({.celsius = 31})).kind == thrown::none);
+  CHECK(rank_in(bad) > lost);
+  CHECK_EQ(rank_in(bad), rank_in(bad + to_mark));
+
+  // The same for claim().
+  d.spoil(bad);
+  const std::uint64_t again = rank_in(bad + to_mark);
+  CHECK(d.run(kept.claim()).kind == thrown::none);
+  CHECK(rank_in(bad) > again);
+}
+
+TEST_CASE("kept: a mark that nothing can follow does not stop the saves") {
+  bad_disk d;
+  d.fill();
+  const std::uint64_t bad = d.newer();
+  kept::detail::write_mark(std::span(d.bytes).subspan((bad + to_mark) * 512, 512),
+                           {.check = 1, .rank = kept::detail::highest_rank});
+  d.spoil(bad);
+  auto kept = d.place<settings>();
+  for (const int celsius : {32, 33, 34}) {
+    CHECK(d.run(kept.save({.celsius = celsius})).kind == thrown::none);
+    CHECK_EQ(d.run(kept.load_or({})).value.celsius, celsius);
+    CHECK(!kept.may_be_older());
+  }
 }
 
 TEST_CASE("kept: the object that saved writes again when the other copy went bad meanwhile") {
@@ -136,7 +212,7 @@ TEST_CASE("kept: a save that cannot write over the bad copy fails, and the good 
   auto kept = d.place<settings>();
   CHECK(d.run(kept.save({.celsius = 32})).kind == thrown::io_failure);
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 30);
-  CHECK(kept.missed_a_copy());
+  CHECK(kept.may_be_older());
 }
 
 TEST_CASE("kept: with nothing whole beside a copy that cannot be read, only claim() goes on") {
@@ -178,7 +254,7 @@ TEST_CASE("kept: a mark that cannot be read is a missing one: the next copy goes
       d.spoil(newer + to_mark);
     auto kept = d.place<settings>();
     CHECK_EQ(d.run(kept.load_or({})).value.celsius, 31);
-    CHECK(!kept.missed_a_copy()); // no copy was missed
+    CHECK(!kept.may_be_older()); // both copies are there
     CHECK(d.run(kept.save({.celsius = 32})).kind == thrown::none);
     CHECK_EQ(d.newer(), newer);
     CHECK(d.can_read_all());
@@ -205,7 +281,25 @@ TEST_CASE("kept: an area's older mark does not count for the copy that went over
   CHECK_EQ(d.newer(), newer); // over the one that has no mark of its own
 }
 
-TEST_CASE("kept: one failed read is tried again, and then nothing was missed") {
+TEST_CASE("kept: in flash a copy that cannot be read leaves the other one, and is always said") {
+  // Two saves, of 30 and of 31, are in the first unit and in the second.
+  for (const std::uint64_t unit : {1u, 2u}) {
+    chip c;
+    bad_chip part{.part = &c.dev, .bad = unit * chip::area};
+    auto kept = kept::value<settings>(part, {.name = "test", .at = 1});
+    part.fails = false;
+    CHECK(c.run(kept.save({.celsius = 30})).kind == thrown::none);
+    CHECK(c.run(kept.save({.celsius = 31})).kind == thrown::none);
+    part.fails = true;
+    CHECK_EQ(c.run(kept.load_or({})).value.celsius, unit == 1 ? 31 : 30);
+    CHECK(kept.may_be_older());
+    part.fails = false;
+    CHECK_EQ(c.run(kept.load_or({})).value.celsius, 31);
+    CHECK(!kept.may_be_older());
+  }
+}
+
+TEST_CASE("kept: one failed read is tried again, and then nothing was lost") {
   for (unsigned from = 0; from < 3; ++from) {
     bad_disk d;
     d.fill();
@@ -217,7 +311,7 @@ TEST_CASE("kept: one failed read is tried again, and then nothing was missed") {
       continue;
     }
     CHECK_EQ(found.value.celsius, 31);
-    CHECK(!kept.missed_a_copy());
+    CHECK(!kept.may_be_older());
   }
 }
 

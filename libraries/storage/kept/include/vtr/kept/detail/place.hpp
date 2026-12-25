@@ -23,6 +23,11 @@
 //   that outrank whatever confirms the value (kept_search.py --skip-same). On blocks the mark
 //   that was read may be in the disk's cache only.
 // - What the medium cannot read, asked twice, is a copy that is not whole, or no mark.
+// - On blocks the mark behind a copy that is not whole says how it was lost. A cut tears it
+//   before its mark is written, so the mark there is older than the copy in force. One that
+//   ranks higher is of a finished save, and what load() gives is older. A new copy ranks above
+//   it: with the same rank the same value would be the same bytes, and the old mark would
+//   speak for a copy that is not on the medium yet.
 #pragma once
 
 #include <algorithm>
@@ -74,6 +79,8 @@ struct sight {
   head it;
   std::uint64_t rank = 0;      // of the copy, or of its highest mark
   std::uint32_t last_mark = 0; // flash: the last place for a mark that is not blank, from 1
+  std::uint64_t left_mark = 0; // blocks, when not whole: the rank of the mark behind it, or 0
+  bool finished = false;       // when not whole: its save may have returned, if it was the newest
 };
 // Both areas.
 struct view {
@@ -91,6 +98,22 @@ struct view {
   [[nodiscard]] bool unreadable() const noexcept {
     return area[0].unreadable || area[1].unreadable;
   }
+  // Whether a copy is lost that may be of a later finished save than the one in force.
+  [[nodiscard]] bool may_be_older() const noexcept {
+    const int now = in_force();
+    const std::uint64_t rank = now < 0 ? 0 : area[static_cast<unsigned>(now)].rank;
+    return std::ranges::any_of(
+        area, [&](const sight& a) { return !a.whole && (a.finished || a.left_mark > rank); });
+  }
+  // What a new copy ranks above, with `now` in force or none (-1). A mark that nothing can
+  // follow does not count: no new copy will have its rank.
+  [[nodiscard]] std::uint64_t rank_below(int now) const noexcept {
+    std::uint64_t rank = now < 0 ? 0 : area[static_cast<unsigned>(now)].rank;
+    for (const sight& a : area)
+      if (a.left_mark <= last_rank_to_save_over)
+        rank = std::max(rank, a.left_mark);
+    return rank;
+  }
 };
 
 template <class Medium>
@@ -103,8 +126,8 @@ public:
   task<bool> load(std::span<std::byte> out, std::uint32_t version, bool to_replace);
   task<void> save(std::span<const std::byte> value, std::uint32_t version);
   task<void> claim(std::uint32_t version);
-  // Whether the last load() did without a copy that the medium could not read.
-  [[nodiscard]] bool missed_a_copy() const noexcept { return missed_; }
+  // Whether the last load() may have given an older value than the last finished save's.
+  [[nodiscard]] bool may_be_older() const noexcept { return older_; }
 
 private:
   // One call at a time; ends with the call's frame, whatever ended that.
@@ -209,7 +232,7 @@ private:
   copy_id sound_;       // the copy that was saved, and nothing has failed since
   copy_id replaceable_; // one of another version that load_as() has read
   bool taken_ = false;
-  bool missed_ = false; // missed_a_copy()
+  bool older_ = false; // may_be_older()
 };
 
 // --- reading --------------------------------------------------------------------------------
@@ -313,8 +336,18 @@ task<bool> place<Medium>::is_blank(lease& memory) {
 template <class Medium>
 task<void> place<Medium>::look_at_both(std::span<const std::byte> wanted, lease& memory,
                                        view& seen) {
-  for (unsigned area = 0; area < 2; ++area)
-    co_await look(area, wanted, memory, seen.area[area]);
+  for (unsigned area = 0; area < 2; ++area) {
+    sight& copy = seen.area[area];
+    co_await look(area, wanted, memory, copy);
+    if constexpr (Medium::is_flash) {
+      copy.finished = copy.unreadable; // its marks are not found without its size
+    } else if (!copy.whole) {
+      const bool readable = co_await can_read(area, medium_.copy_bytes(), mark_size(), memory);
+      copy.finished = !readable;
+      if (readable)
+        copy.left_mark = parse_mark(memory.bytes()).value_or(mark{}).rank;
+    }
+  }
 }
 
 template <class Medium>
@@ -428,11 +461,11 @@ template <class Medium>
 task<bool> place<Medium>::load(std::span<std::byte> out, std::uint32_t version, bool to_replace) {
   const turn mine(taken_);
   lease memory = memory_for(out.size());
-  missed_ = false;
+  older_ = false;
   view seen;
   co_await look_for_ours(out, memory, seen);
   const int now = usable(seen);
-  missed_ = seen.unreadable();
+  older_ = seen.may_be_older();
   if (now < 0 || seen.area[static_cast<unsigned>(now)].it.empty)
     co_return false;
   const sight& copy = seen.area[static_cast<unsigned>(now)];
@@ -458,7 +491,6 @@ task<void> place<Medium>::save(std::span<const std::byte> value, std::uint32_t v
   co_await look_for_ours(value, memory, seen);
   const int now = usable(seen);
   unsigned area = 0;
-  std::uint64_t rank = saved_above;
   if (now >= 0) {
     sight& copy = seen.area[static_cast<unsigned>(now)];
     const bool ours = copy.it.version == version && copy.it.size == value.size();
@@ -472,8 +504,8 @@ task<void> place<Medium>::save(std::span<const std::byte> value, std::uint32_t v
       co_return;
     }
     area = co_await area_beside(static_cast<unsigned>(now), sound, seen, memory);
-    rank = copy.rank + saved_above;
   }
+  const std::uint64_t rank = seen.rank_below(now) + saved_above;
   if constexpr (!Medium::is_flash) {
     // A place that begins 4096 bytes beside this one has its copies where the marks are here.
     const bool readable = co_await can_read(area, medium_.copy_bytes(), unit(), memory);
@@ -494,11 +526,9 @@ task<void> place<Medium>::claim(std::uint32_t version) {
   if (now >= 0 && seen.area[static_cast<unsigned>(now)].rank > last_rank_to_save_over)
     now = -1; // both areas are written, and the count starts again
   unsigned area = 0;
-  std::uint64_t rank = saved_above;
-  if (now >= 0) {
+  if (now >= 0)
     area = co_await area_beside(static_cast<unsigned>(now), sound, seen, memory);
-    rank = seen.area[static_cast<unsigned>(now)].rank + saved_above;
-  }
+  const std::uint64_t rank = seen.rank_below(now) + saved_above;
   // A copy in another format would go on refusing this program, and so would a neighbour's
   // where a mark is on blocks. With nothing in force the other area may have a copy that does
   // not show at this start. In flash each one is an erase, so it is done when it has to be.
