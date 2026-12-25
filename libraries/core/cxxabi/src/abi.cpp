@@ -1,5 +1,6 @@
 // The __cxa_* layer (abi.hpp) over one core's state (runtime.hpp) and the level I unwinder
-// (vtr/unwind/abi.hpp): throwing, catching, rethrowing, and the per-core states.
+// (vtr/unwind/abi.hpp): allocating, catching, rethrowing, and the per-core states.
+// __cxa_throw is in throw.cpp.
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -8,7 +9,6 @@
 
 #include <vtr/core/panic.hpp>
 #include <vtr/cxxabi/abi.hpp>
-#include <vtr/cxxabi/uncaught.hpp>
 
 #ifndef VTR_ALLOC_MAX_CPUS
 #define VTR_ALLOC_MAX_CPUS 1
@@ -87,14 +87,6 @@ __cxa_refcounted_exception* __cxa_init_primary_exception(void* object, std::type
       vtr::cxxabi::init_primary(object, type, destroy));
 }
 
-void __cxa_throw(void* object, std::type_info* type, void (*destroy)(void*)) {
-  vtr::cxxabi::core_state& state = this_core_state();
-  exception_header* header =
-      vtr::cxxabi::prepare_throw(state, object, type, destroy, &vtr::cxxabi::native_cleanup);
-  (void)_Unwind_RaiseException(header);
-  vtr::cxxabi::unhandled(state, header);
-}
-
 void* __cxa_get_exception_ptr(void* header) noexcept {
   auto* h = static_cast<exception_header*>(header);
   return vtr::cxxabi::is_native(h) ? vtr::cxxabi::record_of(h)->adjusted : h + 1;
@@ -143,21 +135,3 @@ void __cxa_call_unexpected(void* header) { __cxa_call_terminate(header); }
 } // extern "C"
 
 } // namespace __cxxabiv1
-
-extern "C" VTR_CXXABI_SMALL void vtr_print_exception(vtr::cxxabi::put_char out) noexcept {
-  static constinit bool printing = false; // what() below may itself end in std::terminate
-  vtr::cxxabi::record* const r = vtr::cxxabi::current(vtr::cxxabi::this_core_state());
-  if (r == nullptr || printing)
-    return;
-  printing = true;
-  const auto* type = static_cast<const std::type_info*>(r->type);
-  void* object = vtr::cxxabi::object_of(r);
-  constexpr unsigned outermost = 1; // __do_catch: not inside a pointer's type
-  vtr::cxxabi::put("uncaught ", out);
-  vtr::cxxabi::put(type->name(), out);
-  if (typeid(std::exception).__do_catch(type, &object, outermost)) {
-    vtr::cxxabi::put(": ", out);
-    vtr::cxxabi::put(static_cast<const std::exception*>(object)->what(), out);
-  }
-  out('\n');
-}

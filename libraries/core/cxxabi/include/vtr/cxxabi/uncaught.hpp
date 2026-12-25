@@ -21,8 +21,8 @@ void put(const char* text, put_char out) noexcept;
 
 // "uncaught TYPE: TEXT", the exception that the innermost handler on this core has, as a line
 // through `out`. The type is std::type_info's name(), as the compiler encodes it
-// (`St13runtime_error`): to write it as C++ does costs as much as all the rest. The text is there
+// (`St13runtime_error`): to write it as C++ does takes two thirds more code. The text is there
 // when the exception is a std::exception. Nothing when there is none, or when what() of the one
 // being printed ends the program itself. The platforms' weak `std::terminate` calls it if it is
-// linked: any image with a throw has it (src/abi.cpp).
+// linked: an image has it when something in it throws (src/throw.cpp).
 extern "C" void vtr_print_exception(vtr::cxxabi::put_char out) noexcept;

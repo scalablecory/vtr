@@ -249,14 +249,15 @@ A text from outside can therefore print neither a false frame nor a terminal's c
       it. A piece that has room only for the exception is taken without a trace, counted.
 19. **Dropped: two settings for the slots, and a check of each throw's size at link
     time.** Both existed only to cope with the pool's limit, which item 18 takes away.
-20. **An exception that nobody catches in an image is named without asking:** `uncaught
-    TYPE: TEXT`, then the panic. The type is `std::type_info`'s `name()`, as in the panic
-    of a detached task; a control character of the text is a `?`, so it stays one line.
-    The platforms' weak `std::terminate` calls cxxabi's `vtr_print_exception` when the
-    image has it, so an image that never throws pays nothing. `print_uncaught()` replaces
-    both by the whole report. To spell the type as C++ does would cost hello_minimal
-    another 187 bytes on x86-64 and 268 on 64-bit Arm, for a line that few images ever
-    print: left out.
+20. **An exception that nobody catches in an image is named without asking:**
+    `uncaught TYPE: TEXT`, then the panic. The type is `std::type_info`'s `name()`, as in
+    the panic of a detached task; a control character of the text is a `?`, so it stays
+    one line. The platforms' weak `std::terminate` calls cxxabi's `vtr_print_exception`
+    when the image has it. It lies in one object with `__cxa_throw`, so an image that
+    never throws has only the question (`clock_contract_no_throw_footprint`).
+    `print_uncaught()` replaces both by the whole report. To spell the type as C++ does
+    would cost hello_minimal another 187 bytes on x86-64 and 268 on 64-bit Arm, for a line
+    that few images ever print: left out.
 
 ## Who uses it
 
@@ -284,7 +285,7 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | a crash's callers | 0 with `SHORT_CRASH_TRACE` | hello_web on x86-64: 144 bytes of code and 64 of data; on 64-bit Arm 160 of data, the code in padding |
 | exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
 | exceptions from memory | every image has it: hello_minimal's symbols grow by 754 bytes on x86-64 and 692 on 64-bit Arm | hello_web, with the capture: 1,952 and 1,692 bytes |
-| an uncaught exception's line | an image that never throws: 0 | hello_minimal's symbols: 282 bytes on x86-64, 333 on 64-bit Arm |
+| an uncaught exception's line | an image that never throws: 46 bytes on x86-64, 52 on 64-bit Arm (is the printer there?) | hello_minimal's symbols: 282 bytes on x86-64, 333 on 64-bit Arm |
 | `<stdexcept>` | 0 | 2.4 KB of an x86-64 image for all nine classes; 24 bytes an object |
 
 The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.

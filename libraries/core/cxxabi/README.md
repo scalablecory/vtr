@@ -108,7 +108,9 @@ Footprint gate: `cxxabi_footprint`.
   no-OS build (`cmake/vtr.cmake`), whose own refuses to compile there.
 - `src/stdexcept.cpp`: its bodies, linked only where one of the classes is named.
 - `src/runtime.cpp`: the slots, the caught list and the operations (portable).
-- `src/abi.cpp`: the per-core states and the `__cxa_*` entry points.
+- `src/abi.cpp`: the per-core states and the `__cxa_*` entry points but the throw.
+- `src/throw.cpp`: `__cxa_throw` and `vtr_print_exception`, in an object that only a
+  program with a throw links.
 - `src/personality.cpp`: `__gxx_personality_v0`, for either ABI.
 - `src/end_cleanup.cpp`: `__cxa_end_cleanup` and the per-core list of running cleanups
   (no-OS Arm).
@@ -209,9 +211,10 @@ per-core state. `unwind_frames_qemu` throws and catches real C++ exceptions on k
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, and compares 91 casts,
 `typeid`s and catches with libsupc++'s answers; twelve more images end in their panics.
 `throw_lifetime_qemu` holds forty exceptions at once and throws with no memory left, and
-`std_errors_qemu` throws each class of `<stdexcept>`.
-`guides_qemu` boots the usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What
-each test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
+`std_errors_qemu` throws each class of `<stdexcept>`. `clock_contract_no_throw_footprint`
+keeps the throw and the printer out of an image that never throws. `guides_qemu` boots the
+usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What each test covers is in
+`tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 Not measured: `cxxabi_bench` (the decision at the last of 32 call sites; one exception's
