@@ -96,6 +96,9 @@ uart.clear(control::write_error);
   change", as `set` does now. `modify` with its lambda stays, but what the lambda gets no
   longer has `set` for a flag or a read-only field. The five uses in the tree set plain
   fields. A `value` that is built to be written whole can set every field, as before.
+  One way around it stays: a lambda that names its parameter's type, `value<control>& c`,
+  gets the whole `value`. To refuse that would stop correct old code from compiling. The
+  guide shows `set` with several fields, where there is no such way.
 - **6. An old field that its register's `fields` does not list**, though its access is
   special, is refused by the compiler where it is used. The tree has three such fields
   outside this library: two in `rp2350`, listed, and `tx_overrun` in `cortex_m`'s UART,
@@ -105,8 +108,11 @@ uart.clear(control::write_error);
   spins, for a program that has nothing else to do, and is `[[nodiscard]] bool`. It looks
   once more after the limit, so an interrupt that took the time is not a fault of the
   device. The clock is an argument: a library cannot know the board's.
-- **8. Arrays**: `struct channels : array<0x100, 0x40, 8, channel>`, then
-  `dma.at(channels{}, n).set(channel::enable(true))`. An `n` past the end panics.
+- **8. Arrays**: `using channels = array<0x100, 0x40, 8>`, then
+  `at(dma, channels{}, n).set(control::enable(true))`, where `control`'s offset counts
+  from the start of a channel. An `n` past the end panics. It is a header of its own,
+  `<vtr/regs/array.hpp>`, because of the panic: `regs` now depends on `core`, and
+  `regs.hpp` still includes nothing of it.
 - **9. The model's hooks take a lambda** that captures, stored in the slot: up to two
   pointers' worth, and a larger one does not compile. The function pointers stay.
 

@@ -17,6 +17,7 @@ EXPECT = {
     'probe_write': (1, ['mov']),
     'probe_clear': (1, ['mov']),
     'probe_set': (4, ['mov', 'mov']),
+    'probe_set_values': (4, ['mov', 'mov']),
     'probe_runtime': (1, ['mov']),
 }
 

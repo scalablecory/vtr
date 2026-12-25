@@ -1743,25 +1743,22 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         start from, that names each part still missing.
       - Holds 3: the board, the port and the domain are types of the user's own.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `regs` ([guide](../libraries/platform/regs/USAGE.md)): registers and fields said
-      once, and named without `.template`. Target example: examples/regs_target.cpp (new):
-      the serial port of `examples/regs_hello.cpp`, with a wait that has its bound built
-      in, and a model whose FIFO is a lambda.
-      - `using fifo_full = field<flags, 5, 1, access::ro, bool>;` breaks 1: wanted
-        `using fifo_full = bit<5>;` inside `flags`.
-      - `for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)` breaks 1:
-        wanted `uart.get(flags::fifo_full)`.
-      - `if (looks == 1'000'000)` breaks 4: wanted
-        `uart.wait_until(flags::fifo_full, false, 5ms)`, on the board's clock.
-      - `using write_error = field<control, 29, 1, access::w1c, bool>;` breaks 4: wanted
-        the use of a flag that `fields` does not list refused by the compiler.
-      - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
-        breaks 1: wanted a lambda that captures the model.
+- [x] `regs` ([guide](../libraries/platform/regs/USAGE.md)): graded shippable
+      (2026-12-24): registers and fields said once, and named without `.template`
+      (decision 0250). Target example: `examples/regs_hello.cpp`, the serial port, with a
+      wait that has its bound built in, and a model whose FIFO is a lambda.
+      - [x] `static constexpr bit<5> fifo_full{};` inside `flags`, with the access of the
+        register or of the bits that its type names as flags.
+      - [x] `uart.get(flags::fifo_full)`, and `set` with several fields in one write.
+      - [x] `wait_until(uart, flags::fifo_full, false, 5ms, clock)`, on any clock.
+      - [x] The use of a flag that `fields` does not list is refused by the compiler.
+      - [x] A model's hooks are lambdas, `on_read` and `on_write`.
       - [x] The faults of the simulated space have a text, `describe(first.kind)`.
-      - "`modify` can set every field of the register" breaks 4: wanted `set` of a
-        read-only field or a flag refused inside `modify` too.
-      - "indexed register arrays" breaks 4: wanted
-        `dma.set<control::enable>(channel, true)`.
+      - [x] `set` of a read-only field or a flag is refused inside `modify`, for a
+        callback that takes `auto&`; one that takes `value<R>&` can still do it.
+      - [x] `at(dma, channels{}, 3)`, one of several groups of registers.
+      - [ ] The drivers use the older form, fields that are types, and `modify` with
+        `value<R>&`. Both forms are kept until they are converted; new drivers use values.
       - Holds 3: the bench, a trace, a fixed address and one found at run time are each
         another bus, and the driver does not change.
       - Holds 5: no example reaches inside the library or works around a defect.

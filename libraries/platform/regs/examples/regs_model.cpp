@@ -6,53 +6,49 @@
 #include <string_view>
 #include <vtr/regs/regs.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/regs/wait.hpp>
 
 using namespace vtr::regs;
 
 struct data : reg<0x00, std::uint32_t, access::wo> {};
 struct flags : reg<0x18, std::uint32_t, access::ro> {
-  using fifo_full = field<flags, 5, 1, access::ro, bool>;
+  static constexpr bit<5> fifo_full{};
 };
 
-bool send(auto& uart, std::string_view text) {
+bool send(auto& uart, std::string_view text, auto& clock) {
   for (const unsigned char c : text) {
-    for (int looks = 1; uart.template get<flags::fifo_full>(); ++looks)
-      if (looks == 1'000'000)
-        return false;
-    uart.template write<data>(c);
+    if (!wait_until(uart, flags::fifo_full, false, 5000u, clock)) // microseconds
+      return false;
+    uart.write(data{}, c);
   }
   return true;
 }
 
 // guide: model
 // A UART with a FIFO of 32 bytes, of which one goes out in the time of ten looks at the flags.
+// It has its own time, so the test takes none.
 struct uart_model {
   sim_space<2> chip;
   std::string line; // what went into the FIFO
   int queued = 0, looks = 0, lost = 0;
+  unsigned now() noexcept { return static_cast<unsigned>(looks) * 100; } // microseconds
 
   uart_model() {
-    chip.add<data>(0, nullptr, &take, this);
-    chip.add<flags>(0, &look, nullptr, this);
+    chip.add(data{}, on_write([this](std::uint32_t byte) {
+               if (queued == 32) {
+                 ++lost;
+                 return;
+               }
+               ++queued;
+               line += static_cast<char>(byte);
+             }));
+    chip.add(flags{}, on_read([this] {
+               if (++looks % 10 == 0 && queued > 0)
+                 --queued;
+               return flags::fifo_full(queued == 32);
+             }));
   }
   uart_model(const uart_model&) = delete; // the chip holds a pointer to it
-
-private:
-  static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {
-    auto& port = *static_cast<uart_model*>(self);
-    if (port.queued == 32) {
-      ++port.lost;
-      return;
-    }
-    ++port.queued;
-    port.line += static_cast<char>(byte);
-  }
-  static std::uint64_t look(void* self, sim_space<2>::slot&) noexcept {
-    auto& port = *static_cast<uart_model*>(self);
-    if (++port.looks % 10 == 0 && port.queued > 0)
-      --port.queued;
-    return flags::fifo_full::encode(port.queued == 32);
-  }
 };
 // guide: end
 
@@ -62,20 +58,20 @@ int main() {
   // guide: test
   uart_model port;
   block uart(port.chip.bus());
-  const bool sent = send(uart, page);
+  const bool sent = send(uart, page, port);
   std::println("{}: {} bytes arrived, {} lost, {} looks", sent ? "sent" : "stuck", port.line.size(),
                port.lost, port.looks);
 
   uart_model hasty; // the same without a look at the flags
   block unchecked(hasty.chip.bus());
   for (const unsigned char c : page)
-    unchecked.write<data>(c);
+    unchecked.write(data{}, c);
   std::println("in haste: {} bytes arrived, {} lost", hasty.line.size(), hasty.lost);
   // guide: end
 
   // guide: faults
   struct misplaced : reg<0x1c, std::uint32_t, access::ro> {}; // the flags are at 0x18
-  const std::uint32_t nothing = uart.read<misplaced>().raw();
+  const std::uint32_t nothing = uart.read(misplaced{}).raw();
   uart.bus().write<std::uint32_t>(flags::offset, 0);
   uart.bus().read<std::uint8_t>(data::offset);
 
