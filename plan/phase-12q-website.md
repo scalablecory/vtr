@@ -1,0 +1,73 @@
+# Phase 12q: The website (M5c)
+
+Added on 2026-12-25 at the owner's request: "build a plan phase: a Github Pages website.
+it is a showcase of vtr. it should also host the wasm theme studio page. claim the phase
+and have a background agent work on it".
+
+What the owner said before that bears on it:
+- On the theme studio (2026-12-24): "it should be a static page with no backend. it should
+  use wasm, compiled from c++ and running the actual vtr color code client-side.", and "it
+  feels genuinely useful, it dogfoods the library, it is an ambitious showcase".
+- On showcases (`INTENT.md`): "designed to instantly hook interest with something real",
+  and hello-web is the project's current face.
+
+Claude's reading:
+- **Who comes:** a C++ programmer who follows a link and gives it a minute. They see what
+  vtr is and why it is striking, can touch something, and can pass the link on. It is a
+  showcase and not a documentation portal: a list of libraries is no first page.
+- **It shows, before it tells.** hello-web leads: one C++ file, and the machine that boots
+  from it. vtr's own code runs in the visitor's browser where that is honest, the theme
+  studio first. What a browser cannot run, such as an image that boots without an operating
+  system, is shown by its recorded screen and its source, said to be a recording.
+- **Honest.** The README's notice stands on the first page: written by AI agents, reviewed
+  by no person, an experiment. No number without its machine and date, no claim that the
+  tree does not back, and nothing that reads as an offer to use it: there is no license
+  yet (decision 0001).
+- **The page comes before its machinery.** Part 1 is small, by hand where that is quicker,
+  and good enough to be online. What the tree knows and a page repeats (a program, a size,
+  a table) is read from the tree when the site is built, so that it cannot go stale.
+- **Static, and all its own.** No backend, no framework, no font, script or counter from
+  elsewhere, no cookies: decision 0238's rule for the studio, for the whole site. It works
+  below a path (`/vtr/`), since that is where GitHub puts a project's pages.
+- **The site wears what it sells:** its colors are a vtr theme, light and dark, checked by
+  the theme library.
+- **Turning it on is the owner's step,** since GitHub's setting is in their account and the
+  page appears in their name. They are told in a few lines what to press as soon as part 1
+  is ready. It waits for no other phase, and not for the studio's open items.
+- Not asked for, so not here: a blog, an API reference, visitor counts, a domain of its own.
+- Placed in M5c, beside the usage guides and the studio (decided by the lead). It does not
+  hold up M5. The alternative was a milestone of its own.
+
+## Part 1: the first page and the studio, ready to be online
+
+- [ ] A rough first page for the owner to see, on this PC, before the work around it: the
+  first screen, hello-web, the way to the studio. Their remarks go here.
+- [ ] The first page: what vtr is in a sentence, hello-web's program beside its recorded
+  boot, what is in that image, the studio, the notice.
+- [ ] The theme studio as a page of the site, built from `examples/theme-studio/` with
+  nothing copied; below `/vtr/` a design's address, the snippet and a pasted one work.
+- [ ] The build: one command makes the site in a directory from a clean checkout, and its
+  test serves it from below `/vtr/` in a headless browser.
+- [ ] Quality, checked and not only looked at: keyboard and screen reader, contrast by the
+  theme library, a telephone's width, reduced motion, light and dark, no request to another
+  host, no broken link, the first page's weight reported, and something to read where
+  scripts or WebAssembly are off.
+- [ ] Publishing: a GitHub Actions workflow that builds and checks the site and hands it to
+  GitHub Pages, its actions pinned by commit, started by hand until the owner says
+  otherwise. With it, for the owner, the few lines on what to press.
+- [ ] A short decision record, a proposal until the owner accepts it: where the sources
+  live (the site is a composition: nothing depends on it), what is read from the tree, and
+  how it is published.
+
+## Part 2: more to see
+
+- [ ] Two or three small live pieces beside the studio, in which a library's own code
+  answers what the visitor types or moves. Each is worth having besides being live.
+- [ ] The libraries: each with its sentence, grade and first program, by area, read from
+  the tree. Whether whole guides become pages is decided when this is seen: a link to the
+  guide on GitHub may serve as well, and needs no Markdown translator of our own.
+- [ ] The boards: 12n's support pages, read from the tree.
+- [ ] A check in a tier that a changed guide, board or program did not leave the site
+  stale, within the tier's time.
+
+**Reached when** both parts' items are done and the owner has what they need to turn it on.
