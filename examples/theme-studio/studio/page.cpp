@@ -45,7 +45,7 @@ constexpr double top = 0.98, bottom = 0.14;
 // The strongest chroma at each pixel, as Oklab's a and b: the slow part of the field, the same
 // for every strength. Filled by the first draw.
 struct chroma_edge {
-  float a = 0, b = 0;
+  float green_red = 0, blue_yellow = 0;
 };
 constinit chroma_edge field_edge[high][wide]{};
 bool field_has_edges = false;
@@ -98,7 +98,7 @@ VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int 
     for (int x = step / 2; x < wide; x += step) {
       const chroma_edge& edge = field_edge[y][x];
       const color::color<color::oklab, float> at{static_cast<float>(lightness_at((y + 0.5) / high)),
-                                                 edge.a * part, edge.b * part};
+                                                 edge.green_red * part, edge.blue_yellow * part};
       const std::uint32_t code = color::encode<color::b8g8r8x8>(color::convert<color::srgb>(at));
       *out++ = static_cast<std::uint8_t>(code >> 16);
       *out++ = static_cast<std::uint8_t>(code >> 8);

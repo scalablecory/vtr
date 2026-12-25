@@ -15,5 +15,39 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${files}
       ${VTR_ROOT}/hal/wasm/page/module.js $<TARGET_FILE:theme_studio> ${site}
     DEPENDS theme_studio)
+  vtr_browser_test(NAME theme_studio_page_test PAGE tests/page_test.html MODULES theme_studio
+    FILES page/index.html page/studio.css page/studio.js page/preview.js
+    EXPECT tests/page_test.txt)
   return()
+endif()
+
+set(studio_deps theme color fmath charconv)
+vtr_test(NAME studio_core_test SOURCES tests/studio_core_test.cpp ${studio_sources}
+  DEPS ${studio_deps})
+vtr_test(NAME studio_snippet_test SOURCES tests/studio_snippet_test.cpp ${studio_sources}
+  DEPS ${studio_deps})
+vtr_fuzz(NAME studio_link_fuzz SOURCES fuzz/link_fuzz.cpp ${studio_sources}
+  DEPS ${studio_deps} CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+
+# The snippets of tests/snippets.txt through the compiler of this build.
+if(VTR_BUILD_TESTS)
+  set(snippets ${CMAKE_CURRENT_SOURCE_DIR}/tests/snippets.txt)
+  set(shard ${CMAKE_CURRENT_SOURCE_DIR}/tests/snippet_shard.py)
+  target_compile_definitions(studio_snippet_test PRIVATE STUDIO_SNIPPETS="${snippets}")
+  foreach(n RANGE 1 6)
+    set(written ${CMAKE_CURRENT_BINARY_DIR}/compiled_snippets_${n}.cpp)
+    add_custom_command(OUTPUT ${written} DEPENDS ${shard} ${snippets} VERBATIM
+      COMMAND ${Python3_EXECUTABLE} ${shard} write ${snippets} ${n}/6 ${written})
+    vtr_test(NAME studio_compiled_${n}_test SOURCES ${written} studio/design.cpp studio/link.cpp
+      DEPS ${studio_deps})
+    target_include_directories(studio_compiled_${n}_test PRIVATE tests)
+  endforeach()
+  set(flags ${CMAKE_CURRENT_BINARY_DIR}/refused_flags.rsp)
+  set(includes "$<TARGET_PROPERTY:studio_core_test,INCLUDE_DIRECTORIES>")
+  file(GENERATE OUTPUT ${flags} CONTENT "-I$<JOIN:${includes},\n-I>\n")
+  foreach(n RANGE 1 2)
+    add_test(NAME studio_refused_${n} COMMAND ${Python3_EXECUTABLE} ${shard}
+      refuse ${snippets} ${n}/2 -- ${CMAKE_CXX_COMPILER} -std=c++23 @${flags})
+    set_tests_properties(studio_refused_${n} PROPERTIES TIMEOUT 120 LABELS build-nothing)
+  endforeach()
 endif()

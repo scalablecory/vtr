@@ -1,0 +1,38 @@
+first: Everything here can be read and told apart, does not compile: false
+in sight together: true
+no wider than the window: true
+the first snippet: true
+seed typed: true, #seed=6d28d9&made=7d9e8796, rgb(109, 40, 217)
+half a color: true, the box has #6d28d9
+one key: hue 294, true
+undone: #seed=6d28d9&made=7d9e8796
+done again: true
+drawn for 20 moves: 1
+the address while dragging: true
+dragged: hue 209, true
+triad: true
+remark: One thing to look at
+it says: The main button is hard to see on a field or menu. The first way out has the keyboard: Make the main button lighter#8044f2
+now and after: rgb(109, 40, 217), rgb(128, 68, 242)
+mended: true, Everything here can be read and told apart, rgb(128, 68, 242), closed: true
+the line of it lights up: true
+the part that the keys chose: Main button, 0
+the field moved by: 0
+its line is in sight: true
+given: true, Second buttonlight
+for both: true, false
+taken back at its line: true
+fault: One thing to mend before this compiles, Does not compile yet: true, still copied: true
+it says: Quiet text is hard to read on the page.
+mended: Everything here can be read and told apart, does not compile: false, true
+chart: 5 lines, in the theme: false
+added: 3 lines, true
+pinned: true
+high: true
+sheet: true, true, true
+a bad address: The address is not a theme that this studio can read. It may have been cut off. The theme stays: true, no element of it: true
+an old address: This link is from another version of the library: the same choices give somewhat other colors today.
+a long address: The address is not a theme that this studio can read. It may have been cut off.
+snippets: true, others: 0
+requests to elsewhere: 0
+stopped: false

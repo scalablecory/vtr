@@ -394,6 +394,7 @@ endif()
 # Cross-library tests (tests/README.md).
 if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   add_subdirectory(examples/contour-wav "${CMAKE_BINARY_DIR}/vtr/contour-wav")
+  add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
 endif()
 if(NOT VTR_FREESTANDING)
   add_subdirectory(tests/consumer)
