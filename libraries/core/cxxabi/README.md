@@ -217,6 +217,8 @@ usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What each test cove
 `tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
-Not measured: `cxxabi_bench` (the decision at the last of 32 call sites; one exception's
-allocate, throw, catch and end) runs as `cxxabi_bench_smoke`; the numbers wait for a quiet
-machine under the measurement lock (an open sub-item under phase 13j's E4).
+`cxxabi_bench`, in instructions for each operation (`tools/perf/insn.py`, linux-clang, on
+which the machine's load has no influence): 143 to allocate, throw, catch and end one
+exception without the unwinding, 9,332 for the personality's decision at the last of 32
+call sites. The times are not measured: they wait for a quiet machine under the
+measurement lock (an open sub-item under phase 13j's E4).
