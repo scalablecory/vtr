@@ -213,8 +213,9 @@ threading and logging. Facts below without a mark are from Microsoft's pages, re
 
 Two parts, so that the second effect costs a page of code: a library in `hal/windows/`
 that makes an APO of any chain of `audio`, and the product, a DLL with `contour::enhancer`
-in it. It belongs to the Windows PC's lead. The software needs no driver and can begin
-before M18, once 12m's audio work is off the machine; what installs into Windows waits for
+in it. It belongs to the Windows PC's lead. The software needs no driver, and is worked on
+since 2026-12-25, ahead of M18 (the owner: "it can likely be worked on independently. lets
+start a background task working on it right now."); what installs into Windows waits for
 the owner.
 
 - [ ] A decision record first, with the questions that the pages leave open:

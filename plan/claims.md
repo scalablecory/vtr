@@ -201,5 +201,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, tools** (2026-12-25): a command that merges a worker's branch (new file), and
   C65, C74, C75, C76, C77, E71, E75, G73, I62 and I63 of `plan/tools.md`: `tools/gate.py`,
   `tools/check.py`, `tools/mutate/`, `tools/fuzz/campaign.py`, `tools/lint/rewrap.py`,
-  `tools/check-release/` and their tests. Not `tools/ci/`, `tools/hooks/`. The next free
-  decision number is 0254.
+  `tools/check-release/` and their tests. Not `tools/ci/`, `tools/hooks/`.
+- **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
+  likely be worked on independently. lets start a background task working on it right
+  now."): phase 13d, section 6 only, decision 0254 first. New: a component in
+  `hal/windows/`, the effect's DLL and its program in `examples/`. The rest of 13d stays
+  free. The next free decision number is 0255.
