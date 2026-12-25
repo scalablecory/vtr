@@ -70,7 +70,8 @@ TEST_CASE("block guide: an image is on the disk when the writer returns, and no 
   CHECK_EQ(cuts, 1800);
 }
 
-TEST_CASE("block guide: after a failed flush a second flush does not help, and a second write does") {
+TEST_CASE(
+    "block guide: after a failed flush a second flush does not help, and a second write does") {
   int lost[2] = {};
   for (const bool write_again : {false, true})
     for (unsigned seed = 0; seed < 50; ++seed) {

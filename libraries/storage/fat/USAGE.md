@@ -368,7 +368,7 @@ station two hundred times on a card that is too small for that:
 ```text
 nothing known is on this disk: see that it is the right one
 To erase it and use it for the log, press the button for ten seconds.
-320 power cuts: lines were missing after 0
+340 power cuts: lines were missing after 0
 a card of 64 KB after 200 starts: files 119 to 200, the last of 2026-12-24 with 351 bytes
 ```
 
@@ -545,6 +545,9 @@ void tell(drive_type& drive) {
     std::printf("files that may have lost their last lines: %u\n", repaired->tails);
 }
 ```
+
+It counts a file that lost whole clusters. A smaller loss leaves no trace, so 0 does not
+prove that every line is there.
 
 To keep such lines, mount the card yourself, as the first program does, and call
 `fat::repair` with `{.keep_tails = true}` before a drive writes to it. The file then goes

@@ -56,6 +56,10 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive
   set_tests_properties(drive_exfat_frames PROPERTIES
     LABELS "build-target:drive_files_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
+vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
+  OUTPUT examples/drive_first.out)
+vtr_example(NAME drive_either SOURCES examples/drive_either.cpp
+  DEPS drive block fat exfat partition executor OUTPUT examples/drive_either.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
 vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)

@@ -1186,6 +1186,20 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the same three calls on every block device and every flash device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
+- [ ] `drive` ([guide](../libraries/storage/drive/USAGE.md)): take the card that somebody
+      puts in, with FAT or exFAT, by one object, and learn when another one comes.
+      Target example: examples/drive_any.cpp (new): the orchard gate's log on whichever card
+      is in the slot, with no question of its kind.
+      - `vtr::task<bool> is_for_exfat(auto& fat_drive) {` breaks 3: wanted
+        `vtr::any_drive drive(card, {.ours = log});`.
+      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: wanted a drive that
+        makes a mark of its own.
+      - "Waiting until a card comes" breaks 4: wanted `co_await drive.changed();`.
+      - "Making directories, reading a file in parts and listing files" breaks 4: wanted
+        `drive.list("/logs")`.
+      - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
       Target example: examples/block_target.cpp (new): the system image, written through every

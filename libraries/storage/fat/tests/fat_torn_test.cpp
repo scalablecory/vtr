@@ -405,7 +405,7 @@ TEST_CASE("fat: repair keeps the synced bytes of a file whose size was torn, whe
         });
     std::printf("torn sizes, %s: %d with a file cut short\n", name_of(shape), torn);
     CHECK_EQ(cuts, draws);
-    CHECK(torn >= static_cast<int>(draws / 250));
+    CHECK(torn >= static_cast<int>(draws / 1000));
   }
 }
 

@@ -18,3 +18,4 @@ unlicensed (decision 0001).
   "Somebody who empties the file on a PC", "`open({.read_only = true})` and then a
   change", "A handle of `volume()` can end during a call", "A device that shut down with a
   request in flight".
+- A usage guide, `USAGE.md`, for a program that meets cards with FAT and with exFAT.

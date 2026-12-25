@@ -8,7 +8,7 @@ A card, a stick or a disk with the volume on it, for a program that keeps a few 
 there. It looks for the medium, finds the volume, mounts it, and repairs what a power cut
 or a pull left of its own work. It names no file system: a program includes
 `vtr/fat/drive.hpp` and uses `fat::drive`, or `vtr/exfat/drive.hpp` and `exfat::drive`.
-The guides of [fat](../fat/USAGE.md) and [exfat](../exfat/USAGE.md) show them in use.
+[USAGE.md](USAGE.md) shows both in use, and what differs between them.
 
 - `append` adds to a file, `keep` replaces a whole one, `load` reads one. What they wrote
   is safe when they return, also when a flush failed on the way.
@@ -27,7 +27,9 @@ co_await drive.keep("/cellar-weather.set", settings);
 std::optional found = co_await drive.load("/cellar-weather.set", memory);
 ```
 
-Example: `examples/drive_choose.cpp` (which of several disks is the program's).
+Examples: `examples/drive_first.cpp` (one program over both file systems),
+`examples/drive_either.cpp` (whichever of the two is on the card),
+`examples/drive_choose.cpp` (which of several disks is the program's).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz` and `drive_exfat_fuzz`.
 Footprint gate: `drive_footprint`.
@@ -115,8 +117,9 @@ frames.
   neither copy can be read, or the second one names no two that fit.
 - **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
   old and half new, the size of a file that `append()` was changing can come out too
-  small, and the repair cuts the file there. `last_repair()` counts it in `tails`.
-  `keep()` never writes to the file that is in force.
+  small, and the repair cuts the file there. `last_repair()` counts it in `tails` when the
+  file loses whole clusters by it; a smaller loss leaves no trace. `keep()` never writes to
+  the file that is in force.
 - **A cut can put bytes behind the last safe line that are not the file's,** over exFAT,
   on such a card: the repair gives the file too much and not too little. They can be a
   deleted file's. `last_repair()` counts it in `notes`. Until that repair the file is

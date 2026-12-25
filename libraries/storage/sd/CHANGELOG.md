@@ -7,6 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `find_medium()` of `card` and of `high_speed_card`, another name for `init()`, by
   which a `fat::drive` looks for the card (decision 0245). Without it a drive says that no
   card is there: a run on QEMU found that `high_speed_card` had none.
+- Usage guide unchanged: its station uses `find_medium()` through the drive already, and
+  a `high_speed_card` fits there now as its `card` does.
 - New: `sim_card::removed_after_writes`, a card that is pulled out behind so many blocks.
 - The usage guide keeps its station's lines with a `fat::drive`: one call for a line, and
   the card may be another one the next time.

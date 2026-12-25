@@ -521,8 +521,9 @@ Before that, sketches outside the tree tried the flash half of item 3:
 and started again, 220 starts each: no line and no setting of a call that had returned was
 missing (`libraries/storage/drive/tests/README.md`, which says what this does not show).
 
-These come next:
+Footprint of whole new names in `fat` (`create_entry`): an image that makes files,
+`storage_demo_uefi` (kvm-x86_64), has 384 bytes of code more. `kernel_sd_pci_demo`
+(qemu-aarch64-kernel), which has a card and no file system, is the same.
 
-- footprint: `storage_demo_uefi` (kvm-x86_64) and `kernel_sd_pci_demo`
-  (qemu-aarch64-kernel) +0, and the bytes and frames of the target programs against the
-  programs that they replace, with both compilers.
+Not measured: the bytes and frames of the target programs against the programs that they
+replace.

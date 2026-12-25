@@ -302,8 +302,7 @@ task<void> place<Medium>::look_for_left_marks(unsigned area, lease& memory, sigh
     }
     const std::span<const std::byte> seen = memory.bytes();
     for (std::size_t from = 0; from + mark_bytes <= seen.size(); from += step)
-      out.left_mark =
-          std::max(out.left_mark, parse_mark(seen.subspan(from)).value_or(mark{}).rank);
+      out.left_mark = std::max(out.left_mark, parse_mark(seen.subspan(from)).value_or(mark{}).rank);
   }
 }
 
