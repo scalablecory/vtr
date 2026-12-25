@@ -17,6 +17,7 @@ seconds, the standard `std::chrono::utc_clock` has them too.
 // Turns the time of a GPS receiver, a week and a second, into a date and a time of day.
 #include <cstdint>
 #include <cstdio>
+#include <vtr/timebase/text.hpp>
 #include <vtr/timebase/timescale.hpp>
 
 namespace timebase = vtr::timebase;
@@ -31,11 +32,7 @@ int main() {
       std::puts(describe(utc.error()));
       return 1;
     }
-    const auto date = timebase::civil_from_days(utc->posix / 86400);
-    const int of_day = int(utc->posix % 86400);
-    std::printf("GPS week 1930, second %d is %d-%02u-%02u %02d:%02d:%02d\n", int(second),
-                int(date.year), date.month, date.day, of_day / 3600, of_day / 60 % 60,
-                of_day % 60 + utc->leap);
+    std::printf("GPS week 1930, second %d is %s\n", int(second), timebase::format(*utc).c_str());
   }
 }
 ```
@@ -58,6 +55,43 @@ never two dates. For the Galileo or the BeiDou satellites write `timebase::galil
 `timebase::beidou` in place of `timebase::gps`. Link `vtr::timebase`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Show it on the wall
+
+`format` writes a moment, `civil` takes it apart into year, month, day, hour, minute and
+second:
+
+<!-- example: examples/timebase_wall.cpp#wall -->
+```cpp
+std::puts(timebase::format(*utc).c_str());
+std::puts(timebase::format(*utc, {.digits = 3, .minutes_east = 60}).c_str()); // Berlin, winter
+
+const auto berlin = timebase::civil(*utc, 60);
+std::printf("it is %02u:%02u on %u.%u.\n", berlin.hour, berlin.minute, berlin.day, berlin.month);
+
+// A timer of 48 MHz read zero at that moment, and 1,000,001 when something happened.
+const timebase::counter_map timer(0, moment, timebase::period_from_hz(48'000'000));
+std::puts(timebase::format(*leaps.to_utc(timer.apply(1'000'001)), {.digits = 9}).c_str());
+```
+
+<!-- output: examples/timebase_wall.out -->
+```text
+2026-12-24 12:03:02
+2026-12-24 13:03:02.000+01:00
+it is 13:03 on 24.12.
+2026-12-24 12:03:02.020833354
+```
+
+You say how far your place is from UTC: when summer time begins is decided by parliaments,
+and this library does not follow them. If you have an operating system, `std::chrono` does.
+Digits are cut off, as on the display of a clock, so a text never shows a second that has
+not begun.
+
+A program that deals with clocks also has lengths of time, errors and rates, and a sign or
+a power of ten is soon wrong. `vtr/timebase/units.hpp` has them as types:
+`timebase::ns(2.1)` is a time, `timebase::ahead(timebase::ms(40))` a clock's error, and
+`timebase::slow(timebase::per_million(20))` its rate. You read them the same way:
+`error.behind().ms()` is -40 here, and there is no way to get the number without the word.
 
 ## Make a clock of a timer
 
@@ -221,20 +255,8 @@ Test your own code at these moments as well, and with a timer that starts near i
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The arithmetic is exact, and tested against exact fractions. This project's network time
-client and the clock of its web server are built on it. What a reader meets first is what
-is missing: there is no way to print a moment, so each program takes seconds apart by
-hand.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `of_day / 3600, of_day / 60 % 60,` breaks 1: every example that shows a time does this
-  division. Wanted: `timebase::civil(*utc)` with `hour`, `minute` and `second`, or
-  `timebase::format(*utc)`.
-- `static_cast<unsigned long long>(parts.units));` breaks 4: a fraction of 2^-64 has to go
-  through `split_decimal` and two casts to be shown. Wanted: the same `format`, with the
-  number of digits.
-- "time zones; a moment as text" breaks 4: a time on the wall is a time somewhere, and the
-  reader needs another library for it. Wanted: a fixed offset at least.
+client and the clock of its web server are built on it. It writes a moment and does not
+read one from a text, and it knows no time zone's rules.

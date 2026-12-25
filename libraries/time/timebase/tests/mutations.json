@@ -44,5 +44,13 @@
   "test": "timebase_test",
   "why": "a rate map adds the fraction in units of 2^-96"
  },
- {"file": "libraries/time/timebase/include/vtr/timebase/timescale.hpp", "from": "\"there is no room for another leap second\"", "to": "\"the time is before 1972, when leap seconds began\"", "test": "timebase_test", "filter": "each time error", "why": "two values have the same text"}
+ {"file": "libraries/time/timebase/include/vtr/timebase/timescale.hpp", "from": "\"there is no room for another leap second\"", "to": "\"the time is before 1972, when leap seconds began\"", "test": "timebase_test", "filter": "each time error", "why": "two values have the same text"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/units.hpp", "from": "return offset(-by); }", "to": "return offset(by); }", "test": "timebase_units_test", "filter": "says its direction", "why": "behind() makes a clock that is behind"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/units.hpp", "from": "return rate(-by); }", "to": "return rate(by); }", "test": "timebase_units_test", "filter": "one that runs slow loses", "why": "slow() makes a clock that loses"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/units.hpp", "from": "parts slow() const noexcept { return -fast_; }", "to": "parts slow() const noexcept { return fast_; }", "test": "timebase_units_test", "filter": "one that runs slow loses", "why": "slow() of a fast clock is negative"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/units.hpp", "from": "return ahead_.seconds() < 0 ? -ahead_ : ahead_;", "to": "return ahead_;", "test": "timebase_units_test", "filter": "says its direction", "why": "a size has no direction"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/text.hpp", "from": "left % 60 + (utc.leap ? 1u : 0u)", "to": "left % 60", "test": "timebase_units_test", "filter": "the inserted second", "why": "23:59:60 is shown"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/text.hpp", "from": "  while (of_day < 0) {", "to": "  while (of_day < -86400) {", "test": "timebase_units_test", "filter": "east and west", "why": "west of UTC it can be the day before"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/text.hpp", "from": "  while (of_day >= 86400) {", "to": "  while (of_day > 86400) {", "test": "timebase_units_test", "filter": "east and west", "why": "midnight belongs to the next day"},
+ {"file": "libraries/time/timebase/include/vtr/timebase/text.hpp", "from": "VTR_ASSERT(how.digits <= 18);", "to": "VTR_ASSERT(how.digits <= 19);", "test": "timebase_units_test", "filter": "a 19th digit", "why": "a text never leaves its buffer"}
 ]

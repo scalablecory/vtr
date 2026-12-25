@@ -3,20 +3,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <vtr/timebase/fixed.hpp>
+#include <vtr/timebase/text.hpp>
 #include <vtr/timebase/timescale.hpp>
 
 namespace timebase = vtr::timebase;
 
 namespace {
 void show(const char* what, const timebase::time_result<timebase::utc_time>& utc) {
-  if (!utc) {
-    std::printf("%-26s %s\n", what, describe(utc.error()));
-    return;
-  }
-  const auto date = timebase::civil_from_days(utc->posix / 86400);
-  const int of_day = int(utc->posix % 86400);
-  std::printf("%-26s %d-%02u-%02u %02d:%02d:%02d\n", what, int(date.year), date.month, date.day,
-              of_day / 3600, of_day / 60 % 60, of_day % 60 + utc->leap);
+  std::printf("%-26s %s\n", what, utc ? timebase::format(*utc).c_str() : describe(utc.error()));
 }
 } // namespace
 

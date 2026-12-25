@@ -1601,17 +1601,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         and more oscillators are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
-- [ ] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment that can be
-      printed, as a date and a time of day, in UTC or at a fixed offset from it.
-      Target example: examples/timebase_target.cpp (new): the first program without a
-      division or a modulo, and the clock of the timer printed to the nanosecond with no
-      cast.
-      - `of_day / 3600, of_day / 60 % 60,` breaks 1: wanted `timebase::civil(*utc)` with
-        `hour`, `minute` and `second`, or `timebase::format(*utc)`.
-      - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
-        `format`, with the number of digits.
+- [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
+      date and a time of day, in UTC or at a fixed offset from it; and four units whose
+      direction is a word (decision 0249). Examples: `timebase_first.cpp`, without a
+      division, and `timebase_wall.cpp`, a timer's moment to the nanosecond.
       - [x] A time that cannot be converted says why in words.
-      - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
