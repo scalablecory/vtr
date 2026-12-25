@@ -170,6 +170,8 @@ Each batch of 12l appends its components' items under its own heading below.
         what the heap has now.
       - Holds 3: any pages and any source of entropy make a heap in one line.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] The game server's table in `gheap-linux`' README and guide (389 and 39 MiB resident)
+        is from before its vectors reserved their room: take it again on a quiet machine.
 - [ ] `gheap-windows` ([guide](../hal/windows/gheap-windows/USAGE.md)): the ready heap for
       a Windows process, new with decision 0256.
       Target example: examples/gheap_windows_burst.cpp.

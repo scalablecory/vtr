@@ -35,6 +35,7 @@ using place = std::vector<thing, on_heap<thing>>;
 
 place build(int things) {
   place made;
+  made.reserve(static_cast<std::size_t>(things));
   for (int i = 0; i < things; ++i)
     made.emplace_back(100 + i * 7 % 1901, '.'); // 100 to 2,000 bytes
   return made;
@@ -66,8 +67,8 @@ int main() {
 
 <!-- output: examples/gheap_linux_first.out -->
 ```text
-town and dungeon:          392 MiB
-the dungeon is closed:      42 MiB
+town and dungeon:          374 MiB
+the dungeon is closed:      34 MiB
 the longest tick took ... ms
 ```
 

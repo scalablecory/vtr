@@ -46,7 +46,8 @@ constexpr vtr::error_list<listed_code, 1> errors_of(listed_code) noexcept {
 using raise_probe::listed_code;
 template <vtr::failure_kind Kind, vtr::listed_error E>
 [[noreturn, gnu::cold, gnu::noinline]] void bare_raise(E code) {
-  throw Kind(Kind::usual, &vtr::core_detail::listed_domain<E>, static_cast<std::uint16_t>(code));
+  throw Kind(vtr::core_detail::listed_errc<Kind>(code), &vtr::core_detail::listed_domain<E>,
+             static_cast<std::uint16_t>(code));
 }
 extern void (*const probe_listed_raises[2])(listed_code);
 void (*const probe_listed_raises[2])(listed_code) = {&vtr::raise<vtr::io_failure, listed_code>,
