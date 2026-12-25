@@ -165,9 +165,8 @@ Three things make this more than a second set of numbers:
   has `theme::oklch(…)`, and the sheet has that format.
 - **26. What the forms wear**: the theme of this screen, or as on P3 or sRGB screens where
   the theme and this screen have more. One note stands for a finding on all kinds of
-  screens, and names those that it is about; the alternative, that a note switches the
-  forms, changed the page under a person who only read it. On an sRGB screen the forms
-  wear sRGB's, and the page says that there is more.
+  screens, names those that it is about, and shows the forms as on them until it closes.
+  On an sRGB screen the forms wear sRGB's, and the page says that there is more.
 - **27. The switches of the sheet** stand on the CSS tab, each with one line on what it
   does: hex or oklch; the pixel of item 17, on when the theme is wide, since whoever picks
   a strong green wants it seen; and, only for a theme beyond P3, item 16's, off.
