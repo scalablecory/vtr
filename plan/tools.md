@@ -2020,6 +2020,17 @@ Done:
 - [ ] **G25.** `compliance.py summary --surveys [--rows WORD]` counts each status per
   survey and lists the row numbers; `compliance.py check` covers the surveys too (status
   words, cited names). (11 protocol surveys, 2026-12-24.)
+- [ ] **G26.** `usage.py status NAME --draft` lists every template failure of a guide at
+  once, not the first: five kinds cost five write-sync-rerun cycles. (12l usage6,
+  2026-12-25.)
+- [ ] **G27.** A prune for `tools/check-release/ratchet.json` that keeps the file's order,
+  and `source_lint.py --prune` that does too: both were edited or reverted by hand. (12l
+  usage6, 2026-12-25.)
+- [ ] **G28.** `commit_checks.py` skips check-spec (60 to 80 s) when no mutation spec and
+  no line a spec quotes changed. (12l usage6, 2026-12-25.)
+- [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
+  whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
+  `Untrusted input:` line. (12l usage6, 2026-12-25.)
 
 ## H. Perf, bench and the lock
 
