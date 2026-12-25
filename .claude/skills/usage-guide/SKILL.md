@@ -191,7 +191,9 @@ not taken: `usage.py status` holds that form.
 
 Two fresh `general-purpose` agents for each guide, started together when its draft is
 ready, and for a batch's pilot before the other guides are written: a wrong sentence there
-is copied. An example that exists already goes to the second reader before the prose
+is copied. For a new API, a reader gets its header and the examples before the guide is
+written out and before the mutation entries: that finds the faults of the calls while they
+are cheap to change. An example that exists already goes to the second reader before the prose
 around it is written, asked what it does over a real transport with partial reads and
 writes; an in-memory test shows neither. An error table is written from the code paths
 that produce each error (a mapping in another component included), never from the header

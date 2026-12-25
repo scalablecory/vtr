@@ -351,7 +351,8 @@ Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target's
 checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
 of the same component includes and unit-tests (`json_fuzz_check_test`); other components
-never include it.
+never include it. A check of an answer gives it room for the longest input, or names the
+answer given when it does not fit.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan sees only
