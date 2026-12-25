@@ -130,7 +130,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   seccomp filter), a network with IPv6 switched off, neither family, and the sockets of
   either.
 - `host_runs`: the guide's program, with a hosts file, and with a dead first server.
-- `knock_runs`: a connect to a name of the hosts file, and to one of the server's.
+- `knock_runs`: a connect to a name of the hosts file, and to one of the server's. Both
+  are skipped where io_uring is refused, as under qemu-user.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: a kernel built without IPv6 (the filter stands for one), and a read that
   a signal interrupts.
@@ -139,13 +140,13 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 `dns_linux_bench`, 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under
 WSL2, clang 20 optimized (linux-clang), fastest of 5 runs under the measurement lock at a
-1-minute load average of 0.95 to 1.12.
+1-minute load average of 0.99 to 1.00.
 
 | Benchmark | Time |
 |---|---|
-| resolve a name of a short hosts file | 440 ns |
+| resolve a name of a short hosts file | 433 ns |
+| resolve a name of a hosts file of 100,000 lines | 210 ns |
+| read a hosts file of 100,000 lines and make its table | 18.1 ms |
+| one step of making that table, the mean | 22.4 us |
 
-Not yet measured on a quiet machine: a name in a file of 100,000 lines, reading that file
-with the making of its table, and the mean step. Drafts at a load average of 6: 0.31 us,
-20 ms and 25 us. The search from the start that the table stands in for took 2.65 ms for
-each name.
+The search from the start that the table stands in for took 2.65 ms for each name.

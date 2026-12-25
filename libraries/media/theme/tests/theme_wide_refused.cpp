@@ -1,5 +1,6 @@
 // Programs with a theme for wider screens that must not compile, each for the reason that its
-// test expects to read in the compiler's message (CMakeLists.txt). Cases 0 to 2 compile.
+// test expects to read in the compiler's message (CMakeLists.txt). Cases 0 to 2 and
+// 10 compile.
 #include <vtr/theme/css.hpp>
 #include <vtr/theme/unrounded.hpp>
 #include <vtr/theme/wide.hpp>
@@ -25,14 +26,18 @@ constexpr auto look =
                        .clear_of({danger, success, warning, info, accent, second, brand, partner})
                        .readable_on({surface, raised, ground, track}))
         .add(eight, theme::distinct().clear_of(danger).readable_on({surface, track}));
-#elif VTR_CASE == 3 // a color that is hard to read only where a screen has more colors
+#elif VTR_CASE == 3  // a color that is hard to read only where a screen has more colors
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, accent_text, theme::p3(0x109d4a));
-#elif VTR_CASE == 4 // a color that no screen has
+#elif VTR_CASE == 4  // a color that no screen has
 constexpr auto look = theme::from(theme::oklch(0.7, 0.5, 158));
-#elif VTR_CASE == 5 // seeds that give other wide colors than they gave: the number of sRGB's alone
+#elif VTR_CASE == 5  // seeds that give other wide colors than they gave: the number of sRGB's alone
 constexpr auto look = theme::from(theme::p3(0x00c26e)).expect(0x12345678);
-#elif VTR_CASE <= 8 // sRGB's colors of a theme that has more
+#elif VTR_CASE <= 8  // sRGB's colors of a theme that has more
 constexpr auto look = theme::from(theme::p3(0x00c26e));
+#elif VTR_CASE == 10 // much for one constant expression: its `info` is moved where screens cut it
+constexpr auto look = theme::from(theme::oklch(0.4016, 0.23086, 239.31))
+                          .partner(theme::harmony::complement)
+                          .contrast(theme::level::high);
 #else
 constexpr auto look = theme::from(0x6d28d9);
 #endif

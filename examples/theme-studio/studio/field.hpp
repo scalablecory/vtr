@@ -48,9 +48,14 @@ public:
   [[nodiscard]] static bool shows(screen on, const theme::tone& wanted) noexcept;
   // The sRGB color for one that sRGB may not have, by color::gamut_map.
   [[nodiscard]] static theme::hex nearest(const theme::tone& wanted) noexcept;
-  // The chroma of the field at full strength. The first call for a screen works all of them out,
-  // a sixth of a second in a browser.
+  // The chroma of the field at full strength.
   [[nodiscard]] double edge(screen on, double lightness, double hue) noexcept;
+
+  // A row of a gamut's field is worked out once, when it is first needed: half a millisecond in a
+  // browser. A field that is drawn at a step needs only the rows that it draws. This works out
+  // one that is missing, for a page that does so between its frames, and gives how many still are.
+  int work_ahead(screen on) noexcept;
+  [[nodiscard]] int missing(screen on) const noexcept;
 
   // The color at a spot, and the spot of a color.
   [[nodiscard]] theme::tone color_at(screen on, const spot& at) noexcept;
@@ -86,7 +91,7 @@ public:
                               int row) noexcept;
 
 private:
-  void fill(screen on) noexcept;
+  void need(screen on, int y) noexcept;
   template <class Take>
   void each_sample(screen of, screen shown_on, double strength, int step, Take take) noexcept;
 
@@ -94,7 +99,7 @@ private:
   float edge_[kinds][high][wide]{}; // for each gamut, at each sample
   float soft_[kinds][high][wide]{}; // the smoothed limit, of which the edge takes a part (edge())
   float limit_[kinds][high][wide]{};
-  bool filled_[kinds]{};
+  bool has_[kinds][high]{}; // which rows of the three have been worked out
 };
 
 } // namespace studio

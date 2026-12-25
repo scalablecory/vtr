@@ -1,0 +1,155 @@
+at first: every control is there: true, without a name or a state: 0
+  button "How this works" (expanded false, hasPopup dialog)
+  button "Undo" (disabled)
+  button "Redo" (disabled)
+  combobox "This page is" = as your system (expanded false, hasPopup menu)
+  button "Your color" (pressed)
+  button "Second color found for you"
+  slider "Hue and lightness" = #6d28d9, hue 293 degrees, lightness 49 percent
+  textbox "Color" = #6d28d9
+  slider "Hue" = 293 degrees
+  slider "Lightness" = 49 percent
+  slider "Strength" = 79 percent
+  radio "Neighbor"
+  radio "Triad" (checked)
+  radio "Split"
+  radio "Opposite"
+  radio "My own"
+  radio "Standard" (checked)
+  radio "High"
+  combobox "Colors up to" = sRGB (expanded false, hasPopup menu)
+  tab "A form" (selected)
+  tab "A page to read"
+  tab "A chart"
+  combobox "Seen by" = most people (expanded false, hasPopup menu)
+  button "Page"
+  button "Card"
+  button "Field or menu"
+  button "Invite your team: Text"
+  button "They get a link by mail, good for a week.: Quiet text"
+  button "As it should appear: Field or menu"
+  button "ada@example: Field or menu"
+  button "This address has no ending.: Danger as text"
+  button "Send invite: Main button"
+  button "Add one: Second button"
+  button "Remove: Danger button"
+  button "Resend: Switched off"
+  button "✓ Joined: Success, quiet"
+  button "! Expires soon: Warning, quiet"
+  button "✕ Bounced: Danger, quiet"
+  button "i Sent: Information, quiet"
+  button "12 joined: Success"
+  button "3 expire: Warning"
+  button "1 lost: Danger button"
+  button "4 sent: Information"
+  button "Three seats are left on this plan.: Note"
+  button "Page"
+  button "Card"
+  button "Field or menu"
+  button "Invite your team: Text"
+  button "They get a link by mail, good for a week.: Quiet text"
+  button "As it should appear: Field or menu"
+  button "ada@example: Field or menu"
+  button "This address has no ending.: Danger as text"
+  button "Send invite: Main button"
+  button "Add one: Second button"
+  button "Remove: Danger button"
+  button "Resend: Switched off"
+  button "✓ Joined: Success, quiet"
+  button "! Expires soon: Warning, quiet"
+  button "✕ Bounced: Danger, quiet"
+  button "i Sent: Information, quiet"
+  button "12 joined: Success"
+  button "3 expire: Warning"
+  button "1 lost: Danger button"
+  button "4 sent: Information"
+  button "Three seats are left on this plan.: Note"
+  button "The main button is hard to see on a field or menu." (hasPopup dialog)
+  tab "C++" (selected)
+  tab "CSS"
+  button "Paste" (hasPopup dialog)
+  button "Copy"
+  button "Take back: .partner(theme::harmony::triad);"
+  checkbox "Keep exactly these colors"
+  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
+the Tab key stops at: how | page-look | Your color | Second colorfound for you | Hue and lightness | hex | hue | lightness | strength |  |  | range | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Take back: .partner(theme::harmony::triad); | pin | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0.
+without a ring: 0
+the guide: open: true, at: guide-title
+with the guide: every control is there: true, without a name or a state: 0
+  button "How this works" (expanded, hasPopup dialog)
+Escape: open: false, at: how
+Tab from the guide: page-look
+typed: from(0x0f766e
+the field, moved: #107974, hue 189 degrees, lightness 52 percent
+the strength, moved: from 84 percent to 79 percent
+the strength has the keyboard: every control is there: true, without a name or a state: 0
+  button "How this works" (expanded false, hasPopup dialog)
+  button "Undo"
+  slider "Hue and lightness" = #1e7873, hue 189 degrees, lightness 52 percent
+  textbox "Color" = #1e7873
+  slider "Hue" = 189 degrees
+  slider "Lightness" = 52 percent
+the second color: Split
+all undone: #seed=6d28d9&, at: redo
+all done again: at: undo
+a part: Send invite: Main button. Main button, light: the color field and the sliders change it now.
+a part is chosen: every control is there: true, without a name or a state: 0
+  button "Your color"
+  button "Main button light, follows" (pressed)
+  radio "Triad"
+  radio "Split" (checked)
+  button "Main button" (pressed)
+  button "Its text"
+  button "Under the pointer"
+  button "Pressed"
+  radio "Light" (checked)
+  radio "Dark"
+  radio "Both"
+  button "Take back" (disabled)
+  button "Send invite: Main button" (pressed)
+changed: true
+taken back: true, at: Main button
+taken back at its line: true, at: output
+a mark: The main button is hard to see on a field or menu. Open: true, at: Make the main button lighter#8044f2
+a note is open: every control is there: true, without a name or a state: 0
+  slider "Hue and lightness" = #6d28d9, hue 293 degrees, lightness 49 percent
+  textbox "Color" = #6d28d9
+  slider "Hue" = 293 degrees
+  slider "Lightness" = 49 percent
+  radio "Triad" (checked)
+  radio "Split"
+  button "The main button is hard to see on a field or menu." (hasPopup dialog)
+  button "Take back: .partner(theme::harmony::triad);"
+  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
+  button "Make the main button lighter #8044f2"
+  button "Leave it as it is"
+Tab from the note: tab-cpp
+Escape: open: false, at the mark: true
+mended: Done: Make the main button lighter. Everything here can be read and told apart. At: notes-title
+to paste: every control is there: true, without a name or a state: 0
+  button "Main button dark"
+  button "Take back: Main button dark"
+  button "Take back: .partner(theme::harmony::triad)"
+  button "Take back: .with(theme::dark, accent, 0x8044f2);"
+  textbox "The snippet"
+  button "Use this theme"
+refused: Line 1: The studio writes no 'no'. At: The snippet
+refused: every control is there: true, without a name or a state: 0
+  textbox "The snippet" = no snippet (invalid)
+Escape: at: paste
+the sheet: every control is there: true, without a name or a state: 0
+  tab "C++"
+  tab "CSS" (selected)
+  checkbox "Finer than hex: oklch()"
+the chart: every control is there: true, without a name or a state: 0
+  tab "A form"
+  tab "A chart" (selected)
+  combobox "Colors" = 5 (expanded false, hasPopup menu)
+  button "Add them to the theme"
+  button "Trips a month: Text"
+  button "In thousands. The numbers are made up.: Quiet text"
+  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
+  button "Trips a month: Text"
+  button "In thousands. The numbers are made up.: Quiet text"
+  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
+a month back: Nov: Metro 73, Bus 53, Bicycle 15, Tram 36, Ferry 6

@@ -111,7 +111,8 @@ Claude's reading, the protocol both leads follow:
     `hello_web_qemu_dns6_late` fails now and then (1 of 6 here) though the image is right:
     when the address comes while an earlier claim is open, the log has `mdns < #3 (2.7 s)
     cancelled` between the address set and `mdns > #8 claim vtr.local`, and the pattern in
-    `check_announced_late` allows only `advertises` lines there. In `showcases/hello-web.md`
+    `check_announced_late` allows only `advertises` lines there
+    (`hello_web_hyperv_on_kvm_dns6_late_qemu` too, 2026-12-25). In `showcases/hello-web.md`
     the measured image sizes are written again, as our merges made the code 48 bytes less.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
@@ -198,12 +199,9 @@ Claude's reading, the protocol both leads follow:
   measured. Not `log`.
 - **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
   `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
-- **PC lead, tools** (2026-12-25): a command that merges a worker's branch (new file), and
-  C65, C74, C75, C76, C77, E71, E75, G73, I62 and I63 of `plan/tools.md`: `tools/gate.py`,
-  `tools/check.py`, `tools/mutate/`, `tools/fuzz/campaign.py`, `tools/lint/rewrap.py`,
-  `tools/check-release/` and their tests. Not `tools/ci/`, `tools/hooks/`.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
-  now."): phase 13d, section 6 only, decision 0254 first. New: a component in
-  `hal/windows/`, the effect's DLL and its program in `examples/`. The rest of 13d stays
+  now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
+  `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
+  program in `examples/`. The rest of 13d stays
   free. The next free decision number is 0255.

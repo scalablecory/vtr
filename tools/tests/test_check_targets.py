@@ -27,6 +27,7 @@ class ScriptBuildTargets(unittest.TestCase):
                 patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
+                patch.object(check.test_jobs, 'jobs', return_value=1), \
                 patch.object(check, 'run_one_test', return_value=0), \
                 contextlib.redirect_stdout(io.StringIO()):
             result = check.cmd_test(args)

@@ -163,24 +163,25 @@ class CommitChecks(unittest.TestCase):
         self.assertIn(ran + ' --of examples/x/tests/y.py tools/b.py\n', self.run_it()[1])
         self.assertIn(ran + '\n', self.run_it('--all')[1])
 
-    def test_every_spec_is_checked_when_a_test_may_have_another_name(self):
+    def test_every_spec_is_checked_only_when_any_of_them_may_be_stale(self):
         base = self.git('rev-parse', 'HEAD')
         self.write('fail', 'tools/mutate.py')
         whole = 'ran tools/mutate.py --check-spec\n'
+        some = whole[:-1] + ' --changed %s\n' % base
         for path, expected in (
-                ('libraries/a/include/a.hpp', whole[:-1] + ' --changed %s\n' % base),
-                ('libraries/a/src/a.cpp', whole[:-1] + ' --changed %s\n' % base),
-                ('libraries/a_mutations.json', whole[:-1] + ' --changed %s\n' % base),
-                ('libraries/a/tests/a_test.cpp', whole),
-                ('libraries/a/CMakeLists.txt', whole),
-                ('tools/tests/test_a.py', whole)):
+                ('libraries/a/include/a.hpp', some), ('libraries/a_mutations.json', some),
+                ('libraries/a/tests/a_test.cpp', some), ('libraries/a/CMakeLists.txt', some),
+                ('tools/tests/test_a.py', some), ('cmake/vtr.cmake', whole),
+                ('platforms/a/cmake/b.cmake', whole), ('CMakePresets.json', whole),
+                ('CMakeLists.txt', whole), ('tools/cmake_tests.py', whole),
+                ('tools/mutate/spec.py', whole)):
             with self.subTest(path):
                 self.write(path, 'two\n')
                 self.write('README.md', 'two\n')  # a document changes nothing about it
                 self.assertIn(expected, self.run_it()[1])
                 self.assertIn(whole, self.run_it('--all')[1])
                 self.write('libraries/a/src/b.cpp', 'two\n')
-                self.assertIn(expected, self.run_it()[1])  # one test file is enough
+                self.assertIn(expected, self.run_it()[1])  # one such file is enough
                 self.git('add', '-A')
                 self.git('reset', '-q', '--hard')
         self.assertIn(whole, self.run_it()[1])  # nothing changed

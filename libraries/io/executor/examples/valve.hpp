@@ -2,9 +2,10 @@
 #pragma once
 
 #include <vtr/exec/executor.hpp>
+#include <vtr/io/within.hpp>
 
 // guide: valve
-// True when the valve is open. Gives up when `stop` says so.
+// True when the valve is open, false when `stop` came first.
 inline vtr::task<bool> open_valve(vtr::exec::executor& ex, int turns, vtr::io::cancel_token stop) {
   for (int turn = 0; turn < turns; ++turn)
     if (!co_await ex.sleep_for(vtr::time::seconds(1), stop)) // the wait was cut short
@@ -15,8 +16,8 @@ inline vtr::task<bool> open_valve(vtr::exec::executor& ex, int turns, vtr::io::c
 // The same, but for five seconds at most.
 inline vtr::task<bool> open_in_time(vtr::exec::executor& ex, int turns,
                                     vtr::io::cancel_token stop = {}) {
-  vtr::io::linked_cancel_source give_up(stop); // when `stop` does, or when time is up
-  const vtr::exec::executor::deadline limit(ex, give_up.source(), ex.now() + vtr::time::seconds(5));
-  co_return co_await open_valve(ex, turns, give_up.token());
+  co_return co_await vtr::io::within(ex, vtr::time::seconds(5), stop, [&](auto stop_or_late) {
+    return open_valve(ex, turns, stop_or_late);
+  });
 }
 // guide: end

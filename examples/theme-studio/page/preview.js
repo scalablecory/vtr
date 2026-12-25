@@ -123,7 +123,7 @@ export function drawCharts(root, members) {
       // The number is the one by which a note names the color.
       return make("li", {}, make("small", {}, String(i + 1)), patch, name, values[i]);
     }));
-    const when = make("p", { class: "faint", "aria-live": "polite" });
+    const when = make("p", { class: "faint" });
     const plot = drawn("svg", { class: "plot", viewBox: `0 0 ${wide} ${high}`, role: "slider", tabindex: "0",
       "aria-label": "Month", "aria-valuemin": "1", "aria-valuemax": String(months.length) },
       ...grid, ...names, cross, ...lines, ...dots);
@@ -162,7 +162,7 @@ const views = { form, reading, chart };
 // The two previews: light and dark, each with all the views.
 export function makePreviews(place, words) {
   const forms = [0, 1].map((dark) => {
-    const level = (role) => make("button", { type: "button", class: "level", "data-roles": role }, words.get(role));
+    const level = (role) => make("button", { type: "button", class: "level", "data-roles": role, "aria-pressed": false }, words.get(role));
     const out = make("section", { class: "shown", "data-form": dark, "data-surface": "ground", "aria-label": dark ? "Dark" : "Light" },
       make("div", { class: "top" }, make("b", {}, dark ? "Dark" : "Light", make("small")), level("ground"), level("surface"), level("raised")));
     for (const [name, build] of Object.entries(views)) {
@@ -171,6 +171,7 @@ export function makePreviews(place, words) {
       // One stop for the Tab key in each view; the arrow keys go from part to part.
       [...view.querySelectorAll(".part")].forEach((each, i) => {
         each.setAttribute("role", "button");
+        each.setAttribute("aria-pressed", false);
         each.tabIndex = i === 0 ? 0 : -1;
         const what = words.get(each.dataset.roles.split(" ")[0]);
         each.setAttribute("aria-label", each.textContent ? `${each.textContent}: ${what}` : what);

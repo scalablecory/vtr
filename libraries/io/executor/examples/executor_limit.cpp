@@ -2,7 +2,8 @@
 #include "valve.hpp"
 
 #include <cstdio>
-#include <vtr/exec/event_loop.hpp>
+#include <optional>
+#include <vtr/exec/launch.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -13,18 +14,21 @@ namespace {
 int seconds(const exec::executor& ex) { return static_cast<int>(ex.now().ns / 1'000'000'000); }
 
 // guide: race
-// Stands in for a radio: `heard` when somebody has spoken, and not when `stop` ended it.
-task<void> listen(exec::executor& ex, int after, bool& heard, io::cancel_token stop) {
-  if (co_await ex.sleep_for(time::seconds(after), stop))
-    heard = true;
+// Stands in for a radio: what was said, or nothing when `stop` came first.
+task<std::optional<const char*>> listen(exec::executor& ex, time::duration after, const char* word,
+                                        io::cancel_token stop) {
+  if (!co_await ex.sleep_for(after, stop))
+    co_return std::nullopt;
+  co_return word;
 }
 
-task<bool> may_launch(exec::executor& ex, int ground_after, int crew_after) {
-  bool go = false, hold = false;
-  io::cancel_source over;
-  co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),
-                          listen(ex, crew_after, hold, over.token()));
-  co_return go && !hold;
+task<void> hear_one(exec::executor& ex, time::duration crew_takes) {
+  const auto heard =
+      co_await exec::first_answer([&](auto stop) { return listen(ex, 4_s, "go", stop); },
+                                  [&](auto stop) { return listen(ex, crew_takes, "hold", stop); });
+  if (heard)
+    std::printf("%2d s: %s says %s\n", seconds(ex), heard.index == 0 ? "ground" : "the crew",
+                *heard.value);
 }
 // guide: end
 
@@ -34,10 +38,8 @@ task<void> morning(exec::executor& ex) {
     const bool open = co_await open_in_time(ex, turns);
     std::printf("%2d s: %s\n", seconds(ex), open ? "the valve is open" : "the valve is stuck");
   }
-  for (const int crew_after : {90, 2}) {
-    const bool go = co_await may_launch(ex, 4, crew_after);
-    std::printf("%2d s: %s\n", seconds(ex), go ? "ground says go" : "the crew says hold");
-  }
+  for (const time::duration crew_takes : {90_s, 2_s})
+    co_await hear_one(ex, crew_takes);
   // guide: end
 }
 
@@ -45,7 +47,5 @@ task<void> morning(exec::executor& ex) {
 
 int main() {
   sim::world world; // a clock that jumps to what comes next
-  sim::virtual_clock clock(world);
-  exec::executor ex{time::clock_ref(clock)};
-  exec::run(ex, morning(ex), world);
+  exec::run(world, morning);
 }

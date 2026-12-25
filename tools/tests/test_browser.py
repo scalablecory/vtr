@@ -59,8 +59,9 @@ class ServerTest(Tree):
         """run() with a visitor that is given the server's address."""
         self.visits = 0
 
-        def visitor(url, _seconds):
+        def visitor(url, _seconds, tools):
             self.visits += 1
+            self.tools = tools
             visit(url.removesuffix('/_test/frame'))
         return run_page.run(mounts or [('/', self.dir)], 'a.html', 5, visitor, **more)
 
@@ -157,6 +158,30 @@ class ServerTest(Tree):
         self.assertEqual(self.run_with(lambda site: get(site + '/_test/frame')), (None, []))
         self.assertEqual(self.visits, 1)
 
+    def test_a_page_that_names_the_tools_learns_where_they_are(self):
+        self.file('a.html', '<script type="module">import {connect} from "/_test/tree.js"')
+        got = []
+
+        def visit(site):
+            self.tools.folder = self.dir
+            self.assertFalse(self.tools.reached())
+            get(site + '/_test/frame')
+            self.assertTrue(self.tools.reached())
+            got.append(get(site + '/_test/tools')[0])
+            self.file('profile/DevToolsActivePort', '4711\n/devtools/browser/x')
+            got.append(get(site + '/_test/tools')[2])
+            self.assertIn('export async function connect', get(site + '/_test/tree.js')[2])
+            self.assertFalse(self.tools.done())
+            post(site + '/_test/report', {'passed': True, 'text': ''})
+            self.assertTrue(self.tools.done())
+        self.assertEqual(self.run_with(visit)[1], [])
+        self.assertEqual(got, [404, 'ws://127.0.0.1:4711/devtools/browser/x'])
+
+    def test_another_page_has_no_tools(self):
+        self.file('a.html', '<script type="module">import {report} from "/_test/page.js"')
+        self.assertEqual(self.seen(['/_test/tools'])[0][0][0], 404)
+        self.assertIsNone(self.tools)
+
     def test_the_attempts_end(self):
         report, missing = self.run_with(lambda site: None, attempts=2)
         self.assertEqual((report, missing), (None, ['the server itself, in 2 attempts']))
@@ -214,6 +239,46 @@ class BrowserTest(Tree):
                                 ('p3', ['--force-color-profile=display-p3-d65'])):
             words = browser.command('edge', 'C:\\t', 'http://x/', None, (10, 20), screen)
             self.assertEqual([w for w in words if 'color' in w], profile)
+
+    def test_the_tools_are_open_to_the_site_of_the_page_alone(self):
+        tools = browser.Tools(lambda: True, lambda: True)
+        words = browser.command('edge', 'C:\\t', 'http://x:1/a/b', None, (10, 20), None, tools)
+        self.assertIn('--headless=new', words)
+        self.assertIn('--user-data-dir=C:\\t\\profile', words)
+        self.assertEqual([w for w in words if 'remote' in w],
+                         ['--remote-debugging-port=0', '--remote-allow-origins=http://x:1'])
+        self.assertNotIn('--dump-dom', words)
+        self.assertEqual(words[-1], 'http://x:1/a/b')
+        plain = browser.command('edge', 'C:\\t', 'http://x:1/a/b', None, (10, 20))
+        self.assertEqual([w for w in plain if 'remote' in w], [])
+
+    def test_a_visit_with_tools_ends_when_the_page_is_done(self):
+        said = os.path.join(self.dir, 'said')
+        name = self.stand_in('mkdir "$own"; echo $$ > ' + said + '; exec sleep 20')
+        tools = browser.Tools(lambda: True, lambda: os.path.exists(said)
+                              and Path(said).read_text(encoding='utf-8').endswith('\n'))
+        self.assertTrue(browser.visit(name, 'http://x/', 8, tools=tools))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(Path(said).read_text(encoding='utf-8')), 0)
+        self.assertFalse(os.path.exists(tools.folder))
+
+    def waited(self, reached, done_at=None, ends_at=None):
+        """What Tools.wait gives with a timeout of 60, and after how many seconds, for a page
+        that is done and a browser that ends at those."""
+        now = [0]
+        run = mock.Mock(poll=lambda: 0 if ends_at is not None and now[0] >= ends_at else None)
+        tools = browser.Tools(lambda: reached,
+                              lambda: done_at is not None and now[0] >= done_at)
+        clock = mock.Mock(monotonic=lambda: now[0],
+                          sleep=lambda _seconds: now.__setitem__(0, now[0] + 1))
+        with mock.patch.object(browser, 'time', clock):
+            return tools.wait(run, 60), now[0]
+
+    def test_how_long_a_visit_with_tools_waits(self):
+        self.assertEqual(self.waited(True, done_at=30), (True, 30))
+        self.assertEqual(self.waited(True, ends_at=5), (True, 5))
+        self.assertEqual(self.waited(True), (False, 61))
+        self.assertEqual(self.waited(False), (False, 11))  # the browser found nobody
 
     def test_a_visit_ends_with_the_browser_and_leaves_no_folder(self):
         said = os.path.join(self.dir, 'said')
@@ -286,8 +351,9 @@ class BrowserTest(Tree):
 
 class MainTest(Tree):
     def main(self, found, report, *options):
-        def visit(_browser, url, _seconds, _shot, _size, screen):
+        def visit(_browser, url, _seconds, _shot, _size, screen, tools):
             self.screen = screen
+            self.tools = tools
             get(url)
             post(url.replace('frame', 'report'), report)
         out = io.StringIO()
@@ -313,6 +379,12 @@ class MainTest(Tree):
     def test_the_browser_is_told_the_screen(self):
         self.main('x', {'passed': True, 'text': ''}, '--screen', 'p3')
         self.assertEqual(self.screen, 'p3')
+        self.assertIsNone(self.tools)
+
+    def test_the_browser_is_given_the_tools_of_the_page(self):
+        self.file('a.html', '/_test/tree.js')
+        self.main('x', {'passed': True, 'text': ''})
+        self.assertIsInstance(self.tools, browser.Tools)
 
 
 if __name__ == '__main__':

@@ -20,6 +20,25 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A program is its tasks** (decision 0252, its first half): `exec::run(launch)` with the
+  machine's ring or port, `with_scope`, `when_any(calls)`, `first_answer`, `when_all` with
+  results, `io::within` for calls that give a bool, an optional or nothing, and `12_min`,
+  `minutes()`, `system_clock` in `time`. The older forms stay. `hello_web`: +0 bytes. Changed
+  in a file of the web app: `sim/host.hpp`'s own `minutes()` and `hours()` are gone, since
+  they were ambiguous with `time`'s, which mean the same; `m1_sim` passes.
+- **`tools/merge.py` merges a worker's branch in four steps:** `start BRANCH` (regenerates
+  the generated files, settles a ratchet that both sides shortened), `check` (35 s),
+  `tests --run` (the changed components on their presets, side by side, without the tests
+  that a gate passed on the same files) and `push [COMMIT]`. Skips that a machine has are data,
+  `tools/known_skips.json`. The `merge-worker` skill has it.
+- **What else changed in the tools:** `campaign.py` merges a corpus only with `--merge`, and
+  `--no-merge` stands in some of your notes for what is the default now; `insn.py --image`
+  counts a Cortex-M or RV32 image by function; `cm_gpsdo_second_qemu` holds a bound.
+- **`charconv` reads and writes every double fast** (0253 item 8): 8e307 takes 16 ns, not
+  970, and the largest double is written in 47 ns, not 11.8 us, for a table of 840 bytes in a
+  program that does it. The log and the JSON of `hello_web` come out the same.
+- **A long hosts file costs nothing at each lookup** (0248 item 10): 0.2 us in 100,000 lines
+  on Linux and Windows, where it held the executor's core for 2.65 ms.
 - **What machine this is, and buffers that a device still has** (decision 0250, landed
   whole): `topology` knows a container's quota and a network card's node, `machine` has
   `transfers` (a buffer stays with the device until the device is done, also when the wait

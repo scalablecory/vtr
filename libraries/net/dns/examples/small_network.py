@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT / 'tools/netns'))
 import netns  # noqa: E402
 
 A, CNAME, AAAA = 1, 5, 28
+# What dns-linux's examples host.cpp and knock.cpp print, as under qemu-user: change all three.
+NO_RING = 'this system does not allow io_uring'
 _files = {}  # put_file's, by path
 
 
@@ -83,6 +85,18 @@ def enter(names):
 
 
 def run(*arguments):
-    """Runs the example, whose command this script was given, and shows its command line."""
+    """Runs the example, whose command this script was given, and shows its command line. One
+    that says NO_RING and nothing else ends this script as a skipped test; any other failure is
+    an exception."""
     print('$', pathlib.Path(sys.argv[1]).name, *arguments, flush=True)
-    subprocess.run(sys.argv[1:] + list(arguments), check=True, timeout=30)
+    try:
+        p = subprocess.run(sys.argv[1:] + list(arguments), stdout=subprocess.PIPE, timeout=30)
+    except subprocess.TimeoutExpired as late:
+        print((late.stdout or b'').decode('utf-8', 'replace'), flush=True)
+        raise
+    printed = p.stdout.decode('utf-8', 'replace')
+    print(printed, end='', flush=True)
+    if p.returncode == 1 and printed.rstrip('\r\n') == NO_RING:
+        print('SKIP:', NO_RING, flush=True)
+        sys.exit(77)
+    p.check_returncode()

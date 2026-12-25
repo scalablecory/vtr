@@ -17,6 +17,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import merge  # noqa: E402
+import merge_state  # noqa: E402
+import merge_tests  # noqa: E402
 
 TRAILER = 'Co-Authored-By: Claude <noreply@anthropic.com>'
 # A generator: the block of each of its pages lists the files in items/.
@@ -288,8 +290,69 @@ class Start(Fixture):
 
     def test_no_such_branch_and_one_already_merged(self):
         self.assertEqual(self.run_it('start', 'nothing'), 2)
+        self.write('hand.md', 'an edit of the next merge\n')
         self.assertEqual(self.run_it('start', 'main'), 0)
+        self.assertIn('nothing to merge: HEAD holds main (', self.said)
         self.assertFalse(self.merging())
+
+
+class Commit(Fixture):
+    def start(self, files=None):
+        self.branch(files or {'new.txt': 'x\n'})
+        self.run_it('start', 'work')
+
+    def commit_it(self, text='work: a file', trailer=TRAILER):
+        with mock.patch.dict(os.environ, {'MERGE_TRAILER': trailer}):
+            return self.run_it('commit', text)
+
+    def refused(self, why):
+        self.assertEqual(self.commit_it(), 2, self.said)
+        self.assertIn('    ' + why, self.said)
+        self.assertTrue(self.merging())
+
+    def test_it_ends_the_merge_with_the_message_and_the_line(self):
+        self.start()
+        self.write('loose.txt', 'x\n')
+        self.assertEqual(self.commit_it(), 0, self.said)
+        self.assertEqual(self.git('log', '-1', '--format=%B'),
+                         'Merge work: a file\n\n' + TRAILER)
+        self.assertEqual(len(self.git('log', '-1', '--format=%P').split()), 2)
+        self.assertRegex(self.said, 'loose.txt\ncommitted [0-9a-f]+ Merge work: a file\n$')
+
+    def test_a_message_of_its_own_form_stays_and_the_option_wins(self):
+        self.start()
+        other = 'Co-Authored-By: X <x@y>'
+        self.assertEqual(self.run_it('commit', 'Merge it\n\nMore.', '--trailer', other), 0)
+        self.assertEqual(self.git('log', '-1', '--format=%B'), 'Merge it\n\nMore.\n\n' + other)
+
+    def test_without_the_line_it_refuses_unless_the_message_has_it(self):
+        self.start()
+        for trailer in ('', 'x', 'Signed-off-by: x'):
+            self.assertEqual(self.commit_it(trailer=trailer), 2)
+            self.assertIn('--trailer LINE, or set MERGE_TRAILER', self.said)
+        self.assertEqual(self.commit_it('Merge it\n\n' + TRAILER, ''), 0, self.said)
+        self.assertEqual(self.git('log', '-1', '--format=%B'), 'Merge it\n\n' + TRAILER)
+
+    def test_it_refuses_while_a_conflict_or_its_marker_stands(self):
+        self.write('hand.md', 'ours\n')
+        self.branch({'hand.md': 'theirs\n'})
+        self.commit('main moves')
+        self.assertEqual(self.run_it('start', 'work'), 1)
+        self.refused('still in conflict: hand.md')
+        self.assertNotIn('not added', self.said)
+        self.git('add', 'hand.md')
+        self.refused('hand.md:1: leftover conflict marker')
+        self.write('hand.md', 'both\n')
+        self.refused('changed and not added: hand.md')
+        self.git('add', 'hand.md')
+        self.assertEqual(self.commit_it(), 0, self.said)
+
+    def test_without_a_merge_or_a_message_it_refuses(self):
+        self.assertEqual(self.commit_it(), 2)
+        self.assertIn('no merge is under way', self.said)
+        self.start()
+        self.assertEqual(self.commit_it(' '), 2)
+        self.assertIn('the message is empty', self.said)
 
 
 class Check(Fixture):
@@ -371,16 +434,16 @@ DIRS = {'linux-clang': {'arena_test': 'libraries/core/arena', 'late': 'libraries
 class Tests(Fixture):
     def setUp(self):
         super().setUp()
-        for patch in (mock.patch.object(merge.cmake_tests, 'test_dirs',
+        for patch in (mock.patch.object(merge_tests.cmake_tests, 'test_dirs',
                                         side_effect=lambda p, root: DIRS.get(p, {})),
-                      mock.patch.object(merge, 'absent_here', return_value=False)):
+                      mock.patch.object(merge_tests, 'absent_here', return_value=False)):
             patch.start()
             self.addCleanup(patch.stop)
         self.write('libraries/core/arena/src/a.cpp', 'int a;\n')
         self.write('build/script', '{}')
 
     def plan(self, components, words=()):
-        commands, notes = merge.plan_tests(str(self.root), components, words, list(DIRS))
+        commands, notes = merge_tests.plan_tests(str(self.root), components, words, list(DIRS))
         return [(p, ' '.join(o), len(chosen)) for p, _, o, chosen in commands], notes
 
     def test_a_word_goes_to_the_presets_that_have_tests_of_it(self):
@@ -399,7 +462,7 @@ class Tests(Fixture):
         self.assertEqual(self.plan({}, ['nope'])[0], [])
 
     def test_a_name_in_too_many_tests_runs_its_own(self):
-        with mock.patch.object(merge, 'MANY', 0):
+        with mock.patch.object(merge_tests, 'MANY', 0):
             commands, notes = self.plan({'arena': 'libraries/core/arena'})
         self.assertEqual(commands, [('linux-clang', '--component-set arena', 2)])
         self.assertIn('"arena" is in 1 tests of others', notes[0])
@@ -417,6 +480,38 @@ class Tests(Fixture):
         (self.root / 'libraries/core/arena/src/a.cpp').unlink()
         self.run_it('tests')
         self.assertIn('no code of a component differs', self.said)
+
+    def application_changed(self):
+        """An application `web` with a test on two presets, and its long one."""
+        own = dict.fromkeys(('web_test', 'web_week'), 'examples/web')
+        patch = mock.patch.dict(DIRS, {'linux-clang': own, 'linux-asan': own})
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(merge_tests.cmake_tests, 'test_labels',
+                                  return_value={'web_test': [], 'web_week': ['long']})
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.root / 'libraries/core/arena/src/a.cpp').unlink()
+        self.write('examples/web/CMakeLists.txt', '\n')
+
+    def test_an_application_runs_on_one_preset_unless_presets_are_named(self):
+        self.application_changed()
+        self.assertEqual(self.run_it('tests'), 0)
+        commands = [line for line in self.said.splitlines() if line.startswith('nice ')]
+        self.assertEqual(commands, ['nice tools/check.py test -p linux-asan --like web --without '
+                                    'long,quiet,interop-runner  # 1'])
+        self.assertIn('[note] web: an application, so only 1 tests on linux-asan.', self.said)
+        self.run_it('tests', '-p', 'linux-asan,linux-clang')
+        commands = [line for line in self.said.splitlines() if line.startswith('nice ')]
+        self.assertEqual(commands, ['nice tools/check.py test -p %s --like web  # 2' % p
+                                    for p in ('linux-asan', 'linux-clang')])
+        self.assertNotIn('[note]', self.said)
+
+    def test_a_run_begins_with_its_estimate(self):
+        self.run_it('tests', '--run', '--words', 'arena')
+        self.assertRegex(self.said, r'\Aestimate: linux-clang \d+ s; ')
+        self.run_it('tests', '--words', 'arena')
+        self.assertNotIn('estimate', self.said)
 
     def script(self, **words):
         self.write('build/script', json.dumps(words))
@@ -453,7 +548,7 @@ class Tests(Fixture):
             '[FAIL] test linux-clang arena_test: SKIPPED (whole or in part), not passed (1.0 s)\n'
             '    skipped: x\n    log: build/logs/t.log' + more)})
         known = [{'test': '^arena_test$', 'reason': 'no tool', 'why': 'no tool here'}]
-        with mock.patch.object(merge.known_skips, 'here', return_value=known):
+        with mock.patch.object(merge_tests.known_skips, 'here', return_value=known):
             return self.run_it('tests', '--run', '--words', 'arena')
 
     def test_a_skip_known_here_is_no_failure(self):
@@ -471,7 +566,7 @@ class Tests(Fixture):
         self.assertEqual(self.run_it('tests', '--run', '--words', 'arena', '-p',
                                      'linux-clang,linux-clang'), 0, self.said)
         self.assertEqual(self.said.count('[ok] linux-clang arena'), 1)
-        locks, _ = merge.hold(str(self.root), ['linux-clang'])
+        locks, _ = merge_tests.hold(str(self.root), ['linux-clang'])
         self.assertEqual(self.run_it('tests', '--run', '--words', 'x_test'), 2)
         self.assertIn('another tests --run in this checkout builds linux-clang\n', self.said)
         self.assertEqual(self.run_it('tests', '--run', '--words', 'x_test', '-p',
@@ -482,10 +577,11 @@ class Tests(Fixture):
     def gate(self, tests, root=None):
         """A gate of arena in the checkout `root` that passed `tests` on linux-clang."""
         root = str(root or self.root)
-        tree = merge.gate_record.Tree(root, merge.components_of(root))
+        gate_record = merge_tests.gate_record
+        tree = gate_record.Tree(root, merge_tests.components_of(root))
         arena = 'libraries/core/arena'
-        merge.gate_record.record(tree, 'arena', arena, {'tests linux-clang +interop': {arena}},
-                                 tree, tests={'tests linux-clang +interop': tests})
+        gate_record.record(tree, 'arena', arena, {'tests linux-clang +interop': {arena}},
+                           tree, tests={'tests linux-clang +interop': tests})
 
     def test_what_a_gate_passed_on_these_files_is_left_out(self):
         self.gate(['arena_test'], self.branch({'libraries/core/arena/src/a.cpp': 'int a;\n'},
@@ -521,7 +617,7 @@ class Tests(Fixture):
         self.script(arena={'waits': True})
         p = subprocess.Popen(
             [sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import merge; '
-             'merge.cmake_tests.test_dirs = lambda p, r: {"arena": "x"}; '
+             'merge.merge_tests.cmake_tests.test_dirs = lambda p, r: {"arena": "x"}; '
              'sys.exit(merge.main(["tests", "--run", "--words", "arena", "-p", "p"], %r))' % (
                  str(Path(merge.__file__).parent), str(self.root))],
             stdout=subprocess.PIPE, text=True, start_new_session=True)
@@ -543,7 +639,7 @@ class Push(Fixture):
         self.checked(True)
 
     def checked(self, passed):
-        merge.save(str(self.root), 'checked', merge.content(str(self.root)), passed)
+        merge_state.save(str(self.root), 'checked', merge_state.content(str(self.root)), passed)
 
     def remote(self):
         return self.git('rev-parse', 'main', cwd=self.dir / 'bare')
@@ -601,7 +697,7 @@ class Push(Fixture):
         self.checked(False)
         self.refused('check did not pass')
         self.checked(None)
-        merge.save(str(self.root), 'checked', 'others', True)
+        merge_state.save(str(self.root), 'checked', 'others', True)
         self.refused('check has not run on these files')
 
     def test_a_checked_commit_goes_while_newer_merges_stand_on_it(self):
@@ -629,36 +725,36 @@ class Push(Fixture):
 
     def test_the_tests_of_an_older_commit_s_code_count_for_it(self):
         self.ready(path='a.cpp')
-        first, code = self.git('rev-parse', 'HEAD'), merge.content(str(self.root), code=True)
-        merge.save(str(self.root), 'tested', code, {'linux-asan arena': 'failed'})
+        first, code = self.git('rev-parse', 'HEAD'), merge_state.content(str(self.root), code=True)
+        merge_state.save(str(self.root), 'tested', code, {'linux-asan arena': 'failed'})
         self.ready(path='b.cpp')
-        merge.save(str(self.root), 'tested', merge.content(str(self.root), code=True),
+        merge_state.save(str(self.root), 'tested', merge_state.content(str(self.root), code=True),
                    {'linux-asan arena': 'gated'})
         self.assertEqual(self.run_it('push', first), 2)
         self.assertIn('tests: linux-asan arena: failed', self.said)
         self.assertEqual(self.run_it('push', '--dry-run'), 0, self.said)
 
     def test_the_oldest_states_are_forgotten(self):
-        for i in range(merge.KEPT + 1):
-            merge.save(str(self.root), 'checked', str(i), True)
-        merge.save(str(self.root), 'checked', '1', False)  # again, so it is the newest
-        merge.save(str(self.root), 'checked', 'new', True)
-        known = merge.load(str(self.root))['checked']
-        self.assertEqual((len(known), known['1']), (merge.KEPT, False))
+        for i in range(merge_state.KEPT + 1):
+            merge_state.save(str(self.root), 'checked', str(i), True)
+        merge_state.save(str(self.root), 'checked', '1', False)  # again, so it is the newest
+        merge_state.save(str(self.root), 'checked', 'new', True)
+        known = merge_state.load(str(self.root))['checked']
+        self.assertEqual((len(known), known['1']), (merge_state.KEPT, False))
         self.assertNotIn('2', known)
 
     def test_a_failed_or_unfinished_test_refuses_until_the_code_changes(self):
         self.ready(path='a.cpp')
-        code = merge.content(str(self.root), code=True)
+        code = merge_state.content(str(self.root), code=True)
         for result in ('failed', 'not finished'):
-            merge.save(str(self.root), 'tested', code, {
+            merge_state.save(str(self.root), 'tested', code, {
                 'linux-asan arena': result, 'linux-asan x': 'known skips'})
             self.refused('tests: linux-asan arena: ' + result)
             self.assertNotIn('asan x', self.said)
         # A document does not take the failure away.
         self.ready(path='notes.md')
         self.refused('tests: linux-asan arena')
-        merge.save(str(self.root), 'tested', code, None)
+        merge_state.save(str(self.root), 'tested', code, None)
         self.assertEqual(self.run_it('push'), 0, self.said)
         self.assertIn('[note] no test has run on this code', self.said)
 
