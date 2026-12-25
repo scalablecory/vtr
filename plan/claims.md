@@ -124,10 +124,10 @@ Claude's reading, the protocol both leads follow:
   `hal/virtio`) with its demo image in `platforms/aarch64-kernel`, and later corrections. Nothing in `platforms/web-host/` or in hello-web's
   image changes with it.
 - **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
-  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
-  calls that their guides ask for (from a sentence to a position in one call, objects that
-  own their memory), decision 0249 first; with it `platforms/rp2350-gpsdo-hat` as far as
-  those calls reach. Batch 10, the buses, has landed whole (decision 0243).
+  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`,
+  and `platforms/rp2350-gpsdo-hat`: decision 0249 has landed whole; what stays is later
+  corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
+  (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
   calls that the guides ask for (a place on a disk that a program owns, a note that is kept
   whatever fails, a line at the end of a file), decision 0245 first. The defects and decision

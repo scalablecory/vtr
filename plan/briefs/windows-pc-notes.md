@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The clock board tells the Pi "PPS was at your clock X"** and obeys the Pi's commands
+  (12m batch 8, decision 0249, landed whole). `gpsdo` says "cannot tell" when two receivers
+  drift apart too slowly for its quartz to judge. `robust`, `stability`, `estimation` and
+  `oscillator` have a call for each task of their guides. Nothing of `ntp` or `hello_web`
+  changes (+0 bytes).
 - **Twelve usage guides are yours to take; the PC does not write them** (the owner's word,
   2026-12-24): `http`, `http2`, `http3`, `web`, `qpack`, `quic`, `netstack`, `ntp`, `tls`,
   `tls-stream`, `async-io` and `uring`. `plan/claims.md`, "Free to take", says what a guide
