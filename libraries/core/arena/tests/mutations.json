@@ -209,11 +209,11 @@
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",
-  "from": "    if (b == nullptr)\n      not_its_mark();",
-  "to": "    if (b == nullptr)\n      break;",
+  "from": "    if (b == nullptr)\n      not_its_mark();\n  // With no block, by the arena's own address: a mark of another empty arena is not its.\n  if ((b != nullptr ? b->serial : reinterpret_cast<std::size_t>(this)) != to.serial)",
+  "to": "    if (b == nullptr)\n      break;\n  if (b != nullptr && b->serial != to.serial)",
   "test": "arena_test",
   "filter": "rewinding to a position already rewound past panics",
-  "why": "a stale position is rewound to, giving back blocks twice"
+  "why": "a stale position is rewound to, giving back blocks twice (both checks: the second alone notices this one, as a block's number is no arena's address)"
  },
  {
   "file": "libraries/core/arena/src/arena.cpp",

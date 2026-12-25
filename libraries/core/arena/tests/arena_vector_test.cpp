@@ -96,6 +96,10 @@ TEST_CASE("arena_vector: where twice the size is not to be had, it grows by less
   auto a = alloc::arena_from(pool, alloc::only);
   arena_vector<int> list(a);
   int added = 0;
+  for (; added < 129; ++added)
+    REQUIRE(list.push_back(added));
+  // The page has room for fewer than 256, so half of the doubling, and not one element.
+  CHECK_EQ(list.capacity(), 192u);
   while (added < 10'000 && list.push_back(added))
     ++added;
   // All of the page but the header, and no element lost.
