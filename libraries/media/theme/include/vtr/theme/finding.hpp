@@ -21,6 +21,7 @@ struct finding {
     // From check, for which a theme does not compile:
     contrast,     // `first` on `second`: `got` is below `needed`
     apart,        // `first` and `second` look alike to `who`: `got` is below `needed`
+    crowded,      // `first` and `second` of a set that has too little room are one color
     unseen,       // `first` lies on `second` and nearly has its color: `got` is below `needed`
     order,        // `second` breaks the run of lightness after `first`
     outside,      // `first` was given a color sRGB does not have; `suggestion` is the nearest
@@ -33,7 +34,8 @@ struct finding {
     close,     // the fills `first` and `second` are nearly one color
     faint,     // `first` is not `second`, the color given, which would not stand out
     wordless,  // the same, because no text would be readable on it
-    alike,     // `first`, of a set, and `second`, of it or avoided by it, look alike to `who`
+    alike,     // `first`, of a set, and `second`, of it or avoided by it, look alike to `who`;
+               // or a fill and `danger`
     blends,    // the fill `first` has a contrast on `second`, `got`, below that of a mark
     meaning,   // `first`, of a set, is close to the status `second`, which has a meaning
     unchecked, // nothing says what `first`, a role of the recipe, is for
@@ -210,6 +212,12 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     out.add_decimal(found.got, 3).add(" apart, needs ").add_decimal(found.needed, 3);
     out.add("; change one, or .exempt(").add_role(found.first).add(", ");
     out.add_role(found.second).add(")");
+    break;
+  case kind::crowded:
+    detail::name(out, found.first, found.first_color).add(" and ");
+    detail::name(out, found.second, found.second_color).add(" are one color: ");
+    out.add("there is no room for so many; ask for fewer, name fewer in clear_of, or ask for ");
+    out.add("less contrast");
     break;
   case kind::unseen:
     detail::name(out, found.first, found.first_color).add(" is lost on ");

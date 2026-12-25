@@ -1998,7 +1998,11 @@ line), each part's absence still proven by a footprint gate.
               - What the library itself chose is never an error; errors are for the
                 program's own colors and requirements. So a set that comes out closer
                 than it aims at is a remark (alternative: a refusal, which left the
-                program nothing to correct).
+                program nothing to correct). The exception is a set with two members of
+                one color (nearer than 0.005 in Oklab): it was not delivered, so it is
+                refused, and the sentence says to ask for fewer. Before that the search
+                takes hues nearer to the avoided ones, and one hue at two lightnesses;
+                no set of up to 24 meets the floor in 600 themes of each kind.
               - Any one of the three surfaces can be given, in any color that black or
                 white text is readable on, and the other two follow it; so do the other
                 statuses when one is given. Only two surfaces that are both given can be
@@ -2037,9 +2041,9 @@ line), each part's absence still proven by a footprint gate.
               - Contraction to fused multiply-add is not made harmless: with it on, a rare
                 color of a theme made at run time can differ slightly. None of 752,000 did
                 in the last count, some did before it. The README's hazards say so.
-            - [ ] A brand that only a color-blind reader takes for the red of `danger`
-              (#466713, a dark green, 0.021 apart) has no remark: 288 of 16,000 themes.
-              The guide shows the requirement that asks for it, `apart(accent, danger)`.
+            - [x] A brand that only a color-blind reader takes for the red of `danger`
+              (#466713, a dark green, 0.021 apart) has a remark: 744 of 16,000 themes
+              are under 0.05 with `accent`, 159 with `second`.
             - [ ] Other code writes hex digits with loops of its own, which
               `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
               server response, `web`'s error page, `log`'s text form, `core`'s printf and
