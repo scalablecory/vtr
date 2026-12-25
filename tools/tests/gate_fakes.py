@@ -17,15 +17,15 @@ class Alone(unittest.TestCase):
         super().setUp()
         records = tempfile.TemporaryDirectory()
         self.addCleanup(records.cleanup)
-        self.prechecks = self.put('prechecks', return_value=[])
+        self.prechecks = self.put('prechecks', gate.gate_checks, return_value=[])
         self.put('Memory', return_value=None)
         self.put('file_ids', return_value={})
-        self.put('windows_note', return_value=None)
+        self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)
 
-    def put(self, name, **how):
-        one = patch.object(gate, name, **how)
+    def put(self, name, module=gate, **how):
+        one = patch.object(module, name, **how)
         self.addCleanup(one.stop)
         return one.start()

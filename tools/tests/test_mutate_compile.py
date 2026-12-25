@@ -7,9 +7,13 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 
@@ -28,6 +32,9 @@ def load(name):
 
 
 build = load('compile')
+shown = load('shown')
+with tempfile.TemporaryDirectory() as _d:
+    SHOWN = shown.works(_d)
 
 
 class Compile(unittest.TestCase):
@@ -164,6 +171,203 @@ class Pass(unittest.TestCase):
         self.assertIn('[INVALID] #0 ', out.getvalue())
         self.assertIn('3 mutant(s), 1 built, 1 did not, 1 unchecked', out.getvalue())
         self.assertEqual(Path(self.root, 'a.cpp').read_text(), 'int f() { return 1; }\n')
+
+    def test_without_namespaces_each_mutant_is_written_in_turn(self):
+        with patch.object(build.shown, 'works', return_value=False), \
+                patch.object(build.shown, 'command', side_effect=AssertionError('shown')):
+            self.test_a_broken_mutant_is_invalid_and_one_whose_unit_never_built_is_unchecked()
+        self.assertEqual(set(self.tree.mutants), {'a.cpp', 'b.cpp'})
+
+    def compiler(self, script):
+        """Puts a shell script in the place of the compiler of a.cpp ($1)."""
+        Path(self.root, 'cc').write_text('#!/bin/sh\n' + script)
+        Path(self.root, 'cc').chmod(0o755)
+        Path(self.root, 'build', 'linux-gcc', 'compile_commands.json').write_text(json.dumps([
+            {'directory': self.root, 'file': os.path.join(self.root, 'a.cpp'), 'output': 'a.o',
+             'command': './cc %s' % os.path.join(self.root, 'a.cpp')}]))
+
+    def run_pass(self, count, **kwargs):
+        muts = [(n, {'file': 'a.cpp', 'from': 'return 1;', 'to': 'return %d;' % (n + 2)})
+                for n in range(count)]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            build.compile_pass(muts, 'linux-gcc', self.tree, **kwargs)
+        return out.getvalue()
+
+    @unittest.skipUnless(SHOWN, 'no user and mount namespaces here')
+    def test_each_compiler_sees_its_mutant_alone_and_the_file_stays_whole(self):
+        # The second name of the file, not under any mount, has what the checkout has.
+        os.link(os.path.join(self.root, 'a.cpp'), os.path.join(self.root, 'same'))
+        self.compiler('sleep 0.1; cat "$1" >> seen; cat same >> whole\n')
+        self.assertIn('4 built', self.run_pass(4))
+        seen = Path(self.root, 'seen').read_text().splitlines()
+        self.assertEqual(sorted(seen), ['int f() { return %d; }' % n for n in range(2, 6)])
+        self.assertEqual(set(Path(self.root, 'whole').read_text().splitlines()),
+                         {'int f() { return 1; }'})
+        self.assertEqual(self.tree.mutants, {})  # nothing that git could have been given
+
+    @unittest.skipUnless(SHOWN, 'no user and mount namespaces here')
+    def test_no_more_compilers_run_at_once_than_jobs(self):
+        # Each waits for a second one, so that two do run at once, and writes how many it saw.
+        self.compiler('mkdir run.$$; i=0\n'
+                      'while [ $(ls -d run.* | wc -l) -lt 2 ] && [ $i -lt 15 ]; do\n'
+                      '    sleep 0.1; i=$((i + 1)); done\n'
+                      'sleep 0.1; ls -d run.* | wc -l >> most; rmdir run.$$\n')
+        self.run_pass(6, jobs=2)
+        counts = Path(self.root, 'most').read_text().split()
+        self.assertEqual((len(counts), max(counts)), (6, '2'))
+
+    def test_the_mutants_share_the_time_that_passed(self):
+        self.compiler('sleep 0.2\n')
+        log = Log()
+        began = time.monotonic()
+        self.run_pass(4, log=log)
+        passed = time.monotonic() - began
+        self.assertEqual(len(log.seconds), 4)
+        self.assertLessEqual(sum(log.seconds), passed)
+        self.assertGreater(sum(log.seconds), 0.2)
+
+    def test_a_stopped_pass_starts_no_compiler_that_waits(self):
+        self.compiler('echo x >> ran; sleep 0.2\n')
+        db = build.CompileDb(os.path.join(self.root, 'build', 'linux-gcc'))
+        with self.assertRaises(KeyboardInterrupt), build.Pool(self.root, 1) as pool:
+            for _ in range(5):
+                pool.start(db.units[0], db, None, None)
+            raise KeyboardInterrupt
+        ran = Path(self.root, 'ran')
+        self.assertLess(len(ran.read_text().split()) if ran.exists() else 0, 5)
+
+
+class Log:
+    """In a times.Recorder's place."""
+
+    def __init__(self):
+        self.seconds = []
+
+    def compile(self, _, seconds):
+        self.seconds.append(seconds)
+
+
+@unittest.skipUnless(shutil.which('ninja') and shutil.which('ccache')
+                     and os.path.exists('/usr/bin/g++-14'), 'needs ninja, ccache and g++-14')
+class Cache(unittest.TestCase):
+    """The build finds what the pass compiled. The cache is the test's own."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name).resolve()
+        self.build = self.root / 'build' / 'linux-gcc'
+        self.build.mkdir(parents=True)
+        self.log = self.root / 'log'
+        for name, value in (('CCACHE_DIR', str(self.root / 'cache')),
+                            ('CCACHE_LOGFILE', str(self.log))):
+            p = patch.dict(os.environ, {name: value})
+            p.start()
+            self.addCleanup(p.stop)
+        (self.root / 'h.hpp').write_text('inline int h() { return 1; }\n')
+        (self.root / 'a.cpp').write_text('#include "h.hpp"\nint f() { return h(); }\n')
+        self.rule('ccache /usr/bin/g++-14 -MD -MT $out -MF $out.d -o $out -c $in')
+        self.tree = load('apply').Tree(str(self.root))
+
+    def rule(self, command):
+        (self.build / 'build.ninja').write_text(
+            'rule cxx\n  command = %s\n  depfile = $out.d\n  deps = gcc\n'
+            'build t.dir/a.o: cxx %s/a.cpp\n' % (command, self.root))
+        (self.build / 'compile_commands.json').write_text(json.dumps([
+            {'directory': str(self.build), 'file': str(self.root / 'a.cpp'),
+             'output': 't.dir/a.o',
+             'command': '/usr/bin/g++-14 -o t.dir/a.o -c %s/a.cpp' % self.root}]))
+
+    def compiled(self):
+        """How many times a compiler ran since the last call, by ccache's log."""
+        text = self.log.read_text() if self.log.exists() else ''
+        self.log.write_text('')
+        return text.count('Result: cache_miss')
+
+    def test_the_oracle_s_build_takes_the_object_of_the_pass(self):
+        subprocess.run(['ninja', '-C', str(self.build)], check=True, capture_output=True)
+        self.assertEqual(self.compiled(), 1)
+        m = {'file': 'h.hpp', 'from': 'return 1;', 'to': 'return 22;', 'test': 't'}
+        built = self.build / 't.dir' / 'a.o'
+        before = built.read_bytes()
+        for again in (1, 0):  # an entry that compiled before is not compiled again
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                build.compile_pass([(0, m)], 'linux-gcc', self.tree)
+            self.assertIn('1 built', out.getvalue())
+            self.assertEqual(self.compiled(), again)
+        self.assertEqual(built.read_bytes(), before)  # the build's own object is not touched
+        load('apply').with_mutant(m, self.tree, lambda _: subprocess.run(
+            ['ninja', '-C', str(self.build)], check=True, capture_output=True))
+        self.assertEqual(self.compiled(), 0)
+        self.assertNotEqual(built.read_bytes(), before)
+
+    def test_a_build_without_the_cache_is_compiled_for_its_errors_alone(self):
+        db = build.CompileDb(str(self.build))
+        self.assertIn('-MF', db.cached_command(db.units[0]))
+        cmd = build.compile_command(db.units[0], db, '/x')
+        self.assertEqual((cmd[cmd.index('-o') + 1], cmd[cmd.index('-MF') + 1],
+                          cmd[cmd.index('-MT') + 1]), ('/x.o', '/x.d', 't.dir/a.o'))
+        for rule in ('/usr/bin/g++-14 -MD -MT $out -MF $out.d -o $out -c $in',
+                     'cd . && ccache /usr/bin/g++-14 -MD -MT $out -MF $out.d -o $out -c $in'):
+            self.rule(rule)
+            db = build.CompileDb(str(self.build))
+            self.assertIsNone(db.cached_command(db.units[0]))
+            self.assertIn(os.devnull, build.compile_command(db.units[0], db, '/x'))
+        (self.build / 'build.ninja').unlink()
+        db = build.CompileDb(str(self.build))
+        self.assertIsNone(db.cached_command(db.units[0]))
+
+
+@unittest.skipUnless(SHOWN, 'no user and mount namespaces here')
+class Shown(unittest.TestCase):
+    """tools/mutate/shown.py."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        (self.root / 'file').write_text('original\n')
+        (self.root / 'mutant').write_text('mutant\n')
+
+    def run_shown(self, path, *cmd):
+        return subprocess.run(shown.command(str(self.root / path), str(self.root / 'mutant'),
+                                            list(cmd)), capture_output=True, text=True)
+
+    def test_the_command_alone_finds_the_mutant_under_every_name_of_the_file(self):
+        (self.root / 'link').symlink_to('file')
+        p = self.run_shown('file', 'cat', str(self.root / 'file'), str(self.root / 'link'))
+        self.assertEqual((p.stdout, p.returncode), ('mutant\nmutant\n', 0), p.stderr)
+        self.assertEqual((self.root / 'file').read_text(), 'original\n')
+        self.assertNotIn(str(self.root), Path('/proc/self/mountinfo').read_text())
+
+    def test_the_command_is_the_same_user_and_its_status_is_returned(self):
+        p = self.run_shown('file', 'sh', '-c', 'id -u; id -g; exit 3')
+        self.assertEqual((p.stdout, p.returncode),
+                         ('%d\n%d\n' % (os.getuid(), os.getgid()), 3))
+
+    def test_nothing_runs_when_the_mutant_cannot_be_shown(self):
+        p = self.run_shown('none', 'echo', 'ran')
+        self.assertEqual((p.stdout, p.returncode), ('', shown.NOT_SHOWN))
+        self.assertIn('shown.py: ', p.stderr)
+
+    def test_a_compile_that_did_not_get_its_mutant_is_unchecked(self):
+        (self.root / 'compile_commands.json').write_text(json.dumps([
+            {'directory': str(self.root), 'file': str(self.root / 'a.cpp'), 'output': 'a.o',
+             'command': 'true'}]))
+        db = build.CompileDb(str(self.root))
+        with build.Pool(str(self.root)) as pool:
+            verdict = build.Check(str(self.root / 'a.cpp'), b'', db, None, pool,
+                                  str(self.root / 'none')).verdict()
+        self.assertEqual(verdict[0], 'unchecked')
+        self.assertIn('shown.py: ', verdict[1])
+
+    def test_a_machine_that_cannot_is_told_from_one_that_can(self):
+        self.assertTrue(shown.works(str(self.root)))
+        with patch.object(shown, 'command', side_effect=lambda path, mutant, cmd: cmd):
+            self.assertFalse(shown.works(str(self.root)))
+        with patch.object(shown, 'command', side_effect=lambda path, mutant, cmd: [
+                'sh', '-c', 'cp "$1" "$0"; cat "$0"', path, mutant]):
+            self.assertFalse(shown.works(str(self.root)))
 
 
 if __name__ == '__main__':

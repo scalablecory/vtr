@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -207,6 +208,32 @@ class CommitChecks(unittest.TestCase):
                       'README.md, new.md\n', self.run_it()[1])
         self.git('add', '-A')
         self.assertNotIn('[note]', self.run_it()[1])
+
+    def test_a_mutation_run_in_the_checkout_refuses_before_any_check(self):
+        lock = self.root / 'build' / 'mutate' / 'lock'
+        self.write(lock, '')
+        code = ('import fcntl, os, sys\n'
+                'f = open(sys.argv[1], "a+")\n'
+                'fcntl.flock(f, fcntl.LOCK_EX)\n'
+                'f.write("%d\\n" % os.getpid()); f.flush()\n'
+                'print("held", flush=True)\n'
+                'sys.stdin.read()\n')
+        with subprocess.Popen([sys.executable, '-c', code, str(lock)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as p:
+            self.assertEqual(p.stdout.readline(), 'held\n')
+            for args in ((), ('--all',)):
+                status, out = self.run_it(*args)
+                self.assertEqual(status, 2)
+                self.assertTrue(out.startswith('[REFUSED] tools/mutate.py (PID %d) ' % p.pid), out)
+                self.assertIn('tools/wait.py --pid %d --cap 0' % p.pid, out)
+                self.assertIn('git diff --cached', out)
+                self.assertNotIn('[ok]', out)
+            p.stdin.close()
+        self.assertEqual(self.run_it()[0], 0)  # it has ended
+        self.write('build/mutate/a.hpp.orig', 'one\n')
+        status, out = self.run_it()
+        self.assertEqual(status, 2)
+        self.assertIn('tools/mutate.py --restore', out)
 
     def test_the_commands_exist(self):
         for _, cmd, _ in commit_checks.CHECKS:

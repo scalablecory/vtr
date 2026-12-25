@@ -61,6 +61,11 @@ in one test source only, from build/PRESET's compile database). One that does no
 run; the others run, and the exit status is 1. A mutant it cannot place is `unchecked` and
 runs as usual, and so is one whose unit does not build unmutated either (a generated header
 not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+It compiles as the build does, through the same ccache, so that the oracle's build, and every
+later run at the same code, takes the object from there: a mutant is compiled once. Up to
+`-j N` (4) compile at the same time, each shown to its own compiler at the file's own path
+(tools/mutate/shown.py), where no include directory can hide it; the oracles run one after
+another, on the mutant written into the file.
 
 A run first prints what it will cost, as `--estimate` does, and a selection that takes over
 10 minutes (measured times at their middle, guesses at their low end) is refused (exit 2)
@@ -213,7 +218,9 @@ leftover. The kernel drops a dead run's lock, and the next run takes it over. Wh
 held, or an original is left, what builds refuses to start (`[REFUSED]`, exit 2; the run's
 own oracles go on): `check.py build`, `test`, `gate` and `precheck` (so `footprint.py` and
 `readme_image.py` too), the tiers and building stages of `ci.sh`, the fuzz campaign and the
-coverage (tools/mutate/held.py).
+coverage (tools/mutate/held.py); and so does tools/commit_checks.py, for `git add` takes what
+the file holds at that moment. A run whose mutant was staged or committed all the same says so
+at its end, names the file or the commit, and fails (tools/mutate/staged.py).
 After its last oracle, also when it was stopped, a run compares each file it mutated with
 what it was before the first mutant: one that still holds a mutant is restored; one that
 holds something else was written by another program, stays, and fails the run. A
@@ -234,9 +241,9 @@ baseline and the verdicts), `contain` (running a command so that nothing it star
 `compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
 (what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
 `proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `held` (whether anything may
-be built), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py` there checks
-`--since`'s rules on the recorded changes of verdict. This file is the entry point every document
-and spec names.
+be built), `staged` (whether git was given a mutant), `rename` (`--rename-prefix`) and `cli` (this
+command line). `replay.py` there checks `--since`'s rules on the recorded changes of verdict. This
+file is the entry point every document and spec names.
 """
 import os
 import sys

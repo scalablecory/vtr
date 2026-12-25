@@ -1,22 +1,34 @@
 """The compile pre-pass: each mutant's file built alone (a `.py` file compiled; a C or C++
 file's translation unit, or for a header one that includes it, from a preset's compile
-database) before any oracle runs."""
+database) before any oracle runs.
+
+Two things make it cheap. A unit that the build compiles through ccache is compiled here by
+the build's own command, so its object is in the cache when the oracle builds the same mutant
+a moment later, and in every later run of the entry at the same code: each mutant is compiled
+once, not twice. And several mutants compile at the same time (JOBS), each shown to its own
+compiler alone at the file's own path (shown.py), while the file in the checkout stays as it
+is. The oracles still run one after another, on the mutant written into the file: no verdict
+depends on any of this. Where the machine has no such namespaces the pass writes each mutant
+into the file in turn; without ccache it compiles for the errors alone."""
 import concurrent.futures
 import json
 import os
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 
 from . import apply
 from . import contain
+from . import shown
 from . import verdicts
 
 CXX_SUFFIXES = ('.cpp', '.cc', '.cxx', '.c', '.S')
 HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
-# How many of a header mutant's units compile at once.
-PARALLEL_UNITS = 4
+# How many compilers run at once (the machine is shared).
+JOBS = 4
+COMPILE_LIMIT = 600  # seconds
 
 
 def parse_ninja_deps(text):
@@ -42,6 +54,7 @@ class CompileDb:
         except (OSError, ValueError):
             self.units = []
         self._deps = None
+        self._cached, self._units = {}, {}
 
     def deps(self):
         if self._deps is None:
@@ -77,6 +90,11 @@ class CompileDb:
         """The compile entries a mutant of `path` is checked through: unit_for's, and for a
         header every other unit of `test`'s that includes it, since a template body may be
         instantiated in only one of them. Empty when there is none."""
+        if (path, test) not in self._units:
+            self._units[path, test] = self.find_units(path, test)
+        return self._units[path, test]
+
+    def find_units(self, path, test):
         first = self.unit_for(path, test)
         if first is None or not test:
             return [first] if first else []
@@ -90,6 +108,26 @@ class CompileDb:
 
     def output(self, u):
         return os.path.normpath(os.path.join(u['directory'], u.get('output', '')))
+
+    def cached_command(self, unit):
+        """The words with which ninja compiles the unit, when they go through ccache; else
+        None. The compile database leaves out the options for the dependency file, and without
+        them the object would be under another key."""
+        name = self.output(unit)
+        if name not in self._cached:
+            words = []
+            try:
+                p = subprocess.run(['ninja', '-C', self.dir, '-t', 'commands', '-s',
+                                    os.path.relpath(name, self.dir)], capture_output=True,
+                                   text=True)
+                if p.returncode == 0:
+                    words = shlex.split(p.stdout)
+            except (OSError, ValueError):
+                pass
+            one = '-o' in words and '-c' in words and not {'&&', '||', ';', '|'} & set(words)
+            through = one and 'ccache' in map(os.path.basename, words)
+            self._cached[name] = words if through else None
+        return self._cached[name]
 
     @staticmethod
     def includes(path, rx):
@@ -114,72 +152,174 @@ def syntax_command(unit):
     return out
 
 
-def compile_check(path, db, test=None, root=None):
-    """('built' | 'invalid' | 'unchecked', why) for the mutated file at `path`; paths
-    under `root` are shown relative to it."""
-    if path.endswith('.py'):
-        with open(path, encoding='utf-8') as f:
-            source = f.read()
+def compile_command(unit, db, out):
+    """The words that compile the unit for the pass: the build's own when they fill its cache,
+    writing `out`.o and `out`.d in place of the build's files; else syntax_command's."""
+    words = db.cached_command(unit)
+    if words is None:
+        return syntax_command(unit)
+    words = list(words)
+    for option, suffix in (('-o', '.o'), ('-MF', '.d')):
+        if option in words:
+            words[words.index(option) + 1] = out + suffix
+    return words
+
+
+class Pool:
+    """The compilers of a pass, at most `jobs` at once, on threads. `scratch` is a directory
+    for what they write; `side` says whether a mutant can be shown to one alone (shown.py)."""
+
+    def __init__(self, scratch, jobs=JOBS):
+        self.scratch, self.count = scratch, 0
+        self.side = shown.works(scratch)
+        self.threads = concurrent.futures.ThreadPoolExecutor(jobs)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, *_):
+        # A run that is stopped starts none of those that wait.
+        self.threads.shutdown(cancel_futures=kind is not None)
+
+    def name(self):
+        """A path of its own in the scratch directory."""
+        self.count += 1
+        return os.path.join(self.scratch, str(self.count))
+
+    def start(self, unit, db, path, mutant):
+        """Compiles the unit, with the file `mutant` shown at `path` unless it is None: a future
+        of (the CompletedProcess, or None at the time limit; the seconds it took)."""
+        out = self.name()
+        cmd = compile_command(unit, db, out)
+        if mutant:
+            cmd = shown.command(path, mutant, cmd)
+        return self.threads.submit(self.run, cmd, unit['directory'], out)
+
+    @staticmethod
+    def run(cmd, cwd, out):
+        began = time.monotonic()
         try:
-            compile(source, path, 'exec')
-        except SyntaxError as e:
-            return 'invalid', 'the mutant does not compile: %s' % e
-        return 'built', ''
-    if not path.endswith(CXX_SUFFIXES + HEADER_SUFFIXES) or db is None:
-        return 'unchecked', 'no compiler for this file'
-    units = db.units_for(path, test)
-    if not units:
-        return 'unchecked', 'no translation unit in the compile database builds it'
-    def one(unit):
-        try:
-            return contain.run(syntax_command(unit), 600, cwd=unit['directory'])
+            p = contain.run(cmd, COMPILE_LIMIT, cwd=cwd)
         except subprocess.TimeoutExpired:
-            return None
-    # A header's units side by side, a few at a time (the machine is shared).
-    with concurrent.futures.ThreadPoolExecutor(min(len(units), PARALLEL_UNITS)) as pool:
-        done = list(pool.map(one, units))
-    for unit, p in zip(units, done):
-        if p is None:
-            return 'unchecked', 'its compile timed out'
-        if p.returncode != 0:
-            errs = [l.replace(root + '/', '') if root else l
-                    for l in (p.stderr + p.stdout).splitlines() if 'error:' in l][:2]
-            return 'invalid', 'the mutant does not build (%s): %s' % (
-                os.path.basename(unit['file']), ' | '.join(e.strip()[:160] for e in errs))
-    return 'built', ''
+            p = None
+        for path in (out + '.o', out + '.d'):
+            if os.path.exists(path):
+                os.remove(path)
+        return p, time.monotonic() - began
 
 
-def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook()):
-    """Compiles each mutant of `muts` ((index, entry) pairs); prints a line for each that
-    does not build, and returns the pairs that did or could not be checked, and the
-    number that did not build. `dbs` ({preset: CompileDb}) keeps the databases read for the
-    next call (another spec's); `log` (a times.Recorder) gets each mutant's time, `book` (a
-    verdicts.Book) those that do not build."""
+class Check:
+    """The compile of the file at `path` with the content `source` (bytes), begun when this is
+    made. `mutant` names a file with that content for the compilers to find at `path`; without
+    it the file itself has to hold it until verdict() has returned."""
+
+    def __init__(self, path, source, db, test, pool, mutant=None):
+        self.units, self.running, self.known, self.seconds = [], [], ('built', ''), 0.0
+        if path.endswith('.py'):
+            try:
+                compile(source, path, 'exec')
+            except (SyntaxError, ValueError) as e:
+                self.known = 'invalid', 'the mutant does not compile: %s' % e
+        elif not path.endswith(CXX_SUFFIXES + HEADER_SUFFIXES) or db is None:
+            self.known = 'unchecked', 'no compiler for this file'
+        else:
+            self.units = db.units_for(path, test)
+            if not self.units:
+                self.known = 'unchecked', 'no translation unit in the compile database builds it'
+            self.running = [pool.start(u, db, path, mutant) for u in self.units]
+
+    def verdict(self, root=None):
+        """('built' | 'invalid' | 'unchecked', why), once its compilers have ended (they ran
+        `seconds` in all); paths under `root` are shown relative to it."""
+        done = [f.result() for f in self.running]
+        self.seconds = sum(seconds for _, seconds in done)
+        for unit, (p, _) in zip(self.units, done):
+            if p is None:
+                return 'unchecked', 'its compile timed out'
+            if p.returncode == shown.NOT_SHOWN:
+                return 'unchecked', p.stderr.strip()
+            if p.returncode != 0:
+                errs = [l.replace(root + '/', '') if root else l
+                        for l in (p.stderr + p.stdout).splitlines() if 'error:' in l][:2]
+                return 'invalid', 'the mutant does not build (%s): %s' % (
+                    os.path.basename(unit['file']), ' | '.join(e.strip()[:160] for e in errs))
+        return self.known
+
+
+def compile_check(path, db, test=None, root=None, pool=None):
+    """Check's verdict on the file at `path` as it is now."""
+    with open(path, 'rb') as f:
+        source = f.read()
+    if pool:
+        return Check(path, source, db, test, pool).verdict(root)
+    with tempfile.TemporaryDirectory() as d, Pool(d) as own:
+        return Check(path, source, db, test, own).verdict(root)
+
+
+def judged(muts, tree, db_of, pool):
+    """For each (index, entry) of `muts`, in order: the entry's verdict and its reason, and the
+    seconds it took. Where a mutant can be shown to a compiler alone, all are begun at once."""
+    if not pool.side:
+        for _, m in muts:
+            began = time.monotonic()
+            got, why = apply.with_mutant(m, tree, lambda path, m=m: compile_check(
+                path, db_of(m), m.get('test'), tree.root, pool))
+            yield got or ('invalid', why), time.monotonic() - began
+        return
+    begun = []
+    for _, m in muts:
+        source, why = apply.mutant_of(m, tree.root)
+        check = None
+        if source is not None:
+            mutant = pool.name()
+            with open(mutant, 'wb') as f:
+                f.write(source)
+            check = Check(apply.entry_path(m, tree.root)[1], source, db_of(m), m.get('test'),
+                          pool, mutant)
+        begun.append((check, why))
+    for check, why in begun:
+        yield (check.verdict(tree.root), check.seconds) if check else (('invalid', why), 0.0)
+
+
+def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook(), jobs=JOBS):
+    """Compiles each mutant of `muts` ((index, entry) pairs), with `jobs` compilers at once;
+    prints a line for each that does not build, and returns the pairs that did or could not be
+    checked, and the number that did not build. `dbs` ({preset: CompileDb}) keeps the databases
+    read for the next call (another spec's); `log` (a times.Recorder) gets each mutant's part
+    of the time, `book` (a verdicts.Book) those that do not build."""
     dbs = {} if dbs is None else dbs
-    keep, invalid, unchecked = [], 0, 0
-    for i, m in muts:
+
+    def db_of(m):
         p = m.get('preset') or preset
         if p not in dbs:
             dbs[p] = CompileDb(os.path.join(tree.root, 'build', p))
-        start = time.monotonic()
-        got, why = apply.with_mutant(m, tree, lambda path: compile_check(
-            path, dbs[p], m.get('test'), tree.root))
-        verdict, detail = got if got else ('invalid', why)
-        if got and verdict == 'invalid' and not m['file'].endswith('.py'):
-            # The unit may not build unmutated either (a generated header not yet made, a
-            # stale database): then the pass knows nothing, and the oracle's build decides.
-            path = apply.entry_path(m, tree.root)[1]
-            if compile_check(path, dbs[p], m.get('test'), tree.root)[0] == 'invalid':
+        return dbs[p]
+
+    keep, invalid, unchecked, took = [], 0, 0, []
+    began = time.monotonic()
+    os.makedirs(tree.save, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=tree.save, prefix='compile.') as d, \
+            Pool(d, jobs) as pool:
+        for (i, m), ((verdict, detail), seconds) in zip(muts, judged(muts, tree, db_of, pool)):
+            took.append(seconds)
+            if verdict == 'invalid' and compile_check(
+                    apply.entry_path(m, tree.root)[1], db_of(m), m.get('test'), tree.root,
+                    pool)[0] == 'invalid':
+                # The unit may not build unmutated either (a generated header not yet made, a
+                # stale database): then the pass knows nothing, and the oracle's build decides.
                 verdict = 'unchecked'
-        if log:
-            log.compile(m, time.monotonic() - start)
-        if verdict == 'invalid':
-            print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
-            book.add(m, 'invalid', detail)
-            invalid += 1
-            continue
-        unchecked += verdict == 'unchecked'
-        keep.append((i, m))
+            if verdict == 'invalid':
+                print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
+                book.add(m, 'invalid', detail)
+                invalid += 1
+                continue
+            unchecked += verdict == 'unchecked'
+            keep.append((i, m))
+    if log:
+        # Of compilers that ran side by side, each is given its part of the time that passed.
+        part = (time.monotonic() - began) / (sum(took) or 1)
+        for (_, m), seconds in zip(muts, took):
+            log.compile(m, seconds * part)
     print('mutate: compile: %d mutant(s), %d built, %d did not, %d unchecked' % (
         len(muts), len(muts) - invalid - unchecked, invalid, unchecked))
     return keep, invalid

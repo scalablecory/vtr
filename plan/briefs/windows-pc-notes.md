@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
+  each shown to its own compiler at the file's own path: about twice as fast with the same
+  verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has
+  left a mutant. `tools/compliance/rfc.py NUMBER WORD` prints an RFC's sentences with a
+  word, and `compliance.py uncited RFC` the sections with a requirement that no matrix row
+  names (8446: 29 of 76; 1035: 34 of 47; 9293: 3 of 35): a list to read, yours where the
+  matrix is yours. `check.py gate NAME --only early` takes half a minute.
 - **Memory and the core** (decision 0256, landed): `random` generators, `static_storage` and
   the hooks of intrusive lists are not copied any more, and `append('x')` of one character
   does not compile (it took the letter's number as a count). A lease or slice is empty
