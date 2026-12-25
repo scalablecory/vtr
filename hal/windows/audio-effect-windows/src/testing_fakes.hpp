@@ -1,7 +1,9 @@
 // What Windows' audio engine hands to an effect, as objects of a test: an output, its store
 // for settings, a service that takes log lines. They keep to what their interfaces' reference
-// says, and count their references, so that a test sees one that was not given back.
+// says, and count their references, so that a test sees one that was not given back. Each method
+// begins with `called_through`: from the audio call it ends the test (testing_watch.hpp).
 #pragma once
+#include "testing_watch.hpp"
 #include "windows.hpp"
 
 #include <algorithm>
@@ -22,6 +24,7 @@ template <class Face>
 class counted : public Face {
 public:
   STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
+    called_through("QueryInterface");
     const bool mine = iid == __uuidof(IUnknown) || iid == __uuidof(Face);
     *out = mine ? this : nullptr;
     if (!mine)
@@ -29,8 +32,14 @@ public:
     AddRef();
     return S_OK;
   }
-  STDMETHODIMP_(ULONG) AddRef() override { return ++count; }
-  STDMETHODIMP_(ULONG) Release() override { return --count; }
+  STDMETHODIMP_(ULONG) AddRef() override {
+    called_through("AddRef");
+    return ++count;
+  }
+  STDMETHODIMP_(ULONG) Release() override {
+    called_through("Release");
+    return --count;
+  }
   std::atomic<ULONG> count{1};
 };
 
@@ -60,6 +69,7 @@ public:
     }
     STDMETHODIMP_(ULONG) AddRef() override { return ++count_; }
     STDMETHODIMP_(ULONG) Release() override {
+      called_through("Release");
       const ULONG left = --count_;
       if (left == 0) {
         --of_.open;
@@ -70,6 +80,7 @@ public:
     STDMETHODIMP GetCount(DWORD*) override { return E_NOTIMPL; }
     STDMETHODIMP GetAt(DWORD, PROPERTYKEY*) override { return E_NOTIMPL; }
     STDMETHODIMP GetValue(REFPROPERTYKEY key, PROPVARIANT* out) override {
+      called_through("GetValue");
       if (key.pid == of_.unreadable)
         return E_FAIL;
       const holding held(of_.lock_);
@@ -77,12 +88,14 @@ public:
       return S_OK;
     }
     STDMETHODIMP SetValue(REFPROPERTYKEY key, REFPROPVARIANT value) override {
+      called_through("SetValue");
       if (!writes_ || key.pid == of_.unwritable)
         return STG_E_ACCESSDENIED;
       set_.push_back({key, value});
       return S_OK;
     }
     STDMETHODIMP Commit() override {
+      called_through("Commit");
       if (of_.full)
         return E_FAIL;
       of_.store(set_);
@@ -98,6 +111,7 @@ public:
   };
 
   STDMETHODIMP OpenUserPropertyStore(DWORD access, IPropertyStore** out) override {
+    called_through("OpenUserPropertyStore");
     *out = nullptr;
     if (closed)
       return E_FAIL;
@@ -161,6 +175,7 @@ class fake_device final : public counted<IMMDevice> {
 public:
   explicit fake_device(const GUID& whose) : whose_(whose) {}
   STDMETHODIMP Activate(REFIID iid, DWORD, PROPVARIANT* how, void** out) override {
+    called_through("Activate");
     *out = nullptr;
     if (iid != __uuidof(IAudioSystemEffectsPropertyStore))
       return E_NOINTERFACE;
@@ -186,6 +201,7 @@ public:
     return S_OK;
   }
   STDMETHODIMP Item(UINT place, IMMDevice** out) override {
+    called_through("Item");
     *out = nullptr;
     if (place != output_place)
       return E_INVALIDARG;
@@ -202,6 +218,7 @@ private:
 class fake_log final : public counted<IAudioProcessingObjectLoggingService> {
 public:
   void STDMETHODVCALLTYPE ApoLog(APO_LOG_LEVEL, LPCWSTR format, ...) override {
+    called_through("ApoLog");
     wchar_t wide[512];
     va_list more;
     va_start(more, format);
@@ -226,6 +243,7 @@ class fake_services final : public counted<IServiceProvider> {
 public:
   explicit fake_services(fake_log& log) : log_(log) {}
   STDMETHODIMP QueryService(REFGUID service, REFIID iid, void** out) override {
+    called_through("QueryService");
     *out = nullptr;
     return service == windows::logging_service ? log_.QueryInterface(iid, out) : E_NOINTERFACE;
   }

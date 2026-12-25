@@ -77,6 +77,10 @@ TEST_CASE("sync: bounded channel pipeline is complete, ordered per producer, det
 }
 
 namespace {
+template <class T, std::size_t N>
+bool sent(sync::channel<T, N>& ch, std::type_identity_t<T> v) {
+  return ch.try_send(v) == sync::send_outcome::sent;
+}
 using ch2 = sync::channel<int, 2>;
 task<void> send_one(ch2& ch, int v, io::cancel_token t, io::result<void>* out) {
   *out = co_await ch.send(v, t);
@@ -86,14 +90,14 @@ task<void> receive_one(ch2& ch, std::optional<int>* out) { *out = co_await ch.re
 task<void> barging_sender_main(exec::executor& ex, std::vector<int>& got, io::result<void>* ra,
                                io::result<void>* rb, io::result<void>* rc, bool* barged) {
   ch2 ch(ex);
-  VTR_ASSERT(ch.try_send(1) && ch.try_send(2)); // full
+  VTR_ASSERT(sent(ch, 1) && sent(ch, 2)); // full
   exec::task_scope s(ex);
   s.spawn(send_one(ch, 10, {}, ra)); // queued first
   s.spawn(send_one(ch, 20, {}, rb)); // queued second
   co_await ex.sleep_for(milliseconds(1));
   got.push_back(*ch.try_receive()); // frees a slot; the first sender is woken
   // Before the woken sender runs, a third arrives: it must not take the slot.
-  *barged = ch.try_send(99);
+  *barged = sent(ch, 99);
   s.spawn(send_one(ch, 30, {}, rc)); // and an awaiting third queues behind the others
   while (got.size() < 5)
     got.push_back(*co_await ch.receive());
@@ -107,16 +111,16 @@ task<void> barging_receiver_main(exec::executor& ex, std::optional<int>* r1, std
   s.spawn(receive_one(ch, r1));
   s.spawn(receive_one(ch, r2));
   co_await ex.sleep_for(milliseconds(1));
-  VTR_ASSERT(ch.try_send(1)); // handed to the first receiver
+  VTR_ASSERT(sent(ch, 1));    // handed to the first receiver
   *barged = ch.try_receive(); // before it runs: nothing is left to take
-  VTR_ASSERT(ch.try_send(2));
+  VTR_ASSERT(sent(ch, 2));
   co_await s.join();
 }
 
 task<void> close_and_cancel_main(exec::executor& ex, io::result<void>* ra, io::result<void>* rb,
                                  std::size_t* left) {
   ch2 ch(ex);
-  VTR_ASSERT(ch.try_send(1) && ch.try_send(2));
+  VTR_ASSERT(sent(ch, 1) && sent(ch, 2));
   exec::task_scope s(ex);
   io::cancel_source ca;
   s.spawn(send_one(ch, 10, ca.token(), ra));
@@ -537,13 +541,13 @@ TEST_CASE("sync: try_send fills a channel to capacity; try_receive drains it in 
   env e;
   sync::channel<int, 3> ch(e.ex);
   CHECK(!ch.try_receive().has_value());
-  CHECK(ch.try_send(1));
-  CHECK(ch.try_send(2));
-  CHECK(ch.try_send(3));
-  CHECK(!ch.try_send(4)); // full: dropped
+  CHECK(sent(ch, 1));
+  CHECK(sent(ch, 2));
+  CHECK(sent(ch, 3));
+  CHECK(!sent(ch, 4)); // full: dropped
   CHECK_EQ(ch.size(), 3u);
   CHECK(ch.try_receive() == 1);
-  CHECK(ch.try_send(5)); // the ring wraps
+  CHECK(sent(ch, 5)); // the ring wraps
   CHECK(ch.try_receive() == 2);
   CHECK(ch.try_receive() == 3);
   CHECK(ch.try_receive() == 5);
@@ -572,7 +576,7 @@ TEST_CASE("sync: a send waits only while the channel is full; a receive only whi
   std::optional<int> r3;
   auto f = receives(ch, {}, &r3);
   CHECK(!f.done()); // empty
-  CHECK(ch.try_send(3));
+  CHECK(sent(ch, 3));
   CHECK_EQ(ch.size(), 0u); // handed straight to the receiver
   CHECK_EQ(e.ex.run_ready(8), 1u);
   CHECK(r3 == 3);
@@ -581,10 +585,10 @@ TEST_CASE("sync: a send waits only while the channel is full; a receive only whi
 TEST_CASE("sync: after close, receives drain what is left and then get nothing") {
   env e;
   sync::channel<int, 2> ch(e.ex);
-  CHECK(ch.try_send(1));
+  CHECK(sent(ch, 1));
   ch.close();
   CHECK(ch.closed());
-  CHECK(!ch.try_send(2));
+  CHECK(!sent(ch, 2));
   io::result<void> s = pending;
   auto a = sends(ch, 3, {}, &s);
   CHECK(a.done());
@@ -618,7 +622,7 @@ TEST_CASE("sync: a canceled receive gets nothing and takes nothing") {
   c.request_cancel();
   CHECK_EQ(e.ex.run_ready(8), 1u);
   CHECK(!r.has_value());
-  CHECK(ch.try_send(4));
+  CHECK(sent(ch, 4));
   CHECK_EQ(ch.size(), 1u); // not handed to the canceled receiver
 }
 
@@ -640,7 +644,7 @@ TEST_CASE("sync: a send with a token already canceled sends only if there is roo
 TEST_CASE("sync: a sender destroyed while queued sends nothing") {
   env e;
   sync::channel<int, 1> ch(e.ex);
-  CHECK(ch.try_send(1));
+  CHECK(sent(ch, 1));
   io::result<void> s = pending;
   auto a = sends(ch, 2, {}, &s);
   a.destroy();
@@ -652,7 +656,7 @@ TEST_CASE("sync: a sender destroyed while queued sends nothing") {
 TEST_CASE("sync: a sender destroyed after its value moved in leaves the value sent") {
   env e;
   sync::channel<int, 1> ch(e.ex);
-  CHECK(ch.try_send(1));
+  CHECK(sent(ch, 1));
   io::result<void> s = pending;
   auto a = sends(ch, 2, {}, &s);
   CHECK(ch.try_receive() == 1); // the sender's value moves in and the sender is woken
@@ -667,16 +671,16 @@ TEST_CASE("sync: a value given to a receiver destroyed before it ran passes on")
   std::optional<int> r1, r2;
   auto x = receives(ch, {}, &r1);
   auto y = receives(ch, {}, &r2);
-  CHECK(ch.try_send(7));
+  CHECK(sent(ch, 7));
   x.destroy();
   CHECK_EQ(e.ex.run_ready(8), 1u);
   CHECK(r2 == 7); // to the next receiver
   auto z = receives(ch, {}, &r1);
-  CHECK(ch.try_send(8));
+  CHECK(sent(ch, 8));
   z.destroy();
   CHECK(!e.ex.has_ready());
   CHECK_EQ(ch.size(), 1u); // back into the channel
-  CHECK(ch.try_send(9));
+  CHECK(sent(ch, 9));
   CHECK(ch.try_receive() == 8); // at the front: it was the oldest
   CHECK(ch.try_receive() == 9);
 }
@@ -688,9 +692,9 @@ TEST_CASE("sync: a value given back to a channel that filled since is destroyed"
     sync::channel<counted, 2> ch(e.ex);
     std::optional<counted> r;
     auto z = receives(ch, {}, &r);
-    CHECK(ch.try_send(counted(&live, 1))); // handed to z
-    CHECK(ch.try_send(counted(&live, 2)));
-    CHECK(ch.try_send(counted(&live, 3))); // full
+    CHECK(sent(ch, counted(&live, 1))); // handed to z
+    CHECK(sent(ch, counted(&live, 2)));
+    CHECK(sent(ch, counted(&live, 3))); // full
     CHECK_EQ(live, 3);
     CHECK_EQ(ch.lost(), 0u);
     z.destroy(); // no room to give 1 back
@@ -699,8 +703,8 @@ TEST_CASE("sync: a value given back to a channel that filled since is destroyed"
     CHECK(ch.try_receive()->value == 2);
     auto y = receives(ch, {}, &r); // 3
     auto x = receives(ch, {}, &r);
-    CHECK(ch.try_send(counted(&live, 4))); // handed to x
-    x.destroy();                           // room: 4 goes back
+    CHECK(sent(ch, counted(&live, 4))); // handed to x
+    x.destroy();                        // room: 4 goes back
     CHECK_EQ(ch.size(), 1u);
     CHECK_EQ(ch.lost(), 1u);
   }
@@ -712,8 +716,8 @@ TEST_CASE("sync: destroying a channel destroys the values left in it") {
   int live = 0;
   {
     sync::channel<counted, 3> ch(e.ex);
-    CHECK(ch.try_send(counted(&live, 1)));
-    CHECK(ch.try_send(counted(&live, 2)));
+    CHECK(sent(ch, counted(&live, 1)));
+    CHECK(sent(ch, counted(&live, 2)));
     CHECK_EQ(live, 2);
   }
   CHECK_EQ(live, 0);
@@ -722,7 +726,7 @@ TEST_CASE("sync: destroying a channel destroys the values left in it") {
 TEST_CASE("sync: channels carry move-only values") {
   env e;
   sync::channel<std::unique_ptr<int>, 1> ch(e.ex);
-  CHECK(ch.try_send(std::make_unique<int>(5)));
+  CHECK(sent(ch, std::make_unique<int>(5)));
   io::result<void> s = pending;
   auto a = sends(ch, std::make_unique<int>(6), {}, &s);
   auto v = ch.try_receive();
@@ -770,7 +774,7 @@ TEST_CASE("sync: a value handed to a receiver that is then canceled is received"
   io::cancel_source c;
   std::optional<int> r;
   auto a = receives(ch, c.token(), &r);
-  CHECK(ch.try_send(5));
+  CHECK(sent(ch, 5));
   c.request_cancel();
   CHECK_EQ(e.ex.run_ready(8), 1u);
   CHECK(r == 5);
@@ -781,7 +785,7 @@ TEST_CASE("sync: a send whose value moved in succeeds when it is then canceled")
   sync::channel<int, 1> ch(e.ex);
   io::cancel_source c;
   io::result<void> s = pending;
-  CHECK(ch.try_send(1));
+  CHECK(sent(ch, 1));
   auto a = sends(ch, 2, c.token(), &s);
   CHECK(ch.try_receive() == 1);
   c.request_cancel();
@@ -885,8 +889,8 @@ TEST_CASE("sync: a channel destroyed after it handed a value over leaves it with
   auto b = receives(*ch, {}, &r2);
   auto canceled = receives(*ch, c.token(), &r3);
   auto canceled_too = receives(*ch, c.token(), &r4);
-  CHECK(ch->try_send(counted(&live, 1)));
-  CHECK(ch->try_send(counted(&live, 2)));
+  CHECK(sent(*ch, counted(&live, 1)));
+  CHECK(sent(*ch, counted(&live, 2)));
   c.request_cancel();
   ch.reset();
   CHECK_EQ(live, 2);
@@ -903,7 +907,7 @@ TEST_CASE("sync: a channel may be closed and destroyed before the tasks it woke 
   env e;
   auto ch = std::make_unique<sync::channel<int, 1>>(e.ex);
   io::result<void> s1 = pending, s2 = pending, s3 = pending;
-  CHECK(ch->try_send(1));
+  CHECK(sent(*ch, 1));
   auto a = sends(*ch, 2, {}, &s1);
   auto b = sends(*ch, 3, {}, &s2);
   auto d = sends(*ch, 4, {}, &s3);

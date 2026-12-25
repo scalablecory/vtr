@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sends parse_stream two mails in one write, one byte for byte, and a wrong one, as a peer that
-waits for each answer, and prints the answers."""
+waits for each answer, and prints the answers. Then a peer that closes in the middle of a mail."""
 import subprocess
 import sys
 
@@ -23,4 +23,10 @@ program.stdin.write(b'a line with LF alone\n.\r\nMAIL FROM:<boss@example.com>\r\
 program.stdin.flush()
 answers(1)
 program.stdin.close()
-sys.exit(program.wait(timeout=30))
+if program.wait(timeout=30) != 0:
+    sys.exit(1)
+
+# A new connection, which closes too early.
+sys.stdout.flush()
+sys.exit(subprocess.run(sys.argv[1:], input=b'Dear Sir,\r\nI have the honour\r\n.',
+                        timeout=30).returncode)

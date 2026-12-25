@@ -19,6 +19,9 @@ for Windows' audio engine of the same struct. [USAGE.md](USAGE.md) shows it in u
   leaves it alone.
 - A sound that the effect cannot take passes through unchanged, and `refused()` says why.
 - Silence that goes in brings out the tail, and is reported as silence once that is over.
+- A sample beyond 64 (`running::loudest`, 36 dB over full scale), and one that is no number,
+  goes into the chain as silence: a single one of 1e30 would ring in a filter for seconds.
+  Every other sample goes in bit for bit.
 - A knob that would turn without being heard, two knobs of one name and a UUID that is none
   do not compile, each with a sentence that says so.
 
@@ -50,8 +53,9 @@ Footprint gate: `audio-effect_footprint`
 A `running` holds the chain with room for 8 channels and three copies of the settings, and
 is neither copied nor moved. It must not go while a thread is in `process` or `turn`.
 `process` belongs to one thread, and `turn` to another one; several that turn take turns by
-a lock of their own. `turn` makes a chain on the heap to ask whether the new setting is
-possible, and drops it. Nothing else allocates.
+a lock of their own. When a knob moves, `turn` makes a chain on the heap to ask whether the
+new setting is possible, and drops it. Strength, on and off alone need none. Nothing else
+allocates.
 
 ### Errors
 
@@ -88,8 +92,9 @@ of a format may name 16383 channels. No coroutines.
 
 - `audio_effect_knobs_test` (4 cases): the list, the stops, the UUID, and the table through
   which a system's half reaches the effect.
-- `audio_effect_running_test` (12 cases): bit-equal to the chain at every block size;
-  strength, off and on; the delay; silence and tails; refusals; effects that throw.
+- `audio_effect_running_test` (14 cases): bit-equal to the chain at every block size;
+  strength, off and on; the delay; silence and tails; samples that are no sound; refusals;
+  effects that throw.
 - `audio_effect_threads_test` (3 cases): the slots and an effect with two threads, under
   ThreadSanitizer too.
 - `audio_effect_wave_format_test` (5 cases): both structures, and those that are wrong.
@@ -99,4 +104,16 @@ of a format may name 16383 channels. No coroutines.
 
 ## Benchmarks
 
-`audio_effect_bench`: not measured yet on a quiet machine.
+`audio_effect_bench`, a high-pass and a gain on 10 ms of stereo at 48 kHz: 2026-12-25, AMD
+Ryzen 9 5950X under WSL2, linux-gcc (GCC 14, optimized), not pinned, under the measurement
+lock at a 1-minute load of 0.98, `tools/bench/collect.py --runs 5`:
+
+| 10 ms of sound | µs |
+|---|---|
+| the chain alone | 8.59 |
+| an effect | 8.83 |
+| an effect, silence | 9.47 |
+| a turn of a knob, and the block after it | 10.42 |
+
+So the effect adds 0.23 µs to its chain, and both take less than a thousandth of the time
+that the sound lasts.

@@ -14,22 +14,27 @@ cancellation: those are `executor`'s and `async-io`'s.
 - Exceptions cross `co_await` with the standard semantics.
 - Frames from any allocator of the `allocators` family, passed by type; the default pool
   otherwise.
-- `when_all`, which gives the results of several tasks in their order, and detached starts
-  with a completion hook, without a scheduler.
+- `when_all`, which gives the results of several tasks in their order, without a
+  scheduler.
+- `callback`, which waits for anything that calls back, without an allocation; a late or a
+  second call does nothing.
+- `start`, for a task that nobody waits for, and a handler for what it throws.
+- `fixed_frames<Slots, Bytes>`, memory of a fixed size for the frames.
 - Under Clang 20 and later, an awaited call's frame inside its caller's.
 
 API: `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue), `vtr/coro/when_all.hpp`
-(`when_all`), `vtr/coro/detached.hpp` (`start_detached`, `make_detached`,
-`detached_hook`), `vtr/coro/frame.hpp` (where a frame comes from, in order: an
-`std::allocator_arg` parameter, the object's `coroutine_frame_allocator()`, the default
-pool). Each header's comments are the reference.
+(`when_all`), `vtr/coro/callback.hpp` (`callback`), `vtr/coro/start.hpp` (`start`),
+`vtr/coro/fixed_frames.hpp` (`fixed_frames`), `vtr/coro/frame.hpp` (where a frame comes
+from, in order: an `std::allocator_arg` parameter, the object's
+`coroutine_frame_allocator()`, the default pool), and for what starts tasks itself
+`vtr/coro/detached.hpp` (`start_detached`, `make_detached`, `detached_hook`). Each
+header's comments are the reference.
 
 Examples: `examples/coro_example.cpp` (a page that waits for two answers at once and then
 for a third), `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
-(frames in memory of the program's own, with a `frame_slots` to copy),
-`examples/coro_errors.cpp` (failures, and an answer that never comes),
-`examples/coro_page_test.cpp` (a test) and `examples/coro_refusals.cpp` (each frame
-refused once).
+(frames in memory of the program's own), `examples/coro_errors.cpp` (failures, and an
+answer that never comes), `examples/coro_page_test.cpp` (a test) and
+`examples/coro_refusals.cpp` (each frame refused once).
 
 Untrusted input: none.
 Footprint gate: `coro_footprint`.
@@ -50,6 +55,12 @@ Footprint gate: `coro_footprint`.
 - `include/vtr/coro/join.hpp`: what a call that waits for several tasks is built from
   (`join_row`, `join_one`), for `when_all` here and the executor's `when_all` and races;
   `nothing`, the result of a task that returns none.
+- `include/vtr/coro/callback.hpp`: `callback`, its `callback_done`, and what
+  `exec::callback` shares with it.
+- `src/callback.cpp`: the table of waits that a `callback_done` is looked up in, one for
+  each thread or core.
+- `include/vtr/coro/start.hpp`: `start`, with and without a handler and an allocator.
+- `include/vtr/coro/fixed_frames.hpp`: `fixed_frames`, slots for frames.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
   the starter that ends a chain with no header, and the panic for an exception that
   leaves a detached task.
@@ -58,7 +69,7 @@ Footprint gate: `coro_footprint`.
 - `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
   counts its calls (the frames in use, the most at once, the largest) and can refuse
   frames, and whether the build elides awaited frames.
-- `examples/event_loop.hpp`: the event loop and the awaitable that the examples share.
+- `examples/event_loop.hpp`: the event loop and the question that the examples share.
 
 ## Ownership, cancellation, allocation
 
@@ -74,18 +85,23 @@ Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,
 never as an exception.
 
-What allocates is frames only, from the allocator given, else the default pool. Something
-given that is no `alloc::allocator` is a compile error that names what it lacks. An
-`alloc::arena` is refused so: it frees nothing before all of it, so every child a request
-awaits would stay in it to the request's end, where the pool reuses one block for all, and
-a frame destroyed after the arena's release would be read there. A coroutine passes its
-allocator on to its children by type, or a single-instance pool over it
-(`alloc::single_instance_over<A>`) to a child called in a loop. `when_all`'s wrapper
-frames come from the default pool, or from the memory that
-`when_all(std::allocator_arg, frames, ...)` names, whatever the tasks name; a detached
-starter's always comes from the default pool. The default pool takes its memory from the
-platform's pages, whose source `vtr::coro` links in a hosted program, through
-`vtr::allocators`.
+A `callback` wait lies in the awaiting frame, and a `callback_done` refers to it by number
+only, so it may outlive the wait. What `begin` returned runs once when the wait ends
+without an answer. Memory of the frame that `begin` lent to its source is the program's to
+take back there.
+
+What allocates is frames, from the allocator given, else the default pool, and the table
+behind `callback` when more than 32 are awaited at once on a thread. Something given that
+is no `alloc::allocator` is a compile error that names what it lacks. An `alloc::arena` is
+refused so: it frees nothing before all of it, so every child a request awaits would stay
+in it to the request's end, where the pool reuses one block for all, and a frame destroyed
+after the arena's release would be read there. A coroutine passes its allocator on to its
+children by type, or a single-instance pool over it (`alloc::single_instance_over<A>`) to
+a child called in a loop. `when_all`'s wrapper frames come from the default pool, or from
+the memory that `when_all(std::allocator_arg, frames, ...)` names, whatever the tasks
+name, and `start`'s in the same way; a `start_detached`'s always comes from the default
+pool. The default pool takes its memory from the platform's pages, whose source
+`vtr::coro` links in a hosted program, through `vtr::allocators`.
 
 ### Errors
 
@@ -94,10 +110,12 @@ coro throws one failure of its own, and carries what a task's body lets escape (
 
 - The call that makes a coroutine throws `out_of_space` (`no_space`) when its frame's
   allocator refuses (decision 0124); nothing of the coroutine ran, and its by-value
-  arguments are destroyed in the unwinding. A detached starter's refusal is a value
-  instead: `make_detached` returns a null handle and `start_detached` false, the task
-  destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's frame
-  is refused: no child has run, and every task and the wrappers already made are freed.
+  arguments are destroyed in the unwinding. `start` throws the same when the frame around
+  the task is refused; the task never ran and is gone. `start_detached`'s refusal is a
+  value instead: `make_detached` returns a null handle and `start_detached` false, the
+  task destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's
+  frame is refused: no child has run, and every task and the wrappers already made are
+  freed.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -105,6 +123,14 @@ coro throws one failure of its own, and carries what a task's body lets escape (
 - `when_all` keeps the first child's exception, waits for every child, then rethrows it;
   later ones are released unseen, and so are the results of the others. It owns no
   cancellation source, so the other children run on; `exec::when_all` stops them.
+- `co_await callback(...)` throws what `done.fail` was given, what `begin` throws, and
+  `out_of_space` (`no_space`), with `begin` not called, when its table cannot grow. It also
+  throws what making the answer from the arguments of `done(...)` threw: `done` catches
+  that, a conversion boundary, since the task waits for it and the source could do nothing
+  about it. `done` throws nothing.
+- A started task's exception goes to `start`'s handler. It panics as below when there is
+  none, when the handler takes a `std::exception` and it is not one, and when the handler
+  throws.
 - A detached task's exception goes to its hook's `on_failure`; with none it panics:
   "exception escaped the detached task NAME (TYPE)". The starters, `final_suspend` and
   the hooks are `noexcept`, so nothing reaches the executor loop.
@@ -134,6 +160,12 @@ nothing walks it in a program without throw-trace's capture.
   one. Each task's promise holds one `exception_ptr` (a pointer). `coro_cost` prints the
   bytes and the allocations of five small coroutines, and `coro_cost_runs` holds them on
   both compilers.
+- `start`'s frame has 64 bytes with GCC (debug) and 40 with Clang (optimized), and the
+  handler's. A coroutine that does nothing but await one `callback<int>` has 160 and 112
+  (`tools/frames/frames.py list`, `coro_start_test` and `coro_callback_test`).
+- `callback`'s table has 32 places of 16 bytes for each thread, or each core in an image,
+  and doubles from there. A program that awaits none links none of it. A place is retired
+  after 2^32 uses, so no number comes twice.
 - Frame sizes are the compiler's: an optimizing Clang elides callee frames into the
   caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC
   makes several small ones. `task` is `VTR_CORO_AWAIT_ELIDABLE`
@@ -153,11 +185,11 @@ nothing walks it in a program without throw-trace's capture.
   So two exceptions held across suspensions while a third propagates fill the pool; one
   more panics ("exception pool exhausted"). Hosted builds use the toolchain's runtime,
   which allocates.
-- Pay-for-use: headers and one out-of-line function. Its own code has no global state and
-  no atomics; the default pool it takes frames from has per-CPU state (`allocators`). The
-  async frame header costs no word in a task's promise (its two members are what the
-  promise held before), and a detached starter and a `when_all` child have none, so their
-  frames and code are as they were without the chain (`coro_frames`).
+- Pay-for-use: headers, one out-of-line function and `callback`'s table, which is the only
+  global state. There are no atomics; the default pool it takes frames from has per-CPU
+  state (`allocators`). The async frame header costs no word in a task's promise (its two
+  members are what the promise held before), and a detached starter and a `when_all` child
+  have none, so their frames and code are as they were without the chain (`coro_frames`).
 
 ## Known hazards
 
@@ -166,8 +198,8 @@ nothing walks it in a program without throw-trace's capture.
   arguments or has constraints that are not met is a compile error, found by deriving from
   the class: so it is also missed in a union and where the virtual destructor is private,
   and a class that is not final but whose virtual destructor is does not compile (make the
-  class final). A class template whose allocator is there only for some arguments returns an
-  `alloc::default_pool` for the others, under `if constexpr`, in place of a `requires`.
+  class final). A class template whose allocator is there only for some arguments returns
+  an `alloc::default_pool` for the others, under `if constexpr`, in place of a `requires`.
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
   with one compiler does not hold for the other (`counting_frames` measures either).
@@ -191,7 +223,11 @@ nothing walks it in a program without throw-trace's capture.
   connections). A detached starter's frame is taken without a throw. Protocol limits
   (connections, request heads) bound how many frames a composition holds.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
-  address, as does a class that keeps it (`held_allocator`).
+  address, as does a class that keeps it (`held_allocator`). `fixed_frames` panics when it
+  goes first.
+- **A `done` belongs to the thread that awaits.** Its number is one in that thread's
+  table: called on another thread, or core, it is dropped or answers another wait. Hand
+  the answer to the right thread first (`exec::interrupt_source` from an interrupt).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
   keeps the `exception_ptr` across a suspension holds one of four slots for that long
   (Limits and frames): record the code, not the exception.
@@ -201,7 +237,8 @@ nothing walks it in a program without throw-trace's capture.
 - Generators and async generators (no `co_yield`).
 - `when_all` over a range of tasks, whose number is known only when it runs:
   `exec::with_scope` starts them in a loop.
-- A ready-made allocator that keeps frames in a buffer of a fixed size.
+- An owner for a started task that gives it up: `make_detached`'s handle does, and dangles
+  once the task has ended.
 - Cancellation built into tasks (passed explicitly, above), and time limits.
 - Moving a suspended task, or its stored exception, to another core.
 
@@ -211,9 +248,14 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
-- `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes early.
-- `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is said.
-- `coro_refused_test`: the default pool empty under `when_all` and a detached start.
+- `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
+  early.
+- `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
+  said.
+- `coro_callback_test` (12 cases): answers, failures, late calls, a place used again.
+- `coro_start_test` (7 cases): the handler, a refused frame, and `fixed_frames`.
+- `coro_refused_test` (3 cases): no memory under `when_all`, `callback` and a detached
+  start.
 - `coro_refuse_nth_test` (3 cases): each frame of a call refused in its turn, through
   `vtr/allocators/testing/refuse_nth.hpp`.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):

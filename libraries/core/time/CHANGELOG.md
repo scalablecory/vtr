@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `text` (`text.hpp`): a duration to print, `2.500 ms` as `log` writes it, and from a minute
+  on `26 min 30 s` (decision 0252). The library now needs `charconv`, for this header alone.
+- `timer_queue<T>` (`timer_queue.hpp`): a `timer_heap` that gives back a `T`, shows its
+  `first()`, and has an entry due at another time with `move`. `timer_heap` stays as it is,
+  with a `first()` too.
 - Lengths as they are said (decision 0252): `12_min`, `2_h`, `30_s`, `250_ms`, `10_us`,
   `50_ns`, whole numbers worked out by the compiler, after `using namespace vtr`; and
   `minutes()` and `hours()`. A literal with a fraction or beyond a duration's range does

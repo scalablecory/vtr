@@ -123,8 +123,8 @@ class Request(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length))
         if site.report is None:
             site.report = body
+        site.reported.set()  # before the answer: whoever has that may ask whether it is done
         self.answer(204)
-        site.reported.set()
 
 
 def run(mounts, page, timeout, visit, attempts=6):

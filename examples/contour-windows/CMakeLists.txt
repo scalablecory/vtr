@@ -3,6 +3,16 @@ vtr_require(audio-effect-windows) # which brings vtr_audio_effect
 vtr_audio_effect(NAME contour_effect SOURCES contour_effect.cpp VERSION 0.1 DEPS contour)
 vtr_test(NAME contour_windows_test SOURCES contour_windows_test.cpp
   DEPS audio-effect-windows contour)
-if(TARGET contour_windows_test)
-  add_dependencies(contour_windows_test contour_effect)
+vtr_test(NAME contour_command_test SOURCES contour_command_test.cpp contour_command.cpp
+  DEPS audio-effect-windows contour)
+foreach(user IN ITEMS contour_windows_test contour_command_test)
+  if(TARGET ${user})
+    add_dependencies(${user} contour_effect)
+  endif()
+endforeach()
+# contour.exe. Its test asks for the help alone: `status` would print this computer's outputs.
+vtr_example(NAME contour SOURCES contour.cpp contour_command.cpp
+  DEPS audio-effect-windows contour OUTPUT contour_help.out ARGS help)
+if(TARGET contour)
+  target_link_options(contour PRIVATE -municode) # it begins at wmain
 endif()

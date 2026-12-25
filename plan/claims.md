@@ -192,16 +192,20 @@ Claude's reading, the protocol both leads follow:
     colors in both modes. Coming soon: two members of a set that are one color become an
     error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
-- **PC lead, 12m: how a program starts, waits and stops** (2026-12-25):
-  `libraries/core/coro`, `sync` and `time`, and `libraries/io/executor`: the calls that
-  their guides ask for, decision 0252 first. Additions beside what is there: no call that
-  your files use changes or goes without a question here, and `hello_web`'s size is
-  measured. Not `log`.
-- **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
-  `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
+- **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
+  `libraries/net/uri`, `field-coding` and `web-json`: the calls that their guides ask for,
+  decision 0255 first. Additions beside what is there: no call that `http`, `web` or
+  hello-web uses changes or goes without a question here.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. The rest of 13d stays
-  free. The next free decision number is 0255.
+  free. The next free decision number is 0257.
+- **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
+  `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
+  `allocators-hosted`, `hal/windows/allocators-windows`, and new, a ready heap for Windows
+  (a component `gheap-windows` in `hal/windows/`): the calls that their guides ask for,
+  decision 0256 first. Additions beside what is there; where a call must change (a
+  generator that is not copied in silence), its uses in your components are changed as
+  forced additions and told here. Not `log`, yours.

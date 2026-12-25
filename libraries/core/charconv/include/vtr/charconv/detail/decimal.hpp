@@ -30,7 +30,7 @@ struct decimal {
   int nd = 0;
   int dp = 0;
   // The most digits kept, at most `capacity`: fewer make every shift cheaper and the
-  // value a lower bound of the exact one (to_double.cpp's first attempt).
+  // value a lower bound of the exact one (exact_bits.cpp's first attempt).
   int limit = capacity;
   // Non-zero digits were dropped past `limit`: the value is a little over the digits.
   bool truncated = false;

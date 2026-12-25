@@ -511,8 +511,9 @@ gains checks and conventions while you work), then:
 
 ## Your report
 
-The lead reads only your final message: make it complete and checkable. Copy every number
-from the file that records it, with that file's labels, not from memory.
+The lead reads only your final message: make it complete and checkable. Copy every number,
+here and in a README, a record, a comment or a changelog, from the file that records it,
+with that file's labels, never from memory; one whose run has not ended is not written.
 
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;

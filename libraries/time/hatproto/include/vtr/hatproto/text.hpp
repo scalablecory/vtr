@@ -158,10 +158,7 @@ public:
   constexpr void comma() noexcept { ch(','); }
   // `v` in decimal with at least `min_digits` digits (1 to 20), zeros in front.
   constexpr void uint(std::uint64_t v, int min_digits = 1) noexcept {
-    char d[charconv::max_integer_chars<std::uint64_t>];
-    const std::size_t n = charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));
-    for (std::size_t i = 0; i < n; ++i)
-      ch(d[i]);
+    str(charconv::digits(v, min_digits));
   }
   constexpr void hex32(std::uint32_t v) noexcept {
     for (int s = 28; s >= 0; s -= 4)

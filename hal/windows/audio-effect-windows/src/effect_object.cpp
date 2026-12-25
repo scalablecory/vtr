@@ -7,7 +7,6 @@
 #include <span>
 
 namespace vtr::audio_effect::windows {
-constinit std::atomic<long> alive{0};
 using host::the_effect;
 
 namespace {
@@ -22,11 +21,18 @@ bool same_sound(const wave_format& a, const wave_format& b) noexcept {
 
 effect_object::effect_object(IUnknown* outer)
     : inner_(*this), outer_(outer != nullptr ? outer : &inner_), id_(guid_of(the_effect.id)),
-      now_(the_effect.dials) {
+      now_(the_effect.dials), played_(now_.knobs) {}
+effect_object::~effect_object() { drop(); }
+
+void* effect_object::operator new(std::size_t bytes) {
+  void* const at = VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  if (at == nullptr)
+    throw std::bad_alloc(); // NOLINT: what the standard library throws for it
   ++alive;
+  return at;
 }
-effect_object::~effect_object() {
-  drop();
+void effect_object::operator delete(void* at) noexcept {
+  VirtualFree(at, 0, MEM_RELEASE);
   --alive;
 }
 
@@ -55,9 +61,17 @@ HRESULT effect_object::find(REFIID iid, void** out) noexcept {
   return S_OK;
 }
 
-void effect_object::log(APO_LOG_LEVEL level, const char* what, DWORD code) const noexcept {
-  if (log_)
-    log_->ApoLog(level, L"%hs: %hs (0x%08lx)", the_effect.about.name, what, code);
+void lines_to_log::write(IAudioProcessingObjectLoggingService* to) const noexcept {
+  for (std::size_t i = 0; to != nullptr && i < count_; ++i)
+    to->ApoLog(all_[i].level, L"%hs: %hs (0x%08lx)", the_effect.about.name, all_[i].what,
+               all_[i].code);
+}
+
+effect_object::engine_faces effect_object::faces() const noexcept {
+  const holding held(lock_);
+  if (stage_ != stage::ready)
+    return {};
+  return {.device = parts_.device.get(), .store = parts_.store.get(), .log = parts_.log.get()};
 }
 
 HRESULT effect_object::GetLatency(HNSTIME* time) noexcept {
@@ -108,31 +122,42 @@ HRESULT effect_object::Initialize(UINT32 size, BYTE* data) noexcept {
   }
   {
     const holding held(lock_);
-    if (initialized_)
+    if (stage_ != stage::fresh)
       return APOERR_ALREADY_INITIALIZED;
-    initialized_ = true;
-    // The structures of older Windows have other sizes, and no store: the effect then plays
-    // as it is at first.
-    if (size == sizeof(APOInitSystemEffects3)) {
-      APOInitSystemEffects3 system;
-      std::memcpy(&system, data, sizeof system);
-      if (const HRESULT got = take_system(system); FAILED(got))
-        log(APO_LOG_LEVEL_WARNING, "this output has no stored settings", static_cast<DWORD>(got));
+    stage_ = stage::starting;
+  }
+  engine_parts parts;
+  // The structures of older Windows have other sizes, and no store: the effect then plays as it
+  // is at first.
+  if (size == sizeof(APOInitSystemEffects3)) {
+    APOInitSystemEffects3 system;
+    std::memcpy(&system, data, sizeof system);
+    if (const HRESULT got = take_system(system, parts); FAILED(got)) {
+      lines_to_log lines;
+      lines.add(APO_LOG_LEVEL_WARNING, "this output has no stored settings",
+                static_cast<DWORD>(got));
+      lines.write(parts.log.get());
     }
   }
-  reload();
+  {
+    const holding held(lock_);
+    parts_ = std::move(parts);
+    stage_ = stage::ready;
+  }
+  (void)reload();
   return S_OK;
 }
 
-// Keeps what a later call needs of the engine: the log, the output, and its store.
-HRESULT effect_object::take_system(const APOInitSystemEffects3& from) noexcept {
+// Gets what a later call needs of the engine: the log, the output, and its store.
+HRESULT effect_object::take_system(const APOInitSystemEffects3& from,
+                                   engine_parts& to) const noexcept {
   if (from.pServiceProvider != nullptr)
     (void)from.pServiceProvider->QueryService(
-        logging_service, __uuidof(IAudioProcessingObjectLoggingService), log_.any());
+        logging_service, __uuidof(IAudioProcessingObjectLoggingService), to.log.any());
   if (from.pDeviceCollection == nullptr)
     return E_POINTER;
   if (const HRESULT got =
-          from.pDeviceCollection->Item(from.nSoftwareIoDeviceInCollection, device_.out());
+          from.pDeviceCollection->Item(from.nSoftwareIoDeviceInCollection, to.device.out());
       FAILED(got))
     return got;
   PROPVARIANT whose;
@@ -140,8 +165,8 @@ HRESULT effect_object::take_system(const APOInitSystemEffects3& from) noexcept {
   whose.vt = VT_CLSID;
   GUID id = id_;
   whose.puuid = &id; // ours: it is not to be cleared
-  return device_->Activate(__uuidof(IAudioSystemEffectsPropertyStore), CLSCTX_INPROC_SERVER, &whose,
-                           store_.any());
+  return to.device->Activate(__uuidof(IAudioSystemEffectsPropertyStore), CLSCTX_INPROC_SERVER,
+                             &whose, to.store.any());
 }
 
 HRESULT effect_object::IsInputFormatSupported(IAudioMediaType* other, IAudioMediaType* asked,
@@ -154,7 +179,8 @@ HRESULT effect_object::IsInputFormatSupported(IAudioMediaType* other, IAudioMedi
     return APOERR_FORMAT_NOT_SUPPORTED;
   if (other != nullptr) {
     const auto side = read_media_type(other);
-    if (!side || !side->float32 || !same_sound(*side, *is))
+    // Floats beside a side that is none are refused: they are already what would be offered.
+    if (!side || !same_sound(*side, *is) || (is->float32 && !side->float32))
       return APOERR_FORMAT_NOT_SUPPORTED;
   }
   if (is->float32) {
@@ -182,15 +208,28 @@ HRESULT effect_object::LockForProcess(UINT32 ins, APO_CONNECTION_DESCRIPTOR** in
     return APOERR_NUM_CONNECTIONS_INVALID;
   if (in[0] == nullptr || out[0] == nullptr)
     return E_POINTER;
+  const auto from = read_media_type(in[0]->pFormat), to = read_media_type(out[0]->pFormat);
+  // What was stored before the format is locked plays from the first sample, also when nobody
+  // told of it.
+  (void)reload();
+  lines_to_log lines;
+  const HRESULT got =
+      lock_format(from, to, in[0]->u32MaxFrameCount, out[0]->u32MaxFrameCount, lines);
+  lines.write(faces().log);
+  return got;
+}
+
+HRESULT effect_object::lock_format(const std::optional<wave_format>& from,
+                                   const std::optional<wave_format>& to, UINT32 most_in,
+                                   UINT32 most_out, lines_to_log& lines) noexcept {
   const holding held(lock_);
-  if (!initialized_)
+  if (stage_ != stage::ready)
     return APOERR_NOT_INITIALIZED;
   if (channels_ != 0)
     return APOERR_APO_LOCKED;
-  const auto from = read_media_type(in[0]->pFormat), to = read_media_type(out[0]->pFormat);
   if (!from || !to || !from->float32 || !to->float32 || !same_sound(*from, *to))
     return APOERR_INVALID_CONNECTION_FORMAT;
-  if (out[0]->u32MaxFrameCount < in[0]->u32MaxFrameCount)
+  if (most_out < most_in)
     return APOERR_INVALID_OUTPUT_MAXFRAMECOUNT;
 
   locked_pages pages(the_effect.bytes);
@@ -204,20 +243,23 @@ HRESULT effect_object::LockForProcess(UINT32 ins, APO_CONNECTION_DESCRIPTOR** in
     return made;
   rate_ = from->rate;
   channels_ = from->channels;
+  most_frames_ = most_in;
+  code_.emplace();
+  const DWORD mine = lock_pages(this, sizeof *this);
+  if (const DWORD why = mine != 0 ? mine : pages.lock_error(); why != 0)
+    lines.add(APO_LOG_LEVEL_WARNING, "its memory may be paged out", why);
+  if (locked_code::lock_error() != 0)
+    lines.add(APO_LOG_LEVEL_WARNING, "its code may be paged out", locked_code::lock_error());
   if (FAILED(made)) {
-    log(APO_LOG_LEVEL_ERROR, "the effect threw: sound passes unchanged");
+    lines.add(APO_LOG_LEVEL_ERROR, "the effect threw: sound passes unchanged");
     refused_ = true;
     signal_lists();
     return S_OK;
   }
-  code_.emplace();
-  if (pages.lock_error() != 0)
-    log(APO_LOG_LEVEL_WARNING, "its memory may be paged out", pages.lock_error());
-  if (locked_code::lock_error() != 0)
-    log(APO_LOG_LEVEL_WARNING, "its code may be paged out", locked_code::lock_error());
   pages_ = std::move(pages);
+  std::ranges::copy(now_.knobs, played_.begin());
   if (const audio::refusal* why = the_effect.refused(pages_.at()); why != nullptr) {
-    log(APO_LOG_LEVEL_WARNING, describe(*why));
+    lines.add(APO_LOG_LEVEL_WARNING, describe(*why));
     refused_ = true;
   }
   LARGE_INTEGER ticks{}; // a second
@@ -241,7 +283,9 @@ void effect_object::drop() noexcept {
   if (room_ != nullptr)
     the_effect.end(room_);
   room_ = nullptr;
-  channels_ = 0;
+  if (std::exchange(channels_, 0) != 0)
+    VirtualUnlock(this, sizeof *this);
+  most_frames_ = 0;
   late_ticks_ = 0;
   pages_ = {};
   code_.reset();
@@ -255,19 +299,23 @@ void effect_object::APOProcess(UINT32 ins, APO_CONNECTION_PROPERTY** in, UINT32 
     return;
   const APO_CONNECTION_PROPERTY& from = *in[0];
   APO_CONNECTION_PROPERTY& to = *out[0];
-  to.u32ValidFrameCount = from.u32ValidFrameCount;
+  // Neither buffer is longer than what was agreed, whatever the engine says now.
+  const UINT32 frames = std::min(from.u32ValidFrameCount, most_frames_);
+  to.u32ValidFrameCount = frames;
   if (from.u32Signature == APO_CONNECTION_PROPERTY_V2_SIGNATURE &&
-      to.u32Signature == APO_CONNECTION_PROPERTY_V2_SIGNATURE)
+      to.u32Signature == APO_CONNECTION_PROPERTY_V2_SIGNATURE) {
     // When the first frame was to play: what comes out went in earlier by the delay.
+    const UINT64 when = reinterpret_cast<const APO_CONNECTION_PROPERTY_V2&>(from).u64QPCTime;
     reinterpret_cast<APO_CONNECTION_PROPERTY_V2&>(to).u64QPCTime =
-        reinterpret_cast<const APO_CONNECTION_PROPERTY_V2&>(from).u64QPCTime - late_ticks_;
+        when - std::min(when, late_ticks_);
+  }
   if (from.u32BufferFlags == BUFFER_INVALID) {
     to.u32BufferFlags = BUFFER_INVALID; // there is no sound to read
     return;
   }
   bool silent = from.u32BufferFlags == BUFFER_SILENT;
   const std::span<float> sound(reinterpret_cast<float*>(to.pBuffer),
-                               std::size_t{from.u32ValidFrameCount} * channels_);
+                               std::size_t{frames} * channels_);
   if (!silent && from.pBuffer != to.pBuffer)
     std::memcpy(sound.data(), reinterpret_cast<const void*>(from.pBuffer), sound.size_bytes());
   if (room_ != nullptr)
@@ -344,71 +392,95 @@ HRESULT effect_object::GetControllableSystemEffectsList(AUDIO_SYSTEMEFFECT** out
 }
 
 HRESULT effect_object::SetAudioSystemEffectState(GUID id, AUDIO_SYSTEMEFFECT_STATE state) noexcept {
-  if (id != id_)
+  if (id != id_ || (state != AUDIO_SYSTEMEFFECT_STATE_ON && state != AUDIO_SYSTEMEFFECT_STATE_OFF))
     return E_INVALIDARG;
   const bool on = state == AUDIO_SYSTEMEFFECT_STATE_ON;
-  IAudioSystemEffectsPropertyStore* store = nullptr;
   {
     const holding held(lock_);
-    store = store_.get(); // set once, by `Initialize`, and kept until the end
+    if (!can_run()) // as `canSetState` says
+      return HRESULT_FROM_WIN32(ERROR_INVALID_STATE);
   }
-  // The store first, and without the lock: Windows may tell of the change at once.
-  if (store != nullptr) {
+  if (IAudioSystemEffectsPropertyStore* const store = faces().store; store != nullptr) {
     const change one{.key = on_key, .value = on ? 1.0 : 0.0, .is_switch = true};
     if (const HRESULT wrote = write_settings(*store, id_, {&one, 1}); FAILED(wrote))
       return wrote;
-  }
-  return guarded([&] {
-    const holding held(lock_);
-    if (now_.on == on)
+    // Not simply `on`: a program may have stored another value since.
+    if (SUCCEEDED(reload()))
       return S_OK;
+  }
+  lines_to_log lines;
+  const HRESULT got = guarded([&] {
+    const holding held(lock_);
     settings_state to = now_;
     to.on = on;
-    turn_to(std::move(to));
+    newest_read_ = ++reads_;
+    if (const char* why = turn_to(std::move(to)); why != nullptr)
+      lines.add(APO_LOG_LEVEL_WARNING, why);
     return S_OK;
   });
+  lines.write(faces().log);
+  return got;
 }
 
-const char* effect_object::tell(const settings_state& to) {
-  if (room_ == nullptr || refused_)
-    return nullptr; // the next lock begins with it
+const char* effect_object::tell(const host::standing& to) noexcept {
   try {
-    const auto why = the_effect.turn(room_, to.standing());
+    const auto why = the_effect.turn(room_, to);
     return why ? describe(*why) : nullptr;
   } catch (const std::bad_alloc&) {
-    throw;
+    return "there was no memory to turn a knob";
   } catch (...) {
     return "the effect threw";
   }
 }
 
-void effect_object::turn_to(settings_state&& to) {
-  if (const char* why = tell(to); why != nullptr) {
-    log(APO_LOG_LEVEL_WARNING, why);
-    // The knobs stay, and what is beside them still counts: above all, off.
-    to.knobs = now_.knobs;
-    if (tell(to) != nullptr)
-      return;
-  }
+const char* effect_object::turn_to(settings_state&& to) noexcept {
   const bool shown = shown_on();
-  now_ = std::move(to);
+  now_ = std::move(to); // whatever can be heard now: the next lock begins with it
+  const char* why = nullptr;
+  if (room_ != nullptr && !refused_) {
+    why = tell(now_.standing());
+    if (why == nullptr) {
+      std::ranges::copy(now_.knobs, played_.begin());
+    } else {
+      // The knobs stay, and what is beside them still counts: above all, off. It takes no
+      // memory (`running::turn`).
+      host::standing beside = now_.standing();
+      beside.knobs = played_;
+      (void)tell(beside);
+    }
+  }
   if (shown != shown_on())
     signal_lists();
+  return why;
 }
 
-void effect_object::reload() noexcept {
-  const holding held(lock_);
-  if (!store_)
-    return;
+HRESULT effect_object::reload() noexcept {
+  const engine_faces theirs = faces();
+  if (theirs.store == nullptr)
+    return S_FALSE;
+  lines_to_log lines;
   const HRESULT read = guarded([&] {
+    std::uint64_t mine = 0;
+    {
+      const holding held(lock_);
+      mine = ++reads_;
+    }
     settings_state to(the_effect.dials);
-    const HRESULT got = read_settings(*store_, id_, the_effect.dials, to);
-    if (SUCCEEDED(got))
-      turn_to(std::move(to));
-    return got;
+    if (const HRESULT got = read_settings(*theirs.store, id_, the_effect.dials, to); FAILED(got))
+      return got;
+    const holding held(lock_);
+    if (mine < newest_read_)
+      return S_OK; // one that began later was faster
+    newest_read_ = mine;
+    if (const char* why = turn_to(std::move(to)); why != nullptr)
+      lines.add(APO_LOG_LEVEL_WARNING, why);
+    return S_OK;
   });
   if (FAILED(read))
-    log(APO_LOG_LEVEL_WARNING, "the stored settings cannot be used", static_cast<DWORD>(read));
+    lines.add(APO_LOG_LEVEL_WARNING, "the stored settings cannot be used",
+              static_cast<DWORD>(read));
+  lines.write(theirs.log);
+  return read;
 }
 
 HRESULT effect_object::GetApoNotificationRegistrationInfo(APO_NOTIFICATION_DESCRIPTOR** out,
@@ -417,8 +489,8 @@ HRESULT effect_object::GetApoNotificationRegistrationInfo(APO_NOTIFICATION_DESCR
     return E_POINTER;
   *out = nullptr;
   *count = 0;
-  const holding held(lock_);
-  if (!store_)
+  const engine_faces theirs = faces();
+  if (theirs.store == nullptr)
     return S_OK; // nothing can change
   auto* const one = static_cast<APO_NOTIFICATION_DESCRIPTOR*>(
       CoTaskMemAlloc(sizeof(APO_NOTIFICATION_DESCRIPTOR)));
@@ -426,16 +498,17 @@ HRESULT effect_object::GetApoNotificationRegistrationInfo(APO_NOTIFICATION_DESCR
     return E_OUTOFMEMORY;
   *one = {};
   one->type = APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE;
-  one->audioSystemEffectsPropertyChange = {.device = device_.get(), .propertyStoreContext = id_};
-  device_->AddRef(); // the caller's
+  one->audioSystemEffectsPropertyChange = {.device = theirs.device, .propertyStoreContext = id_};
+  theirs.device->AddRef(); // the caller's
   *out = one;
   *count = 1;
+  (void)reload(); // nobody told of what was stored since `Initialize`
   return S_OK;
 }
 
 void effect_object::HandleNotification(APO_NOTIFICATION* what) noexcept {
   if (what != nullptr && what->type == APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE &&
       what->audioSystemEffectsPropertyChange.propertyStoreContext == id_)
-    reload();
+    (void)reload();
 }
 } // namespace vtr::audio_effect::windows

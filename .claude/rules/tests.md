@@ -66,6 +66,13 @@ to 4). This file is how tests are written here.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
+- A rule with "no", "every" or "all" gets the list of its things before its tests, and a
+  case for each: mutants change what is there and do not find what is missing. For counted
+  objects that leave a component, each is tested as the last one held.
+- A stand-in for a system refuses what that system is documented to refuse. A rule about a
+  finished file is tested on the file, not on the options that made it.
+- A review's repro becomes a case that is seen to fail on the old code before the fix.
+- A template that keeps a caller's T is tested with one whose constructor and move throw.
 - A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
   whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
   changes, though its own lines did not.

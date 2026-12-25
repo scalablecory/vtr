@@ -20,8 +20,8 @@ inline std::optional<wave_format> read_media_type(IAudioMediaType* type) noexcep
 }
 
 // 32-bit floats of the rate and channels of another format: what an effect offers instead of
-// one that it does not take. Lives on the heap, by its count.
-class float_media_type final : public IAudioMediaType {
+// one that it does not take. Lives on the heap, by its count, and the DLL as long as it does.
+class float_media_type final : public IAudioMediaType, public counts_as_alive {
 public:
   explicit float_media_type(const wave_format& like) noexcept {
     const auto bytes = float32_format(like);
