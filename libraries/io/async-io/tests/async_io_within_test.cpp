@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -307,6 +308,109 @@ TEST_CASE("within: a task is a call too, and what it throws passes through") {
   op.end(canceled());
   CHECK(got.threw);
   CHECK_EQ(time.armed.size(), 0u);
+}
+
+namespace {
+// Takes a bool or an optional as it comes.
+template <class R>
+task<R> given(hand_operation<R>& op, cancel_token stop) {
+  co_return co_await op.start(stop);
+}
+task<void> waits(hand_operation<int>& op, cancel_token stop) { (void)co_await op.start(stop); }
+task<void> limited_void(hand_time& time, hand_operation<int>& op, seen<bool>& out,
+                        cancel_token program = {}) {
+  try {
+    out.result = co_await io::within(time, limit, program,
+                                     [&](cancel_token stop) { return waits(op, stop); });
+  } catch (const std::runtime_error&) {
+    out.threw = true;
+  }
+  out.done = true;
+}
+} // namespace
+
+TEST_CASE("within: a bool and an optional come as the call gave them, at the limit too") {
+  for (const bool says : {false, true}) {
+    hand_time time;
+    hand_operation<bool> valve;
+    seen<bool> opened;
+    start_detached([](hand_time& t, hand_operation<bool>& o, seen<bool>& out) -> task<void> {
+      out.result = co_await io::within(t, limit, [&](cancel_token stop) { return given(o, stop); });
+      out.done = true;
+    }(time, valve, opened));
+    time.advance(limit);
+    CHECK(valve.asked_to_stop);
+    CHECK(!opened.done);
+    valve.end(says);
+    REQUIRE(opened.done);
+    CHECK_EQ(opened.result, says);
+
+    using maybe = std::optional<int>;
+    hand_operation<maybe> gauge;
+    seen<maybe> level;
+    start_detached(limited(time, gauge, level));
+    time.advance(limit);
+    gauge.end(says ? maybe(3) : maybe());
+    REQUIRE(level.done);
+    CHECK(level.result == (says ? maybe(3) : maybe()));
+  }
+}
+
+TEST_CASE("within: a call that returns nothing gives whether it ended without being asked") {
+  hand_time time;
+  hand_operation<int> op;
+  seen<bool> in_time;
+  start_detached(limited_void(time, op, in_time));
+  op.end(0);
+  REQUIRE(in_time.done);
+  CHECK(in_time.result);
+
+  seen<bool> late;
+  late.result = true;
+  start_detached(limited_void(time, op, late));
+  time.advance(limit);
+  CHECK(!late.done);
+  op.end(0);
+  REQUIRE(late.done);
+  CHECK(!late.result);
+
+  cancel_source program;
+  seen<bool> stopped;
+  stopped.result = true;
+  start_detached(limited_void(time, op, stopped, program.token()));
+  program.request_cancel();
+  op.end(0);
+  REQUIRE(stopped.done);
+  CHECK(!stopped.result);
+
+  op.fails = true;
+  seen<bool> failed;
+  start_detached(limited_void(time, op, failed));
+  op.end(0);
+  CHECK(failed.threw);
+}
+
+TEST_CASE("no.hpp: which results are a no") {
+  const auto answers = [](auto result) { return io::is_answer(result); };
+  CHECK(answers(true));
+  CHECK(!answers(false));
+  CHECK(answers(std::optional<bool>(false))); // it holds an answer: false
+  CHECK(!answers(std::optional<bool>()));
+  CHECK(answers(number{0}));
+  CHECK(!answers(number{std::unexpected(io::error::connection_reset)}));
+  CHECK(!answers(canceled()));
+  CHECK(answers(lookup_status::no_such_name)); // the server has answered
+  CHECK(!answers(lookup_status::timed_out));
+  CHECK(!answers(lookup_status::canceled));
+  CHECK(answers(lookup_result{}));
+  CHECK(!answers(lookup_result{.code = lookup_status::timed_out}));
+  CHECK(!answers(io::completion<std::size_t>{std::unexpected(io::error::canceled), {}}));
+  CHECK(answers(0));
+  CHECK(io::can_say_no<bool>);
+  CHECK(io::can_say_no<std::optional<int>>);
+  CHECK(io::can_say_no<number>);
+  CHECK(io::can_say_no<lookup_result>);
+  CHECK(!io::can_say_no<int>);
 }
 
 TEST_CASE("within: a result that can only be moved is moved") {

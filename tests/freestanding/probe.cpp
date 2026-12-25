@@ -34,9 +34,12 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/launch.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/exec/when_any.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
@@ -63,6 +66,34 @@ vtr::task<void> rests(vtr::exec::executor& ex, bool* out) {
       });
   *out = rested.has_value();
 }
+// A whole program on a board's machine, in every shape that vtr/exec has for tasks together.
+vtr::task<bool> looks(vtr::exec::executor& ex, vtr::io::cancel_token stop) {
+  co_return bool(co_await ex.sleep_for(vtr::time::milliseconds(1), stop));
+}
+vtr::task<void> notes(vtr::exec::executor& ex, vtr::io::cancel_token stop, int& count) {
+  const bool seen = co_await looks(ex, stop);
+  count += seen ? 1 : 0;
+}
+vtr::task<int> program(vtr::exec::executor& ex) {
+  const auto look = [&](vtr::io::cancel_token stop) { return looks(ex, stop); };
+  const auto [here, there] = co_await vtr::exec::when_all(look, look);
+  const auto first = co_await vtr::exec::when_any(look, look);
+  const auto answer = co_await vtr::exec::first_answer(look, look);
+  const bool in_time = co_await vtr::io::within(ex, vtr::time::seconds(1), look);
+  int noted = 0;
+  co_await vtr::exec::with_scope([&](vtr::exec::open_scope& scope) {
+    for (int i = 0; i < 3; ++i)
+      scope.start(notes(ex, scope.token(), noted));
+  });
+  const auto [one, two] = co_await vtr::when_all(child(), child());
+  co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two;
+}
+struct board {
+  vtr::time::instant at{};
+  vtr::time::instant now() noexcept { return at; }
+  bool poll() noexcept { return false; }
+  void wait(vtr::time::instant until) noexcept { at = until; }
+};
 
 // A message is two bytes: the least for which a feeder keeps one.
 struct pair_kernel {
@@ -104,6 +135,11 @@ extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;
   vtr::start_detached(rests(ex, &rested));
   return rested;
+}
+
+extern "C" int vtr_freestanding_program() {
+  board machine;
+  return vtr::exec::run(machine, program);
 }
 
 extern "C" int vtr_freestanding_run(vtr::exec::executor& ex) {

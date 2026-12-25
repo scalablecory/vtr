@@ -2652,7 +2652,13 @@ Done:
   so a host-header change builds them all; and `--output PATTERN`, an old output line
   grepped across the twins, `.py` tests, `tools/` drivers, `.out` files and `USAGE.md`
   blocks. A changed host header broke the web app's UEFI images for hours, and console
-  changes broke script tests one at a time. (12g async log, 2026-12-24.)
+  changes broke script tests one at a time. (12g async log, 2026-12-24.) And
+  `--check -p PRESET`: a syntax-only compile of every source that reaches the header, one
+  line for each distinct error, within a time limit. A scratch script did so for headers
+  that most of the tree includes, 939 sources on linux-clang, and found the one caller that
+  broke. (12m a-program-is-its-tasks, 2026-12-25.)
+- [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
+  is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
 - [ ] **N68.** Three from the tools batch 12 self-review (2026-12-25): `commit_checks.py`
   checks the changed mutation specs and those that quote a changed file, not all 270 (50.8
   s at each commit); `mutate.py --quiet` says once a minute how far it is; `merge.py`'s

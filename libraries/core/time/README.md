@@ -6,10 +6,13 @@ Names: target `vtr::time`, include `<vtr/time/...>`, namespace `vtr::time`; in `
 not the `time` area (`libraries/time/`, the timekeeping algorithms; decision 0035).
 
 Monotonic time for every profile: lengths, moments, clocks and the queue of what is due
-next. It is not the date: there is no calendar and no time zone. Header-only,
-freestanding, no `<chrono>`, no allocation. [USAGE.md](USAGE.md) shows it in use.
+next. It is not the date: there is no calendar and no time zone. Freestanding, no
+allocation, and no `<chrono>` in a header; one source, the system's clock, is built for
+programs with a hosted standard library only. [USAGE.md](USAGE.md) shows it in use.
 
 - `duration` and `instant`, signed nanoseconds that saturate instead of overflowing;
+- lengths as they are said, `12_min` and `250_ms`, checked by the compiler;
+- the system's monotonic clock on Linux and Windows;
 - the `clock` concept, and `clock_ref` for code that is not a template;
 - a timer queue whose links live in its nodes, so inserting cannot fail and there is no
   capacity;
@@ -21,10 +24,6 @@ timer), the virtual clock in `simulation`. All pass the clock contract in `async
 (`vtr/io/testing/clock_contract.hpp`). Reading a clock has no failure: `clock` requires
 `now()` to be `noexcept` (decision 0096 items 4 and 15).
 
-API: `vtr/time/time.hpp` (`duration`, `instant`, `clock`, `clock_ref`),
-`vtr/time/timer_heap.hpp` (`timer_heap`, `timer_node`), `vtr/time/tick_scale.hpp`
-(`tick_scale`).
-
 Examples: `examples/time_example.cpp` (an egg timer on the system's clock),
 `examples/time_kitchen.cpp` (a timer queue), `examples/time_blink.cpp` (a timer that
 repeats), `examples/time_board.cpp` (a hardware counter), `examples/time_never.cpp` (the
@@ -32,6 +31,15 @@ ends of time) and `examples/time_egg_test.cpp` (a test with a clock set by hand)
 
 Untrusted input: none.
 Footprint gate: `time_footprint`.
+
+## Files
+
+- `include/vtr/time/time.hpp`: `duration`, `instant`, `clock`, `clock_ref`, and the
+  literals `_ns _us _ms _s _min _h`, seen after `using namespace vtr`.
+- `include/vtr/time/system_clock.hpp`: `system_clock`, for Linux and Windows.
+- `include/vtr/time/timer_heap.hpp`: `timer_heap` and `timer_node`.
+- `include/vtr/time/tick_scale.hpp`: `tick_scale`.
+- `src/system_clock.cpp`: the clock and its sleep, the only source.
 
 ## Ownership, cancellation, allocation
 
@@ -43,7 +51,8 @@ another heap's root, panics (`VTR_ASSERT`); erasing any other node of another he
 only under `VTR_DEBUG_CHECKS`, where `erase` climbs to the node's root (`contains`, up to
 O(n)). Single owner, no synchronization: a heap and its nodes are touched by one executor
 on one core (decision 0093). Arithmetic on `duration` and `instant` saturates instead of
-overflowing (`instant::max()` is "never"). Header-only.
+overflowing (`instant::max()` is "never"). `system_clock` has no state, and any thread may
+use it; its `sleep_until` stops the calling thread.
 
 ## Limits and frames
 A `timer_heap` holds any number of nodes. `insert` and `next` are O(1); `erase` and
@@ -77,6 +86,9 @@ GHz, and a count that does not wrap. No coroutines, no frames, no allocation.
   type taken where floating ones are refused; the heap's order, erase and expiry, 100,000
   nodes with no recursion, and random operation sequences against a sorted reference model
   (`tests/heap_model.hpp`); nodes that cannot be copied or moved; the panics on misuse.
+- `time_system_clock_test` (2 cases): it tells `steady_clock`'s time and sleeps as asked.
+- `time_literals_refused_0` to `_2`: a literal with a fraction, and one too long for a
+  duration, do not compile, and the message says so.
 - `timer_heap_fuzz`: the same model driven by the fuzzer's bytes.
 - `tsc_math_test` (`hal/x86_64`): `tick_scale`'s conversions.
 - The examples' output, compared line for line.

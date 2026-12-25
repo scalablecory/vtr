@@ -7,9 +7,11 @@
 // goes through the platform's event source, never through the executor.
 #pragma once
 
+#include <concepts>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
@@ -52,7 +54,12 @@ struct executor_stats {
 
 class executor {
 public:
+  // The clock, or what has one (a simulated world, a board's machine), outlives the executor.
   explicit executor(time::clock_ref clock) noexcept : clock_(clock) {}
+  template <time::clock Clock>
+    requires(!std::same_as<std::remove_cv_t<Clock>, time::clock_ref> &&
+             !std::same_as<std::remove_cv_t<Clock>, executor>)
+  explicit executor(Clock& clock) noexcept : clock_(clock) {}
   executor(const executor&) = delete;
   executor& operator=(const executor&) = delete;
   // A timer still armed belongs to a task still suspended: it would disarm into freed
@@ -225,6 +232,9 @@ public:
   // False when the starter's frame was refused (out of memory, decision 0124): the task is
   // destroyed unstarted. A caller that hands a task a reference relies on the start being
   // now: the task moves what it was given before its first suspension.
+  // Right for a task that ends by itself and catches what it throws. One that has to be
+  // stopped, or whose failure somebody should hear of, starts in exec::with_scope
+  // (vtr/exec/with_scope.hpp).
   bool spawn(task<void> t, const char* name = nullptr) noexcept {
     ++stats_.live_tasks;
     if (start_detached(std::move(t), &spawn_hook_, name)) [[likely]]

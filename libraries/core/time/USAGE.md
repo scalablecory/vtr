@@ -17,31 +17,21 @@ An egg timer, with the clock of the system:
 // Waits for a very small egg, with the clock of the system.
 #include "egg_timer.hpp"
 
-#include <chrono>
 #include <cstdio>
-#include <thread>
+#include <vtr/time/system_clock.hpp>
 
 using namespace vtr;
 
-// The standard library's clock, as a clock for vtr.
-struct system_clock {
-  time::instant now() noexcept {
-    const auto since = std::chrono::steady_clock::now().time_since_epoch();
-    return {std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()};
-  }
-};
-
 int main() {
-  system_clock clock;
+  time::system_clock clock;
   const time::instant start = clock.now();
-  const egg_timer egg(time::clock_ref(clock), time::milliseconds(30));
+  const egg_timer egg(time::clock_ref(clock), 30_ms);
 
   while (!egg.ready())
-    std::this_thread::sleep_for(std::chrono::nanoseconds(egg.left().ns));
+    clock.sleep_until(clock.now() + egg.left());
 
   const time::duration took = clock.now() - start;
-  std::printf("the egg is ready, and not too early: %s\n",
-              took >= time::milliseconds(30) ? "yes" : "no");
+  std::printf("the egg is ready, and not too early: %s\n", took >= 30_ms ? "yes" : "no");
 }
 ```
 
@@ -68,22 +58,24 @@ private:
 };
 ```
 
-There are two types, and mixing them up does not compile. A `duration` is a length, made
-with `seconds`, `milliseconds`, `microseconds` or `nanoseconds`. An `instant` is a moment
-on one clock. An instant plus a duration is an instant, and the difference of two instants
+There are two types, and mixing them up does not compile. A `duration` is a length. Write
+one as you say it, `30_ms`, `4_min`, with `_ns`, `_us`, `_ms`, `_s`, `_min` or `_h`, after
+`using namespace vtr` or `using namespace vtr::literals`. A number that is in a variable
+goes through a function, from `nanoseconds(n)` to `hours(n)`. An `instant` is a moment on
+one clock. An instant plus a duration is an instant, and the difference of two instants
 is a duration. Both are a whole number of nanoseconds, which you find in `.ns`; a duration
 also has `count_ms()` and `count_us()`. To print seconds with their milliseconds, print
 `count_ms() / 1000` and `count_ms() % 1000`.
 
-All of them take whole numbers. `seconds(0.5)` and `seconds(1) * 0.5` do not compile:
-write `milliseconds(500)`, or `seconds(1) / 2`.
+All of them take whole numbers. `0.5_s`, `seconds(0.5)` and `1_s * 0.5` do not compile:
+write `500_ms`, or `1_s / 2`.
 
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
-them all. If your code uses vtr's Linux I/O, there is one ready, `uring::monotonic_clock`,
-and an executor has its own `now()`. In a program that has nothing else from vtr,
-`std::chrono` does the same.
+them all. `system_clock`, for Linux and Windows, is in `<vtr/time/system_clock.hpp>`. Its
+`sleep_until` stops the whole thread. If you wait for more than one thing at a time, let
+[`vtr::executor`](../../io/executor/USAGE.md) do it.
 
-All of this is in `<vtr/time/time.hpp>`. Link `vtr::time`.
+All the rest is in `<vtr/time/time.hpp>`. Link `vtr::time`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -101,9 +93,9 @@ struct pot : time::timer_node { // the place in the list is part of the pot
 
 int main() {
   const time::instant noon{};
-  pot rice("rice", noon + time::seconds(12 * 60));
-  pot eggs("eggs", noon + time::seconds(4 * 60));
-  pot soup("soup", noon + time::seconds(25 * 60));
+  pot rice("rice", noon + 12_min);
+  pot eggs("eggs", noon + 4_min);
+  pot soup("soup", noon + 25_min);
 
   time::timer_heap stove;
   stove.insert(rice);
@@ -113,13 +105,13 @@ int main() {
   stove.erase(rice); // somebody took it off early
 
   stove.erase(soup); // the soup needs longer: out, change it, and in again
-  soup.when += time::seconds(5 * 60);
+  soup.when += 5_min;
   stove.insert(soup);
 
   while (!stove.empty()) {
     const time::instant now = stove.next(); // here a real kitchen sleeps until then
     while (time::timer_node* done = stove.pop_expired(now))
-      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / 60'000'000'000),
+      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / time::minutes(1).ns),
                   static_cast<pot*>(done)->what);
   }
 }
@@ -164,7 +156,7 @@ program was held up meanwhile:
 <!-- example: examples/time_blink.cpp#turn -->
 ```cpp
 struct lamp : time::timer_node {
-  time::duration every = time::seconds(1); // more than zero
+  time::duration every = 1_s; // more than zero
 };
 
 // Sets the lamp to its first turn after `now`, and leaves out those that are over.
@@ -178,7 +170,7 @@ void next_turn(lamp& light, time::instant now) {
 ```cpp
 time::timer_heap due;
 lamp porch;
-porch.when = time::instant{} + time::seconds(1);
+porch.when = time::instant{} + 1_s;
 due.insert(porch);
 
 for (const int at : {1000, 2000, 7300, 8000}) { // when the program looks, in ms
@@ -260,11 +252,9 @@ overflow: they stop at the ends of time. That gives you a useful word, never:
 const time::instant now{5'000'000'000};
 const time::instant never = now + time::duration::max();
 std::printf("never is the last instant: %s\n", never == time::instant::max() ? "yes" : "no");
-std::printf("an hour later it still is: %s\n",
-            never + time::seconds(3600) == never ? "yes" : "no");
+std::printf("an hour later it still is: %s\n", never + 1_h == never ? "yes" : "no");
 
-std::printf("1.9 ms in whole ms: %lld\n",
-            static_cast<long long>(time::microseconds(1900).count_ms()));
+std::printf("1.9 ms in whole ms: %lld\n", static_cast<long long>((1900_us).count_ms()));
 ```
 
 <!-- output: examples/time_never.out -->
@@ -312,11 +302,11 @@ struct hand_clock {
 
 int main() {
   hand_clock clock;
-  const egg_timer egg(time::clock_ref(clock), time::seconds(4 * 60));
+  const egg_timer egg(time::clock_ref(clock), 4_min);
 
-  clock.at += time::seconds(4 * 60) - time::nanoseconds(1);
+  clock.at += 4_min - 1_ns;
   const bool too_early = egg.ready();
-  clock.at += time::nanoseconds(1);
+  clock.at += 1_ns;
   std::printf("a moment before: %s, at four minutes: %s\n", too_early ? "ready" : "not ready",
               egg.ready() ? "ready" : "not ready");
 }
@@ -334,15 +324,11 @@ Test the moment before too, as here: a timer that is always ready passes the oth
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Every timeout in vtr is one of these durations, and every sleeping task lies in one of
-these lists. What is missing are the comforts that `std::chrono` has.
+these lists. Lengths read as they are said. What is missing is a way to print them.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: there is nothing longer
-  than a second. Wanted: `noon + 12_min`.
 - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: a duration cannot
   be printed. Wanted: `time::text(took)`, which says `2.500 ms`, as `vtr::log` does.
 - `static_cast<pot*>(done)->what);` breaks 3: the list forgets what it holds, and a wrong
   cast is not noticed. Wanted: `time::timer_heap<pot>`, which also shows its first pot.
-- `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4: each
-  program on a system writes this clock itself. Wanted: `time::system_clock`.

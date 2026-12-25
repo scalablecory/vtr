@@ -52,7 +52,8 @@ to 4). This file is how tests are written here.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
 - A test of a sum gives each term a value that changes the answer.
-- A deadline is tested by asking for it, not only by what wakes up.
+- A deadline is tested by asking for it, not only by what wakes up. A test that something
+  ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
   `gmtime_s` ends the program after the year 3000.
 - What shows that start-up code ran is `volatile` (the compiler may run a constructor

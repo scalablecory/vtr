@@ -16,39 +16,36 @@ A countdown, and a tank that fills in the meantime:
 <!-- example: examples/executor_launch.cpp -->
 ```cpp
 // A very small rocket. The countdown runs while the tank fills, both on one thread.
-#include "this_machine.hpp"
-
 #include <cstdio>
 #include <vtr/coro/when_all.hpp>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/this_machine.hpp>
 
 using namespace vtr;
 
 task<void> count_down(exec::executor& ex) {
   for (const int left : {3, 2, 1}) {
     std::printf("%d\n", left);
-    co_await ex.sleep_for(time::milliseconds(200));
+    co_await ex.sleep_for(200_ms);
   }
 }
 
-task<void> fill_tank(exec::executor& ex) {
-  co_await ex.sleep_for(time::milliseconds(100)); // the valve opens
-  for (const int percent : {30, 60, 100}) {
+task<int> fill_tank(exec::executor& ex) {
+  int percent = 0;
+  co_await ex.sleep_for(100_ms); // the valve opens
+  for (const int more : {30, 30, 38}) {
+    percent += more;
     std::printf("    the tank is at %d %%\n", percent);
-    co_await ex.sleep_for(time::milliseconds(200));
+    co_await ex.sleep_for(200_ms);
   }
+  co_return percent;
 }
 
 task<void> launch(exec::executor& ex) {
-  co_await when_all(count_down(ex), fill_tank(ex));
-  std::puts("lift-off");
+  const auto [counted, percent] = co_await when_all(count_down(ex), fill_tank(ex));
+  std::printf("lift-off, with a tank of %d %%\n", percent);
 }
 
-int main() {
-  this_machine machine;
-  exec::executor ex{time::clock_ref(machine)};
-  exec::run(ex, launch(ex), machine);
-}
+int main() { exec::run(launch); }
 ```
 
 <!-- output: examples/executor_launch.out -->
@@ -58,76 +55,133 @@ int main() {
 2
     the tank is at 60 %
 1
-    the tank is at 100 %
-lift-off
+    the tank is at 98 %
+lift-off, with a tank of 98 %
 ```
+
+`exec::run` runs `launch` and all that it starts, and returns when everything has ended.
+What `launch` returns, `run` returns, and what it throws comes out of `run`. The executor
+`ex` is made by `run`: it knows the time, and whose turn it is.
 
 `co_await` is where a task steps aside: `sleep_for` lets the others go on for that long.
 Between two `co_await`s nobody else runs, so the two can share a variable without a lock.
-`when_all` starts both and goes on when both are done. Tasks that are due at the same
-moment go on in no particular order.
+`when_all` starts both, goes on when both are done, and gives what each of them returned.
+Tasks that are due at the same moment go on in no particular order.
 
-`machine` is the part that belongs to your program. An executor does not know what it runs
-on, so it asks for the time and for a way to sleep. For a program that only waits for
-time, this is all of it, for you to copy:
-
-<!-- example: examples/this_machine.hpp -->
-```cpp
-// What an executor needs from the machine it runs on: the time, and a way to sleep.
-#pragma once
-
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <thread>
-#include <vtr/time/time.hpp>
-
-struct this_machine {
-  vtr::time::instant now() const noexcept {
-    const auto since = std::chrono::steady_clock::now().time_since_epoch();
-    return {std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()};
-  }
-
-  // Has anything happened? Sockets and files would be looked at here; this one has none.
-  bool poll() noexcept { return false; }
-
-  // Every task waits: sleep until the first of them wants to go on.
-  void wait(vtr::time::instant until) noexcept {
-    if (until == vtr::time::instant::max()) { // no task waits for a time
-      std::fputs("every task waits for something that cannot happen\n", stderr);
-      std::exit(1);
-    }
-    std::this_thread::sleep_for(std::chrono::nanoseconds((until - now()).ns));
-  }
-};
-```
-
-Once you have sockets or files, you do not write this. On Linux, a ring of
-[`uring`](../../../hal/linux/uring/README.md) takes the place of `machine`, and on Windows
-a port of [`iocp`](../../../hal/windows/iocp/USAGE.md). Each comes with a
-`monotonic_clock` for the time. `run`, the sleeps and your tasks stay as they are.
-
-Link `vtr::executor`. Beyond the headers above, what follows needs:
+Link `vtr::executor`. This guide uses:
 
 | Header | for |
 |---|---|
-| `<vtr/exec/when_any.hpp>` | the first of several |
+| `<vtr/exec/this_machine.hpp>` | `run(launch)`, on Linux and Windows |
+| `<vtr/exec/launch.hpp>` | `run(machine, launch)`, on a machine that you name |
+| `<vtr/io/within.hpp>` | a time limit |
+| `<vtr/exec/when_any.hpp>` | `when_any` and `first_answer` |
 | `<vtr/exec/when_all.hpp>` | all of several, and a failure stops the others |
-| `<vtr/exec/scope.hpp>` | `task_scope` |
-| `<vtr/exec/run.hpp>` | a `run` that gives back what the task returns |
+| `<vtr/exec/with_scope.hpp>` | as many as you like |
 | `<vtr/core/failure.hpp>` | `failure` and `raise` |
 | `<vtr/sim/world.hpp>` | the simulated clock, from `vtr::simulation` |
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## With real sockets
+
+What does a lamp cost? We ask a shop over TCP, wait for one no longer than we like, and
+then ask three at once. The shops are in the same program, so that you can run it.
+
+`run` takes the machine to run on as its first argument, and gives it to your task as the
+second. Here that is a ring of [`uring`](../../../hal/linux/uring/README.md) on Linux and
+a port of [`iocp`](../../../hal/windows/iocp/USAGE.md) on Windows. The two have the same
+calls, so the rest of the program is one text:
+
+<!-- example: examples/executor_shop.cpp#machine -->
+```cpp
+#ifdef _WIN32
+#include <vtr/iocp/net.hpp>
+namespace net = vtr::iocp;
+using machine = net::port;
+#else
+#include <vtr/uring/net.hpp>
+namespace net = vtr::uring;
+using machine = net::ring;
+#endif
+```
+
+<!-- example: examples/executor_shop.cpp#ask -->
+```cpp
+// What the shop at that address answers; nothing when `stop` came first.
+task<std::optional<lease>> ask(machine& m, io::ipv4_endpoint shop, io::cancel_token stop) {
+  auto stream = co_await net::connect(m, shop, stop); // throws when nobody is there
+  if (!stream)
+    co_return std::nullopt;
+  const auto sent = co_await stream->write(said("a lamp?"), stop);
+  if (!sent.status)
+    co_return std::nullopt;
+  auto got = co_await stream->read(empty(), stop);
+  if (!got.status)
+    co_return std::nullopt;
+  co_return std::move(got.buffer);
+}
+```
+
+Each step takes `stop`, a token through which somebody can call the question off. A step
+that was called off says so in its result, and `ask` then has no answer. What went wrong
+is thrown, such as a shop where nobody opens.
+
+<!-- example: examples/executor_shop.cpp#shopping -->
+```cpp
+task<void> go_shopping(exec::executor& ex, machine& m, io::ipv4_endpoint quick,
+                       io::ipv4_endpoint slow) {
+  show("the quick shop",
+       co_await io::within(ex, 5_s, [&](auto stop) { return ask(m, quick, stop); }));
+  show("the slow shop",
+       co_await io::within(ex, 50_ms, [&](auto stop) { return ask(m, slow, stop); }));
+
+  const auto first = co_await exec::first_answer([&](auto stop) { return ask(m, nobody, stop); },
+                                                 [&](auto stop) { return ask(m, slow, stop); },
+                                                 [&](auto stop) { return ask(m, quick, stop); });
+  show("the first of three", first.value);
+}
+```
+
+`io::within` gives a call five seconds, or fifty milliseconds. It makes the token, asks
+for a stop when the time is up, and gives what the call gave. `exec::first_answer` puts
+the question to all three and takes the first answer. Then it asks the others to stop. The
+shop where nobody opens throws, and that ends only its own part.
+
+<!-- example: examples/executor_shop.cpp#town -->
+```cpp
+task<void> town(exec::executor& ex, machine& m) {
+  auto quick = net::tcp_listener::listen(m, {here, 0}); // 0: any free port
+  auto slow = net::tcp_listener::listen(m, {here, 0});
+  co_await exec::when_any(
+      [&](auto) { return go_shopping(ex, m, quick.local_endpoint(), slow.local_endpoint()); },
+      [&](auto stop) { return keep_shop(ex, quick, 5_ms, "9 euros", stop); },
+      [&](auto stop) { return keep_shop(ex, slow, 10_s, "7 euros", stop); });
+  std::puts("the shops are closed");
+}
+```
+
+`exec::when_any` is for work beside a service: when one of them ends, here the shopping,
+it asks the others to stop. It goes on when they have, so `quick` and `slow` are in
+nobody's hands when `town` ends. With a `machine m`, `main` calls `exec::run(m, town)`.
+The ring has to be opened first, `m.init()`, as
+[`executor_shop.cpp`](examples/executor_shop.cpp) does.
+
+<!-- output: examples/executor_shop.out -->
+```text
+the quick shop: 9 euros
+the slow shop: no answer
+the first of three: 9 euros
+the shops are closed
+```
+
 ## Stop waiting after five seconds
 
-A valve that needs one turn a second. A `cancel_source` is a switch that is thrown once,
-its token is how others see it, and a `deadline` throws it when the time has come:
+A valve that needs one turn a second:
 
 <!-- example: examples/valve.hpp#valve -->
 ```cpp
-// True when the valve is open. Gives up when `stop` says so.
+// True when the valve is open, false when `stop` came first.
 inline vtr::task<bool> open_valve(vtr::exec::executor& ex, int turns, vtr::io::cancel_token stop) {
   for (int turn = 0; turn < turns; ++turn)
     if (!co_await ex.sleep_for(vtr::time::seconds(1), stop)) // the wait was cut short
@@ -138,52 +192,67 @@ inline vtr::task<bool> open_valve(vtr::exec::executor& ex, int turns, vtr::io::c
 // The same, but for five seconds at most.
 inline vtr::task<bool> open_in_time(vtr::exec::executor& ex, int turns,
                                     vtr::io::cancel_token stop = {}) {
-  vtr::io::linked_cancel_source give_up(stop); // when `stop` does, or when time is up
-  const vtr::exec::executor::deadline limit(ex, give_up.source(), ex.now() + vtr::time::seconds(5));
-  co_return co_await open_valve(ex, turns, give_up.token());
+  co_return co_await vtr::io::within(ex, vtr::time::seconds(5), stop, [&](auto stop_or_late) {
+    return open_valve(ex, turns, stop_or_late);
+  });
 }
 ```
 
-A time limit asks, it does not force: it reaches the waits that were given the token, and
-no others. Such a sleep ends at once and says so: an `if` around it is true when it slept
-to its end. So pass the token on to all that you call, and look at the answer. When a turn
-and the limit come at the same moment, the limit wins. A task that computes for long
-between its waits notices a limit late; what to do is
+A time limit asks, it does not force. It reaches the waits that were given the token, and
+no others, and **`within` goes on only when the call has ended**: one that ignores its
+token takes as long as it likes. Such a sleep ends at once and says so: an `if` around it
+is true when it slept to its end. So pass the token on to all that you call, and look at
+the answer. When a turn and the limit come at the same moment, the limit wins. A task that
+computes for long between its waits notices a limit late; what to do is
 [further down](#when-it-goes-wrong).
 
-The `linked_cancel_source` is a switch that somebody else can throw as well, so that
-whoever calls `open_in_time` can end it before its time. Its caller can tell the two
-apart: `stop.requested()` is true when it was not the limit. Without a token, `= {}`,
-there is nobody else.
+What `within` is given has to be able to say no: a `bool`, a `std::optional`, or a result
+with an error in it, as those of vtr's sockets. For a `task<void>`, `within` itself
+answers, with `true` when the task ended before it was asked to. A `task<int>` does not
+compile, and the message says what to return instead.
 
-When there are two answers and the first one counts, `when_any` waits for the first task
-to end and throws the switch for the rest:
+The `stop` in front of the lambda is optional. With it, whoever calls `open_in_time` can
+end it before its time.
+
+### The first of several
+
+There are two calls, for two uses:
+
+| | `when_any` | `first_answer` |
+|---|---|---|
+| is for | work beside a service | one question put to several |
+| a task returns | it wins, and the others are asked to stop | the same |
+| it returns a no: `false`, an empty optional, an error | it wins too, with that | the others go on |
+| it throws | the others are asked to stop, and you get the exception | the others go on; you get the first exception when nobody has an answer |
+
+Whose word do we hear first, the ground's or the crew's?
 
 <!-- example: examples/executor_limit.cpp#race -->
 ```cpp
-// Stands in for a radio: `heard` when somebody has spoken, and not when `stop` ended it.
-task<void> listen(exec::executor& ex, int after, bool& heard, io::cancel_token stop) {
-  if (co_await ex.sleep_for(time::seconds(after), stop))
-    heard = true;
+// Stands in for a radio: what was said, or nothing when `stop` came first.
+task<std::optional<const char*>> listen(exec::executor& ex, time::duration after, const char* word,
+                                        io::cancel_token stop) {
+  if (!co_await ex.sleep_for(after, stop))
+    co_return std::nullopt;
+  co_return word;
 }
 
-task<bool> may_launch(exec::executor& ex, int ground_after, int crew_after) {
-  bool go = false, hold = false;
-  io::cancel_source over;
-  co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),
-                          listen(ex, crew_after, hold, over.token()));
-  co_return go && !hold;
+task<void> hear_one(exec::executor& ex, time::duration crew_takes) {
+  const auto heard =
+      co_await exec::first_answer([&](auto stop) { return listen(ex, 4_s, "go", stop); },
+                                  [&](auto stop) { return listen(ex, crew_takes, "hold", stop); });
+  if (heard)
+    std::printf("%2d s: %s says %s\n", seconds(ex), heard.index == 0 ? "ground" : "the crew",
+                *heard.value);
 }
 ```
 
-`when_any` returns the number of the task that ended first, 0 for the first in the list.
-That one has ended, but it need not have an answer: somebody may have stopped it. So let
-each task write down what it has, as `listen` does.
+What you get says who it was (`index`, 0 for the first in the list) and what they said
+(`value`), and an `if` around it asks whether there was an answer at all. When the tasks
+return different types, `value` is a `std::variant`.
 
-`when_any` too waits until each task has ended. A loser that ignores its token holds you
-up for as long as it takes, and when any of them throws, you get the exception and no
-winner. A task that is told to stop should return. A morning with a good valve and a bad
-one, and with a silent crew and a quick one:
+Like a limit, both wait until each task has ended, so a loser that ignores its token holds
+you up. A morning with a good valve and a bad one, and with a silent crew and a quick one:
 
 <!-- example: examples/executor_limit.cpp#morning -->
 ```cpp
@@ -191,10 +260,8 @@ for (const int turns : {3, 60}) {
   const bool open = co_await open_in_time(ex, turns);
   std::printf("%2d s: %s\n", seconds(ex), open ? "the valve is open" : "the valve is stuck");
 }
-for (const int crew_after : {90, 2}) {
-  const bool go = co_await may_launch(ex, 4, crew_after);
-  std::printf("%2d s: %s\n", seconds(ex), go ? "ground says go" : "the crew says hold");
-}
+for (const time::duration crew_takes : {90_s, 2_s})
+  co_await hear_one(ex, crew_takes);
 ```
 
 <!-- output: examples/executor_limit.out -->
@@ -205,57 +272,42 @@ for (const int crew_after : {90, 2}) {
 14 s: the crew says hold
 ```
 
-This program and the next ones run on a simulated clock, which jumps to whatever comes
-next. That is why their times are exact, and why they are done at once.
+This program and the next ones run on a simulated clock, `exec::run(world, morning)` with
+a `sim::world world`, which jumps to whatever comes next. That is why their times are
+exact, and why they are done at once.
 
 ## Leave something running, and stop it in the end
 
-A beacon tells the ground where you are, every ten seconds, for as long as you fly.
-Nobody waits for it, so it is started with `spawn`:
+A beacon tells the ground where you are, every ten seconds, for as long as you fly. It is
+work beside a service, so `when_any` stops it when the flight is over:
 
 <!-- example: examples/executor_beacon.cpp#flight -->
 ```cpp
-task<void> flight(exec::executor& ex, io::cancel_source& landed) {
-  if (!ex.spawn(beacon(ex, landed.token()), "beacon")) // starts it and goes on
-    std::puts("no memory for the beacon");
-  co_await ex.sleep_for(time::seconds(45));
+task<void> fly(exec::executor& ex) {
+  co_await ex.sleep_for(45_s);
   std::printf("%2d s: landed\n", seconds(ex));
-  landed.request_cancel();
+}
+
+task<void> flight(exec::executor& ex) {
+  co_await exec::when_any([&](auto) { return fly(ex); },
+                          [&](auto stop) { return beacon(ex, stop); });
 }
 ```
 
-`spawn` runs the beacon as far as its first wait and returns. When there is no memory for
-the beacon, it says `false`, or the call `beacon(...)` throws `vtr::out_of_space` before
-that. The second argument is a name for the message if the beacon fails.
-`main` waits for both:
-
-<!-- example: examples/executor_beacon.cpp#main -->
-```cpp
-io::cancel_source landed;
-exec::executor ex{time::clock_ref(clock)};
-exec::run(ex, flight(ex, landed), world); // returns when flight does
-exec::drain(ex, world);                   // returns when the beacon is off, too
-```
-
-`run` returns when the task that you gave it is done, whoever else is still running.
-`drain` goes on until all that `ex.spawn` started has ended too. It asks nobody to stop,
-so throw the switch first. Whatever a spawned task uses has to outlive it, here `landed`,
-which is made before the executor.
-
-A task that nobody waits for has nobody to throw to, either. The beacon catches every
-`failure`, which is all that vtr throws, and waits before it tries again:
+A service should not end because its radio does. The beacon catches every `failure`, which
+is all that vtr throws, and waits before it tries again:
 
 <!-- example: examples/executor_beacon.cpp#beacon -->
 ```cpp
 task<void> beacon(exec::executor& ex, io::cancel_token stop) {
   while (!stop.requested()) {
-    time::duration pause = time::seconds(9);
+    time::duration pause = 9_s;
     try {
       co_await send_position(ex, stop);
       std::printf("%2d s: position sent\n", seconds(ex));
     } catch (const failure& e) { // the radio, or no memory
       std::printf("%2d s: no position: %s\n", seconds(ex), e.what());
-      pause = time::seconds(4); // sooner than usual
+      pause = 4_s; // sooner than usual
     }
     (void)co_await ex.sleep_for(pause, stop);
   }
@@ -280,24 +332,28 @@ The pause is below the `catch`, since C++ allows no `co_await` inside one. It is
 the good case and for the bad: a loop that tries again at once would never let the others
 in.
 
+There is also `ex.spawn(task)`, which starts a task that nobody waits for. It is right for
+one that ends by itself and catches what it throws. `run` waits for it before it returns,
+so a loop that nobody stops keeps the program running.
+
 ## Know what it allocates
 
 <!-- example: examples/executor_cost.cpp#tasks -->
 ```cpp
 task<void> blink(std::allocator_arg_t, counting_frames&, exec::executor& ex, int times) {
   for (int i = 0; i < times; ++i)
-    co_await ex.sleep_for(time::seconds(1));
+    co_await ex.sleep_for(1_s);
 }
 
 task<void> thousand_lamps(exec::executor& ex) {
   counting_frames frames; // counts, and passes each request on to the default pool
-  exec::task_scope lamps(ex);
   const auto before = allocations();
-  for (int i = 0; i < 1000; ++i) // without memory, the program ends here
-    if (!lamps.spawn(blink(std::allocator_arg, frames, ex, 100)))
-      std::puts("no memory for a lamp");
-  const auto started = allocations();
-  co_await lamps.join();
+  unsigned long long started = 0;
+  co_await exec::with_scope([&](exec::open_scope& lamps) {
+    for (int i = 0; i < 1000; ++i)
+      lamps.start(blink(std::allocator_arg, frames, ex, 100));
+    started = allocations();
+  });
   std::printf("to start 1000 tasks:   %llu allocations, %zu bytes for each task\n",
               started - before, frames.largest);
   std::printf("to wake them 100 times: %llu allocations\n", allocations() - started);
@@ -310,6 +366,10 @@ With GCC 14 in this repository's debug build, and with Clang 20 in its optimized
 ```text
 to start 1000 tasks:   2000 allocations, 232 bytes for each task
 to wake them 100 times: 0 allocations
+within, of a sleep:    0 allocations
+within, of a task:     1 allocations
+when_all, of 2 tasks:  4 allocations
+when_any, of 2 tasks:  4 allocations
 the executor itself:   176 bytes
 ```
 
@@ -317,14 +377,17 @@ the executor itself:   176 bytes
 ```text
 to start 1000 tasks:   2000 allocations, 176 bytes for each task
 to wake them 100 times: 0 allocations
+within, of a sleep:    0 allocations
+within, of a task:     1 allocations
+when_all, of 2 tasks:  4 allocations
+when_any, of 2 tasks:  4 allocations
 the executor itself:   176 bytes
 ```
 
-- **Where does it allocate?** Where a task starts, twice: the frame of your coroutine and
-  a small one of `spawn`, which is not in the bytes above. Sleeping, waking, limits and
-  tokens allocate nothing. What they need lies in the frame of the task that waits.
-  `when_any` and `exec::when_all` take one frame of their own and two for each task,
-  before Clang, optimizing, puts most of them into others.
+- **Where does it allocate?** Where a task starts: the frame of your coroutine, and for a
+  task in a scope, a race or a `when_all`, a small one around it, which is not in the
+  bytes above. Sleeping, waking, limits and tokens allocate nothing. What they need
+  lies in the frame of the task that waits.
 - **How large is a task?** What you declare in it, 104 bytes for a sleep, and what the
   compiler adds, as above. The guide of
   [`coro`](../../core/coro/USAGE.md#know-what-it-allocates) shows how to measure one and
@@ -343,7 +406,7 @@ ten seconds, unless it fails or is told to stop:
 ```cpp
 task<void> try_engine(exec::executor& ex, engine tried, io::cancel_token stop) {
   for (int second = 1; second <= 10; ++second) {
-    if (!co_await ex.sleep_for(time::seconds(1), stop)) {
+    if (!co_await ex.sleep_for(1_s, stop)) {
       std::printf("%2d s: engine %d shut down\n", seconds(ex), tried.number);
       co_return;
     }
@@ -355,50 +418,40 @@ task<void> try_engine(exec::executor& ex, engine tried, io::cancel_token stop) {
 ```
 
 The `when_all` of the first program lets the others run to their end and throws after
-that. The one in `exec` takes a switch first and throws it as soon as a task fails. Once
-all have ended, you get the exception of the task that failed first:
+that. The one in `exec` gives each a token, and asks the others to stop as soon as one
+fails. Once all have ended, you get the exception of the task that failed first:
 
 <!-- example: examples/executor_engines.cpp#three -->
 ```cpp
-task<bool> try_three(exec::executor& ex, engine left, engine middle, engine right) {
-  io::cancel_source shut_down;
+task<void> monday(exec::executor& ex) {
   try {
-    co_await exec::when_all(shut_down, try_engine(ex, left, shut_down.token()),
-                            try_engine(ex, middle, shut_down.token()),
-                            try_engine(ex, right, shut_down.token()));
+    co_await exec::when_all([&](auto stop) { return try_engine(ex, {1}, stop); },
+                            [&](auto stop) { return try_engine(ex, {2, 4}, stop); },
+                            [&](auto stop) { return try_engine(ex, {3}, stop); });
+    std::puts("monday: ready");
   } catch (const failure& e) { // each has ended by now
-    std::printf("%2d s: no launch: %s\n", seconds(ex), e.what());
-    co_return false;
+    std::printf("monday: no launch: %s\n", e.what());
   }
-  co_return true;
 }
 ```
 
-When you know only at run time how many there are, take a `task_scope`. It starts as many
-as you like, `join` waits for all, and it has a switch of its own:
+When you know only at run time how many there are, open a scope. `start` starts a task
+in it, and `with_scope` goes on when all of them have ended:
 
 <!-- example: examples/executor_engines.cpp#any -->
 ```cpp
-task<bool> try_all(exec::executor& ex, const std::vector<engine>& engines) {
-  exec::task_scope trial(ex);
-  bool started = true;
-  try {
+task<void> tuesday(exec::executor& ex, const std::vector<engine>& engines) {
+  co_await exec::with_scope([&](exec::open_scope& trial) {
     for (const engine& each : engines)
-      started = trial.spawn(try_engine(ex, each, trial.token())) && started;
-  } catch (...) { // no memory for one more
-    started = false;
-  }
-  if (!started)
-    trial.cancel();
-  try {
-    co_await trial.join(); // until each has ended, however it ended
-  } catch (const failure& e) {
-    std::printf("%2d s: no launch: %s\n", seconds(ex), e.what());
-    co_return false;
-  }
-  co_return started;
+      trial.start(try_engine(ex, each, trial.token()));
+  });
+  std::puts("tuesday: ready");
 }
 ```
+
+The first failure asks the others to stop here too, also one of the lambda itself, such as
+no memory for one more. So a scope cannot be left with a task running in it. The lambda
+may return a task, which goes on starting others, as a server does for each customer.
 
 On Monday the second of three engines fails after four seconds. On Tuesday there are four,
 and all are fine:
@@ -407,40 +460,41 @@ and all are fine:
 ```text
  4 s: engine 3 shut down
  4 s: engine 1 shut down
- 4 s: no launch: I/O failure
+monday: no launch: I/O failure
 14 s: engine 1 is fine
 14 s: engine 4 is fine
 14 s: engine 2 is fine
 14 s: engine 3 is fine
-14 s: ready
+tuesday: ready
 ```
-
-**Between the first `spawn` and `join`, no exception may leave the function:** the scope
-would be gone while its tasks are running, and the program ends. A call like
-`try_engine(...)` can throw, since it needs memory for its frame and copies what you pass,
-hence the first `catch`.
 
 What else can happen, by what you see:
 
+- **`exec::run: the program threw "...", and 1 spawned task(s) still run that nobody can
+  stop`**, and the program is over. Your task threw while something that it had given to
+  `ex.spawn` was running. Start that in `exec::with_scope`, and `run` throws the exception
+  to its caller instead.
 - **`exception escaped the detached task beacon (N3vtr18connection_failureE)`**, and the
-  program is over. A task given to `spawn` or `run` threw, and there is nobody to catch
-  it. You see its name, or `exec::run`, and the type as the compiler writes it. Catch in
-  the task, as the beacon does.
-- **`assertion failed: ready_.empty() && timers_.empty()`**, or **`regs_.empty()`**. The
-  executor or a `cancel_source` was destroyed while a task still needed it. Stop them,
-  then `drain`.
-- **`assertion failed: live_ == 0`**. A `task_scope` was left without `join`. `drain` does
-  not wait for the tasks of a scope.
-- **Nothing, for ever.** Every task waits and nothing can wake them. `this_machine` says
-  so and exits, and in a test the simulator says what waits. A program with sockets cannot
-  know it: somebody may still call.
-- **A `vtr::out_of_space` from `exec::run`.** There was no memory to start your task, and
-  nothing of it has run. Catch it around `run`, if your program can go on without.
+  program is over. A task given to `ex.spawn` threw, and there is nobody to catch it. You
+  see the name that you gave it, and the type as the compiler writes it. Catch in the
+  task, as the beacon does, or start it in a scope.
+- **`exec::run: every task waits for something that cannot come`**. That is how
+  `run(launch)`, which has only the time to wait for, says it, and in a test the simulator
+  says what waits. A program with sockets cannot know it, and waits for ever: somebody may
+  still call.
+- **It does not end, although `launch` has.** `run` waits for what `ex.spawn` started.
+- **A limit comes, and nothing happens.** The call does not listen to its token. See
+  which wait in it has none.
+- **The program ends when you destroy a task.** A coroutine in the middle of reading or
+  writing a stream must not be destroyed. Ask it to stop, and wait until it has.
+- **A `vtr::out_of_space`.** There was no memory for a task. It is thrown where the task
+  was to start, and what was to start has not.
 - **A task does not notice what another thread did.** An executor, its tasks, sources and
   tokens belong to one thread, and no other may call them, not even `request_cancel()`.
-  What comes from outside, such as a key or a signal, has to come through `poll` and
-  `wait` of your machine. The one call for other threads is `interrupt_source::raise`, in
-  `<vtr/exec/interrupt.hpp>`, and your `wait` has to wake up for it.
+  What comes from outside, such as a key or a signal, has to come through the machine: a
+  ring or a port can wait for it. The one call for other threads is
+  `interrupt_source::raise`, in `<vtr/exec/interrupt.hpp>`, and the machine has to wake up
+  for it.
 - **Everything is slow in fits.** A task computes, and nobody else gets a turn. To find
   out, set a threshold. To cure it, step aside with `yield`. Two courses are computed
   here, each beside a task that wants to read a gauge every millisecond:
@@ -449,14 +503,14 @@ What else can happen, by what you see:
 ```cpp
 task<void> selfish_course(exec::executor&, bool& done) {
   for (int step = 0; step < 20; ++step)
-    compute(time::milliseconds(10));
+    compute(10_ms);
   done = true;
   co_return;
 }
 
 task<void> polite_course(exec::executor& ex, bool& done) {
   for (int step = 0; step < 20; ++step) {
-    compute(time::milliseconds(10));
+    compute(10_ms);
     co_await ex.yield(); // first the others, the clock and the sockets
   }
   done = true;
@@ -465,10 +519,13 @@ task<void> polite_course(exec::executor& ex, bool& done) {
 
 <!-- example: examples/executor_stall.cpp#main -->
 ```cpp
-exec::executor ex{time::clock_ref(machine)};
-ex.set_stall_threshold(time::milliseconds(150)); // count each step that takes longer
-exec::run(ex, two_flights(ex), machine);
-std::printf("steps over 150 ms: %s\n", ex.stats().stalls > 0 ? "yes" : "no");
+task<void> two_flights(exec::executor& ex) {
+  ex.set_stall_threshold(150_ms); // count each step that takes longer
+  co_await ex.yield();            // the first step is not counted
+  co_await fly(ex, "selfish", selfish_course);
+  co_await fly(ex, "polite", polite_course);
+  std::printf("steps over 150 ms: %s\n", ex.stats().stalls > 0 ? "yes" : "no");
+}
 ```
 
 <!-- output: examples/executor_stall.out -->
@@ -487,12 +544,12 @@ A `yield` lets each task that is ready have one step, and then the executor look
 clock and the sockets. So a timer is late by one step of everybody who computes: with
 steps of 5 ms, one such task delays a sleep of 1 ms to 9 ms, and ten delay it to 99. Many
 of them at once need shorter steps. A wait whose time is already past does not step aside
-at all, so `sleep_for(time::nanoseconds(1))` is no cure.
+at all, so `sleep_for(1_ns)` is no cure.
 
 ## Testing your program
 
-A test does not wait. Let your code take the executor, as `open_in_time` does, and give it
-the simulator's clock. Here every five seconds pass at once, and at the same number of
+A test does not wait. Let your code take the executor, as `open_in_time` does, and run it
+on a simulated world. Here every five seconds pass at once, and at the same number of
 nanoseconds each time:
 
 <!-- example: examples/executor_valve_test.cpp#test -->
@@ -500,30 +557,28 @@ nanoseconds each time:
 struct valve_case {
   const char* name;
   int turns;
-  int stop_after; // seconds
+  time::duration stop_after;
   bool opens;
-  int seconds; // how long it takes
+  time::duration takes;
 };
 
 void check(const valve_case& c) {
   sim::world world;
-  sim::virtual_clock clock(world);
   io::cancel_source stop;
-  exec::executor ex{time::clock_ref(clock)};
-  world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
+  world.after(c.stop_after, [&] { stop.request_cancel(); });
 
-  const bool open = exec::run(ex, open_in_time(ex, c.turns, stop.token()), world);
-  const auto took = world.now() - time::instant{};
-  const bool right = open == c.opens && took == time::seconds(c.seconds);
+  const bool open =
+      exec::run(world, [&](exec::executor& ex) { return open_in_time(ex, c.turns, stop.token()); });
+  const bool right = open == c.opens && world.now() == time::instant{} + c.takes;
   std::printf("%-22s %s\n", c.name, right ? "ok" : "WRONG");
 }
 ```
 
 <!-- example: examples/executor_valve_test.cpp#cases -->
 ```cpp
-check({"opens in four turns", 4, never, true, 4});
-check({"needs one too many", 5, never, false, 5}); // at five seconds sharp, the limit wins
-check({"stopped after two", 3, 2, false, 2});
+check({"opens in four turns", 4, never, true, 4_s});
+check({"needs one too many", 5, never, false, 5_s}); // at five seconds sharp, the limit wins
+check({"stopped after two", 3, 2_s, false, 2_s});
 ```
 
 <!-- output: examples/executor_valve_test.out -->
@@ -544,29 +599,19 @@ time limit in the test runner helps there. Link `vtr::simulation`, whose
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 vtr's servers, drivers and boards all run on it, with an operating system and without. The
-tasks themselves read well, and they cost little. What surrounds them, the start, the end
-and a time limit, still takes more lines and more care than it should.
+start, a time limit and a race are a line each, on a simulated clock and on real sockets.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `struct this_machine {` breaks 1: a program with timers and nothing else has to bring
-  its own clock and its own sleep. Wanted: `exec::run(launch);`, on Linux, on Windows and
-  on a board.
-- `exec::executor ex{time::clock_ref(machine)};` breaks 1: the machine is handed over
-  twice, once wrapped. Wanted: `exec::executor ex(machine);`.
-- `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: a time limit
-  takes a source, a deadline and a token. `io::within` (`<vtr/io/within.hpp>`) does it in
-  one line, but only for a call whose result has an error, as a sleep's or a socket's has.
-  Wanted: the same for a `task<bool>`,
-  `co_await io::within(ex, seconds(5), [&](auto stop) { return open_valve(ex, 3, stop); })`.
-- `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks 2:
-  the winner is a number, also when it was only stopped, and its result is lost. Wanted:
-  `when_any` over tasks with results, which gives the winner's.
-- `exec::drain(ex, world); // returns when the beacon is off, too` breaks 2: whoever
-  forgets this line gets an assertion about `timers_`. Wanted: an executor that names the
-  tasks still running.
-- `} catch (...) { // no memory for one more` breaks 5: this `catch` is
-  there only because a scope must not be left by a throw. Wanted: a scope that stops its
-  tasks and waits for them, however it is left.
+- `if (!m.init()) {` breaks 1: a ring is made and then opened, and a port is not. Wanted:
+  a ring that throws when the kernel gives none, so that `exec::run(m, town);` is all.
+- `if (!sent.status)` breaks 2: each step on a socket is followed by a question whether it
+  was stopped. Wanted: a way to say once that a stopped step ends the whole question.
+- `static paged_buffer_pool<> buffers(256);` breaks 1: to say seven letters over a socket
+  takes a pool of buffers and a copy into one of them. Wanted:
+  `co_await stream->write("a lamp?", stop);`.
+- `const auto [counted, percent] = co_await when_all(count_down(ex), fill_tank(ex));`
+  breaks 2: a task that returns nothing has a place in the results too, and needs a name.
+  Wanted: the results of those that have one.
 - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
 - Held by the release check: `tests/timer_owner_test.cpp`.

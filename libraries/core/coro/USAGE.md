@@ -50,14 +50,14 @@ struct question {
   int await_resume() { return answer; } // what co_await gives
 };
 
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+vtr::task<int> price(event_loop& loop) { co_return co_await question{loop, 30, 1299}; }
+vtr::task<int> stock(event_loop& loop) { co_return co_await question{loop, 20, 4}; }
 
 vtr::task<void> show_page(event_loop& loop) {
-  int cents = 0, stock = 0;
-  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
-  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, stock);
+  const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, pieces);
 
-  const int days = co_await question{loop, 15, stock > 0 ? 2 : 14};
+  const int days = co_await question{loop, 15, pieces > 0 ? 2 : 14};
   std::printf("%d ms: with you in %d days\n", loop.now, days);
 }
 
@@ -79,8 +79,8 @@ int main() {
 
 Both questions were on their way at once: the page had its two answers after 30 ms, not
 50. In between, `main` had control. A `vtr::task` does nothing until something starts it:
-`co_await` does, `vtr::when_all` starts all it is given and waits for them, and
-`start_detached` starts one that nobody waits for. Link `vtr::coro`.
+`co_await` does, `vtr::when_all` starts all it is given, waits for them and gives what
+each returned, and `start_detached` starts one that nobody waits for. Link `vtr::coro`.
 
 `question` is the part to adapt to your own callbacks:
 
@@ -111,9 +111,8 @@ vtr::task<void> one_question(std::allocator_arg_t, counting_frames&, event_loop&
 }
 
 vtr::task<void> product_page(std::allocator_arg_t, counting_frames&, event_loop& loop) {
-  int cents = 0, stock = 0;
-  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
-  co_await question{loop, 15, stock > 0 ? 2 : 14};
+  const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+  co_await question{loop, 15, pieces > 0 ? 2 : 14};
 }
 
 vtr::task<void> buffer_inside(std::allocator_arg_t, counting_frames&, event_loop& loop) {
@@ -163,21 +162,22 @@ Clang 20 in its optimized one:
 <!-- output: examples/coro_cost.clang.out -->
 ```text
 one_question       80 bytes, 2 allocations
-product_page      256 bytes, 4 allocations
+product_page      320 bytes, 4 allocations
 buffer_inside    4176 bytes, 2 allocations
 buffer_scoped      80 bytes, 2 allocations
 buffer_outside     80 bytes, 2 allocations
 ```
 
-- **How large is a frame?** Here a hundred bytes or two, and what you declare in it. The
-  4 KiB buffer went into the frame, which holds it for as long as the coroutine runs. A
-  scope around the buffer helps with an optimizing Clang and not with GCC. In a plain
+- **How large is a frame?** Here one to three hundred bytes, and what you declare in it.
+  The 4 KiB buffer went into the frame, which holds it for as long as the coroutine runs.
+  A scope around the buffer helps with an optimizing Clang and not with GCC. In a plain
   function that the coroutine calls, the buffer is on the stack and gone again, with
   either. Clang without optimization makes frames several times larger, so measure the
   build you ship.
-- **How many are there?** The page takes six: its own, one for each `ask`, one more for
-  each task given to `when_all`, and one for `start_detached`. Clang puts the two `ask`
-  frames inside the page's own, which is why it needs four and why that one is larger.
+- **How many are there?** The page takes six: its own, those of `price` and `stock`, one
+  more for each task given to `when_all`, and one for `start_detached`. Clang puts those
+  of `price` and `stock` inside the page's own, which is why it needs four and why that
+  one is larger.
 - **Where do they come from?** From `vtr::alloc::default_pool`, a pool for each thread
   that reuses freed blocks and asks the system for more in large chunks. Beside the
   frames, a task allocates nothing unless something throws. (The example's event loop
@@ -259,21 +259,21 @@ does as well.
 <!-- example: examples/coro_errors.cpp#catch -->
 ```cpp
 vtr::task<void> show_page(event_loop& loop) {
-  int cents = 0, stock = 0;
   try {
-    co_await vtr::when_all(ask({loop, 10, fails}, cents), ask({loop, 20, 4}, stock));
-    std::printf("%d ms: %d cents, %d in stock\n", loop.now, cents, stock);
+    const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+    std::printf("%d ms: %d cents, %d in stock\n", loop.now, cents, pieces);
   } catch (const vtr::connection_failure& e) {
-    std::printf("%d ms: no price now (%s), but %d in stock\n", loop.now, e.what(), stock);
+    std::printf("%d ms: nothing to show now: %s\n", loop.now, e.what());
   }
 }
 ```
 
 With `when_all` the exception comes when all are done, here at 20 ms although the price
 failed at 10. If several fail you get the one that failed first, and the others are
-dropped. What the other tasks wrote is there: a failure stops none of them. To wait for
-something more after a failure, do it below the `catch`, since C++ allows no `co_await`
-inside one.
+dropped. A failure stops none of them, and what they returned is gone with it. To show the
+stock without a price, catch in `price` and let it return a `std::optional<int>`. To wait
+for something more after a failure, do it below the `catch`, since C++ allows no
+`co_await` inside one.
 
 Two more things can happen, and a program that starts coroutines should hear of both:
 nobody catches the exception, or an answer never comes.
@@ -305,7 +305,7 @@ page has not finished:
 
 <!-- output: examples/coro_errors.out -->
 ```text
-20 ms: no price now (connection refused), but 4 in stock
+20 ms: nothing to show now: connection refused
 show_page: over
 a page failed: connection refused
 careless_page: over
@@ -343,9 +343,8 @@ choose the answers and when they come:
 ```cpp
 // The code under test: when the customer can have it, or 0 when nobody knows.
 vtr::task<void> delivery(event_loop& loop, question price, question stock, int& days) {
-  int cents = 0, pieces = 0;
   try {
-    co_await vtr::when_all(ask(price, cents), ask(stock, pieces));
+    const auto [cents, pieces] = co_await vtr::when_all(ask(price), ask(stock));
     days = co_await question{loop, 15, pieces > 0 ? 2 : 14};
   } catch (const vtr::connection_failure&) {
     days = 0;
@@ -390,9 +389,6 @@ that a library should have.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `int cents = 0, stock = 0;` breaks 1: `when_all` brings no results back, so each task
-  writes to a variable declared before it, and `ask` exists only for that. Wanted:
-  `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.
 - `bool await_ready() { return false; }` breaks 1: waiting for a callback takes a type
   with three functions, two of which say nothing. Wanted:
   `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
@@ -404,7 +400,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 2: a start that finds no memory throws or returns `false`, depending on which of
   two frames was refused, so a careful caller checks both. Wanted: one of the two.
 - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3: the
-  start's own frame, and `when_all`'s, come from the default pool whatever allocator you
-  name. Wanted: `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
+  start's own frame comes from the default pool whatever allocator you name. (`when_all`
+  takes one in front of its tasks, as a coroutine does.) Wanted:
+  `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
 - `class frame_slots {` breaks 4: there is no ready-made place of a fixed size for frames.
   Wanted: `vtr::fixed_frames<2, 512> frames;`.

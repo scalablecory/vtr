@@ -18,6 +18,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   passed by type through nested calls and a single-instance pool serving ten calls with
   one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
+- `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
+  that can only be moved, ended in each of the six orders; tasks that do not wait; two
+  failures beside a result, of which the first is thrown and the result destroyed; the
+  parent destroyed with every set of the three ended before; each of the seven frames
+  refused in turn, and then no task has run; and the frames from the allocator that the
+  call names, with results and without.
 - `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
   frame unwound, the exception released), a destroyed task releasing its stored exception,
   `when_all` waiting for every child and rethrowing the first, one destroyed while it
@@ -55,10 +61,10 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   links throw-trace's capture, and the chain case prints its exception's awaited frames
   (decision 0107 item 3), checked in the image and named offline from the ELF.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
-  without throw-trace's capture pays for the async frame header: `coro_example`'s detached
-  starter's and `when_all` child's frames no larger than with no header (`frames.json`),
-  and no checking `await_suspend<P>` of `task` or `when_all` out of line in
-  `coro_exception_test`.
+  without throw-trace's capture pays for the async frame header: in `coro_elide_test` the
+  frames of the detached starter and of `when_all`'s children, with and without a result,
+  no larger than with no header (`frames.json`), and no checking `await_suspend<P>` of
+  `task` or `when_all` out of line in `coro_exception_test`.
 
 ## Measurements
 
