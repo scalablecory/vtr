@@ -79,10 +79,17 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A70.** First of these. While `mutate.py` holds a mutant, `git add` and `git commit`
-  in that checkout stage it, and nothing refuses: `commit_checks.py` and the hook on shell
-  commands do, naming the running one. (From the 12m memory-and-the-core self-review,
-  2026-12-25: it happened, and was seen by luck.)
+- [x] **A70.** While `mutate.py` runs in a checkout, or a killed run has left a mutant
+  there, `commit_checks.py` checks nothing and refuses (exit 2), naming the run and the
+  command that waits for it. A run compares git's ids of its mutants with the index and
+  with the commits made meanwhile when it ends, also when it was stopped: a staged or
+  committed mutant is a `[FAIL]` with the file or the commit, and the run fails;
+  `--restore` says it of a killed run (`tools/mutate/staged.py`). (2026-12-25;
+  `tools/tests/test_mutate_held.py`, `tools/tests/test_commit_checks.py`.) (From the 12m
+  memory-and-the-core self-review, 2026-12-25: it happened, and was seen by luck.)
+  - [ ] A `git add` or `git commit` typed without `commit_checks.py` goes through and is
+    told only when the run ends. To refuse it takes a hook on shell commands, which is the
+    owner's to add; tools batch 14's report has the change.
 - [ ] **A71.** `mutate.py` leaves out the syntax pass (2.5 to 3 s of an entry's 3.5 s and
   more) for an entry that has compiled before at the same quoted lines, and then runs
   several mutants of a library of headers at once, each through an include directory of

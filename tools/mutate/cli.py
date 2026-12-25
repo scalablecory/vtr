@@ -21,6 +21,7 @@ from . import reasons
 from . import rename
 from . import since
 from . import spec as specs
+from . import staged
 from . import times
 from . import verdicts
 from .warn import merge_base
@@ -542,7 +543,7 @@ def run_main(doc, argv, root, held):
         """Called before each oracle: a run without --yes starts none past the limit."""
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
-    before = file_ids(tree)
+    before = file_ids(tree), staged.Index(tree.root)
     if a.quiet:
         held.callback(tell(lambda: progress(results, sum(len(sel) for _, sel in groups),
                                             time.monotonic() - began)))
@@ -589,9 +590,12 @@ def file_ids(tree):
 
 
 def settled(a, tree, before):
-    """After the last oracle: apply.check_restored, and a line that names the other files
-    that changed since `before` (file_ids)."""
+    """After the last oracle: whether every file is as it was (apply.check_restored) and git
+    was given no mutant (staged.py), and a line that names the other files that changed.
+    `before`: file_ids and a staged.Index from before the first mutant."""
+    before, index = before
     whole = apply.check_restored(tree)
+    whole = index.report(tree.mutants) and whole
     after = file_ids(tree)
     skip = set(tree.mutated) | {os.path.relpath(os.path.abspath(a.append_to), tree.root)
                                 if a.append_to else None}

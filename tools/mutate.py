@@ -213,7 +213,9 @@ leftover. The kernel drops a dead run's lock, and the next run takes it over. Wh
 held, or an original is left, what builds refuses to start (`[REFUSED]`, exit 2; the run's
 own oracles go on): `check.py build`, `test`, `gate` and `precheck` (so `footprint.py` and
 `readme_image.py` too), the tiers and building stages of `ci.sh`, the fuzz campaign and the
-coverage (tools/mutate/held.py).
+coverage (tools/mutate/held.py); and so does tools/commit_checks.py, for `git add` takes what
+the file holds at that moment. A run whose mutant was staged or committed all the same says so
+at its end, names the file or the commit, and fails (tools/mutate/staged.py).
 After its last oracle, also when it was stopped, a run compares each file it mutated with
 what it was before the first mutant: one that still holds a mutant is restored; one that
 holds something else was written by another program, stays, and fails the run. A
@@ -234,9 +236,9 @@ baseline and the verdicts), `contain` (running a command so that nothing it star
 `compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
 (what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
 `proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `held` (whether anything may
-be built), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py` there checks
-`--since`'s rules on the recorded changes of verdict. This file is the entry point every document
-and spec names.
+be built), `staged` (whether git was given a mutant), `rename` (`--rename-prefix`) and `cli` (this
+command line). `replay.py` there checks `--since`'s rules on the recorded changes of verdict. This
+file is the entry point every document and spec names.
 """
 import os
 import sys
