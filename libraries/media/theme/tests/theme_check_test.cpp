@@ -153,6 +153,11 @@ TEST_CASE("a finding names a color that the program gave, and offers a shade of 
   CHECK_EQ(lost.count, 3);
   for (const theme::finding& each : lost)
     CHECK(each.first == accent);
+  // The tints keep such a text readable, at the cost of the text in their own hue.
+  const auto grey = found(plain.with(text, 0x808080));
+  CHECK_EQ(grey.count, 3);
+  for (const theme::finding& each : grey)
+    CHECK(each.first == text);
   // The text for a tint keeps its contrast on the page when the tint leaves it none.
   const auto tinted = only(found(plain.with(accent_tint, 0x000000)));
   CHECK(tinted.first == accent_text);

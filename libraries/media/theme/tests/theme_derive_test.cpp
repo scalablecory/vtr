@@ -161,6 +161,10 @@ TEST_CASE("the surfaces that were not given follow the one that was") {
   CHECK(theme::contrast(color(white, border), hex(0xffffff)) > 1.2);
   CHECK_EQ(color(with(light, surface, 0xffffff), ground).code, color(usual, ground).code);
   CHECK_EQ(color(with(light, surface, 0xffffff), raised).code, 0xffffffu);
+  // On a light grey one a card lies between the page and a white menu.
+  const auto grey = with(light, ground, 0xf0f0f0);
+  CHECK(std::fabs(lightness(color(grey, surface)) - 0.98) < 0.004);
+  CHECK_EQ(color(grey, raised).code, 0xffffffu);
   // A dark page that is lighter than usual lifts what lies on it, a step each, in its own hue.
   const auto night = with(dark, ground, 0x282a36);
   const double page = lightness(hex(0x282a36));
@@ -172,8 +176,8 @@ TEST_CASE("the surfaces that were not given follow the one that was") {
   CHECK_EQ(color(black, surface).code, color(plain, surface).code);
   CHECK_EQ(color(black, raised).code, color(plain, raised).code);
   // From above: the page stays below a card that is darker than usual.
-  const auto low = with(dark, surface, 0x101010);
-  CHECK(lightness(color(low, ground)) < lightness(hex(0x101010)));
+  const auto low = with(dark, surface, 0x080808);
+  CHECK(lightness(color(low, ground)) < lightness(hex(0x080808)));
   // Between two it lies between them, and three given ones are as they were given.
   const auto two =
       theme::derive(look.with(dark, ground, 0x404040).with(dark, raised, 0x484848), dark);
