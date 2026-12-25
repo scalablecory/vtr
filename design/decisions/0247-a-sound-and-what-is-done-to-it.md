@@ -434,7 +434,7 @@ A sound card asks for a block and waits for no one. What may be called there:
 | | on the audio thread | allocates | throws | work |
 |---|---|---|---|---|
 | `chain.process`, `player.fill`, `loudness.process`, `true_peak.process`, `follow` | yes | no | no | a fixed amount for each frame, and twice a filter's while it is changed |
-| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design; for `contour::enhancer` up to 144 designs of its four filters, about 0.1 ms on a desktop computer |
+| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design; for `contour::enhancer` up to 144 trials by a formula besides, about 0.01 ms on a desktop computer |
 | `loudness.momentary`, `integrated` | yes | no | no | up to 300, and 1,000 additions |
 | making a chain, a player or a meter | before | no | `invalid_argument` | one design for each filter |
 | `chain_for` | before | no | no, a value | the same |

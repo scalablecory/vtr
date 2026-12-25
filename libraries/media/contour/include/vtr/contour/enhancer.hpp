@@ -64,15 +64,59 @@ inline double knob_at(double turned) noexcept {
   // From 200 ohms to 100100, whose quotient has this logarithm.
   return std::clamp((200 * fmath::exp(turned * 6.2156075723900442) - 200) / 99900, 0.0, 1.0);
 }
-// Decibels at `hz` against the middle. `rate` is one that `prepare` takes, and the knobs are
-// from 0 to 1.
+// How loud `hz` comes out of the filters of `prepare` against the middle, in decibels, without
+// designing them: a turn of the knobs asks for it up to 144 times. The bilinear transform gives
+// a pitch what the analog circuit gives to a higher one, so the circuit's formulas are enough,
+// those of `prepare`. The bass knob is in the first filter only and the treble knob in the
+// others, so each has a share of its own, and the two add up.
+class levels {
+public:
+  // `rate` is one that `prepare` takes.
+  levels(double rate, double hz) noexcept
+      : pitch_(analog(rate, hz)), middle_(analog(rate, middle_hz)) {}
+  // The share of each knob, from 0 to 1.
+  [[nodiscard]] double bass_db(double knob) const noexcept {
+    return decibels(front(knob, pitch_) / front(knob, middle_));
+  }
+  [[nodiscard]] double treble_db(double knob) const noexcept {
+    return decibels(rest(knob, pitch_) / rest(knob, middle_));
+  }
+
+private:
+  // The square of the analog pitch, in radians a second.
+  static double analog(double rate, double hz) noexcept {
+    const double half = fmath::pi * (hz / rate);
+    const double pitch = 2 * rate * fmath::sin(half) / fmath::cos(half);
+    return pitch * pitch;
+  }
+  static double decibels(double power) noexcept {
+    return 4.3429448190325182765 * fmath::log(power); // 10 / ln 10
+  }
+  // Powers at the squared pitch `w2`: |H(i w)|^2 of the first filter, and of the others.
+  static double front(double knob, double w2) noexcept {
+    using namespace circuit;
+    const double rb = 200 + 99900 * knob, up = rb * c5;
+    const double first = r7 * c5 + c1 * (rb + r1) + rb * c5;
+    const double second = r7 * c5 * c1 * (rb + r1) + rb * c5 * r1 * c1;
+    const double real = 1 - second * w2;
+    return up * up * w2 / (real * real + first * first * w2);
+  }
+  static double rest(double knob, double w2) noexcept {
+    using namespace circuit;
+    const double rt = 200 + 99900 * knob;
+    const double a = r3 * (c3 + c6), b = (r6 + rt) * c4, c = r4 * c3, d = r3 * c6, e = rt * c4;
+    const double real = 1 - (a * b + c * (d + e)) * w2, side = (a + b + c) - c * d * e * w2;
+    // What does not depend on the knob stands beside it: the shaping's rise and the coupling.
+    return w2 * (1 + a * a * w2) * (1 + b * b * w2) / (real * real + side * side * w2) *
+           (w2 / (1 + load * load * w2));
+  }
+
+  double pitch_, middle_;
+};
+// The level at `hz` against the middle, with the knobs from 0 to 1.
 inline double over_middle(double rate, controls knobs, double hz) noexcept {
-  const auto made = prepare(rate, knobs);
-  if (!made)
-    return 0;
-  const std::span<const signal_filter::section_coefficients> all(*made);
-  return filter_design::response_db(all, rate, hz) -
-         filter_design::response_db(all, rate, middle_hz);
+  const levels at(rate, hz);
+  return at.bass_db(knobs.bass) + at.treble_db(knobs.treble);
 }
 // Where `value`, which goes one way only from `low` to `high`, is `wanted`; the nearer end if
 // it is nowhere. To a thousandth, with at most 24 calls (regula falsi, the Illinois variant).
@@ -102,13 +146,11 @@ double where(double wanted, double low, double high, Value value) noexcept {
 // How far the treble knob is turned where it gives the most: the circuit gives less again when
 // its resistance goes on down. It depends on the rate alone.
 inline double most_treble_at(double rate) noexcept {
+  const levels at(rate, treble_hz(rate));
   double low = 0, high = 1;
   for (int i = 0; i < 24; ++i) {
     const double one = low + (high - low) / 3, two = high - (high - low) / 3;
-    const auto treble = [&](double turned) {
-      return over_middle(rate, {.treble = knob_at(turned)}, treble_hz(rate));
-    };
-    if (treble(one) < treble(two))
+    if (at.treble_db(knob_at(one)) < at.treble_db(knob_at(two)))
       low = one;
     else
       high = two;
@@ -118,15 +160,14 @@ inline double most_treble_at(double rate) noexcept {
 // The knobs for so many decibels, by turns: each as if the other one stood still.
 inline controls knobs_for(double rate, double most_treble, double bass_db,
                           double treble_db) noexcept {
+  const levels low(rate, bass_hz), high(rate, treble_hz(rate));
   double bass = 0.5, treble = 0.5;
   // Each knob moves the other's pitch by a tenth of its own change, so three rounds are enough.
   for (int i = 0; i < 3; ++i) {
-    treble = where(treble_db, most_treble, 1, [&](double turned) {
-      return over_middle(rate, {knob_at(bass), knob_at(turned)}, treble_hz(rate));
-    });
-    bass = where(bass_db, 0, 1, [&](double turned) {
-      return over_middle(rate, {knob_at(turned), knob_at(treble)}, bass_hz);
-    });
+    treble = where(treble_db - high.bass_db(knob_at(bass)), most_treble, 1,
+                   [&](double turned) { return high.treble_db(knob_at(turned)); });
+    bass = where(bass_db - low.treble_db(knob_at(treble)), 0, 1,
+                 [&](double turned) { return low.bass_db(knob_at(turned)); });
   }
   return {knob_at(bass), knob_at(treble)};
 }

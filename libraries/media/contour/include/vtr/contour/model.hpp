@@ -39,6 +39,13 @@ enum class error { invalid_rate, invalid_control, unrepresentable };
   }
   return "unknown error";
 }
+namespace detail::circuit {
+// The assumed parts of Figure 3, in ohms and farads; `load` in seconds.
+inline constexpr double r1 = 10000, r3 = 1000, r4 = 100000, r6 = 10000, r7 = 100;
+inline constexpr double c1 = 1e-6, c2 = 100e-6, c3 = 1e-6, c4 = 1e-9, c5 = 1e-6, c6 = 100e-12;
+inline constexpr double load = 32 * c2;
+} // namespace detail::circuit
+
 // The four sections for `rate` frames per second (fractional rates allowed) and
 // `knobs`, in processing order.
 inline std::expected<std::array<signal_filter::section_coefficients, 4>, error>
@@ -49,9 +56,7 @@ prepare(double rate, controls knobs = {}) noexcept {
       knobs.bass > 1 || knobs.treble < 0 || knobs.treble > 1)
     return std::unexpected(error::invalid_control);
   const double rb = 200 + 99900 * knobs.bass, rt = 200 + 99900 * knobs.treble;
-  constexpr double r1 = 10000, r3 = 1000, r4 = 100000, r6 = 10000, r7 = 100;
-  constexpr double c1 = 1e-6, c2 = 100e-6, c3 = 1e-6, c4 = 1e-9, c5 = 1e-6, c6 = 100e-12,
-                   load = 32 * c2;
+  using namespace detail::circuit; // `detail::levels` (enhancer.hpp) has the same formulas
   const double a = r3 * (c3 + c6), b = (r6 + rt) * c4, c = r4 * c3, d = r3 * c6, e = rt * c4;
   const auto feedback = filter_design::factor_cubic(a + b + c, a * b + c * (d + e), c * d * e);
   if (!feedback)

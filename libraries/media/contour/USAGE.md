@@ -129,14 +129,14 @@ contour_listen none.wav:
 
 Better still, hear it with a song that you know. `contour_listen song.wav 60` takes ten
 seconds of your file from 1:00 on, and makes the four versions equally loud before you
-compare them. Otherwise the louder one seems the better one. Both calls are from
-[`audio`](../audio/USAGE.md): `loudness_of` measures, `gain` corrects.
+compare them. Otherwise the louder one seems the better one. In
+[`audio`](../audio/USAGE.md), `loudness_of` measures that and `gain` corrects it.
 
 `set` turns the knobs without a click, and `set_strength` goes from the plain sound to all
 of the effect, evenly from 0 to 1. Both may be called where the sound card calls: they
-allocate nothing and do not wait. Turning a knob costs more than playing does, since four
-filters are designed: about a tenth of a millisecond on a desktop computer. So turn once for
-each block at most, not for each sample.
+allocate nothing and do not wait. A turn costs about a hundredth of a millisecond on a
+desktop computer, as much as playing five to ten milliseconds of sound. So turn once for
+each block, however short it is, and not for each sample.
 
 ## Draw the two knobs
 

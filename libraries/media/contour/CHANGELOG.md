@@ -5,7 +5,8 @@
 - `enhancer`: Contour as one effect in a chain of `audio`, with a listener's two knobs in
   decibels, the middle as loud as it was, and `hold` (decision 0247 item 20). `range` says
   how far the knobs go, and `knobs_for` finds `prepare`'s two resistances. The library now
-  depends on `audio`.
+  depends on `audio`. A turn of its knobs costs about 0.01 ms.
+- `contour_listen` takes a song of yours, and makes its four versions equally loud.
 - `describe(error)`: each error in words, for the person who runs the program.
 - `USAGE.md`, the usage guide, with eight examples whose output is tested; they replace the
   two that only called the API. The README has the common sections; its hazards are
