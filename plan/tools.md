@@ -2682,7 +2682,10 @@ Done:
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
   sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
   an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25.)
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+- [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
+  exhaustion check of a server example in three lines; and `usage.py status` shows the
+  `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the

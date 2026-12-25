@@ -195,11 +195,14 @@ Two fresh `general-purpose` agents for each guide, started together when its dra
 ready, and for a batch's pilot before the other guides are written: a wrong sentence there
 is copied. For a new API, a reader gets its header and the examples before the guide is
 written out and before the mutation entries: that finds the faults of the calls while they
-are cheap to change. An example that exists already goes to the second reader before the prose
-around it is written, asked what it does over a real transport with partial reads and
-writes; an in-memory test shows neither. An error table is written from the code paths
-that produce each error (a mapping in another component included), never from the header
-comments; the tests "Testing your program" names come from `check.py list NAME`. Before
+are cheap to change. Every example, new or existing, goes to the second reader before the
+prose around it is written, asked what it does over a real transport with partial reads
+and writes (an in-memory test shows neither), what ends each wait, and what an input
+longer than the example's does. An error table is written from the code paths that
+produce each error (a mapping in another component included), never from the header
+comments, and each row names its file:line (the `status =` or `++stats`). A library
+defect a reader finds goes, unticked with its probe, to the phase of the milestone the
+component is on the path of, not to 12m; ask the lead when unsure. The tests "Testing your program" names come from `check.py list NAME`. Before
 the readers see a server example, it runs under `ulimit -n 64` with many clients, and with
 its peer absent: both must end, not hang or spin. The newcomer sees the page alone and
 cannot find a sentence that is clear and wrong. The second reads it against the code:
