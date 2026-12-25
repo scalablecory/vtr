@@ -1683,6 +1683,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         three times is within its `good_to` 97 times in 100 or more in ten situations.
       - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
         `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
+      - [ ] `gpsdo_bench`'s "discipline update" takes 102.1 ns on a Ryzen 9 5950X and
+        1,352 ns on the i7-4810MQ (2026-12-16), 13 times apart, "ensemble update" 7 times,
+        where the other rows are 2 to 4 times apart. The cause is not known: count
+        instructions on both, and see which branch the benchmark's phase ramp ends in.
+      - [ ] What a second of `gpsdo::clock` costs a microcontroller is not measured.
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
