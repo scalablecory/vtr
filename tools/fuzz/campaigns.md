@@ -126,6 +126,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `contour_enhancer_fuzz` | 2026-12-24 | 120 | 130,785 | 565 / 2494 | 362 | clean (new target; hand-written seeds kept) |
 | `devicetree_fuzz` | 2026-12-24 | 60 | 115,727 | 619 / 2339 | 320 | clean (Ryzen 9 5950X, 1 in parallel, as the next; memory, processors, console, usable memory and the walks added; hand-written seeds kept) |
 | `acpi_tables_fuzz` | 2026-12-24 | 60 | 2,935,056 | 288 / 828 | 162 | clean (the walks, nodes, interrupt inputs and the search added; new seed `q35_two_nodes.bin`, kept) |
+| `pci_topology_fuzz` | 2026-12-24 | 60 | 301,048 | 868 / 4093 | 520 | clean (Ryzen 9 5950X, 1 in parallel; `subtree_reset` and `reset_below` added; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

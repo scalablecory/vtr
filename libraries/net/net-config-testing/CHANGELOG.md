@@ -9,3 +9,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   names that can be switched off or lose their power.
 - `USAGE.md`, with a ticket machine on an evening of the office (`office_evening`) and an
   address on five of its days (`office_bad_days`).
+- Hazards named: "A task that never waits stops the clock" and "A refused neighbor stays on
+  the cable without a name".

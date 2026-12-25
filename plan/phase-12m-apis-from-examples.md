@@ -1074,6 +1074,25 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
       - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
+      office that ends a test by itself, and whose cable is a part of it. Target example:
+      examples/office_unplugged.cpp (new): the ticket machine's own cable is pulled and
+      plugged in again, on a cable that loses frames, and the test ends in one line.
+      - `std::abort(); // a task still runs, and uses what the end of main would destroy`
+        breaks 5: wanted `office.finish(stop);`, which stops the tasks, waits, and ends the
+        program with a reason when one stays.
+      - `o.network.seg.config().loss = 0.1;` breaks 2: wanted `o.cable.loss = 0.1;`.
+      - "pulling the program's own cable" breaks 4: wanted `office.unplug();` and
+        `office.plug_in();`. `office.card.fail()` has no way back.
+      - [ ] Defects that the guide's second reader found by reading, each to be shown by a
+        test first: after `add_neighbor` has thrown, its host stays on the cable and the
+        next neighbor gets the same address; `laptop_finds` panics for a name without
+        `.local`, where its caller should get the exception; nothing refuses the 31st
+        neighbor, or an `add_host` number that is taken.
+      - [ ] A task that is always ready keeps `run_for` from coming back: wanted a panic
+        that says so after many passes without the clock moving.
+      - Holds 1: an office is one line, and so is each trouble.
+      - Holds 3: seeds, limits, manners and the time between them are the test's to choose.
 
 ### Batch 6, security
 
