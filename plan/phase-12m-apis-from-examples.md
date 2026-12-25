@@ -1989,13 +1989,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
       to hex, with no pixel format and no hue set by hand.
-      - `encode<b8g8r8x8>(flat)` breaks 2: wanted `to_hex(flat)`, and a hex literal or
-        parser on the way in.
+      - `decode<b8g8r8x8, srgb>(one)` breaks 2: wanted `from_hex(one)` for a color kept as
+        `0xrrggbb`. (Hex text and `0x1f78b5_srgb` came with 12g's (j6a), in `hex.hpp`.)
       - `white[2] = std::numeric_limits<float>::quiet_NaN();` breaks 5: wanted no line.
       - `mix(convert<oklch>(blue), convert<oklch>(yellow), t)` breaks 1: wanted
         `mix<oklch>(blue, yellow, t)`.
-      - `(std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05)` breaks 4: wanted
-        `contrast(a, b)`.
       - `shade[0] += step; // lightness` breaks 2: wanted a name for each coordinate.
       - "wants lookup tables for 8- and 10-bit inputs, which the library does not build
         yet" breaks 4: wanted a table that the library builds for a pixel format; a
@@ -2007,6 +2005,17 @@ and is not changed, so nothing that is new here is used by an image yet.
         `color<srgb>{0.9f, 0.1f, 0.2f}` peach (`#f4a971` halfway to white) instead of pink
         (`#fd9e99` with the hue missing). A test of greys in every polar space would show
         it. CSS Color 4 treats a chroma this small as a missing hue.
+- [ ] `theme` ([guide](../libraries/media/theme/USAGE.md)): a theme that costs a large
+      program nothing to compile, and nothing to share. Target example:
+      examples/theme_target.cpp (new): two files that share a theme, with no struct filled
+      by hand.
+      - `consteval app_colors pick(theme::mode now)` breaks 1: wanted `struct app_colors :
+        theme::table<ground, text, accent, lane> {};`, filled by the library.
+      - "Compiling a theme takes seconds" breaks 4: wanted under half a second. Most of it
+        is Oklch arithmetic in `fmath`, step by step in the compiler's interpreter.
+      - Holds 2: one object has both modes, and `colors[accent][now]` reads as what it is.
+      - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is one
+        more call on the recipe. Holds 5: no example works around anything.
 - [ ] `wav` ([guide](../libraries/media/wav/USAGE.md)): a sound and a file, instead of a
       header and bytes. Target example: examples/wav_target.cpp (new): the chime written
       in one call, and the meter's file read with one loop over blocks of samples, both

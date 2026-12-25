@@ -1,4 +1,8 @@
 [
+ {"file": "libraries/core/charconv/include/vtr/charconv/hex.hpp", "from": "    if (value > max >> 4)", "to": "    if (value > max)", "test": "charconv_hex_test", "filter": "the largest hexadecimal value of each width", "why": "one digit more than the type holds is out_of_range, not cut off"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/hex.hpp", "from": "  if (digit >= 'A' && digit <= 'F')", "to": "  if (digit >= 'A' && digit <= 'G')", "test": "charconv_hex_test", "filter": "a hexadecimal digit is read in either case", "why": "G is no digit"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/hex.hpp", "from": "      too_large = true;\n    else\n      value", "to": "      return std::unexpected(error::out_of_range);\n    else\n      value", "test": "charconv_hex_test", "filter": "text that is not only hexadecimal digits", "why": "invalid wins over out_of_range"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/hex.hpp", "from": "  if (length > out.size())", "to": "  if (count > out.size())", "test": "charconv_hex_test", "filter": "a buffer too small for the hexadecimal text", "why": "the padding needs room too"},
  {
   "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
   "from": "if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)",

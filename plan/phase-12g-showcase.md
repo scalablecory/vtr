@@ -1949,7 +1949,7 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
-      - [ ] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
+      - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be
             made under media. things like complementary colors/etc. could be part of
@@ -1976,8 +1976,63 @@ line), each part's absence still proven by a footprint gate.
             - Header-only and constexpr: an image holds only the constants it uses.
             - The new-library gates; USAGE.md with a theme derived from a brand color
               as its showcase.
+            - Hex text (the owner, 2026-12-24, said directly to the session building the
+              library): "hex conversion should call into the charconv library vtr has".
+              Claude's reading: `charconv` gains a header for unsigned integers in base
+              16, and `color`'s `#rrggbb` and `0x1f78b5_srgb` call it; the header stays
+              out of `color.hpp`, so a program without hex text pays nothing.
             - Its companion, the theme studio (a static page running this library as
               WebAssembly, giving C++), is phase 12o (M5c).
+            - Landed (2026-12-24): the library, on `color`, `charconv` and `fmath`, with
+              the parts it needed in `color` (`hex.hpp`, `contrast.hpp`, `vision.hpp`,
+              `gamut_edge.hpp`) and `charconv` (`hex.hpp`). hello-web takes it in (j6).
+              Decided on the way, each with its alternative:
+              - A program's own roles have the library's type; an enum of roles could not
+                be extended. `live` and `done` are such roles, made with `mix`.
+              - An override is used exactly and checked; `repair` offers a shade and
+                changes nothing by itself (alternative: move it in silence).
+              - `brand` is the seed; `accent` leaves it only when it would not stand out
+                or could carry no text (alternative: always the seed, and an error).
+              - An accent that has to move goes on to a contrast of 3 (alternative: the
+                nearest shade that stands out, which was hard to see for a dark brown).
+              - What the library itself chose is never an error; errors are for the
+                program's own colors and requirements. So a set that comes out closer
+                than it aims at is a remark (alternative: a refusal, which left the
+                program nothing to correct).
+              - What is no fault is a remark: a brand near the red of `danger`, a brand
+                or override with less than 3 of contrast on a surface, more than four
+                categories of one lightness, a set near a status color it was not told
+                of, a role that nothing checks. The compiler prints none of them;
+                `no_remarks` makes them errors (alternative: always warnings, which no
+                compiler lets a library print with computed text).
+              - `carries` names the text that lies on a program's own background
+                (alternative: guess it, and check `text` on every added color).
+              - `clear_of` on a single color checks a distance of 0.05 and does not move
+                its hue; `turned_from` steers the hue (alternative: one word for both).
+              - No APCA: its license allows web content only.
+              - The fingerprint covers what the seeds give (the library's roles and two
+                sets of categories), so an override never changes it, nor does a role that
+                a later version adds.
+              - One object has both modes, `colors[accent][now]`, and both are checked
+                (alternative: `colors(dark)[accent]`). `checked<look, dark>` is one mode.
+              - A set's hues are chosen once for both modes, so a member keeps its hue
+                (alternative: the best set of each mode, where "the purple room" is green
+                at night).
+              - What a rule promises is checked of the color the role ends with. Several
+                `readable_on` add up.
+              - A set keeps clear of one color to every vision, and of several to normal
+                vision with a remark: four statuses leave no four colors beside them for a
+                color-blind reader.
+              - Contraction to fused multiply-add is not made harmless: with it on, a rare
+                color of a theme made at run time can differ slightly. None of 752,000 did
+                in the last count, some did before it. The README's hazards say so.
+            - [ ] A brand that only a color-blind reader takes for the red of `danger`
+              (#466713, a dark green, 0.021 apart) has no remark: 288 of 16,000 themes.
+              The guide shows the requirement that asks for it, `apart(accent, danger)`.
+            - [ ] Other code writes hex digits with loops of its own, which
+              `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
+              server response, `web`'s error page, `log`'s text form, `core`'s printf and
+              the UEFI runtime. `core` is below `charconv` and keeps its own.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

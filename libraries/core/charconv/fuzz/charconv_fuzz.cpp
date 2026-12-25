@@ -2,7 +2,8 @@
 // - the input as a number's text: `to_double` agrees with glibc's strtod (correctly
 //   rounded) on every text floating.hpp's grammar accepts and refuses every other text,
 //   and `to_integer` with strtoll / strtoull where it succeeds, refusing a text with a
-//   byte that is not a digit (after a leading `-` for a signed type);
+//   byte that is not a digit (after a leading `-` for a signed type); and
+//   `hex_to_integer` with std::from_chars in base 16, `format_hex` writing it back;
 // - the first eight bytes as a double's bits: `format_double` writes what std::to_chars
 //   writes, within `max_double_chars`, and `to_double` reads it back to the same bits;
 //   `format_fixed` with the ninth byte's fraction digits (up to 63) writes what glibc's
@@ -22,6 +23,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/charconv/floating.hpp>
+#include <vtr/charconv/hex.hpp>
 #include <vtr/charconv/integer.hpp>
 
 using namespace vtr::charconv;
@@ -57,6 +59,30 @@ void check_text(std::string_view text) {
     errno = 0;
     check(std::strtoull(copy.c_str(), nullptr, 10) == *u && errno == 0);
   }
+}
+
+// `hex_to_integer` against std::from_chars, which takes the same digits (and a sign only
+// for a signed type), and `format_hex` against std::to_chars.
+template <class T>
+void check_hex(std::string_view text) {
+  const auto read = hex_to_integer<T>(text);
+  T reference{};
+  const auto end = std::from_chars(text.data(), text.data() + text.size(), reference, 16);
+  if (end.ec == std::errc::invalid_argument || end.ptr != text.data() + text.size()) {
+    check(!read.has_value() && read.error() == error::invalid);
+    return;
+  }
+  if (end.ec == std::errc::result_out_of_range) {
+    check(!read.has_value() && read.error() == error::out_of_range);
+    return;
+  }
+  check(read.has_value() && *read == reference);
+  char shortest[16];
+  const auto written = std::to_chars(shortest, shortest + sizeof shortest, reference, 16);
+  std::vector<char> out(static_cast<std::size_t>(written.ptr - shortest)); // exact size
+  check(format_hex(reference, out) == out.size());
+  check(std::string_view(out.data(), out.size()) == std::string_view(shortest, written.ptr));
+  check(format_hex(reference, std::span<char>(out.data(), out.size() - 1)) == 0);
 }
 
 void check_double(double v) {
@@ -97,6 +123,9 @@ void check_integer(T v) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   const std::vector<char> text(data, data + size);
   check_text(std::string_view(text.data(), text.size()));
+  check_hex<std::uint8_t>(std::string_view(text.data(), text.size()));
+  check_hex<std::uint32_t>(std::string_view(text.data(), text.size()));
+  check_hex<std::uint64_t>(std::string_view(text.data(), text.size()));
   if (size >= 8) {
     std::uint64_t bits = 0;
     std::memcpy(&bits, data, 8);

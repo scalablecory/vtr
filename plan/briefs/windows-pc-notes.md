@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`vtr::theme` is there** (12g's (j6a)): a whole theme, light and dark, from one color,
+  worked out and checked by the compiler, for hello-web's own theme, (j6), which is yours.
+  Start with `libraries/media/theme/USAGE.md`: `theme::from(0x...)`, `theme::checked<look>`
+  and `theme::css_sheet<colors, ...>`, a constant text for the page; `terminal256` and a
+  framebuffer's pixel from the same colors. A theme costs about 3 s of compile time with
+  Clang, so keep it in one source file. `color` has new headers beside it (`hex`, `contrast`,
+  `vision`, `gamut_edge`) and `charconv` has `hex.hpp`; `json`, `http`, `web`, `log`, `core`
+  and the UEFI runtime still write hex by hand.
 - **A Pi program names its SD controller now**: `sdhci::host<sdhci::bcm2835_emmc<Bus>>` in
   place of `sdhci::host<Bus>`, for the chip's wait between two writes to a register. Without
   the name it works in QEMU and may fail on a Pi 1 to 3 or Zero. Every program in the tree is

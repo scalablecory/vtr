@@ -8,6 +8,7 @@ and all but `text-grid` are header-only.
 | Library | What it is for |
 |---|---|
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
+| [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
 | [`signal-filter`](signal-filter/README.md) | Normalized second-order section arithmetic, independent of audio formats and sample rates |
 | [`text-grid`](text-grid/README.md) | A scrolling text grid in the vtr-8x16 font over a caller's framebuffer, any 8-8-8 or bit-mask pixel format |
 | [`filter-design`](filter-design/README.md) | Preparing section coefficients (the design step), checked before any processing |
@@ -33,7 +34,8 @@ signal-envelope <- audio-dynamics
 gain-curve      <- audio-dynamics
 audio-dynamics  <- contour
 audio-sample    <- wav
-color, audio-meter, text-grid: nothing in the area
+color           <- theme
+audio-meter, text-grid: nothing in the area
 ```
 
 The `DEPS` of each `CMakeLists.txt` are the source.

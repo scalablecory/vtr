@@ -1170,6 +1170,9 @@ Done:
   long comment after it. (From the driver guides' self-review, 2026-12-24.)
 - [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
+- [ ] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
+  fail to compile, as the outer tier's tidy does. `theme`'s CMake file has an object target
+  that is never built, only to satisfy it. (From the theme library's report, 2026-12-24.)
 
 Done:
 

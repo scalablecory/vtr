@@ -8,6 +8,7 @@ vtr_library(NAME charconv KIND portable DEPS core
   SOURCES src/decimal.cpp src/to_double.cpp src/format_double.cpp src/format_fixed.cpp)
 vtr_test(NAME charconv_test SOURCES tests/charconv_test.cpp DEPS charconv)
 vtr_test(NAME charconv_format_test SOURCES tests/charconv_format_test.cpp DEPS charconv)
+vtr_test(NAME charconv_hex_test SOURCES tests/charconv_hex_test.cpp DEPS charconv)
 vtr_test(NAME charconv_fuzz_check_test SOURCES tests/charconv_fuzz_check_test.cpp DEPS charconv)
 vtr_fuzz(NAME charconv_fuzz SOURCES fuzz/charconv_fuzz.cpp DEPS charconv
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
