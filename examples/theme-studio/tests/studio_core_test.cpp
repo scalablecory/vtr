@@ -111,6 +111,10 @@ TEST_CASE("a link that the studio did not write is refused whole") {
                                       "seed=6d28d9&leave=accent.nothing",
                                       "seed=6d28d9&leave=accent.danger&leave=danger.accent",
                                       "seed=6d28d9&leave=series.danger",
+                                      "seed=6d28d9&pixel=yes",
+                                      "seed=6d28d9&pixel=no&pixel=no",
+                                      "seed=6d28d9&hdr=p3",
+                                      "seed=6d28d9&hdr=rec2020&hdr=rec2020",
                                       "seed=6d28d9&unknown=1",
                                       "seed=6d28d9&<b>=1"})
     if (read(link))
@@ -355,6 +359,29 @@ TEST_CASE("the faults of a theme beyond sRGB have ways out for every kind of scr
       left = faults_of(notes);
     }
   }
+}
+
+TEST_CASE("the very color is no way out where it would fail on P3 screens alone") {
+  using kind = theme::finding::kind;
+  // As the main button this one passes in the themes of sRGB and Rec. 2020, not in that of P3.
+  const studio::design what = design_of("seed=oklch-0.53249-0.22741-169.921");
+  const theme::recipe whole = what.built();
+  int seen = 0;
+  for (const studio::note& each : notes_of(what)) {
+    if (each.found.what != kind::faint && each.found.what != kind::wordless)
+      continue;
+    ++seen;
+    const auto wide = theme::derive_wide(whole, each.shown);
+    const auto exact = studio::color_on(wide, theme::gamut::rec2020, each.found.second);
+    const auto next = whole.instead(each.shown, each.found.first, *exact);
+    const auto then = theme::derive_wide(next, each.shown);
+    CHECK(theme::check(next, then.srgb).ok());
+    CHECK(!theme::check(next, then.p3).ok());
+    CHECK(theme::check(next, then.rec2020).ok());
+    for (const studio::way& out : studio::ways_out(what, whole, each))
+      CHECK(out.what != studio::way::kind::exact);
+  }
+  CHECK_EQ(seen, 2);
 }
 
 TEST_CASE("a color is written for the screen that shows it") {

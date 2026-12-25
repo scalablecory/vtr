@@ -113,7 +113,7 @@ sees it has P3.
 
 ## Tests
 
-- `studio_core_test` (20 cases): links read back and refused, colors given and taken back,
+- `studio_core_test` (21 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures; the same of wide colors, and what each kind of
   screen shows of them.
 - `studio_field_test` (17 cases): over each gamut, a bound on the difference of

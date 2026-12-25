@@ -265,6 +265,15 @@ TEST_CASE("wide surfaces that follow a given one leave room for a text, rounding
     for (const auto& each : theme::check(from, theme::derive_wide(from, shown).p3))
       CHECK(each.first != text);
   }
+  // Where the usual step up from the page leaves white just enough, and its bytes not.
+  for (const given_color page :
+       {theme::oklch(0.54589, 0.25185, 28.681), theme::oklch(0.50668, 0.17895, 136.617)})
+    for (const theme::role& who : {ground, surface, raised})
+      for (const theme::mode shown : {light, dark}) {
+        const auto from = theme::from(0x6d28d9).with(shown, who, page);
+        for (const auto& each : theme::check(from, theme::derive_wide(from, shown).p3))
+          CHECK(each.first != text);
+      }
 }
 
 TEST_CASE("a fill keeps the color that was given, and its text gives way") {

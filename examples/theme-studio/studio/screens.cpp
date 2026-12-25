@@ -59,11 +59,8 @@ theme::bounded_text<64> as_shown(const theme::tone& wanted, theme::gamut on, the
   const auto shown = on == theme::gamut::p3 ? seen_there<color::display_p3>(wanted, who, what)
                                             : seen_there<color::rec2020>(wanted, who, what);
   out.add("color(display-p3");
-  for (const double part : shown.c) {
-    // P3's own end at 0 and 1, where a conversion leaves them by a rounding.
-    const double value = on == theme::gamut::p3 ? (part < 0 ? 0 : part > 1 ? 1 : part) : part;
-    out.add(value < 0 ? " -" : " ").add_decimal(value < 0 ? -value : value, 4);
-  }
+  for (const double part : shown.c)
+    out.add(part < 0 ? " -" : " ").add_decimal(part < 0 ? -part : part, 4);
   return out.add(")");
 }
 
