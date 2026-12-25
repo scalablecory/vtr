@@ -1,0 +1,204 @@
+# kept
+
+Status: experimental (0.1.0). Decision 0245.
+
+Names: target `vtr::kept`, include `<vtr/kept/...>`, namespace `vtr::kept`.
+
+One value that a program keeps on a disk or in raw flash: its settings, a score, a
+counter. After a power cut the old value or the new one is there, and nothing of anybody
+else's is written over. It is no file system and no store of many keys.
+[USAGE.md](USAGE.md) shows it in use.
+
+- The same three calls on every `io::block_device` and every `flash::device`.
+- The place knows its program by name; anything else in it is refused, until a person says
+  that it may go.
+- A changed type is a new version, which reads the older one before it replaces it.
+- Two copies take turns. What a power cut can still lose in flash is stated and swept.
+
+API: `vtr/kept/value.hpp` (`value`, `kept_value`, `on_blocks`, `in_flash`),
+`vtr/kept/error.hpp` (`error`, `describe`).
+
+```cpp
+auto kept = vtr::kept::value<settings>(chip, {.name = "thermostat"});
+settings now = co_await kept.load_or(settings{});
+now.celsius = 19;
+co_await kept.save(now);
+```
+
+Untrusted input: the bytes of the place on the medium; fuzzed by `kept_fuzz`.
+Footprint gate: `kept_footprint`.
+
+## Files
+
+Header-only.
+
+- `include/vtr/kept/value.hpp`: `value()`, the object with `load`, `save` and `claim`, and
+  where a value is kept.
+- `include/vtr/kept/error.hpp`: the errors and their texts.
+- `include/vtr/kept/detail/format.hpp`: the bytes on the medium, read and written.
+- `include/vtr/kept/detail/medium.hpp`: blocks and flash, each as two areas.
+- `include/vtr/kept/detail/place.hpp`: the protocol: what a place holds, and the order of
+  the writes.
+- `tests/kept_search.py`: the exhaustive search over the rule in flash.
+- `fuzz/kept_seeds.py`: writes the seeds of `kept_fuzz`.
+
+### On the medium
+
+This is the whole format, number 1. Media hold it, so it does not change; another format
+would have another number, which this one answers with `other_version`. Each format keeps
+bytes 0 to 15, those of the name, and the rule for the checksum, so that a broken copy of
+one does not pass for another one. All numbers are
+little-endian. A place has two areas: on blocks `room` bytes each, rounded up to whole
+blocks, from block `at` on; in flash one erase unit each, from unit `at` on. Each area
+begins with a copy:
+
+| Bytes | |
+|---|---|
+| 0 to 6 | `vtrkept` in ASCII |
+| 7 | the format, 1 |
+| 8 to 11 | CRC-32 (that of zlib) of byte 7, then of bytes 12 to 63, then of the value |
+| 12 to 15 | the size of the value, in bytes; 0 for a place that was claimed |
+| 16 to 23 | the rank, 1 to 2^62; the higher one is in force |
+| 24 to 27 | the version |
+| 28 to 31 | 0: a value; 1: claimed, and nothing saved yet |
+| 32 to 63 | the name, zeros behind it |
+| 64 on | the value, as it is in memory: a machine with another byte order reads another value |
+
+The rest of the last block is zeros. In flash it is ones, and marks stand behind the copy.
+The first one begins at the next multiple of `page` (256 unless told otherwise, at least
+32, rounded up to whole program units), and each other one as much further on. There are
+as many places as the erase unit has, up to 15. A mark:
+
+| Bytes | |
+|---|---|
+| 0 to 6 | `vtrmark` in ASCII |
+| 7 | the format, 1 |
+| 8 to 11 | CRC-32 of bytes 12 to 31 |
+| 12 to 15 | the CRC-32 of the copy that it belongs to |
+| 16 to 23 | a rank |
+| 24 to 31 | zeros |
+
+A copy in flash counts only with a mark, and its rank is the highest one of its marks. The
+first copy has rank 3. A new one has the rank in force and 3; the two marks that confirm a
+copy have its rank and 2, and 2 more.
+
+### What a broken save leaves
+
+- **On blocks**: the old value or the new one. The sweep breaks one to three saves in a
+  row, by a cut in each write and by a flush that fails and loses what it covered, with
+  and without a new start between. The rule itself does not count them: before a copy is
+  written, the other one's bytes are written again and flushed.
+- **In flash, no three broken saves in a row lose a value; four can.** This holds for a
+  model of the cells and not for a chip: a cell whose write or erase was cut shows at each
+  start ones, noise or anything that was written to it since the last whole erase, and
+  keeps that until the next start. No real chip has been cut yet. A save that returns
+  starts the count again.
+- **A cut leaves something that can be read**, in both. A disk or a flash with error
+  correction may answer a read of a half written sector or page with a failure instead.
+  Then each call throws `io_failure` until `claim()`, which empties the place. The older
+  copy is there, and is not used: the one that cannot be read may be the newer one.
+- `tests/kept_search.py` tries every order of cuts in that model. With two in a row, and
+  with three, it ends by itself: no number of starts loses a value. For three that takes
+  98 s (16,770 states, `--starts 30`), so ctest runs five starts of it.
+- What was tried first and loses: one confirming mark (178 of 230,400 runs of three cuts);
+  a save that only confirms a value which is in force already (two cuts, `--skip-same`: a
+  mark of a broken save that did not show comes back above it); places for seven marks
+  (three cuts); marks that share a page, on a chip whose cut damages all of it (200 of
+  1,000 single cuts).
+
+## Ownership, cancellation, allocation
+
+The object refers to the device, which must outlive it. It must outlive its calls, which
+refer to it. It is not movable, and making it reads nothing. One call at a time: a second
+one panics. Each call takes one run from `alloc::pages`, 4096 bytes or what the value
+needs, and gives it back when it ends; the default pool gives the coroutine frames. There
+is no cancellation token. A call that is destroyed while it waits leaves what a power cut
+would, and its memory comes back when the device lets go of it.
+
+### Errors
+- All: `invalid_argument` (`no_room`); `out_of_space` (`no_buffer_space`) without memory;
+  `state_conflict` (`foreign`, `other_version`); `malformed_data` (`damaged`) when both
+  copies are there and neither is whole; and what the device throws. What the device
+  returns as a value (`canceled`, `no_buffer_space`) is thrown here too. `claim()` throws
+  none of the three about the content, and takes a failed read for an empty place.
+- `save()` in flash throws `io_failure` when the chip said that it had written, and
+  reading shows otherwise.
+- Values: no value for a place that was never saved to.
+- After a throw nothing was written for `no_room`, `foreign`, `other_version` and
+  `damaged`, and the same call fails again. After another one the old value is in force or
+  the new one, and the same call can be made again. In flash each such failure of a save
+  counts as a broken one.
+
+## Limits and frames
+
+- A name has 1 to 32 bytes. A value has at most `room` - 64 bytes on blocks: 4032 without
+  another `room`. In flash the copy and nine marks fit in an erase unit: 1728 bytes in one
+  of 4096 with pages of 256, and 3744 with pages of 32.
+- On blocks a place without another `room` is 16 blocks of 512 bytes, or 2 of 4096.
+- A load reads both copies, and in flash the up to 15 mark places of each.
+- A save writes one copy and flushes; the first one after a start or a failure writes the
+  other copy again and flushes, before that. In flash a save is one erase, the copy and a
+  mark; the first one, two marks more.
+- **A device that wakes, saves and sleeps** makes a first save each time: four short
+  programs in place of two, about 46.6 ms in place of 45.8 with the times that
+  `memory_device` assumes (0.4 ms for a program, 45 ms for an erase). The wear is the
+  erase, one for each save, half of them on each unit. The first save after a start erases
+  even when the value has not changed, so such a device compares with what it loaded, and
+  saves only what is new.
+- Frames of a save in `kept_first`: Clang puts most of them in one of 3432 bytes; GCC's
+  largest is 368 bytes, and up to six are alive at once beside the device's.
+
+## Known hazards
+
+- **On a disk that cannot read a half written sector, one cut can lose a saved value.** The
+  first save after a start writes the bytes of the copy in force over themselves. A drive or
+  a card may answer such a sector with a failure after a cut, and that copy is gone. The
+  format on blocks changes for this reason, so keep nothing there yet that you would miss.
+- **The very first save is not protected.** When the power goes in it, or in a `claim()`,
+  the place can read as somebody else's: nothing on the medium tells it from that. It
+  takes another `claim()`, so save once where the device is made.
+- **One damaged copy says nothing.** `load()` then gives the value of the other one, which
+  is older, or none when there was only one.
+- **Two places that overlap.** A neighbour's whole copy in one of the two areas is
+  `foreign`. In flash a neighbour whose second unit is still blank is not seen, and one of
+  the two is refused later. Data without a `kept` head beside a copy of ours pass for a
+  save that was cut, and are written over. Two objects for one place write over each
+  other.
+- **A smaller `page` than the chip's.** On a chip whose cut damages the whole page, one
+  cut can then lose the value. Leave it at 256 when in doubt.
+- **`page`, `room` and `at` can never change.** They say where the bytes are.
+- **Two members that change places are not seen**, nor a number that means something else
+  now, as long as the size is the same. Change the version by hand.
+- **The medium can lie.** The CRC-32 finds accidents. Somebody who writes to the medium
+  can write a value with the right one. Check what a wrong number would harm.
+- **A card may damage sectors beside the one that it was writing** when the power goes.
+  The two copies are 4096 bytes apart, and no more is done about it.
+
+## Not supported
+
+Many keys, a log, wear levelling over more than two units, a value larger than a flash
+erase unit, a type with pointers, and a medium on which a half written copy cannot be read
+("What a broken save leaves").
+
+## Verification
+
+- `kept_test` (32 cases): whose a place is, with `claim()`; places that overlap; versions
+  and sizes; damage; a device that fails, lies or misreads; the largest value; pieces;
+  that nothing else is touched. Its format cases hold the bytes above, with checksums from
+  zlib.
+- `kept_power_test`: the sweeps of "What a broken save leaves", in flash with program
+  units of 1, 16 and 256 bytes, on `memory_device` with cells that settle at a start; a
+  quarter of the runs without optimization.
+- `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
+  one has to lose.
+- `kept_refused_test`: no memory for a call.
+- `kept_fuzz`: any bytes in the place. What is refused stays as it was, and `claim()` and
+  a save work after everything.
+- Mutation specs: `tests/mutations.json`, each killed by the test it names.
+
+## Benchmarks
+
+`kept_bench` measures what `kept` costs beside the medium: the devices are in memory, and
+take no time. Clang 20 on a Ryzen 9 5950X (32 threads) under WSL2, not pinned, beside
+other builds at a load of 19: 0.79 us to load 64 bytes from blocks, 0.99 us to save them;
+2.6 us and 3.9 us in flash. A quiet machine has not measured it yet.

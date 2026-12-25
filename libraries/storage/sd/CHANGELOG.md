@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `init()` returns `not_connected`, not `unsupported`, where nothing answers: an
+  empty slot without card detect, or an MMC card, which is silent too. `unsupported` is
+  left for a card that answers and cannot be used.
 - New: `sd::obeys_lock<Host>`, for a slot that has the lock switch's wire: a locked card's
   geometry is read-only and its writes are refused. A plain host is unchanged. Hazard
   named: "A locked card is written".

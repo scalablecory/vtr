@@ -188,6 +188,19 @@ TEST_CASE("flash: a new part is unspecified, and reads differently, until it is 
   CHECK(f.read(4096, 256) != f.read(4096, 256));
 }
 
+TEST_CASE("flash: cells that settle at a start read the same until the next one") {
+  fixture f({.program_unit = 16, .unspecified = flash::unspecified_reads::settle_at_start});
+  const auto first = f.read(0, 1024);
+  CHECK(f.read(0, 1024) == first);
+  CHECK(f.read(8, 24) == std::vector(first.begin() + 8, first.begin() + 32)); // any range
+  f.power_on();
+  const auto second = f.read(0, 1024);
+  CHECK(second != first);
+  CHECK(f.read(0, 1024) == second);
+  CHECK(f.erase(0, 4096).completed);
+  CHECK(f.read(0, 1024) == std::vector<std::byte>(1024, std::byte{0xff}));
+}
+
 TEST_CASE("flash: a unit programmed twice is unspecified and counted") {
   fixture f({.program_unit = 16});
   CHECK(f.erase(0, 4096).completed);

@@ -218,12 +218,23 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     buffer_pool& cp, buffer_pool& rp, Handler& h, const http::server_config& cfg,
     http::server_stats& st, io::cancel_token stop) {
   {
+    // Whether the handshake completed, and its operation in the event log (decision 0244): an
+    // empty token without one, which then takes no byte beside the flag in this frame.
+    struct handshake_outcome {
+      bool ok = false;
+      [[no_unique_address]] decltype(self.reports_.handshake_started(io::ipv6_address{})) op;
+    } shake;
+    if constexpr (reports_anything<Reports>) {
+      io::ipv6_address peer{};
+      if constexpr (http::peer_stream<stream_type>)
+        peer = io::ipv6_endpoint(in.peer_endpoint()).address();
+      shake.op = self.reports_.handshake_started(peer);
+    }
     sl.conn.emplace(self.tls_cfg_, sl.storage);
     // `in` moves into the slot before the first suspension (https.hpp's run_* comment).
     auto& state =
         sl.state.emplace(*sl.conn, std::move(in),
                          tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
-    bool ok = false;
     {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
@@ -238,12 +249,12 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
                       "handshake_error must be noexcept");
       }
       try {
-        ok = co_await state.handshake(src.token());
+        shake.ok = co_await state.handshake(src.token());
         if constexpr (requires {
                         self.reports_.handshake_error(io::error::canceled, false, false,
                                                       std::uint8_t{}, false);
                       }) {
-          if (!ok) {
+          if (!shake.ok) {
             const auto alert = state.failure();
             self.reports_.handshake_error(
                 io::error::canceled, stop.requested(), alert.has_value(),
@@ -260,13 +271,13 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
                                         alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{},
                                         state.peer_failed());
         }
-        ok = false;
+        shake.ok = false;
       }
     }
-    if (ok) {
+    if (shake.ok) {
       ++self.stats_.handshakes;
       if constexpr (reports_anything<Reports>)
-        self.reports_.handshake(sl.conn->server_name(), sl.conn->alpn());
+        self.reports_.handshake(shake.op, sl.conn->server_name(), sl.conn->alpn());
       io::legacy_stream<decltype(state.handle())> ts(state.handle());
       bool served = false;
       // A frame the connection needed was refused: it ends, counted (decision 0124).
@@ -289,7 +300,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
       ++self.stats_.handshake_failures;
       if constexpr (reports_anything<Reports>) {
         const auto alert = state.failure();
-        self.reports_.handshake_failed(alert.has_value(),
+        self.reports_.handshake_failed(shake.op, alert.has_value(),
                                        alert ? static_cast<std::uint8_t>(*alert) : std::uint8_t{0},
                                        state.peer_failed());
       }

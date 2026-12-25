@@ -649,6 +649,18 @@ TEST_CASE("async-io: an IPv4 endpoint formats within its bound, at both port lim
   CHECK_EQ(std::string_view(buf, n), "0.0.0.0:0");
 }
 
+TEST_CASE("async-io: an address's text is an object, ended by a zero at its longest too") {
+  const ipv4_address printer = ipv4_address::from_octets(10, 0, 0, 7);
+  CHECK_EQ(std::string_view(text(printer).c_str()), "10.0.0.7");
+  CHECK_EQ(std::string_view(text(ipv4_endpoint{printer, 80})), "10.0.0.7:80");
+  CHECK_EQ(std::string_view(text(mac_address{{2, 0, 0, 0, 0, 9}})), "02:00:00:00:00:09");
+  const auto longest =
+      vtr::io::ipv6_address::from_groups(0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 1, 0xffff);
+  const text both(vtr::io::ipv6_endpoint{longest, 65535});
+  CHECK_EQ(std::string_view(both), "[ffff:ffff:ffff:ffff:ffff:ffff:1:ffff]:65535");
+  CHECK_EQ(std::string_view(both.c_str()), std::string_view(both));
+}
+
 TEST_CASE("async-io: endpoints compare by address, then port") {
   const ipv4_endpoint a{ipv4_address::from_octets(10, 0, 0, 1), 80};
   const ipv4_endpoint b{ipv4_address::from_octets(10, 0, 0, 1), 81};
@@ -661,7 +673,7 @@ TEST_CASE("async-io: endpoints compare by address, then port") {
 }
 
 namespace {
-std::string text(const ipv6_address& a) {
+std::string written(const ipv6_address& a) {
   char buf[46];
   return {buf, format(a, buf)};
 }
@@ -670,22 +682,24 @@ std::string text(const ipv6_address& a) {
 TEST_CASE("async-io: IPv6 addresses format as RFC 5952 says") {
   // 4.1 no leading zeros; 4.2.1 the longest run; 4.2.2 not one group; 4.2.3 the first of
   // equal runs; 4.3 lower case; 5 mapped IPv4.
-  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 2, 1)), "2001:db8::2:1");
-  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 1, 1, 1, 1)),
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 2, 1)), "2001:db8::2:1");
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 1, 1, 1, 1)),
            "2001:db8:0:1:1:1:1:1");
-  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0, 0, 1, 0, 0, 0, 1)), "2001:0:0:1::1");
-  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)), "2001:db8::1:0:0:1");
-  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xDB8, 0xABCD, 0x12, 0, 0, 0, 0)),
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0, 0, 1, 0, 0, 0, 1)), "2001:0:0:1::1");
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)),
+           "2001:db8::1:0:0:1");
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xDB8, 0xABCD, 0x12, 0, 0, 0, 0)),
            "2001:db8:abcd:12::");
-  CHECK_EQ(text(ipv6_address::any()), "::");
-  CHECK_EQ(text(ipv6_address::loopback()), "::1");
-  CHECK_EQ(text(ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1))), "::ffff:192.0.2.1");
-  CHECK_EQ(text(ipv6_address::from_groups(0xfe80, 0, 0, 0, 0x0200, 0x5eff, 0xfe00, 0x5301)),
+  CHECK_EQ(written(ipv6_address::any()), "::");
+  CHECK_EQ(written(ipv6_address::loopback()), "::1");
+  CHECK_EQ(written(ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1))),
+           "::ffff:192.0.2.1");
+  CHECK_EQ(written(ipv6_address::from_groups(0xfe80, 0, 0, 0, 0x0200, 0x5eff, 0xfe00, 0x5301)),
            "fe80::200:5eff:fe00:5301");
   // The longest text, and the endpoint bound.
   const auto big =
       ipv6_address::from_groups(0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff);
-  CHECK_EQ(text(big).size(), 39u);
+  CHECK_EQ(written(big).size(), 39u);
   char buf[ipv6_endpoint::text_max];
   auto n = format(ipv6_endpoint{ipv6_address::mapped(ipv4_address::broadcast()), 65535}, buf);
   CHECK_EQ(std::string_view(buf, n), "[::ffff:255.255.255.255]:65535");
@@ -714,7 +728,7 @@ TEST_CASE("async-io: IPv6 and IPv4 text parses, and malformed text does not") {
   for (const auto& a :
        {ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1), ipv6_address::all_nodes(),
         ipv6_address::loopback(), ipv6_address::mapped(ipv4_address::from_octets(10, 1, 2, 3))})
-    CHECK(parse_ipv6(text(a)) == a);
+    CHECK(parse_ipv6(written(a)) == a);
   CHECK(parse_ipv4("192.168.100.5") == ipv4_address::from_octets(192, 168, 100, 5));
   CHECK(parse_ipv4("0.0.0.0") == ipv4_address::any());
   for (std::string_view bad : {"", "1.2.3", "1.2.3.4.5", "256.1.1.1", "01.2.3.4", "1.2.3.4 ",

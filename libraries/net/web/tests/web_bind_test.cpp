@@ -420,3 +420,35 @@ TEST_CASE("web: a handler's throw passes through the router, and on_failure name
   CHECK_EQ(a.handler.last_failure().method, "GET"sv);
   CHECK_EQ(a.handler.last_failure().path, "/boom"sv);
 }
+
+namespace {
+// The cause a handler was given, as its body: "none" for id 0, else "#<id>".
+std::string_view caused(web::cause c) {
+  switch (c.id) {
+  case 0:
+    return "none";
+  case 7:
+    return "#7";
+  default:
+    return "other";
+  }
+}
+using caused_api = web::routes<web::get<"/caused", caused>, web::get<"/plain", nothing>>;
+} // namespace
+
+TEST_CASE("web: binds_cause says whether some handler of a table takes a web::cause") {
+  CHECK(web::binds_cause<caused_api>);
+  CHECK(!web::binds_cause<api>);
+}
+
+TEST_CASE("web: a handler's web::cause is the cause_source's current one, and none without a "
+          "source") {
+  fixture f;
+  web::cause_source source;
+  web::router<caused_api, web::cause_source> r(source);
+  CHECK_EQ(f.send(r, "GET", "/caused").body, "none"sv); // the source says none yet
+  source.current = web::cause{7};
+  CHECK_EQ(f.send(r, "GET", "/caused").body, "#7"sv);
+  web::router<web::routes<web::get<"/caused", caused>>> sourceless;
+  CHECK_EQ(f.send(sourceless, "GET", "/caused").body, "none"sv);
+}

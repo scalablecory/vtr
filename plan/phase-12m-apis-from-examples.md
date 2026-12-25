@@ -967,16 +967,12 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
 - [ ] `dhcp` ([guide](../libraries/net/dhcp/USAGE.md)): a client that a program can ask to
       wait for an address, and why there is none. Target example:
-      examples/dhcp_target.cpp (new): the coffee machine of today's test, with its test, in
-      forty lines: no class for the address, no counters compared, no server written.
-      - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: wanted
-        `co_await client.wait_for_address(vtr::time::seconds(15))`. First, because every
-        program needs it.
-      - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
-        breaks 4: wanted `dhcp::describe(client.last_trouble())`.
-      - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
-        breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
-        destructor clears the hook. The same for dhcp6's `report_router_flags`.
+      `libraries/net/net-config/examples/coffee_machine.cpp`: the coffee machine of today's
+      test, with its test, in sixty lines: no class for the address, no counters compared, no
+      server written.
+      - [x] On the native stack `net::leased_address` (decision 0248) waits, says why there is
+        no address, clears its hook, copies the host name and brings a server for tests
+        (2026-12-24; `net_config_test`). The client did not change.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
         wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
         the client converts to decision 0096 (phase 13j, E9).
@@ -984,9 +980,6 @@ and is not changed, so nothing that is new here is used by an image yet.
         name's 63 bytes.
       - `start("the server has lost its records:");` breaks 3: wanted
         `config::reboot_attempts`, apart from `request_attempts`.
-      - `struct small_server {` breaks 4: wanted `dhcp::testing::server`, as
-        `dns::testing::serve` is: its tests, the web app's twin and this guide each have
-        a server of their own.
       - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
@@ -994,60 +987,66 @@ and is not changed, so nothing that is new here is used by an image yet.
       address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
       (new): one coffee machine for both families, with its test, in fifty lines, no server
       or router written.
-      - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
-        breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
-        because `bind` misleads: it comes before duplicate address detection has ended.
-      - `class trouble_log {` breaks 4: wanted `dhcp6::describe(client.last_trouble())`. No
-        counter tells when a question was sent, and the pauses grow to an hour.
-      - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
-        breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
+      - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
+        be used, says why there is none, has the routers' name servers too, clears its hooks
+        and brings a server and a router for tests (2026-12-24; `net_config_test`,
+        `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
-      - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
-        beside it. The tests and `hello-web`'s twin each have their own.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
+      - Holds 2: what the client meets has a counter with a name, and `net-config` the words.
       - Holds 3: the socket, clock, host, buffers and frames are the program's to choose.
         Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
         `vtr/dhcp6/dhcp6.hpp config`.
 - [ ] `mdns` ([guide](../libraries/net/mdns/USAGE.md)): a name in one line, and a way to
-      find others. Target example: examples/mdns_target.cpp (new): a coffee machine that
-      gives itself a name, finds the grinder and lists the printers, with its test, in
-      forty lines, no class for the name or the search written.
-      - `class finder {` breaks 4: wanted `mdns::browser`, which also tells when a service
-        comes and goes. First, because half of what people want from such names is to find
-        others, and the example's class asks once and forgets.
-      - `class name_tag {` breaks 1: wanted
-        `mdns::responder names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);`,
-        which binds the one possible port and joins the one possible group.
-      - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
-        breaks 4: wanted `mdns::describe(names.last_trouble())`.
+      find others. Target example:
+      `libraries/net/net-config/examples/coffee_and_neighbors.cpp`: a coffee machine that
+      gives itself a name, finds the grinder and follows the printers, with its test, in
+      sixty lines, no class for the name or the search written.
+      - [x] On the native stack (decision 0248) `net::machine_name` binds the port, joins the
+        group, copies the services, throws with the `mdns::text_error` of a bad text, says
+        why there is no name, and finds a neighbor's address. `net::service_browser` tells of
+        each service that comes, moves or goes. The office for tests has neighbors that are
+        switched off or lose their power (2026-12-24; `net_config_test`,
+        `mdns_browse_test`). Of the responder only the hook `heard` is new.
+      - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
+        would take turns.
+      - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
+        throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
-        text; false stands for five mistakes, and a long name shows only in a `run` that
-        returns.
-      - "The configured name again after a rename" breaks 3: wanted
-        `config::reclaim_after`.
+        text, as `net::machine_name` throws, with the same conversion.
+      - [ ] Numbers from a quiet machine: `mdns_bench` (a flood of invented services),
+        `net_config_bench` and `net_config_testing_bench`.
+      - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
+        second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
+      - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
+        bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
+        `net-config` looks at its lease first). The Linux lead's.
+      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0248,
+        "Not now".
+      - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
+      - Holds 4: a name, its services and the search for others, with `net-config`.
       - Holds 5: no example reaches inside the library.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
-      or one's own, in one object. Target example: examples/linklocal_target.cpp (new):
-      today's hour with a router that comes and goes, in twenty lines, no class written.
-      - `class any_address {` breaks 4: wanted
-        `net::any_address address(machine, card, loop, secret);`, with `address.wait()`.
-        First: `platforms/web-host` has the same thing for its own use
-        (`native_link_local.hpp`, `link_local_dhcp_host`), and the guide wrote it again.
-      - `[[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }`
-        breaks 2: wanted that the client finds out itself that the stack has a link-local
-        address; without the function a server may answer to an address the machine does
-        not have.
+      or one's own, in one object. Target example:
+      `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router
+      that comes and goes, in twenty lines, no class written.
+      - [x] `net::any_address` (decision 0248), which also tells the server to answer to all
+        (2026-12-24; `net_config_test`). The guide's own class is gone.
+      - [ ] `platforms/web-host` still has its copy (`native_link_local.hpp`,
+        `link_local_dhcp_host`): the Linux lead's, with decision 0248's table "What waits
+        for the Linux lead".
       - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);`
         breaks 2: wanted that `net::link_local_host_adapter` does it, or that the agent
         tells of its absence.
-      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted
-        `vtr::net::address_loss_report lost(machine, own_address);`, the type that `dhcp`
-        wants.
+      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted that the host
+        adapter sets the hook and takes it back, as `net-config`'s
+        `vtr::net::address_loss_report` does.
       - Holds 1: the agent alone is an object, a hook and one `run`.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
+      - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
 ### Batch 6, security
@@ -1137,6 +1136,35 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
 
 ### Batch 7, storage
+
+Decision 0245 (proposed) has the design for the frictions about a place that a program owns,
+a card with its volume, and a file kept whole. Where it differs from a wish below, it says why.
+
+- [ ] `kept` ([guide](../libraries/storage/kept/USAGE.md)): keep a log in flash or on a disk
+      as easily as one value.
+      Target example: examples/kept_log.cpp (new): the lift's log, with no checksum, padding
+      or erase in sight.
+      - [x] One value: `vtr::kept::value<T>(medium, {.name = "..."})` with `load`, `save` and
+            `claim`, on blocks and in flash. Three broken saves in a row lose nothing, in a
+            model of the cells (`kept_power_test`, `kept_search.py`).
+      - `std::vector<vtr::flash::unit_state> states(cells.size(), vtr::flash::unit_state::erased);`
+        breaks 1: wanted `flash::simulated_chip chip({.units = 2});`.
+      - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
+      - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
+            chip (a phase with hardware).
+      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
+            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
+            would hide that a newer one may be lost: decide which, for disks first.
+      - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
+            `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
+            first programs need another task: the log, and a power cut in a reader's own code.
+      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
+            machine.
+      - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
+            `spi-nor` chip's model, a card's, or a disk of QEMU's.
+      - Holds 2: each failure is thrown, with a text that says what to do.
+      - Holds 3: the same three calls on every block device and every flash device.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
@@ -1278,14 +1306,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
         `flash::simulated_chip chip({.units = 2});`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
-      - [ ] `memory_device` draws the value of a half written cell anew at each reading, which
-            is the easiest case for a store that reads several times. With cells that keep
-            their value until the next start, 126 of 4800 double cuts lost the guide's
-            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`, about
-            20 lines in the model. A cure of the settings, by reasoning and not tried: a mark
-            in a program unit of its own, written once the settings' program has succeeded.
-            It costs one more program for each save and about 15 lines, and still loses to
-            some orders of three cuts. Three erase units in turn cost no program.
+      - [x] `memory_device` draws the value of a half written cell anew at each reading, which
+            is the easiest case for a store that reads several times. Wanted: cells that keep
+            their value until the next start (`unspecified_reads::settle_at_start`).
+      - [x] A store that holds with such cells: `kept`, by decision 0245 item 3. The guide's own
+            settings lost 126 of 4800 double cuts there; the guide says so and points to `kept`.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
@@ -2898,8 +2923,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
       the card in one type.
       Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
       public headers, with one card type.
-      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
-        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+      - [x] `sd::card` says `not_connected` where nobody answers CMD8 and ACMD41, no longer
+            `unsupported`, so an empty slot without card detect is called one.
+      - `inline const char* why(vtr::io::error e) {` breaks 2: wanted
         `describe(met.error())`, the shared item on errors.
       - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
         `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out

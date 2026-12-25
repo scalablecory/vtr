@@ -15,7 +15,7 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `concepts.hpp`: the I/O concepts (streams, listeners, datagram sockets, packet and
   block devices, event sources).
 - `address.hpp`: MAC, IPv4 and IPv6 addresses and endpoints, the `endpoint` concept,
-  their text forms.
+  their text forms, into a buffer (`format`) or as an object (`text`).
 - `block.hpp`: the block-device geometry, write option and shared argument checks;
   `raise_block_failure` and `block_failures`, a converted block device's kinds.
 - `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.

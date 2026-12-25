@@ -349,7 +349,8 @@ of 40 bytes, and no code of the library; a test checks that.
 
 ## When it goes wrong
 
-What the library chose is never an error; what you gave it can be. The error names both
+What you gave the library can be an error. What it chose is one only where a set has more
+colors than there is room for, so that two of them would be the same. The error names both
 colors, the numbers and a shade that would do. With `.with(text_soft, 0x9a9a9a)` in the
 recipe, GCC says
 
@@ -409,7 +410,7 @@ beside its color.
 
 There is nothing to simulate, and a theme that compiles has passed its checks. For a pair
 that no rule names, add a check of your own to the recipe. This one asks that everybody
-can tell the main button from the dangerous one:
+can tell the main button from the dangerous one, for which there is otherwise a remark:
 `.require(theme::apart(accent, danger, 0.05))`.
 
 The same recipe gives the same colors on every compiler and processor vtr is tested on. A

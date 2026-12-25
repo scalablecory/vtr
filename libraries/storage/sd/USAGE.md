@@ -112,16 +112,17 @@ it has a partition table or a file system
 card SDSIM, maker 02, number 12345678
 33 MB, 25 MB a second at most
 it has a partition table or a file system
-no use of a card here: unsupported
+no use of a card here: not connected
 ```
 
 `sd::card` runs any card at up to 25 MHz. `sd::high_speed_card` goes to 50 MHz where the
 card and the slot can, and falls back after three failed requests in a row. The megabytes
 are what the wires carry at that clock. A card may be slower.
 
-An empty slot says `unsupported` here, and `not connected` where the controller has a
-switch that feels the card. So `init` tells you that no card can be used, and not surely
-why.
+`not connected` means that no card answers. Where the controller has a switch that feels
+the card, the slot is empty. Many slots have none, as on every Raspberry Pi, and there an
+MMC card, which is silent to an SD card's commands, gives the same answer. So ask the
+person: is a card in, and is it an SD card?
 
 `init` and `read_blocks` return their errors in two ways: the first in its result, the
 second by a throw. `read_blocks` takes the first block, how many, at most 128, and the
@@ -236,7 +237,7 @@ the first one back before twelve:
 ```text
 8:00,5 written
 9:00,6 written
-10:00,6 lost, no use of a card: unsupported
+10:00,6 lost, no use of a card: not connected
 11:00,7 lost, the card has no FAT file system
 12:00,8 written
 -- weather.csv
@@ -296,7 +297,7 @@ again:                     not found
 and then:                  read
 no card:                   timed out
 again:                     not found
-  so init():               unsupported
+  so init():               not connected
 a card again:              closed
   so init():               a card
 and then:                  read
@@ -407,9 +408,9 @@ a `vtr::failure` with a text.
 - **`timed out`**: no answer, at most after a second: the card was pulled out, or stays
   busy.
 - **`I/O failure`**: the bytes came damaged, or the card says that it failed.
-- **`not connected`** and **`not found`**: the card is gone, or another one is there.
-- **`unsupported`**, from `init`: nothing that we know answers. The slot is empty, or it
-  is no SD card.
+- **`not connected`**: no card answers. The slot is empty, or an MMC card is in it.
+- **`not found`**: the card is gone, or another one is there.
+- **`unsupported`**, from `init`: a card answers, and cannot be used here.
 - **`closed`**: the last `init` did not succeed, or is still running.
 - **`invalid argument`**: past the end, no blocks or more than 128, too little memory, or
   memory that does not start at a multiple of 4.

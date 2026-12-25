@@ -157,6 +157,9 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     ++stats_.received;
     if (from_self(c.status->source))
       continue; // our own multicast looped back (a local querier uses another port)
+    if constexpr (observes_messages)
+      if (is_for_querier(rx.bytes(), c.status->source, c.status->destination))
+        observer_.heard(rx.bytes(), c.status->source);
     switch (co_await own_frame(
         handle(std::allocator_arg, frames, rx.bytes(), c.status->source, c.status->destination))) {
     case verdict::none:
@@ -634,10 +637,13 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
       sent = co_await emit_groups(fams, fill);
       from = until;
     } while (sent && from <= service_count());
-    if (sent)
+    if (sent) {
       ++stats_.probes;
-    else
+      if constexpr (observes_probes)
+        observer_.probe_sent(step_, cfg_.probes, label_);
+    } else {
       --step_;
+    }
   } else if (pending_ == pending::announce) {
     const auto an = static_cast<std::uint16_t>(count(all) + std::popcount(svcs));
     auto fill = [&](message_writer& w) {

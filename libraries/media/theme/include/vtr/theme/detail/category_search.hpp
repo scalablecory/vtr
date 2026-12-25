@@ -24,6 +24,11 @@ constexpr double hue_distance(double a, double b) noexcept {
 // more, for the rounding to 8 bits.
 inline constexpr double kept_clear = 0.05, kept_clear_with_room = 0.053;
 
+// Two members of a set nearer than this in Oklab, to normal vision, are one color: a set with
+// such a pair is refused. A step of 8 bits is nearly as much; what can just be told apart side
+// by side is four times that.
+inline constexpr double one_color = 0.005;
+
 // How many of the visions a set keeps clear for, of `avoided` colors: every one for a single
 // color, and normal vision for more, since four statuses leave a color-blind reader no four
 // colors beside them. A remark says when a member could be taken for one of them.
@@ -57,11 +62,10 @@ struct category_choice {
 class category_wheel {
 public:
   static constexpr int candidates = 72, most_looks = 2;
-  static constexpr int most_attempts = 16;
 
   // For a set of `count`, at most all candidates, shown in one look.
   constexpr category_wheel(int count, const category_look& look) noexcept
-      : count_(count < candidates ? count : candidates),
+      : count_(count < candidates ? count : candidates), is_over_(count > candidates),
         hues_(look.options.stagger == 0 ? candidates : candidates / 3) {
     constexpr double room = 0.001; // for the rounding to 8 bits
     needed_ = look.options.least_between(count) + room;
@@ -84,6 +88,10 @@ public:
     const int first = first_for(which);
     if (first < 0 && which > 0)
       return out;
+    if (!has_enough()) {
+      share(out, first < 0 ? 0 : first);
+      return out;
+    }
     // From each member to every candidate. `settle` writes a row before anything reads it; it
     // is not cleared, which would be much of the compiler's work on a small set.
     float from[candidates][candidates];
@@ -97,7 +105,7 @@ public:
       float best = -1;
       int chosen = 0;
       for (int i = 0; i < candidates; ++i) {
-        float least = barred_[i] ? 0.0f : 4.0f;
+        float least = is_out(i) ? 0.0f : 4.0f;
         for (int other = 0; other < among && least > best; ++other)
           if (other != member && from[other][i] < least)
             least = from[other][i];
@@ -126,12 +134,27 @@ public:
     return other.least > one.least ? other : one;
   }
 
-  // The first attempt that is good, or the best of all.
+  // The first attempt that is good, or the best of all; and where that is crowded, the best of
+  // the roomier wheel.
   [[nodiscard]] constexpr category_choice choose() const noexcept {
-    category_choice best = attempt(0);
-    for (int i = 1; i < most_attempts && !best.good; ++i)
-      best = better(best, attempt(i));
-    return best;
+    const category_choice best = best_of_all();
+    return is_crowded(best) ? better(best, roomier().best_of_all()) : best;
+  }
+
+  // Whether two of a choice are nearer than half of what they should be. The colors to keep
+  // clear of then leave too few hues, and a set whose members cannot be told apart is worse
+  // than one that comes nearer to their hues.
+  [[nodiscard]] constexpr bool is_crowded(const category_choice& of) const noexcept {
+    return of.least < needed_ / 2 && !roomy_;
+  }
+  // The same wheel with half the degrees kept from each color to avoid. The distance to it, as
+  // a color, stays.
+  [[nodiscard]] constexpr category_wheel roomier() const noexcept {
+    category_wheel out = *this;
+    for (bool& each : out.beside_)
+      each = false;
+    out.roomy_ = true;
+    return out;
   }
 
   // The color of a candidate in a look.
@@ -139,7 +162,44 @@ public:
     return fitted(value_[look][candidate]);
   }
 
+  // How many attempts are worth their time: fewer for a large set, each of whose attempts takes
+  // longer, and one where the colors do not suffice.
+  [[nodiscard]] constexpr int attempts() const noexcept {
+    constexpr int most = 16, most_members = 200; // over all attempts
+    if (!has_enough())
+      return 1;
+    const int fitting = most_members / count_;
+    return fitting < most ? fitting : most;
+  }
+
 private:
+  constexpr category_choice best_of_all() const noexcept {
+    category_choice best = attempt(0);
+    for (int i = 1; i < attempts() && !best.good; ++i)
+      best = better(best, attempt(i));
+    return best;
+  }
+  constexpr bool is_out(int candidate) const noexcept {
+    return barred_[candidate] || beside_[candidate];
+  }
+  // Whether each member can have a color of its own.
+  constexpr bool has_enough() const noexcept {
+    int left = 0;
+    for (int i = 0; i < candidates; ++i)
+      left += !is_out(i);
+    return left >= count_ && !is_over_;
+  }
+  // The allowed candidates in turn, from the second member on.
+  constexpr void share(category_choice& out, int first) const noexcept {
+    int allowed[candidates]{first}, count = 0;
+    for (int i = 0; i < candidates; ++i)
+      if (!is_out(i))
+        allowed[count++] = i;
+    out.member[0] = first;
+    for (int k = 1; k < count_; ++k)
+      out.member[k] = allowed[count == 0 ? 0 : k % count];
+  }
+
   constexpr void add(const category_look& look) noexcept {
     lay_out(looks_, look.options);
     for (const hex other : look.avoid)
@@ -184,8 +244,9 @@ private:
     const tone there = tone_of(other);
     const sights seen(other);
     for (int i = 0; i < candidates; ++i) {
-      if (there[1] > 0 && hue_distance(there[2], value_[look][i][2]) < options.clear_of)
-        barred_[i] = true;
+      if (const double off = there[1] > 0 ? hue_distance(there[2], value_[look][i][2]) : 360;
+          off < options.clear_of)
+        (off < options.clear_of / 2 ? barred_ : beside_)[i] = true;
       for (int who = 0; who < kinds && !barred_[i]; ++who) {
         const double* const here = seen_[i] + 3 * (sights::kinds * look + who);
         const double x = here[0] - seen.by[who].c[0], y = here[1] - seen.by[who].c[1],
@@ -206,13 +267,16 @@ private:
       const double turn = hue_distance(i * 360.0 / hues_, 0);
       weight_[i] = turn < kept ? turn * turn / (kept * kept) : 1.0;
     }
+    // One hue at two lightnesses, when no other is left: better than one color twice.
+    constexpr double last_resort = 0.02;
+    weight_[0] = last_resort;
   }
 
   // The candidate of the first member in an attempt, or -1.
   constexpr int first_for(int which) const noexcept {
     for (int i = 0; i < hues_; ++i) {
       const int turned = i % 2 == 0 ? (hues_ - i / 2) % hues_ : (i + 1) / 2;
-      if (!barred_[turned] && which-- == 0)
+      if (!is_out(turned) && which-- == 0)
         return turned;
     }
     return -1;
@@ -234,7 +298,7 @@ private:
   constexpr float apart(int i, int j) const noexcept {
     const int between = i % hues_ - j % hues_;
     const double weight = weight_[between < 0 ? -between : between];
-    if (barred_[i] || barred_[j] || weight == 0)
+    if (is_out(i) || is_out(j) || i == j)
       return 0;
     return static_cast<float>(distance(i, j, sights::kinds) * weight);
   }
@@ -244,7 +308,7 @@ private:
   constexpr void judge(category_choice& out) const noexcept {
     double least = 4;
     for (int i = 0; i < count_; ++i) {
-      if (barred_[out.member[i]])
+      if (is_out(out.member[i]))
         return;
       for (int k = 0; k < i; ++k)
         if (const double now = distance(out.member[i], out.member[k], kinds_); now < least)
@@ -255,12 +319,15 @@ private:
   }
 
   int count_;
+  bool is_over_; // more members were asked for than there are candidates
   int looks_ = 0;
   int hues_;                                                  // on the wheel of one lightness
   int kinds_ = sights::kinds;                                 // of the visions that must agree
   double needed_ = 0;                                         // between each two
   tone value_[most_looks][candidates]{};                      // the color of each in each look
   bool barred_[candidates]{};                                 // near a color to avoid, or unclean
+  bool beside_[candidates]{};                                 // less near: only in its hue
+  bool roomy_ = false;                                        // beside_ was cleared
   double weight_[candidates]{};                               // by the places between two hues
   double seen_[candidates][3 * sights::kinds * most_looks]{}; // Oklab, for each look and vision
 };

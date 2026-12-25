@@ -11,10 +11,12 @@
 // (`ntp_events`) and to `Reports` (reports.hpp: the host's event log, or nothing).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/address.hpp>
@@ -263,7 +265,33 @@ private:
       self->events_.last_to = e.to;
     }
     if constexpr (reports_anything<Reports>)
-      self->reports_.ntp_association(e, as_v6(self->client_.server(e.association)));
+      self->report(e);
+  }
+  // An association event to the event log: a query's start and end (decision 0244), the
+  // rest as lines of their own.
+  void report(const ntp::association_event& e) noexcept
+    requires reports_anything<Reports>
+  {
+    const io::ipv6_endpoint server = as_v6(client_.server(e.association));
+    auto& query = queries_[e.association].op;
+    switch (e.what) {
+    case ntp::association_event::kind::queried:
+      if (query.open())
+        reports_.ntp_unanswered(query);
+      query = reports_.ntp_query_started(server);
+      break;
+    case ntp::association_event::kind::replied:
+      reports_.ntp_replied(query, e);
+      break;
+    case ntp::association_event::kind::kiss:
+      reports_.ntp_kissed(query, e, server);
+      break;
+    case ntp::association_event::kind::state:
+      if (e.to == ntp::source_state::unused && query.open())
+        reports_.ntp_unanswered(query); // the server went with its query out
+      reports_.ntp_association(e, server);
+      break;
+    }
   }
   static void changed(void* ctx, const ntp::pool_event<endpoint>& e) noexcept {
     auto* self = static_cast<ntp_service*>(ctx);
@@ -340,6 +368,15 @@ private:
   time::instant ensemble_at_{};
   bool ensemble_refined_ = false;
   [[no_unique_address]] Reports reports_{}; // set by report_to
+  // With the event log, each association's open query (report: from its send to its reply,
+  // kiss or the next send; unended when the service goes); without, empty.
+  struct no_queries {};
+  [[no_unique_address]] std::conditional_t<
+      reports_anything<Reports>,
+      std::array<
+          unended<decltype(std::declval<const Reports&>().ntp_query_started(io::ipv6_endpoint{}))>,
+          web::ntp::max_servers>,
+      no_queries> queries_{};
   // The clock's stability, fed by `adjusted` (empty without web::stability).
   [[no_unique_address]] Stability stability_{};
   client_type client_;

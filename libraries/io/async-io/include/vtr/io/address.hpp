@@ -290,6 +290,25 @@ constexpr std::size_t format(const ipv6_endpoint& e, char* out) noexcept {
   return n + detail::format_port(e.port(), out + n);
 }
 
+// The text of an address, an endpoint or a MAC address (format's) as an object that holds it:
+// `std::printf("%s\n", io::text(address).c_str())`. Nothing is allocated; c_str() and the
+// view are good as long as the object, in such a call to its end.
+class text {
+public:
+  template <class T>
+    requires requires(const T& t, char* out) { format(t, out); }
+  constexpr explicit text(const T& address) noexcept
+      : size_(static_cast<std::uint8_t>(format(address, chars_))) {}
+  [[nodiscard]] constexpr const char* c_str() const noexcept { return chars_; }
+  constexpr operator std::string_view() const noexcept { // NOLINT(google-explicit-constructor)
+    return {chars_, size_};
+  }
+
+private:
+  char chars_[ipv6_endpoint::text_max + 1] = {}; // the longest there is, and its end
+  std::uint8_t size_;
+};
+
 // Dotted-quad text: four decimal octets, no leading zeros (so no octal reading), nothing
 // else.
 constexpr std::optional<ipv4_address> parse_ipv4(std::string_view s) noexcept {

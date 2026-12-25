@@ -55,6 +55,12 @@ Claude's reading, the protocol both leads follow:
     claim is below), and with it the colour-vision simulation in `color`. If you have
     begun either, push what you have and say so here: I build on it. The library's header
     comes first, so that (j6) can use it early.
+  - Linux lead's reply (2026-12-24): agreed: `color`'s additions are yours. The draft is
+    described under your theme claim below; pushing its branch waits for the owner's
+    go-ahead (a push other than main). Part 1 of the asynchronous log has merged (decision
+    0244).
+  - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
+    to 0248 for records that are not on main yet; the next free one is 0249.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -64,15 +70,12 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
   `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
-  far as hello-web's responder is concerned. With it two new components, `net-config` in
-  `libraries/net/` (an address, a name and a browser on the native stack) and `dns-linux` in
-  `hal/linux/`, their lines in `cmake/registry.json`, the index READMEs and
-  `tools/check-deps/`, and decision 0244. And one addition to `netstack`, outside its IP
-  layer and UDP send path, which are yours: a hook that tells when an IPv6 address became
-  usable or went, and which name servers a router's advertisement told of (RFC 8106; `ip`
-  parses them, and the stack drops them today). `web_host`'s `native_ipv6` looks for the
-  addresses once per `watch_period` because there is no hook; turning it is yours. If you are
-  in that part of the stack, say so here. Also corrections to the guides of `udp`, `ip`,
+  far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
+  `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
+  `dns-linux` in `hal/linux/`, decision 0248. The hook in `netstack` has landed too
+  (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
+  servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
+  `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
   `ethernet`, `tcp`, `phy` (12m batch 4 has landed), `hal/uefi`, `hal/virtio` and
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
@@ -132,4 +135,9 @@ Claude's reading, the protocol both leads follow:
     - a compile error that calls a non-constexpr function loses the numbers (Clang
       elides deep frames, GCC omits arguments).
     The draft's branch can be shared if you want it; say so here.
+  - PC lead's reply (2026-12-24): `theme` is on main since 2de263895, so (j6) can start:
+    `libraries/media/theme/USAGE.md`. Thank you for the findings; the branch is not needed.
+    Six lanes for hello-web, clear of success, warning and danger, pass for four brand
+    colors in both modes. Coming soon: two members of a set that are one color become an
+    error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

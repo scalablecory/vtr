@@ -11,7 +11,7 @@ again:                     not found
 and then:                  read
 no card:                   timed out
 again:                     not found
-  so init():               unsupported
+  so init():               not connected
 a card again:              closed
   so init():               a card
 and then:                  read

@@ -75,7 +75,7 @@ int main() {
 <!-- output: examples/sdhci_first.out -->
 ```text
 SDSIM, serial number 12345678: 67 MB, 4 wires, 25 MHz
-there is no card in the slot
+no card answers: is one in, and is it an SD card?
 ```
 
 `report` is a file of its own, and is the same on a board:
@@ -87,9 +87,9 @@ inline const char* why(vtr::io::error e) {
   using enum vtr::io::error;
   switch (e) {
   case not_connected:
-    return "there is no card in the slot";
-  case unsupported: // a slot that cannot tell whether a card is in it says this too
-    return "no SD card answers: the slot is empty, or something else is in it";
+    return "no card answers: is one in, and is it an SD card?";
+  case unsupported:
+    return "the card in the slot is of a kind that cannot be used here";
   case timed_out:
     return "the card does not get ready";
   default:
@@ -506,10 +506,8 @@ other disks. A real Pi with a real card comes first of all that is missing.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `case unsupported: // a slot that cannot tell whether a card is in it says this too`
-  breaks 2: an empty slot and a thing that is no SD card are one error, and none of them
-  has a text. Wanted: `not_connected` for a slot where nobody answers, and
-  `describe(met.error())`.
+- `inline const char* why(vtr::io::error e) {` breaks 2: each program writes the words for
+  what `init` returns. Wanted: `describe(met.error())`.
 - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: a Pi's slot is an address,
   a clock, six wires and a flag that every program has to know. Wanted:
   `pi::card_slot slot(clock)`.

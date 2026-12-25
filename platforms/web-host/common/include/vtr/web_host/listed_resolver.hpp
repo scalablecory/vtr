@@ -67,12 +67,15 @@ public:
         to[i] = {now[i], dns::server_port};
       resolver_->set_servers(std::span<const io::ipv6_endpoint>(to.data(), count));
     }
+    // The lookup is an operation in the event log (decision 0244): its start before, its
+    // answer after.
+    auto op = reports_.lookup_started(name, type);
     dns::result answer;
     if (count == 0)
       answer.code = dns::status::no_servers;
     else
       answer = co_await resolver_->resolve(name, type, stop);
-    reports_.answered(name, type, answer);
+    reports_.answered(op, name, type, answer);
     co_return answer;
   }
 

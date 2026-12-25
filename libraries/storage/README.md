@@ -15,15 +15,17 @@ are in `hal/` (`virtio` blk, `nvme`, `sdhci`, and `hal/linux/uring`'s files).
 | [`sdio`](sdio/README.md) | SDIO cards, such as Wi-Fi chips: no storage, but on the same controllers as `sd`, whose requests it uses |
 | [`flash`](flash/README.md) | Raw flash, erased before it is programmed: the device concept, its contract suite, and a device in memory with power cuts |
 | [`spi-nor`](spi-nor/README.md) | Serial NOR flash parts as raw flash, over any SPI device; what the part is comes from its own SFDP table |
+| [`kept`](kept/README.md) | One value of a program's, on a block device or in raw flash, that is whole after a power cut and never written over somebody else's data |
 
 ## How they depend on each other
 
 None of the block libraries depends on another: each is written over `io::block_device`
 (`async-io`), with `core`, `buffer` and `coro`. `flash` is a contract of its own, since a
-flash cannot be overwritten in place, and `spi-nor` is written to it. `sdio` uses `sd`'s
-requests and controller concept, and `sync` and `executor` for its turns and limits; it is
-no block device. A composition stacks the block libraries: a device from `hal/`, a window
-from `block` over a `partition` entry, then `fat` or `exfat` on the window
+flash cannot be overwritten in place, and `spi-nor` is written to it. `kept` is written to
+both contracts, and takes its memory from `allocators`. `sdio` uses `sd`'s requests and
+controller concept, and `sync` and `executor` for its turns and limits; it is no block
+device. A composition stacks the block libraries: a device from `hal/`, a window from
+`block` over a `partition` entry, then `fat` or `exfat` on the window
 (`examples/storage-demo` does this on an image).
 
 ## Shared conventions
