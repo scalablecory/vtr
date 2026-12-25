@@ -55,6 +55,8 @@ that page. Each start leaves a picture for each half minute.
 
 - `winvm.py`: the command. `experiment.py`: the steps, and what their results mean.
 - `machine.py`: QEMU, the TPM, snapshots, the limits. `stick.py`: the USB stick.
+- `disc.py`: which Windows an ISO holds; `run` refuses any but the evaluation. It also
+  runs alone.
 - `sound.py`: writes tones and measures them in a recording. It also runs alone.
 - `answer.py`: the answer file for the setup, and its check against Microsoft's pages.
 - `infs.py`: the installation files of each form, and the catalogues' lists.

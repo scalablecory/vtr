@@ -19,6 +19,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import disc  # noqa: E402
 import experiment  # noqa: E402
 import machine  # noqa: E402
 import proof  # noqa: E402
@@ -45,7 +46,7 @@ def missing(home, images, iso=None):
     if any(str(BUILT) in line for line in wrong):
         wrong.append(f'build it with: tools/check.py build -p windows-clang {TARGETS}')
     for path in (machine.FIRMWARE, machine.VARS_SECURE, machine.VARS_OPEN,
-                 machine.QEMU / 'qemu-system-x86_64', Path('/dev/kvm'), images):
+                 Path(machine.qemu_binary('qemu-system-x86_64')), Path('/dev/kvm'), images):
         if not path.exists():
             wrong.append(f'not there: {path}')
     if not stick.available():
@@ -54,18 +55,8 @@ def missing(home, images, iso=None):
     if len(str(home / 'proof/qtest.sock').encode()) > 107:
         wrong.append(f'the path is too long for a socket: {home}')
     if iso is not None:
-        wrong += wrong_disc(iso)
+        wrong += disc.wrong(iso)
     return wrong
-
-
-def wrong_disc(iso):
-    """A disc has 'CD001' (ISO 9660) or 'BEA01' (UDF) in its 17th sector of 2048 bytes."""
-    if not iso.is_file():
-        return [f'not there: {iso}']
-    with open(iso, 'rb') as file:
-        file.seek(16 * 2048 + 1)
-        name = file.read(5)
-    return [] if name in (b'CD001', b'BEA01') else [f'not the image of a disc: {iso}']
 
 
 def parse(argv):

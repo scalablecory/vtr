@@ -21,10 +21,11 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'screenshots'))
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(TOOLS / 'screenshots'), str(TOOLS / 'test-runner')]
 import png  # noqa: E402
+from qemu_run import qemu_binary  # noqa: E402
 
-QEMU = Path.home() / '.local/opt/qemu-11.1.4/bin'
 FIRMWARE = Path('/usr/share/OVMF/OVMF_CODE_4M.ms.fd')
 # With Microsoft's keys, so that Secure Boot is on, and with none, so that it is off.
 VARS_SECURE = Path('/usr/share/OVMF/OVMF_VARS_4M.ms.fd')
@@ -140,7 +141,8 @@ class Machine:
         if self.disk.exists():
             raise Stopped(f'there is a machine already, {self.disk}: `delete` it first')
         self.check_room()
-        self._run([QEMU / 'qemu-img', 'create', '-q', '-f', 'qcow2', self.disk, str(DISK_BYTES)])
+        self._run([qemu_binary('qemu-img'), 'create', '-q', '-f', 'qcow2', self.disk,
+                   str(DISK_BYTES)])
         self.secure_boot(True)
         shutil.rmtree(self.tpm, ignore_errors=True)
         self.tpm.mkdir()
@@ -161,7 +163,7 @@ class Machine:
         kept = self.snapshots / name
         if kept.exists():
             raise Stopped(f'there is a snapshot {name}')
-        self._run([QEMU / 'qemu-img', 'snapshot', '-c', name, self.disk])
+        self._run([qemu_binary('qemu-img'), 'snapshot', '-c', name, self.disk])
         part = self.snapshots / (name + '.part')
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir(parents=True)
@@ -173,7 +175,7 @@ class Machine:
         kept = self.snapshots / name
         if not kept.is_dir():
             raise Stopped(f'there is no snapshot {name}')
-        self._run([QEMU / 'qemu-img', 'snapshot', '-a', name, self.disk])
+        self._run([qemu_binary('qemu-img'), 'snapshot', '-a', name, self.disk])
         shutil.copyfile(kept / 'vars.fd', self.vars)
         shutil.rmtree(self.tpm)
         shutil.copytree(kept / 'tpm', self.tpm)
@@ -190,7 +192,8 @@ class Machine:
         """QEMU's command line for one start whose files go to the folder `run`."""
         channels, sound = SOUND[sound_as]
         line = [
-            QEMU / 'qemu-system-x86_64', '-name', 'vtr-winvm', '-nodefaults', '-no-user-config',
+            qemu_binary('qemu-system-x86_64'), '-name', 'vtr-winvm', '-nodefaults',
+            '-no-user-config',
             # The firmware keeps its settings in memory that only its own mode (SMM) may write.
             '-machine', 'q35,smm=on,vmport=off,hpet=off,accel=kvm',
             '-global', 'driver=cfi.pflash01,property=secure,value=on',

@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'winvm'))
 import answer  # noqa: E402
+import disc  # noqa: E402
 import experiment  # noqa: E402
 import infs  # noqa: E402
 import machine  # noqa: E402
@@ -34,6 +35,10 @@ class InFolder(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
+        # Nothing here starts QEMU, which this computer may not have.
+        qemu = mock.patch.object(machine, 'qemu_binary', lambda name: f'/nowhere/{name}')
+        qemu.start()
+        self.addCleanup(qemu.stop)
 
 
 class Sound(InFolder):
@@ -397,15 +402,99 @@ class Experiment(InFolder):
         self.assertLessEqual(asked, set(re.findall(r'^function Do-(\w+)', script, re.M)))
 
 
-class Command(InFolder):
-    def test_what_is_not_a_disc_is_refused(self):
-        disc = self.folder / 'a.iso'
-        self.assertTrue(winvm.wrong_disc(disc))
-        disc.write_bytes(bytes(40000))
-        self.assertTrue(winvm.wrong_disc(disc))
-        disc.write_bytes(bytes(16 * 2048 + 1) + b'CD001')
-        self.assertEqual(winvm.wrong_disc(disc), [])
+def udf_disc(images, name='install.wim'):
+    """A UDF image with sources/`name`: a WIM file with this list. Its volume starts at 300."""
+    sectors = {}
 
+    def put(number, kind, *fields):
+        raw = bytearray(2048)
+        struct.pack_into('<H', raw, 0, kind)
+        for at, form, value in fields:
+            struct.pack_into(form, raw, at, value)
+        sectors[number] = raw
+        return raw
+
+    def file(block, size, extents):
+        """An entry with short addresses: (bytes, block) of each part."""
+        raw = put(300 + block, 261, (56, '<Q', size), (172, '<I', 8 * len(extents)))
+        for i, part in enumerate(extents):
+            struct.pack_into('<II', raw, 176 + 8 * i, *part)
+
+    def folder(block, entries):
+        raw = b''
+        for word, target in entries:
+            letters = b'\x08' + word.encode() if word else b''
+            head = bytearray(38)
+            struct.pack_into('<H', head, 0, 257)
+            head[18:20] = bytes([2 if word else 10, len(letters)])
+            struct.pack_into('<I', head, 24, target)
+            raw += bytes(head) + letters
+            raw += bytes(-len(raw) % 4)
+        file(block, len(raw), [(len(raw), block + 1)])
+        sectors[301 + block] = raw.ljust(2048, b'\0')
+
+    text = f'<WIM>{images}</WIM>'.encode('utf-16')
+    head = bytearray(208)
+    head[:8] = b'MSWIM\0\0\0'
+    struct.pack_into('<QQ', head, 72, len(text) | 2 << 56, 3000)
+    wim = bytes(head).ljust(3000, b'\0') + text
+    put(256, 2, (16, '<I', 4 * 2048), (20, '<I', 257))
+    put(257, 5, (188, '<I', 300))
+    put(258, 6, (212, '<I', 2048), (252, '<I', 0))
+    put(259, 8)
+    put(300, 256, (404, '<I', 1))
+    folder(1, [('', 1), ('Sources', 3)])
+    folder(3, [('', 1), (name, 5)])
+    # In two parts, the second before the first.
+    file(5, len(wim), [(2048, 20), (len(wim) - 2048, 10)])
+    sectors[320] = wim[:2048]
+    for i in range(2048, len(wim), 2048):
+        sectors[310 + i // 2048 - 1] = wim[i:i + 2048].ljust(2048, b'\0')
+    return b''.join(bytes(sectors.get(i, bytes(2048))) for i in range(321))
+
+
+def image(index=1, edition='EnterpriseEval', arch=9, language='en-US'):
+    return (f'<IMAGE INDEX="{index}"><NAME>W</NAME><WINDOWS><ARCH>{arch}</ARCH>'
+            f'<EDITIONID>{edition}</EDITIONID><LANGUAGES><LANGUAGE>{language}</LANGUAGE>'
+            '</LANGUAGES><VERSION><BUILD>26300</BUILD><SPBUILD>7</SPBUILD></VERSION>'
+            '</WINDOWS></IMAGE>')
+
+
+class Disc(InFolder):
+    def wrong(self, raw):
+        path = self.folder / 'a.iso'
+        path.write_bytes(raw)
+        return disc.wrong(path)
+
+    def test_the_evaluation_is_taken_from_either_file(self):
+        self.assertEqual(self.wrong(udf_disc(image())), [])
+        self.assertEqual(self.wrong(udf_disc(image(), 'install.esd')), [])
+        self.assertEqual(disc.windows(self.folder / 'a.iso')[0]['build'], '26300.7')
+
+    def test_another_windows_is_refused(self):
+        for other in (image(edition='Enterprise'), image(arch=12), image(language='de-DE'),
+                      image(edition='Education') + image(index=3), image(index=2), ''):
+            with self.subTest(other[:60]):
+                self.assertTrue(self.wrong(udf_disc(other)))
+
+    def test_what_is_not_a_whole_disc_is_refused(self):
+        self.assertTrue(disc.wrong(self.folder / 'none.iso'))
+        good = udf_disc(image())
+        for raw in (b'', bytes(40000), bytes(len(good)), good[:-2048],
+                    udf_disc(image(), 'other.wim'), udf_disc('<IMAGE>'),
+                    udf_disc('<!DOCTYPE x>' + image())):
+            self.assertTrue(self.wrong(raw))
+
+    def test_a_damaged_disc_is_a_sentence_and_no_exception(self):
+        good = udf_disc(image())
+        # Every byte of the structures that has a value, one at a time.
+        for at in [i for i, value in enumerate(good) if value and i < 306 * 2048]:
+            raw = bytearray(good)
+            raw[at] = 0xFF
+            self.assertIsInstance(self.wrong(raw), list)
+
+
+class Command(InFolder):
     def test_a_path_too_long_for_a_socket_is_refused(self):
         self.assertTrue(any('too long' in line for line in
                             winvm.missing(Path('/' + 'x' * 100), self.folder)))

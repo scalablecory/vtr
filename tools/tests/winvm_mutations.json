@@ -133,10 +133,24 @@
   "why": "a line that Windows reads otherwise is not found"
  },
  {
-  "file": "tools/winvm/winvm.py",
-  "from": "    return [] if name in (b'CD001', b'BEA01') else [f'not the image of a disc: {iso}']",
-  "to": "    return [] if name else [f'not the image of a disc: {iso}']",
+  "file": "tools/winvm/disc.py",
+  "from": "    good = first['edition'] == 'EnterpriseEval' and first['arch'] == 'x64' \\",
+  "to": "    good = first['arch'] == 'x64' \\",
   "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
-  "why": "an unfinished download is started"
+  "why": "a Windows that needs a licence is installed"
+ },
+ {
+  "file": "tools/winvm/disc.py",
+  "from": "        _need(len(raw) == length, 'the image ends too early')",
+  "to": "        pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "an unfinished download ends in an exception, or is started"
+ },
+ {
+  "file": "tools/winvm/disc.py",
+  "from": "                at -= min(at, extent)",
+  "to": "                at = 0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the list is read from the wrong part of a file in several parts"
  }
 ]
