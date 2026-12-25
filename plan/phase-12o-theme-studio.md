@@ -53,14 +53,23 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [ ] colors beyond sRGB: the field follows the screen, with the limits inside it drawn;
-    - [ ] `vtr::theme`, the snippet and the style sheet hold them: Display P3, Rec. 2020 and
-      Rec. 2100 (decision 0239, being revised);
-    - [ ] the style sheet in `oklch()` as an option, from colors not rounded to 8 bits;
-    - [ ] a color-blind view of the whole page, the field and its sliders included;
-    - [ ] a pasted snippet loaded back, parsed in C++ and fuzzed;
+    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn inside
+      it; a color picked beyond sRGB is still kept as its nearest there, and the page says
+      so (the next item but three);
+    - [x] a color-blind view, one switch over the whole page, field and sliders included;
+    - [x] a pasted snippet loaded back, parsed in C++ and fuzzed;
+    - [x] a telephone: the field stays in sight while a part is changed;
+    - [ ] colors beyond sRGB, Display P3, Rec. 2020 and Rec. 2100, in `vtr::theme`, the
+      snippet and the style sheet (decision 0239):
+      - [x] the rules and the checks as templates over the color, with today's output;
+      - [ ] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
+        from their colors measured, and the hardest theme within Clang's step limit;
+      - [ ] the sheet: `oklch()`, wide colors, and the options `rec2020_on_hdr` and
+        `wide_pixel` (items 11 to 17);
+      - [ ] light above white (items 18 to 21);
+      - [ ] the studio with all of that (items 22 to 29);
+      - [ ] charts keep sRGB colors on every screen (item 8);
     - [ ] hello-web's display as a fourth thing that wears the theme;
-    - [ ] a telephone: the field stays in sight while a part is changed;
     - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
       frame's script took at most 9.5 ms and its style and layout 3.3 ms at the 95th
       percentile, and frames came every 16.7 ms; paint was not measured.

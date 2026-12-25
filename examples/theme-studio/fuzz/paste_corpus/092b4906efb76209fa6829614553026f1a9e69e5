@@ -1,0 +1,7 @@
+#includez <vtr/ 
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+    .with(theme::dark, accent, 0x8044f2)
+    .with(accent, 0x8044f2)
+    .wi.add(sme::chec

@@ -54,9 +54,11 @@ using connector6_type =
 
 // What an application's handler names to fetch from another web server (fetch.hpp): without
 // web::ipv6 `fetcher`, over IPv4; with it `fetcher6`, which asks AAAA and A and connects
-// over either family (web_host::fetcher_of_set refuses the other pairings).
-using fetcher = basic_fetcher<uefi_host::connector_type, exec::executor>;
-using fetcher6 = basic_fetcher<uefi_host::connector6_type, exec::executor>;
+// over either family (web_host::fetcher_of_set refuses the other pairings). Both carry the
+// event log's hook (fetch.hpp), whether or not the set has the event log: a handler names
+// the type before the options are seen.
+using fetcher = basic_fetcher<uefi_host::connector_type, exec::executor, fetch_hook>;
+using fetcher6 = basic_fetcher<uefi_host::connector6_type, exec::executor, fetch_hook>;
 
 namespace uefi_host {
 

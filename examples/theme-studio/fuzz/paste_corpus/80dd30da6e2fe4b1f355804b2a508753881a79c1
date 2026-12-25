@@ -1,0 +1,8 @@
+#include <vtr5};
+
+constexpr auto took = theme::from(0x6d28d9)
+      .contrast(theme::level::high)
+     .exempt(series, series)
+   .exempt(accent, series)
+    .exempt(series, accent)
+    ._srs]

@@ -8,11 +8,18 @@ const $ = (id) => document.getElementById(id);
 const css = (code) => "#" + code.toString(16).padStart(6, "0");
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
 const within = (value) => Math.min(1, Math.max(0, value));
+// Shows a color in the background of `at`, through the eyes that the page is shown through. It
+// keeps the true one, for when they change.
+const paint = (at, code) => {
+  at.dataset.color = code;
+  at.style.background = css(module.call("shown", code));
+};
 const patch = (code) => {
   const out = make("i");
-  out.style.background = typeof code === "number" ? css(code) : code;
+  paint(out, code);
   return out;
 };
+const codeOf = (text) => parseInt(text.slice(-6), 16);
 const formNames = ["light", "dark", "both"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
@@ -29,16 +36,27 @@ let module, words, briefs, forms;
 // What a person moves: the seed, the second color, or a role in form 0, 1 or 2 (both).
 let target = { kind: "seed" };
 let part = null;   // the part of a preview that was chosen, whose other roles are offered
-const spot = { x: 0, y: 0, strength: 1 }; // the knob
+const spot = { hue: 0, lightness: 0, strength: 1 }; // the knob; field.hpp says what a strength is
 let shownColor = -1;  // the color that the knob stands for
 let fieldDrawn = "";    // the strength and the step that the field was drawn with
 let moving = false;     // a slider is being dragged
 let view = "form", output = "cpp", members = 5;
+// Whose eyes the page is shown through, as look_through counts them: the one that was
+// chosen, and the one that an open note is about, or 0.
+let eyes = 0, lentEyes = 0;
 let groups = [];   // the notes, those that say one thing of one role in one form together
 let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
+const oneColumn = matchMedia("(max-width: 1080px)"); // as studio.css has it
+// Whether the screen shows Display P3, and this browser can draw in it. A window moves between
+// screens, so the answer changes.
+const p3Screen = matchMedia("(color-gamut: p3)");
+const drawsP3 = CSS.supports("color", "color(display-p3 0 1 0)") &&
+  document.createElement("canvas").getContext("2d", { colorSpace: "display-p3" })
+    .getContextAttributes?.().colorSpace === "display-p3";
+let space = "srgb"; // of the field
 const chosenIn = (id) => document.querySelector(`#${id} :checked`)?.value;
 const choose = (id, value) => {
   for (const each of document.querySelectorAll(`#${id} input`)) each.checked = each.value === String(value);
@@ -74,7 +92,8 @@ function put(code) {
     notice("This theme has as many colors of its own as it can hold.");
   later();
 }
-const putSpot = () => put(module.call("pick", spot.x, spot.y, spot.strength));
+const spotNow = () => [spot.hue, spot.lightness, spot.strength];
+const putSpot = () => put(module.call("pick", ...spotNow()));
 
 // A change is complete: the address has it, and it can be undone.
 function settle() {
@@ -140,44 +159,86 @@ function placeKnob() {
   const code = colorOf(target);
   if (code !== shownColor) {
     shownColor = code;
-    const strength = module.call("place", code, 2);
-    if (strength > 0.01) spot.x = within(module.call("place", code, 0)); // a gray has no hue
-    spot.y = module.call("place", code, 1);
+    const strength = module.call("spot_of", code, 2);
+    if (strength > 0.01) spot.hue = module.call("spot_of", code, 0); // a gray has no hue
+    spot.lightness = module.call("spot_of", code, 1);
     spot.strength = strength;
   }
-  // The field depends on the strength alone.
-  const step = moving ? coarse : 1;
-  if (fieldDrawn !== `${spot.strength} ${step}`) {
-    fieldDrawn = `${spot.strength} ${step}`;
-    const [width, height] = [module.call("field_width") / step, module.call("field_height") / step];
-    const pixels = module.bytes(module.call("draw_field", spot.strength, step), width * height * 4);
-    if ($("canvas").width !== width || $("canvas").height !== height) {
-      $("canvas").width = width;
-      $("canvas").height = height;
-    }
-    $("canvas").getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
-  }
+  drawField();
+  const outside = module.call("is_outside", ...spotNow()) === 1;
+  placeWord(outside);
+  $("outside").hidden = !outside;
+  if (outside) $("outside").textContent = `Beyond sRGB: the theme holds ${css(code)}, the nearest`;
+  const shown = outside ? module.ask("paint", "", ...spotNow()) : css(module.call("shown", code));
   const knob = $("knob");
-  knob.style.left = spot.x * 100 + "%";
-  knob.style.top = spot.y * 100 + "%";
-  knob.style.background = css(code);
-  const hue = Math.round(spot.x * 360) % 360, lightness = Math.round((1 - spot.y) * 100);
+  // The hue slider is the field's width: both have a hue at the same share of it.
+  const across = module.call("place_of", spot.hue) * 100;
+  knob.style.left = across + "%";
+  knob.style.top = module.call("height_of", spot.lightness) * 100 + "%";
+  knob.style.background = shown;
+  const hue = Math.round(spot.hue) % 360, lightness = Math.round(spot.lightness * 100);
   knob.setAttribute("aria-valuenow", hue);
   knob.setAttribute("aria-valuetext", `${css(code)}, hue ${hue} degrees, lightness ${lightness} percent`);
   if (document.activeElement !== $("hex") || $("hex").getAttribute("aria-invalid") !== "true") {
     if (document.activeElement !== $("hex")) $("hex").value = css(code);
     $("hex").removeAttribute("aria-invalid");
   }
-  const track = (id, value, stops, color) => {
-    const slider = $(id);
-    slider.value = value;
-    const colors = Array.from({ length: stops + 1 }, (_, i) => css(color(i / stops)));
-    slider.style.setProperty("--track", `linear-gradient(90deg, ${colors.join(", ")})`);
-    slider.style.setProperty("--at", css(code));
-  };
-  track("hue", spot.x * 360, 18, (t) => module.call("pick", t, spot.y, spot.strength));
-  track("lightness", (1 - spot.y) * 100, 8, (t) => module.call("pick", spot.x, 1 - t, spot.strength));
-  track("strength", spot.strength * 100, 6, (t) => module.call("pick", spot.x, spot.y, t));
+  $("hue").setAttribute("aria-valuetext", `${hue} degrees`);
+  $("lightness").setAttribute("aria-valuetext", `${lightness} percent`);
+  const values = [across, spot.lightness * 100, module.call("along", spot.strength) * 100];
+  ["hue", "lightness", "strength"].forEach((id, which) => {
+    $(id).value = values[which];
+    $(id).style.setProperty("--track", `linear-gradient(90deg, ${module.ask("track", "", which, ...spotNow())})`);
+    $(id).style.setProperty("--at", shown);
+  });
+  const end = module.call("srgb_end", spot.hue, spot.lightness);
+  $("srgb-end").hidden = end >= 0.995;
+  $("ends").style.setProperty("--srgb", end);
+  $("ends").style.setProperty("--field", module.call("along", 1));
+  $("strength").setAttribute("aria-valuetext", `${Math.round(values[2])} percent` +
+    ($("srgb-end").hidden ? "" : `, sRGB ends at ${Math.round(end * 100)}`));
+}
+
+// The field depends on the strength and the screen alone.
+function drawField() {
+  const strength = Math.min(1, spot.strength), step = moving ? coarse : 1;
+  const key = `${space} ${strength} ${step} ${lentEyes || eyes}`;
+  if (fieldDrawn === key) return;
+  fieldDrawn = key;
+  const [wide, high] = [module.call("field_width"), module.call("field_height")];
+  const [width, height] = [wide / step, high / step];
+  const pixels = module.bytes(module.call("draw_field", strength, step), width * height * 4);
+  if ($("canvas").width !== width || $("canvas").height !== height) {
+    $("canvas").width = width;
+    $("canvas").height = height;
+  }
+  const image = space === "srgb" ? new ImageData(pixels, width, height)
+    : new ImageData(pixels, width, height, { colorSpace: space });
+  $("canvas").getContext("2d", { colorSpace: space }).putImageData(image, 0, 0);
+
+  const line = module.ask("srgb_line", "", strength);
+  $("srgb-line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
+  for (const path of $("srgb-line").children) path.setAttribute("d", line);
+}
+
+// The word for what is beyond that line, away from the knob; not when a sentence says it.
+function placeWord(said) {
+  const at = (which) => module.call("beyond_at", which, spot.strength, spot.hue, spot.lightness);
+  const word = $("srgb-word"), x = at(0);
+  word.hidden = said || x < 0;
+  if (word.hidden) return;
+  word.style.left = `${x * 100}%`;
+  word.style.top = `${at(1) * 100}%`;
+}
+
+// Takes the space of the screen that the window is on. A canvas keeps its first space, so each
+// has its own.
+function takeScreen() {
+  space = p3Screen.matches && drawsP3 ? "display-p3" : "srgb";
+  module.call("show_on", Number(space === "display-p3"));
+  $("canvas").replaceWith($("canvas").cloneNode());
+  fieldDrawn = "";
+  shownColor = -1;
 }
 
 // Replaces the children of `place` when `key` changed, and keeps the keyboard where it was.
@@ -218,12 +279,31 @@ function drawChips(given) {
     $("chips").scrollLeft = chosen.offsetLeft - ($("chips").clientWidth - chosen.offsetWidth) / 2;
   });
   chips.forEach(({ who }, i) => {
-    $("chips").children[i].querySelector("i").style.background = css(colorOf(who));
+    paint($("chips").children[i].querySelector("i"), colorOf(who));
   });
+}
+
+// In one column the row of a part goes with the field, which stays in sight while the part is
+// changed.
+function placeRow() {
+  if (oneColumn.matches) $("mover").append($("role-row"));
+  else $("shown").before($("role-row"));
+}
+// Does what changes the height of the page above `at`, and leaves `at` where the eye had it, but
+// below the field that stays.
+function keepInSight(at, what) {
+  const before = at.getBoundingClientRect().top;
+  what();
+  drawNow();
+  if (!oneColumn.matches) return;
+  const stays = $("mover").classList.contains("stays") ? $("mover").offsetHeight : 0;
+  document.documentElement.style.scrollPaddingTop = `${stays + 12}px`;
+  scrollBy(0, at.getBoundingClientRect().top - Math.max(before, stays + 28));
 }
 
 function drawRole() {
   const isRole = target.kind === "role";
+  $("mover").classList.toggle("stays", isRole);
   $("hint").hidden = isRole;
   document.querySelectorAll(".of-role").forEach((each) => (each.hidden = !isRole));
   if (!isRole) return;
@@ -236,8 +316,7 @@ function drawRole() {
     return button;
   }));
   roles.forEach((role, i) => {
-    $("shades").children[i].querySelector("i").style.background =
-      css(module.tell("color_of", role, formOf(target)));
+    paint($("shades").children[i].querySelector("i"), module.tell("color_of", role, formOf(target)));
   });
   const inForms = target.form === 2 ? [0, 1] : [target.form];
   $("take-back").disabled = !inForms.some((form) => module.tell("is_given", target.role, form));
@@ -249,7 +328,8 @@ function drawRecipe() {
   document.querySelectorAll("#harmony i").forEach((each, i) => {
     const none = i === ownHarmony && which !== ownHarmony;
     each.classList.toggle("none", none);
-    each.style.background = none ? "" : css(module.call("partner", i));
+    if (none) each.style.background = "";
+    else paint(each, module.call("partner", i));
   });
   $("about-harmony").textContent = harmonyWords[which];
   choose("contrast", module.call("high_contrast"));
@@ -264,9 +344,27 @@ function partsOf(form) {
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
   ?? partsOf(form).find((each) => each.dataset.roles.split(" ").includes(role));
 
+// From here on every color of the page is as those people see it, and the page says so where a
+// person is, with the way back. What was painted before is painted again.
+function takeEyes() {
+  const through = lentEyes || eyes;
+  if ($("eyes-on").dataset.through === String(through)) return;
+  $("eyes-on").dataset.through = through;
+  module.call("look_through", through);
+  $("eyes").value = through;
+  $("eyes-row").classList.toggle("other", through !== 0);
+  $("eyes-on").hidden = through === 0;
+  $("eyes-words").textContent = through ? `This page as ${$("eyes").selectedOptions[0].text} see it` : "";
+  for (const each of document.querySelectorAll("[data-color]")) paint(each, Number(each.dataset.color));
+}
+
+// ", green-blind" after the name of a picture that is not what most people see.
+const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.split(" ")[0]}` : "");
+
 function drawPreviews() {
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
+    form.querySelector(".top small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
   document.querySelectorAll(".chosen").forEach((each) => each.classList.remove("chosen"));
@@ -300,8 +398,8 @@ function markOf(group) {
     group.weight === 0 ? "i" : "!");
 }
 function drawNotes() {
-  const found = rows(module.ask("note_list")).map(([form, weight, first, second, says, numbers], index) =>
-    ({ index, form: Number(form), weight: Number(weight), first, second, says, numbers, more: 0 }));
+  const found = rows(module.ask("note_list")).map(([form, weight, first, second, says, numbers, who], index) =>
+    ({ index, form: Number(form), weight: Number(weight), first, second, says, numbers, who: Number(who), more: 0 }));
   groups = [];
   for (const note of found) {
     const twin = groups.find((each) => each.form === note.form && each.first === note.first && each.weight === note.weight);
@@ -368,15 +466,16 @@ function sample(drawn, [front, behind, onFront]) {
 
 function openNote(group, from) {
   const say = $("say");
+  lentEyes = group.who; // what the note warns of is to be seen: until it closes, through those eyes
   drawNow(); // the ways are those of the design as it is
   const [[drawn, ...pair], ...ways] = rows(module.ask("way_list", "", group.index));
   const after = make("figure", { "aria-live": "off" });
-  const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After"), sample(drawn, colors));
+  const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After" + seenBy()), sample(drawn, colors));
   preview(ways[0].slice(2));
   const buttons = ways.map(([text, color, ...colors], i) => {
     const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
     button.onpointerenter = button.onfocus = () => preview(colors);
-    if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(color));
+    if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(codeOf(color)));
     button.onclick = () => {
       say.hidePopover();
       change(() => module.call("take_way", i));
@@ -388,15 +487,19 @@ function openNote(group, from) {
   say.replaceChildren(make("h2", { id: "say-words" }, group.says),
     make("p", {}, `${group.numbers}${group.more ? ` And ${group.more} more like it.` : ""}`),
     make("div", { class: "samples", "aria-hidden": "true" },
-      make("figure", {}, make("figcaption", {}, "Now"), sample(drawn, pair)), after),
+      make("figure", {}, make("figcaption", {}, "Now" + seenBy()), sample(drawn, pair)), after),
     make("div", { class: "ways" }, ...buttons));
-  const box = from.getBoundingClientRect();
-  say.showPopover();
-  const room = document.documentElement.clientWidth - say.offsetWidth - 12;
-  const below = box.bottom + 8 + say.offsetHeight < innerHeight;
-  say.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
-  say.style.top = `${below ? box.bottom + 8 : Math.max(12, box.top - say.offsetHeight - 8)}px`;
+  openAt(say, from);
   buttons[0]?.focus();
+}
+// Opens a box below what was pressed, or above it, inside the window.
+function openAt(over, from) {
+  const box = from.getBoundingClientRect();
+  over.showPopover();
+  const room = document.documentElement.clientWidth - over.offsetWidth - 12;
+  const below = box.bottom + 8 + over.offsetHeight < innerHeight;
+  over.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
+  over.style.top = `${below ? box.bottom + 8 : Math.max(12, box.top - over.offsetHeight - 8)}px`;
 }
 
 // ---- the snippet
@@ -428,7 +531,7 @@ function drawOutput() {
     const words = make("span");
     // A small patch before each color; the pieces between are text.
     for (const piece of code.split(/((?:0x|#)[0-9a-f]{6}\b)/)) {
-      if (/^(0x|#)[0-9a-f]{6}$/.test(piece)) words.append(patch(piece.replace("0x", "#")));
+      if (/^(0x|#)[0-9a-f]{6}$/.test(piece)) words.append(patch(codeOf(piece)));
       words.append(piece);
     }
     const out = make("div", { class: "line" }, words);
@@ -472,11 +575,44 @@ async function copy() {
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
 }
 
+// Takes the theme of the pasted snippet, or says at which line it is none, and why.
+function takePaste() {
+  const box = $("pasted");
+  let read = 0, why = "This is longer than any snippet.", line = 0;
+  try {
+    read = module.tell("read_snippet", box.value);
+    line = module.call("paste_line");
+    if (read === 0) why = `Line ${line}: ${module.ask("paste_reason")}`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  $("paste-why").hidden = read !== 0;
+  $("paste-why").textContent = read === 0 ? why : "";
+  box.setAttribute("aria-invalid", read === 0);
+  if (read === 0) {
+    box.focus();
+    if (line === 0) return;
+    const before = box.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1);
+    const end = box.value.indexOf("\n", before);
+    box.setSelectionRange(before, end < 0 ? box.value.length : end);
+    box.scrollTop = Math.max(0, line - 3) * 20; // a line is 20px high (studio.css)
+    return;
+  }
+  $("paste-box").hidePopover();
+  box.value = "";
+  aim({ kind: "seed" });
+  change(() => {});
+  if (read === 2) notice("This snippet is from another version of the library: the same choices give somewhat other colors today.");
+  $("told").textContent = `The theme of the snippet is here. ${$("notes-title").textContent}.`;
+  $("paste").focus();
+}
+
 // ---- drawing
 
 function draw() {
   frame = 0;
   module.call("refresh", view === "chart" ? members : 0);
+  takeEyes();
   const dark = pageForm();
   document.documentElement.style.cssText =
     `${module.ask("style", "", 2 + dark)};color-scheme:${formNames[dark]}`;
@@ -508,15 +644,16 @@ function tabs(id, chosen) {
 
 function choosePart(at, form) {
   const roles = at.dataset.roles?.split(" ") ?? [at.dataset.surface];
-  aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null);
+  keepInSight(at, () => aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null));
 }
 
 function listen() {
   const field = $("field"), knob = $("knob");
   const drag = (event) => {
     const box = field.getBoundingClientRect();
-    spot.x = within((event.clientX - box.left) / box.width);
-    spot.y = within((event.clientY - box.top) / box.height);
+    spot.hue = module.call("hue_at", within((event.clientX - box.left) / box.width));
+    spot.lightness = module.call("lightness_at", within((event.clientY - box.top) / box.height));
+    spot.strength = Math.min(1, spot.strength); // the field shows no more
     putSpot();
   };
   field.onpointerdown = (event) => {
@@ -537,23 +674,38 @@ function listen() {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!step) return;
     event.preventDefault();
-    spot.x = (spot.x + step[0] * far / 360 + 1) % 1; // the hues are a circle
-    spot.y = within(spot.y + step[1] * far / 100);
+    spot.hue = (spot.hue + step[0] * far + 360) % 360; // the hues are a circle
+    spot.lightness = within(spot.lightness - step[1] * far / 100);
     putSpot();
   };
   knob.onkeyup = (event) => event.key.startsWith("Arrow") && settle();
 
-  const slider = (id, moved) => {
+  // `moved` takes the slider's value; `stepped`, by how many degrees or percent a key moves it.
+  const slider = (id, moved, stepped) => {
     $(id).oninput = (event) => {
       moving = true;
       moved(Number(event.target.value));
       putSpot();
     };
     $(id).onchange = settle;
+    // A key goes a whole degree or percent, or with Shift a tenth, which is fine enough for
+    // every color.
+    $(id).onkeydown = (event) => {
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      stepped(step * (event.shiftKey ? 0.1 : 1));
+      putSpot();
+    };
+    $(id).onkeyup = (event) => event.key.startsWith("Arrow") && settle();
   };
-  slider("hue", (value) => (spot.x = value / 360));
-  slider("lightness", (value) => (spot.y = 1 - value / 100));
-  slider("strength", (value) => (spot.strength = value / 100));
+  const pullTo = (x) => (spot.strength = module.call("strength_at", within(x)));
+  slider("hue", (value) => (spot.hue = module.call("hue_at", value / 100)),
+    (by) => (spot.hue = Math.min(360, Math.max(0, spot.hue + by))));
+  slider("lightness", (value) => (spot.lightness = value / 100),
+    (by) => (spot.lightness = within(spot.lightness + by / 100)));
+  slider("strength", (value) => pullTo(value / 100),
+    (by) => pullTo(module.call("along", spot.strength) + by / 100));
 
   $("hex").oninput = () => {
     const code = module.tell("read_color", $("hex").value.trim());
@@ -573,6 +725,12 @@ function listen() {
     module.tell("take_back", target.role, target.form);
     shownColor = -1;
   });
+  $("part-done").onclick = () => {
+    const at = part ?? document.querySelector(".chosen") ?? $("shown");
+    keepInSight(at, () => aim({ kind: "seed" }));
+    at.focus({ preventScroll: true });
+  };
+  oneColumn.addEventListener("change", placeRow);
   $("harmony").onchange = () => change(() => {
     const which = Number(chosenIn("harmony"));
     if (which !== ownHarmony) return module.call("set_harmony", which);
@@ -613,11 +771,35 @@ function listen() {
     };
   });
 
+  $("eyes").onchange = () => {
+    eyes = Number($("eyes").value);
+    drawNow();
+  };
+  $("eyes-back").onclick = () => {
+    eyes = lentEyes = 0;
+    drawNow();
+    $("eyes").focus({ preventScroll: true });
+  };
+  $("say").onbeforetoggle =(event) => {
+    if (event.newState !== "closed" || lentEyes === 0) return;
+    lentEyes = 0;
+    later();
+  };
+
   $("copy").onclick = copy;
+  $("paste").onclick = () => {
+    $("paste-why").hidden = true;
+    $("pasted").removeAttribute("aria-invalid");
+    openAt($("paste-box"), $("paste"));
+    $("pasted").focus();
+  };
+  // What is pasted is taken at once; what is typed waits for the button.
+  $("pasted").oninput = (event) => event.inputType === "insertFromPaste" && takePaste();
+  $("use-paste").onclick = takePaste;
   $("undo").onclick = () => go(done, undone);
   $("redo").onclick = () => go(undone, done);
   addEventListener("keydown", (event) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.target.matches("input[type=text]")) return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.target.matches("input[type=text], textarea")) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     event.preventDefault();
@@ -627,6 +809,10 @@ function listen() {
   $("page-look").onchange = later;
   $("not-yet").onclick = () => openNote(groups.find((each) => each.weight === 2), $("not-yet"));
   wantsDark.addEventListener("change", later);
+  p3Screen.addEventListener("change", () => {
+    takeScreen();
+    later();
+  });
   addEventListener("resize", () => placeMarks(true));
   addEventListener("hashchange", () => {
     notice("");
@@ -649,6 +835,8 @@ briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));
 for (let count = 2; count <= 8; ++count) $("members").append(make("option", { value: count }, String(count)));
 $("notes-title").tabIndex = -1;
 forms = makePreviews($("shown"), words);
+takeScreen();
+placeRow();
 listen();
 const linked = readAddress();
 $("stopped").hidden = true;

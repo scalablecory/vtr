@@ -1,0 +1,11 @@
+#include <vtr/tme/checme::roles;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::dark, accent, 0x8044f2)
+    .with(text_soft, 0x555555)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::a1234abcd);
+constexpr t::checked<l‘™k> colors;

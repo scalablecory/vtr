@@ -5,6 +5,7 @@
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
 import { report, until } from "/_test/page.js";
+import { sliders } from "/sliders.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -150,6 +151,85 @@ const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
 await choose("#tab-cpp");
 
+// The page as a green-blind person sees it: by the switch, and while a note is open that is
+// about one. The theme stays what it is, and so does all that is said of it.
+const styleOf = (selector) => page.getComputedStyle(find(selector));
+const looks = () => ({
+  form: lightCard(),
+  field: find("#canvas").getContext("2d").getImageData(12, 40, 1, 1).data.join(),
+  track: styleOf("#hue").getPropertyValue("--track"),
+  knob: styleOf("#knob").backgroundColor,
+  chip: styleOf("#chips i").backgroundColor,
+  partner: styleOf("#harmony i").backgroundColor,
+  snippet: styleOf("#output i").backgroundColor,
+  button: styleOf("#copy").backgroundColor,
+});
+const changed = (from, to) => Object.keys(from).filter((each) => from[each] !== to[each]).join(" ") || "none";
+await go("#seed=dc2626&series=8");
+const lightCard = () => [...'012'].map((i) => page.getComputedStyle(find('[data-form="0"]')).getPropertyValue(`--series-${i}`)).join(" ");
+await choose("#chips button");
+const usual = looks(), theirs = await snippet();
+await type("#eyes", "2");
+const greenBlind = looks();
+say("seen by others", changed(usual, greenBlind));
+say("what stays", `the theme: ${theirs === await snippet()}, ${find("#hex").value}, ${find("#knob").getAttribute("aria-valuetext").slice(0, 7)}`);
+// As theme::seen_by has it, which the findings are measured with.
+say("the samples are the library's", `${greenBlind.chip}, ${greenBlind.knob}, ${styleOf('[data-form="1"]').getPropertyValue("--brand")}`);
+say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .top').innerText.split("\n")[0]}`);
+const middle = find("#field").getBoundingClientRect();
+await choose("#eyes-back");
+say("the way back", `${changed(usual, looks())}, ${find("#eyes-on").hidden}, ${find("#eyes").value}, ${find("#field").getBoundingClientRect().top === middle.top}`);
+const about = [...page.document.querySelectorAll("#notes button")].find((each) => each.textContent.includes("green-blind"));
+about.click();
+say("a note lends its eyes", `${changed(greenBlind, looks())}, ${find("#eyes").value}, ${find("#say figcaption").textContent}`);
+find("#say").hidePopover();
+await drawn();
+say("and takes them back", `${changed(usual, looks())}, ${find("#eyes").value}`);
+
+// One slider at a time, and the hue's track has each color where the field has it.
+lines.push(...await sliders(page, find, drawn));
+await type("#lightness", "70.5");
+await type("#strength", "100");
+const pixels = find("#canvas"), row = Math.floor(parseFloat(find("#knob").style.top) / 100 * pixels.height);
+const track = styleOf("#hue").getPropertyValue("--track").match(/#[0-9a-f]{6}/g);
+const away = track.slice(1, -1).map((code, i) => {
+  const x = Math.floor((i + 1) / (track.length - 1) * pixels.width);
+  const under = pixels.getContext("2d").getImageData(x, row, 1, 1).data;
+  return Math.max(...[1, 3, 5].map((at, part) => Math.abs(parseInt(code.slice(at, at + 2), 16) - under[part])));
+});
+say("the hue's track", `${track.length} colors, as the field has them: ${Math.max(...away) < 14}`);
+
+// On a telephone the field stays while a part is changed, and the part does not go under it.
+await go("#seed=6d28d9");
+await choose("#tab-form");
+await choose("#chips button");
+frame.style.width = "390px";
+frame.style.height = "844px";
+await drawn();
+const lastPart = '[data-form="1"] .view:not([hidden]) .btn.second', placeOf = (what) => find(what).getBoundingClientRect();
+const settled = () => new Promise((done) => page.setTimeout(done, 50));
+find(lastPart).scrollIntoView({ block: "start" });
+await settled();
+say("a telephone, no part chosen", `the field in sight: ${inSight("#field")}, as wide as the window: ${page.document.documentElement.scrollWidth <= 390}`);
+await choose(lastPart);
+await settled();
+say("a part chosen at the top", `in sight: ${["#field", "#strength", "#hex", "#where", "#part-done", lastPart].every(inSight)}, below what stays: ${placeOf(lastPart).top >= placeOf("#mover").bottom}`);
+const small = placeOf("#hue").width < 2 || page.getComputedStyle(find("#hue").parentElement).position === "absolute";
+find("#hue").focus();
+say("the hue for a screen reader", `out of sight: ${small}, with the focus: ${page.document.activeElement.id}, in sight: ${inSight("#hue") && page.getComputedStyle(find("#hue").parentElement).position !== "absolute"}`);
+await type("#hex", "#0369a1");
+say("changed there", await has(".with(theme::dark, second, 0x0369a1)"));
+find(lastPart).scrollIntoView({ block: "center" });
+await settled();
+const wasAt = placeOf(lastPart).top;
+await choose("#part-done");
+await settled();
+say("done", `the field in sight: ${inSight("#field")}, the part moved by ${Math.abs(Math.round(placeOf(lastPart).top - wasAt))}, the row: ${!find("#shades").hidden}`);
+frame.style.width = "1366px";
+frame.style.height = "650px";
+await drawn();
+say("wide again", `the row is over the previews: ${find("#role-row").nextElementSibling.id}`);
+
 // Addresses from strangers.
 const held = await snippet();
 await go("#seed=6d28d9&second=<img%20src=x%20onerror=alert(1)>");
@@ -158,6 +238,36 @@ await go("#seed=6d28d9&made=00000001");
 say("an old address", find("#notice").textContent);
 await go(`#seed=${"6".repeat(100000)}`);
 say("a long address", find("#notice").textContent);
+
+// A snippet that comes back, and texts that are none.
+const paste = async (text) => {
+  if (!find("#paste-box").matches(":popover-open")) find("#paste").click();
+  find("#pasted").value = text;
+  send(find("#pasted"), "InputEvent", "input", { inputType: "insertFromPaste" });
+  await drawn();
+};
+const refusal = () => `${find("#paste-why").textContent} Marked: ${find("#pasted").value.slice(find("#pasted").selectionStart, find("#pasted").selectionEnd)}`;
+await go("#seed=6d28d9&dark.accent=8044f2");
+const wrote = await snippet();
+await go("#seed=0f766e");
+const other = await snippet();
+await paste(wrote.replace("0x8044f2", "<img src=x onerror=alert(1)>"));
+say("pasted, no snippet", `${refusal()}, the theme stays: ${other === await snippet()}, no element of it: ${find("#paste-box img") === null}`);
+await paste("x".repeat(100000));
+say("pasted, too long", find("#paste-why").textContent);
+find("#pasted").value = wrote;
+send(find("#pasted"), "InputEvent", "input", { inputType: "insertText" });
+say("typed, it waits for the button", `${other === await snippet()}, still open: ${find("#paste-box").matches(":popover-open")}`);
+await drawn();
+find("#use-paste").click();
+await drawn();
+say("told", find("#told").textContent);
+say("a snippet back", `${wrote === await snippet()}, in the address: ${page.location.hash.includes("dark.accent=8044f2")}, closed: ${!find("#paste-box").matches(":popover-open")}`);
+press("z", { ctrlKey: true });
+await drawn();
+say("undone", other === await snippet());
+await paste(wrote.replace(";\nconstexpr theme::checked", "\n    .expect(0x00000001);\nconstexpr theme::checked"));
+say("pasted, an old one", find("#notice").textContent);
 
 // Every snippet that compilers are held to (snippets.txt), as the page copies it.
 const kept = (await (await fetch("/snippets.txt")).text()).split("@ ").slice(1);
