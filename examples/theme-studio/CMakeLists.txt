@@ -34,8 +34,12 @@ vtr_test(NAME studio_field_test SOURCES tests/studio_field_test.cpp studio/field
   DEPS ${studio_deps})
 vtr_test(NAME studio_snippet_test SOURCES tests/studio_snippet_test.cpp ${studio_sources}
   DEPS ${studio_deps})
+vtr_test(NAME studio_paste_test SOURCES tests/studio_paste_test.cpp ${studio_sources}
+  DEPS ${studio_deps})
 vtr_fuzz(NAME studio_link_fuzz SOURCES fuzz/link_fuzz.cpp ${studio_sources}
   DEPS ${studio_deps} CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME studio_paste_fuzz SOURCES fuzz/paste_fuzz.cpp ${studio_sources}
+  DEPS ${studio_deps} CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/paste_corpus)
 
 # The snippets of tests/snippets.txt through the compiler of this build.
 if(VTR_BUILD_TESTS)

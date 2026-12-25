@@ -97,6 +97,7 @@
         <button type="button" role="tab" id="tab-css" aria-controls="output" data-output="css">CSS</button>
       </div>
       <button type="button" class="not-yet" id="not-yet" hidden>Does not compile yet</button>
+      <button type="button" class="quiet" id="paste" aria-haspopup="dialog">Paste</button>
       <button type="button" class="main" id="copy">Copy</button>
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
@@ -114,7 +115,14 @@
 </div>
 </main>
 <p class="unseen" id="told" role="status"></p>
-<div id="say" popover role="dialog" aria-labelledby="say-words"></div>
+<div id="say" class="over" popover role="dialog" aria-labelledby="say-words"></div>
+<div id="paste-box" class="over" popover role="dialog" aria-labelledby="paste-title">
+  <h2 id="paste-title">Paste a snippet from this studio</h2>
+  <p id="paste-about">The C++, as you copied it or as it stands in your code. It takes the place of the theme here; Undo brings that back.</p>
+  <textarea id="pasted" rows="9" wrap="off" spellcheck="false" autocomplete="off" aria-label="The snippet" aria-describedby="paste-about paste-why"></textarea>
+  <p id="paste-why" role="alert" hidden></p>
+  <button type="button" class="main" id="use-paste">Use this theme</button>
+</div>
 <p id="stopped" class="stopped">Loading the theme library.</p>
 <noscript><p class="stopped">The studio runs the theme library in your browser, and needs JavaScript for it.</p></noscript>
 </body>

@@ -489,13 +489,17 @@ function openNote(group, from) {
     make("div", { class: "samples", "aria-hidden": "true" },
       make("figure", {}, make("figcaption", {}, "Now" + seenBy()), sample(drawn, pair)), after),
     make("div", { class: "ways" }, ...buttons));
-  const box = from.getBoundingClientRect();
-  say.showPopover();
-  const room = document.documentElement.clientWidth - say.offsetWidth - 12;
-  const below = box.bottom + 8 + say.offsetHeight < innerHeight;
-  say.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
-  say.style.top = `${below ? box.bottom + 8 : Math.max(12, box.top - say.offsetHeight - 8)}px`;
+  openAt(say, from);
   buttons[0]?.focus();
+}
+// Opens a box below what was pressed, or above it, inside the window.
+function openAt(over, from) {
+  const box = from.getBoundingClientRect();
+  over.showPopover();
+  const room = document.documentElement.clientWidth - over.offsetWidth - 12;
+  const below = box.bottom + 8 + over.offsetHeight < innerHeight;
+  over.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
+  over.style.top = `${below ? box.bottom + 8 : Math.max(12, box.top - over.offsetHeight - 8)}px`;
 }
 
 // ---- the snippet
@@ -569,6 +573,38 @@ async function copy() {
   $("copy").textContent = copied ? "Copied" : "Select the text to copy it";
   $("told").textContent = $("copy").textContent;
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+}
+
+// Takes the theme of the pasted snippet, or says at which line it is none, and why.
+function takePaste() {
+  const box = $("pasted");
+  let read = 0, why = "This is longer than any snippet.", line = 0;
+  try {
+    read = module.tell("read_snippet", box.value);
+    line = module.call("paste_line");
+    if (read === 0) why = `Line ${line}: ${module.ask("paste_reason")}`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  $("paste-why").hidden = read !== 0;
+  $("paste-why").textContent = read === 0 ? why : "";
+  box.setAttribute("aria-invalid", read === 0);
+  if (read === 0) {
+    box.focus();
+    if (line === 0) return;
+    const before = box.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1);
+    const end = box.value.indexOf("\n", before);
+    box.setSelectionRange(before, end < 0 ? box.value.length : end);
+    box.scrollTop = Math.max(0, line - 3) * 20; // a line is 20px high (studio.css)
+    return;
+  }
+  $("paste-box").hidePopover();
+  box.value = "";
+  aim({ kind: "seed" });
+  change(() => {});
+  if (read === 2) notice("This snippet is from another version of the library: the same choices give somewhat other colors today.");
+  $("told").textContent = `The theme of the snippet is here. ${$("notes-title").textContent}.`;
+  $("paste").focus();
 }
 
 // ---- drawing
@@ -751,10 +787,19 @@ function listen() {
   };
 
   $("copy").onclick = copy;
+  $("paste").onclick = () => {
+    $("paste-why").hidden = true;
+    $("pasted").removeAttribute("aria-invalid");
+    openAt($("paste-box"), $("paste"));
+    $("pasted").focus();
+  };
+  // What is pasted is taken at once; what is typed waits for the button.
+  $("pasted").oninput = (event) => event.inputType === "insertFromPaste" && takePaste();
+  $("use-paste").onclick = takePaste;
   $("undo").onclick = () => go(done, undone);
   $("redo").onclick = () => go(undone, done);
   addEventListener("keydown", (event) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.target.matches("input[type=text]")) return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.target.matches("input[type=text], textarea")) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     event.preventDefault();

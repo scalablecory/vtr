@@ -54,6 +54,13 @@ wide again: the row is over the previews: shown
 a bad address: The address is not a theme that this studio can read. It may have been cut off. The theme stays: true, no element of it: true
 an old address: This link is from another version of the library: the same choices give somewhat other colors today.
 a long address: The address is not a theme that this studio can read. It may have been cut off.
+pasted, no snippet: Line 7: Here should be a color like 0x6d28d9, not '<'. Marked:     .with(theme::dark, accent, <img src=x onerror=alert(1)>);, the theme stays: true, no element of it: true
+pasted, too long: This is longer than any snippet.
+typed, it waits for the button: true, still open: true
+told: The theme of the snippet is here. Everything here can be read and told apart.
+a snippet back: true, in the address: true, closed: true
+undone: true
+pasted, an old one: This snippet is from another version of the library: the same choices give somewhat other colors today.
 snippets: true, others: 0
 requests to elsewhere: 0
 stopped: false

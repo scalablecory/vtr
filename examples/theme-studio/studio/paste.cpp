@@ -199,7 +199,7 @@ private:
       text[length++] = c == '_' ? '-' : c;
     }
     const std::string_view named(text, length);
-    if (at.text.size() > sizeof text || at.text.contains("__") ||
+    if (at.text.size() > sizeof text ||
         !(find_role(named) != nullptr || named == series.name ||
           named == theme::roles::brand.name || named == theme::roles::partner.name))
       return refuse("The studio has no part named ", at.text, ".");
@@ -227,6 +227,8 @@ private:
       return need("theme", "=", "vtr", "::", "theme", ";");
     if (eat("using"))
       return need("namespace", "theme", "::", "roles", ";");
+    if (is(":") || is("@"))
+      return refuse("This is a style sheet. The studio reads the C++ that it wrote.");
     (void)eat("inline");
     if (!eat("constexpr"))
       return refuse("The studio writes no ", now_.text, ".");
@@ -268,10 +270,7 @@ private:
     const auto seed = code(6);
     if (!seed || !need(")"))
       return false;
-    // The set of a chart comes before the theme.
-    const int charted = out_.read.what.charted;
     out_.read.what.look = theme::from(theme::given_color(*seed));
-    out_.read.what.charted = charted;
     while (!is(";"))
       if (!eat("."))
         return refuse_here("a call like .with(...), or ';'");

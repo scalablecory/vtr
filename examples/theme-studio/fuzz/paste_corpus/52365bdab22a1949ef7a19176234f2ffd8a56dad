@@ -1,0 +1,6 @@
+#include <vtinliner/the
+constexpr auto look = theme::from(0x6d28d9)
+   
+   .with(theme::dark, accent, 0x8044f2)
+    .with(text_soft, 0x555555).with(theme::dark, raised, 0x8044f2)
+    

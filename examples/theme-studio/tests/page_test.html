@@ -239,6 +239,36 @@ say("an old address", find("#notice").textContent);
 await go(`#seed=${"6".repeat(100000)}`);
 say("a long address", find("#notice").textContent);
 
+// A snippet that comes back, and texts that are none.
+const paste = async (text) => {
+  if (!find("#paste-box").matches(":popover-open")) find("#paste").click();
+  find("#pasted").value = text;
+  send(find("#pasted"), "InputEvent", "input", { inputType: "insertFromPaste" });
+  await drawn();
+};
+const refusal = () => `${find("#paste-why").textContent} Marked: ${find("#pasted").value.slice(find("#pasted").selectionStart, find("#pasted").selectionEnd)}`;
+await go("#seed=6d28d9&dark.accent=8044f2");
+const wrote = await snippet();
+await go("#seed=0f766e");
+const other = await snippet();
+await paste(wrote.replace("0x8044f2", "<img src=x onerror=alert(1)>"));
+say("pasted, no snippet", `${refusal()}, the theme stays: ${other === await snippet()}, no element of it: ${find("#paste-box img") === null}`);
+await paste("x".repeat(100000));
+say("pasted, too long", find("#paste-why").textContent);
+find("#pasted").value = wrote;
+send(find("#pasted"), "InputEvent", "input", { inputType: "insertText" });
+say("typed, it waits for the button", `${other === await snippet()}, still open: ${find("#paste-box").matches(":popover-open")}`);
+await drawn();
+find("#use-paste").click();
+await drawn();
+say("told", find("#told").textContent);
+say("a snippet back", `${wrote === await snippet()}, in the address: ${page.location.hash.includes("dark.accent=8044f2")}, closed: ${!find("#paste-box").matches(":popover-open")}`);
+press("z", { ctrlKey: true });
+await drawn();
+say("undone", other === await snippet());
+await paste(wrote.replace(";\nconstexpr theme::checked", "\n    .expect(0x00000001);\nconstexpr theme::checked"));
+say("pasted, an old one", find("#notice").textContent);
+
 // Every snippet that compilers are held to (snippets.txt), as the page copies it.
 const kept = (await (await fetch("/snippets.txt")).text()).split("@ ").slice(1);
 let others = 0;

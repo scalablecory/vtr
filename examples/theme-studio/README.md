@@ -14,7 +14,9 @@ when the page says so.
 - What the library finds stands at the part that it is about, in a person's words, with
   the two colors now and after a mend, and one click that mends it without breaking
   another pair.
-- The snippet, or a style sheet, to copy. Each line can be taken back where it stands.
+- The snippet, or a style sheet, to copy. Each line can be taken back where it stands. A
+  snippet can be pasted back, spaced and commented as it now stands in somebody's code;
+  what is no snippet of the studio is refused with its line and the reason.
 - The address holds the whole design, so a link is a theme. Undo and redo.
 - Everything can be done with the keyboard.
 
@@ -42,6 +44,7 @@ code run natively.
 - `studio/view.hpp`: the field and the sliders as a color-blind person sees them.
 - `studio/link.hpp`: a design as the last part of an address, and back.
 - `studio/snippet.hpp`: a design as C++, each line with the part that it writes.
+- `studio/paste.hpp`: such a snippet back as a design.
 - `studio/notes.hpp`: the library's findings and remarks as sentences, and the ways out.
 - `studio/names.hpp`: the words for each role.
 - `studio/page.cpp`, `page_field.cpp`: the exports of the module; `page_text.hpp`, the
@@ -55,9 +58,10 @@ keeps a later version of the library from other colors, is not in a snippet unle
 exactly these colors" is on: a link always has it, and the page says when a link gives
 other colors today.
 
-Untrusted input: the text after an address's `#`, which anybody can write. `read_link`
-takes exactly what `write_link` can give and refuses the rest whole; `studio_link_fuzz`
-fuzzes it. The page puts what comes back on itself as text, never as markup, and its
+Untrusted input: the text after an address's `#` (`studio_link_fuzz`) and a pasted snippet
+(`studio_paste_fuzz`), which anybody can write. `read_link` takes exactly what
+`write_link` can give and refuses the rest whole, and `read_snippet` does the same for
+`write_snippet`. The page puts what comes back on itself as text, never as markup, and its
 content security policy allows its own files only.
 
 ## Limits
@@ -79,9 +83,8 @@ content security policy allows its own files only.
 - The strength slider has the field up to nine tenths, and in the rest goes on to the most
   that the screen shows. Only near pure blue is that much more; elsewhere the last tenth
   does little or nothing.
-- Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors of Display P3, a
-  snippet pasted back, hello-web's display, a guide on the page, and a check with a screen
-  reader.
+- Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors beyond sRGB,
+  hello-web's display, a guide on the page, and a check with a screen reader.
 
 ## Tests
 
@@ -94,6 +97,8 @@ content security policy allows its own files only.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.
+- `studio_paste_test` (6 cases): each of those snippets read back, in other layouts too;
+  each kind of refusal with its line; one cut off at every byte.
 - `studio_compiled_1_test` to `studio_compiled_6_test`: each of those without a fault,
   compiled as it is; every color of both modes is the page's.
 - `studio_refused_1` and `studio_refused_2`: the compiler refuses each of the others for
@@ -108,6 +113,8 @@ content security policy allows its own files only.
   along the field as the hue's handle goes along its slider, and otherwise stays, and so
   does the strength's handle.
 - `studio_link_fuzz`: what `read_link` takes, it writes and reads back unchanged.
+- `studio_paste_fuzz`: the same for `read_snippet`, and every refusal has a line of the
+  text and a reason that can be shown.
 
 Mutations are in `tests/mutations.json`. When a snippet changes on purpose,
 `studio_snippet_test` writes the new file to `snippets_now.txt` in its build directory.

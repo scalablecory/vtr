@@ -156,9 +156,13 @@ main:has(.eyes-on:not([hidden])) { padding-bottom: 96px }
 .mark.w1 { background: var(--warning); color: var(--on-warning) }
 .mark.w0 { background: var(--info-tint); color: var(--info-text) }
 
-#say { margin: 0; inset: auto; width: min(352px, calc(100vw - 24px)); background: var(--raised); color: var(--text); border: 1px solid var(--outline); border-radius: 12px; padding: 15px 16px 13px; box-shadow: 0 14px 44px #0005 }
-#say h2 { line-height: 1.4 }
-#say p { color: var(--text-soft); font-size: 13.5px; margin-top: 3px }
+.over { margin: 0; inset: auto; width: min(352px, calc(100vw - 24px)); background: var(--raised); color: var(--text); border: 1px solid var(--outline); border-radius: 12px; padding: 15px 16px 13px; box-shadow: 0 14px 44px #0005 }
+.over h2 { line-height: 1.4 }
+.over p { color: var(--text-soft); font-size: 13.5px; margin-top: 3px }
+#paste-box { width: min(520px, calc(100vw - 24px)) }
+#pasted { display: block; box-sizing: border-box; width: 100%; margin: 11px 0; padding: 9px 11px; resize: vertical; background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; font: 12.5px/20px ui-monospace, Consolas, monospace }
+#pasted[aria-invalid=true] { border-color: var(--danger) }
+#paste-why { color: var(--danger-text); font-weight: 600; margin: 0 0 11px }
 /* The two colors as they lie together, now and after the way that is under the pointer. */
 .samples { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px }
 .samples figure { margin: 0; min-width: 0 }
