@@ -626,6 +626,13 @@ Not adopted, by the note's own conditions:
         400; `word_counter` lost its own 400 (`http_count_test.out`: `bad 4`); against
         `http_first`, 4 of 100 bytes and `SHUT_WR` get the 400. The README's hazard is
         removed. Ten mutations killed (`tests/mutations.json`).
+    - [x] Closed without the change: the cost to images that read a body. The
+          end-of-stream branch in `http::connection<>::read_body` (`.resume`) is
+          hello_minimal kvm-x86_64 .text +48, .rodata +32, qemu-aarch64 .rodata +24, and
+          web_app_uefi kvm-x86_64 .text +64, .rodata +16, qemu-aarch64 .rodata +24. It is
+          RFC 9112 section 8's answer, which every body reader needs, not an unselected
+          feature; the alternative, a cheaper encoding of the same branch, saves a few
+          bytes at most (the lead, 2026-12-25).
   - [x] The defect behind it, `http2`'s own: a streaming handler's
         `response_stream::write` that finds no `resp_pool` buffer is answered at once and
         counted in `no_response_buffer`: 503 when the handler returns if the head has not
