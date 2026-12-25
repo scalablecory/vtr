@@ -54,12 +54,17 @@ export class Module {
     }
   }
 
-  // Calls the export `name` with the length of `text`, then `numbers`, and gives the text whose
-  // length it returns. Throws RangeError when `text` is longer than the module's buffer.
-  ask(name, text = "", ...numbers) {
+  // Calls the export `name` with the length of `text`, then `numbers`, and gives the number it
+  // returns. Throws RangeError when `text` is longer than the module's buffer.
+  tell(name, text, ...numbers) {
     const { read, written } = encoder.encodeInto(text, this.#text());
     if (read < text.length) throw new RangeError(`${name}: the text is too long for the module`);
-    const length = this.call(name, written, ...numbers) >>> 0;
+    return this.call(name, written, ...numbers);
+  }
+
+  // The same for an export that answers with a text: the number is its length.
+  ask(name, text = "", ...numbers) {
+    const length = this.tell(name, text, ...numbers) >>> 0;
     return strict.decode(this.#text().subarray(0, length));
   }
 

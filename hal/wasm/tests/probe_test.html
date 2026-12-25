@@ -19,6 +19,7 @@ line("constructors ran", probe.call("constructed"));
 line("memory functions", probe.call("memory_fault"));
 line("turned", probe.ask("turned", "abc"));
 line("no text", `[${probe.ask("echo")}]`);
+line("a text in, a number out", probe.tell("echo", "été"));
 const full = "é".repeat(31) + "ab"; // 64 bytes, the buffer's size
 line("a full buffer", probe.ask("echo", full) === full);
 line("one byte more", thrown(() => probe.ask("echo", full + "c")));

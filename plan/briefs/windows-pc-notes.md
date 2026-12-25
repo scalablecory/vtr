@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The theme studio, part one** (12o), `examples/theme-studio`: a static page that runs
+  `vtr::theme` as WebAssembly and gives its C++. **`theme::distinct()` with several colors to
+  avoid and no `stagger` picks other colors than before**, clear of them for color-blind
+  readers too: if hello-web's theme (12g (j6)) uses such a set, its colors change once;
+  `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
   driver's `testing/` now, so the web app's twins include them from there. The network driver

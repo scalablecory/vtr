@@ -38,7 +38,8 @@ only that mode is then checked.
 API (each header's comments are the reference): `vtr/theme/recipe.hpp` (`from` and
 `recipe`), `rule.hpp` (`mix`, `like`, `categories` and the other rules), `requirement.hpp`
 (`contrast`, `apart`, `seen`, `in_order`), `checked.hpp` (`checked`), `derive.hpp`
-(`derive`, `fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp` (`repair`),
+(`derive`, `partner_of`, `fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp`
+(`repair`, of a role or of one finding or remark),
 `css.hpp` (`css_sheet`, `write_css`), `terminal.hpp` (`terminal256`, `nearest`), and the
 parts that need no theme: `harmony.hpp` (`complement`, `triad`, `ramp`, `readable`, `ink`)
 and `categories.hpp` (`categories`, `distinct`).
@@ -59,22 +60,26 @@ and `info` each keep apart from those of the four that are given. Between two su
 that are both given, the one in front must not be the darker one.
 
 A finding is about a color or a requirement that the program gave, names it, and offers a
-shade of that color. What the library chose and could not make better is a remark, with one
-exception: a set in which two members are one color is refused, since that is not the set
-that was asked for.
+shade of that color. What the library chose and could not make better is a remark, with
+one exception: a set in which two members are one color is refused, since that is not the
+set that was asked for.
 
 A set aims at 0.03 in Oklab between each two, to every vision (simulated) for `distinct`
 and for up to four `categories`, to normal vision for more; and at 0.05 from what
-`clear_of` names, to every vision when that is one color and to normal vision for several,
-since four statuses leave no four colors beside them that a color-blind reader can tell
-apart. A remark names the worst pair that is nearer. The least in 6000 themes, on
-`surface`: 0.028 for eight `distinct` colors and 0.014 for eight `categories`. About 0.02
-can just be seen. The more is asked, the less room is left: at the high level, as text on
-a darker background, eight `distinct` colors came to 0.0099. Below 0.005, to normal
-vision, two members are one color, and the theme is refused; no set of up to 24 came to
-that in 600 themes of each kind; one of 40 beside eight colors can, and any above 72 does.
-An override of a member, or a `least_apart` that the program wrote, is checked as an
-error.
+`clear_of` names, to every vision when that is one color and to normal vision for several.
+With several to avoid and no `stagger` given, `distinct` first looks among lightnesses
+farther apart (0.11, not 0.05), clear of each to every vision, and takes that when there
+is room. Beside the four statuses, on `surface`, over 756 brand colors in both modes,
+nobody then takes a member for a status, or one for another, in a set of up to six, or
+five at the high level; of seven, 7 of the 756 themes have such a remark, and at the high
+level more than half. A remark names the worst pair that is nearer. The least in 6000
+themes, on `surface`: 0.028 for eight `distinct` colors and 0.014 for eight `categories`;
+for eight `distinct` beside the four statuses 0.020 in 2520. About 0.02 can just be seen.
+The more is asked, the less room is left: at the high level, as text on a darker
+background, eight `distinct` colors came to 0.0099. Below 0.005, to normal vision, two
+members are one color, and the theme is refused; no set of up to 24 came to that in 600
+themes of each kind; one of 40 beside eight colors can, and any above 72 does. An override
+of a member, or a `least_apart` that the program wrote, is checked as an error.
 
 Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
 picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
@@ -172,22 +177,21 @@ only); gradients and shadows; a third seed (add it as a role); a focus ring in t
 
 ## Verification
 `theme_pieces_test` (26 cases) checks the parts that need no theme: harmonies, ramps, the
-nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (34 cases) checks
+nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (35 cases) checks
 derivation: overrides, additions, harmonies, levels, that a member of a set keeps its hue
 between modes, the exact colors of one brand, and 1600 themes across the cube of brand
-colors without a finding.
-`theme_check_test` (49 cases) checks each kind of finding and remark, its text,
-exemptions, limits, `repair`, that sets the library chose are never findings, and that
-eighteen page colors, from white to a middling grey, each give a theme.
-`theme_checked_test` (3 cases) checks that run time gives the colors of compile time, for a
-usual theme and for one with a crowded set.
-`theme_css_test` (6 cases) checks the style sheet, short buffers included.
-`theme_refused_0` to `theme_refused_13` compile `tests/theme_refused.cpp` and check that
-each bad theme is refused with its message, and that a demanding one stays a tenth below
-clang's limit on one constant expression.
-`theme_only_constants_footprint` checks that a program keeps the colors it reads and
-nothing of the library. The freestanding link probe derives a theme on every image preset.
-More in `tests/README.md`, mutations in `tests/mutations.json`.
+colors without a finding. `theme_check_test` (54 cases) checks each kind of finding and
+remark, its text, exemptions, limits, `repair`, that sets the library chose are never
+findings, that nobody takes one of up to six chart colors for a status, and that eighteen
+page colors, from white to a middling grey, each give a theme. `theme_checked_test` (3
+cases) checks that run time gives the colors of compile time, for a usual theme and for
+one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
+included. `theme_refused_0` to `theme_refused_13` compile `tests/theme_refused.cpp` and
+check that each bad theme is refused with its message, and that a demanding one stays a
+tenth below clang's limit on one constant expression. `theme_only_constants_footprint`
+checks that a program keeps the colors it reads and nothing of the library. The
+freestanding link probe derives a theme on every image preset. More in `tests/README.md`,
+mutations in `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-24, AMD Ryzen 9 5950X (32 threads),
@@ -203,5 +207,7 @@ the machine lock, at a load average of 11:
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC
 14, 3.4 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.6
-and 1.4 s. At a load of 25 and more the same compile took up to twice that. The object
-holds 80 bytes, 40 bytes for each mode.
+and 1.4 s. A theme with eight `distinct` colors beside the four statuses takes 2.2 and 5.0
+s (without the wider spread it was 1.9 and 3.8 s; the faster of two, at a load average of
+11), and compiles in half of clang's default limit of steps. At a load of 25 and more the
+same compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.

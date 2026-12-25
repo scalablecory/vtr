@@ -44,7 +44,25 @@ Claude's reading:
   - [ ] Exceptions in a module (decision 0238 item 3). Until then a module that throws or
     catches does not link, and the linker's message says why.
   - [ ] No tier runs the preset: `tools/ci/run.py` has no line for it.
-- [ ] The studio page (`examples/`, an application):
+- [ ] The studio page (`examples/`, an application). It is built in two parts:
+  - [x] What makes it useful (`examples/theme-studio/`): the field and its sliders, a
+    second color by harmony with its choices to see, contrast, a color of its own for each
+    part by a click, each remark at its part with its colors now and after a mend, the
+    snippet and the style sheet to copy, the design in the address, undo, and the form,
+    the page of text and the chart, all with the keyboard. In the library for it:
+    `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
+    color-blind reader can tell up to six chart colors from the four statuses.
+  - [ ] The rest:
+    - [ ] the edges of sRGB and Display P3 in the field; the field has sRGB's colors only;
+    - [ ] a color-blind view, one switch over both forms;
+    - [ ] a pasted snippet loaded back, parsed in C++ and fuzzed;
+    - [ ] hello-web's display as a fourth thing that wears the theme;
+    - [ ] a telephone: the field stays in sight while a part is changed;
+    - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
+      frame's script took at most 9.5 ms and its style and layout 3.3 ms at the 95th
+      percentile, and frames came every 16.7 ms; paint was not measured.
+
+  What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;
   - seeds, harmony (complementary, analogous, triadic, split-complementary), dark or
     light, and contrast level, all updated live as the user drags;
@@ -75,12 +93,17 @@ Claude's reading:
   - dragging updates once for each frame, and no frame takes over 16 ms on the machine it
     is measured on (the rough page's update took 3 to 4 ms).
 - [ ] Tests:
-  - the library's checks natively;
-  - a headless-browser test that loads the page, sets seeds and reads the snippet back;
-  - a test that compiles generated snippets natively and requires their
-    `static_assert`s to pass.
-- [ ] Usable by people: keyboard and screen reader access, the page's own contrast held to
-  the checks it teaches, a short guide on the page.
+  - [x] a headless-browser test that loads the page, sets seeds and reads the snippet back
+    (`theme_studio_page_test`);
+  - [x] a test that compiles generated snippets natively and requires their
+    `static_assert`s to pass (`studio_compiled_1_test` to `_6_test`; those with faults are
+    refused for as many reasons as the page gives, `studio_refused_1` and `_2`);
+  - [ ] no tier runs the browser tests (the preset's item above).
+- [ ] Usable by people:
+  - [x] the keyboard; the page wears the theme of the seeds, which the library's own
+    checks hold to its contrasts;
+  - [ ] a check with a screen reader;
+  - [ ] a short guide on the page.
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when

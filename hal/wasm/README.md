@@ -13,7 +13,8 @@ gives C++ nothing of the browser: a page passes the module what it needs. How to
 - `VTR_WASM_EXPORT(name)`: a function that the page calls, with numbers.
 - `text_buffer`: UTF-8 both ways, through one buffer of a fixed size, which
   `VTR_WASM_TEXT` shows to the page.
-- `Module.load`, `call` and `ask` in JavaScript, without a tool that generates code.
+- `Module.load`, `call`, `tell` and `ask` in JavaScript, without a tool that generates
+  code.
 - A panic becomes an error on the page, with its message, file and line.
 - A module that throws does not link, and the linker says why.
 - Nothing from outside the tree: Clang, `wasm-ld` and the machine's libstdc++ headers.
@@ -21,7 +22,7 @@ gives C++ nothing of the browser: a page passes the module what it needs. How to
 Entry points: `VTR_WASM_EXPORT` and `text_buffer` in `<vtr/wasm/module.hpp>`; `Module` in
 `page/module.js`; `vtr_wasm_module` and `vtr_browser_test` in `cmake/vtr-wasm.cmake`.
 
-Untrusted input: none parsed here; the bytes of `text_buffer::received` are for the module to check.
+Untrusted input: none parsed here; the module checks what `received` gives it.
 Footprint gate: `wasm_footprint`.
 
 ## Files
@@ -50,8 +51,8 @@ Nothing here throws. In C++:
 On the page:
 
 - `Module.load` rejects when the file is not there or is no module.
-- `call` throws `TypeError` for a name that the module does not export; `ask` throws
-  `RangeError` for a text that is longer than the buffer. The module is as it was.
+- `call` throws `TypeError` for a name that the module does not export; `tell` and `ask`
+  throw `RangeError` for a text that is longer than the buffer. The module is as it was.
 - After a panic or a trap (the stack is full, a null function is called), the call throws
   `ModuleStopped`, and so does every later call, since what the module holds may be half
   changed. Load it anew.
@@ -81,8 +82,9 @@ of every length, panics, a full stack, a missing file), and `wasm_greeting_test`
 `wasm_moon_test` use the examples' pages as a person does. `wasm_throws_refused` and
 `wasm_catches_refused` check the linker's message. `wasm_answers_test` (`tests/wasm/`)
 compares what `fmath`, `color`, `charconv` and `theme` answer in a browser with what they
-answer natively, bit for bit. More in `tests/README.md`; mutations in `tests/mutations.json`. The browser tests skip on
-a machine without Edge (under WSL) or Playwright's Chromium.
+answer natively, bit for bit. More in `tests/README.md`; mutations in
+`tests/mutations.json`. The browser tests skip on a machine without Edge (under WSL) or
+Playwright's Chromium.
 
 ## Benchmarks
 `benchmarks/wasm_bench.cpp` (`wasm_bench`) runs on a host, not in a browser. First numbers
