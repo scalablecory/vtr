@@ -57,10 +57,10 @@ vtr::task<void> hold(net::stack& board, io::cancel_token stop) {
   std::vector<net::tcp_stream> held;
   while (true) {
     auto guest = co_await door.accept(stop);
-    if (!guest && guest.error() == io::error::canceled)
-      co_return;
     if (guest)
-      held.push_back(std::move(*guest));
+      held.push_back(std::move(*guest)); // as many as the board's table holds
+    else if (guest.error() != io::error::connection_aborted)
+      co_return; // stopped, or the listener closed
   }
 }
 
@@ -91,6 +91,8 @@ vtr::task<void> udp_to_nobody(office& o) {
   const auto began = o.loop.now();
   net::udp_socket asker = o.laptop.udp_connect({o.board_address, 53});
   vtr::lease question = o.buffers.try_acquire();
+  if (question.empty())
+    co_return; // out of memory
   question.append("who?");
   (void)co_await asker.send_to(std::move(question), {o.board_address, 53});
   io::cancel_source late;
@@ -127,6 +129,8 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
   try {
     if (writing) {
       vtr::lease data = o.buffers.try_acquire();
+      if (data.empty())
+        co_return; // out of memory
       data.append("this never arrives");
       (void)co_await io::write_all(link, std::move(data), late.token(), io::write_option::flush);
     }

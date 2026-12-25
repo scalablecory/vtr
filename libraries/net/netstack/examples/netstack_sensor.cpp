@@ -26,19 +26,18 @@ constexpr net::stack_limits limits{
     .connections = 0, .listeners = 0, .udp_sockets = 2, .reassembly = 0, .groups = 0};
 using small_stack = net::protocol_stack<net::protocols_of(limits)>;
 
-// One machine: its card, the frames it sends and receives, and its stack.
+// One machine: the frames it sends and receives, its card, and its stack. `secret` keys the
+// stack's sequence numbers and ports: from the machine's entropy at start-up.
 struct machine {
   machine(sim::ethernet_segment& cable, io::mac_address mac, io::ipv4_address address,
-          vtr::time::clock_ref clock)
-      : card(cable, mac), stack({.secret = vtr::random::make_key(vtr::random::system_source{}),
-                                 .mac = mac,
-                                 .ip = {address, 24, {}}},
-                                limits, clock, frames, {}) {
+          vtr::time::clock_ref clock, vtr::random::key secret)
+      : card(cable, mac),
+        stack({.secret = secret, .mac = mac, .ip = {address, 24, {}}}, limits, clock, frames, {}) {
     net::attach_device(stack, card); // what the stack sends goes to the card
   }
-  sim::packet_port card;                 // on a board: its network card's driver
   vtr::paged_buffer_pool<> frames{2048}; // one frame each, taken as they are needed
-  small_stack stack;                     // the last member: it goes first
+  sim::packet_port card;                 // on a board: its network card's driver
+  small_stack stack; // the last member, so it goes first, then the card, then the frames
 };
 // guide: end
 
@@ -71,11 +70,14 @@ vtr::task<void> report(machine& sensor, exec::executor& loop, io::cancel_source&
 vtr::task<void> collect(machine& collector, io::cancel_token stop) {
   net::udp_socket in = collector.stack.udp_bind(9000);
   while (true) {
+    // Out of memory, the lease is empty: the next datagram is then taken, and lost, at once.
     auto got = co_await in.receive_from(collector.frames.try_acquire(), stop);
-    if (!got.status && got.status.error() == io::error::canceled)
-      co_return;
     if (!got.status)
-      continue; // no frame to receive into: that datagram is lost, the next one may not be
+      co_return; // stopped: an unconnected socket's only value is canceled
+    if (got.status->truncated) {
+      std::printf("a reading lost: no memory for it\n");
+      continue;
+    }
     const auto text = got.buffer.bytes();
     std::printf("heard %.*s\n", static_cast<int>(text.size()),
                 reinterpret_cast<const char*>(text.data()));
@@ -100,9 +102,17 @@ int main() {
   sim::virtual_clock clock(world);
   sim::ethernet_segment cable(backend, {.loss = 0.2});
   exec::executor loop{vtr::time::clock_ref(clock)};
+  vtr::random::system_source entropy; // the operating system's; a board reads its own
+  vtr::random::key sensor_secret{0, 0}, collector_secret{0, 0};
+  if (!vtr::random::make_key(entropy, sensor_secret) ||
+      !vtr::random::make_key(entropy, collector_secret)) {
+    std::printf("no entropy: no stack\n");
+    return 1;
+  }
   machine sensor(cable, {{2, 0, 0, 0, 0, 2}}, io::ipv4_address::from_octets(10, 0, 0, 2),
-                 vtr::time::clock_ref(clock));
-  machine collector(cable, {{2, 0, 0, 0, 0, 1}}, collector_address, vtr::time::clock_ref(clock));
+                 vtr::time::clock_ref(clock), sensor_secret);
+  machine collector(cable, {{2, 0, 0, 0, 0, 1}}, collector_address, vtr::time::clock_ref(clock),
+                    collector_secret);
   std::printf("each stack's tables: %zu bytes\n",
               small_stack::table_bytes<small_stack::protocols>(limits));
   exec::run(loop, both(sensor, collector, loop), world, sensor.stack, collector.stack);

@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the usage guide, `USAGE.md`, and its examples `netstack_first` (a page served to
+  a laptop on a simulated cable), `netstack_sensor` (two machines put together by hand,
+  UDP only, over a lossy cable) and `netstack_trouble` (each failure a program meets,
+  with its time), each with its output checked. The README takes the common shape: the
+  opening shortened to a feature list, the protocol sections under "Limits and frames",
+  Verification summarized and its evidence moved to `tests/README.md`, the review ids and
+  dates of its sections dropped.
+- Known hazards named:
+  - An IPv4 destination nobody can reach takes a connect's whole timeout: a `tcp_connect`
+    with no next hop, or whose address resolution fails, ends only in `timed_out` after
+    183 s; the Errors section claimed `network_unreachable` for no route, which holds
+    only for a stack without an address.
+  - A read with no deadline waits for ever on a silent peer.
+
 - Added: `tcp_stream::send_marks` (the bytes written, sent and acknowledged, as sequence
   marks) and `owner()` (and `tcp6_stream`'s), and `stack::swap_transmitter`, which puts
   a function in front of the device's transmit function and gives back the one it
