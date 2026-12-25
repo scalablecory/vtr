@@ -118,22 +118,8 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
     to it. There is no separate kernel. With two of the routes and none of the options
     it would be {{minimal_bytes}} bytes. Both sizes are measured: for x86-64, built with
-    Clang 20, on {{measured}}.</p>
-  <table aria-label="The largest parts">
-    <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
-    <tbody>
-{{large_parts}}
-    </tbody>
-  </table>
-  <details>
-    <summary>The {{small_count}} smaller parts, {{small_kb}} KB together</summary>
-    <table aria-label="The smaller parts">
-      <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
-      <tbody>
-{{small_parts}}
-      </tbody>
-    </table>
-  </details>
+    Clang 20, on {{measured}}. Each group opens to its parts.</p>
+{{sizes}}
 </section>
 
 <section class="whole" id="whole" aria-labelledby="whole-title">

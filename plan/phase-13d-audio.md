@@ -303,8 +303,19 @@ the owner.
       - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), for the
             card of one output. The experiment has shown the form of the files and what a
             removal must clean up.
+            - [ ] First, in the machine: a vendor's effect that its driver names alone, without
+                  a list. Is it still heard when ours is added, and what must the
+                  installation do for it?
             - [ ] How the files are signed on a listener's computer, without the Windows
-                  SDK's `makecat` and `signtool`.
+                  SDK's `makecat` and `signtool`: PowerShell's calls if one start of the
+                  machine shows that they do, else Windows' own from C++ (the self-review of
+                  2026-12-25, section 8). The key cannot be exported and is deleted after the
+                  signing; the package installs and plays without it, also after a restart.
+                  Decided by the lead: the signed driver package stays, and no entries
+                  written past it. That would need no certificate, but Microsoft documents no
+                  such way, and an update of the card's driver would drop it.
+            - [ ] The removal works after an installation that stopped at any step, after an
+                  update of the card's driver, and with the card unplugged.
             - [ ] The two empty keys of the effect that stay under the output.
       - [x] The limiter: none of ours. Windows takes away what is over full scale, and a
             steady tone stays clean (decision 0254 item 10).
