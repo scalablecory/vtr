@@ -7,6 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide, `USAGE.md`, and its examples: a clock put right, the same loop with and
   without its limit, a brightness between two steps, a learned tuning curve, and a test
   over a hundred clocks. `examples/steer.cpp` is the first of them, rewritten.
+- `clock_steering` and `controller` (a loop set up by names and units that says when it is
+  at its limit and what it refused), `knob` and `between_steps`, over the classes that were
+  there; the guide and its examples use them (decision 0249). `efc_model` takes an
+  `efc_prior`; its defaults are what they were, and it is 24 bytes larger.
+- Hazard named in the README: "One wild error empties `pi_controller`'s integrator."
 - `efc_model` keeps its slope when it is told one setting for days: `forgetting` is the
   memory of the level, and the slope and the curvature have one a hundred times as long.
   It forgot all three alike, and after three days the slope had the wrong sign in three of

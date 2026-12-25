@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vtr/clocksim/clocksim.hpp>
-#include <vtr/servo/pi.hpp>
+#include <vtr/servo/clock_steering.hpp>
 
 namespace clocksim = vtr::clocksim;
 namespace servo = vtr::servo;
@@ -20,12 +20,12 @@ double after_loss(std::uint64_t seed) {
   clocksim::gnss_receiver gps({}, seed + 1000);
   if (!gps.add_outage({.from = timebase::s(4 * 3600), .lasting = timebase::s(3 * 3600)}))
     std::abort(); // no outage, no test
-  servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -5e-6, 5e-6, 1);
+  servo::clock_steering loop(
+      {.time_constant = timebase::s(600), .at_most = timebase::per_million(5)});
   for (std::int64_t second = 0; second < 7 * 3600; ++second) {
     if (const auto pulse = gps.pps(second); pulse.valid)
-      loop.update(-(clock.phase() + pulse.error), 1);
-    const auto rate = fast(timebase::parts::from_fraction(loop.output()));
-    clock.step(timebase::s(1), {.steered = rate});
+      loop.update(clock.offset() + ahead(timebase::s(pulse.error)), timebase::s(1));
+    clock.step(timebase::s(1), {.steered = loop.steered()});
   }
   return clock.offset().size().us();
 }

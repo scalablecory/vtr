@@ -1560,19 +1560,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
-- [ ] `servo` ([guide](../libraries/time/servo/USAGE.md)): a loop set up by names and
-      units, that says when it is at its limit and what it refused.
-      Target example: examples/servo_target.cpp (new): the first program with a time
-      constant in seconds of `std::chrono`, one limit, and a line of output when the
-      steering has been at its limit for a minute.
-      - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
-        breaks 3: made for a clock only, and bare numbers; wanted
-        `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
-      - [x] `knob.learn(code, measured_ppm(code) * 1e-6);` keeps the slope through three
-        days at one setting; the level follows the oscillator as it ages (decision 0249).
-      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
-        wanted `steering.limited()`, and a count of the measurements refused.
-      - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
+- [x] `servo` ([guide](../libraries/time/servo/USAGE.md)): `clock_steering` and
+      `controller`, a loop set up by names and units, that says for how long it is at its
+      limit and what it refused; `knob` and `between_steps` (decision 0249). Examples:
+      `steer.cpp`, `servo_valve.cpp`, `servo_knob.cpp`, `servo_between.cpp`.
+      - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
+        level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
       says how sure it is, and whose `phase_noise` can be set alone (today that makes it

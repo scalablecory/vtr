@@ -74,6 +74,13 @@ private:
   std::int64_t e1_ = 0, e2_ = 0;
 };
 
+// How little an efc_model believes what it is told at first: variances of its three
+// coefficients, in which a measurement's noise is 1. The defaults believe next to nothing,
+// but that the curve is nearly straight; knob (knob.hpp) has others.
+struct efc_prior {
+  double level = 1e6, slope = 1e6, curvature = 1e2;
+};
+
 class efc_model {
 public:
   // A DAC of code_min..code_max. The model's c0 is the frequency at mid-scale (prior 0)
@@ -93,10 +100,12 @@ public:
   // move a hundred times more slowly, over 1e6. So measurements at one code, for days,
   // say something about the level and leave the slope alone (decision 0249).
   constexpr efc_model(std::int64_t code_min, std::int64_t code_max, double pull,
-                      double forgetting = 0.9999) noexcept
+                      double forgetting = 0.9999, const efc_prior& prior = {}) noexcept
       : lo_(code_min), hi_(code_max), scale_(pull != 0.0 ? fmath::fabs(pull) : 1.0),
         theta_{{0.0, pull / (pull != 0.0 ? fmath::fabs(pull) : 1.0), 0.0}},
-        p_(linalg::matrix<3, 3>::diagonal(prior)), walk_((1.0 - forgetting) * (1.0 - forgetting)) {}
+        prior_{prior.level, prior.slope, prior.curvature},
+        p_(linalg::matrix<3, 3>::diagonal(prior_)), walk_((1.0 - forgetting) * (1.0 - forgetting)) {
+  }
 
   [[nodiscard]] constexpr double normalized(double code) const noexcept {
     const double mid = 0.5 * (static_cast<double>(lo_) + static_cast<double>(hi_));
@@ -171,17 +180,17 @@ public:
   }
 
 private:
-  static constexpr std::array<double, 3> prior{1e6, 1e6, 1e2};
   [[nodiscard]] constexpr double wider(std::size_t i, double by) const noexcept {
     const double v = p_(i, i) + by;
-    return v < prior[i] ? v : prior[i];
+    return v < prior_[i] ? v : prior_[i];
   }
 
   std::int64_t lo_, hi_;
   double scale_;
   linalg::vector<3> theta_; // c0, c1, c2 in units of the pull
-  linalg::matrix<3, 3> p_;  // their covariance, a measurement's noise being 1
-  double walk_;             // what the level's variance grows by for each measurement
+  std::array<double, 3> prior_;
+  linalg::matrix<3, 3> p_; // their covariance, a measurement's noise being 1
+  double walk_;            // what the level's variance grows by for each measurement
 };
 
 class nco_actuator {

@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <vtr/clocksim/clocksim.hpp>
-#include <vtr/servo/pi.hpp>
+#include <vtr/servo/clock_steering.hpp>
 
 namespace clocksim = vtr::clocksim;
 namespace servo = vtr::servo;
@@ -35,13 +35,13 @@ int main() {
     return 1; // it has eight already
 
   // The program under test: a loop with a time constant of ten minutes.
-  servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
+  servo::clock_steering loop(
+      {.time_constant = timebase::s(600), .at_most = timebase::per_million(1)});
 
   for (std::int64_t second = 0; second < 12 * 3600; ++second) {
-    if (const auto pulse = gps.pps(second); pulse.valid)
-      loop.update(-(clock.phase() + pulse.error), 1); // what the hardware would measure
-    const auto rate = fast(timebase::parts::from_fraction(loop.output()));
-    clock.step(timebase::s(1), {.steered = rate});
+    if (const auto pulse = gps.pps(second); pulse.valid) // what the hardware would measure
+      loop.update(clock.offset() + ahead(timebase::s(pulse.error)), timebase::s(1));
+    clock.step(timebase::s(1), {.steered = loop.steered()});
     draw(second, clock.phase()); // the truth, which no hardware shows
   }
   // guide: end

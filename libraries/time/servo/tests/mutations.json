@@ -30,5 +30,21 @@
   "test": "servo_test",
   "filter": "learns nothing from a number that is not finite",
   "why": "a code that is not finite is refused"
- }
+ },
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "if (output_ == asked)", "to": "if (output_ == asked || true)", "test": "servo_steering_test", "filter": "one wild measurement", "why": "at its limit the loop learns nothing outwards"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "      learned_ += more;", "to": "      learned_ += more * 0;", "test": "servo_steering_test", "filter": "the way back is learned", "why": "the loop learns what leads back from its limit"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "told > 3 * seconds ? told : 3 * seconds", "to": "told", "test": "servo_steering_test", "filter": "hears rarely", "why": "a loop that hears rarely is calm"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "gains.kp / config_.effect * error", "to": "gains.kp * error", "test": "servo_steering_test", "filter": "the effect is made up for", "why": "the effect is in the gains"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "      ++refused_;", "to": "", "test": "servo_steering_test", "filter": "counted and changes nothing", "why": "a refusal is counted"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "|| seconds < 0)", "to": "|| seconds < -5)", "test": "servo_steering_test", "filter": "counted and changes nothing", "why": "a time that runs backwards is refused"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "was_at_limit && at_limit() ?", "to": "(was_at_limit || at_limit()) ?", "test": "servo_steering_test", "filter": "time at the limit", "why": "the time at the limit begins when it is reached"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "    learned_ = output_ = within(0);", "to": "", "test": "servo_steering_test", "filter": "keeps to its ends", "why": "the first output is within the ends"},
+ {"file": "libraries/time/servo/include/vtr/servo/controller.hpp", "from": "    learned_ = output_ = within(holding);", "to": "    output_ = within(holding);", "test": "servo_steering_test", "filter": "need not be learned", "why": "a known output is what the loop holds"},
+ {"file": "libraries/time/servo/include/vtr/servo/clock_steering.hpp", "from": ".is = off.ahead().seconds()", "to": ".is = off.behind().seconds()", "test": "servo_steering_test", "filter": "is slowed", "why": "a clock that is ahead is slowed"},
+ {"file": "libraries/time/servo/include/vtr/servo/knob.hpp", "from": ".slope = 0.25 * one", "to": ".slope = 1e6", "test": "servo_steering_test", "filter": "hardly the pull", "why": "the data sheet's pull is believed at first"},
+ {"file": "libraries/time/servo/include/vtr/servo/knob.hpp", "from": "    const bool has = setting >= static_cast<double>(lowest_) && //", "to": "    const bool has = setting >= static_cast<double>(lowest_ - 9) && //", "test": "servo_steering_test", "filter": "cannot use is counted", "why": "a setting that the knob does not have is refused"},
+ {"file": "libraries/time/servo/include/vtr/servo/knob.hpp", "from": "static_cast<std::int64_t>(offset + 0.5)", "to": "static_cast<std::int64_t>(offset)", "test": "servo_steering_test", "filter": "gives the setting back", "why": "code_for is the nearest setting"},
+ {"file": "libraries/time/servo/include/vtr/servo/knob.hpp", "from": "return one < other ? one <= rate && rate <= other : other <= rate && rate <= one;", "to": "return one < other ? one <= rate : rate <= one;", "test": "servo_steering_test", "filter": "gives the setting back", "why": "a rate above the range is out of reach"},
+ {"file": "libraries/time/servo/include/vtr/servo/between_steps.hpp", "from": "wanted > highest_ ? highest_ : wanted", "to": "wanted", "test": "servo_steering_test", "filter": "beyond the ends", "why": "a value far beyond the end is clamped before it is converted"},
+ {"file": "libraries/time/servo/include/vtr/servo/between_steps.hpp", "from": "if (!fmath::isnan(wanted)) {", "to": "if (wanted == wanted || true) {", "test": "servo_steering_test", "filter": "beyond the ends", "why": "no number gives the last step again"}
 ]

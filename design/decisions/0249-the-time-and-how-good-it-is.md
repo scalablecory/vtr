@@ -211,7 +211,10 @@ does not grow by a byte.
 - **9. `servo::clock_steering`** takes `{.time_constant, .at_most}` and an `offset`, so it
   cannot be connected backwards. `at_limit_for()` tells for how long it has pulled as
   hard as it may, and `refused()` counts. `servo::controller` is the same for a valve or a
-  motor, with the `effect` of its output in the configuration.
+  motor, with the `effect` of its output in the configuration. Neither is
+  `pi_controller` inside: that one forgets what it learned after one wild error, because
+  its integrator is made to fit the clipped output. The new loops learn nothing outwards
+  while they are at a limit. The firmware's loop stays as it is.
 - **10. `servo::knob`** is `efc_model` with a memory that lasts. A new measurement changes
   what it says something about, the level, and the slope only as far as the settings
   differ. `servo::between_steps` takes `next(3.1)`.

@@ -10,7 +10,7 @@ receiver run in a fraction of a second. The same seed gives the same week again,
 long as it takes to find the mistake. It is a library for tests: nothing in a product
 needs it.
 
-![Twelve hours of a clock kept right by GPS; the antenna is gone from hour 4 to 7, the clock drifts by a microsecond and is brought back](examples/clocksim_outage.svg)
+![Twelve hours of a clock kept right by GPS; the antenna is gone from hour 4 to 7, the clock drifts by two microseconds and is brought back](examples/clocksim_outage.svg)
 
 ## A first program
 
@@ -95,13 +95,13 @@ if (!gps.add_outage({.from = timebase::s(4 * 3600), .lasting = timebase::s(3 * 3
   return 1; // it has eight already
 
 // The program under test: a loop with a time constant of ten minutes.
-servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -1e-6, 1e-6, 1);
+servo::clock_steering loop(
+    {.time_constant = timebase::s(600), .at_most = timebase::per_million(1)});
 
 for (std::int64_t second = 0; second < 12 * 3600; ++second) {
-  if (const auto pulse = gps.pps(second); pulse.valid)
-    loop.update(-(clock.phase() + pulse.error), 1); // what the hardware would measure
-  const auto rate = fast(timebase::parts::from_fraction(loop.output()));
-  clock.step(timebase::s(1), {.steered = rate});
+  if (const auto pulse = gps.pps(second); pulse.valid) // what the hardware would measure
+    loop.update(clock.offset() + ahead(timebase::s(pulse.error)), timebase::s(1));
+  clock.step(timebase::s(1), {.steered = loop.steered()});
   draw(second, clock.phase()); // the truth, which no hardware shows
 }
 ```
@@ -206,7 +206,7 @@ the receiver's own clock moves with each call.
 
 ## Testing your program
 
-One good day proves little. In the picture the clock was 1 us off after three hours
+One good day proves little. In the picture the clock was 2 us off after three hours
 without GPS. Was that the program, or luck? Ask a hundred clocks:
 
 <!-- example: examples/clocksim_hundred.cpp#loss -->
@@ -217,12 +217,12 @@ double after_loss(std::uint64_t seed) {
   clocksim::gnss_receiver gps({}, seed + 1000);
   if (!gps.add_outage({.from = timebase::s(4 * 3600), .lasting = timebase::s(3 * 3600)}))
     std::abort(); // no outage, no test
-  servo::pi_controller loop(servo::pi_gains::from_time_constant(600), -5e-6, 5e-6, 1);
+  servo::clock_steering loop(
+      {.time_constant = timebase::s(600), .at_most = timebase::per_million(5)});
   for (std::int64_t second = 0; second < 7 * 3600; ++second) {
     if (const auto pulse = gps.pps(second); pulse.valid)
-      loop.update(-(clock.phase() + pulse.error), 1);
-    const auto rate = fast(timebase::parts::from_fraction(loop.output()));
-    clock.step(timebase::s(1), {.steered = rate});
+      loop.update(clock.offset() + ahead(timebase::s(pulse.error)), timebase::s(1));
+    clock.step(timebase::s(1), {.steered = loop.steered()});
   }
   return clock.offset().size().us();
 }

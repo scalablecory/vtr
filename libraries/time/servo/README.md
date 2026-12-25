@@ -6,6 +6,18 @@ Names: target `vtr::servo`, include `<vtr/servo/...>`, namespace `vtr::servo`.
 
 Control for clock disciplining, independent of what is being steered.
 
+What a program starts with, in units and names (decision 0249):
+
+- `clock_steering.hpp`: `clock_steering`, an `offset` in and a `rate` out, from a time
+  constant and a limit.
+- `controller.hpp`: `controller`, the same for anything steered by its speed. Both learn
+  nothing outwards at their limit, stay calm when measurements are rare, tell how long
+  they have been at the limit and count what they refused.
+- `knob.hpp`: `knob`, a DAC's effect on a clock's rate, learned over a data sheet's word.
+- `between_steps.hpp`: `between_steps`, whole steps whose average has a fraction.
+
+What these and the GPSDO are built on, in seconds and fractions:
+
 - `pi.hpp`: `pi_controller` (anti-windup by back-calculation, output and slew limits,
   bumpless gain changes and hand-over), `pi_gains::from_time_constant` (type-2 loop:
   kp = 2 zeta / T, ki = 1 / T^2), `rate_limiter`.
@@ -29,13 +41,24 @@ The estimator (Kalman filter) decides what correction is wanted; these turn it i
 codes and keep the integrator honest when the actuator saturates. The GPSDO composes
 them (`gpsdo` library).
 
-[USAGE.md](USAGE.md) shows it in use. Examples: `examples/steer.cpp` (a PI loop removing a
-phase error), `servo_limit.cpp` (the same loop with and without a known limit, drawn),
-`servo_between.cpp` (dithering), `servo_knob.cpp` (a learned tuning curve) and
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/steer.cpp` (a clock put right),
+`servo_valve.cpp` (a tank and its valve), `servo_limit.cpp` (the same loop with and
+without a known limit, drawn), `servo_between.cpp` (dithering), `servo_knob.cpp` (a
+learned tuning curve) and
 `servo_trouble.cpp` (the loop's failures, and a test over a hundred clocks).
 
 Untrusted input: none (control values, not bytes).
 Footprint gate: `servo_footprint`.
+
+## Files
+- `include/vtr/servo/clock_steering.hpp`: `clock_steering`, over `controller`.
+- `include/vtr/servo/controller.hpp`: `controller`, and `reading`, what it is given.
+- `include/vtr/servo/knob.hpp`: `knob`, over `efc_model`.
+- `include/vtr/servo/between_steps.hpp`: `between_steps`, over `sigma_delta<1>`.
+- `include/vtr/servo/pi.hpp`: `pi_controller`, `pi_gains`, `rate_limiter`.
+- `include/vtr/servo/actuator.hpp`: `sigma_delta`, `efc_model`, `nco_actuator` and
+  `learned_feedforward`.
+- `include/vtr/servo/two_dac.hpp`: `two_dac_actuator`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation.
@@ -53,6 +76,10 @@ Values only; no allocation.
   drift of the request over the windows. A ratio fit needs eight measurements.
 
 ## Known hazards
+- **One wild error empties `pi_controller`'s integrator.** Its back-calculation makes the
+  integrator fit the clipped output, so when an error many times the limit is gone in the
+  next measurement, the output swings to the opposite limit and learns again. Feed it
+  through an outlier test, as `gpsdo` does, or use `controller` or `clock_steering`.
 - **A wrong EFC sign** (the oscillator rises with code where the model was told it falls)
   makes any loop unstable; the model learns the sign from data, but the loop must not
   start steering until the model has seen frequency at two codes.
@@ -84,11 +111,13 @@ from the EFC model at construction), and outlier rejection of the ratio estimate
 
 ## Verification
 - `servo_test` (`tests/servo_test.cpp`): the PI loop settles in its time constant,
-  recovers from saturation at once and changes gains without a bump; sigma-delta averages
-  stay within two codes of the request at every step; the EFC model learns a quadratic
-  tuning curve from noisy data and inverts it within 3e-12, and keeps its slope through
-  three days at one setting; the NCO's average and the feed-forward's coefficient.
+  recovers from saturation and changes gains without a bump; sigma-delta averages; the EFC
+  model inverts a curve learned from noise within 3e-12, and keeps its slope through three
+  days at one setting; the NCO's average and the feed-forward's coefficient.
   Mutations: `tests/mutations.json`.
+- `servo_steering_test` (`tests/servo_steering_test.cpp`): `clock_steering` against
+  `pi_controller`, wild, rare and missing measurements, `controller` with four effects,
+  `knob` through a month at one setting, and the averages of `between_steps`.
 - `two_dac_test` (`tests/servo_two_dac_test.cpp`), with the HAT's numbers against a pin
   model: recentring steps leave the phase and frequency alone when the ratio is exact,
   stay within the excursion bound when it is 1% wrong, and teach the ratio; the coarse
