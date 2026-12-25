@@ -1,0 +1,8 @@
+[
+ {"file": "tools/footprint/call_cost.py", "why": "a further call's cost has the first one's in it", "from": "    return one, two - one", "to": "    return one, two", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"},
+ {"file": "tools/footprint/call_cost.py", "why": "the empty function counts as the call's", "from": "size(source(before, '', n))", "to": "size(source(before, '', 0))", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"},
+ {"file": "tools/footprint/call_cost.py", "why": "GCC folds the two equal functions into one", "from": "    alone = ['-fno-ipa-icf'] if compiler == 'gcc' else []", "to": "    alone = []", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"},
+ {"file": "tools/footprint/call_cost.py", "why": "the unwind tables are left out", "from": "tdata|eh_frame|", "to": "tdata|", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"},
+ {"file": "tools/footprint/call_cost.py", "why": "a statement that does not compile passes", "from": "    return 1 if bad else 0", "to": "    return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"},
+ {"file": "tools/footprint/call_cost.py", "why": "a file without a statement gives an empty table", "from": "    if not calls:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_call_cost.py"}
+]

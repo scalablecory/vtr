@@ -2673,33 +2673,35 @@ Done:
 - [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done: its `release` step did already, once a component has more than three files, and a
   test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
-- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25). Done: `commit_checks.py`
+- [x] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
   reads the added lines (`git diff --check`) and runs `tools/boards.py check` when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
   file's end came as far as the lead's merge. `check.py test` prints a skip known on this
   machine as `[SKIP]` with its reason, and ends with 4 where nothing failed.
   `mutate.py --since` selects no old entry when a `CMakeLists.txt` only gains tests or
-  targets, the `if` and `foreach` around them included (it took all 283 of a component, 114
-  of them as "build"). `check.py gate` names, on a machine with the windows-clang
+  targets, the `if` and `foreach` around them included (it took all 283 of a component,
+  114 of them as "build"). `check.py gate` names, on a machine with the windows-clang
   toolchain, the components with tests there that have not passed at this code, with the
-  command, and `gate --only tests` is remembered as the whole gate's tests are. Left:
-  `sessions/stats.py --waits FILE`: each wait of over a minute, and the command it was for.
-- [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
-  (2026-12-25). Done: `check.py build -p A,B` builds on each preset (the lead's round lost
-  a step to it too); `indexes.py` counts ranges of finding ids in backticks; and
-  `tools/sweep.py HEADER` checks the syntax of every source that includes a header, on
-  each preset, one line for each distinct error, within a time limit. Left:
-  `probe.py --same-code`, whether two versions of a probe give the same machine code, and
-  `probe.py --sizeof TYPE`.
-- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25). Done: `commit_checks.py`
+  command, and `gate --only tests` is remembered as the whole gate's tests are.
+  `sessions/stats.py --waits FILE` lists each wait of over a minute, and the command it
+  was for.
+- [x] **N73.** From the second self-reviews of 13d's audio effect and 12m's
+  a-program-is-its-tasks (2026-12-25): `check.py build -p A,B` builds on each preset (the
+  lead's round lost a step to it too); `indexes.py` counts ranges of finding ids in
+  backticks; `tools/sweep.py HEADER` checks the syntax of every source that includes a
+  header, on each preset, one line for each distinct error, within a time limit;
+  `probe.py --same-code OTHER` tells whether two versions of a probe give the same machine
+  code, function by function, and `probe.py --sizeof TYPE` a type's size and alignment,
+  both on any preset.
+- [x] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
   runs check-deps for C++ and CMake files, and names a changed `.cpp` that nothing builds;
   `usage.py status` without a name says that a name gives the reasons for a FAIL;
   `tools/README.md` shows `check.py test --component-set A,B`, the changed components on a
-  preset that has them. Left: `tools/footprint/call_cost.py FILE`, the bytes that each call
-  of a list adds with both compilers at `-Os`, for decision records.
+  preset that has them; `tools/footprint/call_cost.py FILE` prints the bytes that each
+  call of a list adds with both compilers at `-Os`, the first and each further one, for
+  decision records.
 - [ ] **N75.** Twelve public headers of `platforms/web-host` do not compile as the first
-      of
-  a source (`tools/sweep.py --alone --all`), so a gate of a change to one of them fails on
+  of a source (`sweep.py --alone --all`), so a gate of a change to one of them fails on
   it: `sim/include/vtr/web/app.hpp` uses `web_host::ipv6_view` where it is only declared,
   and its `web_host/host_*.hpp` with it (`host_zoned_display.hpp` needs its option's
   header); `uefi/include/vtr/web_host/uefi_services.hpp` uses `web_host::reports_for`
@@ -2713,10 +2715,10 @@ Done:
   when a change selects it: `devicetree/board.hpp` did not compile for a program that
   included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an include.
   (The Windows PC's lead, 2026-12-25.)
-- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25). Done:
-  `decisions.py governs --write NNNN...` rewrites the named records only, and `merge.py
-  tests` runs hello-web's tests for a change to `platforms/web-host` alone. Left: `probe.py
-  --preset windows-clang` that also runs the program.
+- [x] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
+  `decisions.py governs --write NNNN...` rewrites the named records only; `merge.py tests`
+  runs hello-web's tests for a change to `platforms/web-host` alone; and `probe.py -p
+  windows-clang` compiles as that preset does and runs the program on Windows.
 
 Done:
 

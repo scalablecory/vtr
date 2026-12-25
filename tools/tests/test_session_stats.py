@@ -1,4 +1,6 @@
 """tools/sessions/stats.py: the four session numbers of phase 13h's E2."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -98,9 +100,35 @@ class SessionStats(unittest.TestCase):
         self.assertEqual(summary["searches"], 1.5)
         self.assertEqual(summary["text_read_bytes"], 4)
 
+    def test_the_waits_of_a_session_and_the_command_each_was_for(self):
+        at = "2026-12-12T10:%s:00Z"
+        notice = "<task-notification>\n<tool-use-id>b</tool-use-id>\n</task-notification>"
+        path = self.root / "waits.jsonl"
+        path.write_text("\n".join([
+            line("user", "task", at % "00"),
+            line("assistant", [use("a", "Bash", command="make\n  all"),
+                               use("b", "Bash", command="soak", run_in_background=True)],
+                 at % "05"),  # five minutes of its own: no wait
+            line("user", [result("b", "in the background")], at % "05"),
+            line("user", [result("a", "ok")], at % "08"),
+            line("assistant", "the soak runs", at % "09"),
+            json.dumps({"type": "attachment", "timestamp": at % "20"}),
+            line("user", [{"type": "text", "text": notice}], at % "29"),
+            line("assistant", "done", at % "29"),
+            line("user", "the next task", at % "41"),
+            line("user", "one more", at % "42"),  # a minute: under the limit
+            "not json",
+        ]) + "\n")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(stats.main(["--waits", str(path), "--over", "120"]), 0)
+        self.assertEqual(buffer.getvalue().splitlines(), [
+            "3 wait(s) of 120 s or more, 35 min in all",
+            "12-12 10:05    3.0 min  ran         make all",
+            "12-12 10:09   20.0 min  background  soak",
+            "12-12 10:29   12.0 min  message     "])
+
     def run_main(self, *args):
-        import contextlib
-        import io
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(stats.main(["--project", str(self.root), *args]), 0)

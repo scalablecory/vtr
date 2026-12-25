@@ -201,6 +201,16 @@ class Markdown(unittest.TestCase):
         self.assertEqual(self.spans('- item\n\n  more of it\n'), [(0, 0), (2, 2)])
         self.assertEqual(self.spans('text\n\n    code\n'), [(0, 0)])
 
+    def test_the_lines_of_an_item_with_a_checkbox_hang_under_the_bullet_or_the_box(self):
+        for first, hang in (('- [ ] ', '  '), ('- [x] ', '      '), ('  * [ ] ', '    ')):
+            text = first + 'aaa bbb\n' + hang + 'ccc\n' + first + 'd\n'
+            self.assertEqual(self.spans(text), [(0, 1), (2, 2)], first)
+            new = rewrap.rewrap('a.md', text, [1], len(first) + 4)[0]
+            filled = 'bbb ccc\n' if len(hang) + 7 <= len(first) + 4 else 'bbb\n' + hang + 'ccc\n'
+            self.assertEqual(new, first + 'aaa\n' + hang + filled + first + 'd\n')
+        self.assertEqual(rewrap.rewrap('a.md', '- [ ] aaa bbb\n', [0], 9)[0],
+                         '- [ ] aaa\n  bbb\n')
+
     def test_a_list_item_ends_the_paragraph_before_it(self):
         self.assertEqual(self.spans('text\n- item\n'), [(0, 0), (1, 1)])
         self.assertEqual(self.spans('- aaa\n  - bbb\n'), [(0, 0), (1, 1)])

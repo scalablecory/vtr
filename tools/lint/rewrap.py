@@ -166,14 +166,20 @@ def split_paragraphs(rows, indented_ok=lambda i: False, begins=MARKER):
             i += 1  # an indented block: a table, an example
             continue
         body = m.end() if m else indent
-        rest, parts, j = cont + ' ' * body, [text[body:]], i + 1
+        # What hangs below an item with a checkbox is under the box or, as in the plan, under
+        # what the bullet alone would have.
+        hang = indent + text[indent:].index('[') if m and '[' in m.group() else body
+        if hang != body and i + 1 < len(rows) and rows[i + 1] is not None and \
+                re.match(' {%d}[^ ]' % body, rows[i + 1][1]):
+            hang = body
+        rest, parts, j = cont + ' ' * hang, [text[body:]], i + 1
         while j < len(rows) and rows[j] is not None:
             nlead, ntext, _ = rows[j]
             stripped = ntext.lstrip(' ')
-            if (nlead != cont or not stripped or len(ntext) - len(stripped) != body
+            if (nlead != cont or not stripped or len(ntext) - len(stripped) != hang
                     or begins.match(stripped)):
                 break
-            rest = nlead + ntext[:body]
+            rest = nlead + ntext[:hang]
             parts.append(stripped)
             j += 1
         out.append(Paragraph(i, j - 1, lead + text[:body], rest, ' '.join(parts)))

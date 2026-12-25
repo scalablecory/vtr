@@ -20,6 +20,7 @@ none (older sub-agent transcripts), and --since/--until select sessions by start
   stats.py                                  # every session, a table
   stats.py --until 2026-12-13T20:00         # the "before" window of a change
   stats.py --since 2026-12-14 --json        # the "after" window, as JSON
+  stats.py --waits SESSION.jsonl            # each wait over a minute, and for which command
 
 To compare a change: take --until at the change's merge time for "before", and --since
 the same time for "after", once enough sessions have run on the new layout. A streamed
@@ -37,7 +38,13 @@ import re
 import statistics
 import sys
 
-DEFAULT_PROJECT = pathlib.Path.home() / ".claude" / "projects" / "-home-cory-src-vtr"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import waits  # noqa: E402  --waits
+
+# The transcripts of the main checkout's sessions, also when this runs in a worktree of it.
+CHECKOUT = str(pathlib.Path(__file__).resolve().parents[2]).split("/.claude/worktrees/")[0]
+DEFAULT_PROJECT = (pathlib.Path.home() / ".claude" / "projects" /
+                   re.sub(r"[^A-Za-z0-9]", "-", CHECKOUT))
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SEARCH_COMMAND = re.compile(r"(?:^|[\s|;&(`])(?:grep|egrep|fgrep|rg)(?=\s)")
 
@@ -173,8 +180,16 @@ def main(argv=None) -> int:
     parser.add_argument("--since", type=parse_time, help="sessions starting at or after")
     parser.add_argument("--until", type=parse_time, help="sessions starting before")
     parser.add_argument("--json", action="store_true", help="print JSON, not a table")
+    parser.add_argument("--waits", type=pathlib.Path, metavar="FILE",
+                        help="instead: what the session of this transcript waited for")
+    parser.add_argument("--over", type=float, default=60, metavar="SECONDS",
+                        help="the shortest wait that --waits lists (default: %(default)g)")
     args = parser.parse_args(argv)
 
+    if args.waits:
+        with args.waits.open(encoding="utf-8", errors="replace") as lines:
+            print(waits.report(waits.waits(lines, args.over), args.over))
+        return 0
     groups: dict[str, list[Session]] = {"lead": [], "sub-agent": []}
     for path, kind in transcripts(args.project):
         session = scan(path, kind)
