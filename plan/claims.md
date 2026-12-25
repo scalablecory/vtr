@@ -110,8 +110,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
-  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. The next
-  free decision number is 0251.
+  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. With them
+  `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
+  `hal/barrier`. The next free decision number is 0251.
 - **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
   `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
   `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their
