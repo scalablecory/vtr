@@ -12,7 +12,11 @@ only `...` for any lines, none included. Standard error passes through, uncompar
 An EXPECTED with no word outside its `...` checks nothing and is refused. `--write` refuses
 to replace a file that holds `...`: edit that one by hand.
 
-Exit: 0 it printed that, 1 it did not or failed, 2 EXPECTED is missing or checks nothing."""
+A COMMAND that cannot run on this machine exits with 77 after a last line `SKIP: why`, and so
+does this; the test's SKIP_RETURN_CODE has to be 77 then, or it fails.
+
+Exit: 0 it printed that, 1 it did not or failed, 2 EXPECTED is missing or checks nothing, 77
+it was skipped."""
 import argparse
 import difflib
 import re
@@ -21,6 +25,7 @@ import sys
 
 ANY = '...'
 SHOWN = 80  # lines of a difference shown
+SKIPPED = 77  # the exit status of a skipped test
 
 
 def lines_of(text):
@@ -94,6 +99,10 @@ def main(argv=None):
         return 2
     p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     printed = p.stdout.decode('utf-8', 'replace')
+    last = ([''] + lines_of(printed))[-1]
+    if p.returncode == SKIPPED and last.startswith('SKIP: '):
+        print(printed, end='')
+        return SKIPPED
     if p.returncode != a.status:
         print(printed, end='')
         print('run_example: exit status %d, not %d' % (p.returncode, a.status))

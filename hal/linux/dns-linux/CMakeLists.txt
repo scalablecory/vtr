@@ -14,5 +14,11 @@ vtr_example(NAME host SOURCES examples/host.cpp DEPS dns-linux random-linux
   OUTPUT examples/host.out DRIVER examples/host.py FOOTPRINT dns-linux)
 vtr_example(NAME knock SOURCES examples/knock.cpp DEPS dns-linux random-linux
   OUTPUT examples/knock.out DRIVER examples/knock.py)
+# small_network.py skips them where io_uring is refused, as under qemu-user.
+foreach(example_test host_runs knock_runs)
+  if(TEST ${example_test})
+    set_tests_properties(${example_test} PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endforeach()
 vtr_benchmark(NAME dns_linux_bench SOURCES benchmarks/dns_linux_bench.cpp
   DEPS dns-linux random-linux)

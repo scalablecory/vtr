@@ -208,9 +208,10 @@ optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
 | read 1000 items (89 KB), tokens only | 219,080 (about 410 MB/s) |
 | read 1000 items, decoding strings and converting numbers | 301,359 (about 300 MB/s) |
 | write 1000 items (89 KB) | 335,923 (about 265 MB/s) |
-| read a 64 KiB body of "8e307", converting every number * | 315,515 |
+| read a 64 KiB body of "8e307", converting every number * | 287,770 |
 
-\* On another machine, 2026-12-25: an AMD Ryzen 9 5950X with other work on it (1-minute
-load about 9, not under the lock), so it only indicates.
+\* On another machine, 2026-12-25: an AMD Ryzen 9 5950X under WSL2, also under the lock
+(1-minute load 0.92 to 0.94). Before `charconv` read such numbers without its exact
+decimal it took 11,438,632 there.
 
 One number each way, against libstdc++ and glibc: `charconv`'s README, "Benchmarks".

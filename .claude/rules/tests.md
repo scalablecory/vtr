@@ -51,6 +51,7 @@ to 4). This file is how tests are written here.
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
+- A test of a sum gives each term a value that changes the answer.
 - A deadline is tested by asking for it, not only by what wakes up.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
   `gmtime_s` ends the program after the year 3000.

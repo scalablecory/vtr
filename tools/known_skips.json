@@ -9,7 +9,9 @@
       {"test": "^quic_runner_", "reason": "^the interop runner is not installed",
        "why": "no interop runner"},
       {"test": "^dns_linux_(\\w+_)?test$", "preset": "^linux-aarch64$",
-       "reason": "gives no network namespace", "why": "no network namespace under qemu-user"}
+       "reason": "gives no network namespace", "why": "no network namespace under qemu-user"},
+      {"test": "^(host|knock)_runs$", "preset": "^linux-aarch64$",
+       "reason": "^this system does not allow io_uring$", "why": "no io_uring under qemu-user"}
     ]
   }
 }

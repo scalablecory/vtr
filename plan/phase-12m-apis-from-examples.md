@@ -1141,8 +1141,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         turns without the clock moving (2026-12-25).
       - [ ] A task that never gives the loop a turn still hangs the test: nothing outside
         it runs. A limit of the test's own ends it.
-      - [ ] The benchmark's number in the README is from before `pluggable_card`: wanted a
-        new one from a quiet machine (`net_config_testing_bench`).
+      - [x] The benchmark's number in the README holds with `pluggable_card`: 57 µs again
+        on a quiet machine (`net_config_testing_bench`, 2026-12-25).
       - [ ] `simulation`'s `network.add_host` refuses a number that a host of the network
         has: today only the office checks, for its own machines (the 12m hosts-table
         self-review, 2026-12-25).
@@ -1746,7 +1746,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         today's `fmath`; "ensemble update" 1,027 and 395 ns. No subnormal number is in it.
       - [x] `gpsdo_bench`'s "discipline update" closes its loop and checks that it keeps the
         lock. Before, its phase ramped and the loop went round lock, holdover and recovery.
-        - [ ] Its number from a quiet machine, for the README's table.
+        - [x] Its number from a quiet machine, in the README's table (2026-12-25).
       - [x] What a second costs a Cortex-M33 with its doubles in software, counted by QEMU
         (`cm_gpsdo_second`): 163,000 instructions for `gpsdo::clock` and 1,843,000 for an
         `ensemble_clock<3>`, 0.11% and 1.2% of 150 million. The integer roots are 28% and 7%
@@ -2234,9 +2234,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
             taps that are 0. The README says why that rate costs more.
       - [x] `true_peak` takes 599,110 instructions for 10 ms at 48 kHz, where it took
             1,917,768 (2026-12-25): its sums are made for several samples at a time.
-      - [ ] MEASURE: `collect.py --runs 5 audio_meter_bench signal_resample_bench audio_bench`,
-            about 2 minutes: the times of `loudness` at 96 kHz and `true_peak` are from a busy
-            machine, and those of the resampler and the player are from before it got faster.
+      - [x] The times of `audio_meter_bench`, `signal_resample_bench` and `audio_bench` in the
+            READMEs are from a quiet machine, after all of them got faster (2026-12-25).
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2496,8 +2495,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         the executor's core for 2.65 ms at each lookup, on Windows too: a long file has a
         table now, made in steps when the file is read (`dns_hosts_table_test`,
         `dns_linux_test`, `dns_windows_test`; 2026-12-25; 0248 item 10).
-      - [ ] Numbers from a quiet machine for that table, in the README: the new cases of
-        `dns_linux_bench`.
+      - [x] Numbers from a quiet machine for that table, in the README: the new cases of
+        `dns_linux_bench` (2026-12-25).
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that
         names it.
