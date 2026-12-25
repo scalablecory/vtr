@@ -2,9 +2,9 @@
 // no type erasure, whose allocation inlines to a pointer bump and whose slow path (a new
 // page from a buffer pool, or a run from the general-purpose heap) is in src/arena.cpp.
 //
-// Memory: an arena draws from an arena_memory (made by the composition, one per core,
+// Memory: an arena draws from a page_supply (made by the composition, one per core,
 // outliving its arenas). A request that fits a page's room takes a page from
-// `arena_memory::pages` (no pool: a heap run of `page_bytes`); a larger one, or one the pool
+// `page_supply::pages` (no pool: a heap run of `page_bytes`); a larger one, or one the pool
 // refuses, takes a run of its own from the heap (`take`, default_pool by default). The arena
 // has no ceiling: a refusal means the memory is short, and is a value (nullptr, counted in
 // arena_stats::refusals): exhaustion, answered at once by the caller (decision 0096 item 4,
@@ -45,7 +45,7 @@ class buffer_pool;
 
 namespace vtr::alloc {
 
-// What the arenas over one arena_memory did. Written only by the slow path, rewind and
+// What the arenas over one page_supply did. Written only by the slow path, rewind and
 // release, never by the inline bump; a test may reset it between requests.
 struct arena_stats {
   std::size_t pages_taken = 0; // page-sized blocks taken (from the pool, or the heap)
@@ -58,11 +58,11 @@ struct arena_stats {
   std::size_t arenas = 0;      // releases that gave back at least one block
 };
 
-// The heap an arena_memory uses unless set: default_pool (allocators' pool.hpp).
+// The heap a page_supply uses unless set: default_pool (allocators' pool.hpp).
 void* default_take(void* ctx, std::size_t bytes, std::size_t align) noexcept;
 void default_give(void* ctx, void* block, std::size_t bytes, std::size_t align) noexcept;
 
-// The heap page an arena_memory keeps for its next take (arena_memory::keep_spare):
+// The heap page a page_supply keeps for its next take (page_supply::keep_spare):
 // decision 0113's one spare. Written only by the arenas' slow path; the page goes back
 // through the `give` it was taken with when this is drained or destroyed. Neither copied nor
 // moved: a page goes back once.
@@ -94,7 +94,7 @@ struct spare_page {
 // The hooks (take, give, ctx) and `pages` change only while no arena over the memory holds
 // a block: a block goes back through the hooks and pool as they are when it is given back,
 // and records neither. The spare records its own hooks and may outlive a change.
-struct arena_memory {
+struct page_supply {
   vtr::buffer_pool* pages = nullptr; // pages; null: pages of page_bytes from the heap
   std::size_t page_bytes = 4096;     // with no pool (0: no page; every request is a run)
   // The general-purpose heap: blocks of `bytes` aligned to `align` (nullptr when it
@@ -109,6 +109,15 @@ struct arena_memory {
   // block's header keeps its own, which rewind checks); written by the slow path only.
   std::size_t serial = 0;
 };
+using arena_memory = page_supply; // an older name of the same type
+
+// What make_array gives: the elements, as a std::span, and whether there was memory for
+// them. True for an array of none, which is empty() and yet not refused.
+template <class T>
+struct arena_array : std::span<T> {
+  using std::span<T>::span;
+  [[nodiscard]] explicit operator bool() const noexcept { return this->data() != nullptr; }
+};
 
 // The per-request arena (see the top of this file).
 class arena {
@@ -120,12 +129,12 @@ public:
   static constexpr std::size_t fast_align = 16;
 
   // An empty arena over `memory`, which must outlive it.
-  explicit arena(arena_memory& memory) noexcept : memory_(&memory) {}
+  explicit arena(page_supply& memory) noexcept : memory_(&memory) {}
   // An arena whose first block is the caller's `room` (its first header_bytes, after
   // aligning its start to fast_align, hold the block's header), drawing from `more` when the
   // room is full (none: a refusal). The room must outlive the arena, is never given back and
   // is kept by release(). A room too small for its header and a byte is no room.
-  explicit arena(std::span<std::byte> room, arena_memory* more = nullptr) noexcept;
+  explicit arena(std::span<std::byte> room, page_supply* more = nullptr) noexcept;
   arena(const arena&) = delete;
   arena& operator=(const arena&) = delete;
   ~arena() { release(); }
@@ -167,10 +176,10 @@ public:
     void* p = allocate(sizeof(T), alignof(T));
     return p == nullptr ? nullptr : ::new (p) T(std::forward<Args>(args)...);
   }
-  // `count` value-initialized T; an empty span with a null data() when the memory refuses
-  // or the size overflows.
+  // `count` value-initialized T, a span of them; false (and a null data()) when the memory
+  // refuses or the size overflows.
   template <class T>
-  [[nodiscard]] std::span<T>
+  [[nodiscard]] arena_array<T>
   make_array(std::size_t count) noexcept(std::is_nothrow_default_constructible_v<T>) {
     static_assert(std::is_trivially_destructible_v<T>,
                   "an arena runs no destructor: make_array<T> takes trivially destructible "
@@ -225,10 +234,11 @@ public:
     block* current;
     std::byte* cur;
     std::size_t retired;
-    std::size_t serial; // the newest block's serial number (0: no block)
+    std::size_t serial; // the newest block's serial number; no block: the arena's address
   };
   [[nodiscard]] position mark() const noexcept {
-    return {blocks_, current_, cur_, retired_, blocks_ != nullptr ? blocks_->serial : 0};
+    return {blocks_, current_, cur_, retired_,
+            blocks_ != nullptr ? blocks_->serial : reinterpret_cast<std::size_t>(this)};
   }
   // Gives back every block taken after `to` and restores the current page's position. `to`
   // may live in a block that goes back: it is copied before any does.
@@ -260,7 +270,7 @@ public:
     const std::size_t now = used();
     return now > peak_ ? now : peak_;
   }
-  [[nodiscard]] arena_memory* memory() const noexcept { return memory_; }
+  [[nodiscard]] page_supply* memory() const noexcept { return memory_; }
 
 private:
   // At the start of every block, rounded up to fast_align (src/arena.cpp says what each
@@ -290,7 +300,7 @@ private:
   // arena's first block from the memory's spare page, at an alignment of at most fast_align
   // (nullptr: not that case), and the rest.
   void* allocate_slow(std::size_t n, std::size_t align) noexcept;
-  void* first_from_spare(arena_memory& memory, std::size_t n) noexcept;
+  void* first_from_spare(page_supply& memory, std::size_t n) noexcept;
   [[gnu::noinline]] void* allocate_more(std::size_t n, std::size_t align) noexcept;
 
   // Where an empty arena's cur_ and end_ point: a zero-byte allocation returns it, any
@@ -303,7 +313,7 @@ private:
   block* blocks_ = nullptr;  // every block held, pages and runs, newest first
   std::size_t retired_ = 0;  // bytes handed out from blocks that are not current
   std::size_t peak_ = 0;     // the largest used() seen at a rewind, shrink or release
-  arena_memory* memory_;     // what the slow path draws from; null: a room alone
+  page_supply* memory_;     // what the slow path draws from; null: a room alone
 };
 
 } // namespace vtr::alloc

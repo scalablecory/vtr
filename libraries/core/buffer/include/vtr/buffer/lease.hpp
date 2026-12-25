@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/core/panic.hpp>
 
@@ -99,6 +101,19 @@ public:
     auto s = std::span<std::byte>(data_ + offset_ + size_, n);
     size_ += n;
     return s;
+  }
+  // Copies `text` to the back of the active region and returns where it went. It must fit
+  // (asserted, as for append(n)): ask tailroom() first where a stranger chose its length.
+  std::span<std::byte> append(std::string_view text) noexcept {
+    return append(std::as_bytes(std::span<const char>(text.data(), text.size())));
+  }
+  // The same for bytes, which are not in this lease's own spare.
+  std::span<std::byte> append(std::span<const std::byte> bytes) noexcept {
+    VTR_ASSERT(bytes.size() <= tailroom());
+    const auto room = append(static_cast<std::uint32_t>(bytes.size()));
+    if (!bytes.empty())
+      std::memcpy(room.data(), bytes.data(), bytes.size());
+    return room;
   }
   void trim_front(std::uint32_t n) noexcept {
     VTR_ASSERT(n <= size_);
