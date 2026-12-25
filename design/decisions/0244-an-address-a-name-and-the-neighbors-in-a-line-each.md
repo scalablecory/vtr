@@ -350,14 +350,17 @@ Built and measured:
   reader to copy) and with `any_address`, each a program's one object file, Clang 20,
   optimized, x86-64: 63.2 and 67.3 KB of code. The 4 KB are the reasons, which the copied
   class did not have. The objects' sizes are in the table above, and the frames in
-  `net-config`'s README.
+  `net-config`'s README;
+- `any_address`, `machine_name`, `find` and `service_browser` on a TAP device, in a network
+  namespace without a way out, against BusyBox udhcpd and Avahi 0.8: each found what the
+  other told, in both directions, with the goodbyes. The first run found a browser that
+  never asked and never slept: it compared two readings of the clock, and the simulator's
+  clock stands still between two. `net_config_test` has a clock that moves now.
 
 Still to be measured, each before its part is called done:
 
 - the option of item 11 and the calls of item 9: +0 in the same images;
 - the browser: a flood of 10,000 invented services, its time for each message and its
   questions for each second; and its fuzz target;
-- the browser and `find` against another implementation (avahi, in a network namespace
-  without a way out);
 - a lookup with a dead first server, three times: 2 s, 2 s and then none; one lost packet,
   and a name that only the first server knows.

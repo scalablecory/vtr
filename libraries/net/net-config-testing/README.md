@@ -2,7 +2,7 @@
 
 Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0244.
 
-Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`, namespace `vtr::net::testing`.
+Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`, namespace `vtr` (all is in `vtr::net::testing`).
 
 A network that exists only in the program, for testing what a program on the native stack
 does in good networks and bad ones. It is a component beside `net-config` because it needs
@@ -17,7 +17,7 @@ the simulator, which no image links. The section "Testing your program" of
 API: `vtr/net_config/testing/office.hpp` (`net::testing::office`).
 
 Untrusted input: none
-Footprint gate: none: it is for tests, and no image links it.
+Footprint gate: `net-config-testing_footprint`
 
 ## Files
 - `include/vtr/net_config/testing/office.hpp`: `office`, the network and its clock.
@@ -51,4 +51,5 @@ go and come back. The servers' manners are the causes in `net_config_test`, whos
 name one, and which fails when a server does something else.
 
 ## Benchmarks
-None: its speed is that of the simulator and the stack.
+`net_config_testing_bench`: an office made, an hour of its time with a router in it, and
+gone. No numbers yet: they need a quiet machine.

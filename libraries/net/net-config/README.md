@@ -150,8 +150,11 @@ the goodbye before the address goes, `find` with nobody there and with strangers
 two on one port, a neighbor without power, another address, no room, no memory, and each end
 of `next`. All on the native stack in the simulator, under fixed seeds. The guide's programs
 run against their expected output. `freestanding_link_probe` compiles and links
-every member on the no-OS presets. Mutations: `tests/mutations.json`. Not run against a real
-server: the clients' READMEs name their peers.
+every member on the no-OS presets. Mutations: `tests/mutations.json`. By hand on 2026-12-24, on
+a TAP device in a namespace of its own: `any_address` got its address from BusyBox udhcpd;
+Avahi 0.8 found the name and its service, and no longer after the goodbye; `find` gave an
+address that Avahi publishes, and the browser told of a service that came and went there.
+IPv6 has not met a real server here: `dhcp6`'s README names its peers.
 
 ## Benchmarks
 `net_config_bench`: `now()` of an address object that has its address, IPv4 and IPv6. Each

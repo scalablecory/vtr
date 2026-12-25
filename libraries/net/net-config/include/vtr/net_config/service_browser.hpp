@@ -69,22 +69,25 @@ public:
         table_.ask_anew(loop().now());
       }
       time::instant wake = time::instant::max();
+      // One reading for all that is compared: the clock moves on between two.
+      time::instant now = loop().now();
       if (!address.is_any()) {
-        while (table_.next_question(loop().now()) <= loop().now()) {
+        while (table_.next_question(now) <= now) {
           vtr::lease message = buffers().try_acquire();
           const std::size_t size =
-              message.empty() ? 0 : table_.write_question(message.spare(), loop().now());
+              message.empty() ? 0 : table_.write_question(message.spare(), now);
           if (size == 0)
             break;
           message.commit(static_cast<std::uint32_t>(size));
           (void)co_await send(std::move(message)); // one that is lost is followed by the next
+          now = loop().now();
         }
-        wake = table_.next_question(loop().now());
-        if (wake <= loop().now()) // no buffer
-          wake = loop().now() + time::seconds(1);
+        wake = table_.next_question(now);
+        if (wake <= now) // no buffer
+          wake = now + time::seconds(1);
       }
       // One whose time runs out is news. What nobody has taken yet waits for whoever calls.
-      if (const time::instant news = table_.next_news(loop().now()); news > loop().now())
+      if (const time::instant news = table_.next_news(now); news > now)
         wake = std::min(wake, news);
       io::linked_cancel_source late(stop);
       std::optional<exec::executor::deadline> timer;

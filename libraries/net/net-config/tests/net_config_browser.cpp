@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <vtr/core/failure.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
@@ -287,6 +288,34 @@ TEST_CASE("net-config: a browser believes nobody from another network") {
   CHECK(theirs.stats().queries > 0u);
   CHECK(listed(t.printers).empty());
   CHECK(t.end());
+}
+
+namespace {
+// A real clock: it has moved on whenever it is read again.
+struct moving_clock {
+  sim::world* world;
+  mutable std::int64_t looks = 0;
+  [[nodiscard]] time::instant now() const noexcept {
+    return world->now() + time::microseconds(++looks);
+  }
+};
+task<void> browse_for(auto& printers, exec::executor& loop, time::duration time) {
+  io::cancel_source stop;
+  exec::executor::deadline end(loop, stop, loop.now() + time);
+  co_await printers.run(stop.token());
+}
+} // namespace
+
+TEST_CASE("net-config: a browser whose clock moves on at each look asks, and then sleeps") {
+  office o;
+  o.give_addresses();
+  moving_clock clock{&o.network.w};
+  exec::executor loop{time::clock_ref(clock)};
+  lone_service_browser printers(o.machine, loop, {.seed = secret, .type = "_ipp._tcp"});
+  exec::run(loop, browse_for(printers, loop, seconds(5)), o.network.w, o.machine);
+  exec::drain(loop, o.network.w, o.machine);
+  CHECK_EQ(printers.stats().questions, 3u); // at about 0, 1 and 3 s
+  CHECK(clock.looks < 1000);
 }
 
 TEST_CASE("net-config: another's question counts for a browser only when all hear the answers") {
