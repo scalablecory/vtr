@@ -138,9 +138,7 @@ public:
 
   // --- a usb::host_controller with ports 1 to ports(): as host's ---
   [[nodiscard]] unsigned ports() const noexcept { return host_.ports(); }
-  [[nodiscard]] unsigned port_major(unsigned port) const noexcept {
-    return host_.port_major(port);
-  }
+  [[nodiscard]] unsigned port_major(unsigned port) const noexcept { return host_.port_major(port); }
   usb::port_status port(unsigned number) noexcept { return host_.port(number); }
   void set_port_reset(unsigned port, bool on) noexcept { host_.set_port_reset(port, on); }
   port_view<controller> root_port(unsigned port) noexcept { return {*this, port}; }
