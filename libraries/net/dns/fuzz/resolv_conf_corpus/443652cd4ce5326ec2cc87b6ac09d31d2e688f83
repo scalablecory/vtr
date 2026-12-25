@@ -1,0 +1,10 @@
+;
+nameserver	1e.com
+nameserver	10.0.0.1`# first
+nameserver Ì00
+nameserver	10.1 # first
+nameserver Ì0.0.0.3
+nameserver 1.0.0.Û
+ample.com
+nameserver	e.com
+nameserver	10.0.0.

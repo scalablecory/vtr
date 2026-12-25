@@ -1,0 +1,10 @@
+r0st
+nameserver 0001:db8::1
+  .0 first
+nameserver 2001:eb8::1
+  nameserver 192.168.1.1
+n300.1.1.1
+nameserver 10.0.0.0
+nat
+nameserver 0234:24:db8:2001:db8::1
+  ns:servex

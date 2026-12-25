@@ -1,0 +1,15 @@
+; n; name1:; domest
+nameserver 9225:db8::8::1
+;A a ct
+nameserver 9225:db8::; domest
+nameserver 9225:db8::8::1
+; a ct
+nameserver 9225:db8::st
+nameserver 4614::db8::1
+; aame1:; domest
+nameserver 9225:db8::d:8::1
+; a came1:; dome
+nameserver 9225::1
+; aame1:; domest
+nameserver 9225:db8::db8::1
+; a co“ßm

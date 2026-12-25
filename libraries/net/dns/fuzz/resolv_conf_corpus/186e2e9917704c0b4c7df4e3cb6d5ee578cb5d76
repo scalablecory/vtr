@@ -1,0 +1,6 @@
+; examp.1
+nameserver 600.1.me  nameserver*1
+nameserver 300.1.m1
+  nameserver exmm
+nameserver 300.1.1.1
+nam

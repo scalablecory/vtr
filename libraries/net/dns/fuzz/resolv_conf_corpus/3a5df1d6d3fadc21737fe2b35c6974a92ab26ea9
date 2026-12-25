@@ -1,0 +1,31 @@
+%r0st:db9::1
+  na::1
+  nameserver 1eserver 2001:db1:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 2001 1eserver 2001:db1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 1ver 20092.168.1.1
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver:db9::1
+  nameserver 1ver 20092.168.1.1
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rv2001:db9::1
+  nameserver 1ver 20092.168.1.1
+nameserver 2001:db9::1
+01:2b8:2;  fi%r0st
+nameserver 201:db8:A01:db8:2001:db8:A01:20b8:A01:db8:2001:db8:A01

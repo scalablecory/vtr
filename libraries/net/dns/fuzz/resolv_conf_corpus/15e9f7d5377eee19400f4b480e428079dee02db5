@@ -1,0 +1,9 @@
+; a comment
+domain example.com
+nameserver	10.0.0.1 # first
+nameserver 2001:db8::1
+  nameserver 192.168.1.1
+nameserm
+nameserver	10.0.0.1 # first
+nameserver 2001:db8::1
+  nameserver 14

@@ -5,9 +5,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME dns-linux KIND hosted
   DEPS core random allocators coro time async-io pools executor dns uring
   SOURCES src/system_resolver.cpp)
-vtr_test(NAME dns_linux_test SOURCES tests/dns_linux_test.cpp DEPS dns-linux)
-vtr_test(NAME dns_linux_search_test SOURCES tests/dns_linux_search_test.cpp DEPS dns-linux)
-vtr_test(NAME dns_linux_family_test SOURCES tests/dns_linux_family_test.cpp DEPS dns-linux)
+# Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
+vtr_test(NAME dns_linux_test SOURCES tests/dns_linux_test.cpp DEPS dns-linux uring)
+vtr_test(NAME dns_linux_search_test SOURCES tests/dns_linux_search_test.cpp DEPS dns-linux uring)
+vtr_test(NAME dns_linux_family_test SOURCES tests/dns_linux_family_test.cpp DEPS dns-linux uring)
 # In a network namespace of its own, with a small DNS server: no question leaves the machine.
 vtr_example(NAME host SOURCES examples/host.cpp DEPS dns-linux random-linux
   OUTPUT examples/host.out DRIVER examples/host.py FOOTPRINT dns-linux)

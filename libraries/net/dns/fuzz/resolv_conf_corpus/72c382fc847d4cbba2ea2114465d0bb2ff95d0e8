@@ -1,0 +1,6 @@
+; a ©
+nameserver 2001:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  nameserver 192.168.1.1
+nama

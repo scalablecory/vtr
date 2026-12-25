@@ -1,0 +1,6 @@
+x a ce.com
+nameserver	10.0.0.1
+nameserver	10.0.0.1 # first
+nameserver 2001:1:d::1
+  nameserver 192.168.1.1
+nameserver 

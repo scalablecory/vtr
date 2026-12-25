@@ -1,0 +1,77 @@
+sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver rver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1b9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.server 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver rver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1b9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver rver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+names:1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserve168.1.1
+nameserver 2001:db9::1
+  rver 
+nameserver 20::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+nameserver 2001:2001:db9::1
+  rver 
+nameserver 2001:db9::1
+  nameserver 191:db9::1
+  rver rver 2001:db9::1
+  nameserver 191:db9::1
+  rver 300.0.sT
+names:1
+  rver 300.0.sT
+nameserver 2001:db9::1
+  na::1
+  nameserver 192.168.1.1
+nameserver 2001:db9::1
+  rver 
+nameservedb9::1
+  na::1
+  nameserver 192.168.1.1
+namle

@@ -45,6 +45,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 | `mdns_browse_fuzz` | messages and time steps into the table of a service browser | `mdns` |
 | `dns_hosts_fuzz` | a hosts file's text and a name to look for in it | `dns` |
+| `dns_resolv_conf_fuzz` | a resolv.conf text: its name servers and its search line | `dns` |
 | `audio_chain_fuzz` | any form, settings and samples, in any pieces, through a chain of effects | `audio` |
 | `wav_fuzz` | a WAV file, whole and in pieces, read, and written again | `wav` |
 | `audio_sample_fuzz` | bytes of any format in any pieces to samples and back | `audio-sample` |
@@ -108,6 +109,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |
+| `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 1,481,951 | 252 / 1492 | 522 | clean (same machine; the search line added; hand-written seeds kept) |
 | `wav_fuzz` | 2026-12-24 | 120 | 2,121,597 | 348 / 1171 | 235 | clean (same machine, 1 in parallel, as the next three; `from_bytes`, files without lengths and `to_bytes` added; hand-written seeds kept) |
 | `audio_sample_fuzz` | 2026-12-24 | 120 | 6,630,929 | 187 / 987 | 194 | clean (`decoder` and `dither` added; hand-written seeds kept) |
 | `audio_chain_fuzz` | 2026-12-24 | 120 | 118,673 | 697 / 2961 | - | FAILED (new target): a filter with a q of 1e-9 never settles, and its time came out as minus infinity; fixed, kept as the seed `widest_band_pass` |
