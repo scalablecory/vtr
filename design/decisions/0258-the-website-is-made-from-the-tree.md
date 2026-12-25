@@ -67,10 +67,10 @@ publishes it, how and when. What a page may load is settled: decision 0238 item 
 - A new recording or a changed `app_main` can ask for an edit of `lines.toml`; the test says
   which line.
 - The sentences in `lines.toml` and the page's own are checked by nobody but their readers.
-- The studio has no way back to the first page but the browser's: its page is the same
-  wherever it is served.
+- The studio's own page has no way back to a site; only the site's copy does, so a new title
+  in it ends the run until `make_site.py` knows it.
 - The recording is most of the first page's weight.
-- We look again when a second page repeats enough of the tree to want more than one script,
+- We look again when whole guides are to be pages, which would need a translator of Markdown,
   and when the owner wants the site to follow `main`.
 
 ## Evidence
