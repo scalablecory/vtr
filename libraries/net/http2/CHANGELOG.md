@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a server's stream error on a stream the peer opened whose response has not
+  ended (open, or half closed by the peer) spends `config::reset_budget` as the peer's own
+  reset does (MadeYouReset, CVE-2025-8671): a peer that makes us reset its requests is
+  ended with ENHANCE_YOUR_CALM past the budget, counted in `stats::rapid_resets`. A reset
+  on a stream already answered, a refused stream and a client's resets spend nothing.
+- Fixed: a request whose `:path` is "*" with a method other than OPTIONS, and one whose
+  `:authority` holds userinfo for http, https or CONNECT, are malformed, a stream error
+  (RFC 9113 8.3.1); both were accepted.
+Usage guide unchanged: the reset budget and the request checks are below what its
+examples and failure table show.
 - Added: `server_config::window_timeout`, a deadline for a response waiting for
   flow-control window with no DATA of it sent, with no default (zero: none). Past it the
   stream is reset (RST_STREAM CANCEL), a streaming handler still writing stopped, the

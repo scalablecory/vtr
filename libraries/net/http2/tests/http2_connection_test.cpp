@@ -496,6 +496,40 @@ TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)")
         {":path", "/"},
         {":authority", "a"},
         {"host", "b"}}},
+      {"an empty name", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"", "x"}}},
+      {"a colon inside a name",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a:b", "c"}}},
+      {"a value with CR alone",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "b\rc"}}},
+      {"a value with NUL",
+       {{":method", "GET"},
+        {":scheme", "http"},
+        {":path", "/"},
+        {"a", std::string_view("b\0c", 3)}}},
+      {"a value with trailing space",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "b "}}},
+      {"a value with trailing HTAB",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "b\t"}}},
+      {"a value with leading HTAB",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "\tb"}}},
+      {":path with a space", {{":method", "GET"}, {":scheme", "http"}, {":path", "/a b"}}},
+      {":path with a control", {{":method", "GET"}, {":scheme", "http"}, {":path", "/\x01"}}},
+      {":path with a high octet", {{":method", "GET"}, {":scheme", "http"}, {":path", "/\x80"}}},
+      {":authority with a space",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "a b"}}},
+      {":scheme with a space", {{":method", "GET"}, {":scheme", "ht tp"}, {":path", "/"}}},
+      {":path * with GET", {{":method", "GET"}, {":scheme", "http"}, {":path", "*"}}},
+      {":authority with userinfo, http",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "u@h"}}},
+      {":authority with userinfo, https",
+       {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {":authority", "u:p@h"}}},
+      {"CONNECT to an authority with userinfo", {{":method", "CONNECT"}, {":authority", "u@h:1"}}},
+      {"two Content-Length fields that differ",
+       {{":method", "POST"},
+        {":scheme", "http"},
+        {":path", "/"},
+        {"content-length", "1"},
+        {"content-length", "0"}}},
   };
   for (const auto& x : rows) {
     ready r;
@@ -533,6 +567,41 @@ TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)")
       CHECK(e.kind == event_kind::headers);
     CHECK_EQ(r.s.heads[2][2], std::string("x.y"));
   }
+  {
+    // Accepted: OPTIONS *, an authority with no userinfo, an at sign in another scheme's
+    // authority, and two equal Content-Length fields (one length).
+    ready r;
+    r.p.headers(1, {{":method", "OPTIONS"}, {":scheme", "http"}, {":path", "*"}});
+    r.p.headers(3,
+                {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {":authority", "h:1"}});
+    r.p.headers(5, {{":method", "GET"}, {":scheme", "x"}, {":path", "/"}, {":authority", "u@h"}});
+    r.p.headers(7, {{":method", "POST"},
+                    {":scheme", "http"},
+                    {":path", "/"},
+                    {"content-length", "0"},
+                    {"content-length", "0"}});
+    auto& ev = r.s.feed(r.p);
+    REQUIRE(ev.size() == 4u);
+    for (const auto& e : ev)
+      CHECK(e.kind == event_kind::headers);
+    CHECK_EQ(r.s.heads[0][1], std::string("*"));
+    CHECK(!r.s.c.failed());
+  }
+}
+
+TEST_CASE("h2 trailers: an invalid character in a trailer field is a stream error") {
+  ready r;
+  r.p.headers(1, {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}}, false);
+  r.p.data(1, "abc");
+  r.p.headers(1, {{"x-sum", "b\rc"}}, true);
+  CHECK(stream_error(run(r.s, r.p), error_code::protocol_error));
+  CHECK(!r.s.c.failed());
+  ready ok; // its twin, a valid trailer: received
+  ok.p.headers(1, {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}}, false);
+  ok.p.headers(1, {{"x-sum", "bc"}}, true);
+  auto& ev = ok.s.feed(ok.p);
+  REQUIRE(ev.size() == 2u);
+  CHECK(ev[1].trailers);
 }
 
 TEST_CASE("h2 trailers: a second field section ends the stream; one without END_STREAM is not") {
@@ -791,6 +860,97 @@ TEST_CASE("h2 abuse: rapid reset (CVE-2023-44487) is bounded by a budget earned 
   r.p.rst(id, error_code::cancel);
   CHECK(conn_error(run(r.s, r.p), error_code::enhance_your_calm));
   CHECK_EQ(r.s.counts.rapid_resets, 1u);
+}
+
+TEST_CASE("h2 abuse: resets the peer's frames make us send (CVE-2025-8671) spend the reset "
+          "budget its own resets spend") {
+  config c = server::make(role::server);
+  c.reset_budget = 5;
+  ready r(c);
+  // Two of each kind the attack uses on an open request: a WINDOW_UPDATE of 0, DATA after
+  // END_STREAM; then a reset of the peer's own: the budget, all spent.
+  std::uint32_t id = 1;
+  for (int i = 0; i < 2; ++i, id += 4) {
+    r.p.get(id, "/", false);
+    r.p.window_update(id, 0);
+    r.p.get(id + 2);
+    r.p.data(id + 2, "x");
+  }
+  r.p.get(id, "/", false);
+  r.p.rst(id, error_code::cancel);
+  id += 2;
+  const outcome four = run(r.s, r.p);
+  CHECK(stream_error(four, error_code::stream_closed));
+  CHECK(!r.s.c.failed());
+  CHECK_EQ(r.s.counts.stream_errors, 4u);
+  CHECK_EQ(r.s.counts.resets_received, 1u);
+  r.p.get(id, "/", false);
+  r.p.window_update(id, 0);
+  CHECK(conn_error(run(r.s, r.p), error_code::enhance_your_calm));
+  CHECK_EQ(r.s.counts.rapid_resets, 1u);
+}
+
+TEST_CASE("h2 abuse: resets we send on streams answered or refused spend no budget, and "
+          "streams answered in full earn it back") {
+  config c = server::make(role::server);
+  c.reset_budget = 2;
+  ready r(c);
+  std::vector<std::byte> b(4096);
+  const field st[] = {{":status", "204"}};
+  std::uint32_t id = 1;
+  for (int round = 0; round < 50; ++round) {
+    // One the peer makes us reset, then one answered in full: the budget comes back.
+    r.p.get(id, "/", false);
+    r.p.window_update(id, 0);
+    id += 2;
+    r.p.get(id);
+    REQUIRE(stream_error(run(r.s, r.p), error_code::protocol_error));
+    REQUIRE(r.s.c.write_headers(id, {st, {}, {}}, true, b).has_value());
+    id += 2;
+    r.s.out();
+  }
+  CHECK(!r.s.c.failed());
+  CHECK_EQ(r.s.counts.rapid_resets, 0u);
+  CHECK_EQ(r.s.counts.stream_errors, 50u);
+  // A response sent in full and then a frame that makes us reset its stream: no spend.
+  for (int i = 0; i < 4; ++i, id += 2) {
+    r.p.get(id, "/", false);
+    r.s.feed(r.p);
+    REQUIRE(r.s.c.write_headers(id, {st, {}, {}}, true, b).has_value());
+    r.p.window_update(id, 0);
+    CHECK(stream_error(run(r.s, r.p), error_code::protocol_error));
+  }
+  CHECK(!r.s.c.failed());
+  // Past SETTINGS_MAX_CONCURRENT_STREAMS: refused, never opened, no spend.
+  for (int i = 0; i < 12; ++i, id += 2)
+    r.p.get(id, "/", false);
+  run(r.s, r.p);
+  r.s.out();
+  CHECK(!r.s.c.failed());
+  CHECK_EQ(r.s.counts.rapid_resets, 0u);
+}
+
+TEST_CASE("h2 abuse: a client's resets of the server's responses spend no reset budget") {
+  config k = client::make(role::client);
+  k.reset_budget = 1;
+  client cl(k);
+  std::vector<std::byte> b(65536);
+  std::size_t n = cl.c.write_control(b);
+  const field pseudo[] = {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}};
+  peer sp;
+  sp.settings();
+  for (int i = 0; i < 3; ++i) {
+    std::uint32_t id = 0; // its body still to come: the stream open on both sides
+    n += *cl.c.write_request({pseudo, {}, {}}, false, std::span(b).subspan(n), id);
+    sp.headers(id, {{":status", "200"}}, false);
+    sp.window_update(id, 0); // a stream error of ours on an unfinished response
+  }
+  int errors = 0;
+  for (const auto& e : cl.feed(sp.bytes))
+    errors += e.kind == event_kind::stream_error ? 1 : 0;
+  CHECK_EQ(errors, 3);
+  CHECK(!cl.c.failed());
+  CHECK_EQ(cl.counts.rapid_resets, 0u);
 }
 
 TEST_CASE("h2 abuse: PING, SETTINGS and control-frame floods end the connection") {
