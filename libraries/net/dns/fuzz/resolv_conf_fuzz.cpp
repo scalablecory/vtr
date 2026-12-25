@@ -3,8 +3,10 @@
 // so does the IPv6 form, whose servers hold the IPv4 form's, mapped, in order.
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vtr/dns/resolv_conf.hpp>
+#include <vtr/dns/search_list.hpp>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   const std::string_view text(reinterpret_cast<const char*>(data), size);
@@ -34,5 +36,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       ++next;
   if (m6 < many6.size() && m < many.size() && next != m)
     __builtin_trap();
+  // The search line: views into the text, the same first ones whatever the room, none empty; and
+  // a list made of them completes a name with each to one that begins and ends as it should.
+  std::array<std::string_view, 2> few_suffixes;
+  std::array<std::string_view, 16> many_suffixes;
+  const std::size_t s = vtr::dns::parse_search_line(text, few_suffixes);
+  const std::size_t all = vtr::dns::parse_search_line(text, many_suffixes);
+  if (s > few_suffixes.size() || all > many_suffixes.size() || all < s)
+    __builtin_trap();
+  for (std::size_t i = 0; i < all; ++i)
+    if (many_suffixes[i].empty() || many_suffixes[i].data() < text.data() ||
+        many_suffixes[i].data() + many_suffixes[i].size() > text.data() + text.size() ||
+        (i < s && many_suffixes[i].data() != few_suffixes[i].data()))
+      __builtin_trap();
+  static vtr::dns::search_list list;
+  list.set(std::span<const std::string_view>(many_suffixes).first(all));
+  if (list.size() > all)
+    __builtin_trap();
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    const vtr::dns::host_text whole = list.complete("printer", i);
+    if (whole.c_str() && (!whole.view().starts_with("printer.") ||
+                          !whole.view().ends_with(list[i]) || !list.covers(whole.view())))
+      __builtin_trap();
+  }
   return 0;
 }

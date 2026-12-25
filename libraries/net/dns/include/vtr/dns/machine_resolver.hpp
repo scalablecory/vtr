@@ -33,8 +33,7 @@ namespace vtr::dns {
 // makes this its friend.
 template <class Sockets, class Streams, io::timer_service Timers>
 class machine_resolver {
-  using resolver_type =
-      resolver<Sockets, Timers, 8, alloc::default_pool, Streams, silent_last>;
+  using resolver_type = resolver<Sockets, Timers, 8, alloc::default_pool, Streams, silent_last>;
 
 public:
   using endpoint = typename resolver_type::endpoint;

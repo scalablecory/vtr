@@ -45,6 +45,7 @@ if(TARGET dns_connect_trace_test)
   target_link_libraries(dns_connect_trace_test PRIVATE vtr::throw-trace-capture)
 endif()
 vtr_test(NAME dns_resolv_conf_test SOURCES tests/dns_resolv_conf_test.cpp DEPS dns)
+vtr_test(NAME dns_search_test SOURCES tests/dns_search_test.cpp DEPS dns)
 vtr_test(NAME dns_happy_eyeballs_test SOURCES tests/dns_happy_eyeballs_test.cpp DEPS dns)
 vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME dns_resolv_conf_fuzz SOURCES fuzz/resolv_conf_fuzz.cpp DEPS dns

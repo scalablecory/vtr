@@ -71,8 +71,7 @@ struct resolver_sockets {
   using resolver = dns::machine_resolver<sockets, streams, exec::executor>;
 };
 template <class... Addresses>
-inline constexpr bool any_ipv6 =
-    (std::same_as<address_of<Addresses>, io::ipv6_address> || ...);
+inline constexpr bool any_ipv6 = (std::same_as<address_of<Addresses>, io::ipv6_address> || ...);
 } // namespace detail
 
 // `Addresses` follow from the objects that it is made with. Its calls are those of

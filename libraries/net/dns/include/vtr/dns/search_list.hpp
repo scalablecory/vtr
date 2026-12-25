@@ -44,9 +44,9 @@ public:
   [[nodiscard]] static constexpr bool completes(std::string_view host) noexcept {
     return !host.empty() && !host.contains('.');
   }
-  // `host` with suffix `i`; c_str() is null when that is too long for a name.
-  [[nodiscard]] host_text complete(std::string_view host, std::size_t i) const noexcept {
-    return {host, suffixes_[i].view()};
+  // `host` with suffix number `at`; c_str() is null when that is too long for a name.
+  [[nodiscard]] host_text complete(std::string_view host, std::size_t at) const noexcept {
+    return {host, suffixes_[at].view()};
   }
   // Whether `host` is one of the suffixes or a name under one: a name of this machine's own
   // network.

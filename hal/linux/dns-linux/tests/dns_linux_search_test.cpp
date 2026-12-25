@@ -59,8 +59,10 @@ TEST_CASE("dns linux: a name that is there without such an address ends the sear
           "two addresses are of one machine") {
   lab t("", two_suffixes);
   t.scripts[0].hosts[1] = {"printer.office.example", found_at(1), 300};
-  t.scripts[0].hosts[2] = {"printer.lab.example", {}, 300, io::ipv6_address::from_groups(
-                                                               0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)};
+  t.scripts[0].hosts[2] = {"printer.lab.example",
+                           {},
+                           300,
+                           io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)};
   dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
   CHECK_EQ(t.say(asked, "printer"), "192.0.2.1");
   const auto six = t.resolve(asked, "printer", family::ipv6);

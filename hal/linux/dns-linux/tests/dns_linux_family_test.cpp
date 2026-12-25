@@ -8,7 +8,6 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <vtr/dns/either_family.hpp>
 #include <vtr/io/testing/socket_source_contract.hpp>
@@ -19,22 +18,22 @@ using namespace dns_linux_testing;
 
 namespace {
 
-// From here on this process gets EAFNOSUPPORT for an IPv6 socket, as from a kernel that was
-// started with ipv6.disable=1. It cannot be taken back.
-bool refuse_ipv6_sockets() {
+// From here on this process gets the error `why` for a socket of `kind`: EAFNOSUPPORT for an IPv6
+// one, as from a kernel that was started with ipv6.disable=1. It cannot be taken back.
+bool refuse_sockets(int kind, int why) {
   ::sock_filter steps[] = {
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(::seccomp_data, nr)),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 3),
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(::seccomp_data, args[0])),
-      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_INET6, 0, 1),
-      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EAFNOSUPPORT),
+      BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<unsigned>(kind), 0, 1),
+      BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | static_cast<unsigned>(why)),
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
   };
   const ::sock_fprog program{.len = std::size(steps), .filter = steps};
   if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
       ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) != 0)
     return false;
-  return ::socket(AF_INET6, SOCK_DGRAM, 0) < 0 && errno == EAFNOSUPPORT;
+  return ::socket(kind, SOCK_DGRAM, 0) < 0 && errno == why;
 }
 
 using streams_type =
@@ -93,7 +92,8 @@ uring::legacy::udp_socket_source ipv4_sockets(uring::ring& ring) {
 // The connections' contract, over ::1 with IPv6 streams or 127.0.0.1 with IPv4 ones. The sources
 // are those that throw.
 struct stream_fixture {
-  using source_type = dns::either_family_streams<uring::tcp6_stream_source, uring::tcp_stream_source>;
+  using source_type =
+      dns::either_family_streams<uring::tcp6_stream_source, uring::tcp_stream_source>;
   uring::ring owner;
   uring::monotonic_clock clock;
   exec::executor loop{clock_ref(clock)};
@@ -121,12 +121,13 @@ struct stream_fixture {
 
 } // namespace
 
-TEST_CASE("dns linux: where no IPv6 socket can be opened, IPv4 ones ask the servers that they reach, "
-          "and dns::connector connects") {
+TEST_CASE(
+    "dns linux: where no IPv6 socket can be opened, IPv4 ones ask the servers that they reach, "
+    "and dns::connector connects") {
   if (!network_of_our_own())
     SKIP("this system gives no network namespace");
   CHECK_EQ(said_in_child([] {
-             if (!refuse_ipv6_sockets())
+             if (!refuse_sockets(AF_INET6, EAFNOSUPPORT))
                return std::string("no filter");
              return seen_in_a_lab();
            }),
@@ -157,10 +158,8 @@ TEST_CASE("dns linux: where no socket of either family can be opened, making a r
     SKIP("this system gives no network namespace");
   CHECK_EQ(said_in_child([] {
              lab t;
-             ::rlimit none{};
-             ::getrlimit(RLIMIT_NOFILE, &none);
-             none.rlim_cur = 0; // what is open stays open
-             ::setrlimit(RLIMIT_NOFILE, &none);
+             if (!refuse_sockets(AF_INET6, EAFNOSUPPORT) || !refuse_sockets(AF_INET, EMFILE))
+               return std::string("no filter");
              try {
                dns::system_resolver made(t.ring, t.loop, t.chance, t.paths());
              } catch (const out_of_space& e) {
@@ -233,6 +232,29 @@ TEST_CASE("dns either family: an IPv4 socket speaks of mapped addresses, and doe
     CHECK(canceled.status.error() == io::error::canceled);
   };
   exec::run(loop, exchange(), ring);
+}
+
+TEST_CASE("dns either family: shutdown_write or close is the stream's own, and the peer reads the "
+          "end") {
+  for (const io::ipv6_address& to :
+       {io::ipv6_address::loopback(), io::ipv6_address::mapped(first_address)})
+    for (const bool close : {false, true}) {
+      stream_fixture fixture(to);
+      auto ends = [&]() -> task<void> {
+        auto made = co_await fixture.src.connect(fixture.listener_endpoint(), {});
+        auto peer = co_await fixture.listening.accept();
+        REQUIRE(made && peer);
+        if (close)
+          made->close();
+        else
+          made->shutdown_write();
+        io::cancel_source late;
+        exec::executor::deadline limit(fixture.loop, late, fixture.loop.now() + seconds(5));
+        const auto end = co_await peer->read(fixture.buffer(), late.token());
+        CHECK(end.status && *end.status == 0);
+      };
+      fixture.run(ends());
+    }
 }
 
 TEST_CASE("dns either family: the connections pass the stream sources' contract, to an IPv6 and to "

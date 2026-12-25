@@ -68,8 +68,10 @@ constexpr std::size_t parse_search_line(std::string_view text,
   detail::for_each_setting(text, [&](std::string_view keyword, std::string_view rest) {
     if (keyword != "search" && keyword != "domain")
       return true;
-    count = 0;
-    for (auto word = detail::take_setting(rest); !word.empty(); word = detail::take_setting(rest)) {
+    auto word = detail::take_setting(rest);
+    if (word.empty())
+      return true; // it says nothing, and an earlier one stays
+    for (count = 0; !word.empty(); word = detail::take_setting(rest)) {
       if (word.ends_with('.'))
         word.remove_suffix(1);
       if (!word.empty() && count < out.size())

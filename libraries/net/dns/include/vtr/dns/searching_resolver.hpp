@@ -98,11 +98,10 @@ protected:
   static vtr::task<system_result> search_for(Self& self, host_text host, std::uint16_t type,
                                              io::cancel_token stop) {
     const typename base::counted under_way(self);
-    if (host.c_str())
-      self.look_again();
+    self.look_again();
     if (const auto here = self.known_or_own(host, type, self.hosts_text()))
       co_return system_result(*here, host);
-    const bool complete = search_list::completes(host.view()) && (type == type_a || type == type_aaaa);
+    const bool complete = search_list::completes(host.view());
     // The list may be another one after an answer was waited for: it goes on with that one.
     for (std::size_t i = 0;; ++i) {
       const bool last = !complete || i >= self.search_.size();

@@ -145,8 +145,8 @@ class either_family_socket {
   using receive_six = decltype(std::declval<Six&>().receive_from(vtr::lease{}, io::cancel_token{}));
   using receive_four =
       decltype(std::declval<Four&>().receive_from(vtr::lease{}, io::cancel_token{}));
-  using send_six = decltype(std::declval<Six&>().send_to(vtr::lease{}, io::ipv6_endpoint{},
-                                                         io::cancel_token{}));
+  using send_six =
+      decltype(std::declval<Six&>().send_to(vtr::lease{}, io::ipv6_endpoint{}, io::cancel_token{}));
   using send_four = decltype(std::declval<Four&>().send_to(vtr::lease{}, io::ipv4_endpoint{},
                                                            io::cancel_token{}));
 
@@ -155,16 +155,14 @@ public:
   // NOLINTNEXTLINE(google-explicit-constructor): either socket is one of these
   either_family_socket(Six socket) noexcept : socket_(std::in_place_index<0>, std::move(socket)) {}
   // NOLINTNEXTLINE(google-explicit-constructor)
-  either_family_socket(Four socket) noexcept
-      : socket_(std::in_place_index<1>, std::move(socket)) {}
+  either_family_socket(Four socket) noexcept : socket_(std::in_place_index<1>, std::move(socket)) {}
 
   op<detail::awaited<receive_six>, receive_six, receive_four>
   receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
     if (Six* six = std::get_if<0>(&socket_))
       return {std::in_place_index<0>, [&] { return six->receive_from(std::move(buffer), stop); }};
-    return {std::in_place_index<1>, [&] {
-              return std::get_if<1>(&socket_)->receive_from(std::move(buffer), stop);
-            }};
+    return {std::in_place_index<1>,
+            [&] { return std::get_if<1>(&socket_)->receive_from(std::move(buffer), stop); }};
   }
   // From an IPv4 socket to an address that is not IPv4: network_unreachable, with the buffer.
   op<io::completion<std::size_t>, send_six, send_four>
@@ -256,8 +254,7 @@ public:
   // NOLINTNEXTLINE(google-explicit-constructor): either stream is one of these
   either_family_stream(Six stream) noexcept : stream_(std::in_place_index<0>, std::move(stream)) {}
   // NOLINTNEXTLINE(google-explicit-constructor)
-  either_family_stream(Four stream) noexcept
-      : stream_(std::in_place_index<1>, std::move(stream)) {}
+  either_family_stream(Four stream) noexcept : stream_(std::in_place_index<1>, std::move(stream)) {}
 
   op<read_six, read_four> read(vtr::lease buffer, io::cancel_token stop = {}) {
     if (Six* six = std::get_if<0>(&stream_))

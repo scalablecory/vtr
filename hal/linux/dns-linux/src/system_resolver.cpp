@@ -41,13 +41,12 @@ std::int64_t nanoseconds(const ::timespec& at) noexcept {
 
 system_resolver::system_resolver(uring::ring& ring, exec::executor& loop, const random::key& secret,
                                  const system_files& files)
-    : system_resolver_base(
-          loop,
-          {uring::legacy::udp6_socket_source(uring::udp6_socket_source{&ring}),
-           uring::legacy::udp_socket_source(uring::udp_socket_source{&ring})},
-          {uring::legacy::tcp6_stream_source(uring::tcp6_stream_source{&ring}),
-           uring::legacy::tcp_stream_source(uring::tcp_stream_source{&ring})},
-          secret),
+    : system_resolver_base(loop,
+                           {uring::legacy::udp6_socket_source(uring::udp6_socket_source{&ring}),
+                            uring::legacy::udp_socket_source(uring::udp_socket_source{&ring})},
+                           {uring::legacy::tcp6_stream_source(uring::tcp6_stream_source{&ring}),
+                            uring::legacy::tcp_stream_source(uring::tcp_stream_source{&ring})},
+                           secret),
       servers_file_{std::string(files.servers)}, hosts_file_{std::string(files.hosts)},
       looked_(loop.now()) {
   reload();
