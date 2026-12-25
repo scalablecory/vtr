@@ -89,6 +89,40 @@ if (!paused) {
   recording.src = moving;
 }
 
+// ---- the routes
+
+// A chosen route shows its way through the tree, where the tree stands beside the table.
+const beside = matchMedia("(min-width: 62.01rem)"); // as site.css has it
+let route = null;
+function follow(next) {
+  route?.setAttribute("aria-pressed", "false");
+  for (const each of document.querySelectorAll(".trie .on")) each.classList.remove("on");
+  route = next === route ? null : next;
+  if (!route) return;
+  route.setAttribute("aria-pressed", "true");
+  for (const node of route.dataset.way.split(" "))
+    document.querySelector(`.trie [data-node="${node}"]`).classList.add("on");
+  document.querySelector(`.trie [data-route="${route.dataset.route}"]`).classList.add("on");
+}
+function offerRoutes() {
+  if (route) follow(route);
+  $("way-hint").hidden = !beside.matches;
+  for (const each of document.querySelectorAll(".route")) {
+    const other = document.createElement(beside.matches ? "button" : "span");
+    other.className = "route";
+    other.append(...each.childNodes);
+    Object.assign(other.dataset, each.dataset);
+    if (beside.matches) {
+      other.type = "button";
+      other.setAttribute("aria-pressed", "false");
+      other.addEventListener("click", () => follow(other));
+    }
+    each.replaceWith(other);
+  }
+}
+offerRoutes();
+beside.addEventListener("change", offerRoutes);
+
 // ---- the colors
 
 const hue = $("hue"), seed = $("seed"), back = $("back"), studio = $("studio");

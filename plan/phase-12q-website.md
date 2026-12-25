@@ -151,5 +151,16 @@ Claude's reading:
 - [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
   riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
   the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
+- [ ] The routes, on the first page. The owner (2026-12-25): "the github pages site --- lets
+  show the routes in another section, noting how they decompose into an efficient trie at
+  compile time". The lead's reading: a visitor comes to it to see what the compiler makes of
+  a table that they could have written themselves, and that it costs next to nothing when
+  the program runs. A rough version stands: hello-web's table and its trie beside it, read
+  from `hello.cpp` by `examples/website/routes.py`.
+  - [ ] What the owner says of it.
+  - [ ] A test that compares the page's trie with the compiler's. The site's own build
+    cannot make the compiler's, because the page heap refuses a target of 32 bits. A
+    program for the host prints it; by hand the two were the same (2026-12-25).
+  - [ ] Its page tests, mutations and a fresh reader.
 
 **Reached when** both parts' items are done and the owner has what they need to turn it on.

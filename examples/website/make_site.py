@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
+import routes  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
@@ -267,7 +268,7 @@ def values(address):
         raise Stale('the network of the recording (page/index.html says it was live)')
     boot, requests = one(r'Boot and background convergence play at (\d+)x, driven HTTP at (\d+)x',
                          record, "the recording's speed")
-    return {
+    return routes.values(program) | {
         'address': address, 'repository': REPOSITORY,
         'app_main': app_main, 'main_lines': str(main_lines),
         'all_lines': str(program.count('\n')), 'program': html.escape(program, quote=False),

@@ -58,6 +58,24 @@
   </div>
 </section>
 
+<section class="routes" aria-labelledby="routes-title">
+  <h2 id="routes-title">The compiler turns the routes into a tree</h2>
+  <p>The table in <code>hello.cpp</code> is a type. While the program compiles, its
+    {{route_count}} routes become a trie of {{node_count}} nodes. It branches at the parts of a path, so
+    {{shared}} share their beginning. Each node is made into a function that checks the next
+    part of the path against the names below it, one after the other. Finding a route allocates
+    nothing.</p>
+  <p>That costs about what careful code by hand costs: {{router_made}} instructions a request, against
+    {{router_written}} for a dispatcher written by hand with the same duties. (Measured with Clang 20 on
+    another table, of {{router_routes}} routes.) And a route that is there twice is a compile error:
+    “{{refused}}”.</p>
+  <p class="hint" id="way-hint" hidden><strong>Choose a route to see its way through the tree.</strong></p>
+  <div class="pair">
+    <pre id="routes"><code>{{routes}}</code></pre>
+    {{trie}}
+  </div>
+</section>
+
 <section class="throws" aria-labelledby="throws-title">
   <div>
     <h2 id="throws-title">Exceptions, with no operating system</h2>
