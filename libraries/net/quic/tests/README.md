@@ -13,9 +13,12 @@ Retry tag (A.4); the ChaCha20-Poly1305 short header packet and the key update se
 
 ## quic_codec_test and quic_recovery_test
 
-`quic_codec_test`: RFC 9000 A.1's integers, A.2 and A.3's packet numbers, every header
-type and truncation, every frame written and parsed back, 20 malformed frames, every
-transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arithmetic.
+`quic_codec_test` (12 cases): RFC 9000 A.1's integers, A.2 and A.3's packet numbers,
+every header type and truncation, an Initial's token length past the packet and a Retry
+shorter than its tag, every frame written and parsed back, 20 malformed frames, every
+transport parameter rule, out-of-range values each at its edge, each server-only
+parameter from a client, preferred_address (a zero-length, too long or cut-short ID).
+`quic_recovery_test`: RFC 9002's RTT and NewReno arithmetic.
 
 ## quic_connection_test
 
@@ -43,10 +46,11 @@ stops virtual time, so a send loop is a failed check, not a hang. The test link'
 
 ## quic_misbehaviour_test
 
-39 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
+41 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
 at both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
 only a server sends, CID retirement and issue abuse, a repeated NEW_CONNECTION_ID for an
-ID we retired, unknown and truncated frames, reserved bits, empty packets, CRYPTO
+ID we retired, unknown and truncated frames, the CONNECTION_CLOSE on the wire naming an
+unknown or forbidden frame's type, each reserved bit, empty packets, CRYPTO
 overflow, STREAM in an Initial, a coalesced packet with another DCID, TLS alerts, a bad
 Finished, a session complete without 1-RTT secrets, missing and invalid transport
 parameters, a second key update before our ACK) closes with the error RFC 9000 names, and
@@ -58,9 +62,58 @@ connection working.
 
 ## quic_endpoint_test
 
-Routing, slots, short Initials and short first DCIDs, Version Negotiation, stateless
-reset size and rate, a reset loop that shrinks to nothing, Retry tokens, Retry under slot
-pressure, a spoofed Initial that cannot hold the only slot, the handshake deadline.
+18 cases. Routing, slots, short Initials and short first DCIDs, Version Negotiation,
+stateless reset size and rate, a reset loop that shrinks to nothing, Retry tokens, Retry
+under slot pressure, a spoofed Initial that cannot hold the only slot, the handshake
+deadline, a refused client's CONNECTION_REFUSED (for want of a slot, and when the TLS
+factory refuses), within 3x and with the IDs swapped.
+
+## quic_streams_test
+
+20 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
+(which opens one side's 1-RTT packets, loses those a rule picks, and adds frames to the
+side's own next packet so the connection goes on): STREAM_DATA_BLOCKED for a send-only
+stream, STOP_SENDING for streams not yet opened, empty STREAM frames, repeated and changed
+final sizes after a reset or a full read, lower streams opened by a frame, data counted
+once, a reset's final size and a stopped stream's credit, MAX_DATA, MAX_STREAM_DATA and
+MAX_STREAMS below the limit, DATA_BLOCKED and STREAM_DATA_BLOCKED once per limit, at the
+limit, and Retire Prior To in and out of order; lost MAX_STREAMS, RESET_STREAM,
+DATA_BLOCKED, STREAM_DATA_BLOCKED and NEW_CONNECTION_ID sent again, and a reset stream's
+data not.
+
+## quic_handshake_test
+
+21 cases: packets of a level whose keys are gone, when Initial and Handshake keys go
+(RFC 9001 4.9), 1-RTT before the server's handshake completes, 0-RTT, the frames 12.4
+forbids in Initial and Handshake packets (a table), their reserved bits and empty
+payloads, a ClientHello that fails (nothing sent), late Version Negotiation and Retry, a
+Retry with no token, key updates (none before confirmation, no second before a packet of
+the new phase is acknowledged, by the side that started it and by the side that followed,
+the old read key's three PTOs, a flipped bit that does not open),
+stateless resets either way and one while draining, the client's anti-deadlock probe and
+its backoff (RFC 9002 6.2.2.1, 6.2.1).
+
+## quic_paths_test
+
+8 cases: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within 3x on an
+unvalidated address; the 9.4 reset on a new host and not on a new port; no migration
+before confirmation; probing-only and reordered packets that do not move the server;
+9.3.3's validation of the previous path after a forwarded copy, and its twin; the
+silent NO_VIABLE_PATH when neither address answers. The harness's `tap_to` says where
+the server sent a datagram, so a case loses what goes to one address.
+
+## quic_timing_test
+
+13 cases on the virtual clock, with times checked to the nanosecond: ACKs max_ack_delay
+after an in-order packet, with ACK Delay scaled by the exponent (two settings), Initial
+and Handshake ACKs at once, every second and out-of-order packets at once, ACK-only
+packets not acknowledged alone, an ACK cut to an 80-byte packet, the peer's exponent on
+receipt, which ACKs give an RTT sample, a time-threshold loss by the loss timer, the
+PTO's doubling and its reset after an ACK, the idle timer's restarts (the client's from
+its first send after a receive, the server's from the last arrival), `ping()` keeping a
+quiet connection open and its twin closing, a PING-only packet long enough for its
+header protection sample, CONNECTION_CLOSE past a full window, and its repeats at the
+1st, 2nd, 4th, 8th and 16th arrival.
 
 ## quic_adapter_test
 

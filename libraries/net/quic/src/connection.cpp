@@ -517,6 +517,7 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
       packets_in_phase_ = 0;
       peer_update_unconfirmed_ = true;
       peer_update_pn_ = pn;
+      update_unacked_ = true; // no update of ours until the peer acknowledges this phase (6.1)
       ++stats_.key_updates;
     }
   }

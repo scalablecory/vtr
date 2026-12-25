@@ -440,6 +440,24 @@ TEST_CASE("quic key update: no second update until a packet of the new phase is 
   CHECK_EQ(e.h.client.statistics().key_updates, 2u);
 }
 
+TEST_CASE("quic key update: the side that followed one starts none until a packet of the new "
+          "phase is acknowledged (RFC 9001 6.1)") {
+  established<> e;
+  const bool phase = e.h.server.key_phase();
+  REQUIRE(e.h.server.update_keys());
+  REQUIRE(e.h.server.write(0, hex("07"), io::write_option::flush).has_value());
+  // The client follows the server's update; nothing it sent in the new phase is
+  // acknowledged yet.
+  REQUIRE(e.h.run_until([&] { return e.h.client.key_phase() != phase; }, time::seconds(2)));
+  CHECK(!e.h.client.update_keys());
+  CHECK(e.h.client.key_phase() != phase);
+  // Once its packet of the new phase is acknowledged, it may.
+  REQUIRE(e.h.client.write(0, hex("08"), io::write_option::flush).has_value());
+  REQUIRE(e.h.settle(time::milliseconds(300)));
+  CHECK(e.h.client.update_keys());
+  CHECK(e.h.client.key_phase() == phase);
+}
+
 TEST_CASE("quic key update: none before the handshake is confirmed (RFC 9001 6.1)") {
   harness h;
   bool hold = true;

@@ -1,9 +1,12 @@
 // The server side of a UDP port (RFC 9000 5.2, 6, 8.1, 10.3): routes datagrams to
 // connections by Destination Connection ID, starts a connection for a client's first
 // Initial, and answers what no connection owns: Version Negotiation for versions we do not
-// speak, Retry (when address validation by token is required), and stateless resets for
+// speak, Retry (when address validation by token is required), an Initial with
+// CONNECTION_REFUSED for a client it refuses (5.2.2), and stateless resets for
 // short-header packets of connections we do not hold, rate limited and always smaller than
-// the packet that caused them. Sans-I/O; the connections live in the caller's slots.
+// the packet that caused them. A short header no connection ID routes is first offered to
+// the connection at its source address, so a server sees its client's stateless reset
+// (10.3.1). Sans-I/O; the connections live in the caller's slots.
 //
 // A connection that closed keeps its slot through its closing or draining period (three
 // PTOs, 10.2). When a client finds no slot free, the endpoint moves the one whose period

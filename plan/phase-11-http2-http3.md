@@ -54,18 +54,31 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
 - [ ] `quic`: transport, streams, recovery, congestion control, migration. Decision 0063:
       a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
   - [x] Packet protection (RFC 9001): RFC... (done: plan/done/phase-11-http2-http3.md)
-  - [ ] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
+  - [x] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
         the state machines, idle timeout, closing and draining, stateless reset, Version
-        Negotiation, Retry, path validation and migration, anti-amplification; every
-        nameable peer misbehaviour answered with its error (`quic_misbehaviour_test`).
-        partial: landed, but `rfc9000.md` rows are untested in part (blocked frames,
-        Retire Prior To's frames, PATH_* datagram size, the 9.4 reset on migration,
-        closing-state CONNECTION_CLOSE repeats, max_ack_delay timing, NO_VIABLE_PATH).
+        Negotiation, Retry, path validation and migration (the previous path validated
+        after an apparent migration, 9.3.3), anti-amplification, CONNECTION_REFUSED for
+        a refused client, a keep-alive PING (`connection::ping()`); every nameable peer
+        misbehaviour answered with its error (`quic_misbehaviour_test`). Every
+        `rfc9000.md` row is met or not offered with a test cited: blocked frames,
+        Retire Prior To's frames, PATH_* datagram size and 3x, the 9.4 reset, closing
+        repeats, max_ack_delay timing and NO_VIABLE_PATH in `quic_streams_test`,
+        `quic_paths_test` and `quic_timing_test`.
   - [ ] Recovery and congestion control (RFC 9002): RTT, loss detection, PTO, NewReno,
         persistent congestion; matrix `rfc9002.md`. CUBIC not offered (tcp's is not
-        shareable, decision 0063). partial: a time-threshold loss, the PTO reset rules
-        and the client's anti-deadlock probe are untested in the connection
-        (`rfc9002.md` rows 6, 8, 10).
+        shareable, decision 0063). A time-threshold loss, the PTO reset rules and the
+        client's anti-deadlock probe are tested in the connection (`quic_timing_test`,
+        `quic_handshake_test`; rows 6, 10 met).
+    - [ ] Row 8: no 1-RTT PTO before the handshake is confirmed is implemented
+          (`set_loss_timer`'s `if (!confirmed_) break;`) but no test sees it: a client's
+          Finished stays in flight until confirmation and arms an earlier Handshake PTO,
+          and a server is confirmed when it completes. A test needs a client whose
+          Handshake space has nothing in flight while 1-RTT data is (the server's ACK of
+          the Finished lost, HANDSHAKE_DONE late), on the harness's tap.
+    - [ ] Row 2: no RTT sample when the largest acknowledged packet was ACK-only (not
+          recorded), though an older newly acknowledged packet elicited one (RFC 9002
+          5.1 takes the sample): fewer samples, none wrong (README, Known hazards).
+          Recording ACK-only packets' send times would close it.
   - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
@@ -309,8 +322,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             change (the lead, 2026-12-24): not applicable, 0-RTT is not offered
             (`libraries/net/quic/README.md`, "Not supported", line 140). The
             alternative was 0-RTT itself, a feature outside M5.
-      - [ ] A refused QUIC connection (every slot live) gets no CONNECTION_CLOSE with
-            CONNECTION_REFUSED (RFC 9000 5.2.2, a SHOULD): the endpoint stays silent.
+      - [x] A refused QUIC connection (every slot live, or refused by the TLS factory)
+            gets an Initial with CONNECTION_CLOSE and CONNECTION_REFUSED (RFC 9000
+            5.2.2), unpadded, so within 3x (`endpoint::refusal`; `quic_endpoint_test`,
+            "a refused client gets CONNECTION_REFUSED in an Initial, within 3x
+            (5.2.2)"; matrix `rfc9000.md` row 18a). An endpoint that never fills its
+            slots links it but never runs it: hello_web's .text grew 2352 bytes on
+            kvm-x86_64 and 2048 on qemu-aarch64 for the batch, `endpoint::refusal`
+            1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
@@ -351,7 +370,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         `research/protocols/compliance/surveys/rfc9113.md` (HTTP/2 and HPACK: RFC 9113's
         changes, nghttp2, h2o; 152 rows, 122 covered, 25 open, 5 not supported),
         `surveys/rfc9000.md` (QUIC, RFC 9000 to 9002: quiche, quinn, ngtcp2, msquic,
-        quic-go; 219 rows, 153 covered, 52 open, 14 not supported) and
+        quic-go; 219 rows, 201 covered, 1 open, 17 not supported) and
         `surveys/rfc9114.md` (HTTP/3 and QPACK: nghttp3, quiche's h3, qifs, h3spec's
         case list; 159 rows, 112 covered, 37 open, 10 not supported).
     - [ ] Test batch: the untested rows whose behaviour the code appears to implement
@@ -369,6 +388,20 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           (handshake, Retry, Version Negotiation, key update), 25, 163 to 166, 168, 169,
           174, 178, 209, 217 (ACK and recovery timing, on the virtual clock) and 191, 197,
           202 to 204 (migration).
+      - [x] The `rfc9000.md` rows: each covered by a case of `quic_streams_test`,
+            `quic_handshake_test`, `quic_paths_test`, `quic_timing_test`,
+            `quic_codec_test` or `quic_misbehaviour_test` (cited in the survey), but 178
+            (below). Six failed and were fixed: 137 (a reset or fully read stream's
+            final size could change), 94 (a ClientHello that failed to build sent a
+            CONNECTION_CLOSE), 119 (a server answered its client's stateless reset with
+            one of its own), 204 (the previous path was not validated, RFC 9000 9.3.3),
+            35 (the side that followed a key update could start one at once, RFC 9001
+            6.1), and a repeated RESET_STREAM was told to the application twice. 149
+            gives the credit back at the peer's RESET_STREAM, not at our STOP_SENDING;
+            174 takes no sample when the largest acknowledged was ACK-only (`rfc9002.md`
+            row 2, above); 166 is listed as not supported (13.2.4's "could").
+      - [ ] `rfc9000.md` row 178: its PTO-per-space and reset parts are covered; no
+            1-RTT PTO before confirmation is the Recovery item's row 8 sub-item above.
     - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
           makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
           with a method other than OPTIONS is not refused), 109 (`:authority` with
@@ -384,13 +417,22 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
           (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
           offered nor listed): each built or listed in its README's Not supported.
+      - [x] `rfc9000.md` 162 and 184 are listed in quic's README's Not supported (MAYs:
+            an ACK of a packet never sent is still PROTOCOL_VIOLATION; the window stays
+            reduced after a spurious loss); 210 is built as `connection::ping()`, driven
+            by the application's timer ("quic idle: a keep-alive PING keeps a quiet
+            connection open (10.1.2)"). The alternative, a config keep-alive interval,
+            would put a timer and its field in every connection.
     - [ ] Matrix rows the surveys contradict: `rfc9114.md` (the matrix) row 10 claims
           leading and trailing whitespace in values covered, but its cited case sends
           only LF; row 15, CONNECT (above).
     - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
           and the error files; the qpack-02, -03 and -06 directories are not run.
-    - [ ] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158) also cite `quic_h3spec` from
-          h3spec's case list, not from its output; each has a unit case of its own.
+    - [x] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158), which cited `quic_h3spec`
+          from h3spec's case list, each have a unit case of their own (reserved bits of
+          each header form, empty Initial and Handshake packets, out-of-range parameters
+          at their edges, server-only parameters from a client, the CONNECTION_CLOSE's
+          frame type for unknown and forbidden frames).
   - [x] The QUIC interop runner, on a Docker image of a vtr endpoint, stays in M5 (decided
         by Claude under the owner's 2026-12-22 delegation, "make the best decisions for
         these three questions"; GAP-36 makes a protocol's known suites part of

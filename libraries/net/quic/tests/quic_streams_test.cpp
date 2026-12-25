@@ -119,8 +119,17 @@ TEST_CASE("quic streams: a repeated FIN or RESET_STREAM with the same final size
   e.to_server(stream_frame(4, 0, 10, true));
   e.to_server(stream_frame(4, 10, 0, true));
   CHECK(e.h.server.state() == conn_state::established);
+  const auto resets = [&] {
+    std::size_t n = 0;
+    for (const event& ev : events_of(e.h, e.h.server))
+      n += ev.kind == event_kind::stream_reset && ev.stream == 8 ? 1 : 0;
+    return n;
+  };
   e.to_server(frames([](writer& w) { write_reset_stream(w, 8, 1, 100); }));
+  CHECK_EQ(resets(), 1u);
+  // The repeat is told to nobody: the application saw the reset once.
   e.to_server(frames([](writer& w) { write_reset_stream(w, 8, 1, 100); }));
+  CHECK_EQ(resets(), 0u);
   CHECK(e.h.server.state() == conn_state::established);
   CHECK_EQ(drain(e.h.server, 4), 10u);
 }
@@ -252,11 +261,15 @@ TEST_CASE("quic streams: MAX_DATA or MAX_STREAM_DATA below the current limit is 
   REQUIRE(e.h.settle(time::milliseconds(100)));
   REQUIRE(s.add.empty());
   CHECK(e.h.client.state() == conn_state::established);
-  // The client still sends past 10 bytes on stream 0.
+  // The client still sends past 10 bytes on stream 0, never blocked.
+  auto up = sniff(e, dir::to_server);
+  e.h.tap = std::ref(up);
   const auto data = pattern(3000);
   transfer t{e.h.client, e.h.server, 0, data};
   REQUIRE(e.h.run_until([&] { return t.pump(); }, time::seconds(5)));
   CHECK(t.got == data);
+  CHECK(up.of(frame_type::data_blocked).empty());
+  CHECK(up.of(frame_type::stream_data_blocked).empty());
 }
 
 TEST_CASE("quic streams: MAX_STREAMS below the current limit is ignored") {
@@ -470,6 +483,11 @@ TEST_CASE("quic streams: Retire Prior To retires the older IDs, also when frames
   token.fill(std::byte{1});
   e.to_client(
       frames([&](writer& w) { write_new_connection_id(w, 1, 0, hex("0101010101010101"), token); }));
+  CHECK(e.h.client.state() == conn_state::established);
+  // Sequence 6 makes four live IDs (3 to 6), the limit: sequence 1 holds none of them.
+  token.fill(std::byte{6});
+  e.to_client(
+      frames([&](writer& w) { write_new_connection_id(w, 6, 3, hex("0606060606060606"), token); }));
   CHECK(e.h.client.state() == conn_state::established);
   REQUIRE(e.h.settle(time::milliseconds(100)));
   std::vector<std::uint64_t> retired;

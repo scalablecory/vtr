@@ -823,12 +823,12 @@ private:
   bool read_phase_ = false, write_phase_ = false; // the key phase bits in use
   std::uint64_t phase_first_pn_ = 0;              // first PN received in the current read phase
   instant prev_read_expiry_ = instant::max();     // prev_read_ is dropped then (3 PTO)
-  bool update_unacked_ = false;                   // we updated and no ACK for the new phase yet
-  std::uint64_t phase_start_pn_ = 0;              // first PN we sent in the current write phase
-  std::uint64_t packets_in_phase_ = 0;            // sent with the current write key (the limit)
-  bool peer_update_unconfirmed_ = false;          // the peer updated; we have not acked it yet
-  std::uint64_t peer_update_pn_ = 0;              // the first packet in the peer's new phase
-  std::uint64_t auth_failures_ = 0;               // packets that failed authentication (the limit)
+  bool update_unacked_ = false;          // a phase began (ours or the peer's): no ACK in it yet
+  std::uint64_t phase_start_pn_ = 0;     // first PN we sent in the current write phase
+  std::uint64_t packets_in_phase_ = 0;   // sent with the current write key (the limit)
+  bool peer_update_unconfirmed_ = false; // the peer updated; we have not acked it yet
+  std::uint64_t peer_update_pn_ = 0;     // the first packet in the peer's new phase
+  std::uint64_t auth_failures_ = 0;      // packets that failed authentication (the limit)
   // Client: first Handshake packet built; discard_initial_after_ then drops Initial once
   // the datagram is sent (4.9.1).
   bool sent_handshake_ = false;
