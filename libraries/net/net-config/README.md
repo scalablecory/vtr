@@ -106,10 +106,10 @@ knows, unless the program names another allocator. Nothing else is allocated.
 Frames on x86-64, in bytes, by `tools/frames/frames.py`, GCC 14 (debug) and then Clang 20
 (optimized, which puts callees into their caller): `wait_for_address` 200 and 160,
 `wait_for_change` 392 and 352, both until they return, and one of `io::within` with a limit;
-`run` of `leased_address` 104 and 440, of `any_address` 176 and 1432, of `any_address6` 112
+`run` of `leased_address` 104 and 432, of `any_address` 176 and 1432, of `any_address6` 112
 and 232, beside those of the clients, which their READMEs give. `wait_for_name` 216 and
 168, `find` 1312 and 712, `next` 976 and 944; `run` of `machine_name` 232 and 1208, beside
-the responder's, of `service_browser` 528 and 264, and of `lone_service_browser` 168 and
+the responder's, of `service_browser` 536 and 264, and of `lone_service_browser` 168 and
 1064 with another of 760 and 408 for what it hears.
 
 ## Known hazards
