@@ -63,9 +63,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
 - Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
-- Skips expected here: `exfat_test`, `exfat_check_test` (no exfatprogs), the
-  `hello_web*_qemu` boots (no curl with HTTP/3), `dns_linux_test` on linux-aarch64 (no
-  io_uring). Read the log to see that a skip is one of these.
+- Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
+  from failures.
 
 ## Before you start
 

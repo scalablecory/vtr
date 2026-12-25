@@ -2621,6 +2621,14 @@ Done:
 
 Done:
 
+- [x] **N67.** `tools/merge.py` merges a worker's branch in four steps, `start`, `check`,
+  `tests` and `push`, where the lead gave about ten commands. Merging 13c362dd5 into the
+  first parent of 7d1b8b2f8 again took 9 s: three generated files conflicted and were
+  regenerated, and the tree differs from the lead's merge only in `plan/claims.md` and the
+  Windows PC's notes, which the lead edits by hand. `check` took 33 s. A ratchet file in
+  conflict still needs a hand. The skips known on a machine are data,
+  `tools/known_skips.json`. (The Windows PC's lead, 2026-12-25; the owner had asked for
+  "ways to reduce the amount you repeat yourself to sub-agents", 2026-12-24.)
 - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
   `DEBUGINFOD_URLS`, with a test each (2026-12-22).
 - [x] `frames.py check --propose`, `list --instances`, `list --nested`, `elided`,
