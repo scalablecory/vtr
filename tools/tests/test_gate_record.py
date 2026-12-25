@@ -1,0 +1,405 @@
+"""tools/gate_record.py and what `check.py gate` does with it: a component is not tested again
+while everything its tests were built from is the same, the time a gate says it will take, the
+files its formatter rewrote and the skips known on a machine, both on its last line. On a small
+repository with a real ninja and ctest. Mutations: tools/tests/gate_record_mutations.json."""
+import argparse
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check  # noqa: E402
+import gate  # noqa: E402
+import gate_fakes  # noqa: E402
+import gate_progress  # noqa: E402
+import gate_record  # noqa: E402
+
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
+Memory = gate.Memory
+A, B, C, S = ('libraries/core/' + n for n in 'abcs')
+FILES = {
+    '.gitignore': 'build/\n*.local\n',
+    'README.md': 'words\n',
+    'plan/tools.md': 'words\n',
+    'tools/t.py': 'x = 1\n',
+    'cmake/vtr.cmake': '# helpers\n',
+    A + '/CMakeLists.txt': 'vtr_library(NAME a)\n',
+    A + '/tests/a_test.cpp': 'int a;\n',
+    A + '/tests/run.py': 'DATA = "%s/data.txt"\n' % S,
+    A + '/benchmarks/a_bench.cpp': 'int bench;\n',
+    B + '/CMakeLists.txt': 'vtr_library(NAME b)\n',
+    B + '/include/b.hpp': 'int b;\n',
+    C + '/CMakeLists.txt': 'vtr_library(NAME c)\n',
+    C + '/src/c.cpp': 'int c;\n',
+    S + '/CMakeLists.txt': 'vtr_library(NAME s)\n',
+    S + '/data.txt': 'data\n',
+}
+NINJA = '''rule cc
+  command = cp $in $out && echo "$out: $in $more" > $out.d
+  depfile = $out.d
+  deps = gcc
+rule link
+  command = cat $in > $out
+build vtr/a/a_test.o: cc ROOT/libraries/core/a/tests/a_test.cpp
+  more = ROOT/libraries/core/b/include/b.hpp
+build vtr/a/a_bench.o: cc ROOT/libraries/core/a/benchmarks/a_bench.cpp
+  more = ROOT/libraries/core/c/src/c.cpp
+build a_test: link vtr/a/a_test.o
+build a_bench: link vtr/a/a_bench.o
+build vtr/a/all: phony a_test a_bench
+'''
+
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = os.path.realpath(d.name)
+        for path, text in FILES.items():
+            self.write(path, text)
+        self.build = self.root + '/build/p'
+        self.write('build/p/build.ninja', NINJA.replace('ROOT', self.root))
+        self.write('build/p/CTestTestfile.cmake',
+                   'add_test(a_test "/bin/sh" "%s/vtr/a/a_test")\n'
+                   'add_test(other "/bin/sh" "--data=%s/%s/x")\n' % (
+                       self.build, self.root, C))
+        self.run_('git', 'init', '-q')
+        self.run_('git', 'add', '-A')
+        self.run_('ninja', '-C', 'build/p', 'a_test')
+
+    def write(self, path, text):
+        p = Path(self.root, path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def run_(self, *cmd):
+        subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, check=True)
+
+    def tree(self):
+        return gate_record.Tree(self.root, {'a': A, 'b': B, 'c': C, 's': S})
+
+
+class WhatAComponentIsBuiltFrom(Repository):
+    def of(self, *tests, whole=None):
+        return self.tree().of_build(self.build, ['a_test'], tests, whole)
+
+    def test_the_directories_of_the_headers_its_objects_included(self):
+        self.assertEqual(self.of('a_test'), {A, B})
+
+    def test_what_the_commands_of_its_tests_name(self):
+        self.assertEqual(self.of('a_test', 'other'), {A, B, C})
+
+    def test_a_benchmark_counts_once_it_is_built_with_its_headers(self):
+        self.assertEqual(self.of('a_test', whole='vtr/a/all'), {A, B})
+        self.run_('ninja', '-C', 'build/p', 'a_bench')
+        self.assertEqual(self.of('a_test', whole='vtr/a/all'), {A, B, C})
+
+    def test_a_test_that_is_not_built_is_not_told(self):
+        with self.assertRaises(gate_record.proven.Unreadable):
+            self.tree().of_build(self.build, ['a_bench'])
+
+    def test_what_a_script_in_them_has_the_path_of(self):
+        self.assertEqual(self.tree().directories(A, {B}), [A, B, S])
+
+    def test_a_path_in_a_comment_of_a_script_does_not_count(self):
+        self.write(A + '/tests/run.py', '# see %s/data.txt\n' % S)
+        self.assertEqual(self.tree().directories(A, {B}), [A, B])
+
+
+class Digest(Repository):
+    DIRS = [A, B, S]
+
+    def changes(self, change):
+        before = self.tree().digest(self.DIRS)
+        self.assertEqual(before, self.tree().digest(self.DIRS))
+        change()
+        return self.tree().digest(self.DIRS) != before
+
+    def test_each_file_that_can_change_the_result_changes_it(self):
+        for path in (A + '/tests/a_test.cpp', B + '/include/b.hpp', S + '/data.txt',
+                     'tools/t.py', 'cmake/vtr.cmake', C + '/CMakeLists.txt',
+                     B + '/new.hpp', 'new.txt', B + '/ignored.local', 'tools/data.local'):
+            with self.subTest(path):
+                self.assertTrue(self.changes(lambda p=path: self.write(p, 'changed\n')))
+
+    def test_a_deleted_file_and_a_file_s_mode_change_it(self):
+        self.assertTrue(self.changes(lambda: os.chmod(self.root + '/tools/t.py', 0o755)))
+        self.assertTrue(self.changes(lambda: os.remove(self.root + '/' + S + '/data.txt')))
+
+    def test_another_component_and_the_documents_do_not(self):
+        for path in (C + '/src/c.cpp', 'plan/tools.md', 'README.md', C + '/x.local'):
+            with self.subTest(path):
+                self.assertFalse(self.changes(lambda p=path: self.write(p, 'changed\n')))
+
+    def test_the_machine_changes_it(self):
+        before = self.tree().digest(self.DIRS)
+        with patch.object(gate_record, 'machine', return_value=['another']):
+            self.assertNotEqual(self.tree().digest(self.DIRS), before)
+        now = gate_record.machine()
+        with patch.object(gate_record.shutil, 'which', return_value='/bin/sh'):
+            self.assertNotEqual(gate_record.machine(), now)
+
+
+class Passed(Repository):
+    NOW = 1_000_000
+
+    def record(self, **steps):
+        start = self.tree()
+        return gate_record.record(start, 'a', A, steps or {'tests p': {B}}, start, self.NOW)
+
+    def passed(self, steps=('tests p',), later=10, env=()):
+        return gate_record.passed(self.tree(), 'a', list(steps), self.NOW + later, dict(env))
+
+    def test_it_holds_until_a_file_changes(self):
+        self.assertIsNone(self.passed())
+        self.assertEqual(self.record(), ['tests p'])
+        self.assertIsNotNone(self.passed())
+        self.write(C + '/src/c.cpp', 'changed\n')
+        self.assertIsNotNone(self.passed())
+        self.write(B + '/include/b.hpp', 'changed\n')
+        self.assertIsNone(self.passed())
+        self.write(B + '/include/b.hpp', FILES[B + '/include/b.hpp'])
+        self.assertIsNotNone(self.passed())
+
+    def test_every_step_must_have_passed(self):
+        self.record()
+        self.assertIsNone(self.passed(['tests p', 'standalone']))
+        self.assertIsNone(self.passed([]))
+        self.record(standalone={C})
+        self.assertIsNotNone(self.passed(['tests p', 'standalone']))
+        self.write(C + '/src/c.cpp', 'changed\n')
+        self.assertIsNone(self.passed(['tests p', 'standalone']))
+
+    def test_not_after_a_week_nor_in_ci(self):
+        self.record()
+        self.assertIsNotNone(self.passed(later=gate_record.A_WEEK - 1))
+        self.assertIsNone(self.passed(later=gate_record.A_WEEK))
+        self.assertIsNone(self.passed(env={'CI': 'true'}))
+        self.assertIsNone(self.passed(env={'GITHUB_ACTIONS': 'true'}))
+
+    def test_a_file_edited_while_the_gate_ran_leaves_no_record(self):
+        start = self.tree()
+        self.write(B + '/include/b.hpp', 'edited\n')
+        self.assertEqual(gate_record.record(self.tree(), 'a', A, {'tests p': {B}}, start,
+                                            self.NOW), [])
+        self.assertIsNone(self.passed())
+
+    def test_a_record_that_cannot_be_read_is_none(self):
+        self.record()
+        self.write('build/gate/passed.json', '{"a": ')
+        self.assertIsNone(self.passed())
+
+
+class Remembered(Repository):
+    """gate.Memory: which steps a component needs, and which passed."""
+
+    def memory(self, steps=(('tests', 'p'), ('release', None), ('standalone', None)),
+               why=None, force=False, interop='a reason', cdir=A):
+        for target, name, value in (
+                (gate, 'ROOT', self.root), (gate, 'changed_since_main', lambda *_: set()),
+                (gate, 'standalone_inputs', lambda *_: set()),
+                (gate.gate_reach, 'standalone_why', lambda *_: why),
+                (gate.gate_reach, 'interop_left_out', lambda *_: interop),
+                (check, 'components', lambda: [(n, 'libraries/core/' + n, [], n)
+                                               for n in 'abcs'])):
+            one = patch.object(target, name, value)
+            one.start()
+            self.addCleanup(one.stop)
+        return Memory({'a': list(steps)}, {'a': cdir}, force)
+
+    TESTS = {'tests p': ('build/p', ['a_test'], ['a_test'])}
+
+    def keep(self, memory, **more):
+        built = self.TESTS | more
+        memory.keep('a', {s: (os.path.join(self.root, b), t, n)
+                          for s, (b, t, n) in built.items()})
+
+    def test_what_passed_is_not_run_again(self):
+        memory = self.memory()
+        self.assertEqual(memory.unchanged(), {})
+        self.keep(memory)
+        self.assertEqual(list(memory.unchanged()), ['a'])
+        self.write(B + '/include/b.hpp', 'changed\n')
+        self.assertEqual(memory.unchanged(), {})
+
+    def test_a_standalone_build_that_would_run_must_have_passed(self):
+        self.keep(self.memory())
+        self.assertEqual(self.memory(why='a file changed').unchanged(), {})
+        self.assertEqual(self.memory(force=True).unchanged(), {})
+        memory = self.memory(why='a file changed')
+        self.keep(memory, standalone=('build/p', ['a_test'], []))
+        self.assertEqual(list(memory.unchanged()), ['a'])
+
+    def test_a_pass_without_the_interop_runner_s_cases_does_not_stand_for_them(self):
+        self.keep(self.memory())
+        self.assertEqual(self.memory(interop=None).unchanged(), {})
+
+    def test_a_step_whose_build_cannot_be_told_runs_again(self):
+        memory = self.memory()
+        memory.keep('a', {'tests p': (self.build, ['none'], ['a_test'])})
+        self.assertEqual(memory.unchanged(), {})
+
+    def test_what_changed_since_the_start_is_not_noted(self):
+        memory = self.memory()
+        self.write(B + '/include/b.hpp', 'edited\n')
+        self.keep(memory)
+        self.assertEqual(memory.unchanged(), {})
+
+
+class Estimate(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = d.name
+
+    def test_a_step_s_own_times_else_the_middle_one_of_its_kind(self):
+        for secs in (10, 30):
+            gate_record.took(self.root, [('tests p a', secs), ('deps', 100)])
+        gate_record.took(self.root, [('tests p b', 50), ('tests q b', 900)])
+        self.assertEqual(gate_record.estimate(self.root, ['tests p a']), (10, 30, []))
+        self.assertEqual(gate_record.estimate(self.root, ['tests p c', 'deps']),
+                         (130, 130, []))
+        self.assertEqual(gate_record.estimate(self.root, ['release a', 'link probe x', 'deps']),
+                         (100, 100, ['release a', 'link probe x']))
+
+    def test_the_last_times_are_kept(self):
+        for secs in range(1, 9):
+            gate_record.took(self.root, [('deps', secs)])
+        self.assertEqual(gate_record.estimate(self.root, ['deps']), (4, 8, []))
+
+    def test_the_line(self):
+        with patch.object(gate, 'ROOT', self.root):
+            self.assertIn('none, no step like these', gate.estimate_line(['deps']))
+            gate_record.took(self.root, [('deps', 1100), ('lint', 100)])
+            self.assertEqual(gate.estimate_line(['deps', 'lint']),
+                             'estimate: 20 min 00 s to 20 min 00 s for 2 steps')
+            gate_record.took(self.root, [('precheck', 1)])
+            self.assertEqual(
+                gate.estimate_line(['deps', 'lint', 'precheck', 'release a']),
+                'estimate: 20 min 01 s to 20 min 01 s for 4 steps, and release a, never timed '
+                'here; over the 20 minutes of the end of a batch: give it fewer components a '
+                'call')
+
+
+class Gate(gate_fakes.Alone):
+    """cmd_gate with fakes for its steps: what is left out, and its last line."""
+
+    OUT = {'pass': '1/1 Test #1: x ....   Passed    0.50 sec\n100% tests passed, 0 tests '
+                   'failed out of 1\n',
+           'known': '    Start 1: x\n1: SKIP: no fork\n1/1 Test #1: x ...***Skipped   0.50 sec\n'
+                    '100% tests passed, 0 tests failed out of 1\n',
+           'new': '    Start 1: x\n1: SKIP: no spoon\n1/1 Test #1: x ...***Skipped   0.50 sec\n'
+                  '100% tests passed, 0 tests failed out of 1\n'}
+
+    def gate(self, ctest='pass', same=(), ids=None, **kw):
+        args = argparse.Namespace(component='a,b', presets='p', base='main', no_fix=False,
+                                  only=None, keep_going=False)
+        vars(args).update(kw)
+        self.tested, self.kept = [], {}
+        self.memory = MagicMock()
+        self.memory.unchanged.side_effect = [dict.fromkeys(s, 'Mon 10:00') for s in same]
+        self.memory.keep.side_effect = lambda n, built: self.kept.update({n: list(built)})
+        gate.Memory.return_value = self.memory
+        gate.file_ids.side_effect = ids
+
+        def run(cmd, log, **_):
+            if cmd[0] == 'ctest':
+                return 0, self.OUT[ctest], 1.0
+            return 0, '', 0.0
+
+        def tests(preset, name, **_):
+            self.tested.append(name)
+            return [('x', '/b/x', [])], True
+        out = io.StringIO()
+        known = [{'test': '.', 'reason': 'no fork', 'why': 'no fork on this machine'}]
+        with patch.object(check, 'cmd_lint', return_value=0), \
+                patch.object(check, 'component_dir', side_effect=lambda n: 'examples/' + n), \
+                patch.object(gate, 'gate_script', return_value=True), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'hosted_components', return_value=set()), \
+                patch.object(check, 'component_tests', side_effect=tests), \
+                patch.object(check, 'build', return_value=True), \
+                patch.object(check, 'run', side_effect=run), \
+                patch.object(gate, 'changed_since_main', return_value=set()), \
+                patch.object(gate.known_skips, 'here', return_value=known), \
+                contextlib.redirect_stdout(out):
+            status = gate.cmd_gate(args)
+        return status, out.getvalue().splitlines()
+
+    def test_what_passed_on_these_files_is_not_tested_and_a_line_says_so(self):
+        status, out = self.gate(same=[['a']])
+        self.assertEqual((status, self.tested, self.kept), (0, ['b'], {'b': ['tests p']}))
+        self.assertIn('[skip] a: its tests passed Mon 10:00 on these same files, and nothing '
+                      'else they are built from changed since (--again runs them)', out)
+        self.assertIn('all steps passed', out[-1])
+        self.assertTrue(any('tests p b (step 4 of 4' in line for line in out), out)
+        # Its release check still ran, with precheck's.
+        self.assertEqual(self.prechecks.call_args.args[0], ['a', 'b'])
+
+    def test_again_runs_them_and_only_some_steps_ask_no_record(self):
+        self.gate(same=[['a']], again=True)
+        self.assertEqual((self.tested, list(self.kept)), (['a', 'b'], ['a', 'b']))
+        self.gate(same=[['a']], only='tests')
+        self.assertEqual((self.tested, self.kept), (['a', 'b'], {}))
+
+    def test_a_failed_step_is_not_noted(self):
+        self.gate('new', same=[[]])
+        self.assertEqual(self.kept, {'a': [], 'b': []})
+
+    def test_what_the_formatter_rewrote_is_tested_again_and_named_on_the_last_line(self):
+        status, out = self.gate(same=[['a', 'b'], ['b']], ids=[
+            {'x.cpp': 1, 'y.cpp': 1}, {'x.cpp': 2, 'y.cpp': 1}])
+        self.assertEqual((status, self.tested), (0, ['a']))
+        self.assertTrue(out[-1].endswith('; its formatter rewrote x.cpp: read and commit them'))
+        self.assertTrue(any('tests p a (step 4 of 4' in line for line in out), out)
+        self.assertNotIn('rewrote', self.gate(same=[[]])[1][-1])
+
+    def test_a_gate_that_failed_only_by_known_skips_says_so_and_fails(self):
+        status, out = self.gate('known', same=[[]])
+        self.assertEqual((status, out[-1]), (1, (
+            'gate a,b: FAILED only by skips known on this machine: x (no fork on this machine); '
+            'every other test passed')))
+
+    def test_a_skip_that_is_not_known_is_named_with_its_reason(self):
+        status, out = self.gate('new', same=[[]])
+        self.assertEqual((status, out[-1]), (1, (
+            'gate a,b: FAILED only by skips, and these are not known here: x (no spoon)')))
+
+    def test_another_failure_beside_the_skips_is_a_failure(self):
+        with patch.object(gate, 'gate_component', side_effect=self.fails):
+            status, out = self.gate('known', same=[[]])
+        self.assertEqual((status, out[-1]), (1, 'gate a,b: FAILED'))
+
+    @staticmethod
+    def fails(n, cdir, presets, steps, force, failed, slowest, progress):
+        if n == 'a':
+            progress.skips.append(({'x': 'known'}, {}))
+        failed.append('tests p')
+        return False
+
+    def test_the_times_of_the_steps_that_passed_are_kept(self):
+        self.gate('new', same=[[]])
+        times = gate_record.load(gate.ROOT, 'times.json')
+        self.assertEqual(sorted(times), ['deps', 'lint', 'precheck'])
+        self.gate(same=[[]])
+        self.assertIn('tests p a', gate_record.load(gate.ROOT, 'times.json'))
+
+
+class Skips(unittest.TestCase):
+    def test_one_that_is_not_known_among_known_ones(self):
+        progress = gate_progress.Progress()
+        progress.skips = [({'x': 'no fork here'}, {}), ({}, {'y': []})]
+        self.assertEqual(progress.only_skips(), 'FAILED only by skips, and these are not known '
+                                                'here: y (it does not say why)')
+
+
+if __name__ == '__main__':
+    unittest.main()

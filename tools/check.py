@@ -16,7 +16,8 @@
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
-                       [-k] COMPONENT[,COMPONENT...] all new-library gates for each component
+                       [--again] [-k] COMPONENT[,COMPONENT...]
+                                                     all new-library gates for each component
                                                      (lint, deps and the link probe once)
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
@@ -79,12 +80,18 @@ least": a preset that does not compile some of the sources, or is not configured
 header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
-formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
-editing it. It then runs `ci.sh deps`, before any build. A `[run]` line says when each step
-starts. The gate stops when lint or deps fails and at the first configure or build that
-fails, and its last lines then name the steps that did NOT RUN; `-k` (`--keep-going`) runs
-every step whatever fails. A failed test or release check stops nothing. It ends with the
-build and test time of each preset and its slowest steps. Its
+first says how long it will take, by the last times of its steps in this checkout. It then runs
+what `precheck` does, with the formatting of the changed files (`--no-fix` only checks them; its
+last line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`,
+before any test. A `[run]` line says when each step starts. The gate stops when one of these fails
+and at the first configure or build that fails, and its last lines then name the steps that did NOT
+RUN; `-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops
+nothing. A component whose tests passed before on the very same files, with all that they were built
+from, the tools and the compilers, is not tested again and a line says so; `--again` tests it
+(tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
+skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It ends
+with the build and test time of each preset and its slowest steps, and marks each test of a minute
+or more. Its
 standalone step builds and tests the component alone, and is skipped when no file of the component,
 no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
 since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
@@ -206,6 +213,16 @@ def report(ok, what, secs, log, excerpt=()):
         for line in excerpt:
             print('    ' + line)
         print('    log: ' + os.path.relpath(log, ROOT))
+
+
+# Seconds from which a test is a defect to fix (CLAUDE.md, "Three tiers").
+SLOW = 60
+
+
+def slow_note(tests):
+    """The line that marks tests of a minute or more: [(seconds, name)]."""
+    return '[note] over a minute, which is a defect to fix (shrink or split it): ' + ', '.join(
+        '%s %.0f s' % (name, secs) for secs, name in tests)
 
 
 def compiler_errors(out, limit=6):
@@ -1080,6 +1097,8 @@ def report_test(args, preset, name, what, got, st, out, secs, log):
                [l.strip() for l in out.splitlines() if SKIP_RX.search(l)][:5])
     else:
         report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
+    if secs >= SLOW:
+        print(slow_note([(secs, '%s %s' % (preset, name))]))
 
 
 def repeat_one_test(args, preset, build_dir, name, command, props):
@@ -1316,6 +1335,10 @@ def cmd_lint(args):
     base = args.base or getattr(args, 'changed', None)
     picked = args.files or (all_sources() if args.all else changed_files(base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    if getattr(args, 'tidy_only', False):  # the gate's precheck passed all the rest
+        if not files:
+            print('[ok] lint: no changed C++ sources')
+        return 0 if lint_tidy(files) else 1
     checked = [f for f in picked if source_lint.lintable(f)]
     specs_ok = check_touched_specs(picked)
     specs_ok &= lint_python([f for f in picked if f.endswith('.py')], base)
@@ -1357,19 +1380,24 @@ def cmd_lint(args):
     ok &= lint_source(checked)
     if getattr(args, 'format_only', False):
         return 0 if ok else 1
+    return 0 if lint_tidy(files) and ok else 1
 
+
+def lint_tidy(files):
+    """clang-tidy on the translation units of `files`; True when it finds nothing."""
+    ok = True
     for preset, units in sorted(tidy_groups(tidy_units(files)).items()):
         if absent_here(preset):
             print('[skip] tidy %s (%d translation units): its headers are not on this machine' %
                   (preset, len(units)))
             continue
         if not ensure_configured(preset):
-            return 1
+            return False
         # clang-tidy needs only the compile database, current with the CMake files: no
         # module scanning (cmake/vtr.cmake), so no module map to build first. Regenerating
         # build.ninja reruns CMake when a CMake file changed, and builds nothing else.
         if not build(preset, ['build.ninja']):
-            return 1
+            return False
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
         st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
                                      gcc_cross_tidy_args(preset), units, log)
@@ -1386,7 +1414,7 @@ def cmd_lint(args):
             '' if preset == 'linux-clang' else preset + ' ', len(units)), secs, log,
                excerpt or out.splitlines()[-10:])
         ok &= not failed
-    return 0 if ok else 1
+    return ok
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1637,6 +1665,8 @@ def main():
     g.add_argument('--standalone', action='store_true',
                    help='run the standalone build even when nothing of the component, nor '
                         "what its configure reads, changed since main's merge base")
+    g.add_argument('--again', action='store_true',
+                   help='run the tests of a component even when they passed on these same files')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
                          'that need no test')
     pre.add_argument('component', help='directory name; several separated by commas')

@@ -11,8 +11,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check
 import gate
+import gate_fakes
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 
@@ -140,7 +142,7 @@ class TidyBuildsNothing(unittest.TestCase):
         build.assert_called_once_with('linux-clang', ['build.ninja'])
 
 
-class GateRunsDepsFirst(unittest.TestCase):
+class GateRunsDepsFirst(gate_fakes.Alone):
     """`check.py gate` runs `ci.sh deps` before any configure or build and stops when it
     fails (a stale check once failed five gates at their end, after every build)."""
 
@@ -210,7 +212,7 @@ class GateBinary(unittest.TestCase):
         self.assertIsNone(check.gate_binary(['/usr/bin/python3', 'x.py'], props, self.PREFIX))
 
 
-class GateSeveral(unittest.TestCase):
+class GateSeveral(gate_fakes.Alone):
     """`check.py gate A,B`: lint, deps and the freestanding link probe once, each
     component's own steps for each, and a verdict per component."""
 
@@ -253,7 +255,8 @@ class GateSeveral(unittest.TestCase):
                          ['release core', 'release tcp', 'release m1'])
         self.assertIn('standalone configure tcp', labels)
         probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
-        self.assertEqual(len(probes), 5)  # one per freestanding preset, not per component
+        # One per freestanding preset that precheck left, not one per component.
+        self.assertEqual(len(probes), 3)
         self.assertIn('no ctest tests built under vtr/tcp', out)
 
     def test_a_verdict_per_component_and_one_failure_fails_all(self):

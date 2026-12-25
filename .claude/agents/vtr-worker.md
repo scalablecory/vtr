@@ -32,8 +32,8 @@ the lead's messages are lost with it. This file stays.
   With more than four, gate each group as it is finished with `--only lint,tests,release`,
   and in the closing call whatever changed since. A component in which only `testing/`
   changed: `--only lint,release`, and its tests on one compiler.
-- **`check.py precheck NAME` before every gate** (under a minute), and the gate's presets
-  built side by side first: small failures then cost no second gate.
+- **The gate's presets are built side by side** before it. It runs `precheck`'s checks
+  first, says how long it will take, and tests no component twice on the same files.
 - **Early checks:** `check.py gate NAME --only lint` after a component's first code
   commit. In the commit that changes a public template: its `_frames` test, and
   `freestanding_link_probe` on a 32-bit and a 64-bit preset.
@@ -466,10 +466,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   component-wide C++ tidy; the final complete gate is still required. The standalone step
   runs when a file of the component, a CMake file it reads or a tool its build runs
   changed since main (`--standalone` forces it); when it is skipped although a required
-  library changed, the output names the cheaper check. Before the first gate,
-  `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
-  item is gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its
-  log), not only its last lines, and fix them all before the next run.
+  library changed, the output names the cheaper check. While a batch is open,
+  `check.py gate --changed`; a finished item is gated by name. Read a failed gate's every
+  `[FAIL]` line (`grep -n FAIL` on its log), not only its last lines, and fix them all
+  before the next run.
 
 ## Before you report
 

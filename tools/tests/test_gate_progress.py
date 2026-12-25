@@ -12,9 +12,11 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import ctest_out  # noqa: E402
 import gate  # noqa: E402
+import gate_fakes  # noqa: E402
 import gate_progress  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
@@ -25,7 +27,7 @@ FAILED = ('1/2 Test #1: a_test ....***Failed    0.50 sec\n50% tests passed, 1 te
           'of 2\n\nThe following tests FAILED:\n\t  1 - a_test (Failed)\n')
 
 
-class Gate(unittest.TestCase):
+class Gate(gate_fakes.Alone):
     """cmd_gate with every command a fake: `failing` names those that fail (`lint`, `deps`,
     a gate_script label, `build PRESET`, `configure PRESET`, `tests PRESET`)."""
 
@@ -68,7 +70,8 @@ class Gate(unittest.TestCase):
 
     TCP = ['build p1', 'tests p1', 'build p2', 'tests p2', 'release tcp',
            'standalone configure tcp', 'standalone build tcp', 'standalone tests tcp']
-    PROBES = ['build ' + p for p in gate.PROBE_PRESETS]
+    LEFT = [p for p in gate.PROBE_PRESETS if p not in gate.PROBE_32_BIT]  # by precheck
+    PROBES = ['build ' + p for p in LEFT]
 
     def test_a_passing_gate_runs_every_step_and_names_none_as_not_run(self):
         status, out = self.run_gate()
@@ -82,9 +85,26 @@ class Gate(unittest.TestCase):
         self.assertEqual(out[-3:], [
             'gate tcp: lint failed (shared by all)',
             'gate tcp: NOT RUN: deps, tests p1 tcp, tests p2 tcp, release tcp, standalone tcp, '
-            + ', '.join('link probe ' + p for p in gate.PROBE_PRESETS)
+            + ', '.join('link probe ' + p for p in self.LEFT)
             + ' (--keep-going runs every step, whatever fails)',
             'gate tcp: FAILED at lint; fix it and run the gate again'])
+
+    def test_what_precheck_finds_stops_it_before_clang_tidy(self):
+        self.prechecks.return_value = ['docs', 'link probe qemu-riscv32']
+        status, out = self.run_gate()
+        self.assertEqual((status, self.ran), (1, []))
+        self.assertIn('NOT RUN: lint, deps, tests p1 tcp', out[-2])
+        self.assertEqual(out[-1], 'gate tcp: FAILED at precheck (docs, link probe qemu-riscv32); '
+                                  'fix it and run the gate again')
+        # With --keep-going the rest runs, all five probes too, and the gate fails.
+        status, out = self.run_gate(keep_going=True)
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertIn('gate tcp: precheck failed (shared by all)', out)
+        self.assertEqual(self.ran[-5:], ['build ' + p for p in gate.PROBE_PRESETS])
+
+    def test_only_some_steps_run_no_precheck(self):
+        self.run_gate(only='lint')
+        self.prechecks.assert_not_called()
 
     def test_deps_stops_it_and_the_rest_is_named(self):
         status, out = self.run_gate('deps', only='deps,release')
@@ -116,11 +136,11 @@ class Gate(unittest.TestCase):
             self.assertIn('first failed build (standalone tcp)', out[-1])
         status, out = self.run_gate('build qemu-aarch64')
         self.assertEqual((status, self.ran[-1]), (1, 'build qemu-aarch64'))
-        self.assertIn('NOT RUN: link probe qemu-aarch64-kernel, link probe qemu-c', out[-2])
+        self.assertIn('NOT RUN: link probe qemu-aarch64-kernel (--keep', out[-2])
         self.assertIn('first failed build (the link probe on qemu-aarch64)', out[-1])
 
     def test_the_last_step_s_failure_leaves_nothing_to_name(self):
-        status, out = self.run_gate('build qemu-riscv32')
+        status, out = self.run_gate('build ' + self.LEFT[-1])
         self.assertEqual(status, 1)
         self.assertNotIn('NOT RUN', '\n'.join(out))
         self.assertIn('FAILED at', out[-1])
@@ -131,7 +151,7 @@ class Gate(unittest.TestCase):
             status, out = self.run_gate(one, keep_going=True)
             self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'), one)
             self.assertIn('build p2', self.ran)
-            self.assertEqual(self.ran[-1], 'build qemu-riscv32')
+            self.assertEqual(self.ran[-1], self.PROBES[-1])
         self.assertIn('gate tcp: deps failed (shared by all)',
                       self.run_gate('deps', keep_going=True)[1])
 
