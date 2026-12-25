@@ -11,15 +11,20 @@ namespace {
 constexpr std::size_t most_names = 512; // those beyond it are called "another function"
 constinit import_watch* armed = nullptr;
 constinit const char* names[most_names + 1]{};
+constinit thread_local bool in_audio_call = false; // on the thread that armed the watch
+constinit thread_local bool in_when_called = false;
 
+[[noreturn]] void end_with(const char* name) {
+  armed->disarm();
+  std::printf("the audio call must not call Windows, and it called %s\n",
+              name != nullptr ? name : "another function");
+  std::fflush(stdout);
+  std::_Exit(3);
+}
 // Stands in for the import at `Place`. It never returns, so its arguments do not matter.
 template <std::size_t Place>
 [[noreturn]] void called() {
-  armed->disarm();
-  std::printf("the audio call must not call Windows, and it called %s\n",
-              names[Place] != nullptr ? names[Place] : "another function");
-  std::fflush(stdout);
-  std::_Exit(3);
+  end_with(names[Place]);
 }
 template <std::size_t... Place>
 constexpr auto stand_ins(std::index_sequence<Place...>) {
@@ -27,6 +32,17 @@ constexpr auto stand_ins(std::index_sequence<Place...>) {
 }
 constexpr auto all_called = stand_ins(std::make_index_sequence<most_names + 1>());
 } // namespace
+
+std::function<void(const char*)> when_called;
+void called_through(const char* method) {
+  if (in_audio_call)
+    end_with(method);
+  if (!when_called || in_when_called)
+    return;
+  in_when_called = true;
+  when_called(method);
+  in_when_called = false;
+}
 
 import_watch::import_watch(HMODULE of) {
   auto* const base = reinterpret_cast<unsigned char*>(of);
@@ -60,6 +76,7 @@ void import_watch::arm() noexcept {
     names[place] = place < most_names ? all_[i].name : nullptr;
     *all_[i].place = reinterpret_cast<void*>(all_called[place]);
   }
+  in_audio_call = true;
 }
 void import_watch::disarm() noexcept {
   if (!std::exchange(armed_, false))
@@ -67,5 +84,6 @@ void import_watch::disarm() noexcept {
   for (const imported& each : all_)
     *each.place = each.function;
   armed = nullptr;
+  in_audio_call = false;
 }
 } // namespace vtr::audio_effect::testing

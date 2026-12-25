@@ -37,11 +37,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   block size in turn, as a wrapper's size is the compiler's); a `callback` whose table is
   full and cannot grow throws and asks nobody, and works again with memory; and a detached
   start whose starter's frame is refused says so, frees the task and calls no hook.
-- `coro_callback_test.cpp` (10 cases): an answer within `begin` and after it, without a
-  value, and one that can only be moved; a failure, with its kind; a second call; the undo
-  when the coroutine is destroyed, and none after an answer; a late call after the place
-  was given to another wait, which it does not reach; a `begin` that throws; 200 waits at
-  once; no allocation; and what is no `begin`.
+- `coro_callback_test.cpp` (12 cases): an answer within `begin` and after it, without a
+  value, one that can only be moved, and one whose constructor throws; a failure, with its
+  kind; a second call; the undo when the coroutine is destroyed, none after an answer, and
+  one whose move would throw; a late call after the place was given to another wait, which
+  it does not reach; a `begin` that throws; 200 waits at once; no allocation; and what is
+  no `begin`.
 - `coro_start_test.cpp` (7 cases): a task started and gone; the handler as a call that
   takes the exception and one that takes the pointer; the panics without one; the frame
   around the task refused; `fixed_frames` at its limits of number, size and alignment,

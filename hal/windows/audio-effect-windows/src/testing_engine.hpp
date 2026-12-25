@@ -48,7 +48,8 @@ struct engine::inside {
   windows::reference<IAudioProcessingObjectConfiguration> configuration;
   windows::reference<IAudioSystemEffects3> effects;
   windows::reference<IAudioProcessingObjectNotifications> notifications;
-  unsigned channels = 0; // of the sound that plays, or 0
-  HMODULE dll = nullptr; // to be let go of in the end, or null
+  unsigned channels = 0;    // of the sound that plays, or 0
+  unsigned most_frames = 0; // of a block of it
+  HMODULE dll = nullptr;    // to be let go of in the end, or null
 };
 } // namespace vtr::audio_effect::testing

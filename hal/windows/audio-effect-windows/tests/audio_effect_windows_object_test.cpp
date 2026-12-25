@@ -6,8 +6,12 @@
 // Behind vtr's, as they include windows.h:
 #include "../src/effect_object.hpp"
 #include "../src/testing_engine.hpp"
+#include <psapi.h>
 // Above, the order counts.
+#include <algorithm>
 #include <cmath>
+#include <functional>
+#include <future>
 #include <limits>
 #include <string_view>
 #include <thread>
@@ -21,19 +25,28 @@ namespace fake = vtr::audio_effect::testing;
 using fx::windows::reference;
 using namespace vtr::audio::literals;
 
-// A knob of each kind; a delay, by the limiter; one position in which it throws, and one that
-// no chain can have.
+// An effect of the program's own that changes nothing, and says where the last chain lies that
+// played it.
+struct here {
+  static inline void* last = nullptr;
+  void process(std::span<double>) noexcept { last = this; }
+};
+// A knob of each kind; a delay, by the limiter; one position in which it throws, one that no
+// chain can have, and a pitch that only some rates can have.
 struct tint {
   static constexpr fx::about about{
       .id = "0123abCD-4567-89ef-0011-223344556677", .name = "Tint \xc3\xa9", .maker = "Tests"};
   double louder = 6; // decibels
   bool thin = true;
-  static constexpr auto knobs = fx::knobs(&tint::louder, "louder", -12, 12, &tint::thin, "thin");
+  double at = 200; // Hz
+  static constexpr auto knobs =
+      fx::knobs(&tint::louder, "louder", -12, 12, &tint::thin, "thin", &tint::at, "at", 100, 40000);
   auto effects() const {
     if (louder == -12)
       throw 1; // NOLINT: whatever an effect's page may throw
-    return std::tuple{audio::high_pass(thin ? 200_Hz : 20_Hz), audio::gain(audio::decibels(louder)),
-                      audio::limiter{.ceiling = audio::decibels(louder == 11 ? 500 : 0)}};
+    return std::tuple{audio::high_pass(audio::hertz(thin ? at : 20)),
+                      audio::gain(audio::decibels(louder)),
+                      audio::limiter{.ceiling = audio::decibels(louder == 11 ? 500 : 0)}, here{}};
   }
 };
 constexpr GUID id{0x0123abcd, 0x4567, 0x89ef, {0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}};
@@ -72,6 +85,7 @@ struct media_type final : fake::counted<IAudioMediaType> {
   STDMETHODIMP IsCompressedFormat(BOOL*) override { return E_NOTIMPL; }
   STDMETHODIMP IsEqual(IAudioMediaType*, DWORD*) override { return E_NOTIMPL; }
   STDMETHODIMP_(const WAVEFORMATEX*) GetAudioFormat() override {
+    fake::called_through("GetAudioFormat");
     return none ? nullptr : &wave.Format;
   }
   STDMETHODIMP GetUncompressedAudioFormat(UNCOMPRESSEDAUDIOFORMAT*) override { return E_NOTIMPL; }
@@ -115,14 +129,34 @@ struct fixture {
     return got;
   }
   HRESULT unlock() { return face<IAudioProcessingObjectConfiguration>()->UnlockForProcess(); }
+  void registers() { // as Windows does it, which then would tell of changes
+    APO_NOTIFICATION_DESCRIPTOR* wanted = nullptr;
+    DWORD count = 0;
+    REQUIRE(face<IAudioProcessingObjectNotifications>()->GetApoNotificationRegistrationInfo(
+                &wanted, &count) == S_OK);
+    REQUIRE(count == 1);
+    wanted->audioSystemEffectsPropertyChange.device->Release();
+    CoTaskMemFree(wanted);
+  }
+  // Every audio call of these tests: one that calls Windows ends the program, unless another
+  // thread is at work in it.
+  bool watched = true;
+  void audio_call(APO_CONNECTION_PROPERTY& in, APO_CONNECTION_PROPERTY& out) {
+    static fake::import_watch watch(GetModuleHandleW(nullptr));
+    const auto rt = face<IAudioProcessingObjectRT>();
+    APO_CONNECTION_PROPERTY *a = &in, *b = &out;
+    if (watched)
+      watch.arm();
+    rt->APOProcess(1, &a, 1, &b);
+    watch.disarm();
+  }
   APO_BUFFER_FLAGS play(const float* in, float* out, std::size_t frames,
                         APO_BUFFER_FLAGS flags = BUFFER_VALID) {
     APO_CONNECTION_PROPERTY a{reinterpret_cast<UINT_PTR>(in), static_cast<UINT32>(frames), flags,
                               APO_CONNECTION_PROPERTY_SIGNATURE};
     APO_CONNECTION_PROPERTY b{reinterpret_cast<UINT_PTR>(out), 0, BUFFER_INVALID,
                               APO_CONNECTION_PROPERTY_SIGNATURE};
-    APO_CONNECTION_PROPERTY *pa = &a, *pb = &b;
-    face<IAudioProcessingObjectRT>()->APOProcess(1, &pa, 1, &pb);
+    audio_call(a, b);
     CHECK_EQ(b.u32ValidFrameCount, frames);
     return b.u32BufferFlags;
   }
@@ -393,13 +427,20 @@ TEST_CASE("object: float32 is taken, and offered in place of anything else") {
       CHECK(ask(&good, bad, &got) == APOERR_FORMAT_NOT_SUPPORTED);
       CHECK(got == nullptr);
     }
+    // Beside a side of integers, integers get the offer, and floats are what it would be.
+    REQUIRE(ask(&whole, &whole, &got) == S_FALSE);
+    CHECK(fx::windows::read_media_type(got) == *is);
+    got->Release();
     CHECK(ask(&whole, &good, &got) == APOERR_FORMAT_NOT_SUPPORTED);
     CHECK(ask(&none, &good, &got) == APOERR_FORMAT_NOT_SUPPORTED);
+    CHECK(ask(&none, &whole, &got) == APOERR_FORMAT_NOT_SUPPORTED);
+    media_type whole_faster(44100, 2, false);
+    CHECK(ask(&whole, &whole_faster, &got) == APOERR_FORMAT_NOT_SUPPORTED);
   }
 }
 
 TEST_CASE("object: the format that it offers answers as one of Windows' would") {
-  auto* const type = new fx::windows::float_media_type(
+  auto* const type = new (std::nothrow) fx::windows::float_media_type(
       {.rate = 44100, .channels = 6, .float32 = true, .speakers = 0x3f});
   BOOL compressed = TRUE;
   CHECK(type->IsCompressedFormat(&compressed) == S_OK);
@@ -496,7 +537,7 @@ TEST_CASE("object: blocks of every size, in one buffer or two, are the chain's b
     }
 }
 
-TEST_CASE("object: the delay is told while a format is locked, and time stamps go with it") {
+TEST_CASE("object: the delay is told while a format is locked") {
   fixture f;
   const auto apo = f.face<IAudioProcessingObject>();
   HNSTIME time = 7;
@@ -507,26 +548,35 @@ TEST_CASE("object: the delay is told while a format is locked, and time stamps g
   REQUIRE(f.lock() == S_OK);
   CHECK(apo->GetLatency(&time) == S_OK);
   CHECK_EQ(time, 18333); // 88 frames at 48000, in 100 ns
+  CHECK(f.unlock() == S_OK);
+  CHECK(apo->GetLatency(&time) == S_OK);
+  CHECK_EQ(time, 0);
+}
 
+TEST_CASE("object: time stamps go with the sound, earlier by the delay") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  REQUIRE(f.lock() == S_OK);
   LARGE_INTEGER second{};
   QueryPerformanceFrequency(&second);
   std::vector<float> block(960);
-  const auto stamped = [&](UINT32 in_kind, UINT32 out_kind) {
+  const auto stamped = [&](UINT32 in_kind, UINT32 out_kind, UINT64 when = 1'000'000'000) {
     APO_CONNECTION_PROPERTY_V2 a{
-        {reinterpret_cast<UINT_PTR>(block.data()), 480, BUFFER_VALID, in_kind}, 1'000'000'000};
+        {reinterpret_cast<UINT_PTR>(block.data()), 480, BUFFER_VALID, in_kind}, when};
     APO_CONNECTION_PROPERTY_V2 b{
         {reinterpret_cast<UINT_PTR>(block.data()), 0, BUFFER_VALID, out_kind}, 5};
-    APO_CONNECTION_PROPERTY *pa = &a.property, *pb = &b.property;
-    f.face<IAudioProcessingObjectRT>()->APOProcess(1, &pa, 1, &pb);
+    f.audio_call(a.property, b.property);
     return b.u64QPCTime;
   };
+  // A stamp that is smaller than the delay ends at 0.
+  for (const UINT64 early : {0, 1})
+    CHECK_EQ(
+        stamped(APO_CONNECTION_PROPERTY_V2_SIGNATURE, APO_CONNECTION_PROPERTY_V2_SIGNATURE, early),
+        0u);
   CHECK_EQ(stamped(APO_CONNECTION_PROPERTY_V2_SIGNATURE, APO_CONNECTION_PROPERTY_V2_SIGNATURE),
            1'000'000'000 - static_cast<std::uint64_t>(second.QuadPart) * late / 48000);
   CHECK_EQ(stamped(APO_CONNECTION_PROPERTY_SIGNATURE, APO_CONNECTION_PROPERTY_V2_SIGNATURE), 5u);
   CHECK_EQ(stamped(APO_CONNECTION_PROPERTY_V2_SIGNATURE, APO_CONNECTION_PROPERTY_SIGNATURE), 5u);
-  CHECK(f.unlock() == S_OK);
-  CHECK(apo->GetLatency(&time) == S_OK);
-  CHECK_EQ(time, 0);
 }
 
 TEST_CASE("object: silence gets the tail of the sound, and is silence again when it is over") {
@@ -852,6 +902,7 @@ TEST_CASE("object: everything is given back, in whatever order it goes") {
 
 TEST_CASE("object: knobs turn on another thread, also while a format is locked and unlocked") {
   fixture f;
+  f.watched = false; // the other thread calls Windows, as it may
   REQUIRE(f.initialize() == S_OK);
   std::atomic<bool> done{false};
   std::thread hand([&] {
@@ -883,6 +934,253 @@ TEST_CASE("object: knobs turn on another thread, also while a format is locked a
   CHECK_EQ(wrong, 0u);
   CHECK(most > 0.1F);
   CHECK(most <= 1.0F);
+}
+
+TEST_CASE("object: a format that it offered keeps the DLL, also when the effect is gone") {
+  IAudioMediaType* offered = nullptr;
+  {
+    fixture f;
+    media_type whole(48000, 2, false);
+    REQUIRE(f.face<IAudioProcessingObject>()->IsInputFormatSupported(nullptr, &whole, &offered) ==
+            S_FALSE);
+    f.object.inner = {};
+  }
+  CHECK(DllCanUnloadNow() == S_FALSE);
+  CHECK_EQ(offered->GetAudioFormat()->nChannels, 2);
+  CHECK_EQ(offered->Release(), 0u);
+  CHECK(DllCanUnloadNow() == S_OK);
+}
+
+namespace {
+// How many pages there are in the region of `at`, and how many of them Windows holds in memory.
+std::pair<std::size_t, std::size_t> pages_at(const void* at) {
+  MEMORY_BASIC_INFORMATION region{};
+  REQUIRE(VirtualQuery(at, &region, sizeof region) != 0);
+  std::pair<std::size_t, std::size_t> made{0, 0};
+  for (std::size_t offset = 0; offset < region.RegionSize; offset += 4096) {
+    PSAPI_WORKING_SET_EX_INFORMATION page{};
+    page.VirtualAddress = static_cast<char*>(region.BaseAddress) + offset;
+    REQUIRE(K32QueryWorkingSetEx(GetCurrentProcess(), &page, sizeof(page)) != 0);
+    ++made.first;
+    made.second += page.VirtualAttributes.Locked;
+  }
+  return made;
+}
+} // namespace
+
+TEST_CASE("object: what the audio call reads is locked in memory, the object and the chain") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  const auto rt = f.face<IAudioProcessingObjectRT>();
+  for (int again = 0; again < 2; ++again) {
+    CHECK_EQ(pages_at(rt.get()).second, 0u);
+    REQUIRE(f.lock() == S_OK);
+    std::vector<float> block(960);
+    f.play(block.data(), block.data(), 480);
+    const auto object = pages_at(rt.get()), chain = pages_at(here::last);
+    CHECK_EQ(object.first, 1u);
+    CHECK_EQ(object.second, 1u);
+    CHECK(chain.first >= sizeof(chain_of({})) / 4096);
+    CHECK_EQ(chain.second, chain.first);
+    CHECK(!f.logged("paged out"));
+    CHECK(f.unlock() == S_OK);
+  }
+  CHECK_EQ(pages_at(rt.get()).second, 0u);
+  // Also when the sound only passes.
+  REQUIRE(f.lock(48000, 16) == S_OK);
+  CHECK_EQ(pages_at(rt.get()).second, 1u);
+}
+
+namespace {
+// Sets the hook of the fakes for as long as it lives.
+struct at_each_call {
+  explicit at_each_call(std::function<void(const char*)> what) {
+    fake::when_called = std::move(what);
+  }
+  ~at_each_call() { fake::when_called = nullptr; }
+  at_each_call(const at_each_call&) = delete;
+};
+// Whether a call on another thread, which takes the object's lock and calls nobody, comes back.
+// The thread goes to `others`, to be joined when nothing is in its way any more.
+bool answers(IAudioProcessingObject* apo, std::vector<std::thread>& others) {
+  std::promise<void> done;
+  const auto through = done.get_future();
+  others.emplace_back([apo, done = std::move(done)]() mutable {
+    HNSTIME time = 0;
+    (void)apo->GetLatency(&time);
+    done.set_value();
+  });
+  return through.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+}
+} // namespace
+
+TEST_CASE("object: whatever it calls of the engine's, another call of it need not wait") {
+  fixture f;
+  std::vector<std::string> called, waited;
+  std::vector<std::thread> others;
+  {
+    const at_each_call hook([&, apo = f.face<IAudioProcessingObject>().get()](const char* method) {
+      called.emplace_back(method);
+      if (waited.empty() && !answers(apo, others))
+        waited.emplace_back(method);
+    });
+    CHECK(f.initialize() == S_OK);
+    CHECK(f.lock() == S_OK);
+    f.store(fx::windows::first_knob_key, 11.0); // which it cannot have, and logs
+    f.tell();
+    CHECK(f.unlock() == S_OK);
+    f.store(fx::windows::first_knob_key, -12.0); // there it throws
+    CHECK(f.lock() == S_OK);
+    CHECK(f.unlock() == S_OK);
+    CHECK(f.lock(48000, 16) == S_OK);
+    CHECK(f.unlock() == S_OK);
+    CHECK(f.face<IAudioSystemEffects3>()->SetAudioSystemEffectState(
+              id, AUDIO_SYSTEMEFFECT_STATE_OFF) == S_OK);
+    (void)f.shown();
+    f.device.store.closed = true;
+    f.tell();
+    f.device.store.closed = false;
+    f.registers();
+  }
+  for (auto& each : others)
+    each.join();
+  CHECK_EQ(waited.size(), 0u);
+  for (const char* method :
+       {"QueryService", "Item", "Activate", "OpenUserPropertyStore", "GetValue", "SetValue",
+        "Commit", "ApoLog", "GetAudioFormat", "AddRef"})
+    CHECK(std::ranges::find(called, method) != called.end());
+}
+
+TEST_CASE("object: of two reads of the store that overlap, the one that began last counts") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  int reads = 0;
+  {
+    // After the first read has seen "on", a program stores "off", and all of that is read
+    // before the first read goes on.
+    const at_each_call hook([&](const char* method) {
+      if (std::string_view(method) == "GetValue" && ++reads == 2) {
+        f.store(fx::windows::on_key, false);
+        f.tell();
+      }
+    });
+    f.tell();
+  }
+  CHECK(reads >= 2);
+  CHECK(f.shown() == std::tuple(false, false, true));
+}
+
+TEST_CASE("object: a program that stores while Windows' switch does has the last word") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  bool once = false;
+  f.device.store.changed = [&](const PROPERTYKEY&) { // within the switch's own commit
+    if (!std::exchange(once, true))
+      f.store(fx::windows::on_key, true);
+    f.tell();
+  };
+  CHECK(f.face<IAudioSystemEffects3>()->SetAudioSystemEffectState(
+            id, AUDIO_SYSTEMEFFECT_STATE_OFF) == S_OK);
+  f.device.store.changed = nullptr;
+  CHECK(once);
+  CHECK(f.device.store.value({id, fx::windows::on_key}).boolVal == VARIANT_TRUE);
+  CHECK(f.shown() == std::tuple(true, true, true));
+}
+
+TEST_CASE("object: what is stored before the registration, or before the lock, is what plays") {
+  const auto in = noise(960);
+  for (const bool registers : {true, false}) {
+    fixture f;
+    REQUIRE(f.initialize() == S_OK);
+    f.store(fx::windows::on_key, false); // and nobody tells of it
+    if (registers) {
+      f.registers();
+      CHECK(f.shown() == std::tuple(false, false, true));
+    } else {
+      REQUIRE(f.lock() == S_OK);
+      CHECK(f.shown() == std::tuple(false, false, true));
+      auto got = in;
+      got.resize(2 * (480 + late));
+      f.play(got.data(), got.data(), 480 + late);
+      // The sound as it came, later by the limiter's delay.
+      CHECK(std::equal(in.begin(), in.end(), got.begin() + 2 * late));
+    }
+  }
+}
+
+TEST_CASE("object: a knob that one rate cannot have plays at the next rate, as in a new object") {
+  const auto in = noise(2 * 960);
+  const auto first_block = [&](fixture& f) {
+    REQUIRE(f.lock(96000) == S_OK);
+    auto out = in;
+    f.play(out.data(), out.data(), 960);
+    return out;
+  };
+  fixture lived, fresh;
+  REQUIRE(lived.initialize() == S_OK);
+  REQUIRE(lived.lock(48000) == S_OK);
+  lived.store(fx::windows::first_knob_key + 2, 30000.0);
+  lived.tell();
+  CHECK(lived.logged("30000"));
+  CHECK(apart(settled(lived, in), settled({}, 1, in)) == 0.0F);
+  CHECK(lived.unlock() == S_OK);
+  lived.device.store.closed = true; // it still knows what was stored
+  const auto got = first_block(lived);
+  fresh.store(fx::windows::first_knob_key + 2, 30000.0);
+  REQUIRE(fresh.initialize() == S_OK);
+  CHECK(got == first_block(fresh));
+}
+
+TEST_CASE("object: more frames than were agreed are neither read, written nor reported") {
+  for (const unsigned channels : {2u, 16u}) {
+    fixture f;
+    REQUIRE(f.initialize() == S_OK);
+    media_type type(48000, channels);
+    REQUIRE(f.lock(type, type, 480, 500) == S_OK);
+    const auto in = noise(std::size_t{960} * channels);
+    std::vector<float> out(in.size(), 9.0F);
+    for (const auto flags : {BUFFER_VALID, BUFFER_SILENT}) {
+      APO_CONNECTION_PROPERTY a{reinterpret_cast<UINT_PTR>(in.data()), 960, flags,
+                                APO_CONNECTION_PROPERTY_SIGNATURE};
+      APO_CONNECTION_PROPERTY b{reinterpret_cast<UINT_PTR>(out.data()), 0, BUFFER_INVALID,
+                                APO_CONNECTION_PROPERTY_SIGNATURE};
+      f.audio_call(a, b);
+      CHECK_EQ(b.u32ValidFrameCount, 480u);
+      const auto agreed = out.begin() + std::ptrdiff_t{480} * channels;
+      CHECK(std::all_of(agreed, out.end(), [](float x) { return x == 9.0F; }));
+      CHECK(std::none_of(out.begin(), agreed, [](float x) { return x == 9.0F; }));
+    }
+  }
+}
+
+TEST_CASE("object: a switch that Windows shows as fixed is refused, and so is a third state") {
+  fixture f;
+  REQUIRE(f.initialize() == S_OK);
+  const auto effects = f.face<IAudioSystemEffects3>();
+  CHECK(effects->SetAudioSystemEffectState(id, static_cast<AUDIO_SYSTEMEFFECT_STATE>(2)) ==
+        E_INVALIDARG);
+  REQUIRE(f.lock(48000, 16) == S_OK);
+  CHECK(!std::get<2>(f.shown()));
+  for (const auto state : {AUDIO_SYSTEMEFFECT_STATE_ON, AUDIO_SYSTEMEFFECT_STATE_OFF})
+    CHECK(effects->SetAudioSystemEffectState(id, state) == HRESULT_FROM_WIN32(ERROR_INVALID_STATE));
+  CHECK(f.device.store.value({id, fx::windows::on_key}).vt == VT_EMPTY);
+  CHECK(f.unlock() == S_OK);
+  CHECK(f.shown() == std::tuple(true, true, true));
+}
+
+TEST_CASE("object: Reset leaves what plays as it is, with its tail") {
+  fixture f, steady;
+  for (fixture* each : {&f, &steady}) {
+    REQUIRE(each->initialize() == S_OK);
+    REQUIRE(each->lock() == S_OK);
+  }
+  for (int i = 0; i < 3; ++i) {
+    auto a = noise(960), b = a;
+    f.play(a.data(), a.data(), 480);
+    steady.play(b.data(), b.data(), 480);
+    CHECK(a == b);
+    CHECK(f.face<IAudioProcessingObject>()->Reset() == S_OK);
+  }
 }
 
 TEST_CASE("object: its memory is what the README says") {

@@ -1,6 +1,8 @@
 // An effect at work, on one thread (vtr/audio_effect/running.hpp).
 #include "fixture.hpp"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <new>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
@@ -203,6 +205,62 @@ TEST_CASE("running: an effect that throws while a knob is turned plays on as it 
   to.knobs.breaks = false;
   CHECK(!effect.turn(to));
   CHECK(peak(played(effect, in)) > 1.5F);
+}
+
+TEST_CASE("running: a sample far beyond any sound is silence, and all below it plays as it is") {
+  constexpr float most = fx::running<tint>::loudest;
+  const float beyond = std::nextafter(most, 100.0F);
+  auto in = noise(9600);
+  in[100] = most;
+  in[101] = -most;
+  auto want = in, got = in;
+  audio::chain itself{audio::stereo(48000), audio::high_pass(200_Hz), audio::gain(6_dB)};
+  itself.process(want);
+  fx::running<tint> plain(stereo);
+  CHECK(played(plain, got) == want); // bit for bit, also far above full scale
+  // What is beyond it, and what is no number.
+  for (const float bad : {beyond, -beyond, 1e30F, std::numeric_limits<float>::infinity(),
+                          std::numeric_limits<float>::quiet_NaN()}) {
+    auto hit = in, clean = in;
+    hit[2000] = bad;
+    clean[2000] = 0;
+    fx::running<tint> one(stereo), other(stereo);
+    CHECK(played(one, hit) == played(other, clean));
+  }
+}
+
+namespace {
+// Counts its chains, and beside it stands a knob.
+struct counts_starts {
+  static inline int starts = 0;
+  void start(double, unsigned) noexcept { ++starts; }
+  void process(std::span<double>) noexcept {}
+};
+struct counted {
+  static constexpr fx::about about{
+      .id = "00000000-0000-0000-0000-000000000004", .name = "Counted", .maker = "Tests"};
+  double louder = 0;
+  static constexpr auto knobs = fx::knobs(&counted::louder, "louder", 0, 12);
+  auto effects() const { return std::tuple{audio::gain(audio::decibels(louder)), counts_starts{}}; }
+};
+} // namespace
+
+TEST_CASE("running: only a knob that moves is tried on a chain of its own, not the strength") {
+  fx::running<counted> effect(stereo);
+  const int first = counts_starts::starts;
+  CHECK(!effect.turn({.strength = 0.5}));
+  CHECK(!effect.turn({.on = false}));
+  CHECK_EQ(counts_starts::starts, first); // so it needs no memory
+  std::vector<float> block(9600, 0.25F);
+  effect.process(block);
+  CHECK_EQ(block.back(), 0.25F);
+  CHECK(!effect.turn({.knobs = {.louder = 6}, .on = false}));
+  CHECK_EQ(counts_starts::starts, first + 1);
+  CHECK(!effect.turn({.knobs = {.louder = 6}}));
+  CHECK_EQ(counts_starts::starts, first + 1);
+  std::ranges::fill(block, 0.25F);
+  effect.process(block);
+  CHECK(std::abs(block.back() - 0.25F * 1.9953F) < 1e-3F);
 }
 
 TEST_CASE("running: a function of the program's own runs between parts that are turned") {

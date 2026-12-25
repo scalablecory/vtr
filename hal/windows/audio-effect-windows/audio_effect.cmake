@@ -28,11 +28,13 @@ function(vtr_audio_effect)
     target_link_libraries(${A_NAME} PRIVATE ${dt})
   endforeach()
   target_link_libraries(${A_NAME} PRIVATE vtr_warnings vtr_profile)
-  # The exports take the object's code out of the library. A DLL with a manifest inside does
-  # not load in the audio engine's process, by Microsoft's guide. After a relink the name is
-  # the same, with nothing in front.
+  # A DLL with a manifest inside does not load in the audio engine's process, by Microsoft's
+  # guide. It stands among the libraries because the last such option counts, and CMake writes
+  # its own /MANIFEST:EMBED behind the options. `testing::engine` refuses a DLL that has one.
+  target_link_libraries(${A_NAME} PRIVATE -Wl,/MANIFEST:NO)
+  # The exports take the object's code out of the library.
   # (LINKER: would take the comma for the end of an option.)
-  target_link_options(${A_NAME} PRIVATE LINKER:/MANIFEST:NO
+  target_link_options(${A_NAME} PRIVATE
     "SHELL:-Xlinker /EXPORT:DllGetClassObject,PRIVATE"
     "SHELL:-Xlinker /EXPORT:DllCanUnloadNow,PRIVATE")
   set_target_properties(${A_NAME} PROPERTIES PREFIX "")

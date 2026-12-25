@@ -1,11 +1,13 @@
-// Answers to two questions that counts raise: was it luck, and how sure is a share?
+// Answers to questions that counts raise: was it luck, how sure is a share, do two differ?
 //
 //   const auto fair = chi2_test(came_up);          // each number equally likely?
 //   if (fair && fair->p_value < 0.01)
 //     ... // 1 fair die in 100 is as uneven as this one
 //   const auto tea = share_interval(52, 100);      // from 0.42 to 0.62
 //
-// Both give an empty optional for a question that has no answer. No allocation. They
+//   const auto two = compare_shares(52, 100, 61, 100); // two->p_value: 0.20
+//
+// Each gives an empty optional for a question that has no answer. No allocation. They
 // calculate in `double`.
 #pragma once
 
@@ -76,6 +78,17 @@ struct share_range {
 // not between 0 and 1 (both excluded), or for a NaN or an infinity.
 [[nodiscard]] constexpr std::optional<share_range>
 share_interval(double yes, double asked, double confidence = 0.95) noexcept;
+
+// Two groups, different people picked at random: do they differ, or was it luck? This is
+// chi2_test on the four counts of who said yes and no; p_value is how often two groups that
+// think alike come out as far apart as these, or further.
+//
+// Nothing when nobody was asked in a group, when all said yes or all said no in both, when a
+// `yes` is not between 0 and its `asked`, or for a NaN or an infinity.
+[[nodiscard]] constexpr std::optional<chi2_result> compare_shares(double first_yes,
+                                                                  double first_asked,
+                                                                  double second_yes,
+                                                                  double second_asked) noexcept;
 
 namespace detail {
 
@@ -152,6 +165,18 @@ constexpr std::optional<share_range> share_interval(double yes, double asked,
   const double from = detail::share_at_least(yes, asked, z);
   const double to = 1.0 - detail::share_at_least(asked - yes, asked, z);
   return share_range{from, to < from ? from : to}; // rounding, for a confidence near 0
+}
+
+constexpr std::optional<chi2_result> compare_shares(double first_yes, double first_asked,
+                                                    double second_yes,
+                                                    double second_asked) noexcept {
+  const double yes = (first_yes + second_yes) / (first_asked + second_asked); // the share in both
+  const double counts[] = {first_yes, first_asked - first_yes, second_yes,
+                           second_asked - second_yes};
+  const double no = (counts[1] + counts[3]) / (first_asked + second_asked); // exact near 0 too
+  const double alike[] = {first_asked * yes, first_asked * no, second_asked * yes,
+                          second_asked * no};
+  return chi2_test(counts, alike, {.fitted = 2}); // the share, and how many were in one group
 }
 
 } // namespace vtr::fmath

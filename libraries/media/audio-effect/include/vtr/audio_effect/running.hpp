@@ -84,11 +84,16 @@ class running {
   static_assert(detail::good_names<Effect>(), "each knob has a name of its own");
 
 public:
+  // A sample beyond this, 36 dB above full scale, is no sound but memory that a program played
+  // by mistake. The effect gets silence for it: a filter would ring from 1e30 for seconds. All
+  // up to it goes in as it is. An effect that cannot take the sound leaves it as it came.
+  static constexpr float loudest = 64;
+
   // For a sound of this form, with the knobs where they stand. It begins with them: nobody
   // hears a knob or the strength move. Throws: what `effects()` throws.
   explicit running(audio::form like, const positions<Effect>& first = {})
       : form_(like), chain_(detail::start(like, first.within_stops().knobs)),
-        newest_(wanted_of(first)) {
+        newest_(wanted_of(first)), turned_(first.within_stops().knobs) {
     if (!chain_)
       return;
     quiet_ = chain_->delay();
@@ -123,6 +128,9 @@ public:
       return silent;
     if (const wanted* to = newest_.take())
       apply(*to, std::make_index_sequence<std::tuple_size_v<parts>>());
+    // Also what is no number.
+    for (float& sample : block)
+      sample = sample >= -loudest && sample <= loudest ? sample : 0.0F;
     chain_->process(block);
     if (!silent) {
       quiet_ = 0;
@@ -134,18 +142,25 @@ public:
   }
 
   // Any other thread: from the next block on, without a click. Beyond its stop a knob stands
-  // at the stop. Returns why the effect cannot have this, and then nothing has changed. May
-  // allocate. Throws: `std::bad_alloc` and what `effects()` throws; nothing has changed then.
+  // at the stop. Returns why the effect cannot have this, and then nothing has changed. Allocates
+  // when a knob moves; the strength, on and off need no memory but what `effects()` takes.
+  // Throws: `std::bad_alloc` and what `effects()` throws; nothing has changed then.
   std::optional<audio::refusal> turn(const positions<Effect>& to) {
     if (!chain_)
       return chain_.error();
-    // Asked of a chain of its own, on the heap: the audio thread has nobody to tell.
-    const auto* trial = new started(detail::start(form_, to.within_stops().knobs));
-    const std::optional<audio::refusal> no = *trial ? std::nullopt : std::optional(trial->error());
-    delete trial;
-    if (!no)
-      newest_.put(wanted_of(to));
-    return no;
+    const Effect knobs = to.within_stops().knobs;
+    if (!same_knobs(knobs, turned_)) {
+      // Asked of a chain of its own, on the heap: the audio thread has nobody to tell.
+      const auto* trial = new started(detail::start(form_, knobs));
+      const std::optional<audio::refusal> no =
+          *trial ? std::nullopt : std::optional(trial->error());
+      delete trial;
+      if (no)
+        return no;
+    }
+    newest_.put(wanted_of(to));
+    turned_ = knobs;
+    return std::nullopt;
   }
 
 private:
@@ -188,9 +203,16 @@ private:
     chain_->set_strength(to.strength);
   }
 
+  static bool same_knobs(const Effect& a, const Effect& b) {
+    return std::ranges::all_of(detail::knobs_of<Effect>(), [&](const knob<Effect>& each) {
+      return each.get(a) == each.get(b);
+    });
+  }
+
   audio::form form_;
   started chain_; // or why there is none
   detail::newest<wanted> newest_;
+  Effect turned_;         // where `turn` left the knobs, which the chain can have
   std::size_t quiet_ = 0; // silent frames since the last sound, up to the delay
 };
 } // namespace vtr::audio_effect

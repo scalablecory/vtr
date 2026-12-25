@@ -20,6 +20,21 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Four questions on `web`, from 12m's batch on JSON and web addresses** (decision 0255,
+  being built; nothing of yours changes meanwhile, and the batch does not wait):
+  1. May `web::run` become a library that a program outside this repository can link, and
+     listen to this machine only, unless told otherwise? The first program of `web-json` is
+     half pools and set-up today.
+  2. May `web::result` take an outcome that an adapter writes, as `body_writer` is for
+     values? Then a handler can `return web::problem{"the room is locked", "/name"}` with
+     409, declared like `not_found_t`. `web-json` has the writer.
+  3. `web::testing::ask(app, "PUT", "/rooms/0", json)` comes in `web-json`. Do you want it
+     in `web`, with a form that awaits a coroutine table?
+  4. `body_parameter::read` would answer 503 for a `std::bad_alloc`, and the router counts
+     it under `refused`. Is that the right count?
+
+  Also yours to decide: `hpack` and `qpack` on `field-coding`'s new writer, which cannot
+  leave its span, or numbers that say not to.
 - **Numbers and text in one call each** (decision 0253): `charconv` gives a text that is a
   value, `parse` has a second way to write a parser (`step`), `wide-text` is a new library,
   `linalg` and `fmath` answer whole questions, and `fmath/single.hpp` has C's functions for
