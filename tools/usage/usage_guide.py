@@ -452,7 +452,7 @@ def tested_examples(it):
         words = it.words[name]
         if '--expect' in words and any(w.endswith('tools/browser/run_page.py') for w in words):
             files = [s for t in it.wrapped[name] for s in it.sources.get(t, ())]
-            files += [w.split('=', 1)[1] for w in words if w.startswith('/') and '=' in w]
+            files += [words[i + 2] for i, w in enumerate(words) if w == '--mount']
             out.append({'test': name, 'expected': words[words.index('--expect') + 1],
                         'files': files})
             continue

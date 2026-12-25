@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs a test page in a headless browser and checks what it reports.
 
-    run_page.py --mount /=DIR [--mount /lib=DIR2 ...] [--expect FILE] [--timeout 60]
+    run_page.py --mount / DIR [--mount /lib DIR2 ...] [--expect FILE] [--timeout 60]
                 [--shot FILE.png] [--size 1280x900] PAGE
 
 Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a
@@ -154,7 +154,8 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('page', metavar='PAGE')
-    parser.add_argument('--mount', action='append', required=True, metavar='/PREFIX=DIR')
+    parser.add_argument('--mount', action='append', nargs=2, required=True,
+                        metavar=('/PREFIX', 'DIR'))
     parser.add_argument('--expect', metavar='FILE')
     parser.add_argument('--timeout', type=float, default=60, metavar='SECONDS')
     parser.add_argument('--shot', metavar='PNG')
@@ -171,7 +172,7 @@ def main(argv):
             expected = f.read()
     width, height = (int(n) for n in args.size.split('x'))
     begun = time.monotonic()
-    report, missing = run([m.split('=', 1) for m in args.mount], args.page, args.timeout,
+    report, missing = run(args.mount, args.page, args.timeout,
                           lambda url, seconds: browser.visit(found, url, seconds, args.shot,
                                                              (width, height)))
     status, lines = judge(report, missing, expected)

@@ -14,7 +14,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     FILES examples/greeting.html EXPECT examples/greeting.out)
   vtr_wasm_module(NAME wasm_moon SOURCES examples/moon.cpp DEPS wasm fmath)
   vtr_browser_test(NAME wasm_moon_test PAGE tests/moon_test.html MODULES wasm_moon
-    FILES examples/moon.html EXPECT tests/moon_test.txt)
+    FILES examples/moon.html EXPECT examples/moon.out)
 
   # A module that throws, and one that only catches: neither links, and the linker says why.
   if(VTR_BUILD_TESTS)

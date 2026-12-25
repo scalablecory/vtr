@@ -387,8 +387,8 @@ class Examples(Tree):
             {'test': 'a_runs', 'expected': '/r/a.out', 'files': ['/r/a.cpp']}])
 
     def test_a_page_covers_its_files_and_its_modules_sources(self):
-        words = ['python3', '/r/tools/browser/run_page.py', '--mount', '/=/r/tests', '--mount',
-                 '/a.html=/r/a.html', '--mount', '/a.wasm=$<TARGET_FILE:a>', '--expect',
+        words = ['python3', '/r/tools/browser/run_page.py', '--mount', '/', '/r/tests', '--mount',
+                 '/a.html', '/r/a.html', '--mount', '/a.wasm', '$<TARGET_FILE:a>', '--expect',
                  '/r/a.out', 'test.html']
         it = types.SimpleNamespace(
             tests=['page', 'any_text', 'other'],

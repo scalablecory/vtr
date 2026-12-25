@@ -83,7 +83,7 @@ failure, and the path of the full log, so output stays small:
 
 Components:
 
-- `browser/`: `run_page.py --mount /=DIR [--expect FILE] [--shot PNG] PAGE` serves files on
+- `browser/`: `run_page.py --mount / DIR [--expect FILE] [--shot PNG] PAGE` serves files on
   localhost, opens the page in a headless browser with an empty profile (Edge under WSL, or
   Playwright's Chromium shell; `browser.py`) and checks what it reports through `page.js`;
   exit status 77 without a browser. `vtr_browser_test` (`cmake/README.md`) registers it.

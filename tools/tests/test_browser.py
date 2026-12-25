@@ -286,7 +286,7 @@ class MainTest(Tree):
         out = io.StringIO()
         with mock.patch.object(browser, 'find', lambda: found), \
                 mock.patch.object(browser, 'visit', visit), contextlib.redirect_stdout(out):
-            status = run_page.main(['--mount', '/=' + self.dir, *options, 'a.html'])
+            status = run_page.main(['--mount', '/', self.dir, *options, 'a.html'])
         return status, out.getvalue()
 
     def test_no_browser_is_a_skip_that_says_so(self):
