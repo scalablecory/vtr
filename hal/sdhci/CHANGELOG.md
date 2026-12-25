@@ -8,8 +8,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `sdhci_blocks`, `sdhci_log`, `sdhci_faults`, and `sdhci_pi`, booted on QEMU's Pi 3. They
   replace `sdhci_example`.
 - Fixed: the BCM2835's block could lose a write to Host Control or Clock Control that
-  followed another one at once, and with it the bus power or the SD clock. The driver
-  waits for four SD clocks after each, at least 10 µs. Hazard: lost writes on the BCM2835,
+  followed another one at once, and with it the bus power or the SD clock. A
+  `host<bcm2835_emmc<Bus>>` waits for four SD clocks after each, at least 10 µs. A program
+  for a Pi has to name it; a `host<Bus>` is as before. Hazard: lost writes on the BCM2835,
   not tried on hardware.
 - Fixed: `shutdown()` told the running request before the host's state was final, so a
   program that called `init` or submitted from there had its new start undone, or its new

@@ -8,11 +8,13 @@ between that memory and the cable. On top you send and receive frames yourself, 
 [network stack](../../libraries/net/netstack/README.md) there and have addresses and
 sockets.
 
-**On a board that runs Linux, use Linux.** Its driver for this network controller,
-`macb`, has run on real boards for many years. Without Linux, AMD's own drivers, `emacps`
-and `uartps`, come with its tools and know the boards. Take these when your program uses
-this repository's coroutines or its network stack, or when you want to run it against a
-model on your PC first.
+A frame goes straight into your buffer of 2048 bytes, nothing is allocated for it, and a
+task that waits for one lets the others run. And you can run the whole program at your PC
+before you have the board, against models that lose the cable or a frame when you say so.
+
+That is for a program that has the board to itself. Linux's driver for this network
+controller, `macb`, has run on real boards for many years. Without Linux, AMD's own
+drivers, `emacps` and `uartps`, come with its tools and know the boards.
 
 Where it works today:
 
@@ -220,6 +222,10 @@ vtr::task<unsigned> who_is_here(Card& card, vtr::buffer_pool& buffers, vtr::exec
 - **`try_transmit` returns at once.** The frame is then the controller's, and leaves in
   the background. When 255 are under way already it says `no_buffer_space`, and the frame
   is gone. The largest has 1514 bytes, or 1518 with a VLAN tag, and a larger one throws.
+- **To send or receive allocates nothing,** and the driver has no coroutines of its own: a
+  `receive` waits in the frame of the task that awaits it. The buffers come from your
+  pool. Your tasks have their frames on the heap: here the largest has 1,320 bytes with
+  Clang 20 and 480 with GCC 14.
 - **`when_any` runs tasks, two or more, until one ends.** It then asks the others to end,
   through `stop`, and waits until they have. So `hear_answers` ends when the last question
   has had its second.

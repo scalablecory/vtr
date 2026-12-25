@@ -41,7 +41,7 @@ using bus = regs::mmio_bus<>;
 using host_t = bcm2835::sdhost<bus>;
 constexpr const char* controller = "brcm,bcm2835-sdhost";
 #else
-using host_t = sdhci::host<bus>;
+using host_t = sdhci::host<sdhci::bcm2835_emmc<bus>>;
 constexpr const char* controller = "brcm,bcm2835-sdhci";
 #endif
 #if defined(VTR_SD_SDHOST)

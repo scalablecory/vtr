@@ -995,7 +995,7 @@ parts of the same area, each closed as a batch.
         dead frame, and `barrier`'s `send` wrote over a packet on its way. The first five
         guides were read again for the same faults: `x86_64` and `aarch64` say what follows
         a report, `bcm2835`, `rp1` and `rp2350` what the pins bear.
-- [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
+- [x] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
   - [x] The pilot, `xhci`: an informed demo, read and corrected. `today:` Linux, whose
@@ -1036,7 +1036,7 @@ parts of the same area, each closed as a batch.
         block is written, so an example does it now. The reader found that the door log
         never wrote again after one power cut, and that the example of a card put back
         stayed stuck: both corrected. In the driver, two writes to one register now keep
-        the time that the Pi's block needs.
+        the time that the Pi's block needs, for a bus named `bcm2835_emmc` only.
   - [x] `dwc2`: an informed demo, read and corrected; its board code boots on QEMU's Pi 3.
         `today:` Linux; Circle; not measured. A fresh agent wrote a list of sticks that
         come and go: a header and the clock's type were missing from the guide. The reader
@@ -1096,6 +1096,21 @@ parts of the same area, each closed as a batch.
         a chip for its status before it was ready; a trim by opening the `dco` anew adds
         to the last one; OEb, RSTb and the pull-ups; a guide for 1.8 V whose loop told the
         chip 3.3 V.
+  - [x] `ti`: an informed demo, read and corrected. `today:` two bytes and a factor;
+        Linux's `tmp117`; not measured, and nothing here has run on a chip. A fresh agent
+        wrote an oven that turns its heater off when the sensor is unplugged; it compiled
+        and ran at the first try. A second reader held the guide and the driver against
+        the data sheets: 19 points and some small ones, corrected, but for one that no
+        page can settle (whether a write clears Data_Ready; the README has it). Those that
+        cost something: `measure()` could return the conversion before, and stay one
+        behind from then on, fixed in the driver; the loop gave up after a number of turns
+        and not after a time; a reference of 4.096 V needs a DAC on 5 V; the pin has 6
+        kilohms in series.
+  - [x] After the intent review of the batch: `nvme`'s game and `sdhci`'s counter write
+        only to a block with their mark, and their output shows it on a medium that holds
+        something else. `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx` say
+        what allocates and how large the frames are, and what they are good for before
+        they say when something else is better.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

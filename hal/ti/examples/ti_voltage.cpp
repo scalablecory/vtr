@@ -12,9 +12,12 @@ namespace dac8830 = vtr::ti::dac8830;
 // guide: volts
 constexpr double reference = 4.096; // volts, on the DAC's VREF pin
 
+// False: the DAC cannot give this voltage and the pin keeps what it has, or the write failed.
 bool set_volts(auto& dac, double volts) {
+  if (!(volts >= 0 && volts <= reference)) // written so that it also refuses NaN
+    return false;
   const double code = std::round(volts / reference * 65536);
-  return dac.write(static_cast<std::uint16_t>(std::clamp(code, 0.0, 65535.0))).has_value();
+  return dac.write(static_cast<std::uint16_t>(std::min(code, 65535.0))).has_value();
 }
 // guide: end
 
@@ -30,7 +33,9 @@ int main() {
       {.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz});
   dac8830::dac dac(bus);
   // guide: end
-  for (const double volts : {0.5, 2.5, 3.3, 5.0})
-    if (set_volts(dac, volts))
-      std::printf("asked for %.4f V, the pin holds %.4f V\n", volts, part.volts(reference));
+  for (const double volts : {0.5, 2.5, 3.3, reference, 5.0, -1.0}) {
+    const bool done = set_volts(dac, volts);
+    std::printf("asked for %.4f V%s, the pin holds %.4f V\n", volts, done ? "" : ": not set",
+                part.volts(reference));
+  }
 }

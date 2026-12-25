@@ -1165,6 +1165,11 @@ Done:
   `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
   `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
   the same self-review.)
+- [ ] **E69.** `usage.py sync` and `check` refuse a `guide:` marker without a fence below it:
+  the block is silently absent. The formatter makes such cases, by joining a marker with a
+  long comment after it. (From the driver guides' self-review, 2026-12-24.)
+- [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
+  steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
 
 Done:
 
