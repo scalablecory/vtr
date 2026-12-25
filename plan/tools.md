@@ -2659,6 +2659,16 @@ Done:
   broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
+  49 s for 938 headers with ten jobs, less for the changed ones, so it fits a gate.
+  `consumer_every_library` includes them one after another, which hides what an earlier one
+  brings, and runs only when a change selects it: `devicetree/board.hpp` did not compile for
+  a program that included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an
+  include. (The Windows PC's lead, 2026-12-25.)
+- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
+  `decisions.py governs --write NNNN...` for the named records only (it rewrites 55 others
+  today); `probe.py --preset windows-clang` that also runs the program; and `merge.py tests`
+  finds the hello-web tests for a change to `platforms/web-host` alone, where it finds none.
 
 Done:
 
@@ -2680,7 +2690,10 @@ Done:
   of the repository, and `push COMMIT` takes one that was checked before newer merges. The
   skips known on a machine are data, `tools/known_skips.json`. (The Windows PC's lead,
   2026-12-25; the owner had asked for "ways to reduce the amount you repeat yourself to
-  sub-agents", 2026-12-24.)
+  sub-agents", 2026-12-24.) Since then, from the lead's use: `check.py test` runs several
+  tests at a time (`tools/test_jobs.py`), an application that changed is tested on
+  linux-asan alone without its long tests, and `tests --run` begins with an estimate that
+  names each run over 5 minutes (`tools/merge_cost.py`).
 - [x] `symbolize.py` and `trace_names.py` start `llvm-symbolizer` without
   `DEBUGINFOD_URLS`, with a test each (2026-12-22).
 - [x] `frames.py check --propose`, `list --instances`, `list --nested`, `elided`,

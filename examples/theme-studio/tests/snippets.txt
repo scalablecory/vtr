@@ -414,7 +414,7 @@ namespace theme = vtr::theme;
 
 constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12));
 constexpr theme::checked<look> colors;
-@ 0 seed=oklch-0.70165-0.22602-158.12&harmony=triad&contrast=high&series=4&css=oklch&made=a404e84a
+@ 0 seed=oklch-0.70165-0.22602-158.12&harmony=triad&contrast=high&series=4&css=oklch&made=f13b1ce0
 #include <vtr/theme/checked.hpp>
 
 namespace theme = vtr::theme;

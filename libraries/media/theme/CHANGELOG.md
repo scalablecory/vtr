@@ -37,6 +37,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   screens. A theme from sRGB colors is as before, to the bit. `write_css_properties` does
   not take a wide theme as it is: it asks for the call with the wider colors, or for
   `srgb_alone`.
+- The status colors that the library chooses for a wide theme stay apart where a screen cuts
+  them to fewer colors. `danger` or `info` is another in some of these themes, and
+  `recipe::expect` then asks for a new number.
+  Usage guide unchanged: no call is written another way.
 - A recipe's seed, partner and overrides, and `repaired::value`, are of type `given_color`
   now, which a `hex` or a number converts to; its `value` is the hex. `with` no longer
   refuses a color outside sRGB, only one outside Rec. 2020.
@@ -50,4 +54,4 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   ratio is not the whole of readability", "A new version may give other colors", "Fused
   multiply-add can change a color made at run time", "A browser may show a wide theme in
   sRGB", "A wide color on a P3 screen of 8 bits can miss its contrast by a rounding" and
-  "Two wide colors can be a little too near where they are cut to sRGB".
+  "A wide color that you give can be too near another where a screen cuts it".

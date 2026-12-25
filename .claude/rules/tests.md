@@ -51,7 +51,8 @@ to 4). This file is how tests are written here.
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
-- A test of a sum gives each term a value that changes the answer.
+- A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
+  audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
 - A deadline is tested by asking for it, not only by what wakes up. A test that something
   ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
@@ -65,7 +66,11 @@ to 4). This file is how tests are written here.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
-- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void.
+- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
+  whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
+  changes, though its own lines did not.
+- A mutant that survives may mean that the code is not needed: look for an input that needs
+  it before writing a test for it.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.

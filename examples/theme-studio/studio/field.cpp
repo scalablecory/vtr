@@ -58,13 +58,17 @@ double smoothed_part(screen on, double hue) noexcept {
 // and the lightness of #0000ff the edge of sRGB bends in: from a chroma of 0.266 to 0.313 the
 // colors are outside, but by 0.001 at most, and a limit at 0.266 would leave out pure blue.
 // Clipped in the light of the screen, which is the same as in its numbers and takes no curve:
-// a field asks this some 300,000 times.
+// a field asks this some 100,000 times, and it is most of what a field takes.
+constexpr double unseen = 0.0025;
 template <class Space>
-bool nearly_in(const color::color<color::oklab, double>& wanted) noexcept {
-  constexpr double unseen = 0.0025;
+double beyond(const color::color<color::oklab, double>& wanted) noexcept {
   using light = color::rgb_linear<typename Space::definition>;
   const auto shown = color::clip(color::convert<light>(wanted));
-  return color::delta_e_ok(color::convert<color::oklab>(shown), wanted) < unseen;
+  return color::delta_e_ok(color::convert<color::oklab>(shown), wanted);
+}
+template <class Space>
+bool nearly_in(const color::color<color::oklab, double>& wanted) noexcept {
+  return beyond<Space>(wanted) < unseen;
 }
 
 template <class Space>
@@ -73,22 +77,37 @@ double most_of(double lightness, double hue) noexcept {
   if (inside <= 0)
     return 0;
   const double a = fmath::cos(hue * pi / 180), b = fmath::sin(hue * pi / 180);
-  const auto has = [&](double chroma) {
-    return nearly_in<Space>({lightness, a * chroma, b * chroma});
+  const auto over = [&](double chroma) {
+    return beyond<Space>({lightness, a * chroma, b * chroma}) - unseen;
   };
   constexpr double step = 0.008, precision = 1e-5;
-  double outside = inside + step;
-  if (!has(inside)) {
+  double under = over(inside), outside = inside + step;
+  if (under >= 0) {
     outside = inside; // next to black max_chroma goes a little beyond what is told from black
     inside = 0;
+    under = -unseen;
   }
-  while (has(outside)) {
+  double above = over(outside);
+  while (above < 0) {
     inside = outside;
+    under = above;
     outside += step;
+    above = over(outside);
   }
-  while (outside - inside > precision) {
-    const double middle = (inside + outside) / 2;
-    (has(middle) ? inside : outside) = middle;
+  // The way out is nearly straight here, so the line between the two ends finds the place in a
+  // few steps. Each looks a little to the side of the end that is farther away, so that both
+  // close in; a step that brought little is followed by a halving.
+  for (bool halve = false; outside - inside > precision;) {
+    const double apart = outside - inside;
+    double next = inside + apart / 2;
+    if (!halve) {
+      const double there = inside - under * apart / (above - under);
+      next = there + (there - inside < outside - there ? 0.4 : -0.4) * precision;
+    }
+    const double value = over(next);
+    (value < 0 ? inside : outside) = next;
+    (value < 0 ? under : above) = value;
+    halve = outside - inside > apart / 2;
   }
   return inside;
 }
@@ -134,34 +153,44 @@ theme::hex color_field::nearest(const theme::tone& wanted) noexcept {
   return theme::hex{color::encode<color::b8g8r8x8>(color::gamut_map<color::srgb>(wanted))};
 }
 
-void color_field::fill(screen on) noexcept {
+void color_field::need(screen on, int y) noexcept {
   const int which = static_cast<int>(on);
-  if (filled_[which])
+  if (has_[which][y])
     return;
-  filled_[which] = true;
-  double hues[wide], part[wide];
-  for (int x = 0; x < wide; ++x) {
-    hues[x] = hue_at((x + 0.5) / wide);
-    part[x] = smoothed_part(on, hues[x]);
-  }
+  has_[which][y] = true;
   const double step = passages[which].steepest * 360 / wide;
-  for (int y = 0; y < high; ++y) {
-    double most[wide], row[wide], soft[wide];
-    for (int x = 0; x < wide; ++x)
-      most[x] = row[x] = limit(on, lightness_at((y + 0.5) / high), hues[x]);
-    for (int x = 0; x < wide; ++x)
-      limit_[which][y][x] = static_cast<float>(most[x]);
-    // No steeper than the step, seen from either side; twice around, since the hues are a circle.
-    for (int x = 1; x < 2 * wide; ++x)
-      row[x % wide] = less(row[x % wide], row[(x - 1) % wide] + step);
-    for (int x = 2 * wide; x > 0; --x)
-      row[(x - 1) % wide] = less(row[(x - 1) % wide], row[x % wide] + step);
-    smooth(row, passages[which].across, soft);
-    for (int x = 0; x < wide; ++x) {
-      soft_[which][y][x] = static_cast<float>(soft[x]);
-      edge_[which][y][x] = static_cast<float>(most[x] + part[x] * (soft[x] - most[x]));
-    }
+  double most[wide], row[wide], soft[wide];
+  for (int x = 0; x < wide; ++x) {
+    most[x] = row[x] = limit(on, lightness_at((y + 0.5) / high), hue_at((x + 0.5) / wide));
+    limit_[which][y][x] = static_cast<float>(most[x]);
   }
+  // No steeper than the step, seen from either side; twice around, since the hues are a circle.
+  for (int x = 1; x < 2 * wide; ++x)
+    row[x % wide] = less(row[x % wide], row[(x - 1) % wide] + step);
+  for (int x = 2 * wide; x > 0; --x)
+    row[(x - 1) % wide] = less(row[(x - 1) % wide], row[x % wide] + step);
+  smooth(row, passages[which].across, soft);
+  for (int x = 0; x < wide; ++x) {
+    const double part = smoothed_part(on, hue_at((x + 0.5) / wide));
+    soft_[which][y][x] = static_cast<float>(soft[x]);
+    edge_[which][y][x] = static_cast<float>(most[x] + part * (soft[x] - most[x]));
+  }
+}
+
+int color_field::missing(screen on) const noexcept {
+  int out = 0;
+  for (const bool each : has_[static_cast<int>(on)])
+    out += !each;
+  return out;
+}
+
+int color_field::work_ahead(screen on) noexcept {
+  for (int y = 0; y < high; ++y)
+    if (!has_[static_cast<int>(on)][y]) {
+      need(on, y);
+      break;
+    }
+  return missing(on);
 }
 
 double color_field::edge(screen on, double lightness, double hue) noexcept {
@@ -169,12 +198,13 @@ double color_field::edge(screen on, double lightness, double hue) noexcept {
   const double part = smoothed_part(on, hue), most = limit(on, lightness, hue);
   if (part <= 0 || most < least)
     return most < least ? least : most;
-  fill(on);
   double y = (top - lightness) / (top - bottom) * high - 0.5;
   y = y < 0 ? 0 : y > high - 1 ? high - 1 : y;
   const double x = place_of(hue) * wide - 0.5 + wide; // not below 0
   const int row = y >= high - 1 ? high - 2 : static_cast<int>(y), column = static_cast<int>(x);
   const double lower = y - row, right = x - column;
+  need(on, row);
+  need(on, row + 1);
   const auto& all = soft_[static_cast<int>(on)];
   const auto between = [&](int at) {
     return static_cast<double>(all[at][column % wide]) * (1 - right) +
@@ -220,16 +250,16 @@ void color_field::each_sample(screen of, screen shown_on, double strength, int s
                               Take take) noexcept {
   VTR_ASSERT(step > 0 && wide % step == 0 && high % step == 0);
   const bool cut = of > shown_on;
-  fill(of);
-  if (cut)
-    fill(shown_on);
   double hue_cos[wide], hue_sin[wide];
   for (int x = step / 2; x < wide; x += step) {
     const double angle = hue_at((x + 0.5) / wide) * pi / 180;
     hue_cos[x] = fmath::cos(angle);
     hue_sin[x] = fmath::sin(angle);
   }
-  for (int y = step / 2; y < high; y += step)
+  for (int y = step / 2; y < high; y += step) {
+    need(of, y);
+    if (cut)
+      need(shown_on, y);
     for (int x = step / 2; x < wide; x += step) {
       double chroma = strength * static_cast<double>(edge_[static_cast<int>(of)][y][x]);
       if (cut)
@@ -238,6 +268,7 @@ void color_field::each_sample(screen of, screen shown_on, double strength, int s
                                              static_cast<float>(chroma * hue_cos[x]),
                                              static_cast<float>(chroma * hue_sin[x])});
     }
+  }
 }
 
 void color_field::draw(screen of, screen shown_on, double strength, int step,
@@ -274,8 +305,8 @@ void color_field::draw_wide(screen of, double strength, int step, std::span<floa
 
 double color_field::inside(screen narrower, screen of, double strength, int column,
                            int row) noexcept {
-  fill(narrower);
-  fill(of);
+  need(narrower, row);
+  need(of, row);
   return static_cast<double>(limit_[static_cast<int>(narrower)][row][column]) -
          strength * static_cast<double>(edge_[static_cast<int>(of)][row][column]);
 }

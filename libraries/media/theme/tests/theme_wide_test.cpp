@@ -544,3 +544,64 @@ TEST_CASE("two wide colors are as far apart as a person with any vision sees the
   const auto seen = theme::detail::sight_of(one, theme::vision::tritan);
   CHECK(color::delta_e_ok(cut, seen) > 1e-3);
 }
+
+namespace {
+// The least distance, for any vision, of two colors that a screen cut to its gamut.
+template <class Linear>
+double least_cut_distance(const theme::tone& one, const theme::tone& other) {
+  const auto a = color::convert<color::srgb_linear>(color::clip(color::convert<Linear>(one)));
+  const auto b = color::convert<color::srgb_linear>(color::clip(color::convert<Linear>(other)));
+  double least = 2;
+  for (const auto who : theme::detail::sights::each) {
+    const auto seen = [&](const auto& each) {
+      return color::convert<color::oklab>(
+          color::clip(color::convert<Linear>(color::simulate(each, who))));
+    };
+    const double now = color::delta_e_ok(seen(a), seen(b));
+    least = now < least ? now : least;
+  }
+  return least;
+}
+// How many of the pairs that everybody has to tell apart are nearer on a screen with `Linear`.
+template <class Linear, class Color>
+int near_when_cut(const theme::basic_palette<Color>& of) {
+  int out = 0;
+  for (const theme::requirement& each : theme::core_requirements)
+    if (each.what == theme::requirement::kind::apart)
+      for (const theme::role& other : each.others)
+        out += least_cut_distance<Linear>(of.find(each.first)->exact(), of.find(other)->exact()) <
+               each.distance;
+  return out;
+}
+} // namespace
+
+TEST_CASE("the status colors of a wide theme stay apart where a screen cuts them") {
+  std::mt19937 random(7);
+  int wide = 0, near_in_p3 = 0, near_in_srgb = 0;
+  for (int i = 0; i < 240; ++i) {
+    const auto code = static_cast<std::uint32_t>(random() & 0xffffff);
+    const given_color seed = i % 2 == 0 ? theme::p3(code) : theme::rec2020(code);
+    const auto all = theme::derive_wide(theme::from(seed));
+    for (const theme::mode shown : {light, dark}) {
+      if (seed.widest == gamut::srgb)
+        continue;
+      near_in_srgb += near_when_cut<color::srgb_linear>(all[shown].p3);
+      if (seed.widest != gamut::rec2020)
+        continue;
+      ++wide;
+      near_in_srgb += near_when_cut<color::srgb_linear>(all[shown].rec2020);
+      near_in_p3 += near_when_cut<color::display_p3_linear>(all[shown].rec2020);
+    }
+  }
+  CHECK(wide > 100);
+  CHECK_EQ(near_in_srgb, 0);
+  CHECK_EQ(near_in_p3, 0);
+}
+
+TEST_CASE("status colors that a program gives stay, however near they are") {
+  const hex red = 0xc02030, other_red = 0xc02838;
+  const auto of = theme::derive_wide(look.with(danger, red).with(info, other_red), light).p3;
+  CHECK(theme::difference(*of.find(info), *of.find(danger)) < 0.05);
+  CHECK(of.find(danger)->rounded() == red);
+  CHECK(of.find(info)->rounded() == other_red);
+}

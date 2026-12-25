@@ -129,8 +129,8 @@ constexpr bool carries_text(const Color& fill, double ratio) noexcept {
 // the end (lightness 0 or 1) to prefer when both are as near, and to fall back on when
 // neither end satisfies it. `enough` should hold from some lightness on towards an end; where
 // it holds in several stretches, one of them is found. A color that already satisfies it is
-// returned untouched.
-template <class Color, class Enough>
+// returned untouched. 11 halvings find it to 1/2000 of the lightness range, under one 8-bit step.
+template <int Halvings = 11, class Color, class Enough>
 constexpr Color nearest_shade(const Color& like, double likely, Enough enough) noexcept {
   if (enough(like))
     return like;
@@ -145,8 +145,7 @@ constexpr Color nearest_shade(const Color& like, double likely, Enough enough) n
                                : (fails - best_move > end ? fails - best_move : end);
     if (!enough(at(holds)))
       continue;
-    constexpr int halvings = 11; // to 1/2000 of the lightness range, under one 8-bit step
-    for (int i = 0; i < halvings; ++i) {
+    for (int i = 0; i < Halvings; ++i) {
       const double middle = (fails + holds) / 2;
       (enough(at(middle)) ? holds : fails) = middle;
     }
