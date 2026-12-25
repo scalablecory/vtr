@@ -749,9 +749,15 @@ Each batch of 12l appends its components' items under its own heading below.
         option is asked for: the bounds hold without it, and are tested so.
       - Holds 3: the same functions work in constants, hosted and in an image, for lists of
         any type of number.
-      - Holds 4: C's functions for `double` and for `float`, and two answers that the
-        standard library does not have.
+      - "a test for two shares is not here yet" breaks 4: wanted
+        `compare_shares(52, 100, 61, 100)`. All else is there: C's functions for `double`
+        and for `float`, and two answers that the standard library does not have.
       - Holds 5: nothing is worked around.
+  - [ ] The difference between two shares, which decision 0253 has under "Not now". It was
+        built and taken out: reverting c1d2acab8 brings back `compare_shares`, tested, 703
+        bytes. The guide's second reader's reason for it: "someone who measures a share
+        soon wants to compare two". With it the reader called the guide shippable, without
+        it an informed demo. It waits for a real user.
   - [ ] Student's t distribution, for the average of a few measurements and for the range
         of a fit's answer.
   - [ ] Nobody has timed the functions for `float` on a chip without `double`; phase 15's

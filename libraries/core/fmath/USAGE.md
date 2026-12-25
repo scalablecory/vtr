@@ -251,10 +251,17 @@ compared with.
 
 ## Where it stands
 
-Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The accuracy of each function is known and tested; those for `float` with one argument at
 every `float` there is. Below the answers are the distributions that they are made of, for
 a test that is not here: `normal_cdf`, `normal_quantile`, `chi2_sf`, `chi2_quantile`,
 `gamma_p`. Not there: the t distribution, which you would want for the average of a few
 measurements, and the gamma function of negative numbers.
+
+What we want to improve, and what does not exist yet:
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- "a test for two shares is not here yet" breaks 4: whoever has measured one share soon
+  wants to compare it with another. Wanted: `compare_shares(52, 100, 61, 100)`.
