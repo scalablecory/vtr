@@ -69,7 +69,7 @@ parts = ["Exceptions", "Unwind tables", "Function names (stack traces)"]
 rows = 'threw'
 
 ["web::event_log_levels{}"]
-says = "What the server does is an event log, with a level for each subject. This line asks for more detail of NTP."
+says = "The server logs what it does, at a level for each subject. This line asks for more detail on NTP."
 parts = ["Event log and screen"]
 rows = '^NTP .*(slewed|→)'
 

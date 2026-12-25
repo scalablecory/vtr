@@ -17,7 +17,7 @@ h1 { font-size: clamp(2.5rem, 6.1vw, 5.25rem); margin: 0; max-width: 17em; lette
 h2 { font-size: clamp(1.9rem, 3.6vw, 3rem); margin: 0 0 1rem; }
 p { margin: 0 0 1rem; max-width: 38rem; }
 a { color: var(--accent-text); text-underline-offset: 0.18em; }
-code, pre { font-family: var(--code); font-size: 0.875rem; }
+code, pre { font-family: var(--code); font-size: 0.875rem; overflow-wrap: anywhere; }
 pre { margin: 0; line-height: 1.6; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -57,7 +57,8 @@ button.option {
   vertical-align: top;
   border: 0;
   margin: 0 -0.4rem;
-  padding: 0 0.4rem;
+  padding: 0 0.4rem 0 calc(0.4rem + 2ch); /* what does not fit on a line goes on further in */
+  text-indent: -2ch;
   background: none;
   text-decoration: underline dotted var(--outline) 1px;
   text-underline-offset: 0.25em;
@@ -70,10 +71,12 @@ figure { margin: 0; }
 .glass img { display: block; width: 100%; height: auto; }
 .glass svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
 .glass.asked svg { opacity: 1; }
-.glass path { fill: rgb(0 0 0 / 0.74); fill-rule: evenodd; }
+.glass path { fill: rgb(0 0 0 / 0.62); fill-rule: evenodd; }
 .answer:not(:empty) { padding-top: 0.6rem; font: 1.0625rem/1.45 var(--plain); }
-#program .answer { padding: 0.4rem 0 0.6rem 4ch; }
+#program .answer { padding: 0.4rem 0 0 4ch; } /* an empty line of the program follows */
 .part { font-weight: 600; }
+samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-soft); }
+.screen samp { display: none; } /* they can be read in the picture above */
 figcaption { display: flex; gap: 0.4rem 1rem; align-items: baseline; padding: 0.6rem 0; font-size: 0.875rem; color: var(--text-soft); }
 figcaption > span { flex: 1; }
 .glass.asked ~ figcaption .speed { display: none; }
@@ -144,6 +147,7 @@ td span { display: inline-block; width: 6rem; text-align: right; }
 details { border-top: 1px solid var(--border); max-width: 60rem; }
 summary { padding: 0.8rem 0; cursor: pointer; font-weight: 600; }
 details pre { overflow-x: auto; padding: 1rem; margin-bottom: 1rem; background: var(--raised); border: 1px solid var(--border); }
+.sizes { padding-bottom: 0; }
 .sizes details { max-width: none; border: 0; }
 .sizes details table { margin-top: 0; }
 dt { margin-top: 1rem; }

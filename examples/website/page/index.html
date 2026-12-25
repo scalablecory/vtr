@@ -28,17 +28,17 @@
     <a href="{{repository}}">Source on GitHub</a>
   </nav>
   <h1>This C++ file boots as a web server, with no operating system under it.</h1>
-  <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3, HTTP/3,
-    DNS, NTP, drivers and a coroutine runtime. Linked with this file they make an image of
-    {{image_bytes}} bytes that a virtual machine boots. It is an experiment, written by AI
-    agents and <a href="#notice">reviewed by no person</a>.</p>
+  <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3 and its
+    cryptography, HTTP/3, DNS, NTP, drivers, a coroutine runtime. Linked with this file they
+    make an image of {{image_bytes}} bytes that a virtual machine boots. It is an experiment,
+    written by AI agents and <a href="#notice">reviewed by no person</a>.</p>
 </header>
 
 <main id="main">
 <section class="machine" aria-label="hello-web, the program and its recorded screen">
   <div class="program">
     <p class="bar"><a href="#whole">hello.cpp</a>, the last {{main_lines}} of {{all_lines}} lines
-      <strong class="hint" id="hint" hidden>Choose a line to see on the screen what it did.</strong></p>
+      <strong class="hint" id="hint" hidden>Choose a line to see what it did.</strong></p>
     <pre id="program"><code>{{app_main}}</code></pre>
   </div>
   <figure class="screen">
@@ -66,12 +66,23 @@
   <p>From the project's README.</p>
 </section>
 
+<section class="throws" aria-labelledby="throws-title">
+  <div>
+    <h2 id="throws-title">Exceptions, with no operating system</h2>
+    <p>The unwinder and the C++ runtime in the image are the project's own as well. When
+      <code>/fail</code> throws, the server answers with the stack: the functions of
+      <code>hello.cpp</code> are marked, and the coroutines that were waiting are in it.</p>
+    <p>The picture is the page as a browser got it from the booted image.</p>
+  </div>
+  <img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. The exception order_failed, &quot;the order could not ship&quot;, and the trace of its throw; caused by vtr::state_conflict, &quot;out of range&quot;, thrown in take, which ship called.">
+</section>
+
 <section class="color" aria-labelledby="color-title">
   <div class="color-words">
-    <h2 id="color-title">This page's colors come from one</h2>
+    <h2 id="color-title">One color makes this page's theme</h2>
     <p>vtr has a library for color themes. From one color it works out the rest of a page,
-      light and dark, and checks that the text can be read. In a program it does that while
-      the program compiles; a theme that cannot be read is an error.</p>
+      light and dark, and checks the contrast of the text. In a program it does that while the
+      program compiles: too little contrast is a compile error.</p>
     <p class="live" hidden>Here the same C++ runs in your browser. Drag, and this page changes.</p>
   </div>
   <div class="try">
@@ -81,26 +92,26 @@
 constexpr theme::checked&lt;look&gt; colors;</code></pre>
     <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>
       <button type="button" id="back" hidden>Back to orange</button></p>
-    <p>There you choose any color, see it on a form, a page and a chart, and copy the C++ or
-      the style sheet.</p>
+    <p>There you choose any color and see it on a form, a page and a chart, with the C++ and
+      the style sheet that it gives.</p>
   </div>
 </section>
 
 <section class="sizes" aria-labelledby="sizes-title">
   <h2 id="sizes-title">What is in the {{image_bytes}} bytes</h2>
-  <p>The whole image: the program, the network stack, the driver, the runtime. There is no
-    kernel beside it. The same greeting and items with every option left out make an image of
-    {{minimal_bytes}} bytes. Both are for x86-64, built with Clang 20 and measured on
-    {{measured}}.</p>
-  <table>
+  <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
+    to it. There is no separate kernel. With two of the routes and none of the options
+    it would be {{minimal_bytes}} bytes. Both sizes are measured: for x86-64, built with
+    Clang 20, on {{measured}}.</p>
+  <table aria-label="The largest parts">
     <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
     <tbody>
 {{large_parts}}
     </tbody>
   </table>
   <details>
-    <summary>The {{small_count}} smaller parts</summary>
-    <table>
+    <summary>The {{small_count}} smaller parts, {{small_kb}} KB together</summary>
+    <table aria-label="The smaller parts">
       <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
       <tbody>
 {{small_parts}}
@@ -109,22 +120,11 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   </details>
 </section>
 
-<section class="throws" aria-labelledby="throws-title">
-  <div>
-    <h2 id="throws-title">Exceptions work there too</h2>
-    <p>The image has no operating system and no C++ runtime but the project's own, so the
-      unwinder is in it. When <code>/fail</code> throws, the server answers with the stack:
-      the functions of <code>hello.cpp</code> are marked, and so are the coroutines that were
-      waiting.</p>
-    <p>The picture is the page as a browser got it from the booted image.</p>
-  </div>
-  <a href="failure.png"><img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. The exception order_failed, &quot;the order could not ship&quot;, with a trace of 17 frames; caused by vtr::state_conflict, &quot;out of range&quot;, thrown in take, called by ship."></a>
-</section>
-
 <section class="whole" id="whole" aria-labelledby="whole-title">
   <h2 id="whole-title">The whole program</h2>
   <p>{{all_lines}} lines. The same file also builds as a Linux process, and as a simulated
-    machine in which the tests lose and reorder packets.</p>
+    machine in which the tests lose and reorder packets. Another test boots the image under
+    QEMU and asks for its routes with curl and aioquic, over HTTP/1.1, HTTP/2 and HTTP/3.</p>
   <details>
     <summary>Show hello.cpp</summary>
     <pre><code>{{program}}</code></pre>
@@ -156,7 +156,7 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
 </main>
 
 <footer>
-  <p>{{license}}</p>
+  <p><strong>License:</strong> {{license}}</p>
   <p>This site sets no cookies and loads nothing from anywhere else.</p>
 </footer>
 </body>

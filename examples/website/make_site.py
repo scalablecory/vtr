@@ -2,22 +2,21 @@
 """Makes the website in a directory: page/ with what the tree knows filled in, and the theme
 studio beside it.
 
-    make_site.py --out DIR --colors PROGRAM --studio DIR [--address URL]
+    make_site.py --out DIR --studio DIR [--address URL]
 
-PROGRAM prints the style sheet of colors.cpp's theme; the studio's DIR is the folder that the
-target theme_studio_site makes. {{name}} in page/index.html stands for a value that is read
-from the tree: hello.cpp, the root README's notice, the showcase's sizes, the recording and
-what its last frame says. Whatever is not found there, or has another shape than expected,
-ends the run with a message, and no site is made. ADDRESS is where the site will be, for the
-picture that a link to it shows elsewhere; nothing on the site depends on it."""
+The target `website` runs it. The studio's DIR is the folder that the target
+theme_studio_site makes. {{name}} in page/index.html stands for a value that is read from the
+tree: hello.cpp, the root README's notice, the showcase's sizes, the recording and what its
+last frame says. Whatever is not found there, or has another shape than expected, ends the
+run with a message, and no site is made. ADDRESS is where the site will be, for the picture
+that a link to it shows elsewhere; nothing on the site depends on it. Tests:
+tests/make_site_test.py."""
 import argparse
 import html
 import importlib.util
-import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tomllib
 import zlib
@@ -141,20 +140,26 @@ class Screen:
         left = reader.L['margin'] * scale - 6
         return [(left, y - 3, self.width - 2 * left, high + 6) for y, high in runs]
 
+    def matching(self, line):
+        """The rows that LINE, a table of lines.toml, is about."""
+        found = [row for row in self.rows if 'rows' in line and re.search(line['rows'], row[0])]
+        if 'rows' in line and not found:
+            raise Stale('no row of the recorded screen matches ' + line['rows'])
+        return found
+
     def places(self, line):
-        """Where the screen shows what LINE, a table of lines.toml, is about."""
+        """Where the screen shows what LINE is about."""
         out = []
         if line.get('where') == 'all':
             return [(0, 0, self.width, self.height)]
         if line.get('where') == 'status':
             out.append((0, 0, self.width, self.bar))
         out += [self.lanes[i] for i in line.get('lanes', [])]
-        if 'rows' in line:
-            found = [place for text, place in self.rows if re.search(line['rows'], text)]
-            if not found:
-                raise Stale('no row of the recorded screen matches ' + line['rows'])
-            out += found
-        return out
+        return out + [place for _, place in self.matching(line)]
+
+    def shown(self, line, most=4):
+        """Up to MOST of its rows as text, for where the picture is too small to read."""
+        return [re.sub(r': $', '', text) for text, _ in self.matching(line)[:most]]
 
 
 def sizes(showcase):
@@ -204,6 +209,9 @@ def options(program, screen, rows):
             total = sum(size_of[part] for part in parts)
             said += ' <span class="part">%s: %.1f KB of the image.</span>' % (
                 html.escape(', '.join(parts)), total)
+        shown = screen.shown(line)
+        if shown:
+            said += '<samp>%s</samp>' % html.escape('\n'.join(shown), quote=False)
         number = len(list_of)
         code.append('    <span class="option" data-line="%d" data-places="%s">%s</span>' % (
             number, ';'.join('%d,%d,%d,%d' % place for place in places),
@@ -239,7 +247,7 @@ def icon(sheet):
                wide + 8, ink, path))
 
 
-def values(sheet, address):
+def values(address):
     """What the names in the page stand for."""
     readme, showcase = read('README.md'), read('showcases/hello-web.md')
     program, record = read('examples/hello-web/hello.cpp'), read(DOCS + 'README.md')
@@ -270,6 +278,7 @@ def values(sheet, address):
         'measured': one(r'measured on (\d{4}-\d\d-\d\d)', block, "the sizes' date")[0],
         'large_parts': size_rows(rows, last=LARGE), 'small_parts': size_rows(rows, LARGE),
         'small_count': str(len(rows) - LARGE),
+        'small_kb': '%.0f' % sum(sorted(size for _, _, size in rows)[:-LARGE]),
         'failure_width': str(failure[0]), 'failure_height': str(failure[1]),
         'license': prose(one(r'\n## License\n\n(.*)', readme, "the README's license",
                              re.S)[0]),
@@ -285,16 +294,25 @@ def fill(page, known):
     return re.sub(r'\{\{(\w+)\}\}', lambda found: known[found[1]], page)
 
 
-def make(out, sheet, studio, address):
+def check_links(page):
+    """Refuses a link to a file of the repository that is not in the tree."""
+    for path in re.findall(re.escape(REPOSITORY) + r'/blob/main/([^"#]+)', page):
+        if not (ROOT / path).is_file():
+            raise Stale('the page links to %s, which is not there' % path)
+
+
+def make(out, studio, address):
     """The site in OUT, which is emptied first."""
-    page = fill((HERE / 'page/index.html').read_text(encoding='utf-8'), values(sheet, address))
+    page = fill((HERE / 'page/index.html').read_text(encoding='utf-8'), values(address))
+    check_links(page)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     (out / 'index.html').write_text(page, encoding='utf-8')
-    (out / 'colors.css').write_text(sheet, encoding='utf-8')
-    (out / 'icon.svg').write_text(icon(sheet), encoding='utf-8')
-    for source, name in ((HERE / 'page/site.css', 'site.css'), (HERE / 'page/site.js', 'site.js'),
+    (out / 'icon.svg').write_text(icon((HERE / 'colors.css').read_text(encoding='utf-8')),
+                                  encoding='utf-8')
+    for source, name in ((HERE / 'colors.css', 'colors.css'),
+                         (HERE / 'page/site.css', 'site.css'), (HERE / 'page/site.js', 'site.js'),
                          (ROOT / DOCS / 'event-log.gif', 'screen.gif'),
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
@@ -306,14 +324,11 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', required=True, type=Path, metavar='DIR')
-    parser.add_argument('--colors', required=True, metavar='PROGRAM')
     parser.add_argument('--studio', required=True, type=Path, metavar='DIR')
     parser.add_argument('--address', default=ADDRESS, metavar='URL')
     args = parser.parse_args(argv)
-    sheet = subprocess.run([os.path.abspath(args.colors)], capture_output=True, text=True,
-                           check=True).stdout
     try:
-        make(args.out, sheet, args.studio, args.address)
+        make(args.out, args.studio, args.address)
     except Stale as stale:
         print('make_site.py: %s' % stale)
         return 1

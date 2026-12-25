@@ -40,24 +40,37 @@ Claude's reading:
 
 ## Part 1: the first page and the studio, ready to be online
 
-- [ ] A rough first page for the owner to see, on this PC, before the work around it: the
-  first screen, hello-web, the way to the studio. Their remarks go here.
-- [ ] The first page: what vtr is in a sentence, hello-web's program beside its recorded
-  boot, what is in that image, the studio, the notice.
-- [ ] The theme studio as a page of the site, built from `examples/theme-studio/` with
+- [x] A rough first page for the owner to see, on this PC, before the work around it: the
+  first screen, hello-web, the way to the studio.
+  - [ ] The owner's remarks on it: none have come yet. They go here.
+- [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
+  program beside its recorded boot, what is in that image, the studio, the notice. A line of
+  the program, chosen, lights up what it did on the recorded screen; a slider gives the page
+  another color.
+- [x] The theme studio as a page of the site, built from `examples/theme-studio/` with
   nothing copied; below `/vtr/` a design's address, the snippet and a pasted one work.
-- [ ] The build: one command makes the site in a directory from a clean checkout, and its
-  test serves it from below `/vtr/` in a headless browser.
-- [ ] Quality, checked and not only looked at: keyboard and screen reader, contrast by the
-  theme library, a telephone's width, reduced motion, light and dark, no request to another
-  host, no broken link, the first page's weight reported, and something to read where
-  scripts or WebAssembly are off.
+  - [ ] The studio's page has no link to the first page: it is the same page wherever it is
+    served, and a link would be a change to the studio.
+- [x] The build: `tools/check.py build -p wasm website` makes the site in a directory, and
+  its tests serve it from below `/vtr/` in a headless browser (`website_page_test`,
+  `website_keys_test`).
+- [x] Quality, checked and not only looked at: keyboard, the names a screen reader gets,
+  contrast by the theme library, a telephone's width, light and dark, no request to another
+  host, no broken link, the first page's weight (859 KB, 815 of them the recording), and
+  something to read where scripts or WebAssembly are off.
+  - [ ] No person has used it with a screen reader or on a telephone, and no browser but
+    Chromium's has shown it.
+  - [ ] Reduced motion and a browser without scripts are in the page's source, and no test
+    runs a browser set so.
 - [ ] Publishing: a GitHub Actions workflow that builds and checks the site and hands it to
   GitHub Pages, its actions pinned by commit, started by hand until the owner says
-  otherwise. With it, for the owner, the few lines on what to press.
-- [ ] A short decision record, a proposal until the owner accepts it: where the sources
-  live (the site is a composition: nothing depends on it), what is read from the tree, and
-  how it is published.
+  otherwise. `.github/workflows/website.yml` is written, and the lines for the owner are in
+  `examples/website/README.md`, "Publish it".
+  - [ ] It has never run. Not known before it does: whether its packages install, whether
+    the tests pass with the runner's Chrome and fonts, and whether Pages takes the folder.
+- [x] A short decision record, 0258, a proposal until the owner accepts it: where the
+  sources live (the site is a composition: nothing depends on it), what is read from the
+  tree, and how it is published.
 
 ## Part 2: more to see
 
