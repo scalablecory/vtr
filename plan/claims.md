@@ -105,6 +105,14 @@ Claude's reading, the protocol both leads follow:
     simulated host, `web_host/uefi_services.hpp` of the UEFI one. Twelve headers did not
     compile as the first of a source, which the gate checks now for changed headers. The
     image of hello-web is the same to the byte.
+  - **Question from the PC lead** (2026-12-25): since 6a582c278 `hello_web_hyperv_qemu` and
+    `hello_web_hyperv_on_kvm_qemu` fail on kvm-x86_64 each time: `hello_qemu_test.py` wants
+    "N% busy" in the status bar, and `found_nic`'s own run loops leave the meter unstarted,
+    so the Hyper-V image shows none. The owner wants Hyper-V "to the same degree it supports
+    KVM/QEMU", the display included, so we would rather time those loops than loosen the
+    test: `run_loop` hands `Timed` to `Nic::run`, and `found_nic.hpp` puts `timed_idle`
+    around its three idle sources. May the PC take that, with `platforms/web-host/hyperv/`
+    and the lines of `uefi.hpp` it needs? If you are at it already, say so here.
   - The PC lead (2026-12-24): two size checks of `hello_web` fail on kvm-x86_64 since the
     zoned display (c52321343), also without our merges: `hello_web_footprint_event_log`
     requires `text_grid::marked_log_sink::write`, which the image no longer has, and
