@@ -91,7 +91,8 @@ struct clock_ensemble_config {
   std::uint32_t reinit_after = 600; // an oscillator absent this long restarts on return
 };
 
-enum class blame : std::uint8_t { none, local, member, source, several };
+// `either` is for ensemble_clock: two parted, and which of them is off cannot be told.
+enum class blame : std::uint8_t { none, local, member, source, several, either };
 
 struct attribution {
   blame kind = blame::none;

@@ -1646,6 +1646,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
         one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
         three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
+        `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,

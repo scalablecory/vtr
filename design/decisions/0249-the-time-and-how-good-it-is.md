@@ -223,7 +223,19 @@ does not grow by a byte.
     minute; with a receiver that drifts by 0.02 ns/s the promise then held 70.6% of the
     time, and now 98.9%. When nobody else is left the ensemble grows unsure, and believes
     that one again when its error is no more than that.
-  - *Two receivers* that drift apart cannot be told apart; the guide asks for three.
+  - *Two receivers* that drift apart are told apart by the quartz, if its data sheet
+    allows it: of each receiver we compare how far the quartz went against it in the last
+    1, 2, 4, ... 32 minutes with the stretch before. The one is named if the two differ by
+    six standard deviations of what the quartz does by itself. Otherwise `fault()` is
+    `blame::either`, both keep their say, and `good_to` has half of what lies between them
+    as one more standard deviation. Before, the filter's own test gave a name, and with
+    an ovenized quartz it was wrong in 10 of 24 days at 0.03 ns/s and 17 of 24 at 0.01;
+    with a TCXO in 12 of 24 at 1 ns/s, and `good_to` held there 31% to 57% of the time.
+    Now none of 576 days (12 rates from no drift to a jump of 100 ns, both kinds of
+    quartz) has a wrong name, and it holds 98.6% or more in each row. An ovenized quartz
+    names the right one in 24 of 24 days at 0.05, 0.1 and 0.3 ns/s; a TCXO names only what
+    jumps. (Considered: never to give a name. The quartz can do better, and the ensemble
+    with it: 6 ns off at worst at 0.1 ns/s, not 30.) The guide still asks for three.
 - **9. `servo::clock_steering`** takes `{.time_constant, .at_most}` and an `offset`, so it
   cannot be connected backwards. `at_limit_for()` tells for how long it has pulled as
   hard as it may, and `refused()` counts. `servo::controller` is the same for a valve or a

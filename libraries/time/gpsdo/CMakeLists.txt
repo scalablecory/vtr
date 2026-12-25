@@ -21,13 +21,22 @@ vtr_test(NAME gpsdo_clock_test SOURCES tests/gpsdo_clock_test.cpp DEPS gpsdo clo
 vtr_test(NAME gpsdo_coverage_test SOURCES tests/gpsdo_coverage_test.cpp DEPS gpsdo clocksim)
 vtr_test(NAME gpsdo_ensemble_clock_test SOURCES tests/gpsdo_ensemble_clock_test.cpp
   DEPS gpsdo clocksim)
+vtr_test(NAME gpsdo_two_receivers_test SOURCES tests/gpsdo_two_receivers_test.cpp
+  DEPS gpsdo clocksim)
 # The same for the others that simulate days of seconds: the capture and ensemble twins
 # took 90 s and 252 s at -O0 under the outer tier's load; 12 s and 16 s at -O2 alone at
 # load 4 to 10 (2026-12-13).
 foreach(t gpsdo_capture_test gpsdo_ensemble_test gpsdo_clock_test gpsdo_coverage_test
-          gpsdo_ensemble_clock_test)
+          gpsdo_ensemble_clock_test gpsdo_two_receivers_test)
   if(TARGET ${t})
     target_compile_options(${t} PRIVATE -O2)
+  endif()
+endforeach()
+# Emulated they are fifteen times slower: gpsdo_ensemble_clock_test took 291 s on
+# linux-aarch64. There they count over fewer days: the arithmetic is the same to the bit.
+foreach(t gpsdo_coverage_test gpsdo_ensemble_clock_test gpsdo_two_receivers_test)
+  if(TARGET ${t} AND CMAKE_CROSSCOMPILING_EMULATOR)
+    target_compile_definitions(${t} PRIVATE VTR_FEWER_DAYS)
   endif()
 endforeach()
 vtr_benchmark(NAME gpsdo_bench SOURCES benchmarks/gpsdo_bench.cpp DEPS gpsdo)

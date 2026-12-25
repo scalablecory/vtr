@@ -155,6 +155,21 @@ TEST_CASE("pi clock: one that stopped is counted from 0 again, and says nothing 
   }
 }
 
+TEST_CASE("pi clock: a stop just before the second leaves only the edges after it") {
+  constexpr firmware_config c;
+  pi_clock_counter counter(pi_clock_config(c), c.pi_clock_hz);
+  const gpsdo::ref_time second{10'000'000, 0};
+  counter.expect(second);
+  // A thousand cycles of 99.999 periods from pick to pick, and a hole of 120 ms.
+  for (int pick = 0; pick < 10; ++pick)
+    counter.edge({7'600'000 + pick * 99'999, 0});
+  for (int pick = 0; pick < 20; ++pick)
+    counter.edge({9'700'000 + pick * 99'999, 0});
+  const auto count = counter.at(second);
+  REQUIRE(count.has_value());
+  CHECK(std::fabs(count->periods() - 300'000 / 99.999) < 1e-6);
+}
+
 TEST_CASE("pi clock: another frequency than the one agreed gives no count") {
   // One Pi's divider on another: the crystals are 19.2, 50 and 54 MHz, the dividers 192, 500
   // and 540. And a clock a little off.

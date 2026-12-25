@@ -205,8 +205,12 @@ one again when its error is no longer more than that.
 - **Two receivers on one roof** hear the same satellites and can be wrong together. Say so,
   `mine.under("roof")` and `other.under("roof")`, and by how much:
   `.together = timebase::ns(3)`. They weigh as one then. Any word will do, if it is the same.
-- **Two receivers are not enough.** When they drift apart slowly only the quartz can say
-  which one it is, and it can be wrong. Ask three, better four.
+- **Two receivers are not enough.** One that jumps is found out at once. When two drift apart
+  only the quartz can say which one it is, and only if they part faster than it wanders by
+  itself: for `ovenized` that is 0.05 ns each second or more, for `tcxo` no drift that we
+  tried. Slower than that, `fault()` is `blame::either` and names nobody. Both are heard
+  then, and `good_to` grows with what lies between them. In 576 simulated days no wrong one
+  was named, and `good_to` held 98 times in 100 or more. Ask three, better four.
 - **`good_to`** is what it is for `clock`, against the time that the receivers share. It
   held 97 times in 100 or more in ten situations, among them 4 hours without any
   receiver. Someone who sends false signals to all of them fools it as well.

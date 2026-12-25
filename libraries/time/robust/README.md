@@ -8,6 +8,8 @@ Streaming statistics for measurement filtering and integrity monitoring of clock
 Each statistic takes one sample at a time in bounded memory, and the integer ones are
 exact. Header-only.
 
+- outliers thrown out of a sensor's readings, and a small lasting change found, both in the
+  readings' own unit;
 - exact and weighted moments, mergeable across sources;
 - a sliding window with median, MAD and Hampel outlier rejection;
 - one streaming quantile in constant memory;
@@ -25,6 +27,10 @@ Footprint gate: `robust_footprint`.
 
 ## Files
 
+- `include/vtr/robust/outliers.hpp`: `outliers<Window>` (a Hampel filter over doubles that
+  owns its window), `outlier_config`.
+- `include/vtr/robust/creep.hpp`: `creep` (`cusum` in the unit of the readings, which it
+  numbers itself), `creep_config`, `change`.
 - `include/vtr/robust/moments.hpp`: `exact_moments` and `exact_covariance` (int64
   samples, exact sums in wide integers, exact mean / variance / covariance / slope as
   fractions, mergeable); `weighted_moments` (double, West's stable weighted update,
@@ -43,9 +49,14 @@ Footprint gate: `robust_footprint`.
 
 ## Ownership, cancellation, allocation
 No allocation. `rolling_window` uses three caller-owned spans of W entries (ring, sorted
-copy, scratch) that must outlive it.
+copy, scratch) that must outlive it; `outliers<W>` holds its own, 16 bytes for each
+reading.
 
 ## Limits and frames
+- `outliers<W>`: at least 3 readings; O(W) for each reading. The verdict is in doubles: a
+  reading within rounding of the limit can fall on either side of it.
+- `outliers` and `creep` stop the program on a configuration that is not `valid()`, a
+  forgotten field included.
 - `rolling_window`: O(W) per push (binary search and shift) and O(W) expected per MAD
   (quickselect; O(W^2) worst case); intended for W up to a few hundred. Samples need
   |x| < 2^61 (checked).
@@ -61,15 +72,21 @@ copy, scratch) that must outlive it.
   distributions; its tests bound the error on smooth ones.
 - **A window of accepted samples only never follows a real change.** Push the refused ones
   into the `rolling_window` too: a level that has moved is refused for about half a
-  window, and otherwise for good.
+  window, and otherwise for good. `outliers` does that itself.
 - **A NaN stays.** `cusum`, `p2_quantile`, the weighted moments and `nis_monitor` do not
-  check for one: `cusum` gives no alarm after it. Filter it before `add`.
+  check for one: `cusum` gives no alarm after it. Filter it before `add`. `outliers` and
+  `creep` count it and leave it out.
 
 ## Not supported
 Sketches for multiple quantiles (KLL), Page-Hinkley and GLR tests, Bayesian change
-points, Ljung-Box and runs tests (host-side analysis), rolling windows over doubles.
+points, Ljung-Box and runs tests (host-side analysis).
 
 ## Verification
+`tests/robust_outliers_test.cpp` (`robust_outliers_test`, 7 cases): `outliers` against
+sorting, for windows of 3 to 31 with many ties; the step, numbers that are none, a level
+that moved; what `creep` says of a change, with holes in it. Mutation specs:
+`tests/mutations.json`.
+
 `tests/robust_test.cpp` (`robust_test`): exact variance against the pairwise-difference
 identity; merges equal one pass; slope and correlation of an exact line; weighted
 moments against the two-pass formulas at a 1e6 offset; EW tracking of a step; rolling

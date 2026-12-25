@@ -53,6 +53,35 @@ ensemble and the clock were off, root mean square (linux-gcc):
 The drift is why a receiver that was found wrong has to agree before it is believed again:
 taken back at its new place each time, the row was 70.6%, and the ensemble 4.91 ns off.
 
+On linux-aarch64, in the emulator, the three cases of this table are left out, and
+`gpsdo_coverage_test` counts over one seed for each row: the arithmetic is the same.
+
+## gpsdo_two_receivers_test
+
+`tests/gpsdo_two_receivers_test.cpp`: two receivers of 2.1 ns, one of which drifts from the
+third hour on, up to 60 ns, or jumps; six days for each row. The numbers below are from 24
+days for each row, on half of which the clock's own receiver was the one (linux-gcc, `-O2`).
+"Before" is the name that the filter's own test gave.
+
+| quartz | drift, ns/s | before: right, wrong, none; `good_to` held | now: right, wrong, none; `good_to` held | worst error now |
+|---|---|---|---|---|
+| ovenized | a jump of 100 ns | | 24, 0, 0; 100% | 1.7 ns |
+| | 1 | 24, 0, 0; 100% | 13, 0, 11; 100% (over in a minute) | 2.9 ns |
+| | 0.1 | 23, 1, 0; 85.1% | 24, 0, 0; 98.7% | 6.0 ns |
+| | 0.05 | | 24, 0, 0; 98.7% | 9.2 ns |
+| | 0.03 | 14, 10, 0; 56.5% | 0, 0, 24; 100% | 31.1 ns |
+| | 0.01 | 7, 17, 0; 39.0% | 0, 0, 24; 100% | 31.1 ns |
+| | 0.001 | 2, 3, 19; 31.2% | 0, 0, 24; 100% | 31.9 ns |
+| | none | | 0, 0, 24; 100% | 1.7 ns |
+| TCXO | a jump of 100 ns | | 24, 0, 0; 100% | 3.5 ns |
+| | 1 | 12, 12, 0; 45.1% | 0, 0, 24; 100% | 31.0 ns |
+| | 0.1 | 11, 13, 0; 45.9% | 0, 0, 24; 100% | 31.6 ns |
+| | 0.01 | 13, 11, 0; 48.5% | 0, 0, 24; 100% | 31.6 ns |
+| | none | | 0, 0, 24; 100% | 3.1 ns |
+
+31 ns is half of the 60 by which they were apart at the end: nobody can do better who cannot
+tell which one is right.
+
 ## gpsdo_test
 
 `tests/gpsdo_test.cpp`, against the simulated twin (`clocksim`, fixed seeds):

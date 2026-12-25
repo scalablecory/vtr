@@ -152,7 +152,8 @@ Footprint gate: `gpsdo_footprint`.
   bodies are in `include/vtr/gpsdo/detail/clock_impl.hpp`.
 - `include/vtr/gpsdo/ensemble_clock.hpp`: `ensemble_clock<N>`, `ensemble_member`,
   `second_clock`, `time_quality`, `ensemble_times`. Its bodies are in
-  `include/vtr/gpsdo/detail/ensemble_clock_impl.hpp`.
+  `include/vtr/gpsdo/detail/ensemble_clock_impl.hpp`, and what it asks the quartz when only
+  two receivers are left, in `include/vtr/gpsdo/detail/third_witness.hpp`.
 - `include/vtr/gpsdo/quartz.hpp`: `quartz::ovenized`, `quartz::tcxo`,
   `quartz::data_sheet`.
 - `include/vtr/gpsdo/lasting.hpp`: `lasting_error`, the receiver's error that lasts, found
@@ -332,7 +333,8 @@ modelled; use qErr), and averaging times beyond the characterizer's ring.
   truth lay within `good_to`; 95% or more but for the two that the guide names.
 - `gpsdo_clock_test`: the events of a bad day in order, missed calls, refused codes.
 - `gpsdo_ensemble_clock_test`: the same count for three times in ten situations, and
-  who is blamed, left out and believed again.
+  who is blamed, left out and believed again. `gpsdo_two_receivers_test`: with two, the
+  right one is named or none.
 - `gpsdo_ensemble_test`, clocksim oscillators with fixed seeds: each ensemble result
   against its closed form (groups, steering, gaps, step attribution) and the
   characterizer's fits.

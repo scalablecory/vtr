@@ -124,7 +124,7 @@
   "from": "      segment_ = p.segment;\n      clear();",
   "to": "      segment_ = p.segment;",
   "test": "gpsdo_hat_pi_test",
-  "filter": "counted from 0 again",
+  "filter": "a stop just before the second",
   "why": "no line goes through the edges of two counts"
  },
  {

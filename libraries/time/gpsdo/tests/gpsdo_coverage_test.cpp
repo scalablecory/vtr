@@ -92,7 +92,11 @@ constexpr auto ovenized = gpsdo::quartz::ovenized;
 constexpr auto told = gpsdo::quartz::data_sheet({.at_1_s = 1e-10, .at_1000_s = 3.5e-11});
 
 void check(const situation& now) {
+#ifdef VTR_FEWER_DAYS // emulated (CMakeLists.txt)
+  const double share = inside(now, 1);
+#else
   const double share = inside(now, 4);
+#endif
   std::printf("  %-34s %6.2f %%\n", now.name, 100 * share);
   CHECK(share >= now.at_least);
   CHECK(share <= now.at_most);
