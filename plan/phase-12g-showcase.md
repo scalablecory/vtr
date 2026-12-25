@@ -2028,7 +2028,13 @@ line), each part's absence still proven by a footprint gate.
               handshake_started, would show it.
         - [ ] A server-side HTTP operation runs from the head parsed to the response
               queued, so it lasts microseconds whatever the link's delay: the display
-              shows a request in flight only when its handler waits (a held stream).
+              shows a request in flight only when its handler waits (a held stream). The
+              intent review of part 2 (2026-12-24) ranked this first: the Web zone, the
+              showcase's headline, still reads as one finished line after another, against
+              the owner's "my goal is to show multiple things happening concurrently".
+              Claude's reading: a request's operation covers its I/O, from its first byte
+              read to its last byte sent, with steps its line shows (reading head, body,
+              writing response), as in the mockup.
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a

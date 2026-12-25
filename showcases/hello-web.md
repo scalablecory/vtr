@@ -20,8 +20,10 @@ the times turning to UTC. Then two live-log streams stay open, pinned live at th
 zone's foot, while three clients send requests at once: HTTP/1.1, HTTP/2 on one TLS
 connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
 read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
-ms to each round trip, as for a client a wide-area hop away: on the lab's LAN every
-exchange ends in microseconds, too soon to be seen in flight. Each frame is a QMP
+ms to each round trip, as for a client a wide-area hop away, so the TLS handshakes and the
+DNS and NTP lookups are seen in flight; a request is handled in microseconds once its head
+has arrived, so its line ends at once, and only the held `/log` streams stay live. Each
+frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
