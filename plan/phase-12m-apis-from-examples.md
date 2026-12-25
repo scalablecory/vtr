@@ -701,18 +701,20 @@ Each batch of 12l appends its components' items under its own heading below.
         that ends the program would punish the one whose connection was closed by an error.
   - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
         the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
-- [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
-      built-in types. Target example: examples/wide_target.cpp (new): the factorial
-      printed with `std::format`, and a number of 60 digits read from the command line.
-      - `const char* end = to_chars(digits, digits + sizeof digits, value);` breaks 1:
-        wanted `std::format("{}", value)`, or a call that returns the text.
-      - "skips non-digit characters" breaks 2: wanted `from_text<uint256>(text)`, which
-        refuses as `charconv`'s `to_integer` does.
-      - `return (uint128(ticks) * 1'000'000'000u / ticks_per_second).low64();` breaks 2:
-        wanted `to<std::uint64_t>(value)`, which gives nothing when it does not fit.
-      - Holds 3: any width, on any processor and in constants.
+- [x] `wide` ([guide](../libraries/core/wide/USAGE.md)) and `wide-text`
+      ([guide](../libraries/core/wide-text/USAGE.md)): numbers in and out as with the
+      built-in types (decision 0253 items 14 to 17). Target examples:
+      examples/wide_limit.cpp, the factorial printed, and wide-text's
+      examples/wide_typed.cpp, an account's number read from the command line. A second
+      reader first called `wide` an informed demo, for the `u` that each constant needed;
+      `x * 10` compiles now.
+      - Holds 1: `wide::text(orders)` is an object that holds its characters.
+      - Holds 2: `from_text` reads all of a text or refuses it, `to` has a value only when
+        the number fits, and a signed variable next to a `UInt` does not compile.
+      - Holds 3: any width, on processors of 32 and 64 bits and in constants.
       - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
       - Holds 5: nothing is worked around.
+  - [ ] `std::format("{}", wide::text(x))` needs `.view()`, as `charconv`'s texts do.
 - [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
       from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
       the die and the poll, each in one call.

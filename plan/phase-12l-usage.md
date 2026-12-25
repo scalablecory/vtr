@@ -346,7 +346,8 @@ parts of the same area, each closed as a batch.
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
-      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`.
+      `charconv`, `parse`, `wide`, `wide-text`, `fmath`, `linalg`, `throw-trace`, `unwind`,
+      `cxxabi`.
   - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
         programs, for a throw that is caught, one that nobody catches and one in a
         coroutine; Windows and images are only linked to. Cut: "only your application's

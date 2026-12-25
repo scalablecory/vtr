@@ -14,7 +14,7 @@ what each library is for, how they depend on each other and what conventions the
 
 | Area | Libraries |
 |---|---|
-| [`core/`](core/README.md) | core, wide, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
+| [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-json, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
@@ -70,6 +70,7 @@ unavoidable.
 | `libraries/core/coro` | `vtr::coro` | `<vtr/coro/...>` | `vtr` |
 | `libraries/core/pools` | `vtr::pools` | `<vtr/pools/...>` | `vtr` |
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
+| `libraries/core/wide-text` | `vtr::wide-text` | `<vtr/wide/text.hpp>` | `vtr::wide` |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
 | `hal/linux/dns-linux` | `vtr::dns-linux` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/linux/gheap-linux` | `vtr::gheap-linux` | `<vtr/gheap/linux.hpp>` | `vtr::gheap` |

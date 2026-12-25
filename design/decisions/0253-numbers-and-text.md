@@ -4,7 +4,7 @@
 - Date: 2026-12-25
 - Phase: 12m (batch 2)
 - Governs: `libraries/core/charconv/`, `libraries/core/parse/`, `libraries/core/wide/`,
-  `libraries/core/fmath/`, `libraries/core/linalg/`
+  `libraries/core/wide-text/`, `libraries/core/fmath/`, `libraries/core/linalg/`
 
 ## Context
 
@@ -353,7 +353,9 @@ if (const auto scale = points.fit())
 - **15. `from_text<uint256>(text)`** takes the grammar of `to_integer` and gives its
   errors. `from_decimal` stays, for constants with separators.
 - **16. `to<std::uint64_t>(value)`** has a value only if the number fits, for built-in and
-  wide types of either sign. It is in `<vtr/wide/wide.hpp>`.
+  wide types of either sign. It is in `<vtr/wide/wide.hpp>`. A constant next to a `UInt`
+  needs no `u`, which stopped the guide's second reader: `x * 10` converts while the
+  program is compiled, and a negative constant or a signed variable does not compile.
 - **17. `wide`, `fmath` and `linalg` do not bring `charconv` along.** Items 14 and 15 are
   in `<vtr/wide/text.hpp>`, and only a program that links `vtr::wide-text` needs
   `charconv`. That target is a small component beside `wide`, in a directory of its own.
@@ -429,7 +431,10 @@ are measured the same way, against a program that has a panic already (GCC: 2,57
 330 and 470). The goal for `mail_text`, 1,120 to 1,500, is missed: it left out what the
 parsers of a program share, 1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246,
 the seven texts of the rules are 318, joining the bytes at a cut about 420, the loop over
-the pieces about 430, and the compiled `step` with its `until` about 560.
+the pieces about 430, and the compiled `step` with its `until` about 560. `wide`'s and
+`linalg`'s are above their goals (GCC: 733, 449, 297; 1,975, 2,076, 3,081): the goals had
+been written without a trial. The first `wide::text` took 2,326, since it brought the
+division by a number of any length along.
 
 | Call | does not fit | is no number | empty | bytes |
 |---|---|---|---|---|
@@ -438,12 +443,12 @@ the pieces about 430, and the compiled `step` with its `until` about 560.
 | `shortest` | cannot happen | `nan`, `inf` | | 120 beside `format_double` |
 | `to_float` | `out_of_range`; too close to 0 is 0 | `invalid` | `invalid` | 581 beside `to_double` |
 | `parse::run`, `feeder` | a `word<N>` says no; the feeder holds fewer than `lookahead` | the parser says `failed` | the parser's `finish` says | 2,246 for `run` with `mail_text`, 2,824 for a `feeder`, 292 more with its `finish`; 1,119 for a second parser |
-| `wide::text` | cannot happen | does not compile | | ~400 a width |
-| `wide::from_text` | `out_of_range` | `invalid` | `invalid` | ~300 a width |
-| `wide::to<T>` | no value | does not compile | | ~40 a pair of types |
+| `wide::text` | cannot happen | does not compile | | 732 for 256 bits |
+| `wide::from_text` | `out_of_range` | `invalid` | `invalid` | 362 for 256 bits |
+| `wide::to<T>` | no value | does not compile | | 123 from 256 bits to 64 |
 | `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | ~300 beside `chi2_sf` |
 | `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | ~300 beside `normal_quantile` |
-| `fit_line` and the other fits | no value for an overflow | no value | no value | ~900 for each count of unknowns |
+| `fit_line` and the other fits | no value for an overflow | no value | no value | 1,783 for a line, 2,030 for a parabola, 3,191 for two inputs |
 | `sinf` and the others | infinite, as C has it | NaN | | ~200 to 900 each |
 
 ## How a duration becomes a text
