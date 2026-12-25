@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Builds the x509 fuzz targets' seed corpora from the generated test certificates.
 
-Usage: corpus.py CERTS_DIR OUTDIR   (then copy OUTDIR/parse/* and OUTDIR/path/* into
-libraries/security/x509/fuzz/corpus/parse and .../path)
+Usage: corpus.py CERTS_DIR OUTDIR   (libraries/security/x509/tests/certs and
+.../fuzz/corpus: files of other names there stay)
 
 parse: single certificates. path: x509_path_fuzz's input format (fuzz/path_fuzz.cpp): a
 flags byte (anchor count in bits 0-1, accept-all verifier in bit 2), then certificates as
-a 16-bit big-endian length and the DER, anchors first.
+a 16-bit big-endian length and the DER, anchors first. pem: files for read_pem.
 """
+import base64
 import pathlib
 import sys
 
@@ -45,6 +46,40 @@ PARSE_SEEDS = ['root', 'ica', 'leaf', 'leaf_rsa256', 'leaf_pss256', 'leaf_ed2551
                'nc_dns_empty_excluded', 'nc_dn_multi_permitted', 'ncleaf_dn_multi_dupe']
 
 
+def pem(der, eol='\n', label='CERTIFICATE'):
+    text = base64.b64encode(der).decode()
+    lines = [text[i:i + 64] for i in range(0, len(text), 64)]
+    return eol.join(['-----BEGIN %s-----' % label, *lines, '-----END %s-----' % label, ''])
+
+
+def pem_seeds(der):
+    """Files as people have them: the name says what is special about each."""
+    leaf, ica = pem(der('leaf')), pem(der('ica'))
+    key = pem(b'\x30\x03\x02\x01\x00', label='PRIVATE KEY')
+    return {
+        'chain': leaf + ica + pem(der('root')),
+        'crlf': pem(der('leaf'), '\r\n'),
+        'cr': pem(der('leaf'), '\r'),
+        's_client': 'depth=1 CN = An Authority\n---\n' + leaf + '---\nSSL-Session:\n',
+        'key_and_certificate': key + leaf,
+        'key': key,
+        'locked_key': pem(b'\x30\x00', label='ENCRYPTED PRIVATE KEY'),
+        'locked_old_key': key.replace('PRIVATE KEY-----\n',
+                                      'RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n', 1),
+        'request': pem(b'\x30\x00', label='CERTIFICATE REQUEST'),
+        'cut_off': leaf + ica[:300],
+        'end_only': ica[300:] + leaf,
+        'damaged': leaf.replace('MII', 'M*I') + ica,
+        'short_dashes': leaf.replace('CATE-----\n', 'CATE----\n', 1) + ica,
+        'not_accepted': pem(der('ica_unknown_critical')) + ica,
+        'byte_order_mark': '\ufeff' + leaf,
+        'utf16': leaf[:200].encode('utf-16'),
+        # The fuzz target's first byte is the form it writes the rest in, as DER.
+        'der_one_a_line': b'\x00' + der('leaf_ed25519'),
+        'der_crlf': b'\xfd' + der('leaf'),
+    }
+
+
 def main():
     certs = pathlib.Path(sys.argv[1])
     out = pathlib.Path(sys.argv[2])
@@ -59,6 +94,10 @@ def main():
         (out / 'path' / ('seed%02d' % i)).write_bytes(bytes([flags]) + body)
     for i, n in enumerate(PARSE_SEEDS):
         (out / 'parse' / ('seed%02d' % i)).write_bytes(der(n))
+    (out / 'pem').mkdir(parents=True, exist_ok=True)
+    for name, text in pem_seeds(der).items():
+        data = text if isinstance(text, bytes) else text.encode()
+        (out / 'pem' / name).write_bytes(data)
 
 
 if __name__ == '__main__':

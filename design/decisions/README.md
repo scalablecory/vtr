@@ -182,8 +182,8 @@ record needs only its file; the record holds the full status.
 | [0238](0238-webassembly-in-a-browser.md) | WebAssembly in a browser | proposed |
 | [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 | [0241](0241-a-volume-after-a-failed-flush.md) | After a failed flush, a volume writes again what it still holds, or says it is lost | auto-accepted |
-| [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | proposed |
+| [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
 | [0243](0243-a-chip-on-a-bus-in-one-line.md) | A chip on a bus in one line, the same on every board | proposed |
 
-Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0242](0242-the-security-libraries-leave-no-dangerous-choice.md), [0243](0243-a-chip-on-a-bus-in-one-line.md).
+Proposed, waiting on the owner (3): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0243](0243-a-chip-on-a-bus-in-one-line.md).
 <!-- end generated -->

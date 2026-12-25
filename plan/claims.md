@@ -97,13 +97,14 @@ Claude's reading, the protocol both leads follow:
   0241 that were claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
+  `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
+  `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their
+  guides ask for (a sound and a file in place of a header and bytes, a filter that keeps its
+  own state), decision 0247 first. Not `color` and `theme` (below), nor `text-grid`, yours.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
-  `x509-crypto`, and one name for the system's source in `libraries/core/random` with
-  `hal/linux/random-linux` and `hal/windows/random-windows`: the calls that their guides ask
-  for (a file locked in one line, a message checked in one line, PEM files, a chain checked
-  with its name and moment). Decision 0242; two new components, `x509-linux` and
-  `x509-windows`, with their lines in `cmake/registry.json`, and in `cmake/vtr.cmake` the
-  names `random-system` and `x509-system`. Only additions as far as `tls`, `quic` and `web` are concerned.
+  `x509-crypto`, `hal/linux/x509-linux` and `hal/windows/x509-windows`: decision 0242 has
+  landed whole; what stays is later corrections.
   Also later corrections to the guides of `json`, `uri`, `field-coding` and `web-json`. The
   guides of `tls`, `tls-stream` and the rest of batch 3 are left to you or to later.
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's

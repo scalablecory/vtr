@@ -4,7 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased, phase 10)
 
-- A usage guide (`USAGE.md`) and two examples whose output is tested.
+- New (decision 0242): `verify_chain_for` (`chain.hpp`), whether certificates are good for a
+  host now, and which one is not; `signed_by` (`signed_by.hpp`), whether a certificate's
+  key signed a text, with one algorithm for each kind of key and a look at what the
+  certificate allows; `own_certificate` and `fingerprint` (`own_certificate.hpp`), a
+  device's certificate in one call.
+- A usage guide (`USAGE.md`) and three examples whose output is tested.
 - Fix: a certificate whose issuer's Ed25519 key has small order (32 zero bytes, for one) is
   refused; anybody could sign under such a key. `verify` is `[[nodiscard]]`.
 - Experimental: the X.509 signature verifier on `vtr::crypto` (review P10C-6 of

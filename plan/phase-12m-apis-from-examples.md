@@ -1054,8 +1054,8 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
-      of chance are nobody's choice. The target is met: examples/crypto_backup.cpp and
-      examples/crypto_webhook.cpp are the programs that it asked for.
+      of chance are nobody's choice. Target example: examples/crypto_backup.cpp, and
+      examples/crypto_webhook.cpp: both are the programs that this item asked for.
       - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
@@ -1075,7 +1075,10 @@ and is not changed, so nothing that is new here is used by an image yet.
             `random::system_source`, by `vtr::random-system` (0242 item 8).
       - "Not independently reviewed" breaks 4: wanted a review by people outside the
         project. It is not work for a session: the owner decides when to ask for one.
+      - Holds 1: a file is locked, and a message checked, in one line each.
       - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.
+      - Holds 3: the source, the room for the result and the cipher below are a type away.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/crypto/hmac_drbg.hpp hmac_drbg_config`, and the
         names of `tests/aead_test.cpp`, `tests/aes_gcm_test.cpp`, `tests/ct_test.cpp`,
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
@@ -1086,45 +1089,51 @@ and is not changed, so nothing that is new here is used by an image yet.
             (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
-      one call. Target example: examples/x509_target.cpp (new): the first program for a
-      PEM file, without a cast, and `own_certificate.hpp` gone.
-      - "reading PEM files (only DER)" breaks 4: wanted `x509::read_pem(text)`, and
-        `x509::system_anchors()` in a component of `hal/`. First, because nearly every
-        certificate on a disk is PEM.
+      one call. Target example: examples/x509_first.cpp, and examples/x509_device.cpp: both
+      are the programs that this item asked for.
+      - [x] "reading PEM files (only DER)" broke 4: `x509::read_pem(text)`, and
+            `x509::system_anchors()` in the new `x509-linux` and `x509-windows` (0242 items
+            14 and 15).
       - "A revoked certificate validates until it expires" breaks 4: wanted a decision
         first: decision 0046 leaves revocation out.
-      - `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
-        breaks 1: wanted `for (std::string_view name : cert->dns_names())`.
-      - `std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));`
-        breaks 2: wanted which certificate of the chain it is, and its date.
-      - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
-        breaks 1: wanted one call that makes the key and the certificate, in
-        `x509-crypto`, as `x509` knows no algorithm.
+      - [x] `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
+            broke 1: `for (std::string_view name : cert.dns_names())` (0242 item 16).
+      - [x] `std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));`
+            broke 2: `verify_chain_for` says at which certificate (0242 item 9). Its date is
+            the caller's to print, since the caller has the certificate.
+      - [x] `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
+            broke 1: `x509_crypto::own_certificate(name, key, chance)` (0242 item 11).
       - [x] `bool is_signed = true;` broke 5: a signer can say no to `issue` now, which
             throws (0242 item 12).
       - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 1: a file, a server's chain and a device's certificate are one call each.
+      - Holds 2: a refusal names the line of the file, or the certificate of the chain.
       - Holds 3: the verifier, the signer, the clock and the trusted ones are the
         program's.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the names of `tests/certificate_test.cpp`,
         `tests/der_test.cpp`, `tests/hostname_test.cpp`, `tests/limbo_test.cpp`,
         `tests/path_test.cpp`.
 - [ ] `x509-crypto` ([guide](../libraries/security/x509-crypto/USAGE.md)): whether a
       certificate's holder signed a text, asked in one line. Target example:
-      examples/x509_crypto_target.cpp (new): today's bill, with no algorithm named.
-      - `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
-        breaks 5: wanted `x509_crypto::signed_by(certificate, text, signature)`, with one
-        algorithm fixed for each kind of key (an elliptic key goes with two that x509
-        knows, an RSA key with six), and a look at keyUsage. First, because today only the
-        caller's care stands between a key and a use that its certificate forbids.
-      - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
-        breaks 1: wanted functions that take text as it is, with `crypto`'s.
-      - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
-        `x509_crypto::verify_chain`, which takes no verifier. `x509::verify_chain` takes a
-        `const` one now (0242 item 13).
+      examples/x509_crypto_document.cpp: it is the program that this item asked for.
+      - [x] `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
+            broke 5: `x509_crypto::signed_by(certificate, text, signature)`, with one
+            algorithm for each kind of key and a look at keyUsage and extKeyUsage (0242
+            item 10).
+      - [x] `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
+            broke 1: `signed_by` takes text as it is (0242 item 5).
+      - [x] `vtr::x509_crypto::verifier signatures;` broke 1:
+            `x509_crypto::verify_chain_for` takes no verifier (0242 item 9), and
+            `x509::verify_chain` a `const` one (item 13).
+      - "It does not ask whether a certificate was withdrawn, either" breaks 4: as for
+        `x509`.
       - "Not independently reviewed" breaks 4: as for `crypto`.
-      - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
-        draws a warning.
+      - Holds 1: each question is one call, without a verifier or an algorithm.
+      - Holds 2: a wrong signature, a certificate that is not for signing and a key that
+        cannot be checked are told apart, and a dropped answer draws a warning.
       - Holds 3: a program links only the algorithms that it names.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
 
 ### Batch 7, storage
@@ -2338,6 +2347,17 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x509-linux` ([guide](../hal/linux/x509-linux/USAGE.md)): an authority that is only
+      partly trusted counts in part. New with batch 6 (0242 item 15).
+      Target example: examples/x509_linux_first.cpp as it is; only its answer gets truer.
+      - "An authority that is only partly trusted counts in full" breaks 4: wanted
+        Mozilla's dates, from p11-kit's files where a system has them
+        (`/usr/share/pki/ca-trust-source`), since the PEM file has no place for them.
+      - "Not reviewed for production use" breaks 4: as for `crypto`.
+      - Holds 1: one call without options.
+      - Holds 2: its failure is an exception with a sentence, and never an empty list.
+      - Holds 3: another file is an argument, and Windows a word in CMake.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `throw-trace-linux` ([guide](../hal/linux/throw-trace-linux/USAGE.md)): a trace
       printed by one call.
       Target example: examples/interpose_target.cpp (new): the bakery, without a function
@@ -2388,6 +2408,19 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
+      the authority that is missing. New with batch 6 (0242 item 15).
+      Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.
+      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
+        an authority that it trusts and does not have yet. A decision first: it asks
+        Microsoft's server, so it blocks, and tells it something.
+      - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
+        wanted that date beside the certificate, and `verify_chain` that heeds it.
+      - "Not reviewed for production use" breaks 4: as for `crypto`.
+      - Holds 1: one call without options.
+      - Holds 2: its failure is an exception with a sentence, and never an empty list.
+      - Holds 3: Linux is a word in CMake away.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `allocators-windows` ([guide](../hal/windows/allocators-windows/USAGE.md)): a region
       that gives itself back, and large pages.

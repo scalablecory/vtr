@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Certificates in one call** (decision 0242, now whole): `x509::read_pem`,
+  `x509::system_anchors()` from the new `x509-linux` and `x509-windows` (`x509-system` in
+  CMake), `x509_crypto::verify_chain_for(host, sent, trusted, now)`, `signed_by`, and
+  `own_certificate` for a device. `x509::verify_chain` has a new optional last argument;
+  existing calls compile as they are. `tls` and `web` could take these; both are yours. The
+  `x509-linux` tests need `ca-certificates`.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
   `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are

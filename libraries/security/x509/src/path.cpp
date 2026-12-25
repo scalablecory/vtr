@@ -1,3 +1,4 @@
+#include <utility>
 #include <vtr/x509/detail/oids.hpp>
 #include <vtr/x509/path.hpp>
 
@@ -432,10 +433,14 @@ public:
     path_[0] = 0;
     len_ = 1;
     auto found = extend();
-    if (!found)
+    if (!found) {
+      length = path_[len_ - 1];
       return std::unexpected(found.error());
-    if (!*found)
+    }
+    if (!*found) {
+      length = best_at_;
       return std::unexpected(best_);
+    }
     length = len_;
     anchor = anchor_;
     return {};
@@ -444,9 +449,11 @@ public:
 private:
   const certificate& at(std::size_t k) const { return in_.peer[path_[k]]; }
 
-  void note(error e, std::size_t depth) {
+  // `at` is the peer certificate that the error is about, or their number for an anchor.
+  void note(error e, std::size_t depth, std::size_t at) {
     if (!noted_ || depth > best_depth_) {
       best_ = e;
+      best_at_ = at;
       best_depth_ = depth;
       noted_ = true;
     }
@@ -460,8 +467,11 @@ private:
   }
 
   // The checks of `issuer` as the issuer of the certificate at the end of the path. A
-  // signature check over the budget is the only error that ends the whole search.
-  result<void> check_issuer(const certificate& issuer, bool anchor, bool& fatal) {
+  // signature check over the budget is the only error that ends the whole search. `about`
+  // comes in as the issuer's number, and leaves as that of a certificate below it when the
+  // error is about that one.
+  result<void> check_issuer(const certificate& issuer, bool anchor, bool& fatal,
+                            std::size_t& about) {
     const certificate& child = at(len_ - 1);
     if (issuer.version == 3) {
       // basicConstraints present, critical, cA TRUE (both flags are false without it).
@@ -487,10 +497,13 @@ private:
     }
     if (auto r = check_validity(issuer, in_.now); !r)
       return r;
+    const std::size_t issuer_at = std::exchange(about, path_[len_ - 1]);
     if (child.sig_alg == signature_algorithm::unsupported)
       return std::unexpected(error::unsupported_signature_algorithm);
-    if (issuer.key.algorithm == key_algorithm::unsupported)
+    if (issuer.key.algorithm == key_algorithm::unsupported) {
+      about = issuer_at;
       return std::unexpected(error::unsupported_public_key);
+    }
     if (!compatible(child.sig_alg, issuer.key.algorithm))
       return std::unexpected(error::bad_signature);
     if (signatures_ >= in_.options->max_signature_checks) {
@@ -507,6 +520,7 @@ private:
         continue;
       if (auto r = check_name_constraints(issuer, at(k), names_left_); !r) {
         fatal = r.error() == error::search_budget;
+        about = path_[k];
         return r;
       }
     }
@@ -532,10 +546,11 @@ private:
           continue;
         candidate = true;
         bool fatal = false;
-        if (auto r = check_issuer(issuer, true, fatal); !r) {
+        std::size_t about = in_.peer.size();
+        if (auto r = check_issuer(issuer, true, fatal, about); !r) {
           if (fatal)
             return std::unexpected(r.error());
-          note(r.error(), len_);
+          note(r.error(), len_, about);
           continue;
         }
         anchor_ = a;
@@ -553,14 +568,15 @@ private:
         for (std::size_t k = 1; k < len_; ++k)
           logical += at(k).self_issued() ? 0 : 1;
         if (logical > in_.options->max_intermediates) {
-          note(error::chain_too_long, len_);
+          note(error::chain_too_long, len_, j);
           continue;
         }
         bool fatal = false;
-        if (auto r = check_issuer(issuer, false, fatal); !r) {
+        std::size_t about = j;
+        if (auto r = check_issuer(issuer, false, fatal, about); !r) {
           if (fatal)
             return std::unexpected(r.error());
-          note(r.error(), len_);
+          note(r.error(), len_, about);
           continue;
         }
         path_[len_++] = static_cast<std::uint8_t>(j);
@@ -573,7 +589,7 @@ private:
       }
     }
     if (!candidate)
-      note(error::unknown_issuer, len_);
+      note(error::unknown_issuer, len_, path_[len_ - 1]);
     return false;
   }
 
@@ -584,6 +600,7 @@ private:
   std::size_t names_left_;
   std::size_t anchor_ = 0;
   error best_ = error::unknown_issuer;
+  std::size_t best_at_ = 0;
   std::size_t best_depth_ = 0;
   bool noted_ = false;
 };
@@ -592,6 +609,7 @@ private:
 
 result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::size_t& length,
                     std::size_t& anchor) {
+  length = 0;
   if (auto r = check_leaf(in); !r)
     return r;
   search s{in, path};
