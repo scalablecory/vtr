@@ -158,9 +158,9 @@ row over ticked items is marked here.
   - The studio page (examples/, an application). (12 open sub-items)
   - Tests: (1 open sub-item)
 - [12q](plan/phase-12q-website.md): 11 open, 0 open sub-items, 0 ticked (the first 3 of 11 below)
-  - A rough first page for the owner to see, before the work around it:
-  - A decision record, a proposal until the owner accepts it:
-  - The build: one command makes the whole site in a directory, from a clean...
+  - A rough first page for the owner to see, on this PC, before the work around it:
+  - The first page:
+  - The theme studio as a page of the site, built from examples/theme-studio/...
 - [12p](plan/phase-12p-dithered-pictures.md): 8 open, 15 open sub-items, 0 ticked (the first 3 of 8 below)
   - 1. The experiment, thrown away afterwards; its numbers go into item 3's record. (6 open sub-items)
   - 2. The score, as a test tool that both libraries use:
