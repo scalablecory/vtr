@@ -35,6 +35,8 @@ void line(hatproto::text_reader& hat, std::string_view body) {
   feed(hat, body);
   if (!feed(hat, std::string_view(end.data(), end.size())))
     return;
+  // A '$' within the piece began another line, whose checksum can fit too ("Ea$" sums to 0).
+  body.remove_prefix(body.rfind('$') + 1);
   if (const auto* second = hat.as<hatproto::pvtrt>()) {
     check(*second, body);
     const auto utc = second->utc();

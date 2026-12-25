@@ -19,13 +19,14 @@ frame; it does not parse the receiver's NMEA.
 - `config` frames as key, length, value lists; unknown keys are skipped.
 - `$PVTRT`, `$PVTRS`, `$PVTRX` formatters and the `$PVTRC` command formatter and parser,
   with the NMEA checksum; `text_reader` reads all four back from the serial line.
-- Values in units beside the wire's integers: `epoch::good_to()`, `gnss_pulse()`, `time()`.
+- Values in units beside the wire's integers: `epoch::good_to()`, `gnss_pulse()`,
+  `time()`.
 
 [USAGE.md](USAGE.md) shows it in use. Examples: `examples/hatproto_read.cpp` (a second's
-record from an SPI transfer), `hatproto_watch.cpp` and `hatproto_say.cpp` (programs for the
-Pi: what the serial line says, and a command for it), `hatproto_command.cpp` (a `$PVTRC`
-line, both ends) and `hatproto_noise.cpp` (ten thousand frames over a link that damages
-bytes).
+record from an SPI transfer), `hatproto_watch.cpp` and `hatproto_say.cpp` (programs for
+the Pi: what the serial line says, and a command for it), `hatproto_command.cpp` (a
+`$PVTRC` line, both ends) and `hatproto_noise.cpp` (ten thousand frames over a link that
+damages bytes).
 
 Untrusted input: frames from the SPI link (`hatproto_frame_fuzz`), `$PVTRC` lines (`hatproto_command_fuzz`) and the UART as the Pi hears it (`hatproto_text_fuzz`).
 Footprint gate: `hatproto_footprint`.
@@ -34,8 +35,9 @@ API: `vtr/hatproto/frame.hpp` (`encode_frame`, `seal_frame`, `frame_decoder`,
 `frame_view::as`), `vtr/hatproto/payloads.hpp` (each payload type's `encode`, `decode` and
 `check`), `vtr/hatproto/config.hpp` (`config_frame`, `config_writer`, `config_values`,
 `apply`), `vtr/hatproto/text.hpp` (`format_sentence`, `format_command`, `parse_command`),
-`vtr/hatproto/text_reader.hpp` (`text_reader`), `vtr/hatproto/crc32c.hpp`; errors are `hatproto::error` (`vtr/hatproto/error.hpp`) in
-`std::expected`. Each header's comments give the contracts.
+`vtr/hatproto/text_reader.hpp` (`text_reader`), `vtr/hatproto/crc32c.hpp`; errors are
+`hatproto::error` (`vtr/hatproto/error.hpp`) in `std::expected`. Each header's comments
+give the contracts.
 
 ## Files
 - `include/vtr/hatproto/crc32c.hpp`: CRC-32C, slice-by-8 and byte at a time.
