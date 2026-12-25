@@ -90,7 +90,7 @@ void tail(lines& to, const package_names& of) {
 } // namespace
 
 package_names::package_names(const about& of, const std::array<std::uint8_t, 16>& bytes)
-    : title(of.name), maker(of.maker), id(braced(bytes)) {
+    : title(of.name), maker(of.maker), id_bytes(bytes), id(braced(bytes)) {
   for (const string_view text : {string_view(title), string_view(maker)})
     if (text.empty() || std::ranges::any_of(text, [](char c) {
           return static_cast<unsigned char>(c) < ' ' || c == 0x7f;
@@ -119,8 +119,9 @@ package_names::package_names(const about& of, const std::array<std::uint8_t, 16>
   component_inf = word + ".inf";
   card_inf = word + "_card.inf";
   catalogue = word + ".cat";
-  // Letters, digits and blanks need no quotes in a certificate's name.
-  subject = "CN=" + folder + " on this computer, O=vtr";
+  // One part alone, whose letters, digits and blanks need no quotes: the order of several is
+  // told in either way.
+  subject = "CN=vtr " + folder + " on this computer";
 }
 
 string component_text(const package_names& of, string_view version, string_view date) {
@@ -208,9 +209,8 @@ try {
   Export-Certificate -Cert $certificate -FilePath "$Folder\certificate.cer" | Out-Null
 } finally {
   if ($certificate) {
-    Remove-Item "Cert:\LocalMachine\My\$($certificate.Thumbprint)" -
-                                   DeleteKey
-}
+    Remove-Item "Cert:\LocalMachine\My\$($certificate.Thumbprint)" -DeleteKey
+  }
 }
 exit 0
 )script";
@@ -221,7 +221,7 @@ string model_of(const std::vector<string>& hardware_ids) {
     const string_view id = each;
     const bool names_model = (id.starts_with("HDAUDIO\\") && id.contains("&DEV_")) ||
                              (id.starts_with("USB\\VID_") && id.contains("&PID_"));
-    if (names_model && !id.contains("&REV_") && (best == nullptr || id.size() < best->size()))
+    if (names_model && (best == nullptr || id.size() < best->size()))
       best = &each;
   }
   return best != nullptr ? *best : string();

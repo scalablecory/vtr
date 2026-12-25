@@ -20,11 +20,12 @@ namespace vtr::audio_effect::windows {
 struct package_names {
   std::string title, maker; // UTF-8, as a listener reads them
   std::string folder;       // "Contour": the title, without what a file's name cannot have
-  std::string id;           // "{3F1C7A52-...}", as the registry has it
-  std::string extension;    // another id, by which Windows tells extensions of drivers apart
-  std::string component;    // "SWC\VEN_VTR&AID_3F1C7A52"
+  std::array<std::uint8_t, 16> id_bytes;
+  std::string id;        // "{3F1C7A52-...}", as the registry has it
+  std::string extension; // another id, by which Windows tells extensions of drivers apart
+  std::string component; // "SWC\VEN_VTR&AID_3F1C7A52"
   std::string dll, component_inf, card_inf, catalogue;
-  std::string subject; // of the certificate: "CN=Contour on this computer, O=vtr"
+  std::string subject; // of the certificate: "CN=vtr Contour on this computer"
 
   // Throws: `invalid_argument` (`errc::invalid_argument`) if the title has nothing that a
   // file's name can have, or a control character.

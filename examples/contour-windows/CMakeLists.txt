@@ -8,7 +8,8 @@ if(VTR_BUILD_TESTS)
 endif()
 vtr_test(NAME contour_windows_test SOURCES contour_windows_test.cpp
   DEPS audio-effect-windows contour)
-vtr_test(NAME contour_command_test SOURCES contour_command_test.cpp contour_command.cpp
+vtr_test(NAME contour_command_test
+  SOURCES contour_command_test.cpp contour_command.cpp contour_install.cpp
   DEPS audio-effect-windows contour)
 foreach(user IN ITEMS contour_windows_test contour_command_test)
   if(TARGET ${user})
@@ -16,8 +17,18 @@ foreach(user IN ITEMS contour_windows_test contour_command_test)
   endif()
 endforeach()
 # contour.exe. Its test asks for the help alone: `status` would print this computer's outputs.
-vtr_example(NAME contour SOURCES contour.cpp contour_command.cpp
+vtr_example(NAME contour
+  SOURCES contour.cpp contour_command.cpp contour_dll.cpp contour_install.cpp elevation.cpp
   DEPS audio-effect-windows contour OUTPUT contour_help.out ARGS help)
 if(TARGET contour)
   target_link_options(contour PRIVATE -municode) # it begins at wmain
+  # It carries the DLL. The compiler writes that into the object's dependencies.
+  set_source_files_properties(contour_dll.cpp PROPERTIES
+    COMPILE_OPTIONS "--embed-dir=$<TARGET_FILE_DIR:contour_effect>")
+  add_dependencies(contour contour_effect)
+  # It may run with an administrator's rights from a folder that everybody can write to: the
+  # DLLs that it is linked with come from System32 (LOAD_LIBRARY_SEARCH_SYSTEM32), and none
+  # from a folder contour.exe.local, which a program with a manifest inside does not look at.
+  target_link_libraries(contour PRIVATE
+    -Wl,/DEPENDENTLOADFLAG:0x800 -Wl,/MANIFEST:EMBED)
 endif()

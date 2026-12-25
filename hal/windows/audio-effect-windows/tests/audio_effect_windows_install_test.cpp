@@ -98,9 +98,10 @@ TEST_CASE("install: a card without effects gets one in a list, and is as before 
 TEST_CASE("install: a maker's effects stay byte for byte, whatever is done beside them") {
   std::vector<win::effect_key> cards(3, {.number = "0", .values = {}, .keys = {theirs}});
   cards[0].values = {{place(5), win::text_value(theirs)}, {place(6), win::text_value(theirs)}};
-  cards[1].values = {{place(13), win::list_value({theirs})}, {place(14), win::list_value({theirs})},
-                     {place(15), win::list_value({theirs})}, {place(19), win::list_value({theirs})},
-                     {place(20), win::list_value({theirs})}, {modes(7), win::list_value(usual)}};
+  cards[1].values = {
+      {place(13), win::list_value({theirs})}, {place(14), win::list_value({theirs})},
+      {place(15), win::list_value({theirs})}, {place(19), win::list_value({theirs})},
+      {place(20), win::list_value({theirs})}, {modes(7), win::list_value({usual[0]})}};
   // Vista's way beside a list, which is silent already.
   cards[2].values = {{place(2), win::text_value(theirs)}, {place(15), win::list_value({theirs})}};
   for (const auto& before : cards) {
@@ -183,7 +184,9 @@ TEST_CASE("install: the names follow from the effect's id and title") {
   CHECK_EQ(of.folder, std::string("Night 50 loud"));
   CHECK_EQ(of.dll, std::string("vtr_night50loud_3F1C7A52.dll"));
   CHECK_EQ(of.card_inf, std::string("vtr_night50loud_3F1C7A52_card.inf"));
-  CHECK_EQ(of.subject, std::string("CN=Night 50 loud on this computer, O=vtr"));
+  CHECK_EQ(of.subject, std::string("CN=vtr Night 50 loud on this computer"));
+  // One command of the script in one line: a formatter once broke it, and the key stayed.
+  CHECK(win::signing_script.contains(".Thumbprint)\" -DeleteKey\n"));
   for (const char* bad : {"", "...", "a\nb", "a\x7f"}) {
     bool threw = false;
     try {
@@ -312,8 +315,9 @@ struct fake_computer final : win::computer {
   }
   void sign() override {
     CHECK(files);
+    key = !gone;
     at([&] { made = true; });
-    key = gone; // a script that was cut off leaves it
+    key = false; // which a script that is cut off leaves
   }
   void forget_key() override {
     at([&] { key = false; });
@@ -338,7 +342,12 @@ struct fake_computer final : win::computer {
     });
   }
   void remove_card() override {
-    at([&] { card = false; });
+    CHECK((!in_keys || fails_at >= 0)); // or the output that Windows makes now still has it
+    at([&] {
+      if (card)
+        loud = {};
+      card = false;
+    });
   }
   void remove_effect() override {
     at([&] { effect = false; });
@@ -476,8 +485,6 @@ TEST_CASE("install: a removal that fails or is cut off anywhere is ended by the 
         CHECK(!on.trusted);
         on.again();
         win::remove_from(on, {}, at);
-        // Cut off between the card and its volume, the volume is the new output's.
-        on.loud = before.loud;
         CHECK(on == before);
       }
 }

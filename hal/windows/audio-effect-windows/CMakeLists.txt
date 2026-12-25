@@ -4,10 +4,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME audio-effect-windows KIND hosted DEPS core audio audio-effect
   SOURCES src/driver_package.cpp src/effect_keys.cpp src/effect_object.cpp src/exports.cpp
-    src/install_steps.cpp src/locked_pages.cpp src/output.cpp
+    src/install_steps.cpp src/installation.cpp src/locked_pages.cpp src/output.cpp
     src/settings.cpp src/store.cpp src/testing_engine.cpp src/testing_engine_here.cpp
-    src/testing_watch.cpp)
-target_link_libraries(vtr_audio_effect_windows PUBLIC ole32 advapi32 cfgmgr32)
+    src/testing_watch.cpp src/this_computer_drivers.cpp src/this_computer_files.cpp
+    src/this_computer_signing.cpp src/this_computer_sound.cpp)
+# The second line is for `installation` alone: a program without it imports none of them.
+target_link_libraries(vtr_audio_effect_windows PUBLIC ole32 advapi32 cfgmgr32
+  crypt32 ncrypt newdev setupapi shell32)
 include(${CMAKE_CURRENT_LIST_DIR}/audio_effect.cmake)
 
 vtr_test(NAME audio_effect_object_test SOURCES tests/audio_effect_windows_object_test.cpp

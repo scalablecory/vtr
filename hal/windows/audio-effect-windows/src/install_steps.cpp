@@ -12,8 +12,9 @@ public:
   template <class Part>
   void operator()(step of, const Part& part) {
     try {
-      if (progress_)
+      if (progress_ && last_ != of) // several parts may be of one step
         progress_(of);
+      last_ = of;
       part();
     } catch (...) { // also what `progress` throws: the rest is to go all the same
       if (!failed_)
@@ -24,32 +25,39 @@ public:
 
 private:
   const install_progress& progress_;
-  std::optional<step> failed_;
+  std::optional<step> last_, failed_;
 };
 
 std::optional<step> take_back(computer& on, const install_progress& progress) {
   taking_back part(progress);
-  std::optional<journal> was;
-  part(step::heard, [&] { was = on.read_journal(); });
   // The trust first: it must not outlast anything that may go wrong.
   part(step::trust, [&] { on.distrust(); });
   part(step::signing, [&] { on.forget_key(); });
-  // Of an installation that was cut off, the volume from before it; else the one that is set now.
-  volume to{};
-  bool known = false;
+  const install_progress silent; // which outlives `reading`
+  taking_back reading(silent);
+  std::optional<journal> was;
+  reading(step::journal, [&] { was = on.read_journal(); });
+  if (reading.failed())
+    return reading.failed(); // without it the volume would be lost; it can be tried again
+  // Of an installation that was cut off, the volume from before it; else the one that is set now,
+  // which is written down for a removal that is cut off itself.
+  bool known = was.has_value();
   part(step::volume, [&] {
-    if (!was)
+    if (!was || !was->whole)
       return;
-    const auto now = was->whole ? on.read_volume(was->card) : std::optional(was->was);
+    const auto now = on.read_volume(was->card);
     known = now.has_value();
-    to = now.value_or(volume{});
+    if (known)
+      on.write_journal(*was = {.whole = false, .card = was->card, .was = *now});
   });
+  // The keys before the package: Windows begins the card anew when it takes the package out, and
+  // would make another output of what is still in the keys.
+  part(step::card, [&] { on.clean_cards(); });
   part(step::card, [&] { on.remove_card(); });
   part(step::effect, [&] { on.remove_effect(); });
-  part(step::card, [&] { on.clean_cards(); });
   part(step::volume, [&] {
     if (known)
-      on.set_volume(was->card, to);
+      on.set_volume(was->card, was->was);
   });
   part(step::program, [&] { on.erase_package_files(); });
   // Each of these is needed to try again what is before it.

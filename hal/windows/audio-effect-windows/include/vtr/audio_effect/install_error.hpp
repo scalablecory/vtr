@@ -7,11 +7,12 @@ namespace vtr::audio_effect {
 // What was wrong. All but the last three are found before anything is changed.
 enum class install_error : std::uint8_t {
   no_right,       // the program does not run as an administrator
-  old_windows,    // before Windows 11
+  old_windows,    // before Windows 11, or not on an x64 processor
   app_control,    // Smart App Control is on: whether it lets the effect run was not tried
   other_card,     // no sound card of the kinds that were tried: Bluetooth, a virtual output
   makers_effects, // the maker's effects would fall silent beside ours, or ours beside them
   installed,      // it is on an output already
+  busy,           // another program installs or removes it at this moment
   windows,        // Windows refused one of the steps, and all of them were taken back
   not_heard,      // Windows took it all and then played without it, and it was taken back
   left_over,      // something could not be taken back
@@ -22,7 +23,7 @@ enum class install_error : std::uint8_t {
   case install_error::no_right:
     return "only an administrator may do this";
   case install_error::old_windows:
-    return "this needs Windows 11";
+    return "this needs Windows 11 on an x64 processor";
   case install_error::app_control:
     return "Smart App Control is on, and with it this was not tried";
   case install_error::other_card:
@@ -31,6 +32,8 @@ enum class install_error : std::uint8_t {
     return "the sound card's own effects and this one cannot be heard together";
   case install_error::installed:
     return "it is installed on an output already";
+  case install_error::busy:
+    return "it is being installed or removed at this moment";
   case install_error::windows:
     return "Windows refused a step of the installation";
   case install_error::not_heard:
