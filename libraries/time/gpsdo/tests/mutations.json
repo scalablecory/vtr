@@ -216,7 +216,7 @@
   "why": "the window uses every one of `recover` samples, max_recover included"
  },
  {
-  "file": "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp",
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/detail/clock_ensemble_impl.hpp",
   "from": "if (!(c.tau > 0) || !source_monitor::valid(c.monitor))",
   "to": "if (!(c.tau > 0))",
   "test": "gpsdo_ensemble_test",
@@ -264,7 +264,7 @@
   "why": "the second quartz's phase in the two-clock ensemble"
  },
  {
-  "file": "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp",
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/detail/clock_ensemble_impl.hpp",
   "from": "s.present = z[i].usable();",
   "to": "s.present = z[i].valid;",
   "test": "gpsdo_ensemble_test",

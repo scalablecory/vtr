@@ -158,7 +158,8 @@ Footprint gate: `gpsdo_footprint`.
 - `include/vtr/gpsdo/compensation.hpp`: `temperature_feedforward`, `efc_calibration`,
   `efc_dither`.
 - `include/vtr/gpsdo/ensemble.hpp`: `ensemble`, the fixed OCXO, TCXO and GNSS form.
-- `include/vtr/gpsdo/clock_ensemble.hpp`: `clock_ensemble<N, G>`, the N-clock ensemble.
+- `include/vtr/gpsdo/clock_ensemble.hpp`: `clock_ensemble<N, G>`, the N-clock ensemble. Its
+  bodies are in `include/vtr/gpsdo/detail/clock_ensemble_impl.hpp`.
 - `include/vtr/gpsdo/characterize.hpp`: `characterizer`, pair AVARs, the N-cornered hat,
   noise fits and weights.
 
