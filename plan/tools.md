@@ -2659,13 +2659,17 @@ Done:
   broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
-- [ ] **N68.** Three from the tools batch 12 self-review (2026-12-25): `commit_checks.py`
-  checks the changed mutation specs and those that quote a changed file, not all 270 (50.8
-  s at each commit); `mutate.py --quiet` says once a minute how far it is; `merge.py`'s
-  `tests` step moves to a file of its own.
 
 Done:
 
+- [x] **N68.** `commit_checks.py` checks the changed mutation specs, those that quote a
+  changed file and those whose test or case a changed file may have renamed, not all 271:
+  0.3 s where the whole check took 29 s. After a change to `cmake/` or `tools/mutate` it
+  still checks every one. `mutate.py --quiet` says once a minute how far it is. The
+  `tests` step of `merge.py` is `tools/merge_tests.py`. `merge.py commit` ends a merge
+  with its message and Co-Authored-By line, and `start` says that HEAD holds the branch
+  already. (The Windows PC's tools batch 12, 2026-12-25; from its self-review and the
+  lead's use.)
 - [x] **N67.** `tools/merge.py` merges a worker's branch in four steps, `start`, `check`,
   `tests` and `push`, where the lead gave about ten commands. Merging 13c362dd5 into the
   first parent of 7d1b8b2f8 again took 9 s: three generated files conflicted and were

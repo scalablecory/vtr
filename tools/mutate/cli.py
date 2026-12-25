@@ -9,6 +9,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from . import apply
@@ -67,7 +68,8 @@ def parse_args(doc, argv=None):
                     help='validate specs without building (default: every tracked one)')
     ap.add_argument('--changed', nargs='?', const='main', metavar='REV',
                     help='with --check-spec: the specs this branch changed since REV '
-                    '(default main), or whose entries\' files it changed')
+                    '(default main), whose entries\' files it changed, or whose tests or '
+                    'cases it may have renamed')
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
@@ -138,7 +140,8 @@ def parse_args(doc, argv=None):
                     'mutant %d times its baseline time, at least %d)'
                     % (oracle.DEFAULT_TIMEOUT, oracle.SCALE, oracle.FLOOR))
     ap.add_argument('--quiet', '-q', action='store_true',
-                    help='print only the lines that are not [killed], and the summary')
+                    help='print only the lines that are not [killed], the summary, and once '
+                    'a minute how far the run is')
     ap.add_argument('--stats', action='store_true',
                     help='with --check-spec or --check: entries per oracle, and the tests '
                     'and filters checked or not')
@@ -345,9 +348,11 @@ def run_main(doc, argv, root, held):
             ap.error('--check-spec --changed takes no SPEC: it picks them')
         if not is_commit(a.changed, root):
             ap.error('--changed: %s is not a commit' % a.changed)
-        chosen = specs.touched_specs(sorted(since.changed_files(a.changed, root)), root)
+        base = since.git_lines(['merge-base', a.changed, 'HEAD'], root) or [a.changed]
+        chosen = specs.touched_specs(sorted(since.changed_files(a.changed, root)), root,
+                                     base[0])
         print('mutate: check-spec: %d spec(s) changed since %s, or with an entry whose file '
-              'changed' % (len(chosen), a.changed))
+              'or test did' % (len(chosen), a.changed))
         if not chosen:
             return 0
         return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats,
@@ -538,6 +543,9 @@ def run_main(doc, argv, root, held):
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
     before = file_ids(tree)
+    if a.quiet:
+        held.callback(tell(lambda: progress(results, sum(len(sel) for _, sel in groups),
+                                            time.monotonic() - began)))
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
                             skipped, proofs, in_time, book)
@@ -663,6 +671,37 @@ def stop(signum, _):
     for s in apply.STOPS:
         signal.signal(s, signal.SIG_IGN)
     raise Stopped(signal.Signals(signum).name)
+
+
+TELL_EVERY = 60  # seconds
+
+
+def progress(results, count, seconds):
+    """The line of a quiet run, None once each entry has its verdict: the summary comes last."""
+    if len(results) == count:
+        return None
+    bad = sum(r not in ('killed', 'expected') for r in results)
+    return 'mutate: %d of %d entries done after %d min%s' % (
+        len(results), count, round(seconds / 60), ', %d not killed' % bad if bad else '')
+
+
+def tell(line, every=None):
+    """Prints what `line` returns, if anything, each TELL_EVERY seconds, on a thread, for a
+    compile or an oracle may take minutes; the function to call at the end."""
+    ended = threading.Event()
+
+    def run():
+        while not ended.wait(every or TELL_EVERY):
+            text = line()
+            if text:
+                print(text, flush=True)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+
+    def end():
+        ended.set()
+        thread.join()
+    return end
 
 
 def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time,

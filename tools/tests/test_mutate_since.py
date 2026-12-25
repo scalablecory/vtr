@@ -573,6 +573,33 @@ class EveryTrackedSpec(Repo):
         p = self.run_tool('--check-spec', '--changed', 'no-such-rev')
         self.assertEqual(p.returncode, 2)
 
+    def test_check_spec_changed_checks_the_specs_whose_test_or_case_may_have_gone(self):
+        """The spec quotes tools/t.py, which no change here touches."""
+        def spec(path, **names):
+            self.write(path, json.dumps([
+                {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0', **names}]))
+        case = 'lib/new/tests/q_test.cpp'
+        self.write(case, 'TEST_CASE("a long name, "\n          "in two") {}\nint x;\n')
+        self.write('lib/new/CMakeLists.txt', 'vtr_test(NAME q_test SOURCES tests/q_test.cpp)\n')
+        spec('case_mutations.json', test='other', filter='name, in two')
+        spec('test_mutations.json', test='q_test')
+        spec('lib/new/tests/mutations.json', cmd='true')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'specs')
+
+        def checked():
+            p = self.run_tool('--check-spec', '--changed', 'HEAD')
+            self.git('checkout', '-q', '--', '.')
+            return int(p.stdout.split(' spec(s) changed since ')[0].split()[-1])
+        self.write(case, 'TEST_CASE("a long name, in " "two") {}\nint y;\n')
+        self.assertEqual(checked(), 0)  # the same name, written another way
+        self.write(case, 'TEST_CASE("a long name, in three") {}\nint x;\n')
+        self.assertEqual(checked(), 1)
+        Path(self.root, case).unlink()
+        self.assertEqual(checked(), 1)
+        self.write('lib/new/CMakeLists.txt', 'vtr_test(NAME r_test SOURCES tests/q_test.cpp)\n')
+        self.assertEqual(checked(), 2)  # the one that names q_test, and the component's own
+
 
 if __name__ == '__main__':
     unittest.main()
