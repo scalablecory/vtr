@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <span>
 #include <vtr/core/endian.hpp>
@@ -72,6 +73,18 @@ struct frame_view {
   frame_type type{};
   std::uint16_t seq = 0;
   std::span<const std::byte> payload;
+
+  // The record as a T (epoch, cross, ... of payloads.hpp), or why it is not one:
+  // `another_kind`, or what decode() found wrong with it.
+  template <class T>
+  [[nodiscard]] std::expected<T, error> as() const noexcept {
+    if (type != T::type)
+      return std::unexpected(error::another_kind);
+    T record;
+    if (const auto read = decode(payload, record); !read)
+      return std::unexpected(read.error());
+    return record;
+  }
 };
 
 // Writes the header and CRC around a payload already at out[header_size..): the frame is

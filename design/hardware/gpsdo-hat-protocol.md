@@ -76,7 +76,8 @@ Fixed by the codec (item L2, `libraries/time/hatproto`, `vtr/hatproto/text.hpp`)
   repeats the name with `OK`, or with `ERR` and a reason. Commands: `BAUD,<rate>`
   (115200, 230400, 460800 or 921600), `OUTPUT,<PVTRT|PVTRS|PVTRX|OCXO10M|ENS10M>,<ON|OFF>`,
   `DELAY,<ns>` (the antenna cable delay, decimal ns), `SURVEY,<START|STOP>`, `SAVE`. A
-  terminal user needs a tool (or the Pi's daemon) to append the checksum.
+  terminal user needs a tool to append the checksum: `hatproto_say`, an example of
+  `hatproto`.
 
 ## Binary frames (SPI)
 Every frame:

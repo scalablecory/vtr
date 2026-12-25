@@ -137,7 +137,9 @@ public:
     kf_.predict(f, estimation::clock_process_noise(n, c_.tau));
     ++updates_;
     bool used = false;
-    if (s.valid) {
+    if (s.valid && !s.usable())
+      ++not_finite_;
+    if (s.usable()) {
       const double z = s.phase + output_offset_;
       const linalg::vector<3> h{{1, 0, 0}};
       if (!started_) { // the first sample sets the phase estimate
@@ -224,6 +226,16 @@ public:
     steer_ += change;
     kf_.shift(linalg::vector<3>{{0, change, 0}});
   }
+  // The frequency may have moved by this much besides (one standard deviation).
+  void doubt_frequency(double spread) noexcept {
+    kf_.predict(linalg::matrix<3, 3>::identity(),
+                linalg::matrix<3, 3>::diagonal({0, spread * spread, 0}));
+  }
+  // From now on a measurement has this variance (s^2) and this bias_allowance (s).
+  void expect(double measurement_variance, double bias_allowance) noexcept {
+    c_.measurement_variance = measurement_variance;
+    monitor_.allow(bias_allowance);
+  }
   // A steering change that cancels a predicted change of the free-running frequency (a
   // feed-forward, such as temperature_feedforward's): it counts in steering(), but the
   // estimated frequency does not move, since the disturbance it cancels moves the true
@@ -252,8 +264,11 @@ public:
   [[nodiscard]] double free_frequency() const noexcept { return kf_.state()[1] - steer_; }
 
   [[nodiscard]] mode current_mode() const noexcept { return m_; }
+  [[nodiscard]] source_state source() const noexcept { return monitor_.state(); }
   [[nodiscard]] double steering() const noexcept { return steer_; }
   [[nodiscard]] double output_offset() const noexcept { return output_offset_; }
+  // Samples marked valid whose phase was not finite. Each counted as no pulse.
+  [[nodiscard]] std::uint32_t not_finite() const noexcept { return not_finite_; }
   [[nodiscard]] const estimation::ud_kalman<3>& filter() const noexcept { return kf_; }
   // The predicted phase error standard deviation t seconds from now with no measurement
   // (a holdover bound: 3 sigma covers 99.7% if the noise model holds).
@@ -346,6 +361,7 @@ private:
   bool started_ = false;
   bool stepped_ = false;
   bool locked_once_ = false;
+  std::uint32_t not_finite_ = 0; // in the padding after the flags
   double steer_ = 0.0;
   double output_offset_ = 0.0;
   double perturbation_ = 0.0; // perturbed()'s offset now

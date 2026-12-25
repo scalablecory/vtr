@@ -10,8 +10,8 @@ clock locked to GPS this second, or on its own, and how far off can it be?
 
 | Wire | From the board | To the board |
 |---|---|---|
-| SPI, bytes | a record each second: `frame_decoder`, `decode` | requests, settings, firmware: `encode_frame` |
-| Serial, text | the most important of it, a line each second; this library does not read it | commands: `format_command` |
+| SPI, bytes | a record each second: `frame_decoder` | requests, settings, firmware: `encode_frame` |
+| Serial, text | the most important of it, a line each second: `text_reader` | commands: `format_command` |
 
 ## A first program
 
@@ -26,13 +26,14 @@ On the Pi: read what the board sent, and say how good the time is.
 #include <span>
 #include <vtr/hatproto/frame.hpp>
 #include <vtr/hatproto/payloads.hpp>
+#include <vtr/timebase/text.hpp>
 
-namespace hatproto = vtr::hatproto;
+using namespace vtr;
 
 // In the place of the board: one second's record, among idle bytes.
 void transfer(std::span<std::byte> out) {
   hatproto::epoch second{.tai_seconds = 1'797'000'037, .mode = hatproto::mode::holdover};
-  second.time_uncertainty = 12 * hatproto::scaled_ns_per_ns;
+  second.time_sigma = 6 * hatproto::scaled_ns_per_ns;
   if (!hatproto::encode_frame(out.subspan(20), 41, second))
     std::puts("no room for the record");
 }
@@ -44,22 +45,19 @@ int main() {
 
   std::span<const std::byte> bytes = buffer;
   while (const auto frame = decoder.next(bytes)) {
-    hatproto::epoch second;
-    if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))
+    const auto second = frame->as<hatproto::epoch>();
+    if (!second)
       continue; // another kind of record, or one that makes no sense
-    const double ns = 1.0 / hatproto::scaled_ns_per_ns;
-    const char* modes[] = {"warming up", "closing in", "locked", "on its own", "coming back"};
-    std::printf("TAI %lld: %s, good to %.0f ns; %s from GPS\n",
-                static_cast<long long>(second.tai_seconds), modes[int(second.mode)],
-                double(second.time_uncertainty) * ns,
-                second.edges & hatproto::edge::gnss ? "a pulse" : "no pulse");
+    std::printf("%s TAI: %s, good to %.0f ns; %s from GPS\n",
+                timebase::format_tai(second->time()).c_str(), describe(second->mode),
+                second->good_to().ns(), second->gnss_pulse() ? "a pulse" : "no pulse");
   }
 }
 ```
 
 <!-- output: examples/hatproto_read.out -->
 ```text
-TAI 1797000037: on its own, good to 12 ns; no pulse from GPS
+2026-12-11 14:40:37 TAI: on its own, good to 12 ns; no pulse from GPS
 ```
 
 SPI gives you as many bytes as you ask for, and most of them are idle. The decoder finds
@@ -68,21 +66,95 @@ keep the decoder, and the rest comes with the next transfer. `frame->payload` li
 the decoder, so take what you need before you ask for the next one. `next` moves the start
 of `bytes` past what it has read; call it until it gives nothing, as here.
 
-`second.mode` is `warm_up`, `acquire`, `lock`, `holdover` or `recovery`, in the order of
-the words above. In `holdover` the board goes on from what it has learned, and the
-uncertainty grows. In any of them, compare the uncertainty with what you need.
+`second->mode` is `warm_up`, `acquire`, `lock`, `holdover` or `recovery`; `describe` has the
+words. In `holdover` the board goes on from what it has learned, and `good_to` grows. In any
+of them, compare `good_to` with what you need. The board's time is off by less than that 19
+times in 20, against its GPS receiver: it does not know of an error that the receiver itself
+keeps for minutes, which can be some nanoseconds.
 
 TAI is the scale of the atomic clocks, which has no leap seconds. It is 37 seconds ahead
 of UTC since 2017, so subtract 37 for Unix time; the record does not carry that number,
 and [timebase](../timebase/USAGE.md) has the table.
 
-The numbers are whole numbers in small units, 1/65536 of a nanosecond for times, so that
-both ends agree to the last bit. The uncertainty is one standard deviation: about a third
-of the time the error is larger. Link `vtr::hatproto`.
+On the wire are whole numbers in small units, 1/65536 of a nanosecond for times, so that
+both ends agree to the last bit. You can have those too: `second->time_sigma` is what the
+board sent, one standard deviation, and `good_to` is twice that. Link `vtr::hatproto`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Listen on the serial line
+
+If only the serial line is connected, you still hear the most important of it. This program
+prints all of it:
+
+<!-- example: examples/hatproto_watch.cpp -->
+```cpp
+// Prints what the GPSDO HAT says on its serial line: hatproto_watch < /dev/ttyAMA0
+#include <cstdio>
+#include <vtr/hatproto/text_reader.hpp>
+#include <vtr/timebase/text.hpp>
+
+using namespace vtr;
+
+int main() {
+  hatproto::text_reader hat;
+  for (int c; (c = std::getchar()) != EOF;) {
+    if (!hat.feed(char(c)))
+      continue; // in the middle of a line, or one of the receiver's
+    if (const auto* second = hat.as<hatproto::pvtrt>()) {
+      std::printf("%s UTC, %s", timebase::format(second->utc()).c_str(), describe(second->mode));
+      if (const auto good_to = second->good_to())
+        std::printf(", good to %.1f ns", good_to->ns());
+      if (const auto pulse = second->gnss_pulse())
+        std::printf("; the pulse of GPS came %+.1f ns after it", pulse->behind().ns());
+      std::puts("");
+    } else if (const auto* state = hat.as<hatproto::pvtrs>()) {
+      std::printf("%d satellites; %s\n", state->satellites,
+                  hatproto::describe_alarms(state->alarms));
+    } else if (const auto* at = hat.as<hatproto::pvtrx>()) {
+      std::printf("PPS was at your clock %llu.%06u\n",
+                  static_cast<unsigned long long>(at->count.cycles), at->count.millionths());
+    } else if (const auto* answer = hat.as<hatproto::command>()) {
+      std::printf("%.*s:", int(answer->name.size()), answer->name.data());
+      for (int i = 0; i < answer->arg_count; ++i)
+        std::printf(" %.*s", int(answer->args[i].size()), answer->args[i].data());
+      std::puts("");
+    }
+  }
+  if (const auto wire = hat.counters(); wire.damaged > 0)
+    std::printf("%llu damaged lines\n", static_cast<unsigned long long>(wire.damaged));
+}
+```
+
+Started with `hatproto_watch < /dev/ttyAMA0`, or here with a recording that we made up:
+
+<!-- output: examples/hatproto_watch.out -->
+```text
+2026-12-24 18:03:11 UTC, locked, good to 2.7 ns; the pulse of GPS came +3.1 ns after it
+12 satellites; all is well
+PPS was at your clock 123456789012.531250
+2026-12-24 18:03:12 UTC, locked, good to 2.7 ns; the pulse of GPS came -1.9 ns after it
+PPS was at your clock 123456889012.774301
+BAUD: OK
+2026-12-24 18:03:13 UTC, on its own, good to 2.7 ns
+0 satellites; the receiver says that something is wrong with the antenna or its cable
+1 damaged lines
+```
+
+`PPS was at your clock` is the best that the board can do for the Pi. It counts a clock that
+the Pi gives it on a pin, and says where that count was at the pulse, to a fraction of a
+step. The Pi's own interrupt sees the pulse later, by a time that changes; the two together
+tell how much ([the protocol](../../../design/hardware/gpsdo-hat-protocol.md) says how).
+**The board's firmware does not send this line yet.** The library reads it, so that a
+program can be ready.
+
+The receiver's own sentences come on the same line. They are passed over, and
+[nmea](../nmea/USAGE.md) reads them: give each character to both.
+
 ## Send a command
+
+From a shell: `hatproto_say BAUD 230400 > /dev/ttyAMA0`, with `examples/hatproto_say.cpp`. In
+a program:
 
 The serial line takes text, with a checksum at the end that nobody wants to work out by
 hand:
@@ -115,8 +187,8 @@ the line was damaged on its way
 
 The second line has another speed than the one its checksum was made for, and is refused.
 It is a weak checksum, the one of all GPS receivers: two characters that change places
-pass. So read what the board answers.
-The library knows how a command is written, not which ones there are; those are in
+pass. So read what the board answers: `text_reader` has it as a `command` with the same name
+and `OK`, or `ERR` and a reason. The library knows how a command is written, not which ones there are; those are in
 [the protocol](../../../design/hardware/gpsdo-hat-protocol.md).
 
 Settings and new firmware go over SPI, with `config_writer` and `fw_chunk`.
@@ -129,9 +201,12 @@ a loose wire. `noise_bytes` counts the idle bytes too and says little. A record 
 damaged in its first bytes may be under `bad_version`, `bad_length` or only there. To know
 how many seconds you missed, look for steps of more than one in `tai_seconds`.
 
-`decode` refuses a record whose values make no sense, and `encode_frame` refuses to write
-one. Look at both results; the compiler does not insist. `decode` does not know which kind
-the record was: compare `frame->type` first, as above.
+`frame->as` refuses a record of another kind, and one whose values make no sense: its
+`error()` says which, and `describe` says it in words. `encode_frame` refuses to write such a
+record. Look at its result; the compiler does not insist.
+
+On the serial line, `hat.counters()` has `damaged`, for a loose wire or a wrong speed, and
+`refused`, for whole lines that make no sense, which a newer firmware would send.
 
 Noise that looks like the beginning of a long record makes the decoder wait for up to
 1036 bytes, and good records behind it wait too. They come out afterwards. On SPI, go on
@@ -166,10 +241,8 @@ for (std::span<const std::byte> left = wire; !left.empty();) {
   auto piece = left.first(std::min<std::size_t>(left.size(), 1 + random() % 100));
   left = left.subspan(piece.size());
   while (const auto frame = decoder.next(piece)) {
-    hatproto::epoch second;
-    const bool good = hatproto::decode(frame->payload, second).has_value() &&
-                      second.tai_seconds == 1'797'000'000 + frame->seq;
-    ++(good ? right : wrong);
+    const auto second = frame->as<hatproto::epoch>();
+    ++(second && second->tai_seconds == 1'797'000'000 + frame->seq ? right : wrong);
   }
 }
 std::printf("%d of 10000 arrive, %d of them wrong; %llu failed the checksum\n", right + wrong,
@@ -188,20 +261,9 @@ damage all but once in about four thousand million.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric), for
+what a board can say.
 
 The board's [firmware](../../../platforms/rp2350-gpsdo-hat/README.md) uses it, against
-simulated hardware so far. There is no program for the Pi yet; the first one above is
-where it would begin.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
-  breaks 2: the type is checked by hand, and a mistake reads one record as another.
-  Wanted: `if (const auto second = frame->as<hatproto::epoch>())`.
-- `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: each program needs this
-  line. Wanted: `second.time_uncertainty.ns()`.
-- "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: a Pi with only the
-  serial line connected cannot read what the board says on it. Wanted: a decoder for each.
-- "a terminal user needs a tool to append it" breaks 4: nobody can type a command into a
-  serial terminal. Wanted: a small command-line program for the Pi.
+simulated hardware so far; no board has been built. The firmware sends the lines of each
+second and of its state, and reads no commands yet.

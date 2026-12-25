@@ -31,7 +31,9 @@
 // not yet completed then fails with io_failure, and the device stays off (every request
 // fails with io_failure) until power_on(), which makes the cache the media again.
 //
-// Other faults: flip_bit() (silent media corruption), fail_reads() and fail_writes() (a
+// Other faults: torn_blocks_fail() (what a cut tore cannot be read until it is written again,
+// as on most drives; without it a torn block reads as its mixture), flip_bit() (silent media
+// corruption), fail_reads() and fail_writes() (a
 // range fails with io_failure, and a failed write changes nothing), fail_next() (the next n
 // requests fail), stall (no completions until cleared), shuffle_completions (completions
 // in a seeded random order), cancel_aborts (a canceled operation completes as canceled at
@@ -45,6 +47,7 @@
 // QueueDepth slots are in flight. vtr/block/legacy.hpp has the old form.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -95,6 +98,10 @@ struct power_faults {
 // Every unflushed write lost: what a fixture uses to check that flushed data is durable.
 inline constexpr power_faults lose_every_unflushed_write{
     .keep = false, .lose = true, .tear = false, .torn_blocks = false, .reorder = false};
+
+// A block of memory_device::torn_blocks_fail(). `covered`: the media cannot give it, and the
+// cache has a later write of it, which a power cut may lose.
+enum class block_health : std::uint8_t { sound, unreadable, covered };
 
 struct memory_stats {
   std::uint64_t reads = 0, writes = 0, flushes = 0, fua_writes = 0, destages = 0, power_cuts = 0,
@@ -284,8 +291,20 @@ public:
   void power_on() noexcept {
     if (opts_.volatile_cache)
       std::memcpy(cache_.data(), media_.data(), media_.size());
+    std::ranges::replace(health_, block_health::covered, block_health::unreadable);
     powered_ = true;
     cut_after_ = 0;
+  }
+  // From now on a block that a power cut tears fails its reads with io_failure until it is
+  // written, as on a drive that checks its sectors. `health`: a state for each block, all of
+  // them `sound` on a new disk; it must outlive the device, and a device made over the same
+  // media goes on with it. `sector_blocks`: the blocks of one sector of the drive, which share
+  // that fate, also those that were not being written (8 where it reports blocks of 512 bytes
+  // and has sectors of 4096).
+  void torn_blocks_fail(std::span<block_health> health, std::uint32_t sector_blocks = 1) noexcept {
+    VTR_ASSERT(health.size() == geometry_.block_count && sector_blocks != 0);
+    health_ = health;
+    sector_blocks_ = sector_blocks;
   }
   // Flips bit `bit` (0 = the first byte's least significant) of block `lba`, in the
   // media and in what reads see.
@@ -380,7 +399,7 @@ private:
     if (!bytes)
       return std::unexpected(bytes.error());
     ++stats_.reads;
-    if (injected_failure() || bad_reads_.hits(p.lba, p.count)) {
+    if (injected_failure() || bad_reads_.hits(p.lba, p.count) || unreadable(p.lba, p.count)) {
       finish_later(s, err(io::error::io_failure));
       return false;
     }
@@ -409,6 +428,9 @@ private:
       destage_all();
     if (opts_.volatile_cache)
       std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
+    if (!health_.empty())
+      std::ranges::replace(health_.subspan(static_cast<std::size_t>(p.lba), *count),
+                           block_health::unreadable, block_health::covered);
     keep_record({.lba = p.lba,
                  .count = *count,
                  .where = opts_.volatile_cache ? place::log : place::lease,
@@ -483,7 +505,7 @@ private:
       const std::size_t bytes = std::size_t{r.count} * opts_.block_size;
       if (which(r)) {
         if (lands(r))
-          std::memcpy(at(media_, r.lba, r.count).data(), data_of(r), bytes);
+          land(r.lba, r.count, data_of(r));
         continue;
       }
       if (r.where == place::log) {
@@ -561,7 +583,7 @@ private:
         fate = f.lose ? 1 : f.tear ? 2 : 0;
       if (fate == 0) {
         ++stats_.writes_kept;
-        std::memcpy(at(media_, r.lba, r.count).data(), src, std::size_t{r.count} * bs);
+        land(r.lba, r.count, src);
         continue;
       }
       if (fate == 1) {
@@ -575,10 +597,10 @@ private:
           const std::byte* from = src + std::size_t{b} * bs;
           const auto choice = rng.below(f.torn_blocks ? 3 : 2); // 0 old, 1 new, 2 torn
           if (choice == 1) {
-            std::memcpy(dst.data(), from, bs);
+            land(r.lba + b, 1, from);
           } else if (choice == 2) {
             tear_block(rng, dst.data(), from, bs);
-            ++stats_.blocks_torn;
+            spoil(r.lba + b);
           }
         }
         continue;
@@ -591,12 +613,32 @@ private:
         if (b == cut_block) { // lands only up to a byte offset within the block
           const std::size_t upto = 1 + static_cast<std::size_t>(rng.below(bs - 1));
           std::memcpy(dst.data(), from, upto);
-          ++stats_.blocks_torn;
+          spoil(r.lba + b);
         } else if (rng.below(2) == 0) {
-          std::memcpy(dst.data(), from, bs);
+          land(r.lba + b, 1, from);
         }
       }
     }
+  }
+  // `count` blocks reach the media whole.
+  void land(std::uint64_t lba, std::uint32_t count, const std::byte* from) noexcept {
+    std::memcpy(at(media_, lba, count).data(), from, std::size_t{count} * opts_.block_size);
+    if (!health_.empty())
+      std::ranges::fill(health_.subspan(static_cast<std::size_t>(lba), count), block_health::sound);
+  }
+  // Block `lba` was torn: with torn_blocks_fail() its whole sector cannot be read.
+  void spoil(std::uint64_t lba) noexcept {
+    ++stats_.blocks_torn;
+    if (health_.empty())
+      return;
+    const auto first = static_cast<std::size_t>(lba / sector_blocks_ * sector_blocks_);
+    const std::size_t count = std::min<std::size_t>(sector_blocks_, health_.size() - first);
+    std::ranges::fill(health_.subspan(first, count), block_health::unreadable);
+  }
+  [[nodiscard]] bool unreadable(std::uint64_t lba, std::uint32_t count) const noexcept {
+    return !health_.empty() &&
+           std::ranges::contains(health_.subspan(static_cast<std::size_t>(lba), count),
+                                 block_health::unreadable);
   }
 
   memory_options opts_;
@@ -614,6 +656,8 @@ private:
   std::uint32_t fail_next_ = 0;
   std::uint64_t cut_after_ = 0;
   power_faults cut_faults_{};
+  std::span<block_health> health_; // empty: a torn block can be read
+  std::uint32_t sector_blocks_ = 1;
   bool powered_ = true;
 };
 

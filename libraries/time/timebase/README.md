@@ -11,16 +11,19 @@ arithmetic is exact, and a conversion that cannot be rounds to nearest and says 
 - device time: TAI as Q64.64 seconds, with civil dates;
 - UTC with leap seconds, and GPS, Galileo and BeiDou time;
 - the fixed-point and wrapped pieces NTP and PTP formats are built from;
-- maps between clock domains: counter extension, counts to TAI, rate maps and slews.
+- maps between clock domains: counter extension, counts to TAI, rate maps and slews;
+- a moment as a date, a time of day and a text, in UTC or at a fixed offset from it;
+- four units for programs that deal with clocks, in which the direction of an error is
+  always a word: `ahead(ms(40))`, `slow(per_million(20))`.
 
 Conversions that cannot be exact round to nearest (ties away from zero) and say so in
 the header comments; the error bounds are tested.
 
 [USAGE.md](USAGE.md) shows it in use. Examples: `examples/timebase_first.cpp` (a GPS week
-and second to a UTC date, over a leap second), `timebase_counter.cpp` (a clock from a
-wrapping timer), `timebase_slew.cpp` (an offset removed without a step),
-`timebase_trouble.cpp` (a truncated week, a stale leap table) and `timebase_check.cpp`
-(tests at compile time and around each leap second).
+and second to a UTC date, over a leap second), `timebase_wall.cpp` (a moment as text),
+`timebase_counter.cpp` (a clock from a wrapping timer), `timebase_slew.cpp` (an offset
+removed without a step), `timebase_trouble.cpp` (a truncated week, a stale leap table) and
+`timebase_check.cpp` (tests at compile time and around each leap second).
 
 `leap_table::add` refuses an announced leap second that is malformed or out of order; to
 parse the message that announces one is another library's work.
@@ -50,6 +53,12 @@ Footprint gate: `timebase_footprint`.
   period changes that keep time continuous: the NCO model); `rate_map` (TAI to TAI with a
   fractional frequency offset, composable and invertible); `slew` (removing an offset at
   a bounded rate, never stepping or going backwards).
+- `include/vtr/timebase/text.hpp`: `civil` (the date and the time of day of a UTC time),
+  `format` and `format_tai` (a moment as text, in the returned object).
+- `include/vtr/timebase/units.hpp`: `fine_duration` (`s`, `ms`, `us`, `ns`, `ps`, or a
+  `time::duration`), `offset` (`ahead`, `behind`), `parts` (`per_million`,
+  `per_billion`) and `rate` (`fast`, `slow`); `required<T>`, a value that a
+  configuration has to be given.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
@@ -75,23 +84,22 @@ Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
   after the last one is taken for one before it, and nothing reports it.
 
 ## Not supported
-UTC before 1972 (non-integer TAI - UTC); time zones; a moment as text; GLONASS time; the
+UTC before 1972 (non-integer TAI - UTC); the rules of time zones (`civil` and `format` take
+the minutes east of UTC that hold at the moment); reading a text; GLONASS time; the
 PTP Announce `currentUtcOffset` logic and NTP packet handling (protocols are out of scope
 here); smeared leap seconds (a `slew` can implement one).
 
 ## Verification
-`tests/timebase_test.cpp` (`timebase_test`): civil dates against glibc `timegm`; the
-2016-12-31 leap second as 23:59:60 and the offsets around it; UTC round trips within 3 s
-of every leap second; leap table validation including a negative leap second (23:59:59
-skipped); GPS, Galileo and BeiDou epochs and week rollover resolution; `unwrap` at
-every width from 1 to 40 bits (50,000 cases) and its tie rule, including a 32-bit era
-boundary; binary fixed point rounding and round trips; decimal splits (nanoseconds and
-2^-16 ns) within 2^-17 ns with their carries, and scaled counts saturating;
-counter extension through 100,000 random steps; the 240 MHz counter map against exact
-rational arithmetic (within 2^-64 s) and its inverse; continuity across a period change
-and scheduling by inverse; rate map composition and inversion; slew monotonicity, rate
-and exact completion; the rounded shift by a power of two against the rounded division on
-60,000 values, ties and the ends of the type. Mutations: `tests/mutations.json`.
+- `timebase_test` (`tests/timebase_test.cpp`): civil dates against glibc `timegm`; UTC
+  round trips within 3 s of every leap second, a negative one too; the epochs and week
+  rollovers of GPS, Galileo and BeiDou; `unwrap` at every width from 1 to 40 bits; binary
+  and decimal fixed point with their ties and carries; counter extension through 100,000
+  random steps; the counter map against exact rational arithmetic (within 2^-64 s), its
+  inverse and its period changes; rate maps and slews.
+- `timebase_units_test` (`tests/timebase_units_test.cpp`): each unit's scale and direction
+  and what does not convert; texts against the C library's calendar over 20,000 moments
+  and offsets, the inserted second in other zones, cut digits, and the longest text.
+- Mutations of both: `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/timebase_bench.cpp` (`timebase_bench`). 2026-12-09, Intel Core i7-4810MQ

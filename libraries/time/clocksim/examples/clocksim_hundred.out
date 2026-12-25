@@ -1,3 +1,4 @@
-three hours alone: half are within 4.4 us, 90 of 100 within 9.8 us, the worst is 15.9 us off
+three hours alone: half are within 3.5 us, 90 of 100 within 7.2 us, the worst is 13.3 us off
 the same seed twice: the same
-pulses missing in ten outages of 60 s: 480
+the outage of hour 8 was refused
+the outage of hour 9 was refused

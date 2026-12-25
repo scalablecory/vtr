@@ -1,4 +1,20 @@
 [
+ {"file": "libraries/storage/partition/include/vtr/partition/partition.hpp", "from": "  case error::bad_revision:\n    return errc::unsupported;", "to": "  case error::bad_revision:\n    break;", "test": "partition_test", "filter": "an error that is thrown", "why": "each code has its own errc"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (found && (found->protective() || !found->empty()))", "to": "  if (found && found->protective())", "test": "partition_test", "filter": "finds a table, sound", "why": "an MBR with a partition is a table"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (!found && found.error() != error::no_signature)", "to": "  if (!found && found.error() != error::no_signature && false)", "test": "partition_test", "filter": "finds a table, sound", "why": "a damaged table is a table"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::ranges::all_of(s.first(440), zero) && ", "to": "", "test": "partition_test", "filter": "no boot program", "why": "a program in block 0 is no empty table"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "if (s[3] == std::byte{'E'} && ", "to": "if (s[3] == std::byte{'e'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "exFAT is told from FAT"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "return s[3] == std::byte{'N'} && ", "to": "return s[3] == std::byte{'n'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "NTFS is told from FAT"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "{std::uint64_t{1}, last})", "to": "{std::uint64_t{1}, std::uint64_t{1}})", "test": "partition_test", "filter": "is a lost table", "why": "the second copy of a GPT is looked for"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "{std::uint64_t{1}, last})", "to": "{last, last})", "test": "partition_test", "filter": "is a lost table", "why": "the first copy of a GPT is looked for: on a larger disk that this one was copied to, it is the only one in its place"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::min<std::uint64_t>(2049, tail)", "to": "std::uint64_t{2049}", "test": "partition_test", "filter": "reads no block twice", "why": "on a small disk the last blocks begin before block 2048, and all of them are read"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::max(next, other", "to": "std::max(next & 0, other", "test": "partition_test", "filter": "reads no block twice", "why": "no block is read twice"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::min(r.end, shape.block_count)", "to": "r.end", "test": "partition_test", "filter": "reads no block twice", "why": "no block past the end is read"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "{2048, std::min", "to": "{2049, std::min", "test": "partition_test", "filter": "only zeros or only ones", "why": "block 2048 is read"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "other = fill != std::byte{0} && fill != std::byte{0xff};", "to": "other = false;", "test": "partition_test", "filter": "only zeros or only ones", "why": "one value everywhere is nothing only when it is 0 or 0xff"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "shape.max_transfer_blocks);", "to": "64u);", "test": "partition_test", "filter": "as much at once", "why": "a request is no longer than the disk takes"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "      if (!got.status)", "to": "      if (!got.status && false)", "test": "partition_test", "filter": "fails a read or has no blocks", "why": "a failed read is an error, not an empty disk"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (shape.block_count == 0)", "to": "  if (shape.block_count == 0 && false)", "test": "partition_test", "filter": "fails a read or has no blocks", "why": "a disk without blocks is an error, not an empty one"},
  {
   "file": "libraries/storage/partition/include/vtr/partition/detail/partition_impl.hpp",
   "from": "  if (c != load_le32(s.data() + 16))\n    return std::unexpected(error::bad_crc);",
@@ -106,5 +122,13 @@
   "test": "partition_test",
   "filter": "build_mbr keeps boot code",
   "why": "a disk's boot code is kept"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/identify.hpp",
+  "from": "  if (found && (found->protective() || !found->empty()))",
+  "to": "  if (found && !found->empty())",
+  "test": "partition_test",
+  "filter": "before a GPT without a length",
+  "why": "identify() and read_table() agree on whether there is a table"
  }
 ]

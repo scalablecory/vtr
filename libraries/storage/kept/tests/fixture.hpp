@@ -43,7 +43,8 @@ struct ended {
   void caught(const vtr::failure& e) {
     kind = vtr::io::testing::kind_of(e);
     using enum vtr::kept::error;
-    for (const vtr::kept::error one : {foreign, other_version, damaged, no_room})
+    for (const vtr::kept::error one :
+         {foreign, other_version, damaged, no_room, not_aligned, small_page})
       if (e.is(one))
         why = one;
   }
@@ -80,10 +81,12 @@ struct loop {
 struct chip : loop {
   static constexpr std::size_t area = 4096, first = 4096;
   static constexpr bool is_flash = true;
-  explicit chip(std::uint32_t program_unit = 16)
+  // Like SPI NOR it says that a cut damages pages of 256 bytes, unless `damage` is own_range.
+  explicit chip(std::uint32_t program_unit = 16,
+                vtr::flash::cut_damage damage = vtr::flash::cut_damage::whole_page)
       : bytes(4 * area, std::byte{0xff}),
         states(bytes.size() / program_unit, vtr::flash::unit_state::erased),
-        dev(ex, bytes, states, {.program_unit = program_unit}) {}
+        dev(ex, bytes, states, {.program_unit = program_unit, .damage = damage}) {}
   template <class T>
   auto place(vtr::kept::place_name name = "test", std::uint32_t version = 1) {
     return vtr::kept::value<T>(dev, {.name = name, .at = 1, .version = version});
@@ -107,16 +110,17 @@ struct chip : loop {
   vtr::flash::memory_device dev;
 };
 
-// 32 blocks; the place is the 16 from block 5 on.
+// 56 blocks; the place is the 32 from block 8 on, for each copy 8 and 8 for its mark.
 struct disk : loop {
-  static constexpr std::size_t area = 4096, first = 5 * 512;
+  static constexpr std::size_t area = 8192, mark = 4096, first = 8 * 512;
+  static constexpr std::uint64_t one = 8, one_mark = 16, two = 24, two_mark = 32; // blocks
   static constexpr bool is_flash = false;
   explicit disk(std::uint32_t most_blocks = 256)
-      : bytes(32 * 512),
+      : bytes(56 * 512),
         dev({.max_transfer_blocks = most_blocks, .volatile_cache = false}, bytes, {}, {}) {}
   template <class T>
   auto place(vtr::kept::place_name name = "test", std::uint32_t version = 1) {
-    return vtr::kept::value<T>(dev, {.at = 5, .name = name, .version = version});
+    return vtr::kept::value<T>(dev, {.at = one, .name = name, .version = version});
   }
   template <class T>
   auto run(vtr::task<T> work) {

@@ -22,7 +22,12 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 - `build_gpt` refuses a type of zeros, a partition that is reversed, outside the usable
   range by one block or overlapping by one, and then leaves the image alone; `build_mbr`
   keeps a disk's boot code and clears a volume's boot sector.
-- Each error has a text of its own, and a value that is no error has "unknown error".
+- Each error has a text of its own, and a value that is no error has "unknown error"; one
+  that is thrown keeps its text and gets the right `errc`.
+- `identify` (`partition_identify_test.cpp`): each kind of disk; a GPT whose block 0 or
+  first copy is gone; one changed bit at both ends of each place that it reads, and beside
+  them; disks of 1 to 2070 blocks, none read twice; how much it reads at once; a failed
+  read.
 - sgdisk's GPT and sfdisk's MBR read, and sgdisk accepting ours (`sgdisk -v`; a skip
   without the tools).
 
@@ -32,5 +37,6 @@ holding no partition.
 ## partition_fuzz
 
 Random disks (up to 128 blocks, sizes biased so headers can point past the data); every
-partition returned lies inside the disk. Seeds: a GPT made by sgdisk and an MBR with
+partition returned lies inside the disk, and `identify` finds a table where `read_table`
+finds one or a damaged one, and nowhere else. Seeds: a GPT made by sgdisk and an MBR with
 logical partitions made by sfdisk.

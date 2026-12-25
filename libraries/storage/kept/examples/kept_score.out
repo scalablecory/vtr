@@ -15,4 +15,4 @@ $ kept_score small.img 5
 not saved: this place does not fit on the device, or the device is not open
 $ kept_score nowhere.img 5
 nowhere.img: I/O failure
-blocks of game.img that changed: 100 108
+blocks of game.img that changed: 104 112 120 128

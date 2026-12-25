@@ -84,6 +84,14 @@ struct fixture {
     auto got = co_await f.dev.read(offset, n, f.buffer());
     out.assign(got.buffer.bytes().begin(), got.buffer.bytes().end());
   }
+  static task<void> try_read(fixture& f, std::uint64_t offset, std::uint32_t n,
+                             std::vector<std::byte>& out, bool& failed) {
+    try {
+      co_await read_task(f, offset, n, out);
+    } catch (const failure& e) {
+      failed = e.is(errc::io_failure);
+    }
+  }
   std::vector<std::byte> read(std::uint64_t offset, std::uint32_t n) {
     std::vector<std::byte> out;
     REQUIRE(run(read_task(*this, offset, n, out)));
@@ -130,6 +138,52 @@ TEST_CASE("flash: a geometry has power-of-two units that divide the device") {
   CHECK(!geometry{12288, 1, 12288}.valid());
   CHECK(!geometry{4096 + 1, 1, 4096}.valid());
   CHECK(!geometry{8192, 8192, 4096}.valid());
+  CHECK(geometry{8192, 16, 4096, 4096}.valid());
+  CHECK(!geometry{8192, 16, 4096, 8192}.valid());
+  CHECK(!geometry{8192, 16, 4096, 48}.valid());
+}
+
+TEST_CASE("flash: the memory device says its page when a cut damages all of it") {
+  fixture whole({.damage = flash::cut_damage::whole_page});
+  CHECK_EQ(whole.dev.geometry().page, 256u);
+  fixture own({.damage = flash::cut_damage::own_range});
+  CHECK_EQ(own.dev.geometry().page, 0u);
+}
+
+TEST_CASE("flash: with unspecified_fails some of what a cut damaged cannot be read") {
+  using flash::unspecified_reads;
+  for (const auto how : {unspecified_reads::vary, unspecified_reads::settle_at_start}) {
+    fixture f({.program_unit = 16, .unspecified = how, .unspecified_fails = true});
+    CHECK(f.erase(0, 4096).completed);
+    CHECK(f.program(0, 128).completed);
+    f.dev.cut_at(0);
+    CHECK(f.program(128, 32).threw == no_power);
+    const auto reads = [&](std::uint64_t offset, std::uint32_t n) {
+      std::vector<std::byte> out;
+      bool failed = false;
+      REQUIRE(f.run(fixture::try_read(f, offset, n, out, failed)));
+      return !failed && out.size() == n;
+    };
+    unsigned failures = 0, changes = 0;
+    for (int start = 0; start < 32; ++start) {
+      f.power_on();
+      const bool first = reads(135, 1), again = reads(135, 1);
+      failures += !first;
+      changes += first != again;
+      if (how == unspecified_reads::settle_at_start) {
+        CHECK(first == again);
+        CHECK(reads(120, 16) == first); // a read that ends in the unit fails with it
+      }
+      CHECK(reads(0, 128));
+      CHECK(reads(160, 64));
+    }
+    CHECK(failures > 4 && failures < 28);
+    CHECK((changes > 4) == (how == unspecified_reads::vary));
+    CHECK_EQ(f.buffers_free(), 8u);
+    CHECK(f.erase(0, 4096).completed);
+    for (int i = 0; i < 16; ++i)
+      CHECK(reads(128, 32));
+  }
 }
 
 TEST_CASE("flash: a range past the device is refused where its end would wrap") {
