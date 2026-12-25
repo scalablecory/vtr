@@ -35,4 +35,9 @@ RTTI case table's answers from libsupc++ and checks them in as `rtti_expected.hp
   handlers inside each other; then every piece of the page heap taken, and small
   exceptions, `std::bad_alloc` and a rethrow still have their slots; at the end nothing is
   left over. Each has its trace throughout.
+- `std_errors_qemu` (`tests/freestanding/std_errors.cpp`), on all five: each class of
+  `<stdexcept>` caught by itself and by its bases and by no other; a literal kept by its
+  address; a text on the stack, in writable data and in the pool's memory copied, shared
+  by copies and assignments, given back with the last; and with no memory left the class
+  kept, and the answer that its text is missing.
 - `guides_qemu` boots the usage guide's coffee machine on kvm-x86_64.

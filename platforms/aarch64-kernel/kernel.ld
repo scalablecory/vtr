@@ -17,7 +17,8 @@ SECTIONS {
   .text : { __text_start = .; KEEP(*(.text.header)) *(.text.entry) *(.text .text.*) } :text
   . = ALIGN(4096);
   __rodata_start = .;
-  .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
+  /* Its end: as in tools/image-builder/uefi.ld. */
+  .rodata : ALIGN(4096) { *(.rodata .rodata.*) __rodata_end = .; } :rodata
   /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
   .note.gnu.build-id : { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } :rodata
   /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI

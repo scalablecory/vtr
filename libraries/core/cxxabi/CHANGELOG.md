@@ -5,7 +5,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - A usage guide (`USAGE.md`) with an example that an image boots (`cxxabi_image.cpp`,
-  `guides_qemu`). "Not supported" names `<stdexcept>`.
+  `guides_qemu`).
+- `<stdexcept>` in an image (decision 0257 items 16 and 17): `std::runtime_error`,
+  `std::logic_error` and their seven children, from a `const char*`. A literal's text
+  takes no memory. When a copied one finds none, the exception is thrown with a text that
+  says so. An image's linker script defines `__rodata_start` and `__rodata_end`.
 - **An exception that finds no slot, or is larger than one, comes from memory** (decision
   0257 item 18). A core's first exception lies in a static slot; further ones, and those
   over 64 bytes, in a piece of the platform's memory (`vtr_exception_take`,

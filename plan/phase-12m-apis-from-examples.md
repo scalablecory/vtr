@@ -683,16 +683,15 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
   - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
         `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
-- [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
-      image. Target example: examples/cxxabi_target.cpp (new): the coffee machine without
-      exception classes of its own.
-      - `const char* what() const noexcept override { return "the pump does not turn"; }`
-        breaks 4: wanted `throw std::runtime_error("the pump does not turn");`. libstdc++
-        keeps its text in a counted string from the heap.
+- [x] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
+      image (decision 0257 items 16 to 19). Target example: examples/cxxabi_image.cpp, the
+      coffee machine without exception classes of its own, which `guides_qemu` boots.
       - Holds 1: it is the language; nothing of vtr's is in the example.
       - Holds 2: a throw with no memory and no slot left ends the program with that text.
       - Holds 3: the number and the size of exceptions have no limit to set.
-      - Holds 5: the example includes only `<exception>`.
+      - Holds 4: `throw std::runtime_error("the pump does not turn");`. Its text takes no
+        memory, and another's is copied.
+      - Holds 5: the example includes only `<stdexcept>`.
   - [x] An exception that is large, or thrown while others are kept, comes from memory,
         and slots are left for when there is none (decision 0257 item 18), in place of a
         setting for the slots and a build that refuses a large one.

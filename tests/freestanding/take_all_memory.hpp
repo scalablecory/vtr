@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <new>
 #include <vtr/allocators/pool.hpp>
 
@@ -22,6 +23,17 @@ public:
       first_ = p->next;
       vtr::alloc::default_pool::deallocate(p, p->size, 16);
     }
+  }
+
+  // 32 bytes of the piece that is first in memory, for what a test puts there.
+  [[nodiscard]] char* lowest() const noexcept {
+    piece* low = nullptr;
+    for (piece* p = first_; p != nullptr; p = p->next)
+      if (p->size >= sizeof(piece) + 32 &&
+          (low == nullptr ||
+           reinterpret_cast<std::uintptr_t>(p) < reinterpret_cast<std::uintptr_t>(low)))
+        low = p;
+    return low != nullptr ? reinterpret_cast<char*>(low + 1) : nullptr;
   }
 
 private:

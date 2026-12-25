@@ -362,6 +362,12 @@ if(VTR_FREESTANDING)
       EXPECT "throw lifetime ok")
     set_property(TEST throw_lifetime_qemu APPEND PROPERTY LABELS "build-target:throw_lifetime")
 
+    # <stdexcept> in an image (decision 0257 items 16 and 17).
+    vtr_image(NAME std_errors SOURCES tests/freestanding/std_errors.cpp
+      DEPS ${VTR_PLATFORM} cxxabi core allocators)
+    vtr_qemu_test(NAME std_errors_qemu IMAGE std_errors TIMEOUT 60 EXPECT "std errors ok")
+    set_property(TEST std_errors_qemu APPEND PROPERTY LABELS "build-target:std_errors")
+
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several
     # connections at once. Not on the constrained profiles,

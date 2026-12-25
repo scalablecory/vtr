@@ -1,7 +1,7 @@
 # 0257: What a program says when it fails
 
 - Status: proposed (2026-12-25; the PC's lead agreed to build it, with changes to items 7,
-  9 and 14 and another design for 18 and 19; items 1 to 8, 10, 11, 18 and 19 are built)
+  9 and 14 and another design for 18 and 19; items 1 to 8, 10, 11 and 16 to 19 are built)
 - Date: 2026-12-25
 - Phase: 12m
 - Governs: `libraries/core/throw-trace/`, `libraries/core/unwind/`,
@@ -195,7 +195,8 @@ A text from outside can therefore print neither a false frame nor a terminal's c
     there: `logic_error`, `runtime_error` and their seven children, with a constructor
     from `const char*`. There is none from `std::string`, which an image does not have. A
     text in the image's read-only data is kept by address and takes no memory. Any other
-    is copied to the heap, with a count that copies share.
+    is copied, with a count that copies share, into memory that comes the way item 18's
+    does, so the general heap is not linked for it either.
 17. **When no memory is left for the text**, the exception is thrown all the same, with
     its own type, and `what()` is "(no memory was left for this error's text)". A hosted
     runtime throws `std::bad_alloc` instead. Here the type decides which handler runs, and
@@ -242,7 +243,7 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | `print_trace`, the stubs' tables | `unwind_image.cpp`, `interrupt_hook.cpp`; a crash report, if chosen |
 | `capture-static` | outside: a program shipped for many Linux versions |
 | the table that grows | outside: 32 threads that throw at once lose one trace in six today |
-| `<stdexcept>` | outside: an image's application code |
+| `<stdexcept>` | `cxxabi_image.cpp`, which `guides_qemu` boots; outside: an image's application code |
 | exceptions from memory | every image; `coro_exceptions` keeps twenty failures of its tasks |
 
 ## What it costs
@@ -256,7 +257,7 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | interrupted frames | 0 | x86-64: 120 bytes of table |
 | exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
 | exceptions from memory | every image has it: hello_minimal's symbols grow by 865 bytes on x86-64 and 672 on 64-bit Arm | hello_web, with the capture: 2,063 and 1,672 bytes |
-| `<stdexcept>` | 0 | 0.8 KB for two classes as prototyped; 24 bytes an object |
+| `<stdexcept>` | 0 | 2.4 KB of an x86-64 image for all nine classes; 24 bytes an object |
 
 The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
 

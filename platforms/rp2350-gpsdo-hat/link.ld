@@ -19,7 +19,8 @@ SECTIONS
   .vectors : ALIGN(256) { KEEP(*(.vectors)) } > FLASH
   .image_def : ALIGN(4) { KEEP(*(.image_def)) } > FLASH
   .text : { *(.text .text.*) } > FLASH
-  .rodata : ALIGN(4) { *(.rodata .rodata.*) } > FLASH
+  /* Its bounds tell libraries/core/cxxabi's stdexcept.cpp which texts are the image's own. */
+  .rodata : ALIGN(4) { __rodata_start = .; *(.rodata .rodata.*) __rodata_end = .; } > FLASH
   /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
   .note.gnu.build-id : ALIGN(4) { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } > FLASH
   /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the

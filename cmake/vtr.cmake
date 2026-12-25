@@ -129,6 +129,12 @@ if(NOT TARGET vtr_warnings)
   # names themselves.
   if(VTR_FREESTANDING)
     target_compile_definitions(vtr_profile INTERFACE __GXX_MERGED_TYPEINFO_NAMES=1)
+    # An image's own <stdexcept>, in front of libstdc++'s, which refuses to compile there.
+    # Its bodies are in libraries/core/cxxabi, which wasm does not have.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
+      target_include_directories(vtr_profile SYSTEM INTERFACE
+        ${VTR_ROOT}/libraries/core/cxxabi/freestanding)
+    endif()
   endif()
   # Pay-for-use at link time: each function and object in its own section, and programs
   # linked with section GC, so code no composition reaches (a protocol a stack's limits
