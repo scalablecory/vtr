@@ -19,14 +19,18 @@ it in use.
 - At `amount` 0 the output is exactly the input; `bypass_mode::track` keeps listening
   meanwhile, `freeze` does not.
 - `controller` alone turns a mean power into a gain, without any audio filter.
+- `workspace<Channels, Groups>`: all the memory of a band, where the counts are known.
+
+As an effect in a chain it is `audio`'s `hold_back`, whose threshold counts a full-scale
+sine as 0 dB.
 
 API: `vtr/audio_dynamics/band.hpp` (all of it: `config`, `prepare`, `prepared`,
-`requirements`, `link_layout`, `workspace_view`, `processor`),
+`requirements`, `link_layout`, `workspace`, `workspace_view`, `processor`),
 `vtr/audio_dynamics/control.hpp` (`controls`, `controller_config`, `control_plan`,
 `control_ramp`, `controller`, `group_state`, `error`, `fault`).
 
-Examples: `examples/band_first.cpp` (two booming notes held back),
-`examples/band_punch.cpp` (a drum, and the knobs while it plays), `examples/band_duck.cpp`
+Examples: `examples/band_first.cpp` (a booming note held back, in a chain),
+`examples/band_notes.cpp` (a bass line, by the band itself), `examples/band_punch.cpp` (a drum, and the knobs while it plays), `examples/band_duck.cpp`
 (music under a voice), `examples/band_refused.cpp` (what is refused),
 `examples/band_picture.cpp` (the guide's picture).
 
@@ -40,13 +44,14 @@ Footprint gate: `audio-dynamics_footprint`.
   `control_plan`, `controller`; no audio filter dependency.
 - `include/vtr/audio_dynamics/prepare.hpp`: `config`, `prepared`, `prepare` and `valid`.
 - `include/vtr/audio_dynamics/workspace.hpp`: `link_layout`, `group_geometry`,
-  `workspace_view`: caller-backed layout and storage.
+  `workspace_view` and `workspace`: caller-backed layout and storage.
 - `include/vtr/audio_dynamics/processor.hpp`: `processor`, the execution over a
   prepared plan and a workspace.
 
 ## Ownership, cancellation, allocation
 
-`requirements(channels, groups)` gives the sizes of the five spans of a `workspace_view`.
+`requirements(channels, groups)` gives the sizes of the five spans of a `workspace_view`; a
+`workspace` is that storage where both counts are known, and a temporary one does not bind.
 `bind` borrows the plan, the group map and the spans until `unbind`, another `bind` or the
 end of the processor, which cannot be copied or moved; none may overlap another, and the
 caller must not change them. An empty map is one group of all channels; each group needs a

@@ -19,9 +19,8 @@ int main() {
     return 1;
   const std::array sections{*low, *high};
   audio::cascade effect;
-  std::array<audio::section_state, sections.size() * channels> states;
-  std::array<double, channels> scratch;
-  if (!effect.bind(sections, channels, {states, scratch}))
+  audio::workspace<sections.size(), channels> memory;
+  if (!effect.bind(sections, channels, memory))
     return 1;
 
   int sent = 0;

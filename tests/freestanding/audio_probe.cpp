@@ -1,0 +1,88 @@
+// Compiled only in the freestanding profile: the calls of the audio libraries, which are
+// templates that no compiled library instantiates, on the preset's pointer width, and
+// without a heap: nothing here includes a container.
+#include <cstddef>
+#include <span>
+#include <vtr/audio/chain.hpp>
+#include <vtr/audio/loudness.hpp>
+#include <vtr/audio/player.hpp>
+#include <vtr/audio_sample/decoder.hpp>
+#include <vtr/audio_sample/dither.hpp>
+#include <vtr/audio_transition/switcher.hpp>
+#include <vtr/contour/enhancer.hpp>
+#include <vtr/filter_design/named.hpp>
+#include <vtr/filter_design/response.hpp>
+#include <vtr/gain_curve/leveler.hpp>
+#include <vtr/signal_envelope/follower.hpp>
+#include <vtr/signal_filter/chain.hpp>
+#include <vtr/wav/input.hpp>
+#include <vtr/wav/output.hpp>
+
+namespace {
+
+namespace audio = vtr::audio;
+namespace wav = vtr::wav;
+using namespace vtr::audio::literals;
+
+// Stands for a flash chip that a recording goes to.
+struct chip {
+  std::size_t taken = 0;
+  std::expected<void, wav::file_error> write(std::span<const std::byte> bytes) noexcept {
+    taken += bytes.size();
+    return {};
+  }
+  std::expected<void, wav::file_error> rewrite(std::span<const std::byte>) noexcept { return {}; }
+};
+
+// A sound that stands in the flash.
+struct chime {
+  std::span<const float> samples;
+  audio::form form() const noexcept { return {48000, 1}; }
+};
+
+} // namespace
+
+bool audio_probe(std::span<const std::byte> file, std::span<float> room, double measured);
+bool audio_probe(std::span<const std::byte> file, std::span<float> room, double measured) {
+  audio::chain voice{audio::stereo(48000), audio::high_pass<4>(80_Hz),
+                     audio::compressor{.threshold = -24_dB, .attack = audio::duration(0.005)},
+                     audio::gain(6_dB)};
+  bool good = voice.process(room) == 0 && voice.set(audio::gain(3_dB)).has_value();
+  voice.set_strength(0.5);
+
+  auto song = wav::input<wav::bytes_source>::open(wav::bytes_source(file));
+  if (!song)
+    return false;
+  auto clean = audio::chain_for(*song, audio::notch(50_Hz), audio::low_shelf(200_Hz, 3_dB));
+  auto take = wav::output<chip>::open({}, song->form(), {.format = wav::pcm16});
+  if (!clean || !take)
+    return false;
+  const auto block = song->read(room);
+  good = good && block && clean->process(*block) == 0 && take->write(*block) && take->finish();
+
+  audio::loudness<2, 48000> loud(audio::stereo(48000));
+  audio::true_peak peak(audio::stereo(48000));
+  audio::meter level(audio::stereo(48000));
+  good = good && loud.process(*block) + peak.process(*block) + level.process(*block) == 0 &&
+         (loud.momentary() || loud.integrated() || peak.read() > -20_dB ||
+          level.read(0).rms_db() > -20);
+
+  static constexpr float beep[]{0, 0.5F, 0, -0.5F};
+  const chime sound{beep};
+  audio::player bell(audio::stereo(48000));
+  audio::chain box{audio::stereo(48000), vtr::contour::enhancer{.bass_db = 5, .hold = true}};
+  good = good && bell.play(sound, {.again = true}) && bell.fade_to(sound, audio::duration(1)) &&
+         bell.fill(room) == 0 && box.process(room) == 0 &&
+         box.set(vtr::contour::enhancer{.treble_db = 4}).has_value();
+
+  const auto hum = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
+  const auto curve = vtr::gain_curve::leveler::prepare({.makeup_db = 6});
+  if (!hum || !curve)
+    return false;
+  vtr::audio_transition::switcher<1, 2, vtr::audio_transition::shape::equal_power> radio;
+  good = good && radio.play({*hum}) && radio.process(room);
+  vtr::signal_filter::chain<1> heart{*hum};
+  vtr::signal_envelope::follower needle(500, {});
+  return good && curve->gain(needle.follow(heart(measured))) > 0 &&
+         vtr::filter_design::response_db(*hum, 500, 50) < -60;
+}

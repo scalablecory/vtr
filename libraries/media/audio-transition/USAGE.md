@@ -2,11 +2,16 @@
 
 Someone presses "bass boost" in the middle of a song. Swap one effect for the other, and
 the speaker jumps: a click. This library plays both for a moment, fades from the old one
-to the new one, and then lets the old one go. If the listener thinks better of it halfway,
-it can go back from where it is.
+to the new one, and then lets the old one go. If the listener presses again halfway, the
+last wish wins.
 
 ![A tone at the moment of a change: with a jump when changed at once, and growing smoothly
 when faded](examples/change_picture.svg)
+
+**Look at [`audio`](../audio/USAGE.md) first:** its `chain` does this for effects by name,
+in units, and knows how long each filter needs to settle. Its `player` fades between
+recordings. This library is for a program that has its own filters, or effects that `audio`
+does not know, or no room for a chain.
 
 ## A first program
 
@@ -16,36 +21,22 @@ From a dark sound to a bright one, during a note.
 ```cpp
 // A listener switches from a dark sound to a bright one, in the middle of a note. The
 // change takes a hundredth of a second, and does not click.
-#include <array>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <vector>
-#include <vtr/audio_transition/processor.hpp>
+#include <vtr/audio_transition/switcher.hpp>
 #include <vtr/filter_design/design.hpp>
-
-namespace audio = vtr::audio_process;
-namespace change = vtr::audio_transition;
-
-// An effect that can take part in a change: it hands out doubles.
-using bank = audio::basic_cascade<audio::no_stage, double>;
 
 int main() {
   const int rate = 48000; // samples a second
-  const auto less = vtr::filter_design::peaking(rate, 3000, 0.4, -18),
-             more = vtr::filter_design::peaking(rate, 3000, 0.4, 9);
-  if (!less || !more)
+  const auto dark = vtr::filter_design::peaking(rate, 3000, 0.4, -18),
+             bright = vtr::filter_design::peaking(rate, 3000, 0.4, 9);
+  if (!dark || !bright)
     return 1;
 
-  bank dark, bright;
-  std::array<audio::section_state, 1> dark_state, bright_state;
-  std::array<double, 1> dark_scratch, bright_scratch;
-  if (!dark.bind({&*less, 1}, 1, {dark_state, dark_scratch}) ||
-      !bright.bind({&*more, 1}, 1, {bright_state, bright_scratch}))
-    return 1;
-
-  change::processor<bank> player;
-  std::array<double, 1> from, to; // a sample for each channel
-  if (!player.bind(dark, 1, {from, to}))
+  vtr::audio_transition::switcher<1, 1> player; // one filter, one channel
+  if (!player.play({*dark}))
     return 1;
 
   std::vector<float> note(rate / 2);
@@ -53,15 +44,14 @@ int main() {
     note[i] = float(0.2 * std::sin(0.03 * i) + 0.1 * std::sin(0.42 * i));
 
   for (std::size_t at = 0; at < note.size(); at += 1000) {
-    const auto block = std::span(note).subspan(at, 1000);
     if (at == 12000) { // the listener presses the button
-      if (!player.transition_to(bright, {.fade_frames = 480, .warmup_frames = 480}))
+      if (!player.play({*bright}))
         return 1;
       std::puts("0.25 s: changing");
     }
-    if (player.process(block, block).why == audio::reason::failed)
+    if (!player.process(std::span(note).subspan(at, 1000)))
       return 1;
-    if (at == 12000 && player.active_bank() == &bright)
+    if (at == 12000 && !player.changing())
       std::printf("%.2f s: bright\n", double(at + 1000) / rate);
   }
 }
@@ -73,86 +63,85 @@ int main() {
 0.27 s: bright
 ```
 
-Both effects are set up beforehand, as [`audio-process`](../audio-process/USAGE.md) shows,
-in the kind that hands out `double`. `player` plays the one it was bound to.
-`transition_to` starts the change and returns at once; the sound that follows carries it
-out. The new effect first runs for 480 samples unheard, so that its filter has settled
-(one that works on the deepest bass needs longer), and then comes in over 480 more.
-`active_bank` is the old effect until the change has ended, and then the new one.
+A `switcher` holds two effects, and all the memory that they need: here one filter for one
+channel; `switcher<3, 2>` has three filters, in stereo. The first `play` is heard at once.
+Each later one is faded to: the new filter first runs for 480 samples unheard, so that it
+has settled, and then comes in over 480 more. `process` changes a block in place, and
+nothing in it allocates, waits or throws.
 
-The 1 in both `bind` calls is the number of channels. For stereo it is 2, and each array
-has twice the entries.
-
-The player refers to the effects, their filters and all the arrays, so these live as long
-as it does. Leave an effect alone while it is the `active_bank` or the `target_bank`. The
-second is null again after the `process` call in which the change ended, and that may be
-in the middle of a block.
+A filter that works on the deepest bass needs longer to settle: a switcher takes both times
+when it is made, and also a `strength` and a `gain`, for how much of the effect is heard,
+and how loud.
 
 Link `vtr::audio-transition`, and `vtr::filter-design` for the filters.
 (`examples/change_picture.cpp` draws the picture.)
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Switch among many sounds
+## Let them press as fast as they like
 
-Only two effects run at a time, whatever the number of sounds to choose from: set up the
-one that is not heard, and change to it. This class does that, for one channel and a
-filter that somebody else designs. `audio` and `change` are the names from the first
-program.
+A radio with four sounds, and somebody who presses all four buttons, one right after the
+other.
 
-<!-- example: examples/change_many.cpp#player -->
+<!-- example: examples/change_many.cpp#press -->
 ```cpp
-class player {
-  using bank = audio::basic_cascade<audio::no_stage, double>;
-  struct slot {
-    bank effect;
-    std::array<audio::section_coefficients, 1> filter;
-    std::array<audio::section_state, 1> state;
-    std::array<double, 1> scratch;
-  };
-  std::array<slot, 2> slots;
-  std::array<double, 1> from, to;
-  change::processor<bank> sound;
-
-public:
-  // Goes to another sound: false while a change is still under way, and for a filter that
-  // cannot be used.
-  bool choose(const audio::section_coefficients& filter) {
-    if (sound.target_bank())
-      return false;
-    slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];
-    next.effect.unbind();
-    next.filter = {filter};
-    if (!next.effect.bind(next.filter, 1, {next.state, next.scratch}))
-      return false;
-    if (!sound.active_bank())
-      return sound.bind(next.effect, 1, {from, to}).has_value();
-    return sound.transition_to(next.effect, {.fade_frames = 480, .warmup_frames = 480}).has_value();
-  }
-  bool play(std::span<float> block) {
-    return sound.process(block, block).why != audio::reason::failed;
-  }
+vtr::audio_transition::switcher<1, 1> radio;
+const auto press = [&](int button) {
+  const auto& [name, hz, db] = buttons[button];
+  const auto filter = vtr::filter_design::peaking(rate, hz, 0.7, db);
+  return filter && radio.play({*filter});
 };
 ```
 
-Four presses, as fast as the blocks come, each asked again until it is taken:
+How loud a tone of 2500 Hz is, which the last button makes 12 dB softer:
 
 <!-- output: examples/change_many.out -->
 ```text
-block 1: flat
-block 2: warm
-block 4: voice
-block 6: soft
-2 times it was too early
+ 0 ms flat     0.0 dB
+ 5 ms warm     0.0 dB  changing
+10 ms voice    0.0 dB  changing
+15 ms soft     0.0 dB  changing
+20 ms          0.1 dB  changing
+25 ms          0.1 dB  changing
+30 ms          0.1 dB  changing
+35 ms         -0.2 dB  changing
+40 ms         -4.1 dB
+45 ms        -12.0 dB
+50 ms        -12.0 dB
+55 ms        -12.0 dB
 ```
 
-One change ends before the next begins, here after two blocks of 480 samples. A program
-that would rather skip the sounds in between keeps only the newest wish and asks for that.
+`warm` was on its way when `voice` came, and `voice` still waited when `soft` came: it is
+never heard. The program asks nothing and keeps nothing.
+
+## Fade between two things that have nothing in common
+
+Two versions of one sound go hand in hand, and a straight fade keeps them as loud as they
+are. Two that have nothing to do with each other dip in the middle: here a filter that
+passes only the bass and one that passes only the treble. A third argument chooses the
+fade, `shape::linear`, which is what you get, or `shape::equal_power`:
+
+<!-- example: examples/change_apart.cpp#shape -->
+```cpp
+// Two seconds of fade, after a tenth of a second for the filter to settle.
+change::switcher<1, 1, Shape> radio(
+    {.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});
+```
+
+<!-- output: examples/change_apart.out -->
+```text
+half way, straight:    -3.2 dB
+half way, equal power:  0.2 dB
+```
+
+For two like sounds, equal power is the wrong one: they would be 3 dB too loud there.
 
 ## Go back halfway
 
-`cancel` turns a fade around, from the weight that it has reached. Here the new effect is
-silence, so the numbers show how much of the old one there is:
+Under the switcher works a `processor`. It fades between two effects that *you* hold: with
+stages of your own, or set up long before. And it can turn around. `cancel` goes back from
+the weight that the fade has reached. Here the new effect is silence, so the numbers show
+how much of the old one there is:
 
 <!-- example: examples/change_mind.cpp#cancel -->
 ```cpp
@@ -171,10 +160,14 @@ the sound is back
 Before the fade begins, while the new effect still runs unheard, `cancel` ends the change
 on the spot.
 
+The processor refers to the effects, their filters and all the arrays, so these live as long
+as it does. Leave an effect alone while it is the `active_bank` or the `target_bank`. The
+second is null again after the `process` call in which the change ended.
+
 ## When it goes wrong
 
 A change that cannot be made is refused, and the sound goes on as it was. `describe` has
-the reason in words:
+the reason in words, here for a processor:
 
 <!-- example: examples/change_refused.cpp#ask -->
 ```cpp
@@ -195,18 +188,19 @@ half as loud           changing
 once more              another change is under way
 ```
 
-`transition_to` answers `unchanged` for an effect with the same settings: the old one
-plays on, and the new one is not used, so you may set it up for something else. `process`
-stops for good when an effect fails or a sample is no number; `last_fault` says where and
-why, and `reset` starts the active effect from silence.
+A switcher refuses a filter that would grow without end, or that is no number. It has no
+"another change is under way", because it waits.
 
-Two sounds that are each below full scale stay below it in a fade between them. Two that
-are out of step can cancel each other for that moment: a dip, not a click.
+`process` stops for good when an effect fails or a sample is no number: each later call
+says the same, until `reset` starts the active effect from silence.
+
+Two sounds that are each below full scale stay below it in a straight fade between them. Two
+that are out of step can cancel each other for that moment: a dip, not a click.
 
 ## Testing your program
 
-Let two effects be plain numbers, as in the last program: one that passes everything and
-one that is silent. Then the output is the fade itself, and a test compares it with the
+Let two effects be plain numbers, as in the last two programs: one that passes everything
+and one that is silent. Then the output is the fade itself, and a test compares it with the
 numbers that you expect. The result does not depend on how the sound is cut into blocks,
 only on the frame at which you ask.
 
@@ -214,18 +208,14 @@ only on the frame at which you ask.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The change itself is right, also when it is stopped halfway, and nothing in it allocates
-or waits. What a player wants to say is one line, and it takes a class to say it.
+A button that changes the sound is one line, and it does not click. What is left is in the
+corners.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];` breaks 1:
-  every player with a button needs this pair, and writes it again. Wanted:
-  `player.play(filters)`, with both effects inside.
-- `if (sound.target_bank())` breaks 4: a press during a fade is lost unless the program
-  keeps it. Wanted: a wish that waits, and the last one wins.
-- `using bank = audio::basic_cascade<audio::no_stage, double>;` breaks 2: a type to be
-  copied from an example. Wanted: `audio::cascade` taken as it is.
-- "concurrent mutation, equal-power fades" breaks 3: between two different songs a
-  straight fade dips in the middle. Wanted: `.shape = fade::equal_power`.
+- "A failed `process` is sticky until `reset`" breaks 5: one bad sample silences the radio
+  for good. Wanted: the sample silenced and counted, as in `audio`.
+- `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});` breaks 3: the
+  filter knows how long it needs, and the program works it out. Wanted: a warmup that comes
+  from the filter.
 - Held by the release check: `tests/test.cpp`.

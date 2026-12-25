@@ -1,3 +1,4 @@
-44100 samples a second   fine
-8000, as on a telephone  the sample rate is not between 10 kHz and 192 kHz
-a bass of 11             a knob is not between 0 and 1
+music from a disc: fine
+100 dB of bass: fine
+no number: the contour enhancer has a setting that is out of its range
+a telephone: the contour enhancer needs 10000 to 192000 samples a second, and this sound has 8000

@@ -7,10 +7,17 @@ The evidence behind the Verification summary in `../README.md`.
 `tests/test.cpp`: independent long-double step and recurrence references, extreme convex
 updates, and invalid, tiny and rounded-freeze domains.
 
+## envelope_follower_test
+
+`tests/signal_envelope_follower_test.cpp`, 10 cases: 1 - 1/e of the way after each time;
+times of 0; the hold, begun again by each new peak; the loudest channel of each frame;
+samples that are no numbers; the floor in decibels; exact silence at the end; impossible
+settings; `noexcept` for all of it.
+
 ## Mutations
 
-This library's mutations are kept in the composition's spec
-`examples/contour-wav/dynamics-mutations.json` (2 entries for it; `tools/mutate.py
---spec examples/contour-wav/dynamics-mutations.json`). The profile, FMA, freestanding,
+Those of `follower.hpp` are in `tests/mutations.json`. Two of `envelope.hpp` are in the
+composition's spec, `examples/contour-wav/dynamics-mutations.json` (`tools/mutate.py --spec
+FILE` runs either). The profile, FMA, freestanding,
 standalone and review results are in `plan/adhoc/smartvektor-patents.md`; the full
 evidence and limits in `research/projects/contour/bass-dynamics-implementation.md`.

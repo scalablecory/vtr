@@ -60,11 +60,20 @@ Claude's reading, the protocol both leads follow:
     go-ahead (a push other than main). Part 1 of the asynchronous log has merged (decision
     0244).
   - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
-    to 0249 for records that are not on main yet; the next free one is 0250.
+    to 0249 for records that are not on main yet; the next free one is 0251.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead asks (2026-12-24): may 12m batch 5's second half add one line to each of two
+    of your files? `dns` gets two enumerators, and your two `switch`es over them have no
+    `default`, so they do not compile without. In `web/fetch.hpp`, beside `resolver_failure`:
+    `case dns::connect_status::no_resources:` (the same answer, `resolver_failure`). In
+    `web_host/event_log.hpp`, beside `bad_name`: `case dns::status::local_name:` ("not a
+    host name"; no resolver of the web host says it). `hello_web` is +0 bytes on kvm-x86_64
+    and -4 on qemu-aarch64. The merge is ready and waits on the PC, not on main, for your
+    yes in this place; or take the two lines yourself in the way that you like better, and
+    say how.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
@@ -72,7 +81,9 @@ Claude's reading, the protocol both leads follow:
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
   far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
   `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
-  `dns-linux` in `hal/linux/`, decision 0248. The hook in `netstack` has landed too
+  `dns-linux` in `hal/linux/`, decision 0248, then its sibling `dns-windows` in
+  `hal/windows/` with the part that the two share in `dns`, and one function more in
+  `hal/windows/iphelper` for it. The hook in `netstack` has landed too
   (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
   servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
   `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
@@ -98,6 +109,9 @@ Claude's reading, the protocol both leads follow:
   0241 that were claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+- **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
+  `acpi`, `pci` and `topology`: decision 0250 first, no code before it is settled. The next
+  free decision number is 0251.
 - **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
   `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
   `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their

@@ -2039,6 +2039,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batches 11 and 12, audio, signals and pictures
 
+Decision 0247 has the design for the eleven audio and signal components, a twelfth,
+`audio`, on top of them, the two parts it is built in, and which of the wishes below it
+does not follow. Not `color`, `theme` and `text-grid`.
+
+- [x] Part one of 0247, items 1 to 13 (2026-12-24): units, files, named filters, effects and
+      the chain.
+- [x] Part two of 0247, items 14 to 20 (2026-12-24): loudness by BS.1770-6 and the peak
+      between the samples, the player, `switcher`, `hold_back` and `contour::enhancer`.
+      `contour_wav` keeps the lower calls; the record says why.
+  - [ ] The EBU's test signals 7 and 8, and the recordings of ITU-R BS.2217, are not tried
+        against `loudness`: they have to be fetched, and their licences looked at.
+  - [ ] No loudness range (LRA, EBU Tech 3342).
+- [ ] First numbers of `audio_bench` and `audio_meter_bench`, on a quiet machine, into the
+      READMEs of `audio` and `audio-meter`.
+
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
@@ -2070,52 +2085,43 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 2: one object has both modes, and `colors[accent][now]` reads as what it is.
       - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is one
         more call on the recipe. Holds 5: no example works around anything.
-- [ ] `wav` ([guide](../libraries/media/wav/USAGE.md)): a sound and a file, instead of a
-      header and bytes. Target example: examples/wav_target.cpp (new): the chime written
-      in one call, and the meter's file read with one loop over blocks of samples, both
-      over a file the caller opened, or memory.
-      - `vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header))`
-        breaks 1: wanted `wav::write(file, format, sound)`.
-      - `std::array<std::byte, 80> header; // the longest there is` breaks 1: wanted no
-        header in the program, or a named size.
-      - `const auto used = reader.feed(std::span(bytes).first(got));` breaks 1: wanted
-        `wav::reader reader(source);`.
-      - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: wanted
-        `for (auto block : reader.samples())`.
+- [x] `wav` ([guide](../libraries/media/wav/USAGE.md)): graded shippable (2026-12-24): a
+      sound to a file and back in one call, a recording of any length, a long file block by
+      block, and all of it without files too (0247 item 6; the target program is
+      `examples/wav_chime.cpp`).
+      - [x] `load`, `save`, `open` and `create`; `input` and `output` over a source and a
+            sink of the program's; `from_bytes` and `to_bytes`.
+      - [x] The reader takes a length of 0xFFFFFFFF and a last pad byte that is missing.
       - [x] Its errors have a text each.
-      - `wav::write_header(format, frames + samples.size() / format.channels, header)`
-        breaks 4: wanted a writer whose `finish()` puts the length in.
-      - "An odd payload needs a pad byte" breaks 4: wanted a writer that adds it.
-      - "a length of 0xFFFFFFFF, which programs that write to a pipe leave" breaks 4:
-        wanted a reader that then reads to the end of the file, and one that accepts a
-        RIFF length without the last pad byte.
-      - Holds 3: files, memory and streams are all fed the same way, and a new encoding or
-        channel count is a field of `description`.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - The plan had a loop over the file's blocks; `each_block` is a call in its place,
+        since a file that is cut off ends a loop as a whole one does.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio-sample` ([guide](../libraries/media/audio-sample/USAGE.md)): the way down to
-      fewer bits, and a stream cut anywhere. Target example:
-      examples/sample_target.cpp (new): 24-bit sound from a pipe to 8 bits with dither, in
-      one loop with no byte kept by hand.
-      - "a sample that is split between two calls" breaks 4: wanted a decoder that holds
-        the part of a sample until the rest comes, `decoder.feed(bytes)`.
-      - `sample += half_step(random) + half_step(random);` breaks 4: wanted
-        `encode(format, sound, bytes, dither)`.
-      - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
-        breaks 2: wanted `name(f)`.
+- [x] `audio-sample` ([guide](../libraries/media/audio-sample/USAGE.md)): graded shippable
+      (2026-12-24): bytes cut anywhere, and the way down to fewer bits with dither (0247
+      items 3, 4 and 7; the target program is `examples/sample_pipe.cpp`).
+      - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
-      - Holds 1: a conversion is one call over two spans.
-      - Holds 3: a format is a value, and the storage is the caller's.
-      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
+- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
+      plays or a whole recording (0247 items 1, 12, 13 and 16 to 19). Target example:
+      `examples/audio_fade.cpp`: a garden that fades from rain to birds.
+      - [x] `loudness_of`, `true_peak_of`, `player` and `hold_back`.
+      - "A limiter that turns down only the peaks" breaks 4: wanted
+        `limiter{.ceiling = -1_dB}`. It is in no record yet.
+      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
+        `resampler`.
+      - Holds 1: an effect is a line, and nothing is bound or prepared.
+      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
+      - Holds 3: another effect is another argument, and one of the program's own a function.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
       turned during the song, and the fuzz as a function given to it.
-      - `if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud`
+      - [x] `workspace<Sections, Channels>` holds the memory (0247 item 19). As one object with
+            knobs, the telephone is a chain of `audio`.
+      - `if (!effect.bind(telephone, 1, memory, 1, 2.5)) // all of it, 2.5 times as loud`
         breaks 2: wanted `bind(telephone, {.channels = 1, .strength = 1, .gain = 2.5}, memory)`.
-      - `std::array<audio::section_state, sections.size() * channels> states;` breaks 1:
-        wanted `audio::workspace<sections.size(), channels> memory;`.
       - `bool aliases(const void*, std::size_t) const noexcept { return false; } // and borrows nothing`
         breaks 1: wanted a stage that is only `process`, or only a function.
       - `const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was`
@@ -2125,128 +2131,80 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-dynamics` ([guide](../libraries/media/audio-dynamics/USAGE.md)): a band that
-      works as soon as it is made, on blocks. Target example: examples/band_target.cpp
-      (new): the bass line held in stereo with one object and one call for each block,
-      from a named starting point.
-      - `std::array<dynamics::group_geometry, 1> link;` breaks 1: wanted
-        `dynamics::workspace<1> memory;`.
-      - `settings.amount = 1; // all of what the next line asks for` breaks 2: wanted a
-        default of 1.
+      works as soon as it is made, on blocks. Target example: `examples/band_first.cpp`: a
+      booming note held with one object and one call for each block.
+      - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
+            `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
+            keeps its default of 0: `contour_wav` relies on it.
       - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
         settings that are named for what they catch.
-      - `if (!band.process(std::span(&sample, 1)))` breaks 1: wanted
-        `band.process(block)`.
+      - `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,`
+        breaks 1: wanted `duck`, an effect in a chain that is given the voice.
       - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
-        refused and the next one welcome, as in `audio-meter`.
+        refused and the next one welcome.
+      - Holds 2: a chain's band has a pitch, a level and a time with units, and the fields
+        of `config` have their unit in the name.
       - Holds 4: detection in the band, linked channels, an onset kept, a controller for
         another sound, and its gain to look at.
       - Held by the release check: `tests/control.cpp`, `tests/test.cpp`.
-- [ ] `audio-meter` ([guide](../libraries/media/audio-meter/USAGE.md)): blocks in,
-      decibels out, and loudness as it is measured today. Target example:
-      examples/meter_target.cpp (new): two songs matched in LUFS, each metered with one
-      call for each block.
-      - `for (std::size_t i = 0; i < sound.size(); i += 2)` breaks 1: wanted
-        `meter.process(sound)`.
-      - `std::array<vtr::audio_meter::channel_state, 2> channels;` breaks 1: wanted
-        `meter<2> meter;`, with the array kept for channels counted at run time.
-      - `20 * std::log10(r->rms), r->dc, 100.0 * double(r->over_unity) / double(r->count));`
-        breaks 2: wanted `r->rms_db()`, with a floor for a silent channel.
-      - "Loudness weighting, BS.1770 conformance, true-peak interpolation" breaks 4:
-        wanted a loudness in LUFS, and a peak between the samples.
-      - Holds 3: any number of channels, and a reading at any time without a stop.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `audio-meter` ([guide](../libraries/media/audio-meter/USAGE.md)): graded shippable
+      (2026-12-24): blocks in, decibels out, and loudness as it is measured today (0247
+      items 14 and 15; the target program is `examples/meter_match.cpp`).
+      - [x] `loudness` by BS.1770-6, `true_peak`, and `meter<N>` with `rms_db()` and
+            `peak_db()`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
-      this now", as one call. Target example: examples/change_target.cpp (new): a player
-      with five presets, a button pressed at any time, the last press winning, with no
-      class of the program's own.
-      - `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];`
-        breaks 1: wanted `player.play(filters)`, with both effects inside.
-      - `if (sound.target_bank())` breaks 4: wanted a wish that waits, the last one
-        winning.
-      - `using bank = audio::basic_cascade<audio::no_stage, double>;` breaks 2: wanted
-        `audio::cascade` taken as it is.
-      - "concurrent mutation, equal-power fades" breaks 3: wanted
-        `.shape = fade::equal_power`.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      this now", as one call. Target example: `examples/change_many.cpp`: a player whose
+      button is pressed at any time, the last press winning, with no class of the
+      program's own.
+      - [x] `switcher`, whose wish waits, and `shape::equal_power` (0247 item 18).
+      - "A failed `process` is sticky until `reset`" breaks 5: wanted the sample silenced
+        and counted, as in `audio`.
+      - `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});`
+        breaks 3: wanted a warmup that comes from the filter.
+      - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
+      - Holds 2: a strength, a gain, a fade and a shape are named fields.
+      - Holds 4: a wish at any time, several filters, any effect of the program's own by way
+        of `processor`, and fades for like and for unlike sounds.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): a level in, a factor
-      out. Target example: examples/curve_target.cpp (new): the voice compressor with
-      makeup gain, two lines for each block, silence included.
-      - `const auto gain = cut ? curve::linear(-*cut) : cut;` breaks 1: wanted
-        `c.gain(level)`, the factor itself.
-      - `sample *= float(*gain * std::pow(10, makeup_db / 20));` breaks 4: wanted
-        `.makeup_db = 18` in the settings.
-      - `return 10 * std::log10(sum / double(block.size()) + 1e-12); // -120 dB for silence`
-        breaks 5: wanted a cut of 0 at minus infinity.
-      - Holds 2: threshold, ratio, knee and range are the words that an engineer uses.
-      - Holds 3: the settings are one struct with defaults, and nothing is bound or kept.
+- [x] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): graded shippable
+      (2026-12-24): a level in, a factor out, silence included (0247 item 11; the target
+      program is `examples/curve_voice.cpp`).
+      - [x] `leveler`: `gain(level)`, with `.makeup_db` in its settings. A type of its own,
+            since `audio-dynamics` keeps a `compression` for each band and has no use for a
+            make-up gain.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): a follower
-      that is given sound and asked how loud. Target example:
-      examples/envelope_target.cpp (new): the needle and the beats, over blocks, with no
-      square, root or choice of speed in the program.
-      - `const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);`
-        breaks 1: wanted `needle.follow(sample)`.
-      - `const double power = sample * sample;` breaks 2: wanted `needle.level_db()`.
-      - `const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);`
-        breaks 1: wanted one check, of the block.
-      - "Audio squaring, channel linking, peak hold" breaks 4: wanted a follower that
-        takes a frame of samples and keeps the last peak for a second or two.
-      - Holds 3: any time, any rate and any quantity, a knob as well as a sound.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): graded
+      shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
+      10; the target program is `examples/envelope_needle.cpp`).
+      - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): a filter that
-      keeps its own state. Target example: examples/filter_target.cpp (new): the heartbeat
-      cleaned by `notch(rate, 50, 5)` and one call for each sample, and the filter changed
-      while it runs with one more.
-      - `const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};`
-        breaks 1: wanted `notch(500, 50, 5)`, here or in `filter-design`.
-      - `states[s] = result.next;` breaks 1: wanted
-        `filter::chain<2> low_pass(sections);`, and `low_pass(sample)`.
-      - `record(history, sample, output);` breaks 1: wanted `low_pass.change(sections)`.
-      - Holds 2: a section, its state and an output are what a textbook calls them, and
-        each error names its cause.
-      - Holds 3: the arithmetic keeps nothing, so any number of filters, channels and
-        threads are the caller's arrays.
-      - Holds 4: for a part that others build on: steeper filters, a change without a
-        click, refusals that name their cause.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
+      (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
+      `examples/filter_heart.cpp`).
+      - [x] `chain<N>`: `clean(sample)`, and `change(sections)` while it runs.
       - Held by the release check: `tests/section_test.cpp`.
-- [ ] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): the filters
-      that people ask for by name, and a look at what they do. Target example:
-      examples/design_target.cpp (new): an equalizer of a low-pass, a shelf and a peak,
-      with named fields, and its curve printed by a function of the library.
-      - `return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);`
-        breaks 4: wanted `low_pass(rate, 1000)`, and the high-pass, the notch and the
-        shelves.
-      - `return 2 * rate * std::tan(std::numbers::pi * hz / rate);` breaks 1: wanted
-        `bilinear` told the pitch to keep.
-      - `return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));`
-        breaks 4: wanted `response_db(section, rate, hz)`.
-      - `peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band`
-        breaks 2: wanted `peaking(rate, {.hz = 100, .q = 0.7, .db = -6})`.
-      - Holds 3: any circuit of the second order goes in as its six numbers.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): graded shippable
+      (2026-12-24): the filters that people ask for by name, and a look at what they do
+      (0247 item 8; the target program is `examples/design_equalizer.cpp`).
+      - [x] The filters by name with named fields, `butterworth_low_pass<4>` and its like,
+            `bilinear` told the pitch to keep, and `response_db`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
-      are a listener's. Target example: examples/contour_target.cpp (new): the band made
-      better in stereo, 5 dB of bass and 6 of treble, held back when loud, in three lines.
-      - `const auto filters = vtr::contour::prepare(rate, {.bass = 0.3, .treble = 0.02});`
-        breaks 2: wanted `{.bass_db = 5, .treble_db = 6}`.
-      - `return {.bass = std::pow(bass / 10, 4), .treble = std::pow(1 - treble / 10, 3)};`
-        breaks 5: wanted knobs that go up when turned up, evenly.
-      - `if (!contour.bind(*filters, 1, {states, scratch}, 1, 10)) // the filters take 20 dB away`
-        breaks 1: wanted filters that leave the middle as it is.
-      - `if (!contour.bind(*filters, 1, {states, scratch}, 1, 10, {&bass}))` breaks 1:
-        wanted `contour::enhancer<2> sound(rate, {.bass_db = 6, .hold = true});`.
+      are a listener's. Target example: `examples/contour_first.cpp`: a recording made
+      better, 5 dB of bass and 4 of treble, held back when loud, in one line.
+      - [x] `enhancer`, with its two knobs in decibels, `hold`, and `range` (0247 item 20).
+      - `{"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};`
+        breaks 4: wanted a `hold` that knows how loud the song is.
+      - Holds 1: one line in a chain, or around a whole file.
+      - Holds 2: decibels at pitches that the guide names, and the middle as it was.
       - Holds 3: the rate, the channels, the strength and the number of held bands are
         each an argument or a type.
-      - Holds 4: the two boosts, a band or several that hold back, and a change while it
-        plays, by way of `audio-transition`.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.
-  - [ ] The two knobs are resistances, and `treble` works backwards: 0 gives the most, 1
-        nearly none. Phase 13d, section 5, has it with the default's other questions.
+  - [ ] How the two knobs and `hold` should sound is not settled: it needs the owner's ears
+        (`examples/contour_listen.cpp` writes a file to hear). Phase 13d, section 5, has it.
+        `controls` of `prepare` stay resistances, where `treble` of 0 gives the most.
 - [ ] `text-grid` ([guide](../libraries/media/text-grid/USAGE.md)): text at a place, more
       letters, and what was drawn. Target example: examples/grid_target.cpp (new): a
       thermostat on a small display, its temperature changed in place, "Küche" in its

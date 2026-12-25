@@ -2,8 +2,9 @@
 
 A sound swings to and fro thousands of times a second. What you want to know changes a few
 times a second: is it loud now, did the drum just hit, is anyone there? This library turns
-the one into the other with a single number that you keep, and moves a volume knob without
-a click by the same means.
+the one into the other, as a needle does that jumps up and sinks back, and moves a volume
+knob without a click by the same means. To even out the loud and the quiet of a recording,
+take the compressor of [`audio`](../audio/USAGE.md).
 
 ![A drum loop, with a fast envelope that follows each hit and a slow one that follows the
 loop](examples/envelope_picture.svg)
@@ -17,28 +18,16 @@ A level meter's needle. It jumps up with the sound and sinks back slowly.
 // A level meter's needle: it jumps up with the sound and sinks back slowly.
 #include <cmath>
 #include <cstdio>
-#include <vtr/signal_envelope/envelope.hpp>
-
-using namespace vtr::signal_envelope;
+#include <vtr/signal_envelope/follower.hpp>
 
 int main() {
   const double rate = 8000; // samples a second
-  const auto rise = smoothing::prepare(rate, 0.01), fall = smoothing::prepare(rate, 0.15);
-  if (!rise || !fall)
-    return 1;
-
-  power_state needle; // at rest
+  vtr::signal_envelope::follower needle(rate, {.rise_seconds = 0.005, .fall_seconds = 0.15});
   for (int i = 1; i <= 5600; ++i) {
     const bool playing = i > 800 && i <= 2400;
-    const double sample = playing ? std::sin(0.4 * i) : 0;
-    const double power = sample * sample;
-
-    const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);
-    if (!next)
-      return 1;
-    needle = *next;
+    needle.follow(playing ? std::sin(0.4 * i) : 0);
     if (i % 400 == 0) // twenty times a second
-      std::printf("%4.2f s |%.*s\n", i / rate, int(40 * std::sqrt(needle.value)),
+      std::printf("%4.2f s |%.*s\n", i / rate, int(40 * needle.level()),
                   "########################################");
   }
 }
@@ -48,51 +37,70 @@ int main() {
 ```text
 0.05 s |
 0.10 s |
-0.15 s |##################################
-0.20 s |####################################
-0.25 s |####################################
-0.30 s |####################################
-0.35 s |###############################
-0.40 s |##########################
-0.45 s |######################
-0.50 s |##################
-0.55 s |################
-0.60 s |#############
-0.65 s |###########
-0.70 s |#########
+0.15 s |####################################
+0.20 s |#####################################
+0.25 s |#####################################
+0.30 s |#####################################
+0.35 s |##########################
+0.40 s |###################
+0.45 s |#############
+0.50 s |#########
+0.55 s |#######
+0.60 s |#####
+0.65 s |###
+0.70 s |##
 ```
 
-`prepare` takes the samples a second, and the time in which the needle goes 63 percent of
-the way to where it is pulled; after three such times it is 95 percent there. `evaluate`
-pulls it by one sample. Both return a `std::expected`: the value, or an `error`. What goes
-in is power, the sample times itself, and what the needle holds is power too, so the bar
-is its square root. Link `vtr::signal-envelope`.
+A time says how long the needle takes for 63 percent of the way; after three such times it
+is 95 percent there. `level()` is the size of a sample, 1 for full scale. The needle is
+three numbers that you set and two that it keeps: a call allocates nothing, throws nothing
+and never waits. Link `vtr::signal-envelope`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Find the beats
+## Watch a sound that comes in blocks
 
-A beat is a moment that is much louder than the moments before it. So follow the sound
-twice, quickly and slowly, and look for the quick one to run ahead. `envelope` is short
-for `vtr::signal_envelope`, and `sound` is a drum loop over a quiet hum, 48000 samples a
+A sound card gives stereo, 480 frames at a time. `follow` takes the block and the number
+of channels, and the louder one counts. Three needles: a slow one to look at, and two that
+hear a beat when the quick one runs 6 dB ahead of the lazy one.
+
+<!-- example: examples/envelope_needle.cpp#follow -->
+```cpp
+needle.follow(block, 2); // two channels, the louder one counts
+now.follow(block, 2);
+lately.follow(block, 2);
+const bool hit = now.level_db() > lately.level_db() + 6;
+beats += hit && !loud;
+loud = hit;
+```
+
+<!-- output: examples/envelope_needle.out -->
+```text
+needle -34.0 dB
+needle -33.7 dB
+needle -33.7 dB
+needle -33.7 dB
+8 beats in 4 seconds
+```
+
+`level_db()` is 0 for full scale and less for everything below. Silence has no decibels, so
+it says -120, or the floor that you give it. With `.hold_seconds = 1` a needle stays at a
+peak for a second before it falls, as on a mixing desk.
+
+## Find the beats, and the tempo
+
+The same idea, one sample at a time, says when each beat was. `envelope` is short for
+`vtr::signal_envelope`, and `sound` is a drum loop over a quiet hum, 48000 samples a
 second.
 
 <!-- example: examples/envelope_beats.cpp#beats -->
 ```cpp
 // A beat: the last few milliseconds are much louder than the last few tenths of a second.
-const auto now = envelope::smoothing::prepare(rate, 0.005);
-const auto lately = envelope::smoothing::prepare(rate, 0.3);
-if (!now || !lately)
-  return 1;
-envelope::power_state fast, slow;
+envelope::follower now(rate, {.rise_seconds = 0.005, .fall_seconds = 0.005});
+envelope::follower lately(rate, {.rise_seconds = 0.3, .fall_seconds = 0.3});
 for (int i = 0; i < std::ssize(sound); ++i) {
-  const double power = double(sound[i]) * sound[i];
-  const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);
-  if (!f || !s)
-    return 1;
-  fast = *f;
-  slow = *s;
-  const bool loud = fast.value > 3 * slow.value + 0.001;        // 0.001: not the hum
+  const double fast = now.follow(sound[i]), slow = lately.follow(sound[i]);
+  const bool loud = fast > 2 * slow + 0.03;                     // 0.03: not the hum
   if (loud && (beats.empty() || i / rate > beats.back() + 0.1)) // one beat, not its echoes
     beats.push_back(i / rate);
 }
@@ -106,14 +114,14 @@ Eight beats, loud and soft in turn, and when each was heard, in seconds:
 125 beats a minute
 ```
 
-It hears these drums. For your music, turn the numbers: the two times, how far ahead (3),
-how quiet is nothing (0.001, 30 dB below full scale), and how close two beats may be.
+It hears these drums. For your music, turn the numbers: the two times, how far ahead (2),
+how quiet is nothing (0.03, 30 dB below full scale), and how close two beats may be.
 
 ## Turn a knob without a click
 
 A volume that changes from one sample to the next leaves a step in the sound, and a step
-is a click. Let it glide: `smooth` pulls any number, up or down, by one sample toward
-where it should be.
+is a click. Let it glide: `smooth`, in `<vtr/signal_envelope/envelope.hpp>`, pulls any
+number, up or down, by one sample toward where it should be.
 
 <!-- example: examples/envelope_knob.cpp#knob -->
 ```cpp
@@ -139,23 +147,23 @@ gliding          0.013, and down to 0.100
 
 `value_or(volume)` leaves the volume where it is if someone sets the knob to infinity. A
 glide comes ever closer and does not quite arrive; to end in silence, set a volume below
-0.0001 to 0. Brightness,
-a motor's speed or a position on a screen glide the same way, with the calls a second in
-place of the samples.
+0.0001 to 0. Brightness, a motor's speed or a position on a screen glide the same way,
+with the calls a second in place of the samples.
 
 ## When it goes wrong
 
-`prepare` refuses a rate or a time that is not a positive number (`invalid_parameter`),
-and one so long that a sample would no longer move anything (`unrepresentable`).
-`evaluate` and `smooth` refuse a sample that is infinite or not a number, and `evaluate` a
-power below 0 (`invalid_input`). They return the new state and leave the old one in your
-hands, so a bad sample costs one step: go on with the state you had. `describe(error)`
-says in words what was wrong.
+A `follower` takes a sample that is infinite or no number for silence, and `replaced()`
+counts it. Its constructor throws `vtr::invalid_argument` for a rate that is not above 0,
+or a time that is negative or endless. A block that ends inside a frame panics.
 
-Sound that [`audio-sample`](../audio-sample/USAGE.md) decoded holds no such sample: it
-refuses them on the way in.
-What you will meet is a follower that is too quick: with a time shorter than a wave of the
-deepest note, it follows the wave and not its loudness, and the needle trembles.
+`prepare` and `smooth`, the calls below it, return a `std::expected`: `prepare` refuses the
+same settings (`invalid_parameter`, or `unrepresentable` for a time so long that a sample
+would move nothing), and `smooth` a number that is none (`invalid_input`). They leave the
+old number in your hands, so a bad one costs one step. `describe(error)` says in words
+what was wrong.
+
+What you will meet is a needle that is too quick: with a time shorter than a wave of the
+deepest note, it follows the wave and not its loudness, and trembles.
 
 ## Testing your program
 
@@ -166,23 +174,10 @@ does.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The arithmetic is safe with what a program can give it, and small enough for each sample
-(about 9 ns, [measured](README.md#benchmarks) on a 2.8 GHz Haswell processor). What it
-lacks is the thing people come for: a follower that you give sound, and ask how loud.
+Meters, gates and detectors of a sensor or a sound, on any machine. It follows size, not
+loudness as people hear it: that is a filter and a longer look, in
+[`audio-meter`](../audio-meter/USAGE.md).
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);`
-  breaks 1: a needle that rises and falls at two speeds is the common case, and you pick
-  the speed for each sample. Wanted: `needle.follow(sample)`.
-- `const double power = sample * sample;` breaks 2: the square on the way in and the root
-  on the way out are yours to remember. Wanted: `needle.level_db()`.
-- `const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);` breaks
-  1: two results to check for each sample, though only a sample that is infinite or no
-  number can fail here. Wanted: one check, of the block.
-- "Audio squaring, channel linking, peak hold" breaks 4: they are left to you, and a meter
-  wants all three. Wanted: a follower that takes a frame of samples and keeps the last
-  peak for a second or two.
 - Held by the release check: `tests/test.cpp`.

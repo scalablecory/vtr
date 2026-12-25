@@ -10,21 +10,26 @@ jump: both run for a moment, the output fades from one to the other, and the old
 released. It prepares no effect: the banks are `audio-process` cascades with double
 output. [USAGE.md](USAGE.md) shows it in use.
 
+- `switcher`: both effects and their memory in one object, for filters that the program
+  gives it. `play(filters)` at any time; a wish that comes during a change waits, and the
+  last one wins.
 - `transition_to` with a warmup, in which the new bank runs unheard, and a linear fade of
   at least two frames that starts exactly at the old sound and ends exactly at the new.
 - `cancel`, once a change, back to the old bank from the weight last heard.
 - Banks keep their histories and pending controls; one with the same settings is answered
   with `unchanged` and not borrowed.
+- `shape::equal_power`, chosen by the type, for two sounds that have nothing in common.
 - Changes are timed in frames, not in calls, so the cuts between blocks do not matter.
 - One frame in and one out are enough. A warmup delays the change, not the sound.
 
-API: `vtr/audio_transition/processor.hpp` (`requirements`, `workspace_view`, `options`,
+API: `vtr/audio_transition/switcher.hpp` (`switcher`, `playing`),
+`vtr/audio_transition/processor.hpp` (`requirements`, `workspace_view`, `options`, `shape`,
 `processor`, `admission`, `phase`, `error`, `bank_role`; the bank protocol is in its
 comments).
 
 Examples: `examples/change_first.cpp` (from dark to bright in a note),
-`examples/change_many.cpp` (four sounds with two banks), `examples/change_mind.cpp` (a
-fade cancelled halfway), `examples/change_refused.cpp` (changes that cannot be made),
+`examples/change_many.cpp` (four buttons, pressed at once), `examples/change_apart.cpp` (a
+fade with equal power), `examples/change_mind.cpp` (a fade cancelled halfway), `examples/change_refused.cpp` (changes that cannot be made),
 `examples/change_picture.cpp` (the guide's picture).
 
 Untrusted input: none.
@@ -32,7 +37,10 @@ Footprint gate: `audio-transition_footprint`.
 
 ## Ownership, cancellation, allocation
 
-The caller owns the banks and two frames of doubles. The active bank is borrowed until it
+A `switcher` holds all that it needs, 672 bytes for one filter in stereo on a 64-bit
+machine, and is neither copied nor moved. `play` copies the filters.
+
+A `processor`'s caller owns the banks and two frames of doubles. The active bank is borrowed until it
 is replaced or `unbind`, a target from `accepted` until the fade or its cancellation has
 ended; `active_bank` and `target_bank` say which. Meanwhile the caller may move a bank's
 live controls, and nothing else: no processing, reset, rebind or move. Two banks may share
@@ -60,23 +68,24 @@ that bank's own progress and cause. Frames are written whole or not at all.
 - **A cold bank can be heard.** A filter that has not settled by the end of the warmup
   sounds different for a while; give it more frames.
 - **Two sounds out of step cancel.** A linear fade does not keep the level when the banks
-  shift the phase differently.
+  shift the phase differently. With equal power two like sounds get 3 dB louder.
 - **Nothing limits the output.** Values above full scale pass; only what float32 cannot
   hold is refused.
 
 ## Not supported
 
 Scheduling a graph, banks with different delays, resampling,
-concurrent mutation, equal-power fades, automatic limiting, banks with other sample types,
-a queue of changes.
+concurrent mutation, automatic limiting, banks with other sample types, a queue of more than
+one change, a warmup that comes from the filter (`audio`'s chain has it).
 
 ## Verification
 
 `audio_transition_test` covers commit ordering, preserved histories, warmup and bounded
 cancellation, admission failures, count overflow, sticky publication failures, and
-window, budget and backpressure invariance; the composition smoke runs on all four QEMU
-profiles. Per-test evidence, the gates and the composition spec that holds this library's
-mutations are in `tests/README.md`.
+window, budget and backpressure invariance; `audio_transition_switcher_test` (six cases)
+covers wishes that wait, both fades, and refusals. The composition smoke runs on all four QEMU
+profiles. The mutation spec is `tests/mutations.json`; `tests/README.md` has the per-test
+evidence, the gates and the composition spec that holds the processor's mutations.
 
 ## Benchmarks
 

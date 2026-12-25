@@ -1,6 +1,5 @@
 // A drum with a long boom. Turns the boom down, and then, while it plays, gives the drum
 // some of its first blow back.
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <span>
@@ -19,12 +18,9 @@ int main() {
   settings.onset_db = 1;
   settings.onset_width_db = 3;
   const auto plan = dynamics::prepare(rate, settings);
-  std::array<vtr::signal_filter::section_state, 1> filter;
-  std::array<dynamics::group_state, 1> control;
-  std::array<dynamics::group_geometry, 1> link;
-  std::array<double, 1> bands, energy;
+  dynamics::workspace<1> memory;
   dynamics::processor band;
-  if (!plan || !band.bind(*plan, {.channels = 1}, {filter, control, link, bands, energy}))
+  if (!plan || !band.bind(*plan, {.channels = 1}, memory))
     return 1;
 
   std::puts("             the blow   the boom");

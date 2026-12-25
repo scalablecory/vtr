@@ -53,12 +53,14 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [x] the edge of sRGB in the field, which has the colors of a P3 screen where there is
-      one;
+    - [x] the field follows the screen up to Display P3, with the limit of sRGB drawn inside
+      it; a color picked beyond sRGB is still kept as its nearest there, and the page says
+      so (the next item but three);
     - [x] a color-blind view, one switch over the whole page, field and sliders included;
     - [x] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [x] a telephone: the field stays in sight while a part is changed;
-    - [ ] themes for wider gamuts (decision 0239):
+    - [ ] colors beyond sRGB, Display P3, Rec. 2020 and Rec. 2100, in `vtr::theme`, the
+      snippet and the style sheet (decision 0239):
       - [x] the rules and the checks as templates over the color, with today's output;
       - [ ] themes of Display P3 and Rec. 2020 (items 1 to 10), with what item 6 takes
         from their colors measured, and the hardest theme within Clang's step limit;
@@ -87,6 +89,27 @@ Claude's reading:
   - a shareable link that holds the seeds and overrides in the URL (no backend);
   - a pasted snippet loaded back (the grammar of its own output only).
 
+  The owner, after trying the page (all 2026-12-24):
+  - "i am on a HDR10 monitor, i feel like the clamping might be assuming an srgb monitor?
+    should it detect the monitor used to view the page?"
+  - of the line in the field that shows where sRGB ends: "i like the outline, don't remove
+    it."
+  - "beyond P3: rec.2020 / rec.2100 should be supported properly, lots of screens can go
+    beyond p3 these days. the colorblind selector should change the colorpicker gradients
+    too, basically the entire page's colors to be a live preview."
+
+  - of the hues around blue, which had been given more width to soften an edge there: "i
+    actually don't think i like the stretched hue as a fix. it makes blue have way too much
+    representation on the gradient."
+  - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
+    rather than RGB-snapped colors."
+
+  Claude's reading of the last one: the colors are written as derived, before any rounding
+  to 8 bits, and the checks run on the values as written. Of the one before it: the theme library supports these colors, and not the
+  page alone; Rec. 2100 includes light above a page's white. Names, hex values and the
+  snippet keep the true color while a color-blind view is on. Two choices of the lead's
+  went with it: a limit at Display P3, and HDR's brightness unused.
+
   From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
   to drag and a page that wears the theme, stays:
   - a remark stands at what it is about: a small mark at the button in the dark form, in a
@@ -95,7 +118,8 @@ Claude's reading:
   - overrides come next after the seed: click a color in the form, move it, and the
     `.with(...)` line appears; click the line away again. Then the second color's harmony,
     whose choices are small swatches beside the field;
-  - the color-blind view is one switch over both forms;
+  - the color-blind view is one switch over both forms (since then over the whole page: the
+    owner's words above);
   - more than one form: a page with text and links, and a chart with `distinct`;
   - small: a slider track that the page draws itself, a disabled button that says that it
     is one, and a long line of the snippet that wraps between its calls;
