@@ -258,7 +258,7 @@ With 32 cards, each should be first about 312 times.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 vtr's network code takes its secrets and delays from here. For a simulation that needs
 numbers by the billion and no secrecy, `std::mt19937_64` is faster: `between(1, 6)` took

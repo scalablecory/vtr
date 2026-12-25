@@ -14,8 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   source has nothing to give. `make_key(chance, out)` with its `bool` stays.
 - New: a `generator` is a uniform random bit generator, for `std::ranges::shuffle` and the
   standard's distributions.
-- Known hazards: "A generator that was moved from repeats the other's numbers." and "What
-  the standard makes of a generator differs." in place of "Generators are values."
+- Known hazards, in place of "Generators are values.":
+  "A generator that was moved from repeats the other's numbers."
+  "What the standard makes of a generator differs."
 - New: `predictable.hpp`. `seeded_source` says that it is predictable, and
   `refuse_predictable` stops a program that would make a key from it, unless a test wraps it
   in `predictable_on_purpose` (decision 0242).
