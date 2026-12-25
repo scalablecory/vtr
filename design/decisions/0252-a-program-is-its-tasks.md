@@ -80,8 +80,8 @@ Every library that has thought about races has two of them:
   exception from the last SemiAwaitable is returned if none are successful". Both cancel
   the others and wait for them.
 - JavaScript (MDN): `Promise.race()` "returns the first settled value (either fulfillment
-  or rejection)"; `Promise.any()` "ignores all rejected promises up until the first promise
-  that fulfills", and rejects with all the reasons when all reject.
+  or rejection)"; `Promise.any()` "ignores all rejected promises up until the first
+  promise that fulfills", and rejects with all the reasons when all reject.
 - Tokio (`tokio::select!`): it returns "when the first branch completes, cancelling the
   remaining branches". A branch whose pattern "does not match" is disabled and the others
   go on, so one macro does both, by what is written in it.
