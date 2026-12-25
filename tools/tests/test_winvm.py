@@ -76,6 +76,13 @@ class Sound(InFolder):
             struct.pack_into('<h', raw, at, max(-16000, min(16000, value)))
         self.assertGreater(self.level(1000, bytes(raw))[0]['rest_db'], -20)
 
+    def test_a_tone_that_changes_has_two_ends(self):
+        first = self.tone(1000, -7, 3)
+        raw = first[:40] + bytes(4) + bytes(48000) + first[44:] + bytes(9600)
+        (self.folder / 'b.wav').write_bytes(raw + self.tone(1000, -12, 3)[44:] + bytes(48000))
+        for found, db in zip(sound.ends(self.folder / 'b.wav', 1000), (-7, -12), strict=True):
+            self.assertAlmostEqual(found, db, delta=0.05)
+
     def test_each_channel_is_its_own(self):
         self.tone(600, -12, 1, channels=6, only=2)
         self.assertEqual([one is not None for one in self.level(600)],
@@ -161,6 +168,9 @@ class Infs(unittest.TestCase):
         self.assertNotIn('EffectPack', files['quieter.inf'])
         self.assertIn(CARD.hardware, files['quieter_ext.inf'])
         self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.QUIETER.id}"', files['quieter_ext.inf'])
+        for name in ('Default', 'User', 'Volatile'):  # or its settings have no place
+            self.assertIn(f'HKR,"FX\\0\\{infs.QUIETER.id}\\{name}",,0x00000010\n',
+                          files['quieter_ext.inf'])
         with self.assertRaises(ValueError):
             infs.package(infs.QUIETER, 'card')
 
@@ -329,6 +339,10 @@ class FakeWindows(experiment.Experiment):
                       'interfaces': list(CARD.interfaces)}]))
             elif one['do'] == 'state':
                 (out / 'state-oem.txt').write_text('\n'.join(['own', *self.installed]))
+                # Windows makes the output anew when something comes to its card.
+                self.output = f'{{{len(self.starts):08x}-0000-0000-0000-000000000000}}'
+                (out / 'state-devices.txt').write_text(
+                    f'AudioEndpoint OK SWD\\MMDEVAPI\\{{0.0.0.00000000}}.{self.output} Speakers')
                 (out / 'state-audio.reg').write_text(f'[HKEY]\n"clock"="{len(self.starts)}"\n')
             elif one['do'] in ('as_user', 'play'):
                 (out / 'as-user.txt').write_text('said')
@@ -347,7 +361,8 @@ class Experiment(InFolder):
     def run_with(self, takes, **more):
         vm = mock.Mock(home=self.folder)
         fake = FakeWindows(vm, takes, **more)
-        return fake, fake.run(Path('a.iso'))
+        with mock.patch.object(sound, 'ends', lambda path, hertz: [-7.0, -12.0]):
+            return fake, fake.run(Path('a.iso'))
 
     def test_the_first_form_that_works_carries_contour(self):
         fake, text = self.run_with(lambda form, test_mode: form != 'pack-efx')
@@ -360,6 +375,17 @@ class Experiment(InFolder):
         self.assertIn('after its removal 0 dB down, and 0 places differ', text)
         self.assertIn('contour-knob', fake.starts)
         self.assertIn('surround-ours', fake.starts)
+
+    def test_the_card_of_five_point_one_gets_files_of_its_own(self):
+        given = []
+
+        def takes(form, test_mode):
+            given.append(form)
+            return form == 'card' or isinstance(form, dict)
+        fake, _ = self.run_with(takes)
+        self.assertIn('surround-ours', fake.starts)
+        files, = [form for form in given if isinstance(form, dict)]
+        self.assertIn(CARD.hardware, files['quieter_ext.inf'])
 
     def test_test_mode_is_tried_when_it_is_refused_without(self):
         fake, text = self.run_with(lambda form, test_mode: test_mode)
@@ -376,6 +402,20 @@ class Experiment(InFolder):
     def test_what_a_removal_leaves_is_named_and_the_clock_is_not(self):
         fake, _ = self.run_with(lambda form, test_mode: True, keeps=True)
         self.assertEqual(fake.results['card: removed']['left'], ['state-oem.txt | quieter'])
+        self.assertFalse(fake.results['card: removed']['same output'])
+
+    def test_an_output_that_was_made_anew_is_the_same_place(self):
+        found = []
+        for guid in ('{609C0912-52b8-4138-8188-bff63b0678a3}',
+                     '{d53b9ff2-24ff-447b-9b0b-0d01115f2bed}'):
+            (self.folder / 'state-devices.txt').write_text(
+                f'AudioEndpoint OK SWD\\MMDEVAPI\\{{0.0.0.00000000}}.{guid} Speakers')
+            (self.folder / 'state-outputs.reg').write_text(
+                f'[HKEY\\Audio\\Render\\{guid.lower()}]\n"a"="b"\n')
+            found.append(experiment.state(self.folder))
+            self.assertEqual(experiment.outputs(self.folder), [guid.lower()])
+        self.assertEqual(found[0], found[1])
+        self.assertIn(('state-outputs.reg', 'HKEY\\Audio\\Render\\output 1', '"a"'), found[0])
 
     def test_a_finished_part_is_not_done_again(self):
         self.run_with(lambda form, test_mode: True)

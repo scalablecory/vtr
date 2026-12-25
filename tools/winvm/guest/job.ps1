@@ -204,6 +204,13 @@ function Do-remove($step) {
       if ($status -notin 0, 3010) { throw "pnputil: status $status, see remove.txt" }
     }
   }
+  # Deleting the package leaves the component as a device that is not there.
+  Get-PnpDevice -ErrorAction SilentlyContinue |
+    Where-Object { $_.InstanceId -like "*#VTR_$($step.effect)&*" } | ForEach-Object {
+      $status = Run 'remove.txt' "$env:WINDIR\System32\pnputil.exe" `
+        @('/remove-device', "`"$($_.InstanceId)`"")
+      if ($status -notin 0, 3010) { throw "pnputil: status $status, see remove.txt" }
+    }
 }
 function Do-install($step) {
   $folder = "$work\$($step.effect)"
@@ -286,6 +293,17 @@ function Do-as_user($step) {
   }
   Add-Content "$out\as-user.txt" $said
   Unregister-ScheduledTask 'vtr user' -Confirm:$false
+}
+
+# Turns knobs, as a listener, while a tone plays over and over.
+function Do-turn($step) {
+  $player = New-Object System.Media.SoundPlayer "$Stick\tones\$($step.tone)"
+  $player.Load()
+  $player.PlayLooping()
+  Start-Sleep 4
+  Do-as_user $step
+  Start-Sleep 5
+  $player.Stop()
 }
 
 function Do-wait($step) { Start-Sleep $step.seconds }

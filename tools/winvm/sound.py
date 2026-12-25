@@ -33,13 +33,9 @@ def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
     data = samples.tobytes()
-    if channels <= 2:
-        form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
-    else:  # which loudspeaker is which; 0x3F is 5.1
-        places = {6: 0x3F, 8: 0x63F}[channels]
-        form = struct.pack('<HHIIHHHHI', 0xFFFE, channels, rate, rate * channels * 2,
-                           channels * 2, 16, 22, 16, places)
-        form += bytes.fromhex('0100000000001000800000aa00389b71')  # whole numbers
+    # The old form for 5.1 too, though it does not say which loudspeaker is which: the player in
+    # the machine (System.Media.SoundPlayer) takes no other.
+    form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
     body = b'WAVEfmt ' + struct.pack('<I', len(form)) + form
     body += b'data' + struct.pack('<I', len(data)) + data
     Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
@@ -91,6 +87,20 @@ def _window(samples, begin, count, hertz, rate):
         energy += sample * sample
     power = one * one + two * two - twice_cos * one * two
     return 2 * math.sqrt(max(power, 0.0)) / count, math.sqrt(energy / count)
+
+
+def ends(path, hertz):
+    """How loud a tone is in the first two seconds that it plays, and in the last two: decibels
+    of the first channel, for a tone that changes meanwhile.
+    """
+    rate, channels = read(path)
+    samples = channels[0]
+    loud = [at for at in range(0, len(samples), 64) if abs(samples[at]) > 100]
+    if not loud:
+        return None
+    first = level(samples[loud[0]:loud[0] + 2 * rate], rate, hertz)
+    last = level(samples[max(0, loud[-1] - 2 * rate):loud[-1]], rate, hertz)
+    return [first and first['db'], last and last['db']]
 
 
 def decibels(amplitude):

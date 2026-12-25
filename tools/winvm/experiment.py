@@ -24,7 +24,9 @@ TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
          'soft-bass': (BASS, -12.0)}
 SURROUND = tuple(500 + 100 * channel for channel in range(6))  # one pitch for each loudspeaker
 NEAR = 0.5  # dB
-SCROLL = ('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
+# An output's identifier: in a device's name, and as a key of the registry.
+OUTPUT = re.compile(r'(\{0\.0\.0\.00000000\}\.|\\Audio\\Render\\)(\{[0-9a-f-]{36}\})', re.I)
+SCROLL =('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
 SETUP_S, START_S = 90 * 60, 15 * 60
 # All that signtool's manifest names, or Windows does not start it.
 KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.dll.ini',
@@ -72,16 +74,30 @@ def registry(text):
 
 
 def state(folder):
-    """All that a removal must bring back, as one dictionary."""
-    found = {}
+    """All that a removal must bring back, as one dictionary.
+
+    Windows makes an output anew, with another identifier, when an extension comes to its card
+    or goes. That is told by `outputs`; here each identifier is 'output 1' and so on.
+    """
+    found, names = {}, {}
+
+    def named(match):
+        return match[1] + names.setdefault(match[2].lower(), f'output {len(names) + 1}')
     for path in sorted(Path(folder).glob('state-*')):
         raw = path.read_bytes()
         text = raw.decode('utf-16' if raw[:2] == b'\xff\xfe' else 'utf-8', errors='replace')
+        text = OUTPUT.sub(named, text)
         if path.suffix == '.reg':
             found |= {(path.name, *place): data for place, data in registry(text).items()}
         elif path.name != 'state-log.txt':
             found |= {(path.name, line): '' for line in text.splitlines()}
     return found
+
+
+def outputs(folder):
+    """The identifiers of the outputs that a start's list of devices has."""
+    text = (Path(folder) / 'state-devices.txt').read_text(encoding='utf-8', errors='replace')
+    return sorted({match[2].lower() for match in OUTPUT.finditer(text)})
 
 
 def differences(before, after, noise=()):
@@ -285,6 +301,7 @@ class Experiment:
             before = state(base['out'])
             left = differences(before, state(out), differences(before, state(base['control'])))
             return {'drop': self._drop(out), 'left_count': len(left),
+                    'same output': outputs(base['out']) == outputs(out),
                     'left': [' | '.join(place) for place in left][:80]}
 
         def beside():
@@ -308,9 +325,13 @@ class Experiment:
         knob = self.start('contour-knob', play('soft-bass'), step(
             'as_user', commands=['status', 'treble 0', 'bass 5', 'status']))
         after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
+        # The knob moves while the tone plays: half a second of it before, and at the end.
+        live = self.start('contour-live', step(
+            'turn', tone='soft-bass.wav', commands=['treble 0', 'bass 0']))
         found = {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
                  'soft bass at first': self.levels(knob, BASS),
-                 'soft bass when turned': self.levels(after, BASS)}
+                 'soft bass when turned': self.levels(after, BASS),
+                 'turned while it plays': sound.ends(live.parent / 'sound.wav', BASS)}
         for level in (1.0, 0.5):
             out = self.start('contour-loud', play('bass', level=level))
             found[f'loud bass at volume {level}'] = self.levels(out, BASS)
@@ -328,9 +349,13 @@ class Experiment:
         def heard(out):
             return {hertz: [one and one['db'] for one in self.levels(out, hertz)]
                     for hertz in SURROUND}
-        plain = self.start('surround-plain', step('wait', seconds=60), play(*tones),
-                           step('report'), sound_as='5.1')
-        self._install('surround-install', infs.QUIETER, form)
+        plain = self.start('surround-plain', step('wait', seconds=60), step('card'),
+                           play(*tones), step('report'), sound_as='5.1')
+        # This is another card, and it has to be there when its extension comes.
+        card = self.card(plain) if form == 'card' else None
+        self.start('surround-install', step('wait', seconds=30),
+                   step('install', effect='quieter', outside=False), sound_as='5.1',
+                   packages={infs.QUIETER: infs.package(infs.QUIETER, form, card)})
         ours = self.start('surround-ours', play(*tones), step('report'), sound_as='5.1')
         return {'plain': heard(plain), 'ours': heard(ours)}
 
@@ -351,8 +376,7 @@ class Experiment:
         works = [form for form in infs.FORMS if self.form(form)]
         if works:
             self.part('contour', lambda: self.contour(works[0]))
-            if works[0] != 'card':
-                self.part('5.1', lambda: self.surround(works[0]))
+            self.part('5.1', lambda: self.surround(works[0]))
         # Without one that works, the form that Microsoft documents.
         self.part('unsigned', lambda: self.unsigned(works[0] if works else 'card'))
         return report(self.results)
