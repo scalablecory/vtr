@@ -1,6 +1,6 @@
 # signal-envelope
 
-Status: experimental (0.1.0). Decision 0247 items 4 and 10.
+Status: experimental (0.1.0). Decision 0247 items 4, 10 and 26.
 
 Names: target `vtr::signal-envelope`, include `<vtr/signal_envelope/...>`, namespace
 `vtr::signal_envelope`.
@@ -11,6 +11,8 @@ there are no audio formats, clocks or I/O in it. [USAGE.md](USAGE.md) shows it i
 
 - `follower` follows the size of samples, one at a time or in blocks of several channels,
   where the loudest counts. It can hold a peak, and says its level in decibels.
+- `ahead` is the gain of a limiter: told what each frame may have at most, it gives a gain
+  that is down when the frame arrives, on a straight line, and comes back slowly.
 - `smoothing::prepare` takes a rate and a time constant: the time to reach 1 - 1/e of a
   step. It stores the small update fraction, so that long times keep their precision.
 - `evaluate` moves a power (0 or more) by one sample and returns the new state.
@@ -18,6 +20,7 @@ there are no audio formats, clocks or I/O in it. [USAGE.md](USAGE.md) shows it i
   target, up to rounding.
 
 API: `vtr/signal_envelope/follower.hpp` (`follower`, `times`),
+`vtr/signal_envelope/ahead.hpp` (`ahead`, `ahead_times`),
 `vtr/signal_envelope/envelope.hpp` (`smoothing`, `power_state`, `evaluate`, `smooth`,
 `error`).
 
@@ -38,9 +41,10 @@ Synchronous, no retained views. A `follower` holds its settings and its level; w
 
 ### Errors
 
-- `follower`'s constructor throws `invalid_argument` with an `error`, since its settings
-  are the program's. Its other calls cannot fail: a sample that is not finite is silence,
-  counted by `replaced()`, and a block that ends inside a frame panics.
+- The constructors of `follower` and `ahead` throw `invalid_argument` with an `error`,
+  since the settings are the program's. The other calls of `follower` cannot fail: a
+  sample that is not finite is silence, counted by `replaced()`, and a block that ends
+  inside a frame panics.
 - Below it every failure is a value, and the caller's state is as it was:
   `invalid_parameter` and `unrepresentable` from `prepare`, `invalid_state`,
   `invalid_input` and `overflow` from `evaluate` and `smooth`.
@@ -50,10 +54,12 @@ Synchronous, no retained views. A `follower` holds its settings and its level; w
 - A `follower` is five numbers and a count; a power state and a coefficient are one double
   each. No coroutine frames.
 - Rate and time are positive and finite; a `follower`'s time may be 0, which is at once. A
-  product of 0 or infinity is refused by `prepare`, and so is a time so long that an update
-  rounds to no change. A hold is at most 2^52 samples.
-- A `follower`'s level below 1e-60 is 0. IEEE rounding to nearest and gradual underflow are
-  assumed.
+  product of 0 or infinity is refused by `prepare`, and so is a time so long that an
+  update rounds to no change. A hold is at most 2^52 samples.
+- An `ahead` is 1.2 KB, with room for looking 288 frames ahead, or as many as its argument
+  says. Its hold is at most 2^30 frames.
+- A `follower`'s level below 1e-60 is 0. IEEE rounding to nearest and gradual underflow
+  are assumed.
 
 ## Known hazards
 
@@ -75,6 +81,8 @@ signal, I/O.
   extreme convex updates and the invalid, tiny and rounded-freeze domains.
 - `envelope_follower_test`: 63 % of the way in the times that were set, the hold, the
   loudest channel, numbers that are none, exact silence at the end.
+- `envelope_ahead_test`: never above what any frame may have, a straight way down, the
+  hold, and exactly 1 where nothing is asked.
 
 The mutation spec is `tests/mutations.json`, with some of `envelope.hpp`'s in
 `examples/contour-wav/dynamics-mutations.json`; `tests/README.md` has the evidence per

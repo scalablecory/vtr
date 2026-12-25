@@ -5,6 +5,8 @@ vtr_library(NAME signal-envelope KIND portable HEADER_ONLY DEPS core fmath)
 vtr_test(NAME envelope_test SOURCES tests/test.cpp DEPS signal-envelope)
 vtr_test(NAME envelope_follower_test SOURCES tests/signal_envelope_follower_test.cpp
   DEPS signal-envelope)
+vtr_test(NAME envelope_ahead_test SOURCES tests/signal_envelope_ahead_test.cpp
+  DEPS signal-envelope)
 vtr_benchmark(NAME envelope_bench SOURCES benchmarks/bench.cpp DEPS signal-envelope)
 vtr_example(NAME envelope_first SOURCES examples/envelope_first.cpp DEPS signal-envelope
   OUTPUT examples/envelope_first.out FOOTPRINT signal-envelope)
