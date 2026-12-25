@@ -2700,12 +2700,11 @@ Done:
   preset that has them; `tools/footprint/call_cost.py FILE` prints the bytes that each
   call of a list adds with both compilers at `-Os`, the first and each further one, for
   decision records.
-- [ ] **N75.** Twelve public headers of `platforms/web-host` do not compile as the first
-  of a source (`sweep.py --alone --all`), so the gate of a change to one of them fails on
-  it: `sim/include/vtr/web/app.hpp` uses `web_host::ipv6_view` where it is only declared,
-  and its `web_host/host_*.hpp` with it (`host_zoned_display.hpp` needs its option's
-  header); `uefi/include/vtr/web_host/uefi_services.hpp` uses `web_host::reports_for`
-  without `reports.hpp`, and the UEFI `host_*.hpp` with it. (Tools 13, 2026-12-25.)
+- [x] **N75.** Every public header of `platforms/web-host` compiles as the first of a
+  source, and with them all 1,130 of the tree (`sweep.py --alone --all`): three includes
+  were missing, `ipv6_option.hpp` in the simulated host's `vtr/web/app.hpp`, the option's
+  own header in its `host_zoned_display.hpp` and `reports.hpp` in the UEFI host's
+  `uefi_services.hpp`. (Tools 13, 2026-12-25.)
 - [x] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
   `tools/sweep.py --alone` with the headers, `--changed` or `--all` (1,109 headers in 69 s
   with eight jobs), and `check.py gate` and `precheck` do it for the changed ones (0.3 s

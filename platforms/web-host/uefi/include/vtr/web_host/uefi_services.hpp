@@ -46,6 +46,7 @@
 #include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
