@@ -129,9 +129,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
-      - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
-        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
-        it panics.
+  - [x] `running.destroy()` works in a `when_all` as well: the children that have not ended
+        are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
         in a hosted build (decision 0113 item 5; `tests/consumer/`).
 - [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
@@ -392,17 +391,11 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `time::system_clock`.
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
-        2026-12-24): after `stove.insert(a); pot b = a;`, `b.armed()` is true,
-        `stove.erase(b)` empties the list while `a` still says that it is in it, and a
-        `std::vector<pot>` that grows leaves the list pointing at freed memory
-        (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
-        that cannot be copied or moved.
-  - [ ] Durations take a floating value and cut it in silence (found by a reader,
-        2026-12-24): `seconds(0.5)` and `seconds(1) * 0.5` are 0, `milliseconds(1.9)` is
-        1 ms. GCC warns only with `-Wconversion`, and Clang by itself only for a literal.
-        The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
-        integers only.
+  - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
+        armed one copied its links, found with this guide, 2026-12-24).
+  - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
+        and `seconds(1) * 0.5` do not compile (decision 0252 item 22; they were cut to
+        whole numbers in silence, found by a reader, 2026-12-24).
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
       one way to say no, and late reads that a debug build shows. Decision 0251. The target
       examples are the guide's own: `arena_example.cpp`, `arena_large.cpp`,
