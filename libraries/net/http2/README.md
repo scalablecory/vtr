@@ -196,12 +196,14 @@ before it acknowledged a smaller one) is parked in the input buffer, counted in
 after `read_timeout` its stream is reset with CANCEL (`parked_resets`). A body over
 `limits.max_body` fails the reader (`invalid_argument`) and is answered 413 when the
 response has not started; a body that stops arriving for `read_timeout` fails it
-(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response.
-A streaming response is copied into `resp_pool` buffers, one in flight at a time: a
-write returns once the connection has taken the buffer before it. Its head goes out with
-the first piece or flush, with content-length only when the handler declared one or
-finished before flushing. The handler's task frame is from `alloc::default_pool` as an
-awaited one's, its body_reader and response_stream in it.
+(`timed_out`, 408); a reset stream fails it (`connection_reset`) and drops the response. A
+streaming response is copied into `resp_pool` buffers, one in flight at a time: a write
+returns once the connection has taken the buffer before it. A write that finds the pool
+empty returns false, counted in `no_response_buffer`: the stream is answered 503 when the
+handler returns if its head has not gone out, else reset (INTERNAL_ERROR) at once. Its
+head goes out with the first piece or flush, with content-length only when the handler
+declared one or finished before flushing. The handler's task frame is from
+`alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
 arena: the handler may take the arena and give it back while its task still runs. No
@@ -276,13 +278,6 @@ Every limit is a template argument or a config value; the defaults:
   reopens a stream's window, and sends a frame before each `read_timeout`, holds that
   response's buffers: `write_timeout` bounds each write to the stream, and a streaming
   handler's piece waiting to be taken, but not a buffered response waiting for window.
-- **A streamed write that finds no response buffer is not answered.** When a streaming
-  handler's `response_stream::write` cannot take a buffer of `resp_pool`, it returns
-  false and marks the stream failed, but the stream is neither ended nor reset: the slot
-  stays held and the client waits until `read_timeout` closes the whole connection
-  (counted in `timeouts`, not `no_response_buffer`). A streamed response holds two
-  `resp_pool` buffers at a time (one being sent, one being filled), so a pool sized for
-  one per stream reaches this.
 
 ## Not supported
 - TLS itself: the server runs over any byte stream, and the composition chooses it on

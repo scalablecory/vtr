@@ -592,16 +592,24 @@ Not adopted, by the note's own conditions:
 - Arrival timestamps taken from the NIC: they belong to a transport capability, with
   phase 13's hardware timestamping.
 - From phase 12m, the http and http2 guides' defects (M5's path; the lead, 2026-12-25):
-  - [ ] A body that the client ends early (its side closed before a declared length, or
-        before the last chunk) reaches a streaming handler as `connection_reset`, and the
-        server then sends the handler's answer: an empty `200` when the handler stopped
-        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
-        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
-        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
-        neither. The README's hazard says so until it is fixed.
-  - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
-        a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
-        ends nor resets it, so the client waits for `read_timeout` (the guide's
-        reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
-        30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
-        fix with a case in `http2_pool_test`.
+  - [x] A body that the client ends early (its side closed before a declared length, or
+        before the last chunk) is never answered with a success (RFC 9112 section 8):
+        `body_reader::fail` gives a streaming handler's response up at the failure, so
+        nothing it writes, flushes or finishes after goes out, and the server answers 400
+        ("request body incomplete", `bad_requests`) when none of the response went out,
+        over a throw's 500 too, else closes with the response cut short (no last chunk);
+        a reset gets nothing; a body that fails in the drain after the handler is
+        answered the same; a buffered handler's cut body gets the 400 (it was closed
+        without one). Nine cases of `http_cut_test`, one more of `http_pulled_test` (a
+        pulling handler's throw after the cut), the old pulled case now expecting the
+        400; `word_counter` lost its own 400 (`http_count_test.out`: `bad 4`); against
+        `http_first`, 4 of 100 bytes and `SHUT_WR` get the 400. The README's hazard is
+        removed. Ten mutations killed (`tests/mutations.json`).
+  - [x] The defect behind it, `http2`'s own: a streaming handler's
+        `response_stream::write` that finds no `resp_pool` buffer is answered at once and
+        counted in `no_response_buffer`: 503 when the handler returns if the head has not
+        gone out, else the stream reset (INTERNAL_ERROR) while the handler still runs. Two
+        `http2_pool_test` cases (three rounds each, the next request served, the pool
+        given back, `timeouts` 0); five mutations killed. hello_web kvm-x86_64 .text +144
+        (`response_stream::write` +148); hello_minimal and web_app_uefi +0 on kvm-x86_64
+        and qemu-aarch64.

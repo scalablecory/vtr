@@ -173,7 +173,7 @@ struct server_stats {
       too_large = 0,           // answered 431: fields over the limits
       arena_refusals = 0,      // answered 503: the request arena's memory refused
       body_too_large = 0,      // answered 413
-      no_response_buffer = 0,  // answered 503 without a body
+      no_response_buffer = 0,  // answered 503 without a body; a streamed one reset after its head
       oversized_heads = 0,     // fields too large or HTTP/2 cannot carry: 500 (trailers: reset)
       invalid_status = 0,      // handler statuses outside 200-599: answered 500
       timeouts = 0, accept_errors = 0, rejected_connections = 0;

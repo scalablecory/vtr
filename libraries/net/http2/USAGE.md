@@ -193,9 +193,8 @@ five more while its handler runs, with no limit for a connection of streaming ha
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
 state (100 streams' slots, a 4096-octet HPACK table) is 115,576 bytes with GCC 14 for this
 program, in the connection's coroutine frame, which comes from the heap. A pool that is
-empty is answered at once, but for one case: a streamed response whose write finds no
-buffer of `answers` is neither answered nor reset (below), so size `answers` for two
-buffers per stream you expect at once.
+empty is answered at once: a streamed response whose write finds no buffer of `answers`
+is answered 503 when its head has not gone out, and reset after it (below).
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -385,7 +384,7 @@ The server answers what it can tell from the frames before or without the handle
 | sent nothing for `read_timeout` while no handler runs (`idle_timeout` with no stream open) | GOAWAY, the connection closes | `timeouts` |
 | kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
-| met a streaming handler whose write found no buffer of `answers` | nothing: the stream is neither answered nor reset until `read_timeout` closes the connection (a defect) | `timeouts` |
+| met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
 | sent a buffered handler's body past `max_request_buffers` | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
 | sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
@@ -459,6 +458,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the client taking frames in pieces as the server does, or a failure that says why.
 - `const char* said(http2::outcome result) {` breaks 2: an outcome has no text of its
   own, so each program writes the switch. Wanted: `to_string(outcome)`.
-- "A streamed write that finds no response buffer is not answered" breaks 5: a defect of
-  the server, which the guide works around by sizing `answers` for two buffers a stream.
-  Wanted: the stream reset (or answered 503 before its head) at once, and counted.

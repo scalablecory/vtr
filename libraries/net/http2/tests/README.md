@@ -70,8 +70,10 @@ What each test checks; the README's Verification is the summary.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy
   connection hold; a dry pool answered at once: a connection closed (its half pair given
   back), a request's missing output buffer closing its connection, its body refused with
-  REFUSED_STREAM, each within 100 ms of virtual time, and the next one served once buffers
-  are back. `http2_streaming_test` has the pulled body's 503.
+  REFUSED_STREAM, a streamed write's missing response buffer answered 503 before its head
+  and reset after it (three rounds each, the reset while the handler still runs), each
+  within 100 ms of virtual time, and the next one served once buffers are back.
+  `http2_streaming_test` has the pulled body's 503.
 - `http2_bodies_test` (8 cases): a 60 KiB body to a buffered and to an awaited handler
   (gathered past its buffer), a 100 KiB buffered response and its HEAD, twenty added
   fields in one HEADERS and more than the server's own field table holds, a gathered

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a streaming handler's write that finds no `resp_pool` buffer is answered at once
+  and counted in `server_stats::no_response_buffer`: 503 when the handler returns, if the
+  head has not gone out, else the stream reset (INTERNAL_ERROR) while the handler still
+  runs. Before, the stream was neither ended nor reset and the client waited for
+  `read_timeout`. Known hazard removed: "A streamed write that finds no response buffer is
+  not answered". The usage guide's failure table and its "Where it stands" follow.
+
 - The usage guide's station answers HEAD as GET without a body (RFC 9110 9.1), and its
   comments say what a write's false means on every server: the handler is shared with
   `http3`'s guide (`libraries/net/http3/examples/station.hpp`).
