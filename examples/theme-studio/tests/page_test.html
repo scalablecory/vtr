@@ -150,6 +150,51 @@ const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
 await choose("#tab-cpp");
 
+// The previews as a green-blind person sees them: by the switch, and while a note is open that
+// is about one. The theme stays what it is.
+await go("#seed=dc2626&series=8");
+const lightCard = () => [...'012'].map((i) => page.getComputedStyle(find('[data-form="0"]')).getPropertyValue(`--series-${i}`)).join(" ");
+const usual = lightCard(), theirs = await snippet();
+await type("#eyes", "2");
+const greenBlind = lightCard();
+say("seen by others", `${greenBlind !== usual}, ${find('[data-form="1"] .top b').textContent}, the theme stays: ${theirs === await snippet()}, the page too: ${find("#chips i").style.background}`);
+await type("#eyes", "0");
+say("seen by most again", `${lightCard() === usual}, ${find('[data-form="1"] .top b').textContent}`);
+const about = [...page.document.querySelectorAll("#notes button")].find((each) => each.textContent.includes("green-blind"));
+about.click();
+say("a note lends its eyes", `${lightCard() === greenBlind}, ${find("#eyes").value}, ${find("#say figcaption").textContent}`);
+find("#say").hidePopover();
+await drawn();
+say("and takes them back", `${lightCard() === usual}, ${find("#eyes").value}`);
+
+// On a telephone the field stays while a part is changed, and the part does not go under it.
+await go("#seed=6d28d9");
+await choose("#tab-form");
+await choose("#chips button");
+frame.style.width = "390px";
+frame.style.height = "844px";
+await drawn();
+const lastPart = '[data-form="1"] .view:not([hidden]) .btn.second', placeOf = (what) => find(what).getBoundingClientRect();
+const settled = () => new Promise((done) => page.setTimeout(done, 50));
+find(lastPart).scrollIntoView({ block: "start" });
+await settled();
+say("a telephone, no part chosen", `the field in sight: ${inSight("#field")}, as wide as the window: ${page.document.documentElement.scrollWidth <= 390}`);
+await choose(lastPart);
+await settled();
+say("a part chosen at the top", `in sight: ${["#field", "#strength", "#hex", "#where", "#part-done", lastPart].every(inSight)}, below what stays: ${placeOf(lastPart).top >= placeOf("#mover").bottom}`);
+await type("#hex", "#0369a1");
+say("changed there", await has(".with(theme::dark, second, 0x0369a1)"));
+find(lastPart).scrollIntoView({ block: "center" });
+await settled();
+const wasAt = placeOf(lastPart).top;
+await choose("#part-done");
+await settled();
+say("done", `the field in sight: ${inSight("#field")}, the part moved by ${Math.abs(Math.round(placeOf(lastPart).top - wasAt))}, the row: ${!find("#shades").hidden}`);
+frame.style.width = "1366px";
+frame.style.height = "650px";
+await drawn();
+say("wide again", `the row is over the previews: ${find("#role-row").nextElementSibling.id}`);
+
 // Addresses from strangers.
 const held = await snippet();
 await go("#seed=6d28d9&second=<img%20src=x%20onerror=alert(1)>");

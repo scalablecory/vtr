@@ -34,11 +34,15 @@ let shownColor = -1;  // the color that the knob stands for
 let fieldDrawn = "";    // the strength and the step that the field was drawn with
 let moving = false;     // a slider is being dragged
 let view = "form", output = "cpp", members = 5;
+// Whose eyes the previews are shown through, as look_through counts them: the one that was
+// chosen, and the one that an open note is about, or 0.
+let eyes = 0, lentEyes = 0;
 let groups = [];   // the notes, those that say one thing of one role in one form together
 let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
+const oneColumn = matchMedia("(max-width: 1080px)"); // as studio.css has it
 // Whether the screen shows Display P3, and this browser can draw in it. A window moves between
 // screens, so the answer changes.
 const p3Screen = matchMedia("(color-gamut: p3)");
@@ -267,8 +271,27 @@ function drawChips(given) {
   });
 }
 
+// In one column the row of a part goes with the field, which stays in sight while the part is
+// changed.
+function placeRow() {
+  if (oneColumn.matches) $("mover").append($("role-row"));
+  else $("shown").before($("role-row"));
+}
+// Does what changes the height of the page above `at`, and leaves `at` where the eye had it, but
+// below the field that stays.
+function keepInSight(at, what) {
+  const before = at.getBoundingClientRect().top;
+  what();
+  drawNow();
+  if (!oneColumn.matches) return;
+  const stays = $("mover").classList.contains("stays") ? $("mover").offsetHeight : 0;
+  document.documentElement.style.scrollPaddingTop = `${stays + 12}px`;
+  scrollBy(0, at.getBoundingClientRect().top - Math.max(before, stays + 28));
+}
+
 function drawRole() {
   const isRole = target.kind === "role";
+  $("mover").classList.toggle("stays", isRole);
   $("hint").hidden = isRole;
   document.querySelectorAll(".of-role").forEach((each) => (each.hidden = !isRole));
   if (!isRole) return;
@@ -309,9 +332,17 @@ function partsOf(form) {
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
   ?? partsOf(form).find((each) => each.dataset.roles.split(" ").includes(role));
 
+// ", green-blind" after the name of a picture that is not what most people see.
+const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.split(" ")[0]}` : "");
+
 function drawPreviews() {
+  const through = lentEyes || eyes;
+  module.call("look_through", through);
+  $("eyes").value = through;
+  $("eyes-row").classList.toggle("other", through !== 0);
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
+    form.querySelector(".top small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
   document.querySelectorAll(".chosen").forEach((each) => each.classList.remove("chosen"));
@@ -345,8 +376,8 @@ function markOf(group) {
     group.weight === 0 ? "i" : "!");
 }
 function drawNotes() {
-  const found = rows(module.ask("note_list")).map(([form, weight, first, second, says, numbers], index) =>
-    ({ index, form: Number(form), weight: Number(weight), first, second, says, numbers, more: 0 }));
+  const found = rows(module.ask("note_list")).map(([form, weight, first, second, says, numbers, who], index) =>
+    ({ index, form: Number(form), weight: Number(weight), first, second, says, numbers, who: Number(who), more: 0 }));
   groups = [];
   for (const note of found) {
     const twin = groups.find((each) => each.form === note.form && each.first === note.first && each.weight === note.weight);
@@ -413,10 +444,11 @@ function sample(drawn, [front, behind, onFront]) {
 
 function openNote(group, from) {
   const say = $("say");
+  lentEyes = group.who; // what the note warns of is to be seen: until it closes, through those eyes
   drawNow(); // the ways are those of the design as it is
   const [[drawn, ...pair], ...ways] = rows(module.ask("way_list", "", group.index));
   const after = make("figure", { "aria-live": "off" });
-  const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After"), sample(drawn, colors));
+  const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After" + seenBy()), sample(drawn, colors));
   preview(ways[0].slice(2));
   const buttons = ways.map(([text, color, ...colors], i) => {
     const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
@@ -433,7 +465,7 @@ function openNote(group, from) {
   say.replaceChildren(make("h2", { id: "say-words" }, group.says),
     make("p", {}, `${group.numbers}${group.more ? ` And ${group.more} more like it.` : ""}`),
     make("div", { class: "samples", "aria-hidden": "true" },
-      make("figure", {}, make("figcaption", {}, "Now"), sample(drawn, pair)), after),
+      make("figure", {}, make("figcaption", {}, "Now" + seenBy()), sample(drawn, pair)), after),
     make("div", { class: "ways" }, ...buttons));
   const box = from.getBoundingClientRect();
   say.showPopover();
@@ -553,7 +585,7 @@ function tabs(id, chosen) {
 
 function choosePart(at, form) {
   const roles = at.dataset.roles?.split(" ") ?? [at.dataset.surface];
-  aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null);
+  keepInSight(at, () => aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null));
 }
 
 function listen() {
@@ -629,6 +661,12 @@ function listen() {
     module.tell("take_back", target.role, target.form);
     shownColor = -1;
   });
+  $("part-done").onclick = () => {
+    const at = part ?? document.querySelector(".chosen") ?? $("shown");
+    keepInSight(at, () => aim({ kind: "seed" }));
+    at.focus({ preventScroll: true });
+  };
+  oneColumn.addEventListener("change", placeRow);
   $("harmony").onchange = () => change(() => {
     const which = Number(chosenIn("harmony"));
     if (which !== ownHarmony) return module.call("set_harmony", which);
@@ -668,6 +706,16 @@ function listen() {
       next.focus();
     };
   });
+
+  $("eyes").onchange = () => {
+    eyes = Number($("eyes").value);
+    drawNow();
+  };
+  $("say").onbeforetoggle = (event) => {
+    if (event.newState !== "closed" || lentEyes === 0) return;
+    lentEyes = 0;
+    later();
+  };
 
   $("copy").onclick = copy;
   $("undo").onclick = () => go(done, undone);
@@ -710,6 +758,7 @@ for (let count = 2; count <= 8; ++count) $("members").append(make("option", { va
 $("notes-title").tabIndex = -1;
 forms = makePreviews($("shown"), words);
 takeScreen();
+placeRow();
 listen();
 const linked = readAddress();
 $("stopped").hidden = true;

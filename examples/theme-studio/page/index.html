@@ -25,6 +25,7 @@
 
 <div class="work">
 <section class="picker" aria-label="Color">
+  <div class="mover" id="mover">
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
   <div class="field" id="field">
     <canvas id="canvas" aria-hidden="true"></canvas>
@@ -37,10 +38,11 @@
   <div class="tune">
     <label class="hex"><span class="unseen">Color</span><input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
     <div class="sliders">
-      <label><span>Hue</span><input type="range" id="hue" min="0" max="360" step="0.1"></label>
-      <label><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
+      <label class="in-field"><span>Hue</span><input type="range" id="hue" min="0" max="360" step="0.1"></label>
+      <label class="in-field"><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
       <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="srgb-end" id="srgb-end" hidden><small>sRGB ends here</small></i></b></label>
     </div>
+  </div>
   </div>
   <div class="recipe">
     <fieldset class="harmonies" id="harmony"><legend>Second color</legend>
@@ -69,8 +71,11 @@
       <label>Colors <select id="members"></select></label>
       <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
     </div>
+    <label class="eyes" id="eyes-row">Seen by <select id="eyes">
+      <option value="0">most people</option><option value="1">red-blind people</option><option value="2">green-blind people</option><option value="3">blue-blind people</option>
+    </select></label>
   </div>
-  <div class="role-row">
+  <div class="role-row" id="role-row">
     <p class="hint" id="hint">Click any part below to give it a color of its own.</p>
     <div class="shades of-role" id="shades" role="group" aria-label="Colors of this part"></div>
     <fieldset class="choice of-role" id="where"><legend class="unseen">Change it in</legend>
@@ -79,6 +84,7 @@
       <label><input type="radio" name="where" value="2"><span>Both</span></label>
     </fieldset>
     <button type="button" class="quiet of-role" id="take-back">Take back</button>
+    <button type="button" class="main of-role" id="part-done">Done</button>
   </div>
   <div class="pair" id="shown" role="tabpanel"></div>
 </section>

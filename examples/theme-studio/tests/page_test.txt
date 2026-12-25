@@ -31,6 +31,15 @@ added: 3 lines, true
 pinned: true
 high: true
 sheet: true, true, true
+seen by others: true, Dark, green-blind, the theme stays: true, the page too: rgb(220, 38, 38)
+seen by most again: true, Dark
+a note lends its eyes: true, 2, Now, green-blind
+and takes them back: true, 0
+a telephone, no part chosen: the field in sight: false, as wide as the window: true
+a part chosen at the top: in sight: true, below what stays: true
+changed there: true
+done: the field in sight: false, the part moved by 0, the row: false
+wide again: the row is over the previews: shown
 a bad address: The address is not a theme that this studio can read. It may have been cut off. The theme stays: true, no element of it: true
 an old address: This link is from another version of the library: the same choices give somewhat other colors today.
 a long address: The address is not a theme that this studio can read. It may have been cut off.

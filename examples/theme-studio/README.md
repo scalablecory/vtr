@@ -66,11 +66,11 @@ content security policy allows its own files only.
   that sRGB has, which the page says.
 - The brightness of an HDR screen is not used: every color stays at or below the white of
   a page, on any screen.
-- On a telephone the page works, but the field does not stay in sight while a part is
-  changed.
+- The view for the color blind is of a person who has no cones of one kind, the strongest
+  form. It is a view: the theme, the snippet and the address stay as they are.
 - Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors of Display P3, a
-  view for the color blind, a snippet pasted back, hello-web's display, a guide on the
-  page, and a check with a screen reader.
+  snippet pasted back, hello-web's display, a guide on the page, and a check with a screen
+  reader.
 
 ## Tests
 
