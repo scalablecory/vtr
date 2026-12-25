@@ -740,8 +740,6 @@ TEST_CASE("family: a size near SIZE_MAX fails at every allocator") {
   pool_detail::chunk_carver<pages, local> a;
   CHECK(a.allocate(huge) == nullptr);
   CHECK(from_std<std::allocator<int>>{}.allocate(huge) == nullptr);
-  // memory_resource_adapter<> panics on the default pool's nullptr (no longer a live
-  // zero-byte block).
 }
 
 // ---------------------------------------------------------------- standard adapters

@@ -201,25 +201,19 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `crypto` (`bytes.hpp`), `hyperv` (`storvsc_message.cpp`), `netstack`
         (`steering.hpp`) and `devicetree` each have a `load_be64` of their own, which
         `core`'s can replace.
-- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
-      that combine in a line, and containers that hear of the end of memory. Target
-      example: examples/allocators_target.cpp (new): the drum machine whose sounds are
-      vectors on `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by
-      hand.
-      - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: wanted
-        `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
-      - `bool is_fast(const void* p) {` breaks 4: wanted
-        `vtr::alloc::first_of<fast, default_pool>`.
-      - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2:
-        wanted the same line, and `std::bad_alloc`. It decides `gheap`'s item too. The
-        panic dates from builds without exceptions; `memory_resource_adapter` panics for
-        the same reason.
-      - `struct counting_memory {` breaks 4: wanted
-        `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
-        `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
-      - Holds 1: one name to link and one line for a container on this memory.
+- [x] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
+      that combine in a line, a limit for strangers, and containers that hear of the end
+      of memory (decision 0256 items 20 to 23).
+      Target example: examples/allocators_example.cpp.
+      - Holds 1: a container on two places for memory is one line, and so is a limit.
+      - Holds 2: a container without memory throws `std::bad_alloc`, as the standard's do.
+      - Holds 3: every allocator, one of the program's own too, goes under the same
+        containers, coroutines and libraries.
+      - Holds 4: two places as one, a limit for all and one for each, and an allocator for
+        tests that counts and refuses.
       - Holds 5: no example reaches inside the library or works around a defect.
-      - Held by the release check: `tests/family_test.cpp`.
+  - [ ] `coro`'s `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` count
+        and refuse as `testing::counting<>` does; one of them could serve all three.
   - [x] `vtr::allocators` alone is enough to link: it brings the system's page source in a
         hosted build (decision 0113 item 5; `tests/consumer/`).
   - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource

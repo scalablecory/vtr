@@ -73,7 +73,6 @@
   "test-files": {"held": {
     "aarch64": ["tests/crypto_features_test.cpp", "tests/drivers_test.cpp"],
     "aarch64-kernel": ["tests/board_test.cpp"],
-    "allocators": ["tests/family_test.cpp"],
     "allocators-hosted": ["tests/mmap_provider_test.cpp"],
     "audio-dynamics": ["tests/control.cpp", "tests/test.cpp"],
     "audio-meter": ["tests/test.cpp"],
