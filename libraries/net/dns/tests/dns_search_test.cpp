@@ -74,10 +74,39 @@ TEST_CASE("dns search list: it holds six, and a new list takes the place of the 
   CHECK_EQ(list[0], "z");
 }
 
+TEST_CASE("resolv.conf: the last ndots counts, 15 at most, and what is no number is not one") {
+  CHECK_EQ(dns::parse_ndots("search a.example\n"), 1u);
+  CHECK_EQ(dns::parse_ndots("options ndots:5\n"), 5u);
+  CHECK_EQ(dns::parse_ndots("options edns0 ndots:0 trust-ad"), 0u);
+  CHECK_EQ(dns::parse_ndots("options ndots:2 ndots:3\noptions rotate\n"), 3u);
+  CHECK_EQ(dns::parse_ndots("options ndots:14"), 14u);
+  CHECK_EQ(dns::parse_ndots("options ndots:16"), 15u);
+  CHECK_EQ(dns::parse_ndots("options ndots:42949672970"), 15u);
+  for (const char* none : {"options ndots:", "options ndots:x", "options ndots:-1", "ndots:5",
+                           "options # ndots:5", "options xndots:5"})
+    CHECK_EQ(dns::parse_ndots(none), 1u);
+}
+
 TEST_CASE("dns search list: a name with a dot anywhere is whole") {
-  CHECK(dns::search_list::completes("printer"));
+  const dns::search_list list;
+  CHECK(list.order("printer") == dns::search_order::list_first);
   for (const char* whole : {"printer.", "www.example", ".", ""})
-    CHECK(!dns::search_list::completes(whole));
+    CHECK(list.order(whole) == dns::search_order::as_written);
+}
+
+TEST_CASE("dns search list: with ndots a name with fewer dots is short, and with none a bare one "
+          "is asked for as it is first") {
+  dns::search_list list;
+  const std::array<std::string_view, 1> one{"a"};
+  list.set(one, 2);
+  CHECK(list.order("db") == dns::search_order::list_first);
+  CHECK(list.order("db.shop") == dns::search_order::list_first);
+  CHECK(list.order("db.shop.svc") == dns::search_order::as_written);
+  CHECK(list.order("db.") == dns::search_order::as_written);
+  list.set(one, 0);
+  CHECK(list.order("db") == dns::search_order::written_first);
+  CHECK(list.order("db.shop") == dns::search_order::as_written);
+  CHECK(list.complete("db", 1).c_str() == nullptr); // there is no second suffix
 }
 
 TEST_CASE("dns search list: a completed name is as long as a host's name may be, and no longer") {

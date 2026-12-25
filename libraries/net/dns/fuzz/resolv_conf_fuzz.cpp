@@ -49,8 +49,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         many_suffixes[i].data() + many_suffixes[i].size() > text.data() + text.size() ||
         (i < s && many_suffixes[i].data() != few_suffixes[i].data()))
       __builtin_trap();
+  const std::uint8_t ndots = vtr::dns::parse_ndots(text);
+  if (ndots > 15)
+    __builtin_trap();
   static vtr::dns::search_list list;
-  list.set(std::span<const std::string_view>(many_suffixes).first(all));
+  list.set(std::span<const std::string_view>(many_suffixes).first(all), ndots);
   if (list.size() > all)
     __builtin_trap();
   for (std::size_t i = 0; i < list.size(); ++i) {

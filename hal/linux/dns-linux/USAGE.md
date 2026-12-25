@@ -7,10 +7,10 @@ the servers that the system asks, completes a bare `printer` with the system's s
 domains, and knows the names in `/etc/hosts`.
 
 **It is not all that `getaddrinfo` knows.** What `/etc/nsswitch.conf` brings in, a
-company's directory for one, is not asked, and the `options` of `/etc/resolv.conf` are not
-read. The guide of [dns](../../../libraries/net/dns/USAGE.md) has a table of the
-differences. When a user must reach every name that their desktop
-knows, call `getaddrinfo` in a thread.
+company's directory for one, is not asked, and no server hears of a name under `.local`.
+The guide of [dns](../../../libraries/net/dns/USAGE.md) has a table of the differences.
+When a user must reach every name that their desktop knows, call `getaddrinfo` in a
+thread.
 
 ## A first program
 
@@ -87,8 +87,11 @@ shop.example.com has address 192.0.2.30
 
 - **`full_name()` says which name was found:** `shop` is `shop.example.com` here. A name
   without a dot is tried with each search domain in turn, and then as it is, which finds
-  the other containers of a Docker network. A name with a dot is never completed, so in
-  Kubernetes write `db.shop.svc.cluster.local`, and not `db.shop`.
+  the other containers of a Docker network. A name with a dot is taken as whole, unless the
+  system's file asks for more dots (`options ndots:5`).
+- **In Kubernetes it finds no service** as clusters are usually set up. Their names end in
+  `cluster.local`, and it asks no server about `.local`. Build a `dns::resolver` there, and
+  write `db.shop.svc.cluster.local`.
 - **`describe` has the words** for each way that a lookup can end. `resolve` throws only
   when there is no memory. For IPv6 ask for `dns::family::ipv6` and read `found.v6(i)`.
 - **The four seconds are your limit.** Without it a lookup ends when the servers have had
@@ -162,7 +165,8 @@ where the kernel gives no IPv6 ones at all: there take
 - **"this machine has no socket or buffer free"** comes at once, so pause before you try
   again.
 - **A name that `ping` finds is not found here:** then the system knows it from elsewhere,
-  or completes it although it has a dot (`options ndots`). Try the whole name.
+  or asks its servers about a name under `.local`, or completes a name with a dot after it
+  was not found as written. Try the whole name.
 - **A new line in `/etc/hosts` has no effect:** `resolver.files_stats().failed` counts the
   times that a file could not be read again. The old answers stay then.
 
@@ -177,7 +181,7 @@ does, on a network inside the program.
 ## Know what it costs
 
 The object is a little over five kilobytes. A lookup that waits for a server takes about
-3.5 kilobytes for its coroutines and a buffer of 4; one that the hosts file answers takes
+5 kilobytes for its coroutines and a buffer of 4; one that the hosts file answers takes
 no buffer. The hosts file stays in memory, and is searched from its start each time, so
 one with a hundred thousand lines against advertisements makes itself felt
 ([README](README.md#limits-and-frames)).
@@ -190,6 +194,7 @@ Ready for a program whose names are in the DNS or in `/etc/hosts`.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "The `options` of resolv.conf" breaks 4: Kubernetes sets `ndots:5` and counts on it, so
-  `db.shop` is found there by every other program. Wanted: `ndots`, for who asks for it,
-  because it sends whole names to more servers than the program thinks.
+- "A domain under `.local`" breaks 4: the services of a Kubernetes cluster are under
+  `cluster.local`, and some companies have `corp.local`. Wanted: names under a search
+  domain of the system's file are asked of its servers. RFC 6762 advises against it, so it
+  waits for a decision.

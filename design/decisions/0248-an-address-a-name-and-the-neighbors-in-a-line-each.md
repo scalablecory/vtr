@@ -162,17 +162,36 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
     its containers by bare names. Only "no such name" leads on to the next. A failure ends
     the search, or a server that is down for a moment would make `printer` another
     machine. `system_result::full_name()` says which name was found, and owns its bytes.
-  - **A name with a dot never is,** and a dot at the end means the whole name. Otherwise
+  - **A name with a dot is whole,** as is one with a dot at its end. Otherwise
     `www.bank.example` is asked for under the company's suffix too, and whoever has that
-    name can answer (RFC 1535). So `options ndots`, on which Kubernetes counts, is not
-    read, and `db.shop` is not found there. `dns::resolver` and `net::resolver` complete
-    nothing: they have no list, and a program that is told of servers has not said that it
-    wants its short names sent about.
-  - **A suffix under `.local` finds only what the hosts file has.** Many companies have
-    `corp.local` and servers that know it, and systemd-resolved asks them. RFC 6762 22.1
-    says that a resolver should not, without such an exception, and what we send does not
-    deviate from an RFC. So `printer` is not found there. Whoever needs that network takes
-    `dns::resolver`, whose caller decides about `.local`.
+    name can answer (RFC 1535). `dns::resolver` and `net::resolver` complete nothing: they
+    have no list, and a program that is told of servers has not said that it wants its
+    short names sent about.
+  - **`options ndots:N` calls more names short,** as resolv.conf(5) has it: a name with
+    fewer than N dots goes through the list first, and then as it is. That sends names
+    with a dot to more servers, but it is the administrator of the machine who wrote the
+    option. Without it N is 1, 15 at most. Under `ndots:0`, which Docker writes, a name
+    without a dot is asked for as it is first, and then through the list. glibc goes a
+    step further: a name with N dots or more, which was not found as it is, goes through
+    the list too. That is left out, since it sends whole names, every mistyped one among
+    them, to other servers, and nobody wrote that down.
+  - **A suffix under `.local` finds only what the hosts file has: waits for the owner.**
+    Many companies have `corp.local`, and a Kubernetes cluster's domain is `cluster.local`
+    unless somebody changed it. So `db.shop` is found in a cluster with another domain,
+    and in most of them neither it nor `db.shop.svc.cluster.local` is: `system_resolver`
+    is of no use there. The question is whether names under a suffix of the machine's own
+    list, and only those, are asked of its servers.
+    - For it: RFC 6762 22.1 says SHOULD NOT, and why: servers have no useful answers to
+      give about `.local`. For a domain that the administrator put into the list they
+      have. A SHOULD NOT can be left for a weighed reason (RFC 2119), and systemd-resolved
+      does so.
+    - Against it: the RFC names no such exception, its appendix G advises against private
+      domains under `.local`, and the owner's rule is that what we send deviates from no
+      RFC.
+
+    Until then nothing is sent, and whoever needs such a network takes `dns::resolver`,
+    whose caller decides about `.local`. `grinder.local`, under no suffix, goes to no
+    server either way.
   - **Without IPv6** the sockets are IPv4 ones, and IPv6 servers are left out. The object
     finds that out once, when it is made: only "this kind of address does not exist here"
     counts, and too few descriptors do not.
@@ -365,7 +384,7 @@ Nothing here needs these. Each is better with them.
 | services over IPv6 alone | the table has room for one IPv4 address. A dual-stack one when `machine_name` gets the IPv6 socket |
 | stored leases for `dhcp6` | a feature of the client, not of this shape |
 | one question for equal lookups at the same time | a security item of phase 11d |
-| `options ndots` | it sends whole names to more servers than the program thinks (item 10). If a program for Kubernetes asks for it, as a choice of the program |
+| the servers' answers about a machine's own domain under `.local` | waits for the owner (item 10) |
 | Windows' rules for single domains (the policy table) | when somebody's VPN needs them: they are in the registry, or `DnsQueryEx` follows them |
 
 ### Order

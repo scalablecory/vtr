@@ -1,7 +1,7 @@
-// The name servers and the search line of a resolver configuration file's text, in the format
-// of resolv.conf(5) (the file itself is the host's: a composition reads it and passes the
-// text): each `nameserver ADDRESS` line names one server, asked in the file's order. Other
-// keywords (options, sortlist) are not read; a line whose first non-blank character
+// The name servers, the search line and `ndots` of a resolver configuration file's text, in the
+// format of resolv.conf(5) (the file itself is the host's: a composition reads it and passes
+// the text): each `nameserver ADDRESS` line names one server, asked in the file's order. Other
+// options and keywords (sortlist) are not read; a line whose first non-blank character
 // is `#` or `;` is a comment. Into IPv4 addresses, an IPv6 server or an address that does
 // not parse is skipped; into IPv6 ones (for a dual-stack resolver), every server, an IPv4
 // one mapped (::ffff:a.b.c.d), except a link-local one (with its `%zone` it does not parse;
@@ -10,7 +10,9 @@
 // once, bounded by its size, and never throws.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -80,6 +82,29 @@ constexpr std::size_t parse_search_line(std::string_view text,
     return true;
   });
   return count;
+}
+
+// The N of the last `options ndots:N` in `text`, at most 15: how many dots make a name whole.
+// Without one, or with one that is no number, it is 1 (resolv.conf(5)).
+constexpr std::uint8_t parse_ndots(std::string_view text) noexcept {
+  constexpr std::string_view option = "ndots:";
+  unsigned dots = 1;
+  detail::for_each_setting(text, [&](std::string_view keyword, std::string_view rest) {
+    if (keyword != "options")
+      return true;
+    for (auto word = detail::take_setting(rest); !word.empty(); word = detail::take_setting(rest)) {
+      if (!word.starts_with(option))
+        continue;
+      word.remove_prefix(option.size());
+      if (word.empty() || word.find_first_not_of("0123456789") != std::string_view::npos)
+        continue;
+      dots = 0;
+      for (const char digit : word)
+        dots = std::min(dots * 10 + static_cast<unsigned>(digit - '0'), 15u);
+    }
+    return true;
+  });
+  return static_cast<std::uint8_t>(dots);
 }
 
 // Whether `text` has a nameserver line at all, with an address that is of use or not. Without

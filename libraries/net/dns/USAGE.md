@@ -30,7 +30,8 @@ yours to choose. What each of them knows, beside Linux' C library with its usual
 | `localhost` | if `/etc/hosts` has it | yes | yes | asks a server |
 | A bare `printer` | tries the search domains, then `printer` | the same; `full_name()` says which it was | asks for `printer` alone | the same |
 | `printer.lab`, with a dot | tries it, then the search domains | asks for it alone | the same | the same |
-| The file's `options` | yes | no | there are none | `config` |
+| The same, with `options ndots:2` in the file | tries the search domains, then it | the same | there is no file | asks for it alone |
+| The file's other `options` | yes | no | there are none | `config` |
 | `grinder.local` | with a plugin, if installed | says `local_name`; ask [mdns](../mdns/USAGE.md) | the same; `machine_name::find` finds it | asks a server |
 | `.invalid`, `.onion` | asks a server | do not exist | do not exist | asks a server |
 | Remembers answers | no | yes, 8 | yes, 8 | yes, as many as you say |
@@ -44,10 +45,12 @@ the user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other
 records c-ares.
 
 The two on the right never complete a name, because that sends it to more servers than the
-program thinks. Neither does any of the three complete one with a dot: `www.bank.example`
-would then be asked for as `www.bank.example.office.example` too, and whoever has that
-name could answer (RFC 1535). And in a company whose own domain ends in `.local`, only
-`dns::resolver` finds its names: the other two ask no server about `.local`.
+program thinks. `system_resolver` completes one with a dot only if whoever set the machine
+up asked for it, by `ndots`: otherwise `www.bank.example` would be asked for as
+`www.bank.example.office.example` too, and whoever has that name could answer (RFC 1535).
+And where the domain itself ends in `.local`, a company's or a Kubernetes cluster's
+(`cluster.local`), only `dns::resolver` finds its names: the other two ask no server about
+`.local`.
 
 **On Windows** its own lookup is another program, the DNS Client service, and
 `system_resolver` does not go through it:

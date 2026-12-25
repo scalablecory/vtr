@@ -12,8 +12,8 @@ Kept out of `dns` so that portable library stays free of OS headers.
 
 - Asks the servers of `/etc/resolv.conf`, over UDP and, for an answer that is cut short,
   over TCP. A server that is dead is asked last for five minutes.
-- Completes a name without a dot from the file's `search` or `domain` line, and says which
-  name was found.
+- Completes a name without a dot from the file's `search` or `domain` line, or one with
+  fewer dots than its `options ndots` says, and tells which name was found.
 - Knows the names of `/etc/hosts`, and `localhost`. Names under `.local`, `.invalid` and
   `.onion` go to no server.
 - Sees within a second that one of the files is another, and `reload` reads them at once.
@@ -66,7 +66,9 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - 3 servers, 6 search domains, 4 addresses of a name and 8 remembered answers, as `dns`
   has them. Without a `nameserver` line the server is 127.0.0.1 (resolv.conf(5)). The last
   `search` or `domain` line counts.
-- A name without a dot is a question for each search domain that does not have it. Only
+- `ndots` is 1 without the option, and 15 at most. Under `ndots:0`, which Docker writes, a
+  name without a dot is asked for as it is first, and then with the search domains.
+- A name that is completed is a question for each search domain that does not have it. Only
   "there is no such name" leads on to the next: a failure ends the search, and so does a
   name without an address of the kind asked for, so that the two addresses of `printer`
   are of one machine.
@@ -75,8 +77,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - The object is 5296 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
   bytes, one for each lookup that waits for a server. An answer over TCP has to fit into
   one.
-- Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 3.5
-  kilobytes in four with GCC 14 (debug), 3.2 in one with Clang 20 (optimized). They come
+- Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 4,888
+  bytes in four with GCC 14 (debug), 4,616 in two with Clang 20 (optimized). They come
   from the default pool.
 
 ## Known hazards
@@ -92,10 +94,12 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Not supported
 
-- The `options` of resolv.conf, `ndots` among them: a name with a dot is never completed
-  (RFC 1535). The variables `LOCALDOMAIN` and `RES_OPTIONS`, and a search domain from the
-  machine's own name where the file has none.
-- A company's domain under `.local`: its servers are not asked (RFC 6762 22.1).
+- The other `options` of resolv.conf. The variables `LOCALDOMAIN` and `RES_OPTIONS`, and a
+  search domain from the machine's own name where the file has none.
+- A name with `ndots` dots or more is not completed after its own question found nothing,
+  as glibc does: that sends whole names to other servers (RFC 1535).
+- A domain under `.local`, a company's or a Kubernetes cluster's: its servers are not asked
+  (RFC 6762 22.1).
 - `/etc/nsswitch.conf` and what it names: LDAP, mDNS, a container's own names.
 - A server with a link-local IPv6 address (`fe80::1%eth0`), which is skipped.
 - What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
@@ -106,7 +110,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   on kernel sockets: which source answers which name; files that change, vanish, cannot be
   read or are too long; a dead first server; the limit and the token; TCP;
   `dns::connector`; an object that goes before its lookup.
-- `dns_linux_search_test` (10 cases), in the same network: which names the servers are
+- `dns_linux_search_test` (12 cases), in the same network: which names the servers are
   asked for, in which order, and what ends the search.
 - `dns_linux_family_test` (7 cases): a process whose kernel refuses IPv6 sockets (a
   seccomp filter), a network with IPv6 switched off, neither family, and the sockets of

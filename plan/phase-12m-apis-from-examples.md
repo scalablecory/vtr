@@ -2403,14 +2403,17 @@ does not follow. Not `color`, `theme` and `text-grid`.
         names it.
       - Holds 3: other settings and another hosts file are an argument, and on Linux the
         object has the same calls.
-- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a name with a dot is completed
-      where the program asks for it. New with batch 5 (0248 item 10).
+- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
+      cluster is found by its short name. New with batch 5 (0248 item 10).
       Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
       - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
       - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
         `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
         network namespace).
-      - "The `options` of resolv.conf" breaks 4: wanted `ndots`, for who asks for it.
+      - [x] `options ndots`: a name with fewer dots goes through the search list first
+        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
+      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
+        cluster, so the target example fails there. Waits for the owner (0248 item 10).
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [ ] Numbers from a quiet machine: `dns_linux_bench`.
       - Holds 1: a line to make, and one for a lookup.

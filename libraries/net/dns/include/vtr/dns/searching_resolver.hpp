@@ -5,9 +5,11 @@
 // A name is looked for in this order, and the first that knows it ends the lookup:
 //
 //   1. the text itself, if it is an address; `localhost`; the hosts file (hosts.hpp);
-//   2. for a name without a dot, the same name with each suffix of the machine's search list
-//      (search_list.hpp), in the hosts file and then at the servers;
+//   2. for a short name, which is one without a dot, the same name with each suffix of the
+//      machine's search list (search_list.hpp), in the hosts file and then at the servers;
 //   3. the name as it was written, at the servers.
+//
+// The system's settings may call more names short, and may put 3 before 2 (search_order).
 //
 // Only "there is no such name" leads on to the next suffix. A name that is there without an
 // address of the kind asked for ends the search, so that the IPv4 and the IPv6 address of
@@ -76,7 +78,7 @@ class searching_resolver
   using base = machine_resolver<sockets_type, streams_type, Timers>;
 
 public:
-  // The suffixes that a name without a dot is completed with, in their order.
+  // The suffixes that a short name is completed with, in their order.
   [[nodiscard]] const search_list& search() const noexcept { return search_; }
   [[nodiscard]] const system_files_stats& files_stats() const noexcept { return files_stats_; }
 
@@ -109,7 +111,9 @@ protected:
         now[count++] = server;
     this->take_servers(std::span<const io::ipv6_endpoint>(now).first(count));
   }
-  void set_search(const auto& suffixes) noexcept { search_.set(suffixes); }
+  void set_search(const auto& suffixes, std::uint8_t ndots = 1) noexcept {
+    search_.set(suffixes, ndots);
+  }
 
   // The lookup, for `self.look_up`.
   template <class Self>
@@ -119,21 +123,28 @@ protected:
     self.look_again();
     if (const auto here = self.known(host, type, self.hosts_text()))
       co_return system_result(*here, host);
-    const bool complete = search_list::completes(host.view());
+    const search_order order = self.search_.order(host.view());
+    system_result said; // the last "no such name": the first round or the last one sets it
     // The list may be another one after an answer was waited for: it goes on with that one.
     for (std::size_t i = 0;; ++i) {
-      const bool last = !complete || i >= self.search_.size();
-      const host_text wanted = last ? host : self.search_.complete(host.view(), i);
-      if (!wanted.c_str() && !last)
-        continue; // too long with this suffix
-      result found;
-      const auto here = last ? std::nullopt : self.known(wanted, type, self.hosts_text());
-      if (here)
-        found = *here;
-      else
-        found = co_await self.ask(wanted, type, stop);
-      if (last || (found.code != status::no_such_name && found.code != status::local_name))
-        co_return system_result(found, wanted);
+      const bool last = order == search_order::as_written || i >= self.search_.size();
+      const bool written = order == search_order::written_first ? i == 0 : last;
+      const std::size_t suffix = order == search_order::written_first ? i - 1 : i;
+      const host_text wanted = written ? host : self.search_.complete(host.view(), suffix);
+      if (written || wanted.c_str()) { // not too long with this suffix
+        result found;
+        const auto here = written ? std::nullopt : self.known(wanted, type, self.hosts_text());
+        if (here)
+          found = *here;
+        else
+          found = co_await self.ask(wanted, type, stop);
+        if (found.code == status::no_such_name)
+          said = system_result(found, wanted);
+        else if (found.code != status::local_name)
+          co_return system_result(found, wanted);
+      }
+      if (last)
+        co_return said;
     }
   }
 

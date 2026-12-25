@@ -133,7 +133,8 @@ void system_resolver::take_settings() noexcept {
   set_servers(std::span<const io::ipv6_address>(servers).first(count));
   std::array<std::string_view, search_list::most> suffixes;
   const std::size_t known = parse_search_line(servers_file_.text, suffixes);
-  set_search(std::span<const std::string_view>(suffixes).first(known));
+  set_search(std::span<const std::string_view>(suffixes).first(known),
+             parse_ndots(servers_file_.text));
 }
 
 vtr::task<system_result> system_resolver::look_up(host_text host, std::uint16_t type,

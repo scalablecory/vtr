@@ -42,8 +42,7 @@ API:
 - `vtr/dns/happy_eyeballs.hpp`: `dns::happy_eyeballs`, RFC 8305's decisions with the time
   passed in, `happy_eyeballs_config`, `destination_precedence`, `destination_scope`.
 - `vtr/dns/message.hpp`: the codec. `vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`,
-  `parse_search_line`.
-  `vtr/dns/testing/server.hpp`: the scripted server.
+  `parse_search_line`, `parse_ndots`. `vtr/dns/testing/server.hpp`: the scripted server.
 - Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
   `uring::udp_socket_source`, `uring::udp6_socket_source` (contract
   `vtr/io/testing/socket_source_contract.hpp`); stream sources: `net::tcp_stream_source`,
@@ -86,7 +85,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
 - `include/vtr/dns/happy_eyeballs.hpp`: RFC 8305's decisions with the time passed in,
   and RFC 6724's precedence and scope of a destination.
 - `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
-  resolv.conf text, and `parse_search_line`, its suffixes.
+  resolv.conf text, `parse_search_line`, its suffixes, and `parse_ndots`.
 - `include/vtr/dns/testing/server.hpp`: a scripted server over any datagram socket, for
   tests and simulated twins, which answers A and AAAA records and can answer a name as a
   rotating pool (`answer_max`, `rotate`).
@@ -166,9 +165,10 @@ included. The resolver does not call it: the finished forms do.
 
 `system_resolver` completes a name without a dot: each suffix of its `search_list` in
 turn, in the hosts file and at the servers, then the name as it is. Only "no such name"
-leads on to the next. `resolver` and `net::resolver` never complete one, and nothing here
-completes a name with a dot (RFC 1535). With a suffix under `.local`, as some companies'
-`corp.local`, only the hosts file is looked at, and no server hears of the name.
+leads on to the next. A name with a dot is whole (RFC 1535), unless the system's settings
+want more dots than it has (`ndots`, `search_order`). `resolver` and `net::resolver` never
+complete one. With a suffix under `.local`, as some companies' `corp.local`, only the
+hosts file is looked at, and no server hears of the name.
 
 A truncated answer (TC set) is asked again over TCP when the resolver has a stream source
 (RFC 7766 5, RFC 1123 6.1.3.2), and is a failure of that server without one. The retry is
@@ -290,15 +290,16 @@ child's own body records no chain at the child and gets the connect's chain at i
 
 TCP for anything but a truncated answer's retry (no TCP-first queries, no pipelining or
 connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
-DNSSEC validation, record types other than A and AAAA, the options of resolv.conf, short
-names, a hosts file or `localhost` in `resolver` itself (`system_resolver` has them),
-merging concurrent identical lookups (each asks on its own), and more than `max_addresses`
-(4) addresses per answer (the rest are counted in `response::dropped`, which `result` does
-not carry). Of Happy Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC
-6724 6's rules that need each destination's source address (1 to 5, 7 and 9: no stream
-source gives it), answers processed after the connect for the cache (section 5's 1 s),
-servers ordered by family or more than three (section 3.1), NAT64 and DNS64 (section 7),
-and a First Address Family Count other than one.
+DNSSEC validation, record types other than A and AAAA, the options of resolv.conf but
+`ndots`, short names, a hosts file or `localhost` in `resolver` itself (`system_resolver`
+has them), merging concurrent identical lookups (each asks on its own), and more than
+`max_addresses` (4) addresses per answer (the rest are counted in `response::dropped`,
+which `result` does not carry). Of Happy Eyeballs (RFC 8305,
+`research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that need each
+destination's source address (1 to 5, 7 and 9: no stream source gives it), answers
+processed after the connect for the cache (section 5's 1 s), servers ordered by family or
+more than three (section 3.1), NAT64 and DNS64 (section 7), and a First Address Family
+Count other than one.
 
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
@@ -309,7 +310,7 @@ their types. `dns_failures_test` (14 cases) checks what is remembered of a failu
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
 `dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
-`dns_search_test` (8 cases) checks the search line, the suffixes and completed names,
+`dns_search_test` (10 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names. `dns_connect_test`
 (17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack

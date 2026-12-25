@@ -42,6 +42,36 @@ TEST_CASE("dns linux: a name with a dot, or with one at its end, is asked for as
   CHECK_EQ(t.scripts[0].queries, 2u);
 }
 
+TEST_CASE("dns linux: with ndots in the file a name with fewer dots goes through the search line "
+          "first, and then as it was written") {
+  lab t("", "nameserver 127.0.0.1\nsearch shop.svc.example svc.example\noptions ndots:3\n");
+  t.scripts[0].hosts[1] = {"db.shop.svc.example", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"a.b.c.d.svc.example", found_at(2), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(std::string(t.resolve(asked, "db.shop").full_name()), "db.shop.svc.example");
+  CHECK_EQ(t.scripts[0].queries, 2u); // db.shop.shop.svc.example first
+  CHECK_EQ(std::string(t.resolve(asked, "www.test").full_name()), "www.test");
+  CHECK_EQ(t.scripts[0].queries, 5u);
+  CHECK_EQ(t.resolve(asked, "a.b.c.d").code, status::no_such_name);
+  CHECK_EQ(t.scripts[0].queries, 6u);
+  CHECK_EQ(t.say_whole(asked, "db.shop"), "db.shop.svc.example: 192.0.2.1");
+}
+
+TEST_CASE("dns linux: with ndots:0, as Docker writes it, a bare name is asked for as it was "
+          "written first, and then through the search line") {
+  lab t("", "nameserver 127.0.0.1\nsearch office.example corp.local\noptions ndots:0\n");
+  t.scripts[0].hosts[1] = {"db", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"db.office.example", found_at(2), 300};
+  t.scripts[0].hosts[3] = {"printer.office.example", found_at(3), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "db"), "db: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.office.example: 192.0.2.3");
+  const auto none = t.resolve(asked, "scanner");
+  CHECK_EQ(none.code, status::no_such_name); // and not what the suffix under .local says
+  CHECK_EQ(none.full_name(), "scanner.office.example");
+}
+
 TEST_CASE("dns linux: a name that no suffix has is asked for as it was written, as the servers of "
           "containers want it") {
   lab t("", two_suffixes);
