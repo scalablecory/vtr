@@ -1,6 +1,8 @@
 // The bodies of gpsdo::ensemble_clock (ensemble_clock.hpp).
 #pragma once
 
+#include <new>
+
 #include <vtr/gpsdo/ensemble_clock.hpp> // IWYU pragma: keep
 
 namespace vtr::gpsdo {
@@ -88,7 +90,9 @@ template <std::size_t N>
 void ensemble_clock<N>::begin(const clock& steered) noexcept {
   auto config = filter_.configuration();
   config.local = (*steered.config_.quartz).wanders;
-  filter_ = filter(config);
+  // In its place: a second filter on the stack would be 13 KiB for three members.
+  filter_.~filter();
+  ::new (static_cast<void*>(&filter_)) filter(config);
   second_ = steered.second_ - 1;
   code_ = steered.code_;
   for (kept& member : members_) {
