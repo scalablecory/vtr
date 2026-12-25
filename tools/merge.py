@@ -4,16 +4,17 @@
     tools/merge.py start BRANCH      merge without a commit; generated files are regenerated
     tools/merge.py check             the tree's checks, at the same time (about 30 s)
     tools/merge.py tests [--run]     the tests of what differs from origin/main
-    tools/merge.py push [--dry-run]  to origin's main, never with force
+    tools/merge.py push [COMMIT] [--dry-run]     to origin's main, never with force
 
     tools/merge.py -C DIR ...        in another checkout of this repository
 
-`start` names what the branch's worktree holds that its commits do not: an uncommitted or
-untracked file stops it (--stray-ok goes on), one that git ignores is only named. A conflict
-inside a generated block (GENERATED below) is settled by regenerating it; any other stops the
-merge with its files named: resolve them, `git add` them, and give the same command again. It
-ends before the commit, for the edits that belong in it (plan/claims.md, the notes). BRANCH may
-be any commit, `origin/main` too.
+`start` names what the branch's worktree holds that its commits do not: an uncommitted or untracked
+file stops it (--stray-ok goes on), one that git ignores is only named. A conflict inside a
+generated block (GENERATED below) is settled by regenerating it, and one in a ratchet file whose
+sides only took entries out by the entries that both kept (tools/merge_ratchet.py); any other stops
+the merge with its files named: resolve them, `git add` them, and give the same command again. It
+ends before the commit, for the edits that belong in it (plan/claims.md, the notes). BRANCH may be
+any commit, `origin/main` too.
 
 `check` runs tools/commit_checks.py's checks on what differs from origin/main, and those a merge
 can break whatever changed: the board pages, the source checks, conflict markers, whitespace
@@ -23,19 +24,29 @@ after the commit: a pass counts for the files, not for the commit.
 `tests` turns each changed component into the word that `check.py test --like` takes, so that
 the tests of its users that carry its name run too, and prints the commands, a line for each
 word on each preset that has such a test. A component whose own tests do not all hold its name,
-or whose name is in more than MANY tests of others, is given by --component-set. With --run it
-runs them: one after another on a preset, the presets side by side, all under `nice`, and then
-tells the skips that tools/known_skips.json knows here from failures. `--words A,B` takes these
-in place of the components.
+or whose name is in more than MANY tests of others, is given by --component-set. `--words A,B`
+takes these in place of the components. Tests that a gate passed on these files, in any worktree of
+this repository, are left out ([gated]): tools/gate_record.py compares the content of all that
+they were built from, tools/ and every CMake file included, the build options and the machine. So
+it finds them mostly for a branch merged onto the very main that its worker had merged. --again
+leaves nothing out, nor does a run of a word that failed on this code before.
 
-`push` refuses when the tree is not clean, origin/main (fetched first) is no ancestor, a new
-commit has no Co-Authored-By line, `check` has not passed on these files, or a test that `tests
---run` started on this code failed or did not finish. When no test ran at all it only says so.
+With --run it runs them: one after another on a preset, the presets side by side, all under
+`nice`. A line for each preset and word as it ends, with every failure in full below it; at the
+end the skips that tools/known_skips.json knows here, which are no failures. A preset that
+another `tests --run` in this checkout is building refuses.
+
+`push` sends HEAD, or COMMIT, an ancestor of it: what was checked goes while newer merges stand
+on top of it, committed or not. It refuses when origin/main (fetched first) is no ancestor, a
+new commit has no Co-Authored-By line, `check` has not passed on the files of the commit, or a
+test that `tests --run` started on its code failed or did not finish; and without COMMIT, when
+the tree is not clean. When no test ran at all it only says so.
 
 An interrupted step leaves nothing to repair: give it again, or `git merge --abort`. The results
 are in build/merge/. Exit: 0 done, 1 something failed or needs a hand, 2 refused, nothing done."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import os
 import re
@@ -54,9 +65,12 @@ import cmake_tests  # noqa: E402  a preset's tests, without a configure
 import commit_checks  # noqa: E402
 import gate  # noqa: E402  the component of a file
 import gate_reach  # noqa: E402  which files are code
+import gate_record  # noqa: E402  what a gate passed
 import known_skips  # noqa: E402
+import merge_ratchet  # noqa: E402
 from mutate import proven  # noqa: E402  the content of the tree's files
 from plan import resolve  # noqa: E402  conflict hunks
+import registry  # noqa: E402
 from tidy_profiles import absent_here  # noqa: E402
 
 MAIN = 'origin/main'
@@ -77,11 +91,13 @@ END = '<!-- end generated -->'
 # What `git status` shows in any worktree that was built in.
 BUILT = re.compile(r'(^|/)(build|__pycache__)/|\.profraw$')
 
-# The presets a merge is tested on; linux-gcc is the outer tier's.
-PRESETS = 'linux-clang,linux-asan,linux-aarch64,windows-clang'
+# The presets a merge is tested on, started in this order; linux-gcc is the outer tier's.
+PRESETS = 'windows-clang,linux-clang,linux-asan,linux-aarch64'
 # How many tests of other components a name may be in before it says too little.
 MANY = 40
 COAUTHOR = 'Co-Authored-By'
+GOOD = ('passed', 'known skips', 'gated')  # the results of a word that hold up no push
+KEPT = 20  # how many states of the files `check` and `tests` are remembered for
 
 
 def git(root, *args):
@@ -132,7 +148,8 @@ def say(lines, most=20):
         print('    ... and %d more' % (len(lines) - most))
 
 
-# -- what is known of these files, in build/merge/state.json
+# -- what is known of these files, in build/merge/state.json: `checked`, {content: whether `check`
+# passed}, and `tested`, {content of the code: {"PRESET WORD": result}}, the newest last
 
 def state_path(root):
     return os.path.join(root, 'build', 'merge', 'state.json')
@@ -146,8 +163,13 @@ def load(root):
         return {}
 
 
-def save(root, **parts):
-    state = dict(load(root), **parts)
+def save(root, part, files, value):
+    """Remembers `value` for the content `files` in `part` of the state; None forgets it."""
+    state = load(root)
+    known = {k: v for k, v in state.get(part, {}).items() if k != files}
+    if value is not None:
+        known[files] = value
+    state[part] = dict(list(known.items())[-KEPT:])
     os.makedirs(os.path.dirname(state_path(root)), exist_ok=True)
     with open(state_path(root) + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(state, f, indent=1)
@@ -159,9 +181,13 @@ def code_of(files):
     return [f for f in gate_reach.code(files) if not f.endswith('.md')]
 
 
-def content(root, code=False):
-    """The files of the working tree as one word; with `code` only code_of's."""
-    ids = proven.Files(root).ids
+def content(root, code=False, commit=None):
+    """The files of the working tree, or of `commit`, as one word; with `code` only code_of's."""
+    if commit:
+        ids = {path: meta.split()[2] for meta, path in (
+            e.split('\t', 1) for e in names(out(root, 'ls-tree', '-r', '-z', commit)))}
+    else:
+        ids = proven.Files(root).ids
     return proven.digest([(p, ids[p]) for p in (code_of(ids) if code else sorted(ids))])
 
 
@@ -213,14 +239,17 @@ def ours(text):
 
 
 def settle(root):
-    """Takes this side of the generated files in conflict. The files that need a hand; when
-    there are any, nothing is written."""
+    """Takes this side of the generated files in conflict, and what both sides kept of a
+    ratchet. The files that need a hand; when there are any, nothing is written."""
     taken, others = {}, []
     for path, stages in sorted(unmerged(root).items()):
         text = None
-        if writer_of(path) and stages >= {2, 3}:
+        ratchet = path in merge_ratchet.PATHS and stages == {1, 2, 3}
+        if ratchet or writer_of(path) and stages >= {2, 3}:
             with open(os.path.join(root, path), encoding='utf-8') as f:
-                text = ours(f.read())
+                text = f.read()
+            text = merge_ratchet.settled(text, *(out(root, 'show', ':%d:%s' % (n, path))
+                                                 for n in (1, 2, 3))) if ratchet else ours(text)
         if text is None:
             others.append(path)
         else:
@@ -232,8 +261,12 @@ def settle(root):
         with open(temporary, 'w', encoding='utf-8') as f:
             f.write(text)
         os.replace(temporary, os.path.join(root, path))
-    if taken:
-        print('settled by regenerating: ' + ', '.join(taken))
+    ratchets = [p for p in taken if p in merge_ratchet.PATHS]
+    if ratchets:
+        out(root, 'add', '--', *ratchets)
+        print('settled by what both sides kept: ' + ', '.join(ratchets))
+    if len(taken) > len(ratchets):
+        print('settled by regenerating: ' + ', '.join(p for p in taken if p not in ratchets))
     return []
 
 
@@ -364,12 +397,12 @@ def checks_of(root):
 
 def check_step(root, args):
     before = content(root)
-    save(root, check={'files': before, 'passed': False})  # until it has ended
+    save(root, 'checked', before, False)  # until it has ended
     failed = commit_checks.main(['--since', MAIN], root, checks_of(root))
     if content(root) != before:
         print('[FAIL] files changed while the checks ran: run them again')
         return 1
-    save(root, check={'files': before, 'passed': not failed})
+    save(root, 'checked', before, not failed)
     print('check: %s' % ('FAILED' if failed else 'passed, for these files'))
     return failed
 
@@ -377,7 +410,7 @@ def check_step(root, args):
 # -- tests
 
 def plan_tests(root, components, words, presets):
-    """([(preset, word, the options of `check.py test`, how many tests)], lines to say).
+    """([(preset, word, the options of `check.py test`, its tests)], lines to say).
     `components`: {name: directory}."""
     commands, notes = [], []
     met = set()
@@ -404,16 +437,56 @@ def plan_tests(root, components, words, presets):
         for one in sorted(here, key=lambda c: len(c[2])):
             if one[2] <= set().union(*(c[2] for c in here if c is not one)):
                 here.remove(one)
-        commands += [(preset, word, options, len(chosen)) for word, options, chosen in here]
+        commands += [(preset, word, options, chosen) for word, options, chosen in here]
     for name in [*components, *words]:
         if name not in met:
             notes.append('[note] %s: no test on %s' % (name, ', '.join(presets)))
     return commands, list(dict.fromkeys(notes))
 
 
+def components_of(root):
+    """{name: directory} of every component and header set, as the gate has them."""
+    found = {}
+    for top in (*check.COMPONENT_TOPS, 'platforms', 'examples'):
+        base = os.path.join(root, top)
+        for name in sorted(os.listdir(base)) if os.path.isdir(base) else ():
+            if os.path.isfile(os.path.join(base, name, 'CMakeLists.txt')):
+                found[name] = top + '/' + name
+    return found | {n: registry.header_set(n)[0] for n in registry.header_sets()}
+
+
+def split_gated(root, commands, results):
+    """(the commands to run, [(command with the tests to leave out, whose gates passed them)]). A
+    command that keeps some of its tests names these. `results`: those of this code so far, of
+    which a bad one is not taken away by a gate elsewhere."""
+    roots = [block.splitlines()[0].removeprefix('worktree ') for block in
+             out(root, 'worktree', 'list', '--porcelain').strip().split('\n\n')]
+    wanted = {}
+    for preset, _, _, chosen in commands:
+        wanted.setdefault(preset, set()).update(chosen)
+    try:
+        tree = gate_record.Tree(root, components_of(root))
+        passed = gate_record.gated(tree, wanted, roots)
+    except proven.Unreadable:
+        return commands, []
+    left, done = [], []
+    for preset, word, options, chosen in commands:
+        bad = results.get(Runner.key((preset, word)), GOOD[0]) not in GOOD
+        by = {} if bad else passed.get(preset, {})
+        rest = chosen - set(by)
+        if rest < chosen:
+            had = chosen - rest
+            done.append(((preset, word, options, had), sorted({by[t] for t in had})))
+            options = ['--skip-missing', ','.join(sorted(rest))]
+        if rest:
+            left.append((preset, word, options, rest))
+    return left, done
+
+
 def failures(root, preset, text, code, known):
-    """(the skips known here, the failures) in the output of one `check.py test`: each a line.
-    A skip is judged by the test's log, which has every reason."""
+    """(the skips known here, the lines of the failures) in the output of one `check.py test`: of
+    a failure its line and those indented below it. A skip is judged by the test's log, which has
+    every reason."""
     skips, bad = [], []
     lines = text.splitlines()
     for i, line in enumerate(lines):
@@ -432,8 +505,12 @@ def failures(root, preset, text, code, known):
             skips.append('%s: %s' % (m.group(1), why))
         else:
             bad.append(line)
+            for more in lines[i + 1:]:
+                if not more.startswith(' '):
+                    break
+                bad.append(more)
     if code and not skips and not bad:
-        bad.append('exit status %d: %s' % (code,lines[-1] if lines else 'no output'))
+        bad.append('exit status %d: %s' % (code, lines[-1] if lines else 'no output'))
     return skips, bad
 
 
@@ -443,9 +520,8 @@ class Runner:
     def __init__(self, root, code, commands, jobs):
         self.root, self.code, self.commands, self.jobs = root, code, commands, jobs
         self.lock, self.running, self.stopped = threading.Lock(), set(), False
-        self.known = known_skips.here()
-        old = load(root).get('tests', {})
-        self.results = dict(old.get('results', {})) if old.get('code') == code else {}
+        self.known, self.skips = known_skips.here(), []
+        self.results = dict(load(root).get('tested', {}).get(code, {}))
         self.results.update({self.key(c): 'not finished' for c in commands})
         self.keep()
 
@@ -454,14 +530,14 @@ class Runner:
         return '%s %s' % command[:2]
 
     def keep(self):
-        save(self.root, tests={'code': self.code, 'results': self.results})
+        save(self.root, 'tested', self.code, self.results)
 
     def preset(self, preset):
         for c in self.commands:
             if c[0] == preset and not self.stopped:
                 self.one(*c)
 
-    def one(self, preset, word, options, count):
+    def one(self, preset, word, options, chosen):
         log = os.path.join(os.path.dirname(state_path(self.root)), '%s-%s.log' % (preset, word))
         env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=str(self.jobs))
         begun = time.monotonic()
@@ -482,10 +558,11 @@ class Runner:
             verdict = 'failed' if bad else 'known skips' if skips else 'passed'
             self.results['%s %s' % (preset, word)] = verdict
             self.keep()
+            self.skips += ['%s %s' % (preset, s) for s in skips]
             print('[%s] %s %s: %d tests, %.0f s%s' % (
-                'FAIL' if bad else 'ok', preset, word, count, time.monotonic() - begun,
-                '; skipped, as known here: ' + ', '.join(skips) if skips else ''), flush=True)
-            say(bad)
+                'FAIL' if bad else 'ok', preset, word, len(chosen), time.monotonic() - begun,
+                '; %d skipped, as known here' % len(skips) if skips else ''), flush=True)
+            say(bad, len(bad))
             if bad:
                 print('    log: ' + os.path.relpath(log, self.root), flush=True)
 
@@ -503,8 +580,24 @@ def command_line(preset, options):
     return ['nice', 'tools/check.py', 'test', '-p', preset, *options]
 
 
+def hold(root, presets):
+    """Locks the presets against another `tests --run` in this checkout, which would build in the
+    same directory: (the open files, which hold the locks; the presets that another has)."""
+    files, taken = [], []
+    os.makedirs(os.path.dirname(state_path(root)), exist_ok=True)
+    for p in presets:
+        f = open(os.path.join(os.path.dirname(state_path(root)), p + '.lock'), 'w')
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            files.append(f)
+        except BlockingIOError:
+            f.close()
+            taken.append(p)
+    return files, taken
+
+
 def tests(root, args):
-    presets = [p for p in args.preset.split(',') if p]
+    presets = list(dict.fromkeys(p for p in args.preset.split(',') if p))
     for p in filter(absent_here, presets):
         print('[note] %s: its headers are not on this machine, so it is left out' % p)
     presets = [p for p in presets if not absent_here(p)]
@@ -522,14 +615,35 @@ def tests(root, args):
     commands, notes = plan_tests(root, components, words, presets)
     for line in notes:
         print(line)
-    if not args.run:
-        for preset, _, options, count in commands:
-            print('%s  # %d' % (shlex.join(command_line(preset, options)), count))
-        return 0
-    if not commands:
-        return 0
     code = content(root, code=True)
-    runner = Runner(root, code, commands, args.jobs)
+    commands, gated = (commands, []) if args.again else split_gated(
+        root, commands, load(root).get('tested', {}).get(code, {}))
+    for (preset, word, _, chosen), where in gated:
+        print('[gated] %s %s: %d tests passed on these same files in the gate of %s' % (
+            preset, word, len(chosen), ', '.join(map(os.path.basename, where))))
+    if not args.run:
+        for preset, _, options, chosen in commands:
+            print('%s  # %d' % (shlex.join(command_line(preset, options)), len(chosen)))
+        return 0
+    if not commands and not gated:
+        return 0
+    locks, taken = hold(root, dict.fromkeys(c[0] for c in commands))
+    if taken:
+        for f in locks:
+            f.close()
+        print('[REFUSED] another tests --run in this checkout builds %s' % ', '.join(taken))
+        return REFUSED
+    try:
+        return run_tests(root, code, commands, gated, presets, args.jobs)
+    finally:
+        for f in locks:
+            f.close()
+
+
+def run_tests(root, code, commands, gated, presets, jobs_each):
+    runner = Runner(root, code, commands, jobs_each)
+    runner.results = {runner.key(c): 'gated' for c, _ in gated} | runner.results
+    runner.keep()
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     with ThreadPoolExecutor(len(presets) or 1) as pool:
         jobs = [pool.submit(runner.preset, p) for p in presets]
@@ -541,47 +655,55 @@ def tests(root, args):
             print('tests: stopped; what has no result counts as not finished')
             return 1
     mine = [runner.results[runner.key(c)] for c in commands]
-    bad = [runner.key(c) for c, r in zip(commands, mine) if r not in ('passed', 'known skips')]
+    bad = [runner.key(c) for c, r in zip(commands, mine) if r not in GOOD]
     if content(root, code=True) != code:
-        save(root, tests={})
+        save(root, 'tested', code, None)
         print('[FAIL] code changed while the tests ran: run them again')
         return 1
-    print('tests: %d of %d runs passed%s%s' % (
+    if runner.skips:
+        print('skipped, as known here:')
+        say(sorted(set(runner.skips)), len(runner.skips))
+    print('tests: %d of %d runs passed%s%s%s' % (
         len(mine) - len(bad), len(mine),
         ', %d of them but for skips known here' % mine.count('known skips')
-        if 'known skips' in mine else '', '; FAILED: ' + ', '.join(bad) if bad else ''))
+        if 'known skips' in mine else '',
+        ', %d left out as gated' % len(gated) if gated else '',
+        '; FAILED: ' + ', '.join(bad) if bad else ''))
     return 1 if bad else 0
 
 
 # -- push
 
-def why_not(root):
-    """[why these files may not be pushed], after a fetch."""
+def ready(root):
+    """[why this checkout is not what its HEAD holds]."""
     if commit_of(root, 'MERGE_HEAD'):
         return ['a merge is under way: commit it first']
     dirty = [f for _, f in status(root)]
-    if dirty:
-        return ['the tree is not clean: ' + gate_reach.list_some(dirty, 5)]
-    if git(root, 'merge-base', '--is-ancestor', MAIN, 'HEAD').returncode:
+    return ['the tree is not clean: ' + gate_reach.list_some(dirty, 5)] if dirty else []
+
+
+def why_not(root, commit):
+    """[why `commit` may not be pushed], after a fetch."""
+    if git(root, 'merge-base', '--is-ancestor', MAIN, commit).returncode:
         return ['%s has commits that this one lacks: tools/merge.py start %s, then check'
                 % (MAIN, MAIN)]
     reasons = []
     log = out(root, 'log', '--format=%h %s%x01%(trailers:key=' + COAUTHOR + ',valueonly)%x00',
-              MAIN + '..HEAD')
+              MAIN + '..' + commit)
     for entry in names(log.strip('\n')):
         title, _, trailer = entry.strip('\n').partition('\x01')
         if not trailer.strip():
             reasons.append('no %s line: %s' % (COAUTHOR, title))
     state = load(root)
-    checked, tested = state.get('check', {}), state.get('tests', {})
-    if checked.get('files') != content(root):
+    checked = state.get('checked', {}).get(content(root, commit=commit))
+    if checked is None:
         reasons.append('tools/merge.py check has not run on these files')
-    elif not checked.get('passed'):
+    elif not checked:
         reasons.append('tools/merge.py check did not pass on these files')
-    if tested.get('code') == content(root, code=True):
-        reasons += ['tests: %s: %s' % (k, r) for k, r in sorted(tested['results'].items())
-                    if r not in ('passed', 'known skips')]
-    elif code_of(changed(root, commit_of(root, MAIN))):
+    results = state.get('tested', {}).get(content(root, True, commit))
+    if results:
+        reasons += ['tests: %s: %s' % (k, r) for k, r in sorted(results.items()) if r not in GOOD]
+    elif code_of(names(out(root, 'diff', '--name-only', '--no-renames', '-z', MAIN, commit))):
         print('[note] no test has run on this code (tools/merge.py tests --run)')
     return reasons
 
@@ -591,16 +713,19 @@ def push(root, args):
     if failed:
         print('[REFUSED] git fetch failed:\n' + text.rstrip())
         return REFUSED
-    head, main = commit_of(root, 'HEAD'), commit_of(root, MAIN)
-    if head == main and not commit_of(root, 'MERGE_HEAD'):
+    head, main = commit_of(root, args.commit or 'HEAD'), commit_of(root, MAIN)
+    if not head or git(root, 'merge-base', '--is-ancestor', head, 'HEAD').returncode:
+        print('[REFUSED] %s is no commit that HEAD holds' % args.commit)
+        return REFUSED
+    if head == main and (args.commit or not commit_of(root, 'MERGE_HEAD')):
         print('push: %s is this commit already' % MAIN)
         return 0
-    reasons = why_not(root)
+    reasons = ([] if args.commit else ready(root)) or why_not(root, head)
     if reasons:
         print('[REFUSED] not pushed:')
         say(reasons, 1000)
         return REFUSED
-    count = out(root, 'rev-list', '--count', MAIN + '..HEAD').strip()
+    count = out(root, 'rev-list', '--count', MAIN + '..' + head).strip()
     if args.dry_run:
         print('push: %s commits would go to %s (%s..%s)' % (count, MAIN, main[:9], head[:9]))
         return 0
@@ -626,9 +751,11 @@ def main(argv=None, root=ROOT):
     p.add_argument('-p', '--preset', default=PRESETS)
     p.add_argument('--words')
     p.add_argument('--run', action='store_true')
+    p.add_argument('--again', action='store_true', help='also what a gate passed on these files')
     p.add_argument('-j', '--jobs', type=check.positive, default=4,
                    help='compilers at a time, for each preset')
     p = sub.add_parser('push')
+    p.add_argument('commit', nargs='?')
     p.add_argument('--dry-run', action='store_true')
     sub.add_parser('look')
     a = ap.parse_args(argv)

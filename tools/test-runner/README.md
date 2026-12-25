@@ -37,6 +37,8 @@ architectures use the system QEMU on `PATH`.
 |---|---|
 | `--expect RE` | a regex the output must contain (repeatable) |
 | `--forbid RE` | a regex the output must not match; `^` and `$` match at each line (repeatable) |
+| `--at-most RE=N` | the number that the one group of `RE` matches is at most `N`; no match fails (repeatable) |
+| `--icount` | `cortex-m`, `riscv32`: the guest's clock moves on by 1 ns for each instruction, so the times that it prints are instructions, the same in every run |
 | `--expect-status N` | the exit status that passes (33); `35` for an image expected to stop on an error |
 | `--timeout S` | seconds before the guest is killed (60); `vtr_qemu_test` passes its own less 5 s |
 | `--netdev SPEC` | a QEMU `-netdev` with id `n0`: virtio-net on x86-64 and `aarch64`, the board's NIC on a kernel image, or the backend of a `--device` |

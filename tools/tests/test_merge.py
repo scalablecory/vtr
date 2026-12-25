@@ -189,6 +189,37 @@ class Start(Fixture):
         self.assertEqual(self.run_it('start', 'work'), 1)
         self.assertIn('    PLAN.md\n', self.said)
 
+    RATCHET = 'tools/check-release/ratchet.json'
+    HELD = ('{\n  "_doc": ["held"],\n  "names": {"held": {\n    "a": ["1", "2", "3"],\n'
+            '    "b": ["4"],\n    "c": ["5"],\n    "d": ["6"]\n  }},\n  "size": {}\n}\n')
+
+    def ratchets(self, ours, theirs):
+        """`start` of a branch whose ratchet differs from main's: its exit status."""
+        self.write(self.RATCHET, self.HELD)
+        self.commit('ratchet')
+        self.branch({self.RATCHET: theirs}, regenerate=False)
+        self.write(self.RATCHET, ours)
+        self.commit('main')
+        return self.run_it('start', 'work')
+
+    def test_a_ratchet_both_sides_shrank_keeps_what_both_kept(self):
+        held = self.HELD
+        status = self.ratchets(held.replace('"1", ', '').replace('    "b": ["4"],\n', ''),
+                               held.replace(', "3"', '').replace(',\n    "d": ["6"]', ''))
+        self.assertEqual(status, 0, self.said)
+        self.assertIn('settled by what both sides kept: ' + self.RATCHET, self.said)
+        self.assertEqual(self.read(self.RATCHET), held.replace('"1", "2", "3"', '"2"').replace(
+            '    "b": ["4"],\n', '').replace(',\n    "d": ["6"]', ''))
+        self.assertEqual(self.git('ls-files', '-u'), '')
+        self.assertEqual(self.git('diff', '--name-only'), '')  # staged
+
+    def test_a_ratchet_that_one_side_rewrote_is_a_hand_s(self):
+        status = self.ratchets(self.HELD.replace('"4"', '"new"'),
+                               self.HELD.replace('    "b": ["4"],\n', ''))
+        self.assertEqual(status, 1)
+        self.assertIn('[CONFLICT]', self.said)
+        self.assertIn('<<<<<<<', self.read(self.RATCHET))
+
     def test_a_block_that_no_writer_here_writes_is_a_hand_s(self):
         self.write('other.md', page('other.md'))
         self.commit('other')
@@ -270,8 +301,9 @@ class Check(Fixture):
         self.commit('checks')
         self.git('push', '-q', 'origin', 'main')
 
-    def state(self):
-        return json.loads(self.read('build/merge/state.json'))
+    def kept(self):
+        """What is remembered of the files `check` ran on last."""
+        return list(json.loads(self.read('build/merge/state.json'))['checked'].values())[-1]
 
     def test_every_check_a_merge_can_break_runs_and_a_pass_is_kept(self):
         self.write('hand.md', 'two\n')
@@ -279,7 +311,7 @@ class Check(Fixture):
         for name in ('plan', 'docs', 'indexes', 'decisions', 'usage', 'boards', 'source-lint',
                      'lines'):
             self.assertIn('[ok] %s ' % name, self.said)
-        self.assertTrue(self.state()['check']['passed'])
+        self.assertTrue(self.kept())
 
     def test_one_that_fails_fails_it_and_that_is_kept(self):
         self.write('hand.md', 'two\n')
@@ -287,13 +319,13 @@ class Check(Fixture):
         self.write('build/fail', 'tools/boards.py')
         self.assertEqual(self.run_it('check'), 1)
         self.assertIn('[FAIL] boards', self.said)
-        self.assertFalse(self.state()['check']['passed'])
+        self.assertIs(self.kept(), False)
 
     def test_a_check_that_was_interrupted_is_no_pass(self):
         self.run_it('check')
         with mock.patch.object(merge.commit_checks, 'main', side_effect=KeyboardInterrupt):
             self.assertEqual(self.run_it('check'), 130)
-        self.assertFalse(self.state()['check']['passed'])
+        self.assertIs(self.kept(), False)
 
     def test_files_that_change_meanwhile_make_it_no_pass(self):
         def edit(*_):
@@ -301,7 +333,7 @@ class Check(Fixture):
             return 0
         with mock.patch.object(merge.commit_checks, 'main', side_effect=edit):
             self.assertEqual(self.run_it('check'), 1)
-        self.assertFalse(self.state()['check']['passed'])
+        self.assertIs(self.kept(), False)
 
     def look(self):
         return self.run_it('look'), self.said
@@ -349,7 +381,7 @@ class Tests(Fixture):
 
     def plan(self, components, words=()):
         commands, notes = merge.plan_tests(str(self.root), components, words, list(DIRS))
-        return [(p, ' '.join(o), n) for p, _, o, n in commands], notes
+        return [(p, ' '.join(o), len(chosen)) for p, _, o, chosen in commands], notes
 
     def test_a_word_goes_to_the_presets_that_have_tests_of_it(self):
         self.assertEqual(self.plan({'arena': 'libraries/core/arena'}), (
@@ -386,12 +418,18 @@ class Tests(Fixture):
         self.write('build/script', json.dumps(words))
 
     def results(self):
-        return json.loads(self.read('build/merge/state.json'))['tests']['results']
+        return list(json.loads(self.read('build/merge/state.json'))['tested'].values())[-1]
 
     def test_a_failure_is_shown_and_kept_and_a_rerun_replaces_it(self):
-        self.script(arena={'says': '[FAIL] test linux-clang arena_test (1.0 s)', 'status': 1})
+        more = ['    line %d' % i for i in range(30)]
+        self.script(arena={'says': '\n'.join([
+            '[ok] build', '[FAIL] test linux-clang arena_test (1.0 s)', *more, '[ok] late',
+            '    of late']), 'status': 1})
         self.assertEqual(self.run_it('tests', '--run', '--words', 'arena,x_test'), 1)
-        self.assertIn('    [FAIL] test linux-clang arena_test', self.said)
+        self.assertIn('    [FAIL] test linux-clang arena_test (1.0 s)\n    %s\n    log: ' % (
+            '\n    '.join(more)), self.said)  # whole, and nothing of what passed
+        self.assertRegex(self.said, r'(?m)^\[FAIL\] linux-clang arena: 2 tests, \d+ s$')
+        self.assertRegex(self.said, r'(?m)^\[ok\] windows-clang x_test: 1 tests, \d+ s$')
         self.assertIn('2 of 3 runs passed; FAILED: linux-clang arena', self.said)
         self.script()
         self.assertEqual(self.run_it('tests', '--run', '--words', 'arena'), 0, self.said)
@@ -416,12 +454,64 @@ class Tests(Fixture):
 
     def test_a_skip_known_here_is_no_failure(self):
         self.assertEqual(self.skip('no tool'), 0, self.said)
-        self.assertIn('skipped, as known here: arena_test: no tool here', self.said)
+        self.assertRegex(self.said, r'(?m)^\[ok\] linux-clang arena: .*; 1 skipped, as known here$')
+        self.assertIn('\nskipped, as known here:\n    linux-clang arena_test: no tool here\n',
+                      self.said)
         self.assertEqual(self.results(), {'linux-clang arena': 'known skips'})
 
     def test_another_skip_or_a_failure_beside_it_is_one(self):
         self.assertEqual(self.skip('no memory'), 1)
         self.assertEqual(self.skip('no tool', '\n[FAIL] test linux-clang late (1.0 s)'), 1)
+
+    def test_a_preset_that_is_built_already_refuses_and_none_is_built_twice(self):
+        self.assertEqual(self.run_it('tests', '--run', '--words', 'arena', '-p',
+                                     'linux-clang,linux-clang'), 0, self.said)
+        self.assertEqual(self.said.count('[ok] linux-clang arena'), 1)
+        locks, _ = merge.hold(str(self.root), ['linux-clang'])
+        self.assertEqual(self.run_it('tests', '--run', '--words', 'x_test'), 2)
+        self.assertIn('another tests --run in this checkout builds linux-clang\n', self.said)
+        self.assertEqual(self.run_it('tests', '--run', '--words', 'x_test', '-p',
+                                     'windows-clang'), 0, self.said)
+        locks[0].close()
+        self.assertEqual(self.run_it('tests', '--run', '--words', 'x_test'), 0, self.said)
+
+    def gate(self, tests, root=None):
+        """A gate of arena in the checkout `root` that passed `tests` on linux-clang."""
+        root = str(root or self.root)
+        tree = merge.gate_record.Tree(root, merge.components_of(root))
+        arena = 'libraries/core/arena'
+        merge.gate_record.record(tree, 'arena', arena, {'tests linux-clang +interop': {arena}},
+                                 tree, tests={'tests linux-clang +interop': tests})
+
+    def test_what_a_gate_passed_on_these_files_is_left_out(self):
+        self.gate(['arena_test'], self.branch({'libraries/core/arena/src/a.cpp': 'int a;\n'},
+                                              regenerate=False))
+        self.run_it('tests')
+        self.assertIn('[gated] linux-clang arena: 1 tests passed on these same files in the gate '
+                      'of worker\n', self.said)
+        self.assertIn('-p linux-clang --skip-missing late,web_arena  # 2\n', self.said)
+        self.run_it('tests', '--again')
+        self.assertIn('--like arena --component-set arena  # 3', self.said)
+        self.write('libraries/core/arena/src/a.cpp', 'int b;\n')
+        self.run_it('tests')
+        self.assertNotIn('[gated]', self.said)
+
+    def test_a_word_whose_every_test_a_gate_passed_does_not_run_and_holds_up_no_push(self):
+        self.gate(['arena_test', 'late', 'web_arena'])
+        self.script(arena={'status': 1})
+        self.assertEqual(self.run_it('tests', '--run'), 0, self.said)
+        self.assertEqual(self.results(), {'linux-clang arena': 'gated'})
+        self.assertIn('0 of 0 runs passed, 1 left out as gated', self.said)
+
+    def test_a_failure_here_is_not_taken_away_by_a_gate_elsewhere(self):
+        self.script(**{'arena': {'status': 1}})
+        self.run_it('tests', '--run')
+        self.assertEqual(self.results(), {'linux-clang arena': 'failed'})
+        self.gate(['arena_test', 'late', 'web_arena'])
+        self.script()
+        self.assertEqual(self.run_it('tests', '--run'), 0, self.said)
+        self.assertNotIn('[gated]', self.said)
+        self.assertEqual(self.results(), {'linux-clang arena': 'passed'})
 
     def test_an_interrupted_run_leaves_what_did_not_finish(self):
         self.script(arena={'waits': True})
@@ -446,8 +536,10 @@ class Push(Fixture):
         self.write(path, 'two\n')
         self.git('add', '-A')
         self.git('commit', '-q', '-m', 'lead', '-m', message)
-        merge.save(str(self.root), check={'files': merge.content(str(self.root)),
-                                          'passed': True})
+        self.checked(True)
+
+    def checked(self, passed):
+        merge.save(str(self.root), 'checked', merge.content(str(self.root)), passed)
 
     def remote(self):
         return self.git('rev-parse', 'main', cwd=self.dir / 'bare')
@@ -502,24 +594,67 @@ class Push(Fixture):
 
     def test_a_check_that_failed_or_ran_on_other_files_refuses(self):
         self.ready()
-        merge.save(str(self.root), check={'files': merge.content(str(self.root)),
-                                          'passed': False})
+        self.checked(False)
         self.refused('check did not pass')
-        merge.save(str(self.root), check={'files': 'others', 'passed': True})
+        self.checked(None)
+        merge.save(str(self.root), 'checked', 'others', True)
         self.refused('check has not run on these files')
+
+    def test_a_checked_commit_goes_while_newer_merges_stand_on_it(self):
+        self.ready()
+        first = self.git('rev-parse', 'HEAD')
+        self.write('later.cpp', 'x\n')
+        self.commit('later, unchecked')
+        self.write('hand.md', 'edited\n')
+        self.refused('the tree is not clean')
+        self.assertEqual(self.run_it('push', 'HEAD'), 2)
+        self.assertIn('check has not run on these files', self.said)
+        self.assertEqual(self.run_it('push', first[:10]), 0, self.said)
+        self.assertEqual(self.remote(), first)
+        self.assertIn('pushed 1 commits', self.said)
+        self.assertEqual(self.run_it('push', first), 0)
+        self.assertIn('this commit already', self.said)
+
+    def test_a_commit_that_head_does_not_hold_refuses(self):
+        self.ready()
+        commit = self.git('rev-parse', 'HEAD')
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        for name in (commit, 'nothing'):
+            self.assertEqual(self.run_it('push', name), 2)
+            self.assertIn('[REFUSED] %s is no commit that HEAD holds' % name, self.said)
+
+    def test_the_tests_of_an_older_commit_s_code_count_for_it(self):
+        self.ready(path='a.cpp')
+        first, code = self.git('rev-parse', 'HEAD'), merge.content(str(self.root), code=True)
+        merge.save(str(self.root), 'tested', code, {'linux-asan arena': 'failed'})
+        self.ready(path='b.cpp')
+        merge.save(str(self.root), 'tested', merge.content(str(self.root), code=True),
+                   {'linux-asan arena': 'gated'})
+        self.assertEqual(self.run_it('push', first), 2)
+        self.assertIn('tests: linux-asan arena: failed', self.said)
+        self.assertEqual(self.run_it('push', '--dry-run'), 0, self.said)
+
+    def test_the_oldest_states_are_forgotten(self):
+        for i in range(merge.KEPT + 1):
+            merge.save(str(self.root), 'checked', str(i), True)
+        merge.save(str(self.root), 'checked', '1', False)  # again, so it is the newest
+        merge.save(str(self.root), 'checked', 'new', True)
+        known = merge.load(str(self.root))['checked']
+        self.assertEqual((len(known), known['1']), (merge.KEPT, False))
+        self.assertNotIn('2', known)
 
     def test_a_failed_or_unfinished_test_refuses_until_the_code_changes(self):
         self.ready(path='a.cpp')
         code = merge.content(str(self.root), code=True)
         for result in ('failed', 'not finished'):
-            merge.save(str(self.root), tests={'code': code, 'results': {
-                'linux-asan arena': result, 'linux-asan x': 'known skips'}})
+            merge.save(str(self.root), 'tested', code, {
+                'linux-asan arena': result, 'linux-asan x': 'known skips'})
             self.refused('tests: linux-asan arena: ' + result)
             self.assertNotIn('asan x', self.said)
         # A document does not take the failure away.
         self.ready(path='notes.md')
         self.refused('tests: linux-asan arena')
-        merge.save(str(self.root), tests={})
+        merge.save(str(self.root), 'tested', code, None)
         self.assertEqual(self.run_it('push'), 0, self.said)
         self.assertIn('[note] no test has run on this code', self.said)
 

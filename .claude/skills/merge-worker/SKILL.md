@@ -403,12 +403,14 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 - `tools/merge.py check` (30 s): every check of the tree that needs no build.
 - `tools/merge.py tests --run`: the tests of what differs from origin/main, on the presets
-  that have them; without `--run` it prints the commands.
+  that have them, but for those that a gate passed on the same files in a worktree of this
+  repository; without `--run` it prints the commands.
 - `tools/ci.sh deps` still runs. It reconfigures itself when the build manifest is stale
   (about 75 s), and runs every tool test.
-- A conflict in a ratchet file (`tools/lint/ratchet.json`, `tools/size/exceptions.json`,
-  `tools/check-release/ratchet.json`, `tools/check-deps/*.json`): take main's side, then
-  run the tool's `--prune` on the merged tree. Never hand-merge entries.
+- A conflict in a ratchet file that `merge.py start` leaves (`tools/lint/ratchet.json` and
+  `tools/check-release/ratchet.json` when a side added entries,
+  `tools/size/exceptions.json`, `tools/check-deps/*.json`): take main's side, then run the
+  tool's `--prune` on the merged tree. Never hand-merge entries.
 - `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
 - When the merge joined two branches that both changed code (a conflict, or main moved
   under the worker), `tools/mutate.py --since HEAD^2 --quiet` reruns every entry whose
@@ -453,8 +455,9 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 - **Push main** once the checks pass (the owner, 2026-12-15): `tools/merge.py push`, after
   each worker merge, each self-review merge and the lead's own commits that follow. It
   pushes only to `main`, never with force, and refuses when `merge.py check` or a test of
-  `merge.py tests --run` did not pass on these files, or origin moved (merge
-  `origin/main` with `start`, check, push).
+  `merge.py tests --run` did not pass on these files, or origin moved (merge `origin/main`
+  with `start`, check, push). `push COMMIT` pushes one that was checked while newer merges
+  stand on top.
   - It does not know of `ci.sh deps`, `outer` or `readme_image.py`: join it to them by
     their own exit status, never a pipe's (`tools/ci.sh deps > LOG 2>&1 &&
     tools/merge.py push`). When `git status -sb` says `ahead` before a new chain, find out
