@@ -10,8 +10,8 @@
 
 namespace vtr::web_host {
 
-// A lookup's status as the log shows it.
-[[nodiscard]] constexpr std::string_view describe(dns::status code) noexcept {
+// A lookup's status as the log shows it (shorter than dns::describe's, for a line's state).
+[[nodiscard]] constexpr std::string_view lookup_text(dns::status code) noexcept {
   switch (code) {
   case dns::status::ok:
     return "no address";

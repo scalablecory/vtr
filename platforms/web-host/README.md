@@ -488,7 +488,7 @@ an image on this host for a file that calls `run_services` itself.
   categories).
 - `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`,
   `web::event_log`, `web::event_log_levels`, and `event_config`.
-- `common/include/vtr/web_host/event_text.hpp`: `describe` (a lookup's status) and
+- `common/include/vtr/web_host/event_text.hpp`: `lookup_text` (a lookup's status) and
   `utc_text`, texts the event log writes.
 - `common/include/vtr/web_host/display_out.hpp`: `display_out`, the display's sink in a
   host's fan-out: each record and each change of the lines' UTC offset, with its instant.

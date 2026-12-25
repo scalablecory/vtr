@@ -316,9 +316,9 @@ public:
       for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(i));
     } else if (answer.code == dns::status::no_data) {
-      op.template done<"{type} {name}: {answer}">(kind, asked, describe(answer.code));
+      op.template done<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     } else {
-      op.template failed<"{type} {name}: {answer}">(kind, asked, describe(answer.code));
+      op.template failed<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
