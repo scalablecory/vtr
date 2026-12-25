@@ -75,9 +75,41 @@ def run_folder(browser):
             print('browser: could not delete ' + folder)
 
 
-def command(browser, inside, url, shot, size, screen=None):
+class Tools:
+    """The debugging port of one visit, for a page that asks its own browser what a screen
+    reader gets (tree.js). Such a browser does not end by itself: the visit ends when DONE() is
+    true, or when REACHED() is not after a while, since the browser then found nobody."""
+
+    def __init__(self, reached, done, patience=10):
+        self.reached = reached
+        self.done = done
+        self.patience = patience
+        self.folder = None  # of the visit
+
+    def address(self):
+        """Where the port listens, or None as long as the browser has not said so."""
+        try:
+            with open(os.path.join(self.folder, 'profile', 'DevToolsActivePort'),
+                      encoding='utf-8') as f:
+                port, path = f.read().split()
+        except (OSError, TypeError, ValueError):
+            return None
+        return 'ws://127.0.0.1:%s%s' % (port, path)
+
+    def wait(self, run, timeout):
+        """True when RUN, the browser, ended or the page is done; False after TIMEOUT."""
+        begun = time.monotonic()
+        while run.poll() is None and not self.done():
+            spent = time.monotonic() - begun
+            if spent > timeout or (spent > self.patience and not self.reached()):
+                return False
+            time.sleep(0.05)
+        return True
+
+
+def command(browser, inside, url, shot, size, screen=None, tools=None):
     """The command line that opens URL, with its files in INSIDE, the folder's name to the
-    browser."""
+    browser. With TOOLS its debugging port is open to this machine and to URL's site alone."""
     slash = '\\' if browser == 'edge' else '/'
     # The shell's sandbox needs rights that a container's user lacks; it opens our pages only.
     argv = [EDGE] if browser == 'edge' else [browser, '--no-sandbox']
@@ -85,23 +117,32 @@ def command(browser, inside, url, shot, size, screen=None):
              '--window-size=%d,%d' % size]
     if screen:
         argv.append('--force-color-profile=' + SCREENS[screen])
-    # Either ends the browser when the page has loaded.
+    if tools:
+        site = '/'.join(url.split('/')[:3])
+        return [*argv, '--remote-debugging-port=0', '--remote-allow-origins=' + site, url]
+    # Either ends the browser when the page has loaded, and hangs beside a debugging port.
     argv.append('--screenshot=' + inside + slash + 'shot.png' if shot else '--dump-dom')
     return [*argv, url]
 
 
-def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None):
+def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None, tools=None):
     """Opens URL and returns True when the page has loaded, or False after TIMEOUT seconds, with
     the browser ended. With SHOT, a path, writes a picture of the page there. SCREEN, a key of
-    SCREENS, is what the browser takes its screen for."""
+    SCREENS, is what the browser takes its screen for. With TOOLS, a Tools, the visit ends as
+    that says, and there is no picture."""
     with run_folder(browser) as folder:
         inside = said_by(['wslpath', '-w', folder]) if browser == 'edge' else folder
-        run = subprocess.Popen(command(browser, inside, url, shot, size, screen), cwd=folder,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        if tools:
+            tools.folder = folder
+        run = subprocess.Popen(command(browser, inside, url, shot, size, screen, tools),
+                               cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         try:
-            run.wait(timeout)
-            ended = True
+            if tools:
+                ended = tools.wait(run, timeout)
+            else:
+                run.wait(timeout)
+                ended = True
         except subprocess.TimeoutExpired:
             ended = False
         finally:

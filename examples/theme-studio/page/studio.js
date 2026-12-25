@@ -143,8 +143,12 @@ function go(from, to) {
   drawUndo();
 }
 function drawUndo() {
+  const was = document.activeElement;
   $("undo").disabled = done.length < 2;
   $("redo").disabled = undone.length === 0;
+  // The keyboard does not stay on a button that has nothing more to do.
+  if (was === $("undo") && was.disabled) $("redo").focus();
+  if (was === $("redo") && was.disabled) $("undo").focus();
 }
 
 function notice(text) {
@@ -326,7 +330,7 @@ function rebuild(place, key, build, built = () => {}) {
   built();
   if (focused === null) return;
   const again = [...place.querySelectorAll("[data-at]")];
-  (again.find((each) => each.dataset.at === focused) ?? again[0])?.focus();
+  (again.find((each) => each.dataset.at === focused) ?? again[0] ?? place).focus();
 }
 
 function drawChips(given) {
@@ -395,7 +399,9 @@ function drawRole() {
     paint($("shades").children[i].querySelector("i"), module.ask("color_of", role, formOf(target)));
   });
   const inForms = target.form === 2 ? [0, 1] : [target.form];
-  $("take-back").disabled = !inForms.some((form) => module.tell("is_given", target.role, form));
+  const nothing = !inForms.some((form) => module.tell("is_given", target.role, form));
+  if (nothing && document.activeElement === $("take-back")) $("shades").querySelector("[aria-pressed=true]").focus();
+  $("take-back").disabled = nothing;
 }
 
 function drawRecipe() {
@@ -460,11 +466,15 @@ function drawPreviews() {
     form.querySelector(".top small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
-  document.querySelectorAll(".chosen").forEach((each) => each.classList.remove("chosen"));
+  document.querySelectorAll(".chosen").forEach((each) => {
+    each.classList.remove("chosen");
+    each.setAttribute("aria-pressed", false);
+  });
   if (target.kind === "role") {
     for (const form of target.form === 2 ? [0, 1] : [target.form]) {
       const at = part?.closest("[data-form]") === forms[form] ? part : partFor(form, target.role);
       at?.classList.add("chosen");
+      at?.setAttribute("aria-pressed", true);
     }
   }
   const charted = module.call("charted");
@@ -487,7 +497,7 @@ function select(tab, selected) {
 // ---- the notes
 
 function markOf(group) {
-  return make("button", { type: "button", class: `mark w${group.weight}`, "aria-label": group.says },
+  return make("button", { type: "button", class: `mark w${group.weight}`, "aria-label": group.says, "aria-haspopup": "dialog" },
     group.weight === 0 ? "i" : "!");
 }
 function drawNotes() {
@@ -510,7 +520,7 @@ function drawNotes() {
   rebuild($("notes"), JSON.stringify([groups]), () => groups.map((group, i) => {
     const more = group.more ? ` And ${group.more} more like it.` : "";
     const mark = make("span", { class: `mark w${group.weight}`, "aria-hidden": "true" }, group.weight === 0 ? "i" : "!");
-    const button = make("button", { type: "button", "data-at": i }, mark,
+    const button = make("button", { type: "button", "data-at": i, "aria-haspopup": "dialog" }, mark,
       make("span", {}, group.says, make("small", {}, `In the ${formNames[group.form]} form. ${group.numbers}${more}`)));
     button.onclick = () => openNote(group, button);
     return make("li", {}, button);
@@ -590,7 +600,7 @@ function openNote(group, from) {
 // Opens a box below what was pressed, or above it, inside the window.
 function openAt(over, from) {
   const box = from.getBoundingClientRect();
-  over.showPopover();
+  over.showPopover({ source: from }); // the Tab key then goes on from there
   const room = document.documentElement.clientWidth - over.offsetWidth - 12;
   const below = box.bottom + 8 + over.offsetHeight < innerHeight;
   over.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
@@ -749,6 +759,7 @@ function tabs(id, chosen) {
 function choosePart(at, form) {
   const roles = at.dataset.roles?.split(" ") ?? [at.dataset.surface];
   keepInSight(at, () => aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null));
+  $("told").textContent = `${words.get(roles[0])}, ${formNames[form]}: the color field and the sliders change it now.`;
 }
 
 function listen() {
@@ -905,6 +916,14 @@ function listen() {
     later();
   };
 
+  // The button itself opens and closes the guide (index.html); it stands below that button.
+  $("guide").onbeforetoggle = (event) => {
+    if (event.newState !== "open") return;
+    const box = $("how").getBoundingClientRect(), wide = document.documentElement.clientWidth;
+    $("guide").style.left = `${Math.max(12, Math.min(box.left, wide - 12 - Math.min(440, wide - 24)))}px`;
+    $("guide").style.top = `${box.bottom + 8}px`;
+    $("guide").style.setProperty("--top", `${box.bottom + 8}px`);
+  };
   $("copy").onclick = copy;
   $("paste").onclick = () => {
     $("paste-why").hidden = true;

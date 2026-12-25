@@ -14,6 +14,7 @@
 <main id="studio" hidden>
 <header>
   <h1>Theme studio</h1>
+  <button type="button" class="how" id="how" popovertarget="guide" aria-haspopup="dialog">How this works</button>
   <p>Drag to your color. The rest of the theme follows, in light and in dark.</p>
   <button type="button" class="quiet" id="undo" aria-keyshortcuts="Control+Z">Undo</button>
   <button type="button" class="quiet" id="redo" aria-keyshortcuts="Control+Shift+Z">Redo</button>
@@ -42,7 +43,7 @@
     <div class="sliders">
       <label class="in-field"><span>Hue</span><input type="range" id="hue" min="0" max="100" step="0.01"></label>
       <label class="in-field"><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
-      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="field-end"><small>on to the very strongest</small></i><i class="gamut-end" id="end-0" hidden><small>sRGB ends here</small></i><i class="gamut-end" id="end-1" hidden><small>P3 ends here</small></i></b></label>
+      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="field-end" aria-hidden="true"><small>on to the very strongest</small></i><i class="gamut-end" id="end-0" aria-hidden="true" hidden><small>sRGB ends here</small></i><i class="gamut-end" id="end-1" aria-hidden="true" hidden><small>P3 ends here</small></i></b></label>
     </div>
   </div>
   </div>
@@ -105,15 +106,15 @@
         <button type="button" role="tab" id="tab-cpp" aria-controls="output" data-output="cpp">C++</button>
         <button type="button" role="tab" id="tab-css" aria-controls="output" data-output="css">CSS</button>
       </div>
-      <button type="button" class="not-yet" id="not-yet" hidden>Does not compile yet</button>
+      <button type="button" class="not-yet" id="not-yet" aria-haspopup="dialog" hidden>Does not compile yet</button>
       <button type="button" class="quiet" id="paste" aria-haspopup="dialog">Paste</button>
       <button type="button" class="main" id="copy">Copy</button>
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
-    <label class="pin" id="pin-row"><input type="checkbox" id="pin"><span>Keep exactly these colors <small>If a later vtr would choose others, your build tells you.</small></span></label>
-    <label class="pin" id="oklch-row" hidden><input type="checkbox" id="oklch"><span>Finer than hex: oklch() <small>The same colors before they are rounded to 24 bits. Most screens show no difference; a 10-bit screen or a gradient has more to work with. Browsers since 2023 know it.</small></span></label>
-    <label class="pin" id="pixel-row" hidden><input type="checkbox" id="pixel"><span>With a wide pixel <small>Edge shows wide colors in full only on a page with a wide picture; this adds one of a pixel, which nobody sees.</small></span></label>
-    <label class="pin" id="hdr-row" hidden><input type="checkbox" id="hdr"><span>Rec. 2020 colors on HDR screens, too <small>Such monitors say that they have P3 alone. What one cannot show it cuts, which can turn a hue.</small></span></label>
+    <label class="pin" id="pin-row"><input type="checkbox" id="pin" aria-labelledby="pin-name" aria-describedby="pin-why"><span><span id="pin-name">Keep exactly these colors</span> <small id="pin-why">If a later vtr would choose others, your build tells you.</small></span></label>
+    <label class="pin" id="oklch-row" hidden><input type="checkbox" id="oklch" aria-labelledby="oklch-name" aria-describedby="oklch-why"><span><span id="oklch-name">Finer than hex: oklch()</span> <small id="oklch-why">The same colors before they are rounded to 24 bits. Most screens show no difference; a 10-bit screen or a gradient has more to work with. Browsers since 2023 know it.</small></span></label>
+    <label class="pin" id="pixel-row" hidden><input type="checkbox" id="pixel" aria-labelledby="pixel-name" aria-describedby="pixel-why"><span><span id="pixel-name">With a wide pixel</span> <small id="pixel-why">Edge shows wide colors in full only on a page with a wide picture; this adds one of a pixel, which nobody sees.</small></span></label>
+    <label class="pin" id="hdr-row" hidden><input type="checkbox" id="hdr" aria-labelledby="hdr-name" aria-describedby="hdr-why"><span><span id="hdr-name">Rec. 2020 colors on HDR screens, too</span> <small id="hdr-why">Such monitors say that they have P3 alone. What one cannot show it cuts, which can turn a hue.</small></span></label>
   </section>
   <section class="notes" aria-labelledby="notes-title">
     <h2 id="notes-title"></h2>
@@ -127,6 +128,12 @@
 </div>
 </main>
 <p class="unseen" id="told" role="status"></p>
+<div id="guide" class="over" popover role="dialog" aria-labelledby="guide-title">
+  <h2 id="guide-title" tabindex="-1" autofocus>How this works</h2>
+  <p><b>Start with one color.</b> Drag in the field, or type a color that you have, like <code>#6d28d9</code>. The rest of the theme follows: backgrounds, text, buttons and status colors, in light and in dark. To give a part a color of its own, click it in the preview.</p>
+  <p><b>Look at the marks.</b> A &ldquo;!&rdquo; stands where something is hard to read or to tell apart, an &ldquo;i&rdquo; where something is good to know. Click a mark: it shows the two colors and ways to fix it.</p>
+  <p><b>Take it with you.</b> The C++ tab: copy it into your program, and <code>colors[theme::roles::accent]</code> is then the color of your main button, light and dark. The CSS tab has the same theme for a web page. The address of this page holds your theme, too: keep it or send it.</p>
+</div>
 <div id="say" class="over" popover role="dialog" aria-labelledby="say-words"></div>
 <div id="paste-box" class="over" popover role="dialog" aria-labelledby="paste-title">
   <h2 id="paste-title">Paste a snippet from this studio</h2>
