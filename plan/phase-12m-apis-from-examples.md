@@ -2847,8 +2847,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       the card in one type.
       Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
       public headers, with one card type.
-      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
-        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+      - [x] `sd::card` says `not_connected` where nobody answers CMD8 and ACMD41, no longer
+            `unsupported`, so an empty slot without card detect is called one.
+      - `inline const char* why(vtr::io::error e) {` breaks 2: wanted
         `describe(met.error())`, the shared item on errors.
       - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
         `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag. It hands out
