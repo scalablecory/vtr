@@ -2,24 +2,26 @@
 //
 //   const auto got = co_await io::within(time, time::milliseconds(100),
 //                                        [&](auto stop) { return line.wait_level(false, stop); });
+//   const bool opened = co_await io::within(ex, time::seconds(5),
+//                                           [&](auto stop) { return open_valve(ex, 2, stop); });
 //
-// When the limit ends the call, its error is `timed_out` where the call says `canceled`. A
-// second form takes the program's own token as well, and whichever came first gives the
-// name: `canceled` stays what the program asked for.
+// The await gives what the call gave: a false or an empty std::optional when the time was
+// up, or an error, which is `timed_out` where the call says `canceled`. A second form takes
+// the program's own token as well, and whichever came first gives the name: `canceled` stays
+// what the program asked for. For a call that returns nothing, as a
+// task<void> does, the await gives a bool: true when it ended without having been asked.
 //
 // The limit counts from the call to `within`, whose result is awaited at once. It asks the
-// call to stop, as every cancellation does, and the call ends when it has: a call that
-// ignores its token is not cut short, and one that finished in spite of the limit gives what
-// it has. A limit of zero or less starts the call and asks at the executor's next turn.
+// call to stop, as every cancellation does, and the call ends when it has. So the limit is
+// as good as the slowest thing in the call: one that ignores its token is not cut short, and
+// one that finished in spite of the limit gives what it has. A limit of zero or less starts
+// the call and asks at the executor's next turn.
 //
-// Where the error is found: in a std::expected; in what holds one, or a code of its own,
-// through a function beside the type, found by argument-dependent lookup, that returns a
-// reference to it:
-//
-//   inline status& outcome_of(result& answer) noexcept { return answer.code; }
-//
-// The code's enumeration has `canceled` and `timed_out`. A result without either does not
-// compile, with a sentence that says what is missing. What the call throws passes through.
+// The result must be able to say that the time was up (vtr/io/no.hpp): a bool, a
+// std::optional, a std::expected, or a code with `canceled` and `timed_out`, its own or what
+// outcome_of finds in it. Another does not compile, with a sentence that says what is
+// missing. A false does not say why; where the caller has to know, return a
+// std::optional<bool>. What the call throws passes through.
 //
 // Nothing is allocated and there is no frame of its own: the awaiter holds the call's, a
 // deadline of the timer service and a cancel_source. A task that is the call has a frame, as
@@ -31,17 +33,11 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/io/cancel.hpp>
-#include <vtr/io/completion.hpp>
+#include <vtr/io/no.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::io {
-
-// A completion's outcome is its status.
-template <class T>
-constexpr outcome<T>& outcome_of(completion<T>& done) noexcept {
-  return done.status;
-}
 
 namespace detail {
 
@@ -69,41 +65,6 @@ private:
   }
   cancel_source source_;
   bool stopped_ = false; // the program's token came before the limit
-};
-
-template <class R>
-concept holds_expected = requires(R& r) {
-  typename R::unexpected_type;
-  { r.has_value() } -> std::same_as<bool>;
-  { r.error() } -> std::same_as<typename R::error_type&>;
-};
-template <class R>
-concept names_outcome = requires(R& r) {
-  outcome_of(r);
-  requires std::is_lvalue_reference_v<decltype(outcome_of(r))>;
-};
-
-// The type of the code that says how a call ended; void when there is none to be found.
-template <class R>
-struct outcome_code {
-  using type = void;
-};
-template <class R>
-  requires std::is_enum_v<R>
-struct outcome_code<R> {
-  using type = R;
-};
-template <holds_expected R>
-struct outcome_code<R> : outcome_code<typename R::error_type> {};
-template <class R>
-  requires(!holds_expected<R> && !std::is_enum_v<R> && names_outcome<R>)
-struct outcome_code<R>
-    : outcome_code<std::remove_cvref_t<decltype(outcome_of(std::declval<R&>()))>> {};
-
-template <class E>
-concept names_limit = requires {
-  { E::canceled } -> std::convertible_to<E>;
-  { E::timed_out } -> std::convertible_to<E>;
 };
 
 // `canceled` becomes `timed_out`; anything else stays.
@@ -152,9 +113,10 @@ class [[nodiscard]] within_awaiter {
   using result_type =
       std::remove_cvref_t<decltype(std::declval<call_type&>().awaiter().await_resume())>;
   using code_type = typename detail::outcome_code<result_type>::type;
-  static_assert(!std::is_void_v<code_type>,
-                "io::within finds no error in what this call returns, so it could not say that "
-                "the time was up: return a std::expected, or write outcome_of(result&) beside "
+  static_assert(std::is_void_v<result_type> || !std::is_void_v<code_type> ||
+                    can_say_no<result_type>,
+                "io::within: what this call returns cannot say that the time was up: return a "
+                "std::optional of it or a std::expected, or write outcome_of(result&) beside "
                 "the type, which returns a reference to its code");
   static_assert(std::is_void_v<code_type> || detail::names_limit<code_type>,
                 "io::within needs `canceled` and `timed_out` in this call's error enumeration");
@@ -174,11 +136,17 @@ public:
       noexcept(std::declval<call_type&>().awaiter().await_suspend(waiter))) {
     return call_.awaiter().await_suspend(waiter);
   }
-  result_type await_resume() {
-    result_type result = call_.awaiter().await_resume();
-    if (asked_.limit_came_first())
-      detail::name_limit(result);
-    return result;
+  auto await_resume() {
+    if constexpr (std::is_void_v<result_type>) {
+      call_.awaiter().await_resume();
+      return !asked_.source().requested();
+    } else {
+      result_type result = call_.awaiter().await_resume();
+      if constexpr (!std::is_void_v<code_type>)
+        if (asked_.limit_came_first())
+          detail::name_limit(result);
+      return result;
+    }
   }
 
 private:

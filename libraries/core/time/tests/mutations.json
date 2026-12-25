@@ -1,4 +1,12 @@
 [
+ {"file": "libraries/core/time/include/vtr/time/timer_heap.hpp", "from": "  timer_node(const timer_node&) = delete;", "to": "  timer_node(const timer_node&) = default;", "test": "time_test", "filter": "a node is neither copied", "why": "a node, whose links others point at, cannot be copied or moved into a new one"},
+ {"file": "libraries/core/time/include/vtr/time/timer_heap.hpp", "from": "  timer_node& operator=(const timer_node&) = delete;", "to": "  timer_node& operator=(const timer_node&) = default;", "test": "time_test", "filter": "a node is neither copied", "why": "a node cannot be assigned another's links"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "  duration operator*(F) const = delete;", "to": "  duration operator*(F) const;", "test": "time_test", "filter": "a floating value is no count", "why": "a duration is not scaled by a floating value"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "  duration operator/(F) const = delete;", "to": "  duration operator/(F) const;", "test": "time_test", "filter": "a floating value is no count", "why": "a duration is not divided by a floating value"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration nanoseconds(F) = delete;", "to": "duration nanoseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of nanoseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration microseconds(F) = delete;", "to": "duration microseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of microseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration milliseconds(F) = delete;", "to": "duration milliseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of milliseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration seconds(F) = delete;", "to": "duration seconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of seconds"},
  {
   "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
   "from": "if (n.prev_->child_ == &n)",
@@ -71,5 +79,12 @@
   "test": "time_test",
   "filter": "clock_ref reads the clock it refers to",
   "why": "a clock's now() must be noexcept (decision 0096 item 15): one that may throw is not a clock"
- }
+ },
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration minutes(F) = delete;", "to": "duration minutes(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of minutes"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration hours(F) = delete;", "to": "duration hours(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of hours"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "{ return seconds(3600) * count; }", "to": "{ return seconds(360) * count; }", "test": "time_test", "filter": "unit constructors", "why": "an hour has 3600 seconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "  return time::detail::whole(n, time::microseconds(1));", "to": "  return time::detail::whole(n, time::milliseconds(1));", "test": "time_test", "filter": "a literal is a whole number", "why": "each literal has its own unit"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "    this_time_is_too_long();\n", "to": "    (void)&this_time_is_too_long;\n", "test": "time_literals_refused_1", "why": "a literal beyond a duration's range does not compile"},
+ {"file": "libraries/core/time/src/system_clock.cpp", "from": "    if (left <= duration::zero())\n      return;", "to": "    if (left <= duration::zero() || left < seconds(1))\n      return;", "test": "time_system_clock_test", "filter": "sleeps until a moment", "why": "the clock sleeps until the moment, not less"},
+ {"file": "libraries/core/time/src/system_clock.cpp", "from": "std::chrono::steady_clock::now().time_since_epoch()", "to": "std::chrono::system_clock::now().time_since_epoch()", "test": "time_system_clock_test", "filter": "tells steady_clock's time", "why": "the clock is the steady one, whose epoch the kernel's deadlines share"}
 ]

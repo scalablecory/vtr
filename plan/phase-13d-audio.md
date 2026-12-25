@@ -51,7 +51,11 @@ The order is the close-out's ("Limitations and recommended order of further work
       decimation and delay as separate components, and must oversample the detector,
       the gain calculation and the wet correction. Its latency, startup and drain, and
       storage are queried. Dry and wet paths, and transitioning banks, stay aligned.
-      Choose the factor from measurements. Not an approved deferral.
+      Choose the factor from measurements. Not an approved deferral. The filter
+      component's first users are the loops of `audio-meter` (`loudness.hpp`,
+      `true_peak.hpp`) and `signal-resample`, with their reference tests; what the three
+      share and where they differ is in the self-review
+      `plan/self-reviews/2026-12-24-12m-audio.md`, at its end.
 - [ ] Specify support across 10 to 192 kHz: coefficient generation and behaviour near
       Nyquist. Float32 I/O, binary64 internals, invalid samples and fractional rates are
       tested for the current components; rate-changing composition and the alias gap
@@ -192,6 +196,106 @@ The order is the close-out's ("Limitations and recommended order of further work
 - [ ] F0 and F3: the target's identity and calibration (SF-05, HZ-01, HZ-04, HZ-05).
       Needs a ZO unit's behaviour or bill of materials, or calibrated captures. Exact
       hardware fidelity is unproven.
+
+## 6. Contour in Windows' own audio path
+
+The owner (2026-12-25): "add to the plan: the contour library as an EFX CAPX APO". What
+follows is Claude's reading and plan for it.
+
+An audio processing object (APO) is a COM object in a DLL that Windows' audio engine loads
+and calls for each block. An EFX, an endpoint effect, works on the finished mix of one
+output, so a listener hears `contour` on all that the machine plays there. CAPX is the
+Windows 11 set of APO interfaces (build 22000 and later): settings, notifications,
+threading and logging. Facts below without a mark are from Microsoft's pages, read
+2026-12-25: [architecture](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-processing-object-architecture),
+[implementing](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/implementing-audio-processing-objects),
+[Windows 11 APIs](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/windows-11-apis-for-audio-processing-objects).
+
+Two parts, so that the second effect costs a page of code: a library in `hal/windows/`
+that makes an APO of any chain of `audio`, and the product, a DLL with `contour::enhancer`
+in it. It belongs to the Windows PC's lead. The software needs no driver, and is worked on
+since 2026-12-25, ahead of M18 (the owner: "it can likely be worked on independently. lets
+start a background task working on it right now."); what installs into Windows waits for
+the owner.
+
+- [ ] A decision record first, with the questions that the pages leave open:
+      - How it gets onto an output that has another vendor's driver. Microsoft describes
+        one way, an extension INF beside the driver, and says that an APO is registered for
+        each driver and not globally. Equalizer APO works on other vendors' outputs (from
+        general knowledge, not looked up); how, and what breaks on Windows 11, is to be
+        read up. `PKEY_CompositeFX_EndpointEffectClsid` holds several EFX on one output
+        (since Windows 10 1803); a pack of ours may still take the place of the vendor's.
+      - What the audio engine's process accepts: which signature a DLL needs, and what
+        stops working (protected content) without one.
+      - What passes an EFX by. It is applied to raw streams too; exclusive mode and
+        hardware offload are not in the pages that were read.
+      - Which headers and import libraries the `windows-clang` toolchain has. The
+        interfaces are implemented here, not taken from Microsoft's sample base class.
+      - [x] Written as a proposal: decision 0254, with the lead's changes of 2026-12-25.
+      - [ ] What reading could not settle, and the virtual machine must: whether Windows
+            takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
+            and which signature the engine asks for. The record has the experiment as a
+            list of steps, and what we do in each outcome.
+- [ ] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
+      operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
+      with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
+      `IAudioProcessingObjectConfiguration`, `IAudioProcessingObjectRT`,
+      `IAudioSystemEffects3` and `IAudioProcessingObjectNotifications`, with the class
+      factory. What holds:
+      - The real-time call takes no lock, allocates nothing, waits for nothing and touches
+        no pageable memory, code included. The chain's storage is taken when the format is
+        locked. `contour` allocates nothing already.
+      - No exception leaves a COM method: a failure is an `HRESULT`, and an audio thread
+        that cannot go on passes the sound through unchanged. Windows turns effects off for
+        an output after ten failures, so a refusal is told apart from a fault.
+      - Float32 at the engine's rate, with the channel counts and rates that the chain
+        takes. Another rate or more channels pass through unchanged, and the effect shows
+        as off and says why: a refusal would count towards the ten failures, which turn
+        the vendor's effects off too (decision 0254 item 7).
+      - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
+        end of a tail are reported as the engine expects.
+      - [ ] What the adversarial review of 2026-12-25 found (`AEW-01` to `09` and `12` to
+            `16` in `plan/reviews/2026-12-25-audio-effect-windows.md`), before the virtual
+            machine: until then the first statement above is not met (the effect's object is
+            on the unlocked heap), and the DLL has a manifest, with which Windows refuses it.
+      - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
+            reference is not known.
+      - [ ] An effect that began with a setting that it cannot have stays off until the
+            output starts anew, also when the knob is turned back.
+- [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
+      that they last over a restart, and turned while music plays without a click, by the
+      chain's own ramps. On and off through `IAudioSystemEffects3`, by which Windows can
+      show the effect. A boost can go over full scale: decide with a measurement whether
+      `audio`'s limiter ends the chain by default. A window with the knobs is a later item;
+      a command-line program that sets them comes first.
+      - [x] The knobs, the strength, on and off, from the store's interface to the audio
+            thread, and `settings<Effect>` for a program, against a store of the test's.
+      - [ ] `default_output()`, which gives a program the store of a real output, and
+            whether a program without administrator rights may write there.
+      - [ ] The command-line program.
+      - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
+- [ ] Tests that need no installed driver: `testing::engine`, which loads the DLL
+      and calls it as the audio engine does (formats asked and refused, lock, blocks of
+      every size, silence, settings changed between blocks, unlock, release in any order),
+      with a trap for every call to Windows on the audio call, and its output equal to the
+      bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [ ] The trap sees the calls that the DLL imports, and not one through an interface
+            of the engine; two buffers, invalid blocks and time stamps are not watched
+            (`AEW-10`, `AEW-11`).
+      - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
+            their numbers in the READMEs, with those of Contour's block.
+- [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
+      real one: install, hear or record the difference, turn it off, remove it, and find
+      the output as it was. The removal is written and tested before the installation.
+- [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
+      - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
+      - [ ] The listener's, with the program that installs.
+
+**The owner's:** a try on their own PC (it changes how that PC plays sound, needs
+administrator rights, and is only for after the virtual machine); Microsoft's signature,
+without which it may run on nobody's normal Windows, theirs included, or for their own PC
+one of the two ways around it with what each costs (decision 0254, risk 1); and how it
+sounds.
 
 ## The owner's part (from phase 15)
 

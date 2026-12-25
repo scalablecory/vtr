@@ -187,6 +187,26 @@ class CommandLine(unittest.TestCase):
             status = cli.main(DOC, list(args), str(ROOT))
         return out.getvalue(), status
 
+    def test_the_summary_of_a_quiet_run_is_its_last_line(self):
+        self.assertIsNone(cli.progress(['killed', 'survived'], 2, 60))
+        self.assertEqual(cli.progress(['killed', 'expected'], 3, 61),
+                         'mutate: 2 of 3 entries done after 1 min')
+
+    def test_a_quiet_run_says_how_far_it_is(self):
+        self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),
+                     entry(file=self.file, why='slow', cmd='grep -q alpha %s || '
+                           '{ sleep 1; false; }' % self.file))
+        line = 'mutate: 1 of 2 entries done after 0 min, 1 not killed\n'
+        with mock.patch.object(cli, 'TELL_EVERY', 0.05):
+            out, _ = self.run_in_process('--spec', self.spec, '--quiet')
+            self.assertIn(line, out)
+            self.assertTrue(out.endswith('1 of 2 killed (1 survived, 0 invalid, 0 killed but '
+                                         'expected to survive)\n'), out)  # and it ended
+            out, _ = self.run_in_process('--spec', self.spec)
+            self.assertNotIn('entries done', out)
+        out, _ = self.run_in_process('--spec', self.spec, '--quiet')
+        self.assertNotIn('entries done', out)  # not within a minute
+
     def test_a_script_mutant_s_limit_is_scaled_from_its_oracle_s_baseline(self):
         script = Path(self.dir.name, 'target.py')
         script.write_text('X = "alpha"\n')
@@ -597,12 +617,12 @@ class CommandLine(unittest.TestCase):
                            cmd='grep -q "(1)" %s' % mod),
                      entry(file=str(mod), **{'from': '(1)', 'to': '(2)'},
                            cmd='grep -q "(1)" %s' % mod))
-        p = self.run_tool('--spec', self.spec, '--compile', '--keep-going')
+        p = self.run_tool('--spec', self.spec, '--compile')
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('1 of 2 killed', p.stdout)
         self.assertIn('1 invalid', p.stdout)
 
-    def test_a_broken_mutant_of_a_later_spec_stops_the_run_before_any_oracle(self):
+    def test_a_broken_mutant_fails_the_run_and_the_others_run(self):
         log = Path(self.dir.name, 'log')
         kill = 'echo run >> %s; grep -q alpha %s' % (log, self.file)
         mod = Path(self.dir.name, 'm.py')
@@ -611,17 +631,16 @@ class CommandLine(unittest.TestCase):
         second = os.path.join(self.dir.name, 'second.json')
         Path(second).write_text(json.dumps([entry(file=str(mod), **{'from': '(1)', 'to': '(1'},
                                                   cmd=kill)]))
-        p = self.run_tool('--spec', '%s,%s' % (self.spec, second))
-        self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn('[INVALID] second.json#0 ', p.stdout)
-        self.assertIn('mutate: 1 of 2 selected mutant(s) cannot be written or do not build: no '
-                      'oracle ran', p.stdout)
-        self.assertNotIn('killed', p.stdout)
-        self.assertFalse(log.exists(), p.stdout)
-        p = self.run_tool('--spec', '%s,%s' % (self.spec, second), '--keep-going')
-        self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn('[killed] spec.json#0 ', p.stdout)
-        self.assertIn('\nmutate: 1 of 2 killed (0 survived, 1 invalid', p.stdout)
+        for more in ((), ('--keep-going',)):  # the old name of what every run does
+            log.unlink(missing_ok=True)
+            p = self.run_tool('--spec', '%s,%s' % (self.spec, second), *more)
+            self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertIn('[INVALID] second.json#0 ', p.stdout)
+            self.assertIn('mutate: 1 of 2 selected mutant(s) cannot be written or do not build '
+                          '(above): the others run, and the exit status is 1', p.stdout)
+            self.assertIn('[killed] spec.json#0 ', p.stdout)
+            self.assertIn('\nmutate: 1 of 2 killed (0 survived, 1 invalid', p.stdout)
+            self.assertEqual(log.read_text().count('run'), 2)  # not one for the broken mutant
 
     def test_a_run_over_ten_minutes_needs_yes(self):
         cmd = 'grep -q alpha %s' % self.file
@@ -639,17 +658,22 @@ class CommandLine(unittest.TestCase):
         self.assertRegex(p.stdout, r'mutate: spec.json: 2 entries \(cmd 2\), 1 oracle\(s\), '
                          + cost + '\n')
         self.assertRegex(p.stdout, 'mutate: refused: ' + cost + ': over 10 min needs --yes\n')
-        self.assertIn('\nmutate: run it with: tools/mutate.py --spec %s --yes\n'
+        self.assertIn('\nmutate: all at once: tools/mutate.py --spec %s --yes\n'
                       % shlex.quote(self.spec), p.stdout)
         self.assertNotIn('[killed]', p.stdout)
+        # The middle counts, not only the low end: 2 of 256 to 416 s.
+        record(320)
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 2, p.stdout)
+        self.assertRegex(p.stdout, r'refused: 9 to \d+ min')
         p = self.run_tool('--spec', self.spec, '--yes')
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn('2 of 2 killed', p.stdout)
         # Two entries of which only the high end passes the limit run; the run is recorded.
-        record(300)
+        record(240)
         p = self.run_tool('--spec', self.spec)
         self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertRegex(p.stdout, r' 8 to \d+ min( at a load of \d+)? \(measured\)')
+        self.assertRegex(p.stdout, r' 6 to \d+ min( at a load of \d+)? \(measured\)')
         got = json.loads((save / 'times.json').read_text())
         self.assertEqual(len(got['mutant']['cmd ' + cmd]), 3)
         self.assertEqual(len(got['run']['cmd ' + cmd]), 2)
@@ -657,6 +681,74 @@ class CommandLine(unittest.TestCase):
         (own,), = got['tool'].values()
         self.assertEqual(list(got['tool']), ['cmd'])
         self.assertTrue(0 < own < 60, own)
+
+    def slow(self, name, *seconds):
+        """A spec NAME.json with an entry for each oracle that `seconds` says was timed."""
+        path = Path(self.dir.name, name + '.json')
+        cmds = ['grep -q alpha %s # %s%d' % (self.file, name, i) for i in range(len(seconds))]
+        path.write_text(json.dumps([entry(file=self.file, cmd=c, why=c[-2:]) for c in cmds]))
+        times = Path(self.env['VTR_MUTATE_SAVE'], 'times.json')
+        times.parent.mkdir(exist_ok=True)
+        old = json.loads(times.read_text()) if times.exists() else {
+            'version': 1, 'mutant': {}, 'run': {}}
+        for c, s in zip(cmds, seconds):
+            old['mutant']['cmd ' + c], old['run']['cmd ' + c] = [s], [1]
+        times.write_text(json.dumps(old))
+        return str(path)
+
+    def offered(self, *args):
+        """The commands of a refused run's lines, {what they are for: words}."""
+        p = self.run_tool(*args)
+        self.assertEqual(p.returncode, 2, p.stdout)
+        found = [l.removeprefix('mutate: ').split(': tools/mutate.py ')
+                 for l in p.stdout.splitlines() if ': tools/mutate.py ' in l]
+        return {k: shlex.split(v) for k, v in found}
+
+    def test_a_refused_run_names_a_part_that_fits(self):
+        spec = self.slow('a', *[130] * 6)  # 14 min; each fits alone at any load of a test run
+        got = self.offered('--spec', spec, '-q', '--timeout', '9')
+        part = got.pop('a part that fits')
+        self.assertEqual(got, {
+            'then what is left, again in parts': ['--spec', spec, '-q', '--timeout', '9',
+                                                  '--skip-proven'],
+            'all at once': ['--spec', spec, '-q', '--timeout', '9', '--yes']})
+        self.assertEqual([part[0], part[2], *part[4:]],
+                         ['--spec', '--only', '--timeout', '9', '--quiet'])
+        self.assertRegex(part[3], r'^0(-[1-3])?$')
+        p = self.run_tool(*part)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        count = int(part[3][-1]) + 1
+        self.assertIn('mutate: %d of %d killed' % (count, count), p.stdout)
+
+    def test_whole_specs_that_fit_are_named_with_the_selection(self):
+        a, b = self.slow('a', 5, 5), self.slow('b', 900)
+        got = self.offered('--spec', '%s,%s' % (a, b), '--match', 'alpha|[ab]0')
+        part = got['a part that fits']
+        self.assertEqual([os.path.basename(part[1]), *part[2:]],
+                         ['a.json', '--match', 'alpha|[ab]0'])
+        p = self.run_tool(*part)
+        self.assertIn('mutate: 2 of 2 killed', p.stdout)
+
+    def test_a_part_of_a_rerun_names_the_entries_that_failed(self):
+        a, b = self.slow('a', 5, 5), self.slow('b', 5)
+        times = Path(self.env['VTR_MUTATE_SAVE'], 'times.json')
+        known = json.loads(times.read_text())
+        for path in (a, b):  # they survive, and are thought to take long the next time
+            found = json.loads(Path(path).read_text())
+            for m in found[-1:]:
+                known['mutant']['cmd true ' + m['why']] = [400 if path == a else 900]
+                known['run']['cmd true ' + m['why']] = [1]
+                m['cmd'] = 'true ' + m['why']
+            Path(path).write_text(json.dumps(found))
+        times.write_text(json.dumps(known))
+        self.run_tool('--spec', '%s,%s' % (a, b), '--yes')
+        known['mutant']['cmd true a1'] = [40]
+        times.write_text(json.dumps(known))
+        part = self.offered('--rerun-failed')['a part that fits']
+        self.assertEqual([os.path.basename(part[1]), *part[2:]], ['a.json', '--only', '1'])
+
+    def test_a_run_of_which_no_entry_fits_is_offered_whole_only(self):
+        self.assertEqual(list(self.offered('--spec', self.slow('a', 5000))), ['all at once'])
 
     def test_a_run_with_an_oracle_that_gave_no_verdict_does_not_time_the_tool(self):
         kill = 'grep -q alpha %s' % self.file
@@ -687,7 +779,7 @@ class CommandLine(unittest.TestCase):
         oracle = 'echo run >> %s; grep -q "(1)" %s' % (log, mod)
         self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'}, cmd=oracle),
                      entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd=oracle))
-        p = self.run_tool('--spec', self.spec, '--since', 'HEAD', '--keep-going')
+        p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
         self.assertLess(p.stdout.index('mutate: compile:'), p.stdout.index('[killed]'))

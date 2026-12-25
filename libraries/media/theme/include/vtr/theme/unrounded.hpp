@@ -103,6 +103,20 @@ derive_unrounded(const recipe& from) noexcept {
   return out;
 }
 
+// The same for every kind of screen, for write_wide_css: derive_wide, unrounded.
+[[nodiscard]] constexpr by_mode<basic_wide_palette<shade>>
+derive_wide_unrounded(const recipe& from) noexcept {
+  by_mode<basic_wide_palette<shade>> out;
+  {
+    const by_mode<basic_palette<shade>> plain = derive_unrounded(from);
+    out.in_light.srgb = plain.in_light;
+    out.in_dark.srgb = plain.in_dark;
+  }
+  detail::widen_all(from, out.in_light);
+  detail::widen_all(from, out.in_dark);
+  return out;
+}
+
 // The theme of a recipe in both modes, or in the one that is named: css_sheet takes it, and a
 // role gives a shade. A recipe whose theme does not pass its checks does not compile.
 template <const recipe& Recipe, mode... Only>
@@ -112,8 +126,15 @@ struct unrounded;
 template <const recipe& Recipe, mode Mode>
 struct unrounded<Recipe, Mode> {
   static constexpr const basic_palette<shade>& colors = detail::settled<Recipe, Mode>();
+  // As in checked: the wider themes start from the colors of this one.
+  static constexpr gamut widest = Recipe.widest();
+  template <class Gamut>
+  using on = detail::themes_for<Recipe, detail::settled<Recipe, Mode>(), Gamut>;
 
-  consteval unrounded() { (void)detail::passed<Recipe, Mode>(); }
+  consteval unrounded() {
+    (void)detail::passed<Recipe, Mode>();
+    detail::pass_wider<Recipe, detail::settled<Recipe, Mode>()>();
+  }
 
   // The color of a role. A role the theme does not have does not compile.
   consteval shade operator[](const role& who) const {
@@ -131,8 +152,8 @@ struct unrounded<Recipe> {
   static constexpr unrounded<Recipe, mode::dark> in_dark{};
 
   consteval unrounded() {
-    (void)detail::passed<Recipe, mode::light>();
-    (void)detail::passed<Recipe, mode::dark>();
+    (void)unrounded<Recipe, mode::light>();
+    (void)unrounded<Recipe, mode::dark>();
   }
 
   consteval by_mode<shade> operator[](const role& who) const {

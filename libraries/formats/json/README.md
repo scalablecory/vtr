@@ -147,19 +147,19 @@ conversion boundary.
   itself: 100 bytes more than the text is long hold every string of it.
 - Numbers: `charconv`'s limits (its README's "Limits and frames").
 - Stack: the reader and writer under 100 bytes besides themselves; a double read or
-  written takes `charconv`'s stack (up to 3.0 KiB to write one). `read` of a described
-  type of 32 bytes with a double took 1.9 KB in all with g++-14 and 3.3 KB with clang++-20
-  (x86-64, `-O2`, the stack painted and counted, 2026-12-24).
+  written takes `charconv`'s stack (under 0.5 KiB, and up to 1.3 KiB to read some texts of
+  more than 19 digits). `read` of a described type of 32 bytes with a double took 1.9 KB
+  in all with g++-14 and 3.3 KB with clang++-20 (x86-64, `-O2`, the stack painted and
+  counted, 2026-12-24, when every double read took the larger amount).
 - No coroutines, no frames.
 
 ## Known hazards
 
-- **The slowest numbers are a hundred times slower than the usual ones** (`charconv`'s
-  README, "Known hazards"): a peer's body of doubles near the ends of the range costs
-  up to about 0.9 µs per byte against about 3 ns for ordinary JSON, a 64 KiB body of
-  "8e294" about 50 ms of one core (of "8e307", measured: 24 ms). A route that reads
-  doubles from a peer bounds it by the body size it accepts (16 KiB is about 12 ms), or
-  reads such members as integers.
+- **A long number can be built to be slow to read** (`charconv`'s README, "Known
+  hazards"): one with 20 digits or more, close to the middle between two doubles, costs up
+  to about 90 ns per byte against about 3 ns for ordinary JSON, so a 64 KiB body of them
+  about 6 ms of one core. A route that reads doubles from a peer bounds it by the body
+  size it accepts, or reads such members as integers.
 - **A number that is the whole text cannot show that its end is missing:** `-3.5` cut
   after `-3` is a valid text. Inside an array or object the reader answers a number that
   the end of the text cuts, or may have cut, with an error. Send a bare number with its
@@ -208,9 +208,10 @@ optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26);
 | read 1000 items (89 KB), tokens only | 219,080 (about 410 MB/s) |
 | read 1000 items, decoding strings and converting numbers | 301,359 (about 300 MB/s) |
 | write 1000 items (89 KB) | 335,923 (about 265 MB/s) |
-| read a 64 KiB body of "8e307", converting every number * | 24,142,323 |
+| read a 64 KiB body of "8e307", converting every number * | 287,770 |
 
-\* Taken later the same day, under the lock at a 1-minute load of 1.92 to 4.58 (the
-machine did not get under 1 in an hour; another worker was building).
+\* On another machine, 2026-12-25: an AMD Ryzen 9 5950X under WSL2, also under the lock
+(1-minute load 0.92 to 0.94). Before `charconv` read such numbers without its exact
+decimal it took 11,438,632 there.
 
 One number each way, against libstdc++ and glibc: `charconv`'s README, "Benchmarks".

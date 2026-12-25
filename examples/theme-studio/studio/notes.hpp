@@ -16,17 +16,27 @@ struct note {
   theme::mode shown = theme::light;
   weight matters = weight::remark;
   theme::finding found{};
+  // The kinds of screen on which the theme has it, by theme::gamut, and the widest of the theme.
+  // The numbers of `found` are of the first; its colors are the nearest of sRGB.
+  bool on[3]{true, false, false};
+  theme::gamut widest = theme::gamut::srgb;
+
+  [[nodiscard]] theme::gamut first() const noexcept {
+    return on[0] ? theme::gamut::srgb : on[1] ? theme::gamut::p3 : theme::gamut::rec2020;
+  }
 };
 
-// The notes of a design, the faults first. `colors` is what derive gave for `whole`.
+// The notes of a design for every kind of screen, the faults first; one that several kinds have
+// is one note. `colors` is what derive_wide gave for `whole`.
 using note_list = theme::bounded_list<note, 64>;
 [[nodiscard]] note_list find_notes(const theme::recipe& whole,
-                                   const theme::by_mode<theme::palette>& colors) noexcept;
+                                   const theme::by_mode<theme::wide_palette>& colors) noexcept;
 
 using sentence = theme::bounded_text<240>;
 // "The main button is hard to see on a card."
 [[nodiscard]] sentence say(const note& what) noexcept;
-// "Contrast 2.25, and a button needs 3.0." Empty when no number says more.
+// "Contrast 2.25. It needs 3.0.", and where that is so only on some screens, on which. Empty
+// when neither says more.
 [[nodiscard]] sentence numbers(const note& what) noexcept;
 
 // A change that settles a note.
@@ -40,7 +50,7 @@ struct way {
   };
   kind what = kind::leave;
   theme::role who{};
-  theme::hex color{};
+  theme::given_color color{};
   double moved = 0; // shade: how far, in Oklab
   bool lighter = false;
   int members = 0;
@@ -61,9 +71,11 @@ bool take(design& what, const note& of, const way& out) noexcept;
 struct sample {
   enum class kind { button, text, pair };
   kind drawn = kind::pair;
-  theme::hex front{}, behind{};
-  theme::hex on_front{}; // button: the text on it
+  theme::given_color front{}, behind{};
+  theme::given_color on_front{}; // button: the text on it
 };
-[[nodiscard]] sample show(const note& what, const theme::palette& colors) noexcept;
+// As a screen of `on` has them. `colors` is the theme in the form of the note.
+[[nodiscard]] sample show(const note& what, const theme::wide_palette& colors,
+                          theme::gamut on) noexcept;
 
 } // namespace studio

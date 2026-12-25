@@ -36,10 +36,10 @@ vtr_fuzz(NAME lan95xx_rx_fuzz SOURCES fuzz/rx_fuzz.cpp DEPS lan95xx executor poo
 vtr_benchmark(NAME lan95xx_bench SOURCES benchmarks/lan95xx_bench.cpp DEPS lan95xx executor pools
   simulation)
 vtr_example(NAME lan95xx_first SOURCES examples/lan95xx_first.cpp examples/wake.hpp
-  examples/pi_bench.hpp DEPS lan95xx ethernet executor pools simulation
+  examples/pi_bench.hpp DEPS lan95xx raspberry-pi usb ethernet executor pools simulation
   OUTPUT examples/lan95xx_first.out FOOTPRINT lan95xx)
 vtr_example(NAME lan95xx_faults SOURCES examples/lan95xx_faults.cpp examples/wake.hpp
-  examples/pi_bench.hpp DEPS lan95xx ethernet executor pools simulation
+  examples/pi_bench.hpp DEPS lan95xx raspberry-pi usb ethernet executor pools simulation
   OUTPUT examples/lan95xx_faults.out)
 # Compiled only: QEMU has no LAN95xx.
 vtr_example(NAME lan95xx_pi SOURCES examples/lan95xx_pi.cpp examples/wake.hpp

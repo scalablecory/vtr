@@ -7,7 +7,9 @@ paths:
 
 `hal/` is the only place besides `platforms/` that may name an OS, device, hypervisor or
 firmware API or use inline assembly (enforced: `ci.sh deps`). Its backends and devices are
-indexed in `hal/README.md`; a new one gets a row there.
+indexed in `hal/README.md`; a new one gets a row there. Before one is designed, list which
+of its parts name no system: they become a portable library, which the sanitizers and the
+fuzzers of Linux then reach (`audio-effect` beside `audio-effect-windows`).
 
 ## Registers
 

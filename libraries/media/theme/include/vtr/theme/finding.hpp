@@ -25,7 +25,7 @@ struct finding_kinds {
     crowded,      // `first` and `second` of a set that has too little room are one color
     unseen,       // `first` lies on `second` and nearly has its color: `got` is below `needed`
     order,        // `second` breaks the run of lightness after `first`
-    outside,      // `first` was given a color sRGB does not have; `suggestion` is the nearest
+    outside,      // `first` was given a color no gamut here has; `suggestion` is the nearest
     unknown_role, // `first` is named by an override, a rule or a requirement and is no role
     given_twice,  // `first` has two overrides for one mode, or is added under a name in use
     bad_name,     // the name of `first` has more than lower-case letters, digits and '-'
@@ -96,6 +96,7 @@ struct bounded_text {
   [[nodiscard]] constexpr const char* data() const noexcept { return text; }
   [[nodiscard]] constexpr std::size_t size() const noexcept { return length; }
   [[nodiscard]] constexpr std::string_view view() const noexcept { return {text, length}; }
+  constexpr operator std::string_view() const noexcept { return view(); }
 
   constexpr bounded_text& add(std::string_view words) noexcept {
     for (const char c : words)
@@ -216,7 +217,13 @@ template <class Color>
   case kind::contrast:
     detail::name(out, found.first, found.first_color).add(" on ");
     detail::name(out, found.second, found.second_color).add(": contrast ");
-    out.add_decimal(found.got).add(", needs ").add_decimal(found.needed, 1);
+    out.add_decimal(found.got);
+    // Of a wide color: the contrast is there until a screen cuts what it does not have.
+    if constexpr (requires { detail::light_of(found.first_color).on; })
+      if (detail::contrast_of(detail::light_of(found.first_color).on[0],
+                              detail::light_of(found.second_color).on[0]) >= found.needed)
+        out.add(" on a screen with fewer colors");
+    out.add(", needs ").add_decimal(found.needed, 1);
     if (!found.has_suggestion)
       break;
     out.add("; ");
@@ -251,8 +258,8 @@ template <class Color>
     out.add_role(found.second).add(")");
     break;
   case kind::outside:
-    out.add_role(found.first).add(": sRGB does not have this color; the nearest is ");
-    out.add(found.suggestion.css());
+    out.add_role(found.first).add(": no screen has this color, not even one of Rec. 2020; ");
+    out.add("the nearest here is ").add(found.suggestion.css());
     break;
   case kind::unknown_role:
     out.add("no role \"").add_role(found.first).add("\" at the place where it is named; add it ");

@@ -20,6 +20,39 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **An effect in Windows' audio path** (decision 0254, asked for by the owner on
+  2026-12-25; phase 13d, section 6): the new libraries `audio-effect` and
+  `audio-effect-windows`, and Contour as a DLL in `examples/contour-windows`. Windows itself
+  has never loaded it. `cmake/registry.json` and the root `CMakeLists.txt` have new rows, so
+  your next outer run tests every component once.
+- **Wide themes (P3, Rec. 2020) keep their status colors apart after a cut to sRGB:** in some
+  of them `danger` or `info` is another shade than before. sRGB themes are as they were.
+- **`check.py test` runs several tests at a time** (`-j`, 8 by default), those with a lock or
+  a fixture alone at the end, and `merge.py tests` tests an application on linux-asan only.
+- **A program is its tasks** (decision 0252, its first half): `exec::run(launch)` with the
+  machine's ring or port, `with_scope`, `when_any(calls)`, `first_answer`, `when_all` with
+  results, `io::within` for calls that give a bool, an optional or nothing, and `12_min`,
+  `minutes()`, `system_clock` in `time`. The older forms stay. `hello_web`: +0 bytes. Changed
+  in a file of the web app: `sim/host.hpp`'s own `minutes()` and `hours()` are gone, since
+  they were ambiguous with `time`'s, which mean the same; `m1_sim` passes.
+- **`tools/merge.py` merges a worker's branch in four steps:** `start BRANCH` (regenerates
+  the generated files, settles a ratchet that both sides shortened), `check` (35 s),
+  `tests --run` (the changed components on their presets, side by side, without the tests
+  that a gate passed on the same files) and `push [COMMIT]`. Skips that a machine has are data,
+  `tools/known_skips.json`. The `merge-worker` skill has it.
+- **What else changed in the tools:** `campaign.py` merges a corpus only with `--merge`, and
+  `--no-merge` stands in some of your notes for what is the default now; `insn.py --image`
+  counts a Cortex-M or RV32 image by function; `cm_gpsdo_second_qemu` holds a bound.
+- **`charconv` reads and writes every double fast** (0253 item 8): 8e307 takes 16 ns, not
+  970, and the largest double is written in 47 ns, not 11.8 us, for a table of 840 bytes in a
+  program that does it. The log and the JSON of `hello_web` come out the same.
+- **A long hosts file costs nothing at each lookup** (0248 item 10): 0.2 us in 100,000 lines
+  on Linux and Windows, where it held the executor's core for 2.65 ms.
+- **What machine this is, and buffers that a device still has** (decision 0250, landed
+  whole): `topology` knows a container's quota and a network card's node, `machine` has
+  `transfers` (a buffer stays with the device until the device is done, also when the wait
+  for it was given up), `console_on` and `board_check`. In `pci`, `register_window::most` is
+  the whole BAR by default; it was 0, which mapped nothing.
 - **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
   `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
   `rename()` it leaves no senseless name after a power cut: one flush more now and then, and
@@ -60,9 +93,10 @@ Since a596484f9:
   `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
-  driver's `testing/` now, so the web app's twins include them from there. The network driver
-  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
-  The images of `hello_web` and of the Pi's web app: +0 bytes.
+  driver's `testing/` now, so the web app's twins include them from there. With step 7
+  a Pi 3B has the sockets and its network at once: `pi::network_socket` (tried on QEMU with a
+  USB adapter, and with the Pi's own chip on models only). `virtio::timed_disk` ends each
+  request of a disk that has given up. The images of `hello_web` and of the Pi's web app: +0 bytes.
 - **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
   `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
   answer in a browser as they do natively, to the bit. No tier runs the preset, and

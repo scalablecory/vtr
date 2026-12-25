@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `cpu_time()`, the CPU time that the process's control groups leave it, in processors, and
+  `node_of_interface(name)`, the memory node of a network card (decision 0250). The
+  example starts no more workers than there is time for.
 - A usage guide (`USAGE.md`), and an example that keeps one worker on each core.
 - `discover(machine&)` sets `machine::allowed` from the process's affinity, and
   `this_process_affinity()` reads it: placement under `taskset` or a cpuset no longer pins

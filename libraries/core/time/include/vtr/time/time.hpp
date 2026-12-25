@@ -37,7 +37,9 @@ constexpr std::int64_t sat_div(std::int64_t a, std::int64_t b) noexcept {
 }
 } // namespace detail
 
-// Signed nanosecond count.
+// Signed nanosecond count. It is made from and scaled by whole numbers: a floating value
+// is refused, here and by nanoseconds() to hours(), since its fraction would be lost
+// (seconds(0.5) would be no time at all).
 struct duration {
   std::int64_t ns = 0;
 
@@ -46,6 +48,10 @@ struct duration {
   constexpr duration operator-(duration o) const noexcept { return {detail::sat_sub(ns, o.ns)}; }
   constexpr duration operator*(std::int64_t k) const noexcept { return {detail::sat_mul(ns, k)}; }
   constexpr duration operator/(std::int64_t k) const noexcept { return {detail::sat_div(ns, k)}; }
+  template <std::floating_point F>
+  duration operator*(F) const = delete;
+  template <std::floating_point F>
+  duration operator/(F) const = delete;
   constexpr duration& operator+=(duration o) noexcept { return *this = *this + o; }
   constexpr duration& operator-=(duration o) noexcept { return *this = *this - o; }
   [[nodiscard]] constexpr std::int64_t count_ms() const noexcept { return ns / 1'000'000; }
@@ -59,6 +65,20 @@ constexpr duration nanoseconds(std::int64_t v) noexcept { return {v}; }
 constexpr duration microseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000)}; }
 constexpr duration milliseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000)}; }
 constexpr duration seconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000'000)}; }
+constexpr duration minutes(std::int64_t count) noexcept { return seconds(60) * count; }
+constexpr duration hours(std::int64_t count) noexcept { return seconds(3600) * count; }
+template <std::floating_point F>
+duration nanoseconds(F) = delete;
+template <std::floating_point F>
+duration microseconds(F) = delete;
+template <std::floating_point F>
+duration milliseconds(F) = delete;
+template <std::floating_point F>
+duration seconds(F) = delete;
+template <std::floating_point F>
+duration minutes(F) = delete;
+template <std::floating_point F>
+duration hours(F) = delete;
 
 // A point on one monotonic clock: nanoseconds since that clock's (arbitrary) epoch.
 struct instant {
@@ -103,4 +123,42 @@ private:
   instant (*fn_)(void*) noexcept;
 };
 
+namespace detail {
+void this_time_is_too_long(); // not constexpr: the call is the error, and its name the reason
+// `count` units, for the literals below.
+consteval duration whole(unsigned long long count, duration unit) {
+  if (count > static_cast<unsigned long long>(duration::max().ns / unit.ns))
+    this_time_is_too_long();
+  return unit * static_cast<std::int64_t>(count);
+}
+} // namespace detail
+
 } // namespace vtr::time
+
+// Lengths as they are said: 12_min, 250_ms. Whole numbers, worked out by the compiler, which
+// refuses one that is longer than a duration holds. Seen after `using namespace vtr`, or
+// `using namespace vtr::literals` alone.
+namespace vtr {
+inline namespace literals {
+inline namespace time_literals {
+consteval time::duration operator""_ns(unsigned long long n) {
+  return time::detail::whole(n, time::nanoseconds(1));
+}
+consteval time::duration operator""_us(unsigned long long n) {
+  return time::detail::whole(n, time::microseconds(1));
+}
+consteval time::duration operator""_ms(unsigned long long n) {
+  return time::detail::whole(n, time::milliseconds(1));
+}
+consteval time::duration operator""_s(unsigned long long n) {
+  return time::detail::whole(n, time::seconds(1));
+}
+consteval time::duration operator""_min(unsigned long long n) {
+  return time::detail::whole(n, time::minutes(1));
+}
+consteval time::duration operator""_h(unsigned long long n) {
+  return time::detail::whole(n, time::hours(1));
+}
+} // namespace time_literals
+} // namespace literals
+} // namespace vtr

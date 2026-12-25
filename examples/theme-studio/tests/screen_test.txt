@@ -1,15 +1,43 @@
-the page asked for the screen: true
+the page asked for: p3, rec2020
 blue from the address: #0000ff, rgb(0, 0, 255)
-at first: display-p3, a line: true, a word: true, a mark: false, a word for it: false
-typed: #16a34a, rgb(22, 163, 74), true
-beyond: true, said: true, Beyond sRGB: the theme holds HELD, the nearest, true
-on another screen: srgb, a line: false, a word: false, a mark: false, a word for it: false
-the color stays: true, true, true
-the strongest is sRGB's: true
-and back: display-p3, a line: true, a word: false, a mark: true, a word for it: true
+the field's first pictures: 50, 300
+with the first: display-p3, colors up to P3, no line and no word, no line and no word, marks: false false
+with the second: display-p3, colors up to P3, a line and beyond sRGB, no line and no word, marks: false false
+typed: #16a34a, rgb(22, 163, 74), said: nothing
+beyond: display-p3, held as picked: true, said: Beyond sRGB. Screens with sRGB get HEX
+in the address: true
+what a slider is heard to say: N percent, sRGB ends at N
+on a screen with less: srgb, colors up to P3, a line and no word, no line and no word, marks: true false
+the color stays: true, rgb, said: Beyond this screen: P3 has it, and you see the nearest
+weaker, and as strong again: colors up to P3, said: Beyond this screen: P3 has it, and you see the nearest
+no farther than sRGB: true, srgb, colors up to sRGB, no line and no word, no line and no word, marks: false false, said: nothing
+undone: true, colors up to P3
+and back: display-p3, colors up to P3, a line and no word, no line and no word, marks: true false
+the previews: display-p3, a choice of: this screen, sRGB screens, the page's own: true
+as on sRGB screens: #00c14a, Light, on sRGB screens, the button of the page stays: true
+as on this one: true
+a theme of sRGB has no such choice: true
+a part's own color: oklch(0.7 0.22 150)
+the sheet: true false false true, light and dark: true
+its picture is in one piece: true
+patches without a color: 0
+switches: true true false
+without the pixel: false, in the address: #seed=oklch-0.7-0.22-150&pixel=no&made=f78d77eb
+and with a snippet pasted: false, #seed=oklch-0.7-0.22-150&pixel=no&made=f78d77eb
+a browser with P3 reads it: oklch(0.7 0.22 150)
+a color beyond this screen: display-p3, colors up to Rec. 2020, no line and no word, a line and no word, marks: true true, said: Beyond this screen: Rec. 2020 has it, and you see the nearest
+switches: true true true
+on HDR screens: true, #seed=oklch-0.70016-0.36409-150.232&pixel=no&hdr=rec2020&made=1ba29aa6
+on a screen with more: display-p3, colors up to Rec. 2020, no line and no word, a line and no word, marks: true true, said: Beyond P3. Screens with sRGB get HEX, a choice of: this screen, P3 screens, sRGB screens
+the field goes beyond P3: Float16Array, true, by less than 1: true
+up to P3 on it: display-p3, colors up to P3, a line and no word, no line and no word, marks: true false
+back on P3: display-p3, colors up to P3, a line and no word, no line and no word, marks: true false
 blue typed: #0000ff, true
 blue by the sliders: true
 ten keys, and ten with Shift: 264 degrees, 274 degrees, 273 degrees
+P3's green: oklch(0.84883 0.36852 145.645)
+rec2020 as the browser has it: true
+on two lines, and Enter: #seed=oklch-0.6-0.1-200&pixel=no&hdr=rec2020&made=812c1344, true
 hue: along the field as along the slider: stays
 hue: the height stays
 lightness: the place from left to right stays

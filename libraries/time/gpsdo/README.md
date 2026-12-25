@@ -216,10 +216,10 @@ monitor's windows). A
   codes (at least one, at most 1e9).
 - `clock_ensemble<N, G>`: S = 3 + 3N + G states (25 for the HAT's seven members and one
   group); one update is a UD predict, O(S^3) (it builds S x S transition and noise
-  matrices and an S x 2S work matrix on the stack: about 15 KiB at S = 25), plus one
-  O(S^2) scalar update per member. A member's start, restart or reacquire is one more
-  O(S^3) predict. The object holds the filter (S^2 + S doubles) and a `source_monitor`
-  per member (about 3 KiB each).
+  matrices and an S x 2S work matrix on the stack: 8.5 KiB at S = 13 on a Cortex-M33, and
+  by the square of S about 32 KiB at 25), plus one O(S^2) scalar update per member. A
+  member's start, restart or reacquire is one more O(S^3) predict. The object holds the
+  filter (S^2 + S doubles) and a `source_monitor` per member (about 3 KiB each).
 - `ensemble_clock<N>`: a `clock_ensemble<N, N / 2>`, about 200 bytes for each member, and
   the witness that two receivers need: 10.0 KiB for N = 2 and 19.2 KiB for N = 4 on a
   64-bit machine. An error that lasts is taken to be the same for minutes, and counts in
@@ -346,34 +346,43 @@ modelled; use qErr), and averaging times beyond the characterizer's ring.
 - Evidence: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,
-2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned, under the
-measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
-`tools/bench/collect.py --runs 5 gpsdo_bench`, fastest median of five:
+`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`), Clang 20 optimized (linux-clang), not
+pinned, under the measurement lock on a quiet machine, `tools/bench/collect.py --runs 5
+gpsdo_bench`, fastest median of five, ns for each operation. 5950X: 2026-12-25, AMD Ryzen
+9 5950X, 1-minute load 0.97 to 1.26 on 32 threads. i7: 2026-12-16, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), load 0.99 to 1.14 on 8 threads.
 
-| Operation | ns/op |
-|---|---|
-| capture one edge (decode, calibrate, extend, window check) | 44.9 |
-| clock-rate input sample (frequency unwrap) | 35.3 |
-| code-density add (one uncorrelated edge) | 6.1 |
-| discipline update (one PPS second) | 1,352 |
-| ensemble update (two measurements) | 2,510 |
-| `clock_ensemble` update (7 members, 1 group, 25 states) | 42,040 |
-| `characterizer` add (7 members, 28 pairs, 8 taus) | 3,537 |
+| Operation | 5950X | i7 |
+|---|---|---|
+| capture one edge (decode, calibrate, extend, window check) | 11.3 | 44.9 |
+| clock-rate input sample (frequency unwrap) | 13.8 | 35.3 |
+| code-density add (one uncorrelated edge) | 1.4 | 6.1 |
+| discipline update (one PPS second, locked) | 105.1 | not measured |
+| ensemble update (two measurements) | 380.3 | 2,510 |
+| `clock_ensemble` update (7 members, 1 group, 25 states) | 18,340 | 42,040 |
+| `characterizer` add (7 members, 28 pairs, 8 taus) | 1,146 | 3,537 |
+| `clock`, one second, locked | 181.0 | not measured |
+| the same with an `ensemble_clock` of 3 receivers | 2,898 | not measured |
 
-At one update per second, a few microseconds a second: negligible on any core vtr
-targets, including a Cortex-M at a few hundred MHz.
+The i7's number for the ensemble update is from before `fmath::sqrt` used the processor's
+instruction. With the integer root of that day the 5950X takes 1,027 ns for it. Processors
+without a root for doubles still use that one.
 
-The capture path, first numbers: 2026-12-12, the same machine and build, median of 5 per
-run, fastest of 3 runs, not pinned. The machine was heavily loaded by other sessions:
-the load average was 60 on 8 threads (`uptime`), and the runs spread by up to 3x. Treat
-these as upper bounds.
+At one update per second this is at most some tens of microseconds a second on these
+machines.
 
-| Operation | ns/op |
-|---|---|
-| capture one edge (decode, calibrate, extend, window check) | 316.3 |
-| clock-rate input sample (frequency unwrap) | 357.1 |
-| code-density add (one uncorrelated edge) | 16.0 |
+A microcontroller, counted: instructions of a Cortex-M33 with its doubles in software
+(`-Os`, GCC 16.1), the average of 1000 locked seconds in QEMU, 2026-12-25. The program is
+`cm_gpsdo_second` of `platforms/mps2-an505`, whose README has the command.
+
+| A second of | instructions | of a core that does 150 million | in `fmath::sqrt` | stack, at most |
+|---|---|---|---|---|
+| `clock` | 163,000 | 0.11% | 28%, 6 roots | 1.6 KiB |
+| `ensemble_clock<3>`, besides | 1,843,000 | 1.2% | 7%, 16 roots | 9.3 KiB |
+
+An instruction takes a cycle or more, so the shares of a real chip's time are larger; how
+much was not measured. A clock that starts again (`event::started_again`) takes about
+5 KiB of stack for that moment, by the compiler's numbers.
 
 A few hundred edges a second cost well under a millisecond a second. A calibration burst
 at the SPI's rate needs only `add` per edge, with `update` once a second.

@@ -15,6 +15,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/block.hpp>
+#include <vtr/io/concepts.hpp>
 
 namespace vtr::hyperv::testing {
 

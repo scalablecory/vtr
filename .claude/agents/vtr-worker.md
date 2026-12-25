@@ -27,13 +27,24 @@ the lead's messages are lost with it. This file stays.
   minutes for a loop while developing, 20 for the whole end of a batch. A run that would
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
-  tests; mutations, footprints and repeats run once, at the end. A gate too, for up to
-  four components. With more, gate each group when its work is finished, and at the end
-  only what changed since: seven in one gate took 22 minutes. Before a gate, build its
-  presets side by side and run `check.py precheck`, so that small failures don't cost a
-  second one.
-- **Lint early:** `check.py gate NAME --only lint` after a component's first code commit,
-  not at the closing gate.
+  tests, a new mutation entry beside the test that kills it; reruns of older entries,
+  footprints and repeats run once, at the end. So does the gate: one call that names all
+  components, since each call repeats the deps step (100 s and more). With more than four,
+  gate each group as it is finished with `--only lint,tests,release`, and in the closing
+  call whatever changed since. A component in which only `testing/` changed:
+  `--only lint,release`, and its tests on one compiler.
+- **The gate's presets are built side by side** before it. It runs `precheck`'s checks
+  first, says how long it will take, and tests no component twice on the same files.
+- **A finished item is committed** before the next one begins, its tests green, also when
+  one gate comes at the end for all: until then only the working tree holds it.
+- **A size assertion that has to be raised is a question to the design.** Move the bytes to
+  who needs them, or say in the report what a program that does not use the feature gets
+  for them.
+- **Early checks:** `check.py gate NAME --only lint` after a component's first code
+  commit. In the commit that changes a public template: its `_frames` test, and
+  `freestanding_link_probe` on a 32-bit and a 64-bit preset.
+- **When you wait for the lead** and nothing of yours runs, do what is left that needs no
+  answer; then report once, with what you wait for. Not a report before and one after.
 - **A component that windows-clang builds** runs its tests there at its first build, and
   a test whose draws or sizes you cut runs on the preset that uses the cut, before the
   commit.
@@ -58,9 +69,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
 - Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
-- Skips expected here: `exfat_test`, `exfat_check_test` (no exfatprogs), the
-  `hello_web*_qemu` boots (no curl with HTTP/3), `dns_linux_test` on linux-aarch64 (no
-  io_uring). Read the log to see that a skip is one of these.
+- Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
+  from failures.
 
 ## Before you start
 
@@ -109,7 +119,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   When the floor is over the budget, the scope is wrong; no tuning closes it: build the
   cut that fits in the same report, with its alternatives named, rather than a plan for
   the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
-  a developer uses is never changed to fit a tier.
+  a developer uses is never changed to fit a tier. When a promise fails in a few cases,
+  mend those by a second look before making the search dearer for all.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -243,11 +254,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   launching it; a named test alone does not guarantee a narrow build.
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
-- Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. A new or changed library is also built on a 32-bit preset
+- Build a changed header template, and a changed test file, on linux-gcc and linux-clang
+  both at its first build: their warnings differ. A promise about what somebody sees or
+  receives is tested on the last form that the program gives out (the bytes, not the
+  full-precision value before them). A new or changed library is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
   a header-only template is built there only if a file in `tests/freestanding/`
-  instantiates it: check, and add the instantiation when none does. A test that takes
+  instantiates it (the release check names one that none includes). A test that takes
   memory from `alloc::pages` also runs on linux-asan at its first build (there the pages
   are `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
@@ -259,10 +272,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   those files and the `USAGE.md` output blocks for the numbers they print (frame peaks,
   bytes, counts) first.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
-  file at its first build, before you write mutation entries. After a component's first
-  code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
-  first and stops at a failure there, or at its first failed build (`-k` runs every
-  step); `--only lint` is the same lint without the deps step.
+  file at its first build, before you write mutation entries. A gate stops at the first
+  failure of its lint, deps or a build (`-k` runs every step).
 - A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
   runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
   defects (an object outliving the ring it closes through) that pass elsewhere.
@@ -329,7 +340,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   benchmark binary builds, record the numbers as an unticked sub-item, send the lead
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
-  finish, reply `paused` and end your turn; start nothing until `RESUME`.
+  finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
+  harness then wants a report, `paused` and what is left in two lines is one.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is
@@ -338,7 +350,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Forks you start share your tree. Give each a set small enough to run its own checks
   (mutation specs included) before it reports, and state the edit rule in its brief:
   files change only through Write and Edit; a script may compute content into the
-  scratchpad, which the fork then Writes. A mutation entry is a claim until `mutate.py`
+  scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
+  (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
   shows it `[killed]`; commit only run entries.
 
 ## Quality
@@ -405,9 +418,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   Wait on the live handle; do not restart a run merely because output is buffered.
 - Join `tools/commit_checks.py` to every commit:
   `tools/commit_checks.py && git commit -F FILE`. It runs the plan, document, index,
-  decision, Python and mutation-spec checks that the change needs (2 s, 11 s with a test
-  file; 2 to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never
-  put a pipe between a check and `&&`: the status is then the last command's. A Write, a
+  decision, Python and mutation-spec checks that the change needs (about 5 s; 2 to 3
+  minutes when `tools/ci/` changed, since every tool test then runs). Never put a pipe
+  between a check and `&&`: the status is then the last command's. A Write, a
   `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
   its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
@@ -419,8 +432,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two), and its merge drops
-  hand-written seeds: check that they are still in the corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
+  it found to the committed corpus. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
@@ -462,10 +475,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   component-wide C++ tidy; the final complete gate is still required. The standalone step
   runs when a file of the component, a CMake file it reads or a tool its build runs
   changed since main (`--standalone` forces it); when it is skipped although a required
-  library changed, the output names the cheaper check. Before the first gate,
-  `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
-  item is gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its
-  log), not only its last lines, and fix them all before the next run.
+  library changed, the output names the cheaper check. While a batch is open,
+  `check.py gate --changed`; a finished item is gated by name. Read a failed gate's every
+  `[FAIL]` line (`grep -n FAIL` on its log), not only its last lines, and fix them all
+  before the next run.
 
 ## Before you report
 

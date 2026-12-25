@@ -131,6 +131,13 @@ public:
   // controller did not give it back.
   task<void> run(vtr::lease& scratch, io::cancel_token stop);
 
+  // The device on `port` is told as disconnected(), and then met anew behind a reset of the port,
+  // as if it had been pulled out and put back. Does nothing for a port without a connected one.
+  void meet_again(unsigned port) noexcept {
+    if (record(port).now == up)
+      record(port).now = gone;
+  }
+
   [[nodiscard]] shared_bus<H>& bus() noexcept { return bus_; }
   [[nodiscard]] const root_watch_stats& stats() const noexcept { return stats_; }
 

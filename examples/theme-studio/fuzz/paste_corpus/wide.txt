@@ -1,0 +1,10 @@
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(theme::oklch(0.69989, 0.31889, 158.136))
+    .partner(theme::p3(0x00c26e))
+    .with(theme::dark, accent, theme::oklch(0.71474, 0.23756, 43.517))
+    .with(danger, theme::rec2020(0xd01020));
+constexpr theme::checked<look> colors;

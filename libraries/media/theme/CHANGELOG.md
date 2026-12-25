@@ -28,6 +28,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   are rounded to 24 bits, as `shade` (`shade.hpp`), Oklch in decimals. `css_sheet` and
   `write_css` write it in `oklch()`, and are templates over the type of color now. The
   sheet of a `checked` theme is as before, byte for byte.
+- Colors beyond sRGB (decision 0239): `p3`, `rec2020`, `oklch` and any color of `color` as
+  a seed, a partner or an override. The recipe then has a theme for each gamut it needs,
+  checked for each kind of screen; `on` (`wide.hpp`) reads their colors, `derive_wide`
+  makes them at run time, and `css_sheet`, `write_wide_css` and
+  `write_wide_css_properties` write them for the screens that have them. `css_options`
+  adds a pixel that makes Chromium show them, or sends the colors of Rec. 2020 to HDR
+  screens. A theme from sRGB colors is as before, to the bit. `write_css_properties` does
+  not take a wide theme as it is: it asks for the call with the wider colors, or for
+  `srgb_alone`.
+- The status colors that the library chooses for a wide theme stay apart where a screen cuts
+  them to fewer colors. `danger` or `info` is another in some of these themes, and
+  `recipe::expect` then asks for a new number.
+  Usage guide unchanged: no call is written another way.
+- A recipe's seed, partner and overrides, and `repaired::value`, are of type `given_color`
+  now, which a `hex` or a number converts to; its `value` is the hex. `with` no longer
+  refuses a color outside sRGB, only one outside Rec. 2020.
 - `partner_of`: the second color of a recipe alone. `repair` also takes one finding or
   remark, and gives the nearest shade without it that brings no other.
 - The parts alone: `complement`, `analogous`, `split_complement`, `triad`, `square`,
@@ -35,5 +51,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Outputs: 24-bit values, pixel formats, a style sheet of custom properties (`css.hpp`)
   and the nearest terminal colors (`terminal.hpp`).
 - Known hazards: "Compiling a theme takes seconds", "A remark is not an error", "WCAG's
-  ratio is not the whole of readability", "A new version may give other colors" and "Fused
-  multiply-add can change a color made at run time".
+  ratio is not the whole of readability", "A new version may give other colors", "Fused
+  multiply-add can change a color made at run time", "A browser may show a wide theme in
+  sRGB", "A wide color on a P3 screen of 8 bits can miss its contrast by a rounding" and
+  "A wide color that you give can be too near another where a screen cuts it".

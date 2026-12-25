@@ -5,16 +5,19 @@
 // A link is a stranger's text. read_link takes exactly what write_link can give, in any order,
 // and refuses the rest whole: half of a theme would look like the theme that was sent.
 //
-//   seed=RRGGBB          first, and the one part that has to be there
-//   second=RRGGBB        a second color, or
+//   seed=COLOR           first, and the one part that has to be there: six digits, or finer or
+//                        beyond sRGB, oklch-0.70165-0.22602-158.12
+//   second=COLOR         a second color, or
 //   harmony=NAME         one found from the first: analogous, triad, split (the usual), opposite
 //   contrast=high
-//   light.ROLE=RRGGBB    a given color, in one form; dark.ROLE; both.ROLE
+//   light.ROLE=COLOR     a given color, in one form; dark.ROLE; both.ROLE
 //   leave=ROLE.ROLE      a pair that is not checked
 //   series=2 to 8        the colors of a chart
 //   pin=1                the snippet has the fingerprint
 //   css=oklch            the style sheet has the colors as they were before they were rounded
-//   made=XXXXXXXX        the fingerprint of the seeds when the link was made
+//   pixel=no             the sheet of a wide theme goes without the pixel that Edge needs
+//   hdr=rec2020          its colors for Rec. 2020 go to HDR screens with P3, too
+//   made=XXXXXXXX      the fingerprint of the seeds when the link was made
 #pragma once
 
 #include <cstdint>

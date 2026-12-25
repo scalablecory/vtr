@@ -1,61 +1,54 @@
-// Says what a board is, from the device tree that its firmware hands over: model, memory,
-// processors and console, for each .dtb file named on the command line.
+// Says what a board is, from the device tree that its boot loader left in memory: model,
+// processors, console, and the memory that is free. Takes .dtb files, and plays the boot
+// loader with each.
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
-#include <map>
 #include <print>
 #include <span>
-#include <string_view>
 #include <vector>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
 
-// The first string of a property, or "?".
-std::string_view text(const dt::node& node, std::string_view name) {
-  const auto property = node.find(name);
-  return property ? property->string().value_or("?") : "?";
-}
+// `address` is the boot loader's pointer. No tree is larger than 2 MiB, the limit of Linux
+// on 64-bit Arm, and that much can be read there.
+void describe_board(const std::byte* address, dt::memory image) {
+  const auto tree = dt::blob::at(address, 2 << 20);
+  if (!tree) {
+    std::println("  {}", describe(tree.error()));
+    return;
+  }
+  std::println("  model    {}", tree->root().text("model"));
 
-void describe_board(const dt::blob& tree) {
-  std::println("  model    {}", text(tree.root(), "model"));
+  std::array<dt::cpu, 16> cpus;
+  const auto found = tree->cpus(cpus);
+  for (const dt::cpu& cpu : found.listed)
+    std::println("  cpu {:<4} {}, {}", cpu.id, cpu.node.text("compatible"), describe(cpu.state));
+  if (!found.complete)
+    std::println("  and more than this program can use");
 
-  std::uint64_t memory = 0;
-  std::map<std::string_view, int> cpus; // how many of each kind
-  tree.each_node([&](const dt::node& node) {
-    if (text(node, "device_type") == "memory")
-      for (std::size_t i = 0; const auto bank = node.reg(i); ++i)
-        memory += bank->size;
-    if (text(node, "device_type") == "cpu")
-      ++cpus[text(node, "compatible")];
-    return true; // go on to the next node
-  });
-  std::println("  memory   {} MiB", memory >> 20);
-  for (const auto& [core, count] : cpus)
-    std::println("  cpus     {} x {}", count, core);
+  if (const auto console = tree->console())
+    if (const auto registers = tree->cpu_reg(console->node, 0))
+      std::println("  console  {} at {:#x}", console->node.text("compatible"), registers->address);
 
-  if (const auto chosen = tree.find_path("/chosen"))
-    if (const auto console = tree.resolve(text(*chosen, "stdout-path")))
-      if (const auto registers = tree.cpu_reg(*console, 0))
-        std::println("  console  {} at {:#x}", text(*console, "compatible"), registers->address);
+  const auto free = tree->usable_memory({{image, tree->where()}});
+  if (!free) {
+    std::println("  {}", describe(free.error()));
+    return;
+  }
+  for (const dt::memory piece : *free)
+    std::println("  free     {:#x} to {:#x}", piece.address, piece.end());
 }
 
 int main(int argc, char** argv) {
   for (const std::filesystem::path path : std::span(argv, argv + argc).subspan(1)) {
-    std::ifstream file(path, std::ios::binary);
-    const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
+    std::vector<char> memory(2 << 20); // the tree, and whatever follows it
+    std::ifstream(path, std::ios::binary).read(memory.data(), std::ssize(memory));
     std::println("{}", path.filename().string());
-    if (!file) {
-      std::println("  cannot be read");
-      continue;
-    }
-
-    const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes)));
-    if (tree)
-      describe_board(*tree);
-    else
-      std::println("  {}", dt::describe(tree.error()));
+    describe_board(reinterpret_cast<const std::byte*>(memory.data()),
+                   {.address = 0x8'0000, .size = 0x20'0000}); // where the program would lie
   }
 }

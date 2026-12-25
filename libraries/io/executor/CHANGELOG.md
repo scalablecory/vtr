@@ -4,9 +4,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A program is its tasks (decision 0252). `run(launch)` (`this_machine.hpp`) and
+  `run(machine, launch)` (`launch.hpp`) make the executor, run the task that `launch`
+  returns, wait for all that it left, and give its result or throw what it threw.
+  `with_scope` starts any number of tasks and cannot be left with one running.
+  `when_any(calls)`, `first_answer(calls)` and `exec::when_all(calls)` hand each call its
+  token and give results. Each takes the program's own token, and memory for its frames.
+  What was there stays: `task_scope`, and `when_any` and `exec::when_all` over a source.
+- `executor(clock)` takes a clock, or a machine that has one, without `time::clock_ref`.
+- Known hazards (README): A limit, a race and a scope wait for a task that ignores its token.
+- Known hazards (README): `run(launch)` does not return while a spawned service runs.
+- The guide's programs are written with these. `executor_shop` is new: a limit and a race
+  over real sockets, one source for Linux and Windows.
 - `on_line.hpp` (decision 0246): `on_line`, a device with the interrupt line that it holds
-  until it is served. It opens the line after each poll that followed an interrupt.
-  Usage guide unchanged: a Pi's guide shows it.
+  until it is served. It opens the line after each poll that followed an interrupt. A
+  device whose `acknowledge()` returns its causes is told of the interrupt before the poll.
+  Usage guide unchanged: the guides of `raspberry-pi` and `cadence` show it.
 - `run.hpp`: `run` gives back the task's result, takes sources of which none can sleep,
   moves the time of simulated ones (`simulated_source`), and works without an executor. It
   allocates nothing (decision 0243). `event_loop.hpp`'s `run` refuses a simulated source,

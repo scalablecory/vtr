@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- What a function is, in words (decision 0250): `pci::kind` with the usual names,
+  `device::kind`, `is`, `bridge`, `msi` and `msix`, and `describe` for a kind, an
+  `interrupt_kind` and a `reset_state`. A kind is a match for `host::first` and `all`.
+- `vtr/pci/reset.hpp`: `reset_below` saves what is behind a port, resets it and writes it
+  back, whoever had set it up; `subtree_reset` and `saved_functions` are its parts, and
+  `port_above` finds the port. `reset_state` has two values more, `no_port` and `no_room`.
+  New hazards: "`reset_below` resets all that is behind the port",
+  "After `reset_below` an MSI-X table is empty" and
+  "What did not answer before a reset is not restored by it".
+- `topology_view` over a span of the caller's nodes; `enumerate` from a given first bus.
+- `register_window::most` left out means all of the BAR. Before, it meant no registers.
+- `sim_config`: a reset goes back to the registers before the program's first write, where
+  nobody called `snapshot()`; `access()` gives a copyable reference for a `host`.
 - `vtr/pci/host.hpp` (decision 0246): `host`, a machine's PCI as one object. `all` and
   `first` find functions, `open` gives a driver its registers or throws an `open_error` in
   words, `send_interrupts` takes MSI-X or MSI. New hazard:

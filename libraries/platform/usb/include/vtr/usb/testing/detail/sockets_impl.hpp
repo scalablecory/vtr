@@ -200,6 +200,60 @@ void offered_again(Case& x) {
   x.expect(!x.nets[0].configuration && !x.nets[1].configuration, "no offer configures a device");
 }
 
+// A taker has the socket `at` reset, several times: its device goes and comes, and no other does.
+// The sockets are the controller's, a hub's and the second hub's.
+template <class Case>
+void socket_reset(Case& x, socket at) {
+  x.pick.wants = true;
+  if (at.depth() == 1) {
+    x.start();
+    x.bed->plug(0, x.nets[0]);
+  } else {
+    x.put(x.hub, 3, &x.inner);
+    x.put(x.hub, 2, &x.nets[1]);
+    x.put(at.depth() == 2 ? x.hub : x.inner, at.way[at.depth() - 1], &x.nets[0]);
+    x.pick.only = x.nets[0].number;
+    x.start();
+    x.bed->plug(0, x.hub);
+  }
+  x.go(5000);
+  x.expect(x.pick.has == at, "it is taken");
+  x.pick.linger = time::milliseconds(300); // it takes its time to let go
+  for (unsigned round = 1; round <= 3; ++round) {
+    x.pick.wishes_reset = true;
+    x.go(3000);
+    x.expect(x.pick.has == at, "it is taken again");
+    x.expect(x.count(event::left, at) == round && x.count(event::came, at) == round + 1,
+             "having gone and come, once for each wish");
+  }
+  x.go(1000);
+  x.expect(x.count(event::left, at) == 3, "and not again for nothing");
+  std::size_t gone = 0;
+  for (const auto& e : x.events)
+    gone += e.what == event::left;
+  x.expect(gone == 3, "and nobody else has gone");
+}
+
+// A taker wishes for a reset without a device, and while its hub is pulled out.
+template <class Case>
+void socket_reset_of_none(Case& x) {
+  x.pick.wants = x.pick.wishes_reset = true;
+  x.put(x.hub, 1, &x.nets[0]);
+  x.start();
+  x.go(500);
+  x.expect(x.events.empty(), "without a device nothing is reset");
+  for (std::int64_t later = 0; later < 300; later += 20) {
+    x.bed->plug(0, x.hub);
+    x.go(2500);
+    x.expect(x.pick.has == x.in(1), "it is taken");
+    x.pick.wishes_reset = true;
+    x.go(later);
+    x.bed->unplug(0);
+    x.go(2000);
+    x.expect(!x.pick.has && x.usb.hubs() == 0, "and gone with its hub");
+  }
+}
+
 // A mute device on a hub, and its neighbour, which comes with it.
 template <class Case>
 void mute_neighbour(Case& x, unsigned at) {
@@ -613,6 +667,11 @@ template <class Bed>
 void devices_part(auto& on) {
   on("hubs in a row", [](auto& x) { detail::hubs_in_a_row(x); });
   on("offered again", [](auto& x) { detail::offered_again(x); });
+  using bed_case = detail::socket_case<Bed>;
+  for (const socket at : {bed_case::in(), bed_case::in(1), bed_case::in(3, 2)})
+    on(std::string("a reset of ") + text(at).c_str(),
+       [&](auto& x) { detail::socket_reset(x, at); });
+  on("a reset of nobody's socket", [](auto& x) { detail::socket_reset_of_none(x); });
   for (const unsigned at : {0u, 2u})
     on("a neighbour mute from request " + std::to_string(at),
        [&](auto& x) { detail::mute_neighbour(x, at); });
@@ -627,7 +686,6 @@ void devices_part(auto& on) {
        [&](auto& x) { detail::unwanted_stick(x, throws); });
   on("the wrong stick beside the right one", [](auto& x) { detail::unwanted_then_wanted(x); });
   on("a stick pulled out while it is asked", [](auto& x) { detail::pulled_while_asked(x); });
-  using bed_case = detail::socket_case<Bed>;
   for (const socket at : {bed_case::in(), bed_case::in(1), bed_case::in(3, 2)})
     on(std::string("a throw at ") + text(at).c_str(),
        [&](auto& x) { detail::taker_throws(x, at); });

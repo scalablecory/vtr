@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME devicetree KIND portable HEADER_ONLY)
 vtr_test(NAME devicetree_test
-  SOURCES tests/devicetree_test.cpp tests/devicetree_references_test.cpp DEPS devicetree)
+  SOURCES tests/devicetree_test.cpp tests/devicetree_references_test.cpp
+          tests/devicetree_board_test.cpp DEPS devicetree)
 # The seed trees, by absolute path: __FILE__ is relative under ccache's base_dir.
 if(TARGET devicetree_test)
   target_compile_definitions(devicetree_test PRIVATE

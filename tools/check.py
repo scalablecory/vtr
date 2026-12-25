@@ -7,7 +7,7 @@
   tools/check.py build [-p PRESET] --at REV --out DIR TARGET...   a past revision's binaries
   tools/check.py test  [-p PRESET[,PRESET]] [--timeout S] TEST[,TEST...] [FILTER]
   tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--skip-missing]
-                       [TEST,...]                    build what the tests need, run them
+                       [--without LABEL,..] [-j N] [TEST,...]     build what they need, run them
   tools/check.py test  --show REGEX TEST[,TEST...]   its matching output lines, passing or not
   tools/check.py test  --repeat N[--load K] [--before DIR] TEST[,TEST...]   flaky or not
   tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
@@ -16,7 +16,8 @@
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
-                       [-k] COMPONENT[,COMPONENT...] all new-library gates for each component
+                       [--again] [-k] COMPONENT[,COMPONENT...]
+                                                     all new-library gates for each component
                                                      (lint, deps and the link probe once)
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
@@ -57,6 +58,11 @@ A whole tree is built only when asked for: `build` without a target needs `--all
 `test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
 per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
 preset does not register; a TEST that none registers fails.
+Several tests run at a time, as in the tiers: `-j N`, else as many as $CTEST_PARALLEL_LEVEL or
+$CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a time limit of its own;
+their lines come in the order asked for. A test with a RESOURCE_LOCK or a fixture, or labelled
+`quiet`, runs alone after the others, and so does again a QEMU test that ran out of time beside
+them (tools/test_jobs.py).
 `test --show REGEX` prints the matching lines of each test's output after its status line. A
 test that a signal ended says which one, and whether the kernel killed for memory meanwhile;
 every test's log ends with its peak resident size (`--show 'peak resident'`), which is never
@@ -79,12 +85,18 @@ least": a preset that does not compile some of the sources, or is not configured
 header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
-formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
-editing it. It then runs `ci.sh deps`, before any build. A `[run]` line says when each step
-starts. The gate stops when lint or deps fails and at the first configure or build that
-fails, and its last lines then name the steps that did NOT RUN; `-k` (`--keep-going`) runs
-every step whatever fails. A failed test or release check stops nothing. It ends with the
-build and test time of each preset and its slowest steps. Its
+first says how long it will take, by the last times of its steps in this checkout. It then runs
+what `precheck` does, with the formatting of the changed files (`--no-fix` only checks them; its
+last line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`,
+before any test. A `[run]` line says when each step starts. The gate stops when one of these fails
+and at the first configure or build that fails, and its last lines then name the steps that did NOT
+RUN; `-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops
+nothing. A component whose tests passed before on the very same files, with all that they were built
+from, the tools and the compilers, is not tested again and a line says so; `--again` tests it
+(tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
+skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It ends
+with the build and test time of each preset and its slowest steps, and marks each test of a minute
+or more. Its
 standalone step builds and tests the component alone, and is skipped when no file of the component,
 no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
 since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
@@ -206,6 +218,16 @@ def report(ok, what, secs, log, excerpt=()):
         for line in excerpt:
             print('    ' + line)
         print('    log: ' + os.path.relpath(log, ROOT))
+
+
+# Seconds from which a test is a defect to fix (CLAUDE.md, "Three tiers").
+SLOW = 60
+
+
+def slow_note(tests):
+    """The line that marks tests of a minute or more: [(seconds, name)]."""
+    return '[note] over a minute, which is a defect to fix (shrink or split it): ' + ', '.join(
+        '%s %.0f s' % (name, secs) for secs, name in tests)
 
 
 def compiler_errors(out, limit=6):
@@ -909,6 +931,16 @@ def test_preset(args, preset, several=None):
         if info is None:
             return 1
         infos.append((n, info))
+    without = {w for w in (getattr(args, 'without', None) or '').split(',') if w}
+    out = [n for n, (_, props) in infos if without & set(test_labels(props))]
+    if out:
+        print('[skip] labelled %s: %s' % (' or '.join(sorted(without)), ', '.join(out)))
+        infos = [i for i in infos if i[0] not in out]
+        if several is not None:
+            several[:] = [n for n in several if n not in out]
+        if not infos:
+            print('[skip] no test of %s is left' % preset)
+            return 0 if several is not None else 1
     build_dir = os.path.join(ROOT, 'build', preset)
     per_test = {}
     for name, (command, props) in infos:
@@ -927,7 +959,13 @@ def test_preset(args, preset, several=None):
         if not build(preset, [] if whole_tree else sorted(targets)):
             return 1
     status = 0
-    run_test = repeat_one_test if getattr(args, 'repeat', None) else run_one_test
+    repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
+    if not repeat and most > 1 and len(infos) > 1:
+        return test_jobs.run_all(
+            build_dir, infos, most,
+            lambda t: started(args, preset, build_dir, t[0], *t[1]),
+            lambda t, ran: tell_test(args, preset, t[0], ran))
+    run_test = repeat_one_test if repeat else run_one_test
     for name, (command, props) in infos:
         status |= run_test(args, preset, build_dir, name, command, props)
     return status
@@ -1050,12 +1088,24 @@ SKIP_RX = re.compile(r'\bskip(?:ped)?\b', re.I)
 
 
 def run_one_test(args, preset, build_dir, name, command, props):
+    ran = started(args, preset, build_dir, name, command, props)
+    return 1 if ran is None else tell_test(args, preset, name, ran)
+
+
+def started(args, preset, build_dir, name, command, props):
+    """Runs a test and prints nothing: (status, output, seconds, its log), or None as
+    test_command."""
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
-        return 1
+        return None
     cmd, env, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    st, out, secs = run(cmd, log, timeout=timeout, env=env, memory=True)
+    return *run(cmd, log, timeout=timeout, env=env, memory=True), log
+
+
+def tell_test(args, preset, name, ran):
+    """Prints what `started` gave; 1 unless the test passed."""
+    st, out, secs, log = ran
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
@@ -1080,6 +1130,8 @@ def report_test(args, preset, name, what, got, st, out, secs, log):
                [l.strip() for l in out.splitlines() if SKIP_RX.search(l)][:5])
     else:
         report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
+    if secs >= SLOW:
+        print(slow_note([(secs, '%s %s' % (preset, name))]))
 
 
 def repeat_one_test(args, preset, build_dir, name, command, props):
@@ -1316,6 +1368,10 @@ def cmd_lint(args):
     base = args.base or getattr(args, 'changed', None)
     picked = args.files or (all_sources() if args.all else changed_files(base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    if getattr(args, 'tidy_only', False):  # the gate's precheck passed all the rest
+        if not files:
+            print('[ok] lint: no changed C++ sources')
+        return 0 if lint_tidy(files) else 1
     checked = [f for f in picked if source_lint.lintable(f)]
     specs_ok = check_touched_specs(picked)
     specs_ok &= lint_python([f for f in picked if f.endswith('.py')], base)
@@ -1357,19 +1413,24 @@ def cmd_lint(args):
     ok &= lint_source(checked)
     if getattr(args, 'format_only', False):
         return 0 if ok else 1
+    return 0 if lint_tidy(files) and ok else 1
 
+
+def lint_tidy(files):
+    """clang-tidy on the translation units of `files`; True when it finds nothing."""
+    ok = True
     for preset, units in sorted(tidy_groups(tidy_units(files)).items()):
         if absent_here(preset):
             print('[skip] tidy %s (%d translation units): its headers are not on this machine' %
                   (preset, len(units)))
             continue
         if not ensure_configured(preset):
-            return 1
+            return False
         # clang-tidy needs only the compile database, current with the CMake files: no
         # module scanning (cmake/vtr.cmake), so no module map to build first. Regenerating
         # build.ninja reruns CMake when a CMake file changed, and builds nothing else.
         if not build(preset, ['build.ninja']):
-            return 1
+            return False
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
         st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
                                      gcc_cross_tidy_args(preset), units, log)
@@ -1386,7 +1447,7 @@ def cmd_lint(args):
             '' if preset == 'linux-clang' else preset + ' ', len(units)), secs, log,
                excerpt or out.splitlines()[-10:])
         ok &= not failed
-    return 0 if ok else 1
+    return ok
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1403,6 +1464,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lin
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
 import repeat_test  # noqa: E402  `test --repeat`
+import test_jobs  # noqa: E402  several tests at a time
 import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
 from mutate import contain  # noqa: E402  a run that leaves no process behind (tools/mutate/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
@@ -1591,6 +1653,12 @@ def main():
                    'any case; check.py list WORD shows them)')
     t.add_argument('--component-set', metavar='A,B',
                    help='every test these components add, of those the preset registers')
+    t.add_argument('--without', metavar='LABEL[,LABEL]',
+                   help='leave out, with a [skip] line, the tests with one of these ctest labels')
+    t.add_argument('-j', '--jobs', type=positive, metavar='N',
+                   help='how many tests run at a time (default: $CTEST_PARALLEL_LEVEL, else '
+                   '$CMAKE_BUILD_PARALLEL_LEVEL, else %d or the processors when fewer)'
+                   % test_jobs.MOST)
     t.add_argument('--skip-missing', action='store_true',
                    help='leave out, with a [skip] line, a TEST the preset does not register')
     t.add_argument('--plan', action='store_true',
@@ -1637,6 +1705,8 @@ def main():
     g.add_argument('--standalone', action='store_true',
                    help='run the standalone build even when nothing of the component, nor '
                         "what its configure reads, changed since main's merge base")
+    g.add_argument('--again', action='store_true',
+                   help='run the tests of a component even when they passed on these same files')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
                          'that need no test')
     pre.add_argument('component', help='directory name; several separated by commas')

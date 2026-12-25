@@ -94,8 +94,12 @@ protected:
   // Its lookups have ended before.
   ~machine_resolver() { VTR_ASSERT(lookups_ == 0); }
 
+  [[nodiscard]] Timers& timers() const noexcept { return *timers_; }
   [[nodiscard]] time::instant now() const noexcept { return timers_->now(); }
   [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_; }
+  [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
+    return resolver_.secret_for(purpose);
+  }
 
   // Servers other than those that it has are asked from now on, and what the old ones said is
   // forgotten; the same ones change nothing.
@@ -108,8 +112,10 @@ protected:
   }
 
   // What is known of `host` without a server (known_here), for a type that is an address's.
+  // `hosts` is a hosts file's text or a followed_hosts.
+  template <class Hosts = std::string_view>
   [[nodiscard]] std::optional<result> known(const host_text& host, std::uint16_t type,
-                                            std::string_view hosts) const noexcept {
+                                            const Hosts& hosts) const noexcept {
     if (!host.c_str() || (type != type_a && type != type_aaaa))
       return std::nullopt;
     return known_here(host.view(), type == type_a ? family::ipv4 : family::ipv6, hosts, now());

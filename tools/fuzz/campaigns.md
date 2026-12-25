@@ -7,18 +7,22 @@ fuzzes each target for a short time on every run. Campaigns are the long runs re
 (M1b item 5: at least one CPU-hour per target):
 
 ```sh
-tools/fuzz/campaign.py --jobs 5     # every target built, one CPU-hour each, 5 at a time
+tools/fuzz/campaign.py --merge --jobs 5    # every target, one CPU-hour each, 5 at a time
 tools/fuzz/campaign.py --smoke --seconds 60 json_read_fuzz    # one target, while writing it
 ```
 
-The tool builds the targets named (all when none is), merges what each found into its
-committed corpus (`-merge=1`: a small set covering the same features) and prints one table
-row per target. The merge replaces only files with the names libFuzzer gives (an SHA-1),
-so a seed written by hand keeps its place under any other name; a corpus that several
-targets share only grows. With `--smoke`, each target runs 10 s from its committed corpus
-first, and a last line gives its runs and the coverage gained over that corpus. A finding
-stops its target and leaves the reproducer under `build/fuzz-campaigns/<target>/`. It is
-fixed in the same commit that adds the reproducer to the corpus, and the row says so.
+The tool builds the targets named (all when none is) and prints one table row per target.
+With `--merge` it merges what each found into its committed corpus (`-merge=1`: a small
+set covering the same features); without it the finds stay in
+`build/fuzz-campaigns/<target>/corpus`, for a later run that merges. The merge replaces
+only files with the names libFuzzer gives (an SHA-1), so a seed written by hand keeps its
+place under any other name; a corpus that several targets share only grows. With
+`--smoke`, each target runs 10 s from its committed corpus first, and a last line gives
+its runs and the coverage gained over that corpus. A finding stops its target and leaves
+the reproducer under `build/fuzz-campaigns/<target>/`, and the next run moves it to
+`previous/` there. A target that ran under 100 inputs a second gets a warning: its clean
+result means little. A finding is fixed in the same commit that adds the reproducer to the
+corpus, and the row says so.
 
 ## Targets
 
@@ -117,6 +121,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |
+| `dns_hosts_fuzz` | 2026-12-25 | 60 | 321,549 | 490 / 2413 | 734 | clean (same machine; each text also made long and asked of `hosts_table`; hand-written seeds kept) |
 | `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 1,481,951 | 252 / 1492 | 522 | clean (same machine; the search line added; hand-written seeds kept) |
 | `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 855,176 | 283 / 1711 | 581 | clean (same machine; `ndots` added; hand-written seeds kept) |
 | `wav_fuzz` | 2026-12-24 | 120 | 2,121,597 | 348 / 1171 | 235 | clean (same machine, 1 in parallel, as the next three; `from_bytes`, files without lengths and `to_bytes` added; hand-written seeds kept) |
@@ -126,6 +131,9 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `audio_player_fuzz` | 2026-12-24 | 120 | 328,097 | 211 / 1147 | 292 | clean (new target, same machine, 1 in parallel, as the next two; hand-written seeds kept) |
 | `audio_meter_fuzz` | 2026-12-24 | 120 | 18,284 | 247 / 953 | 135 | clean (new target; few runs: rates above 48 kHz pass a low-pass of hundreds of samples; hand-written seeds kept) |
 | `contour_enhancer_fuzz` | 2026-12-24 | 120 | 130,785 | 565 / 2494 | 362 | clean (new target; hand-written seeds kept) |
+| `devicetree_fuzz` | 2026-12-24 | 60 | 115,727 | 619 / 2339 | 320 | clean (Ryzen 9 5950X, 1 in parallel, as the next; memory, processors, console, usable memory and the walks added; hand-written seeds kept) |
+| `acpi_tables_fuzz` | 2026-12-24 | 60 | 2,935,056 | 288 / 828 | 162 | clean (the walks, nodes, interrupt inputs and the search added; new seed `q35_two_nodes.bin`, kept) |
+| `pci_topology_fuzz` | 2026-12-24 | 60 | 301,048 | 868 / 4093 | 520 | clean (Ryzen 9 5950X, 1 in parallel; `subtree_reset` and `reset_below` added; hand-written seeds kept) |
 | `audio_chain_fuzz` | 2026-12-24 | 120 | 127,226 | 859 / 4479 | 746 | clean (with `duck`; same machine, 1 in parallel, as the next three; hand-written seeds kept) |
 | `audio_player_fuzz` | 2026-12-24 | 120 | 3,799 | 342 / 1791 | 337 | clean (sounds of other rates added; few runs: each converted frame costs 224 weights) |
 | `audio_rate_fuzz` | 2026-12-24 | 120 | 1,887 | 578 / 2234 | 181 | clean (new target; few runs for the same reason; hand-written seeds kept) |

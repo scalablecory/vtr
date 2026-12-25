@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <vtr/core/address.hpp>
+#include <vtr/pci/kind.hpp> // IWYU pragma: export
 
 namespace vtr::pci {
 
@@ -166,6 +167,14 @@ struct msi_info {
   std::uint8_t max_log2 = 0; // Multiple Message Capable: 0 to 5
 };
 
+// The bus numbers that a bridge has: requests for the buses `secondary` to `subordinate` go
+// through it. All 0 where nobody has numbered them.
+struct bridge_info {
+  std::uint8_t primary = 0;     // the bus that it is on
+  std::uint8_t secondary = 0;   // the one right below it
+  std::uint8_t subordinate = 0; // the highest below it
+};
+
 template <config_access C>
 class device {
 public:
@@ -207,6 +216,17 @@ public:
   std::uint8_t subclass() const noexcept { return read8(reg::revision + 2); }
   std::uint8_t header_type() const noexcept { return read8(reg::header_type) & 0x7f; }
   bool multifunction() const noexcept { return read8(reg::header_type) & 0x80; }
+  // What it is (kind.hpp), and whether that is `name`.
+  [[nodiscard]] pci::kind kind() const noexcept { return {read32(reg::revision) >> 8}; }
+  [[nodiscard]] bool is(const pci::kind& name) const noexcept { return kind().is(name); }
+  // Its bus numbers, if it is a bridge to another PCI bus.
+  [[nodiscard]] std::optional<bridge_info> bridge() const noexcept {
+    if (header_type() != 1)
+      return std::nullopt;
+    const std::uint32_t buses = read32(reg::primary_bus);
+    return bridge_info{static_cast<std::uint8_t>(buses), static_cast<std::uint8_t>(buses >> 8),
+                       static_cast<std::uint8_t>(buses >> 16)};
+  }
   // BARs the header has: six in a type 0 header, two in a bridge's, none otherwise.
   unsigned bar_count() const noexcept {
     const auto h = header_type();
@@ -315,6 +335,11 @@ public:
     out.pba_offset = p & ~7u;
     return true;
   }
+  // The same, or nothing where it has no MSI-X.
+  [[nodiscard]] std::optional<msix_info> msix() const noexcept {
+    msix_info found;
+    return read_msix(found) ? std::optional(found) : std::nullopt;
+  }
   // Enabling sets MSI-X Enable and clears the Function Mask; disabling clears Enable.
   // MSI-X takes the place of INTx: enabling sets the command register's INTx Disable.
   void enable_msix(const msix_info& m, bool enable) noexcept {
@@ -337,6 +362,11 @@ public:
     const unsigned mmc = (ctl >> 1) & 7;
     out.max_log2 = static_cast<std::uint8_t>(mmc > 5 ? 5 : mmc);
     return true;
+  }
+  // The same, or nothing where it has no MSI.
+  [[nodiscard]] std::optional<msi_info> msi() const noexcept {
+    msi_info found;
+    return read_msi(found) ? std::optional(found) : std::nullopt;
   }
   // Programs the message and enables 2^log2 vectors: vector v writes `data` with its low
   // log2 bits replaced by v (PCI Local Bus 3.0, 6.8.1.6), so those bits of `data` must be
@@ -439,6 +469,13 @@ void enumerate(C& c, F&& f) {
   detail::bus_set seen;
   seen.insert(0);
   detail::scan_bus(c, 0, f, 0, seen);
+}
+// The same from bus `first_bus` on, for a host bridge whose buses do not begin at 0.
+template <config_access C, class F>
+void enumerate(C& access, std::uint8_t first_bus, F&& visit) {
+  detail::bus_set seen;
+  seen.insert(first_bus);
+  detail::scan_bus(access, first_bus, visit, 0, seen);
 }
 
 // Configuration access through ECAM (PCIe 6.0 7.2.2): a mapped window of `buses` buses

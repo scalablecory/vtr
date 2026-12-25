@@ -4,10 +4,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Lengths as they are said (decision 0252): `12_min`, `2_h`, `30_s`, `250_ms`, `10_us`,
+  `50_ns`, whole numbers worked out by the compiler, after `using namespace vtr`; and
+  `minutes()` and `hours()`. A literal with a fraction or beyond a duration's range does
+  not compile. A program that has a `minutes()` or `hours()` of its own that takes a
+  number, beside a `using namespace vtr::time`, has to drop it: its calls are ambiguous.
+- `system_clock` (`system_clock.hpp`): the standard library's monotonic clock and a sleep
+  on it, for Linux and Windows. The library has a source for it, which an image does not
+  build.
+- Breaking: a floating value makes and scales no duration. `seconds(0.5)`,
+  `milliseconds(1.9)`, `seconds(1) * 0.5` and `/ 0.5` do not compile; their fraction was
+  cut off in silence. Write `milliseconds(500)`, or `seconds(1) / 2`.
+- Breaking: a `timer_node`, and what derives from it, is neither copied nor moved. The
+  copy of an armed node had its links, and erasing it broke the list that the original was
+  in.
 - A usage guide (`USAGE.md`) and six examples whose output is tested.
 - Known hazards, now in the README; the code is as it was:
-  "A fraction is cut off." and "A repeating timer can keep its loop busy."
-  "A copied node copies its links." and "A single removal can be long."
+  "A repeating timer can keep its loop busy." and "A single removal can be long."
 - Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking (decision 0096 item 15): `clock` requires `now()` to be `noexcept`; its comment
   says reading a clock has no failure (moved from async-io's `timer.hpp`). Every clock in

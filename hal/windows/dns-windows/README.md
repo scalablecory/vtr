@@ -49,6 +49,15 @@ The same servers change nothing; others empty the memory of answers. A question 
 Windows refuses, and a file that is gone or cannot be read, leave the old answers, counted
 in `files_stats().failed`. `reload` takes a file that is gone for an empty one.
 
+A hosts file over 4 KiB has a table of its names, as in
+[`dns-linux`](../../linux/dns-linux/README.md#ownership-cancellation-allocation): 16 bytes
+for each name. The lookups that find the file new, and the first ones after the object is
+made or reloaded, wait until it is read and its table made, in short steps with the loop's
+other work between them. The file is open for that time, shared for others to read, write,
+delete and rename. Without memory for the text the old names stay, counted in
+`files_stats().failed`; without memory for the table alone each lookup searches the text
+whole, after it has tried again to go on with the table.
+
 ### Errors
 
 How a lookup ended is a value, `result::code`. What is thrown:
@@ -67,9 +76,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - 3 servers, 6 suffixes, 4 addresses of a name and 8 remembered answers, as `dns` has
   them. With several adapters up, the one with the lowest metric comes first, with its
   servers and with its suffixes (`iphelper`).
-- The hosts file up to `system_resolver::max_file`, 8 MiB. It is searched from its start
-  for each lookup.
-- The object is 5272 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
+- The hosts file up to `system_resolver::max_file`, 8 MiB.
+- The object is 5280 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
   4096 bytes, one for each lookup that waits for a server. An answer over TCP has to fit
   into one. The frames are those of `dns-linux`, from the default pool; they were not
   measured on Windows.
@@ -98,12 +106,12 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (12 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (14 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
   sockets of the loopback: which source answers which name; suffixes; settings that change
-  or are refused; a hosts file that changes, vanishes, is locked or too long; TCP;
-  `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with the system's own
-  settings, without a question to a server.
+  or are refused; a hosts file that changes, vanishes, is locked, long or too long, or has
+  no memory; TCP; `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with
+  the system's own settings, without a question to a server.
 - `dns_windows_host_runs`, `dns_windows_knock_runs`: the guide's programs, with names that
   need no server.
 - By hand on one PC, 2026-12-24: names of the Internet were found with its own servers, of
@@ -116,5 +124,12 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Benchmarks
 
-`dns_windows_bench`: a lookup of `localhost`, and the question to Windows. No numbers yet:
-they need a quiet machine. `iphelper`'s README has 2 ms for the same question.
+`dns_windows_bench`, 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned),
+Windows 11 with WSL2 on, clang 20 optimized (windows-clang), fastest of 5 runs under the
+measurement lock at a 1-minute load average of 0.90 to 0.97 in WSL (Windows' own load is
+not seen there).
+
+| Benchmark | Time |
+|---|---|
+| resolve `localhost` | 139 ns |
+| ask Windows for the servers and suffixes | 1.89 ms |

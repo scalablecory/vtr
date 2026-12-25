@@ -12,9 +12,9 @@ struct pot : time::timer_node { // the place in the list is part of the pot
 
 int main() {
   const time::instant noon{};
-  pot rice("rice", noon + time::seconds(12 * 60));
-  pot eggs("eggs", noon + time::seconds(4 * 60));
-  pot soup("soup", noon + time::seconds(25 * 60));
+  pot rice("rice", noon + 12_min);
+  pot eggs("eggs", noon + 4_min);
+  pot soup("soup", noon + 25_min);
 
   time::timer_heap stove;
   stove.insert(rice);
@@ -24,13 +24,13 @@ int main() {
   stove.erase(rice); // somebody took it off early
 
   stove.erase(soup); // the soup needs longer: out, change it, and in again
-  soup.when += time::seconds(5 * 60);
+  soup.when += 5_min;
   stove.insert(soup);
 
   while (!stove.empty()) {
     const time::instant now = stove.next(); // here a real kitchen sleeps until then
     while (time::timer_node* done = stove.pop_expired(now))
-      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / 60'000'000'000),
+      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / time::minutes(1).ns),
                   static_cast<pot*>(done)->what);
   }
 }

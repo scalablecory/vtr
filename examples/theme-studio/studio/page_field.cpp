@@ -1,112 +1,118 @@
 // What the page calls to draw its field of colors, the knob and the sliders (field.hpp). A color
-// on its way to the screen is a text as CSS has it, in sRGB or in Display P3; the page adds none.
+// on its way to the screen is a text as CSS has it, in sRGB or in the numbers of Display P3; the
+// page adds none.
 #include <cstdint>
 
-#include <vtr/color/hex.hpp>
 #include <vtr/wasm/module.hpp>
 
 #include "field.hpp"
 #include "outline.hpp"
 #include "page_text.hpp"
-#include "view.hpp"
 
-namespace color = vtr::color;
 namespace theme = vtr::theme;
+using studio::color_field;
+using studio::screen;
+
+constinit theme::gamut screen_on = theme::gamut::srgb;
 
 namespace {
-constinit studio::color_field field;
-constinit std::uint8_t pixels[studio::color_field::wide * studio::color_field::high * 4]{};
-studio::screen shown_on = studio::screen::srgb;
+constinit color_field field;
+constexpr int samples = color_field::wide * color_field::high * 4;
+constinit std::uint8_t pixels[samples]{};
+constinit float wide_pixels[samples]{};
+constinit screen range = screen::srgb; // the colors that the field and the sliders go over
 
-bool is_srgb(const theme::tone& wanted) noexcept {
-  return studio::color_field::shows(studio::screen::srgb, wanted);
-}
-// The color as this screen shows it, through `eyes`: a sample of it, or a part of a gradient.
-// Through others than most people's, one that sRGB has is written as a P3 color too, since they
-// may see it as one that sRGB does not have.
-enum class shown_as { sample, gradient };
-void add_color(page_text& out, const theme::tone& wanted, shown_as what) noexcept {
-  const bool usual = eyes == theme::vision::normal;
-  if (shown_on == studio::screen::srgb || (usual && is_srgb(wanted))) {
-    const theme::hex nearest = studio::color_field::nearest(wanted);
-    out.add((what == shown_as::sample
-                 ? seen(nearest)
-                 : theme::hex{color::encode<color::b8g8r8x8>(
-                       studio::seen_on<color::srgb>(nearest.as<color::srgb>(), eyes))})
-                .css());
-    return;
-  }
-  const auto light = color::convert<color::display_p3::parent>(wanted);
-  const auto shown =
-      what == shown_as::gradient
-          ? studio::seen_on<color::display_p3>(wanted, eyes)
-          : color::convert<color::display_p3>(usual ? light : color::simulate(light, eyes));
-  out.add("color(display-p3");
-  for (const double part : shown.c)
-    out.add(" ").add_decimal(part < 0 ? 0 : part > 1 ? 1 : part, 4);
-  out.add(")");
+double in_field(double strength) noexcept { return strength < 1 ? strength : 1; }
+screen gamut_of(int which) noexcept {
+  return which <= 0 ? screen::srgb : which == 1 ? screen::p3 : screen::rec2020;
 }
 } // namespace
 
-// The screen has Display P3, or not: from here on every color below is of that screen.
-VTR_WASM_EXPORT(show_on) void show_on(int p3) {
-  shown_on = p3 != 0 ? studio::screen::p3 : studio::screen::srgb;
+// What the screen has: 0 sRGB, 1 Display P3, 2 Rec. 2020. Every color below is for it.
+VTR_WASM_EXPORT(show_on) void show_on(int which) { screen_on = gamut_of(which); }
+// The colors to choose from, counted likewise: more than the screen has, or fewer.
+VTR_WASM_EXPORT(range_over) void range_over(int which) { range = gamut_of(which); }
+
+VTR_WASM_EXPORT(field_width) int field_width() { return color_field::wide; }
+VTR_WASM_EXPORT(field_height) int field_height() { return color_field::high; }
+// Whether draw_field_wide has to draw it, for a canvas of finer numbers.
+VTR_WASM_EXPORT(field_is_wide) int field_is_wide() {
+  return screen_on == screen::rec2020 && range == screen::rec2020;
+}
+// The field's pixels, in sRGB, or on another screen in Display P3: each one, or of each `step` in
+// a row and of each `step` rows one, while the strength moves. A strength beyond the field's edge
+// draws the edge.
+VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int step) {
+  field.draw(range, screen_on == screen::srgb ? screen::srgb : screen::p3, in_field(strength), step,
+             pixels, eyes);
+  return pixels;
+}
+VTR_WASM_EXPORT(draw_field_wide) const float* draw_field_wide(double strength, int step) {
+  field.draw_wide(range, in_field(strength), step, wide_pixels, eyes);
+  return wide_pixels;
 }
 
-VTR_WASM_EXPORT(field_width) int field_width() { return studio::color_field::wide; }
-VTR_WASM_EXPORT(field_height) int field_height() { return studio::color_field::high; }
-// The field's pixels, in the screen's space: each one, or of each `step` in a row and of each
-// `step` rows one, while the strength moves. A strength beyond the field's edge draws the edge.
-VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int step) {
-  field.draw(shown_on, strength < 1 ? strength : 1, step, pixels, eyes);
-  return pixels;
+// The rows that are not worked out yet, for the field, its lines and its words: with none
+// missing each of them is quick. Until then the page draws the field at a step, and none of the
+// others.
+VTR_WASM_EXPORT(field_missing) int field_missing() {
+  int out = 0;
+  for (int which = 0; gamut_of(which) < range; ++which)
+    out += field.missing(gamut_of(which));
+  return out + field.missing(range);
+}
+// Works out one row, first of what is missing now, then of what another range will need, and gives
+// how many are missing in all.
+VTR_WASM_EXPORT(field_ahead) int field_ahead() {
+  constexpr screen every[] = {screen::srgb, screen::p3, screen::rec2020};
+  int out = 0;
+  bool worked = false;
+  const auto look = [&](screen on) {
+    const int left = field.missing(on);
+    out += left != 0 && !worked ? field.work_ahead(on) : left;
+    worked = worked || left != 0;
+  };
+  look(range);
+  for (const screen each : every)
+    if (each != range)
+      look(each);
+  return out;
 }
 
 // Between a place of the field, in parts of its width and height, and a hue and a lightness.
-VTR_WASM_EXPORT(hue_at) double hue_at(double x) { return studio::color_field::hue_at(x); }
-VTR_WASM_EXPORT(place_of) double place_of(double hue) { return studio::color_field::place_of(hue); }
-VTR_WASM_EXPORT(lightness_at) double lightness_at(double y) {
-  return studio::color_field::lightness_at(y);
-}
+VTR_WASM_EXPORT(hue_at) double hue_at(double x) { return color_field::hue_at(x); }
+VTR_WASM_EXPORT(place_of) double place_of(double hue) { return color_field::place_of(hue); }
+VTR_WASM_EXPORT(lightness_at) double lightness_at(double y) { return color_field::lightness_at(y); }
 VTR_WASM_EXPORT(height_of) double height_of(double lightness) {
-  const double y = (studio::color_field::top - lightness) /
-                   (studio::color_field::top - studio::color_field::bottom);
+  const double y = (color_field::top - lightness) / (color_field::top - color_field::bottom);
   return y < 0 ? 0 : y > 1 ? 1 : y;
 }
 
-// The spot of a color: 0 its hue, 1 its lightness, 2 its strength.
-VTR_WASM_EXPORT(spot_of) double spot_of(unsigned code, int which) {
-  const studio::spot at = field.spot_of(shown_on, theme::tone_of(theme::hex(code)));
+// The spot of the color that the text names: 0 its hue, 1 its lightness, 2 its strength.
+VTR_WASM_EXPORT(spot_of) double spot_of(unsigned length, int which) {
+  const auto value = studio::read_color(shared.received(length));
+  if (!value)
+    return 0;
+  const studio::spot at = field.spot_of(range, studio::exactly(*value));
   return which == 0 ? at.hue : which == 1 ? at.lightness : at.strength;
 }
-// The sRGB color at a spot, the nearest when the spot is outside, and whether it is.
-VTR_WASM_EXPORT(pick) unsigned pick(double hue, double lightness, double strength) {
-  return studio::color_field::nearest(field.color_at(shown_on, {hue, lightness, strength})).code;
-}
-VTR_WASM_EXPORT(is_outside) int is_outside(double hue, double lightness, double strength) {
-  return !is_srgb(field.color_at(shown_on, {hue, lightness, strength}));
-}
-// The color at a spot, for the knob.
-VTR_WASM_EXPORT(paint) unsigned paint(unsigned, double hue, double lightness, double strength) {
-  page_text out;
-  add_color(out, field.color_at(shown_on, {hue, lightness, strength}), shown_as::sample);
-  return answer(out);
+// Takes the color at a spot in hand, as color_field::picked has it.
+VTR_WASM_EXPORT(pick) void pick(double hue, double lightness, double strength, int finer) {
+  in_hand = field.picked(range, {hue, lightness, strength}, finer != 0);
 }
 
 // Between a strength and its place on the slider, 0 to 1: the same for every color, so that the
 // slider's handle stays while the hue or the lightness moves.
-VTR_WASM_EXPORT(along) double along(double strength) {
-  return studio::color_field::along(strength);
-}
-VTR_WASM_EXPORT(strength_at) double strength_at(double x) {
-  return studio::color_field::strength_at(x);
-}
-// The place on it where sRGB ends, 1 on an sRGB screen.
-VTR_WASM_EXPORT(srgb_end) double srgb_end(double hue, double lightness) {
-  const double most = studio::color_field::limit(studio::screen::srgb, lightness, hue);
-  if (most >= 0.995 * studio::color_field::limit(shown_on, lightness, hue))
+VTR_WASM_EXPORT(along) double along(double strength) { return color_field::along(strength); }
+VTR_WASM_EXPORT(strength_at) double strength_at(double x) { return color_field::strength_at(x); }
+// The place on it where a gamut, 0 sRGB or 1 P3, ends; 1 where the slider goes over no more.
+VTR_WASM_EXPORT(gamut_end) double gamut_end(int which, double hue, double lightness) {
+  if (gamut_of(which) >= range)
     return 1;
-  return along(field.spot_of(shown_on, {lightness, most, hue}).strength);
+  const double most = color_field::limit(gamut_of(which), lightness, hue);
+  if (most >= 0.995 * color_field::limit(range, lightness, hue))
+    return 1;
+  return along(field.spot_of(range, {lightness, most, hue}).strength);
 }
 
 // The colors along a slider, for a gradient: 0 the hue, 1 the lightness, 2 the strength. The
@@ -115,55 +121,28 @@ VTR_WASM_EXPORT(srgb_end) double srgb_end(double hue, double lightness) {
 VTR_WASM_EXPORT(track)
 unsigned track(unsigned, int which, double hue, double lightness, double strength) {
   constexpr int stops[] = {36, 10, 10}; // one of the last ten is where the field ends
-  const double within = strength < 1 ? strength : 1;
   page_text out;
   const int count = stops[which < 0 || which > 2 ? 2 : which];
   for (int i = 0; i <= count; ++i) {
     const double t = static_cast<double>(i) / count;
-    const studio::spot at = which == 0
-                                ? studio::spot{studio::color_field::hue_at(t), lightness, within}
-                            : which == 1 ? studio::spot{hue, t, within}
-                                         : studio::spot{hue, lightness, strength_at(t)};
+    const studio::spot at =
+        which == 0   ? studio::spot{color_field::hue_at(t), lightness, in_field(strength)}
+        : which == 1 ? studio::spot{hue, t, in_field(strength)}
+                     : studio::spot{hue, lightness, strength_at(t)};
     out.add(i == 0 ? "" : ",");
-    add_color(out, field.color_at(shown_on, at), shown_as::gradient);
+    out.add(studio::as_shown(field.color_at(range, at), screen_on, eyes, studio::shown_as::gradient)
+                .view());
   }
   return answer(out);
 }
 
-// Where a word fits that says what is beyond that line: the place farthest outside sRGB, 0 its
-// x and 1 its y, in parts of the field, or -1 when there is none. It stays away from the hue and
-// the lightness of the knob.
-VTR_WASM_EXPORT(beyond_at)
-double beyond_at(int which, double strength, double hue, double lightness) {
-  if (shown_on == studio::screen::srgb)
-    return -1;
-  constexpr int wide = studio::color_field::wide, high = studio::color_field::high;
-  constexpr int half = 34, room = 16; // of the word, and of the text at the bottom
-  const double knob_x = place_of(hue) * wide, knob_y = height_of(lightness) * high;
-  double most = 0.002; // as srgb_line
-  int at[2] = {-1, -1};
-  for (int y = 12; y < high - room - 8; y += 4)
-    for (int x = half; x < wide - half; x += 4) {
-      const double from_knob = x < knob_x ? knob_x - x : x - knob_x;
-      if (from_knob < half + 16 && y > knob_y - 22 && y < knob_y + 22)
-        continue;
-      const double beyond = -field.inside_srgb(strength < 1 ? strength : 1, x, y);
-      if (beyond > most) {
-        most = beyond;
-        at[0] = x;
-        at[1] = y;
-      }
-    }
-  return at[0] < 0 ? -1 : which == 0 ? (at[0] + 0.5) / wide : (at[1] + 0.5) / high;
-}
-
-// The line where sRGB ends in the field at a strength, as an SVG path in the field's pixels;
-// nothing on an sRGB screen, or when all of the field is inside.
-VTR_WASM_EXPORT(srgb_line) unsigned srgb_line(unsigned, double strength) {
-  if (shown_on == studio::screen::srgb)
+// The line where a gamut, 0 sRGB or 1 P3, ends in the field at a strength, as an SVG path in the
+// field's pixels; nothing when all of the field is inside.
+VTR_WASM_EXPORT(gamut_line) unsigned gamut_line(unsigned, int which, double strength) {
+  if (gamut_of(which) >= range)
     return answer(page_text());
   static constinit studio::outline line;
-  line.read(field, strength < 1 ? strength : 1);
+  line.read(field, gamut_of(which), range, in_field(strength));
   // None when nothing is beyond by what an eye could see.
   float least = 0;
   for (const auto& row : line.inside)
@@ -173,4 +152,37 @@ VTR_WASM_EXPORT(srgb_line) unsigned srgb_line(unsigned, double strength) {
     return answer(page_text());
   line.drop_scraps();
   return answer(line.path());
+}
+
+// Where a word fits that says what is beyond that line: the place farthest outside, 0 its x and 1
+// its y, in parts of the field, or -1 when there is none. It stays away from the hue and the
+// lightness of the knob, and the word for sRGB from what is beyond P3.
+VTR_WASM_EXPORT(beyond_at)
+double beyond_at(int which, int axis, double strength, double hue, double lightness) {
+  const screen inner = gamut_of(which);
+  if (inner >= range)
+    return -1;
+  constexpr int wide = color_field::wide, high = color_field::high;
+  constexpr int half = 34, room = 16; // of the word, and of the text at the bottom
+  const bool has_next = inner == screen::srgb && range == screen::rec2020;
+  const double knob_x = place_of(hue) * wide, knob_y = height_of(lightness) * high;
+  double most = 0.002; // as gamut_line
+  int at[2] = {-1, -1};
+  for (int y = 12; y < high - room - 8; y += 4)
+    for (int x = half; x < wide - half; x += 4) {
+      const double from_knob = x < knob_x ? knob_x - x : x - knob_x;
+      if (from_knob < half + 16 && y > knob_y - 22 && y < knob_y + 22)
+        continue;
+      double beyond = -field.inside(inner, range, in_field(strength), x, y);
+      if (has_next) { // as far from the one line as from the other
+        const double inside = field.inside(screen::p3, range, in_field(strength), x, y);
+        beyond = inside < beyond ? inside : beyond;
+      }
+      if (beyond > most) {
+        most = beyond;
+        at[0] = x;
+        at[1] = y;
+      }
+    }
+  return at[0] < 0 ? -1 : axis == 0 ? (at[0] + 0.5) / wide : (at[1] + 0.5) / high;
 }

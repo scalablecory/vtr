@@ -215,7 +215,20 @@ store: 5 on clang, as 0114 counted; gcc, which loads them in each adapter call, 
 two loads (7).
 
 The slow path, per operation (one allocation and a release): a page taken from a
-`buffer_pool` and given back, 289.1 instructions on clang (460.1 on gcc); an 8 KiB run
-from `default_pool`, 298.4 (421.2).
+`buffer_pool` and given back, 247.1 instructions on clang; an 8 KiB run from
+`default_pool`, 293.4 (2026-12-24, Ryzen 9 5950X).
 
-Nanoseconds per operation (`tools/bench/collect.py`) wait for a quiet machine.
+Time per operation: 2026-12-25, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned),
+linux-clang, the fastest of 5 runs under the machine lock, 1-minute load 0.93 to 1.06
+(`tools/bench/collect.py arena_bench`). The first five are for the loop above, with its 16
+allocations, and nothing is subtracted:
+
+| Case | ns |
+|---|---|
+| loop alone | 2.2 |
+| rewind alone | 4.4 |
+| bare offset bump | 19.0 |
+| `alloc::arena` allocate | 19.8 |
+| `alloc::arena` make<field> | 20.9 |
+| a page taken and given back | 11.3 |
+| an 8 KiB run taken and given back | 14.6 |

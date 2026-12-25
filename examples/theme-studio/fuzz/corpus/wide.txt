@@ -1,0 +1,1 @@
+seed=oklch-0.69989-0.31889-158.136&second=oklch-0.71474-0.23756-43.517&dark.accent=oklch-0.64857-0.29948-28.958&css=oklch&pixel=no&hdr=rec2020

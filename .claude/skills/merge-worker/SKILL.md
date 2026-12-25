@@ -356,13 +356,13 @@ the owner is asked only when their own words don't settle it (the owner, 2026-12
 "Lead resolves, you break ties"). The merge commit's message says the verdict and how each
 finding was resolved.
 
-1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
-   and lines; the usual places are plan lists, index tables and the registry. PLAN.md's
-   generated "What's left" section: `tools/plan.py resolve` (resolve the phase files
-   first). After every merge that changes phase items, run `tools/plan.py write` (two
-   clean merges can still leave it stale) and `check`; fix a status row its notes flag in
-   the same turn. When a tier or a tool changes what it covers, grep `tools/` for its
-   name: messages that promise the old coverage do not conflict.
+1. On main: `tools/merge.py start <branch>`. It regenerates the generated files; resolve
+   any other conflict by keeping both sides' rows and lines, `git add` the files and give
+   the command again. It ends before the commit: edit `plan/claims.md` and the notes,
+   `git add` them, then `tools/merge.py commit "<slug>: what it brings"` (its
+   Co-Authored-By line comes from `MERGE_TRAILER` or `--trailer`). Fix a status row that
+   `plan.py check` notes in the same turn. When a tier or a tool changes what it covers,
+   grep `tools/` for its name: messages that promise the old coverage do not conflict.
 2. A decision number taken on main meanwhile: `tools/decisions.py renumber RECORD NEW
    --write` (dry run without `--write`) moves the branch's record, its heading, its
    citations and the index; then fix by hand the bare numbers it lists. Do it in the merge
@@ -402,14 +402,18 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 ## 3. Checks after a merge
 
-- `tools/commit_checks.py --since origin/main` before the push, in place of the single
-  plan, docs, index, decision, Python-lint and spec checks.
+- `tools/merge.py check` (30 s): every check of the tree that needs no build.
+- `tools/merge.py tests --run`: the tests of what differs from origin/main, on the presets
+  that have them, but for those that a gate passed on the same files in a worktree of this
+  repository; without `--run` it prints the commands. A changed application runs on
+  linux-asan alone, without its long tests; a note has the commands of the rest. It starts
+  with an estimate: a run that it names as over 5 minutes is cut (`--words`, `-p`).
 - `tools/ci.sh deps` still runs. It reconfigures itself when the build manifest is stale
-  (about 75 s), and runs `tools/decisions.py check` (which a merge of two branches can
-  break when neither did alone), `tools/lint/source_lint.py --all` and the tool tests.
-- A conflict in a ratchet file (`tools/lint/ratchet.json`, `tools/size/exceptions.json`,
-  `tools/check-release/ratchet.json`, `tools/check-deps/*.json`): take main's side, then
-  run the tool's `--prune` on the merged tree. Never hand-merge entries.
+  (about 75 s), and runs every tool test.
+- A conflict in a ratchet file that `merge.py start` leaves (`tools/lint/ratchet.json` and
+  `tools/check-release/ratchet.json` when a side added entries,
+  `tools/size/exceptions.json`, `tools/check-deps/*.json`): take main's side, then run the
+  tool's `--prune` on the merged tree. Never hand-merge entries.
 - `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
 - When the merge joined two branches that both changed code (a conflict, or main moved
   under the worker), `tools/mutate.py --since HEAD^2 --quiet` reruns every entry whose
@@ -451,18 +455,17 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   `tools/readme_image.py measure --build` (one kvm-x86_64 build of `hello_web`; `--check`
   reports drift without writing; a new namespace goes into
   `tools/readme_image_parts.json` when "Other" grows). Commit it before pushing.
-- **Push main** once the checks pass (the owner, 2026-12-15): `git push origin main`,
-  after each worker merge, each self-review merge and the lead's own commits that
-  follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
-  refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
-  failing check means fix first, then push.
-  - Gate the push on the check's own exit status, never a pipe's: `tools/ci.sh deps > LOG
-    2>&1 && git push ...`. Then read the job's `rc=` line itself (`grep '^rc=' OUTPUT`)
-    before anything else: a chain whose push was skipped leaves main ahead, and the next
-    small commit's push would carry the unchecked merge out. When `git status -sb` says
-    `ahead` before a new chain, find out why first, and do not start another push chain
-    until the failed check passes: the next chain must repeat every check the failed one
-    ran (`readme_image.py measure --build --check` included), not only `deps`.
+- **Push main** once the checks pass (the owner, 2026-12-15): `tools/merge.py push`, after
+  each worker merge, each self-review merge and the lead's own commits that follow. It
+  pushes only to `main`, never with force, and refuses when `merge.py check` or a test of
+  `merge.py tests --run` did not pass on these files, or origin moved (merge `origin/main`
+  with `start`, check, push). `push COMMIT` pushes one that was checked while newer merges
+  stand on top. After a commit of documents alone on a tested one, `check` is enough: the
+  tests' results are kept by the content of the code.
+  - It does not know of `ci.sh deps`, `outer` or `readme_image.py`: join it to them by
+    their own exit status, never a pipe's (`tools/ci.sh deps > LOG 2>&1 &&
+    tools/merge.py push`). When `git status -sb` says `ahead` before a new chain, find out
+    why first: the next chain repeats every check that failed.
   - Lessons drafted while a push is pending are stashed for the self-review's merge, then
     popped; never chain a commit after `git stash pop`. Check `git status` for `UU` after
     the pop, and run `git diff --check` before the commit.

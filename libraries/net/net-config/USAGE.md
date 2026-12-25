@@ -65,7 +65,7 @@ private:
   }
 };
 
-bool test(const char* what, manner of_the_server) {
+void test(const char* what, manner of_the_server) {
   net::testing::office office;
   office.dhcp.now = of_the_server;
   coffee_machine coffee;
@@ -73,15 +73,13 @@ bool test(const char* what, manner of_the_server) {
   office.loop.spawn(coffee.run(office.machine, office.loop, vtr::random::key{1, 2}, stop.token()));
   office.run_for(vtr::time::seconds(20));
   std::printf("%s: %s\n", what, coffee.display.c_str());
-  stop.request_cancel();
-  return office.run_to_the_end();
+  office.finish(stop);
 }
 
 int main() {
-  bool ran = test("a good server", manner::honest);
-  ran &= test("no server", manner::silent);
-  ran &= test("one that takes its offer back", manner::refuses);
-  return ran ? 0 : 1;
+  test("a good server", manner::honest);
+  test("no server", manner::silent);
+  test("one that takes its offer back", manner::refuses);
 }
 ```
 
@@ -251,7 +249,7 @@ The test tries it in four networks:
 
 <!-- example: examples/coffee_beans.cpp#test -->
 ```cpp
-bool test(const char* what, auto set_up) {
+void test(const char* what, auto set_up) {
   net::testing::office office;
   set_up(office);
   coffee_machine coffee;
@@ -261,21 +259,19 @@ bool test(const char* what, auto set_up) {
   office.run_for(vtr::time::seconds(20));
   std::printf("%s\n  %s\n  %s\n  the shop: %s\n", what, coffee.line4.c_str(), coffee.line6.c_str(),
               coffee.shop.c_str());
-  stop.request_cancel();
-  return office.run_to_the_end();
+  office.finish(stop);
 }
 
 int main() {
   using office = net::testing::office;
-  bool ran = test("both servers:", [](office& o) { o.router6 = office::router::managed; });
-  ran &= test("addresses of one's own:", [](office& o) { o.router6 = office::router::prefix; });
-  ran &= test("a server without addresses:", [](office& o) {
+  test("both servers:", [](office& o) { o.router6 = office::router::managed; });
+  test("addresses of one's own:", [](office& o) { o.router6 = office::router::prefix; });
+  test("a server without addresses:", [](office& o) {
     o.router6 = office::router::managed;
     o.dhcp6.now = manner::has_none;
   });
-  ran &= test("no IPv6, and a shop that has closed:",
-              [](office& o) { o.name_server.hosts[0].name = nullptr; });
-  return ran ? 0 : 1;
+  test("no IPv6, and a shop that has closed:",
+       [](office& o) { o.name_server.hosts[0].name = nullptr; });
 }
 ```
 
@@ -370,8 +366,7 @@ int main() {
   printer.pull_plug(); // says nothing: its address is good for two minutes
   office.run_for(vtr::time::seconds(150));
   grinder.switch_off();
-  stop.request_cancel();
-  return office.run_to_the_end() ? 0 : 1;
+  office.finish(stop);
 }
 ```
 
@@ -489,10 +484,10 @@ what the server does from then on; the others are `honest`, `stops_short`, `refu
 `offers_wrong`, and for DHCPv6 `has_none` and `withdraws`. `office.router6` says what the
 router tells, and `office.dhcp.next` which address is given next. `office.name_server`
 knows `www.example.com`, and takes other hosts and manners, those of
-`dns::testing::server_script`. `office.network.add_host(50)` adds a neighbor that has
+`dns::testing::server_script`. `office.add_machine(50)` adds a neighbor that has
 10.0.0.50, and `add_neighbor` one with a name, which has `switch_off`, `switch_on` and
-`pull_plug`. `run_for` lets time go by, which takes none, and `run_to_the_end` waits for
-your tasks, an hour at most. With the same seeds every run is the same.
+`pull_plug`. `run_for` lets time go by, which takes none. `finish(stop)` asks your tasks
+to stop and waits for them. With the same seeds every run is the same.
 
 ## Where it stands
 

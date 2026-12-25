@@ -191,6 +191,8 @@ TEST_CASE("regs: the simulated space faults what hardware would refuse") {
   bus.write<std::uint32_t>(id::offset, 0);   // read-only
   bus.write<std::uint32_t>(data::offset, 0); // read-to-clear: not writable
   CHECK_EQ(s.faults(), 5u);
+  CHECK_EQ(bus.read<std::uint16_t>(ctrl::offset), 0xffffu); // half of a register
+  CHECK_EQ(s.faults(), 6u);
   CHECK_EQ(s.peek(id::offset), 0x1234u);
   space full;
   for (std::uint32_t i = 0; i < 16; ++i)

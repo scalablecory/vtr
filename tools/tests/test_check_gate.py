@@ -16,8 +16,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
+import gate_fakes  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 
@@ -138,7 +140,7 @@ class Skip(Fixture):
         self.assertIn('check.py test -p linux-coverage --component-set a', why)
 
 
-class Gate(unittest.TestCase):
+class Gate(gate_fakes.Alone):
     """cmd_gate and gate_component with every step a fake."""
 
     def run_gate(self, where='libraries/net/tcp', **kw):
@@ -178,9 +180,13 @@ class Gate(unittest.TestCase):
     def test_a_whole_gate_runs_every_step(self):
         result, out, lint, script, comp, build = self.run_gate()
         self.assertEqual(result, 0, out)
+        self.assertEqual(self.prechecks.call_args.args[0], ['tcp'])
+        self.assertTrue(lint.call_args.args[0].tidy_only)
         lint.assert_called_once()
         script.assert_called_once()
-        self.assertEqual(build.call_count, 5)
+        # The link probe: precheck built the two 32-bit ones.
+        self.assertEqual([c.args[0] for c in build.call_args_list],
+                         ['kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel'])
         self.assertIn('gate tcp: all steps passed', out)
 
     def test_a_step_that_a_component_does_not_have_is_said(self):
@@ -254,7 +260,7 @@ class Presets(unittest.TestCase):
         self.assertEqual(self.presets('platforms/twin', tests=ValueError('x')), 'kvm-x86_64')
 
 
-class DepsPassed(unittest.TestCase):
+class DepsPassed(gate_fakes.Alone):
     """The deps step takes a pass of `ci.sh deps` at this very tree."""
 
     def run_gate(self, when, only):
@@ -300,7 +306,7 @@ class Script(unittest.TestCase):
         self.assertIn(skip, printed.getvalue().splitlines())
 
 
-class HeaderSet(unittest.TestCase):
+class HeaderSet(gate_fakes.Alone):
     """A header set (cmake/registry.json's header_sets) gates through its covering
     component's tests, on the hosted presets, with its own release check."""
 
@@ -424,7 +430,7 @@ class Standalone(unittest.TestCase):
         self.assertEqual([c.args[0] for c in script.call_args_list], ['release tcp'])
 
 
-class Changed(unittest.TestCase):
+class Changed(gate_fakes.Alone):
     """`gate --changed`: which components and steps cmd_gate runs for a set of changes."""
 
     OWNERS = {'libraries/net/tcp/': ('tcp', 'libraries/net/tcp'),
@@ -432,6 +438,8 @@ class Changed(unittest.TestCase):
 
     def owner(self, path):
         return next((o for d, o in self.OWNERS.items() if path.startswith(d)), None)
+
+    OWN = set(gate.GATE_STEPS) - {'release'}  # that one is precheck's
 
     def run_gate(self, files, needs=(), **kw):
         """(status, output, {component: its steps}, whether the probe was built)."""
@@ -458,7 +466,7 @@ class Changed(unittest.TestCase):
     def test_the_components_with_a_changed_file_are_gated(self):
         result, out, ran, probe = self.run_gate({'libraries/net/tcp/src/a.cpp', 'PLAN.md'})
         self.assertEqual(result, 0, out)
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN})
         self.assertTrue(probe)
         self.assertEqual((self.lint, self.deps), (1, 1))
         self.assertIn('what the change reaches passed (for an open batch: a finished item '
@@ -468,8 +476,7 @@ class Changed(unittest.TestCase):
     def test_a_component_with_changed_documents_only_runs_no_test(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md',
                                             'libraries/net/ip/tests/a_test.cpp'})
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS) - {'tests'},
-                               'ip': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN - {'tests'}, 'ip': self.OWN})
         self.assertFalse(probe)
         self.assertIn('[skip] tests tcp: only its documents or mutation specs changed', out)
         self.assertIn('[skip] freestanding link probe: only documents and tests/', out)
@@ -499,7 +506,7 @@ class Changed(unittest.TestCase):
     def test_a_gate_by_name_leaves_nothing_out(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md'}, component='tcp',
                                            changed=False)
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN})
         self.assertTrue(probe)
         self.assertIn('all steps passed', out)
 
@@ -569,6 +576,15 @@ class InteropAndSlowest(unittest.TestCase):
         out = self.gate('linux-gcc', None, slowest=2)[1]
         self.assertIn('  slowest: quic_runner_a 12.2 s, quic_test 0.5 s\n', out)
         self.assertNotIn('slowest', self.gate('linux-gcc', None)[1])
+
+    def test_a_test_of_a_minute_is_marked_on_every_preset(self):
+        run = self.RUN.replace('12.25', '60.00').replace('0.50', '59.99')
+        for preset in ('linux-gcc', 'linux-asan'):
+            with patch.object(self, 'RUN', run):
+                out = self.gate(preset, None)[1]
+            self.assertIn('[note] over a minute, which is a defect to fix (shrink or split '
+                          'it): quic_runner_a 60 s\n', out)
+        self.assertNotIn('over a minute', self.gate('linux-gcc', None)[1])
 
 
 class Precheck(unittest.TestCase):
@@ -659,6 +675,16 @@ class TidyCoverage(unittest.TestCase):
             self.assertTrue(covered('libraries/net/tcp/src/a.cpp', 'hal/cortex_m/src/b.cpp'))
             self.assertFalse(covered('libraries/net/tcp/src/a.cpp', 'libraries/net/tcp/src/c.cpp'))
             self.assertIn('    libraries/net/tcp/src/c.cpp: register it', self.out.getvalue())
+
+            # A source that must not compile: a test that compiles it itself says so.
+            def labelled(path):
+                Path(root, 'build', 'linux-clang', 'CTestTestfile.cmake').write_text(
+                    'add_test(refused "true")\nset_tests_properties(refused PROPERTIES LABELS '
+                    '"build-nothing;compiler-contract:%s")\n' % path)
+                return covered('libraries/net/tcp/tests/x_refused.cpp')
+            self.assertFalse(labelled(root + '/libraries/net/tcp/tests/other.cpp'))
+            self.assertIn('x_refused.cpp: register it', self.out.getvalue())
+            self.assertTrue(labelled(root + '/libraries/net/tcp/tests/x_refused.cpp'))
 
 
 if __name__ == '__main__':

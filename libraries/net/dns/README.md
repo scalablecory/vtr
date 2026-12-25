@@ -31,12 +31,13 @@ API:
   `named_endpoint` (a service's endpoint by name), `named_pool` (every address of a name,
   an NTP pool's), `located_set`, `dns::build_query`, `dns::parse_response`.
 - `vtr/dns/server_order.hpp`: `as_given` and `silent_last`, the resolver's `Order`.
-- `vtr/dns/hosts.hpp`: `find_in_hosts`, `known_here`.
+- `vtr/dns/hosts.hpp`: `find_in_hosts`, `known_here`. `vtr/dns/hosts_table.hpp`:
+  `hosts_table`, for a long text.
 - `vtr/dns/search_list.hpp`: `search_list`. `vtr/dns/either_family.hpp`:
   `either_family_sockets`, `either_family_streams`.
 - For who makes another finished form: `vtr/dns/machine_resolver.hpp`,
   `vtr/dns/searching_resolver.hpp` (`system_result`, `system_files_stats`),
-  `vtr/dns/files_error.hpp`.
+  `vtr/dns/followed_hosts.hpp`, `vtr/dns/files_error.hpp`.
 - `vtr/dns/connect.hpp`: `dns::connector<Resolver, Streams, Timers, Frames>`,
   `connect_status`, `connection`, `connect_config`.
 - `vtr/dns/happy_eyeballs.hpp`: `dns::happy_eyeballs`, RFC 8305's decisions with the time
@@ -67,6 +68,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   short one and a suffix.
 - `include/vtr/dns/hosts.hpp`: `find_in_hosts`, the addresses of a name in a hosts(5)
   text, and `known_here`, the names that are answered without a server.
+- `include/vtr/dns/hosts_table.hpp`: `hosts_table`, the same answers from a long text, by
+  a table made in steps.
+- `include/vtr/dns/followed_hosts.hpp`: `followed_hosts`, a hosts file that is read anew
+  in steps while its old names hold.
 - `include/vtr/dns/search_list.hpp`: the suffixes of short names, and which names they
   complete.
 - `include/vtr/dns/either_family.hpp`: sockets and connections that are IPv6 ones where
@@ -162,6 +167,13 @@ With `as_given`, the default, none of this is in the program.
 hosts(5) text, `.local` (`local_name`: RFC 6762 22.1), `.invalid` and `.onion` (no such
 name: RFC 6761 6.4, RFC 7686 2). It gives nothing for the rest, an address as text
 included. The resolver does not call it: the finished forms do.
+
+`find_in_hosts` reads the text through at each call. `hosts_table` owns a text and says
+the same of it. One of up to 4 KiB it reads through too, and has no memory besides. For a
+longer one its `step`, called until `ready`, makes a table of 16 bytes for each name. A
+step reads 16 KiB, takes 256 names or makes 16 KiB of the table, whichever ends first:
+some ten microseconds. The table's hash is keyed, as a blocking list is written by
+strangers.
 
 `system_resolver` completes a name without a dot: each suffix of its `search_list` in
 turn, in the hosts file and at the servers, then the name as it is. Only "no such name"
@@ -312,7 +324,8 @@ its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks f
 `dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
 `dns_search_test` (10 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
-outcomes, `dns_hosts_test` (11 cases) hosts files and special names. `dns_connect_test`
+outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
+`dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
 (17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections;
 `dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`

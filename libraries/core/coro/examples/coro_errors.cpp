@@ -11,23 +11,22 @@
 
 namespace {
 
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+vtr::task<int> price(event_loop& loop) { co_return co_await question{loop, 10, fails}; }
+vtr::task<int> stock(event_loop& loop) { co_return co_await question{loop, 20, 4}; }
 
 // guide: catch
 vtr::task<void> show_page(event_loop& loop) {
-  int cents = 0, stock = 0;
   try {
-    co_await vtr::when_all(ask({loop, 10, fails}, cents), ask({loop, 20, 4}, stock));
-    std::printf("%d ms: %d cents, %d in stock\n", loop.now, cents, stock);
+    const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+    std::printf("%d ms: %d cents, %d in stock\n", loop.now, cents, pieces);
   } catch (const vtr::connection_failure& e) {
-    std::printf("%d ms: no price now (%s), but %d in stock\n", loop.now, e.what(), stock);
+    std::printf("%d ms: nothing to show now: %s\n", loop.now, e.what());
   }
 }
 // guide: end
 
 vtr::task<void> careless_page(event_loop& loop) {
-  int cents = 0;
-  co_await ask({loop, 10, fails}, cents);
+  const int cents = co_await price(loop);
   std::printf("%d cents\n", cents);
 }
 

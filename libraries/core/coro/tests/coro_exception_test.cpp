@@ -205,6 +205,22 @@ TEST_CASE("coro: when_all rethrows a child's exception thrown before the others 
   CHECK_EQ(boom::live, 0);
 }
 
+TEST_CASE("coro: destroying a coroutine whose when_all keeps a child's exception releases it") {
+  manual_event later;
+  bool later_ended = false;
+  bool resumed = false;
+  int code = 0;
+  const auto waiting = vtr::make_detached(
+      joins(throws_now(3), finishes_after(later, &later_ended), &code, &resumed));
+  waiting.resume();
+  CHECK_EQ(boom::live, 1);
+  waiting.destroy();
+  CHECK_EQ(boom::live, 0);
+  CHECK(!later_ended);
+  CHECK(!resumed);
+  CHECK_EQ(code, 0);
+}
+
 TEST_CASE("coro: a detached task's exception goes to its hook, before on_done") {
   recording_hook h;
   h.on_done = &hook_done;

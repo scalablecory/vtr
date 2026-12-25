@@ -552,7 +552,16 @@ parts of the same area, each closed as a batch.
         later piece of the same packet starts a new one, which its IPv6 half no longer
         does (RFC 5722).
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
-      `net-config`.
+      `net-config`, `net-config-testing`.
+  - [x] `net-config-testing` (2026-12-24): an informed demo. `today:` network namespaces with
+        dnsmasq and avahi: not measured, since they run in real time. A fresh agent wrote a
+        wall display that counts scanners, on a cable that loses frames. It did not compile
+        as written: the guide had not said that `laptop_finds` gives a `std::optional`. With
+        that corrected it gave the right numbers for three seeds. The second reader read the
+        guide against the code and corrected: what each of the two seeds changes, which
+        server knows which manner, when a new manner shows, that a task which never waits
+        stops the clock, that the tables are not those of an image, and what the servers do
+        not check. It doubted the grade "shippable", rightly.
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
         `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
         from `dns-windows`' guide yet.
@@ -817,8 +826,8 @@ parts of the same area, each closed as a batch.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
-      `contour`, `text-grid`, `wav`, and later `theme` and `audio`. With batch 11, eleven
-      new guides, all informed demos: most have the reader set up arrays or keep a state
+      `contour`, `text-grid`, `wav`, and later `theme`, `audio` and `audio-effect`. With
+      batch 11, eleven new guides, all informed demos: most have the reader set up arrays or keep a state
       that only the library uses.
       - A fresh agent wrote a program from each of the eleven guides. Ten compiled as
         written; `text-grid`'s guessed the name of a cell's member, which the guide shows

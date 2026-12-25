@@ -295,6 +295,11 @@ public:
   {
     return tcp_stats_;
   }
+  // A secret for something beside the lookups, always the same one for a `purpose`: so its user
+  // need not keep it. It says nothing of the numbers that the queries have.
+  [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
+    return random::derive(cfg_.seed, purpose);
+  }
 
   // The recursive servers, asked in order (one named again and more than max_servers are
   // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.

@@ -4,6 +4,7 @@ import contextlib
 import io
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -162,6 +163,64 @@ class Riscv32Boards(unittest.TestCase):
     def test_only_sifive_u_takes_a_flash(self):
         self.assertIn('--flash-check is for --machine sifive_u',
                       self.refused('--arch', 'riscv32', '--flash-check', '32'))
+
+
+class CountedInstructions(unittest.TestCase):
+    """--icount, and --at-most's bound on a number of the output."""
+    SAID = 'clock 163\nensemble 1843\nensemble 7\nclock of clocks -3\n'
+
+    def run_with(self, *args, status=qemu_run.SUCCESS):
+        """main()'s status and output for a guest that printed SAID."""
+        def start(guest, *_, icount, **__):
+            guest.reader, guest.output = mock.Mock(), self.SAID
+            self.icount = icount
+        said = io.StringIO()
+        with mock.patch.multiple(qemu_run.Guest, __init__=start, kill=lambda guest: None,
+                                 wait_exit=lambda guest, _: status), \
+                contextlib.redirect_stdout(said):
+            code = qemu_run.main(['--image', 'x', '--arch', 'cortex-m', *args])
+        return code, said.getvalue()
+
+    def test_a_number_at_its_bound_passes_and_one_above_fails(self):
+        self.assertEqual(self.run_with('--at-most', '^clock ([0-9]+)=163'), (0, ''))
+        self.assertEqual(self.run_with('--at-most', '^clock ([0-9]+)=162'),
+                         (1, "qemu_run: 163 is over 162: '^clock ([0-9]+)'\n"))
+
+    def test_every_number_that_matches_is_compared(self):
+        self.assertEqual(self.run_with('--at-most', '^ensemble (.*)=1842')[0], 1)
+        self.assertEqual(self.run_with('--at-most', '^ensemble (.*)=1843')[0], 0)
+        self.assertEqual(self.run_with('--at-most', '^[ce].* ([0-9]+)$=163')[0], 1)
+
+    def test_a_bound_that_finds_no_number_fails(self):
+        self.assertEqual(self.run_with('--at-most', '^gone (.*)=9'),
+                         (1, "qemu_run: no number matches '^gone (.*)'\n"))
+        self.assertEqual(self.run_with('--at-most', '^clock of clocks (.*)=9')[0], 1)
+
+    def test_a_bound_is_a_regex_of_one_group_and_a_number(self):
+        for text in ('clock=5', '(a)(b)=5', '(a)=', '(a)=x', '5', '(a=5'):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+                qemu_run.main(['--image', 'x', '--at-most', text])
+            self.assertIn('is not REGEX=N with one group', said.getvalue())
+        self.assertEqual(qemu_run.parse_bound('a=(b)=12'), ('a=(b)', 12))
+
+    def test_the_option_reaches_the_guest_and_its_command(self):
+        for given in (True, False):
+            self.run_with(*['--icount'] * given)
+            self.assertEqual(self.icount, given)
+            with mock.patch.object(qemu_run.subprocess, 'Popen') as popen, \
+                    mock.patch.object(qemu_run, 'qemu_binary', lambda name: name), \
+                    mock.patch.object(qemu_run.shutil, 'copy'), \
+                    mock.patch.object(qemu_run.threading, 'Thread'):
+                guest = qemu_run.Guest('x', 'cortex-m', icount=given)
+            self.addCleanup(shutil.rmtree, guest.tmp, True)
+            self.assertEqual('-icount shift=0' in ' '.join(popen.call_args.args[0]), given)
+
+    def test_only_the_microcontrollers_count(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+            qemu_run.main(['--image', 'x', '--arch', 'aarch64', '--icount'])
+        self.assertIn('--icount is for cortex-m and riscv32', said.getvalue())
 
 
 class FlashCheck(unittest.TestCase):

@@ -1,13 +1,10 @@
 // A console on a serial port, and what it costs when the far end stops reading. Port and far end
 // are simulated, with a clock of their own.
-#include <array>
-#include <charconv>
 #include <cstdint>
 #include <print>
 #include <string>
 #include <string_view>
-#include <vtr/machine/machine.hpp>
-#include <vtr/machine/serial_line.hpp>
+#include <vtr/machine/console_on.hpp>
 
 namespace machine = vtr::machine;
 
@@ -36,39 +33,9 @@ struct uart {
   void pause() noexcept { wire->pass_1us(); }
 };
 
-class console {
-public:
-  explicit console(far_end& wire) : line_(uart{&wire}) {}
-  void write(std::string_view text) {
-    // Before each text: starts its wait, and says what was lost if the port takes text again.
-    if (const std::uint64_t lost = line_.begin()) {
-      std::array<char, 20> digits; // no heap: a console is written to where there is none
-      const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), lost).ptr;
-      put("[");
-      put(std::string_view(digits.data(), end));
-      put(" characters lost]\n");
-      line_.not_told(lost); // for next time, if the port has stalled on that very message
-    }
-    put(text);
-  }
-  // For a panic: waits for a stalled port once more.
-  void last_words(std::string_view text) {
-    line_.try_again();
-    write(text);
-  }
-
-private:
-  void put(std::string_view text) {
-    for (const char c : text)
-      line_.put(c);
-  }
-  machine::serial_line<uart> line_;
-};
-static_assert(machine::console<console>);
-
 int main() {
   far_end wire;
-  console out(wire);
+  machine::console_on out(uart{&wire});
   const auto timed = [&](std::string_view what, std::string_view text) {
     const std::uint64_t start = wire.now_us;
     out.write(text);

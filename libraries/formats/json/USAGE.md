@@ -491,15 +491,15 @@ the others. If your data decides how deep it goes, ask the writer's `depth()` fi
 
 **Text from strangers:** limit how long it may be before you read it. The
 [tests](README.md#verification) go through the kinds of cases that JSONTestSuite has, and
-through random and broken texts. But some short numbers take far longer than others: 64 KB
-of `1e-300` took 20 ms to read, 64 KB of `12.50` 0.4 ms (a Ryzen 9 5950X with other work
-on it). A text can hold a zero byte, as `\u0000`, which ends a C string early.
+through random and broken texts. What the numbers are hardly matters for the time: 64 KB
+of `8e307` took 0.3 ms to read (a Ryzen 9 5950X with other work on it), and 64 KB of
+numbers with twenty digits, built to be slow, would take about 6 ms. A text can hold a
+zero byte, as `\u0000`, which ends a C string early.
 
 **Stack:** `read` keeps the struct twice while it works, and up to three times in a build
 without optimization. With a small struct that has a `double` it took up to 3.3 KB in all
-on x86-64, most of it to read the number, and writing one takes about as much; we have not
-measured it on a microcontroller. A `json::bounded<item, 1000>` is as large as 1000 items,
-whether they are there or not.
+on x86-64; we have not measured it on a microcontroller. A `json::bounded<item, 1000>` is
+as large as 1000 items, whether they are there or not.
 
 ## Testing your program
 

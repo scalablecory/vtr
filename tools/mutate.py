@@ -15,8 +15,7 @@
                                                takes one spec, but for new and branch)
     tools/mutate.py ... --list | --estimate    what a run would run, and its cost; runs
                                                nothing (--dry-run is --estimate)
-    tools/mutate.py ... --yes | --keep-going   run it though it takes over 10 min; though a
-                                               mutant does not build
+    tools/mutate.py ... --yes                  run it though it takes over 10 min
     tools/mutate.py ... --indices              each spec's selected indices on one line
     tools/mutate.py --spec F --list --at REV   the spec as committed at REV (no worktree)
     tools/mutate.py [--spec F] --test NAME     the entries whose oracle is that test
@@ -57,15 +56,16 @@ entries were not run and why (`; 14 not run, proven at this code; 3 left out`).
 Before that, every run compiles each mutant's file, in all its specs (a `.py` file
 compiled; a C or C++ file's translation unit, or for a header one that includes it and
 every other unit of the entry's test that does, since a template body may be instantiated
-in one test source only, from build/PRESET's compile database), and stops, exit 1, when one
-does not build (`[INVALID]`) or its OLD is not found once: no oracle has built or run by then.
-`--keep-going` runs the others. A mutant it cannot place is `unchecked` and runs as usual,
-and so is one whose unit does not build unmutated either (a generated header not yet
-made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+in one test source only, from build/PRESET's compile database). One that does not build
+(`[INVALID]`), or whose OLD is not found once, is named there, before any oracle has built or
+run; the others run, and the exit status is 1. A mutant it cannot place is `unchecked` and
+runs as usual, and so is one whose unit does not build unmutated either (a generated header
+not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
 
 A run first prints what it will cost, as `--estimate` does, and a selection that takes over
-10 minutes at the low end of its range is refused (exit 2) without `--yes`; the refusal
-prints the command line that runs it with `--yes`. A run that is
+10 minutes (measured times at their middle, guesses at their low end) is refused (exit 2)
+without `--yes`; the refusal prints the command line of a part that fits, the one for what is
+left after it, and the one that runs all with `--yes`. A run that is
 still going after 10 minutes stops without it too (exit 3), before its next oracle and
 never within one: it keeps the verdicts it has, says how many entries are left and prints
 the command that goes on there (`--skip-proven`).
@@ -76,27 +76,30 @@ is "survives" if present, and present when its "why" says it survives ("Survives
 ...)", "SURVIVES on ...", "expected survivor", at the start or after punctuation); its "test" (each
 of a comma list) is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name
 in that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it cannot
-read is noted, not failed). One `[STALE]` line per problem, with the entry's "why", exit 1 on any. A
-`[WARNING]` line, which changes no exit status, names an entry whose `to` leaves a parameter or a
-local of a C or C++ function unused (-Werror refuses the mutant: keep a use, `(void)name`), and one
-of main whose `from` is now in another function than where the branch left main, while the old one
-has a reworded line like it (a new function with the same line took the entry over). A `from` found
-in no place of its file is looked for in the other files of its component (the nearest directory
-above it with a CMakeLists.txt, else its own directory; build directories left out; text of 8
-characters or more), and the line names where it is now (`; it is in F (moved: point "file" there)`:
-a split left the entry behind). With no SPEC it checks every tracked `*mutations.json` outside
-`plan/` (review records there are snapshots of the code they reviewed); `ci.sh deps` runs it.
-`--changed [REV]` (REV main by default) checks only the specs changed since the merge base of REV
-and HEAD, or holding an entry whose file changed (uncommitted and untracked files count), as
-`check.py lint` does for its files. `--stats` adds two lines: the entries per oracle (`cmd`, or the
-test's preset), and how many tests and filters were checked, and how many not (a preset it cannot
-read; a filter after a test problem, or on a test whose sources hold no TEST_CASE name). A review's
-spec may hold entries whose filter names a case only the review's patch adds: such an entry carries
-`"needs_patch": true` (the patch beside the spec, `X.patch` for `X-mutations.json`) or a patch's
-path, and its filter may name a TEST_CASE that the patch's added lines hold; `--with-patch PATCH`
-does that for every entry checked. While an entry's patch does not exist yet (the review is still
-writing it), the entry is checked, and runs, against the working tree, whose sources must hold the
-case; `--with-patch` naming a missing file is a problem.
+read is an `[UNREAD]` problem). One `[STALE]` line per problem, with the entry's "why", exit 1 on
+any. A `[WARNING]` line, which changes no exit status, names an entry whose `to` leaves a parameter
+or a local of a C or C++ function unused (-Werror refuses the mutant: keep a use, `(void)name`), and
+one of main whose `from` is now in another function than where the branch left main, while the old
+one has a reworded line like it (a new function with the same line took the entry over). A `from`
+found in no place of its file is looked for in the other files of its component (the nearest
+directory above it with a CMakeLists.txt, else its own directory; build directories left out; text
+of 8 characters or more), and the line names where it is now
+(`; it is in F (moved: point "file" there)`: a split left the entry behind). With no SPEC it checks
+every tracked `*mutations.json` outside `plan/` (review records there are snapshots of the code they
+reviewed); `ci.sh deps` runs it. `--changed [REV]` (REV main by default) checks only the specs
+changed since the merge base of REV and HEAD, or holding an entry whose file changed (uncommitted
+and untracked files count), as `check.py lint` does for its files; and those with a test or filter
+whose name is in a line that a changed file lost, or in the directory of a changed CMakeLists.txt. A
+name that a CMake function or a macro elsewhere builds is `ci.sh deps`'s to find. `--stats` adds two
+lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and filters were
+checked, and how many not (a preset it cannot read; a filter after a test problem, or on a test
+whose sources hold no TEST_CASE name). A review's spec may hold entries whose filter names a case
+only the review's patch adds: such an entry carries `"needs_patch": true` (the patch beside the
+spec, `X.patch` for `X-mutations.json`) or a patch's path, and its filter may name a TEST_CASE that
+the patch's added lines hold; `--with-patch PATCH` does that for every entry checked. While an
+entry's patch does not exist yet (the review is still writing it), the entry is checked, and runs,
+against the working tree, whose sources must hold the case; `--with-patch` naming a missing file is
+a problem.
 
 Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the one they had
 at REV: those not in the spec's copy at REV (all of them when the spec did not exist then), and old
@@ -187,7 +190,8 @@ failure that is not the test failing (no such test, a filter matching nothing, a
 timeout, SIGKILL or SIGTERM from outside the test, as when memory runs out) is [INVALID], not
 [killed]; these markers are not read inside a unittest run's failure reports, whose
 messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
-`[killed]` lines, so a run prints only what needs a look, and the summary. Text that
+`[killed]` lines, so a run prints only what needs a look, the summary, and once a minute how
+far it is. Text that
 starts with `-` is given as `--from=-x`.
 
 A run writes each verdict, as soon as it is known, to a file in build/mutate/verdicts/ that

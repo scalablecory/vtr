@@ -7,12 +7,12 @@ Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`,
 
 A network that exists only in the program, for testing what a program on the native stack
 does in good networks and bad ones. It is a component beside `net-config` because it needs
-the simulator, which no image links. The section "Testing your program" of
-[net-config's guide](../net-config/USAGE.md) shows it in use.
+the simulator, which no image links. [USAGE.md](USAGE.md) shows it in use.
 
 - One cable with a machine that has no address yet, a laptop, a DHCP server, a DHCPv6
   server, an IPv6 router and a name server, whose manners a test changes at any time.
 - Neighbors with names and services, which are switched off or lose their power.
+- The machine's own cable, unplugged and plugged in again.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 
 API: `vtr/net_config/testing/office.hpp` (`net::testing::office`).
@@ -25,32 +25,55 @@ Footprint gate: `net-config-testing_footprint`
 - `include/vtr/net_config/testing/servers.hpp`: its DHCP server and DHCPv6 server, and
   `manner`, what they do.
 - `include/vtr/net_config/testing/neighbor.hpp`: `neighbor`, a machine with a name.
+- `include/vtr/net_config/testing/pluggable_card.hpp`: `pluggable_card`, the machine's
+  network card, whose cable can be out.
 
 ## Ownership, cancellation, allocation
-An `office` owns its network, its servers and its neighbors; the program's objects are made
-after it and go before it. `run_to_the_end` runs the loop until the program's tasks have
-ended, an hour of its time at most, and says whether they have. It allocates freely, from
-the heap.
+An `office` owns its network, its servers and its neighbors; the program's objects are
+made after it and go before it. `finish(stop)` requests the stop of the program's tasks
+and runs the loop until they have ended, an hour of its time at most; `run_to_the_end`
+does the second half alone and says whether they have. It allocates freely, from the heap.
 
 ### Errors
-What the simulator and `machine_name` throw goes through; nothing else is thrown.
+What the simulator throws goes through. The office is as it was after each of these:
+
+| Operation | Throws |
+|---|---|
+| `add_neighbor` | `invalid_argument` with the `mdns::text_error` of a name, type or text; `out_of_space` (`no_space`) for the 31st, or when 10.0.0.10 to 10.0.0.49 are all taken |
+| `add_machine` | `state_conflict` (`address_in_use`) for a number that is taken or that the office keeps; `invalid_argument` for 0 and 255 |
+| `laptop_finds` | `invalid_argument` for what is no name under `.local` |
+
+Two mistakes of the program under test are panics with a text that says which: a task that
+goes round without waiting while time should go by (a million turns of the loop in which
+the clock does not move), and one that still runs an hour after `finish`.
 
 ## Limits and frames
-None of its own. A neighbor's address counts up from 10.0.0.10.
+`office::max_neighbors`, thirty, with the addresses 10.0.0.10 to 10.0.0.49.
 
 ## Known hazards
-None known: it holds no state outside the object, and nothing in it runs in a product.
+- **A task that never suspends hangs the test.** One that computes for ever, or that
+  awaits only what is ready at once, never gives the loop a turn in which the office could
+  notice it. Give the test a time limit of its own.
+- **Nobody tells the machine of its cable.** The network stack has no notion of a link
+  that is down, so after `unplug` a program learns of it from what no longer answers. In
+  an image it may hear of it from the card's driver, which the office does not have.
 
 ## Not supported
 - More than one cable, and a router that sends anything on.
-- A cable that loses or delays frames: `office.network` is a `sim_network`, whose link has
-  such faults.
+- Losing or delaying frames by a member of its own: `office.network.seg.config()` has the
+  cable's faults.
+- A card that tells its program that the cable is out.
 
 ## Verification
-`net_config_testing_test`: two runs with one seed, a task that does not end, neighbors that
-go and come back. The servers' manners are the causes in `net_config_test`, whose cases each
-name one, and which fails when a server does something else.
+`net_config_testing_test` (13 cases): two runs with one seed, tasks that do not end or do
+not wait, neighbors that go and come back or are refused, numbers that are taken, and the
+machine without its cable, each way. The servers' manners are the causes in
+`net_config_test`, whose cases each name one, and which fails when a server does something
+else. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 `net_config_testing_bench`: an office made, an hour of its time with a router in it, and
-gone. No numbers yet: they need a quiet machine.
+gone: 57 µs. 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2,
+clang 20 optimized (linux-clang), fastest of 5 runs under the measurement lock at a
+1-minute load average of 0.99 to 1.00. No program of a test runs in it, whose own work
+comes on top.

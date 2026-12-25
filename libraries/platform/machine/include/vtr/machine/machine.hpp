@@ -20,7 +20,9 @@ namespace vtr::machine {
 enum class dma_direction : std::uint8_t { to_device, from_device, both };
 enum class dma_error : std::uint8_t {
   unaddressable, // the memory lies outside what the device can reach (its window or mask)
-  exhausted,     // the domain has no mapping left (an IOMMU's or bounce pool's)
+  exhausted,     // the domain has no mapping left (an IOMMU's or bounce pool's), or a
+                 // `transfers` no place
+  shares_a_line, // `transfers` only: a cache line of the buffer holds bytes of others too
 };
 
 // `why` in words for the person who runs the program.
@@ -30,6 +32,8 @@ enum class dma_error : std::uint8_t {
     return "the device cannot reach this memory";
   case dma_error::exhausted:
     return "the device has as much memory in use as it can: it needs some back first";
+  case dma_error::shares_a_line:
+    return "the buffer shares a cache line with other data";
   }
   return "unknown error";
 }

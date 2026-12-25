@@ -208,7 +208,7 @@ inline void sim_dwc2::soft_reset() {
 
 inline void sim_dwc2::write_port(std::uint64_t w) {
   const std::uint64_t old = hprt_;
-  if (w & bits::hprt0_ena)
+  if ((w & bits::hprt0_ena) && (w & bits::hprt0_pwr))
     violations.push_back("HPRT0 written with ENA set (disables the port)");
   std::uint64_t v = (w & ~std::uint64_t{bits::hprt0_w1c | bits::hprt0_connsts}) |
                     (old & ~w & bits::hprt0_w1c) | (old & bits::hprt0_connsts);
@@ -225,8 +225,8 @@ inline void sim_dwc2::write_port(std::uint64_t w) {
   }
   if (w & bits::hprt0_rst)
     v &= ~std::uint64_t{bits::hprt0_ena};
-  if (!(w & bits::hprt0_pwr)) // nothing is seen on a port without power
-    v &= ~std::uint64_t{bits::hprt0_ena | bits::hprt0_connsts};
+  if (!(w & bits::hprt0_pwr))                 // nothing is seen on a port without power
+    v &= ~std::uint64_t{bits::hprt0_connsts}; // ENA stays, if the driver does not clear it
   else if (!(old & bits::hprt0_pwr) && f_ != nullptr)
     v |= bits::hprt0_connsts | bits::hprt0_conndet;
   hprt_ = v;

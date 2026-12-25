@@ -35,14 +35,14 @@ struct question {
   int await_resume() { return answer; } // what co_await gives
 };
 
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+vtr::task<int> price(event_loop& loop) { co_return co_await question{loop, 30, 1299}; }
+vtr::task<int> stock(event_loop& loop) { co_return co_await question{loop, 20, 4}; }
 
 vtr::task<void> show_page(event_loop& loop) {
-  int cents = 0, stock = 0;
-  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
-  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, stock);
+  const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, pieces);
 
-  const int days = co_await question{loop, 15, stock > 0 ? 2 : 14};
+  const int days = co_await question{loop, 15, pieces > 0 ? 2 : 14};
   std::printf("%d ms: with you in %d days\n", loop.now, days);
 }
 

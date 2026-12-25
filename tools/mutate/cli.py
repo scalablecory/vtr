@@ -9,6 +9,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from . import apply
@@ -24,8 +25,10 @@ from . import times
 from . import verdicts
 from .warn import merge_base
 
-# A run whose low estimate is over this many seconds needs --yes.
+# A run that is likely to take more than this many seconds (estimate.Total) needs --yes.
 YES_OVER = 600
+# The part of it that a refusal offers stays under this: an estimate is not exact.
+PART = 0.9 * YES_OVER
 # One that is still running after this many seconds stops before its next oracle without it.
 STOP_AFTER = YES_OVER
 # tools/mutate/cli.py: the checkout is two levels up.
@@ -65,7 +68,8 @@ def parse_args(doc, argv=None):
                     help='validate specs without building (default: every tracked one)')
     ap.add_argument('--changed', nargs='?', const='main', metavar='REV',
                     help='with --check-spec: the specs this branch changed since REV '
-                    '(default main), or whose entries\' files it changed')
+                    '(default main), whose entries\' files it changed, or whose tests or '
+                    'cases it may have renamed')
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
@@ -74,8 +78,8 @@ def parse_args(doc, argv=None):
     ap.add_argument('--yes', action='store_true',
                     help='run also when the estimate, or the run itself, is over %d minutes'
                          % (YES_OVER // 60))
-    ap.add_argument('--keep-going', action='store_true',
-                    help='run the other mutants when one cannot be written or does not build')
+    # What every run does since E75; older notes name it.
+    ap.add_argument('--keep-going', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--since', metavar='REV',
                     help='only entries added since REV, or whose code or oracle changed '
                     'since; without --spec, of every tracked spec')
@@ -136,7 +140,8 @@ def parse_args(doc, argv=None):
                     'mutant %d times its baseline time, at least %d)'
                     % (oracle.DEFAULT_TIMEOUT, oracle.SCALE, oracle.FLOOR))
     ap.add_argument('--quiet', '-q', action='store_true',
-                    help='print only the lines that are not [killed], and the summary')
+                    help='print only the lines that are not [killed], the summary, and once '
+                    'a minute how far the run is')
     ap.add_argument('--stats', action='store_true',
                     help='with --check-spec or --check: entries per oracle, and the tests '
                     'and filters checked or not')
@@ -343,9 +348,11 @@ def run_main(doc, argv, root, held):
             ap.error('--check-spec --changed takes no SPEC: it picks them')
         if not is_commit(a.changed, root):
             ap.error('--changed: %s is not a commit' % a.changed)
-        chosen = specs.touched_specs(sorted(since.changed_files(a.changed, root)), root)
+        base = since.git_lines(['merge-base', a.changed, 'HEAD'], root) or [a.changed]
+        chosen = specs.touched_specs(sorted(since.changed_files(a.changed, root)), root,
+                                     base[0])
         print('mutate: check-spec: %d spec(s) changed since %s, or with an entry whose file '
-              'changed' % (len(chosen), a.changed))
+              'or test did' % (len(chosen), a.changed))
         if not chosen:
             return 0
         return specs.check_specs(chosen, root, specs.ctest_tables(root), a.stats,
@@ -488,11 +495,18 @@ def run_main(doc, argv, root, held):
             if 2 * other > len(why):
                 print('mutate: %d of these %d entries run because of a changed oracle or build, '
                       'not a change to the entry or the code it mutates' % (other, len(why)))
-        if cost.low > YES_OVER and not a.yes:
+        if cost.likely > YES_OVER and not a.yes:
             print('mutate: refused: %s: over %d min needs --yes%s' % (
                 cost.text(), YES_OVER // 60, '' if cost.basis['measured'] == cost.entries else
                 '; what is not measured can be several times too high'))
-            print('mutate: run it with: ' + with_yes(argv))
+            some = part_words(a, *estimate.part(
+                [g for g in groups if g[1]], a.preset, tables, tree, PART,
+                not a.no_baseline, a.since))
+            if some:
+                print('mutate: a part that fits: ' + shlex.join(['tools/mutate.py'] + some))
+                print('mutate: then what is left, again in parts: ' + with_more(
+                    argv, '--skip-proven'))
+            print('mutate: all at once: ' + with_more(argv, '--yes'))
             return 2
         sys.stdout.flush()
     # A run of some entries checks the whole spec first, without building: an entry it left
@@ -529,6 +543,9 @@ def run_main(doc, argv, root, held):
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
     before = file_ids(tree)
+    if a.quiet:
+        held.callback(tell(lambda: progress(results, sum(len(sel) for _, sel in groups),
+                                            time.monotonic() - began)))
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
                             skipped, proofs, in_time, book)
@@ -596,21 +613,49 @@ SKIPPED_HERE = 4
 
 def out_of_time(argv, seconds, judged, entries, proved):
     """The last lines of a run that stopped at STOP_AFTER."""
-    argv = list(sys.argv[1:] if argv is None else argv)
-    go_on = argv + ['--skip-proven'] * ('--skip-proven' not in argv)
     lines = 'mutate: stopped after %s, over the limit without --yes: %d of %d entries have a ' \
             'verdict, %d left' % (estimate.duration(seconds), judged, entries, entries - judged)
     if not proved:  # it would come no further
         return lines + '; none is proven, so --yes is needed to get further'
     if proved < judged:
         lines += '; %d verdict(s) are no proof and run again' % (judged - proved)
-    return lines + '\nmutate: continue with: ' + shlex.join(['tools/mutate.py'] + go_on)
+    return lines + '\nmutate: continue with: ' + with_more(argv, '--skip-proven')
 
 
-def with_yes(argv):
-    """The command line `argv` (sys.argv's by default) with --yes, to paste."""
+def with_more(argv, option):
+    """The command line `argv` (sys.argv's by default) with `option`, to paste."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    return shlex.join(['tools/mutate.py'] + argv + ['--yes'])
+    return shlex.join(['tools/mutate.py'] + argv + [option] * (option not in argv))
+
+
+def part_words(a, whole, entries):
+    """The options that run a part of the selection, as estimate.part gives it: the specs
+    that fit `whole` with the selectors of `a`, else the `entries` of the first one by their
+    indices. None when no entry fits, and for what names no spec of this checkout."""
+    if whole and a.rerun_failed is not None:  # which selects for itself: one spec, by index
+        whole, entries = [], whole[0][1]
+    if a.at or not a.places or not (whole or entries):
+        return None
+
+    def spec(sel):
+        return a.places[id(sel[0][1])][0]
+    if whole:
+        words = ['--spec', ','.join(spec(sel) for _, sel in whole)]
+        for name, value in (('--since', a.since), ('--only', a.only), ('--match', a.match),
+                            ('--test', a.by_test)):
+            words += [name, value] * bool(value)
+        words += [name for name, given in (
+            ('--ignore-added', a.ignore_added), ('--all-inputs', a.all_inputs),
+            ('--skip-proven', a.skip_proven)) if given]
+    else:
+        words = ['--spec', spec(entries),
+                 '--only', specs.ranges(index_of(i) for i, _ in entries)]
+    for name, value in (('-p', a.preset if a.preset != specs.DEFAULT_PRESET else None),
+                        ('--timeout', a.timeout), ('--append-to', a.append_to)):
+        words += [name, str(value)] * bool(value)
+    return words + [name for name, given in (
+        ('--no-compile', a.no_compile), ('--no-baseline', a.no_baseline),
+        ('--show-output', a.show_output), ('--quiet', a.quiet)) if given]
 
 
 class OutOfTime(Exception):
@@ -628,6 +673,37 @@ def stop(signum, _):
     raise Stopped(signal.Signals(signum).name)
 
 
+TELL_EVERY = 60  # seconds
+
+
+def progress(results, count, seconds):
+    """The line of a quiet run, None once each entry has its verdict: the summary comes last."""
+    if len(results) == count:
+        return None
+    bad = sum(r not in ('killed', 'expected') for r in results)
+    return 'mutate: %d of %d entries done after %d min%s' % (
+        len(results), count, round(seconds / 60), ', %d not killed' % bad if bad else '')
+
+
+def tell(line, every=None):
+    """Prints what `line` returns, if anything, each TELL_EVERY seconds, on a thread, for a
+    compile or an oracle may take minutes; the function to call at the end."""
+    ended = threading.Event()
+
+    def run():
+        while not ended.wait(every or TELL_EVERY):
+            text = line()
+            if text:
+                print(text, flush=True)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+
+    def end():
+        ended.set()
+        thread.join()
+    return end
+
+
 def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time,
                book):
     """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
@@ -637,7 +713,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     called before each oracle and may raise."""
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
-    # shows before any oracle's build and run (--check returned above unless --compile).
+    # shows before any oracle's build and run (--check returned above unless --compile), and
+    # keeps no other from its verdict.
     ready, dbs = [], {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root, book)
@@ -648,11 +725,11 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     invalid = sum(early for _, _, early in ready)
     if a.check:
         return 1 if invalid or checked else 0
-    if invalid and not a.keep_going:
-        print('mutate: %d of %d selected mutant(s) cannot be written or do not build: no '
-              'oracle ran (fix them, or --keep-going runs the others)'
+    if invalid:
+        print('mutate: %d of %d selected mutant(s) cannot be written or do not build (above): '
+              'the others run, and the exit status is 1'
               % (invalid, sum(len(sel) for _, sel in groups)))
-        return 1
+        sys.stdout.flush()
     # One spec at a time, its summary printed when it finishes, so a run cut short (a
     # timeout) keeps the verdicts of the specs it finished.
     refused, seen, took = [], {}, {}

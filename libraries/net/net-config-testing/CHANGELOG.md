@@ -7,3 +7,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `testing/office.hpp` (decision 0248): a network in the program, with a DHCP server, a
   DHCPv6 server, an IPv6 router and a name server of good or bad manners, and neighbors with
   names that can be switched off or lose their power.
+- `USAGE.md`, with a ticket machine on an evening of the office (`office_evening`) and an
+  address on five of its days (`office_bad_days`).
+- `office::finish(stop)` ends a test: it requests the stop, waits for the tasks, and
+  panics with the reason when one stays. No test needs `std::abort` for it.
+- `office::unplug()` and `plug_in()`: the machine's own cable, out and in again, with the
+  example `office_unplugged`. `office::card` is a `pluggable_card` for it, no longer the
+  simulator's port; `stats()` and `fail()` are as before.
+- `office::add_machine(100)`: a bare machine, whose number is refused when somebody has
+  it.
+- Fixed: after `add_neighbor` had thrown, its machine stayed on the cable and the next
+  neighbor got the same address. A neighbor's address was one that `add_host` had given
+  away already, and the 31st neighbor was not refused. `laptop_finds` panicked for a name
+  without `.local`, and throws `invalid_argument` now. `run_for` and `run_to_the_end` hung
+  when a task went round without waiting, and panic now with a text that says so.
+- Hazards named: "A task that never suspends hangs the test" and "Nobody tells the machine
+  of its cable". Gone: "A task that never waits stops the clock" and "A refused neighbor
+  stays on the cable without a name".
