@@ -167,6 +167,7 @@ TEST_CASE("rp2350 spi master: a stuck shifter times out, deselects, and the next
   CHECK_EQ(m.block_resets, 1u);
   CHECK_EQ(m.cs_busy, 0u);
   CHECK_EQ(m.tx_size(), 0u);
+  CHECK(m.status_reads() < 2 * std::uint64_t{vtr::rp2350::max_polls}); // the wait has its bound
   m.stuck_clock = false;
   m.devices[0].replies = {0x77};
   REQUIRE(s.transfer({0, spi_mode::mode0, 1'000'000}, {}, r).has_value());
@@ -177,6 +178,20 @@ TEST_CASE("rp2350 spi master: a stuck shifter times out, deselects, and the next
   CHECK_EQ(m.config_live, 0u);
   CHECK_EQ(m.fifo_misuse, 0u);
   CHECK_EQ(m.rx_lost, 0u);
+}
+
+TEST_CASE("rp2350 spi master: a byte that somebody else left in the FIFO is no reply") {
+  spi_model m(1);
+  auto s = make(m);
+  REQUIRE(s.transfer({0, spi_mode::mode0, 1'000'000}, {}, {}).has_value()); // the SSP runs
+  m.s.bus().write<std::uint32_t>(spi_regs::dr, 0xaa);
+  m.tick();
+  REQUIRE(m.rx_size() == 1u);
+  m.devices[0].replies = {0x12, 0x34};
+  std::array<std::uint8_t, 2> r{};
+  REQUIRE(s.transfer({0, spi_mode::mode0, 1'000'000}, {}, r).has_value());
+  CHECK(r == (std::array<std::uint8_t, 2>{0x12, 0x34}));
+  CHECK_EQ(m.rx_size(), 0u);
 }
 
 TEST_CASE("rp2350 spi master: a reply lost to an overrun is a fault, and the flag is cleared") {

@@ -153,6 +153,13 @@
       "displayName": "Windows x86-64, Clang 20 cross with the Microsoft ABI and library, tests run on Windows through WSL",
       "toolchainFile": "${sourceDir}/cmake/toolchains/windows-x86_64.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "wasm",
+      "inherits": "base",
+      "displayName": "WebAssembly modules for a browser (wasm32, freestanding, Clang 20), tested in a headless one",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/wasm32.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "MinSizeRel" }
     }
   ],
   "buildPresets": [
@@ -170,7 +177,8 @@
     { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" },
     { "name": "qemu-riscv32", "configurePreset": "qemu-riscv32" },
     { "name": "qemu-aarch64-kernel", "configurePreset": "qemu-aarch64-kernel" },
-    { "name": "windows-clang", "configurePreset": "windows-clang" }
+    { "name": "windows-clang", "configurePreset": "windows-clang" },
+    { "name": "wasm", "configurePreset": "wasm" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
@@ -188,6 +196,7 @@
     { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" },
     { "name": "qemu-riscv32", "inherits": "base", "configurePreset": "qemu-riscv32" },
     { "name": "qemu-aarch64-kernel", "inherits": "base", "configurePreset": "qemu-aarch64-kernel" },
-    { "name": "windows-clang", "inherits": "base", "configurePreset": "windows-clang" }
+    { "name": "windows-clang", "inherits": "base", "configurePreset": "windows-clang" },
+    { "name": "wasm", "inherits": "base", "configurePreset": "wasm" }
   ]
 }

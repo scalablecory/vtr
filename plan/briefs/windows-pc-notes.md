@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
+  `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
+  answer in a browser as they do natively, to the bit. No tier runs the preset, and
+  `tools/ci/` is yours. If you want it: in `tools/ci/run.py`, `('wasm', ['-LE', '^long$']),`
+  in `PRESETS`; `'wasm'` in `OUTER` after `'linux-gcc-changed'` and in `LAST_LINE` after
+  `'linux-clang'` (not tried). It takes 6 s cold here and 3 s warm. Without a browser the
+  modules still build and link, and the 4 browser tests are skips; it knows Edge under WSL
+  and Playwright's Chromium shell, and the second was never run. Until then the PC runs it.
 - **An address, a name and a browser in one line each** on the native stack (decision 0248):
   `net::any_address`, `net::machine_name` (with `find`) and `net::service_browser` in
   `net-config`, and a whole simulated network for tests, `net-config-testing`. For you, when

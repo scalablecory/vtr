@@ -31,7 +31,7 @@ struct identity {
 // The guides' functions.
 bool tell_health_of_pi();
 std::optional<int> heat_of_pi();
-vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz);
+vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, bool on_qemu);
 vtr::spi::result<who::identity> who_is_on_pi(std::uint32_t core_hz);
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop);
 vtr::io::error typing_on_pi(void (*put)(char), vtr::io::cancel_token stop);
@@ -66,7 +66,7 @@ int vtr::platform::app_main() noexcept {
   print("bcm2835: the sensor says %d C\n", heat_of_pi().value_or(-1));
 
   for (int start = 0; start < 2; ++start) {
-    const auto number = count_start_on_pi(core_hz);
+    const auto number = count_start_on_pi(core_hz, true);
     if (!number) {
       print("guides: i2c: error %u\n", static_cast<unsigned>(number.error()));
       return 1;

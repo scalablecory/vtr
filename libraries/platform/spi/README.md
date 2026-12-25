@@ -11,12 +11,15 @@ between them. The in-flight operation owns the lease (`async-io` op slots). The 
 are in `hal/` and pass this library's contract suite on their register models: BCM SPI0 and
 the AUX SPIs (`hal/bcm2835`, decision 0094), the DesignWare block (`hal/designware`), RP1's
 among them (`hal/rp1`), and `hal/sifive`'s. The synchronous `serial-bus` library stays the
-profile for drivers that block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in
-use.
+profile for drivers that block on a bus (decision 0036); `immediate` takes such a
+controller, the RP2350's among them, for a program's tasks. [USAGE.md](USAGE.md) shows it
+in use.
 
 - `chip_at(bus, buffers, config)`: a chip that takes its buffers from a pool. With it,
   `command<N>(chip, byte)` sends a command and reads N bytes, `command(chip, byte, data)`
   sends one with its data, and `silent(bytes)` tells an answer that no chip sent.
+- `immediate(driver)`: a controller out of a driver that waits for its bus. It holds the
+  core for each transaction.
 - `device_config`: chip select, `mode` (CPOL/CPHA), `bit_order`, word size (4 to 32
   bits, stored in 1, 2 or 4 little-endian bytes), full or half `duplex`, chip-select
   polarity, maximum clock, the fill word sent while reading, chip-select setup, hold and
@@ -37,6 +40,7 @@ Footprint gate: `spi_footprint`.
 - `include/vtr/spi/spi.hpp`: errors, the configuration enums and `device_config`,
   segments, `message`, `completion`, the checks, word helpers, the concepts.
 - `include/vtr/spi/chip.hpp`: `chip_at` and the calls that take a chip.
+- `include/vtr/spi/immediate.hpp`: `immediate`, and the shape of the driver it takes.
 - `include/vtr/spi/sim.hpp`: the simulated controller, the `sim::target` a test device
   implements, its options and faults.
 - `include/vtr/spi/testing/contract.hpp`: the contract suite and its `recorder` target.
@@ -66,11 +70,14 @@ next word boundary and reports the bytes moved (`transferred`), with the chip se
 released properly; a controller that cannot stop a transfer lets it finish (the
 simulator's `cancel_finishes`). An abandoned transaction (its task destroyed) keeps its
 slot and lease until it ends on the bus. A device binding is move-only, and destroying it
-frees the chip select; transactions it started still finish.
+frees the chip select; transactions it started still finish. `immediate` has no table: a
+transaction lives in the frame of the task that waits, and one whose task goes away before
+its turn is never sent. A cancel counts until its turn.
 
 ## Limits and frames
-`Depth` operations per controller (default 8); four segments per message; words of 4 to
-32 bits. A transaction that has not ended within `options::bound` (100 ms) of its start
+`Depth` operations per controller (default 8), any number in `immediate`, which makes one
+transaction in each `poll()` and bounds it as its driver does; four segments per message;
+words of 4 to 32 bits. A transaction that has not ended within `options::bound` (100 ms) of its start
 fails with `timeout`: a stalled controller never hangs a task. No coroutine frames of
 its own: `transfer` and `command` return an awaiter in the caller's frame. A command takes
 one buffer of the pool until its transaction has ended.
@@ -84,6 +91,10 @@ one buffer of the pool until its transaction has ended.
 - Transfers longer than one lease, or a chip select held across transactions.
 - In `command`: a command of several bytes, words of more than 8 bits, or an answer that
   comes while the command goes out. `transfer` does all three.
+- In `immediate`: an exchange, a message of more than a write and a read, words of another
+  size than 8 bits, bits in another order, half duplex, a chip select that is high while
+  it is on, pauses around it, a fill byte other than 0, and the count of bytes that went
+  before a failure.
 - Linux's own SPI devices (spidev): the controllers are for programs without an operating
   system.
 
@@ -102,7 +113,10 @@ one buffer of the pool until its transaction has ended.
 - `spi_chip_test`: `chip.hpp` on the simulated controller: what goes over the wire; the
   buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
   buffer and one byte more; two chips at once; a missing chip, and `silent`.
-- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
+- `spi_immediate_test`: `immediate` over a scripted driver: the contract suite but for the
+  exchange and the fill of ones, which a driver's call cannot express; what it refuses;
+  each failure's name; turns, a stop, a task that goes away.
+- The mutation specs, killed by the three tests, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `spi_bench`: the per-transaction cost of the machinery (slot, queue, completion)

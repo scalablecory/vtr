@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <span>
 #include <vtr/adc/sim.hpp>
 #include <vtr/adc/volts.hpp>
 #include <vtr/core/bytes.hpp>
@@ -12,12 +14,14 @@
 #include <vtr/gpio/button.hpp>
 #include <vtr/gpio/sim.hpp>
 #include <vtr/i2c/chip.hpp>
+#include <vtr/i2c/immediate.hpp>
 #include <vtr/i2c/sim.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pwm/say.hpp>
 #include <vtr/pwm/sim.hpp>
 #include <vtr/spi/chip.hpp>
+#include <vtr/spi/immediate.hpp>
 #include <vtr/spi/sim.hpp>
 
 namespace {
@@ -69,7 +73,44 @@ vtr::task<bool> above_half(vtr::adc::channel auto& input, vtr::adc::samples<8>& 
   co_return mean_above && *once > half;
 }
 
+// A driver that waits for its bus, for `immediate`: the shapes it asks for, and no more.
+enum class wire_error : std::uint8_t { nak_address, nak_data, arbitration, timeout };
+enum class wire_mode : std::uint8_t { mode0, mode1, mode2, mode3 };
+struct wire_config {
+  std::uint32_t chip_select;
+  wire_mode mode;
+  std::uint32_t max_hz;
+};
+struct waiting_wires {
+  std::expected<void, wire_error> write_read(std::uint8_t, std::span<const std::uint8_t>,
+                                             std::span<std::uint8_t> in) noexcept {
+    for (std::uint8_t& byte : in)
+      byte = 1;
+    return {};
+  }
+  std::expected<void, wire_error> transfer(const wire_config&, std::span<const std::uint8_t>,
+                                           std::span<std::uint8_t> in) noexcept {
+    return write_read(0, {}, in);
+  }
+};
+
 } // namespace
+
+extern "C" std::uint32_t vtr_freestanding_i2c_immediate(vtr::exec::executor& time) {
+  static vtr::fixed_buffer_pool<16, 2> buffers;
+  static waiting_wires wires;
+  i2c::immediate bus(wires, 100'000);
+  auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
+  return memory ? vtr::exec::run(time, count_in(time, *memory), bus) : 0;
+}
+
+extern "C" bool vtr_freestanding_spi_immediate() {
+  static vtr::fixed_buffer_pool<16, 2> buffers;
+  static waiting_wires wires;
+  spi::immediate bus(wires);
+  auto flash = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});
+  return flash && vtr::exec::run(there(*flash), bus);
+}
 
 extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
   static vtr::fixed_buffer_pool<16, 2> buffers;

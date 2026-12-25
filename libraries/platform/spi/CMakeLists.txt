@@ -7,6 +7,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME spi KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
 vtr_test(NAME spi_test SOURCES tests/spi_test.cpp DEPS spi pools)
 vtr_test(NAME spi_chip_test SOURCES tests/spi_chip_test.cpp DEPS spi pools executor simulation)
+vtr_test(NAME spi_immediate_test SOURCES tests/spi_immediate_test.cpp
+  DEPS spi pools executor serial-bus)
 vtr_benchmark(NAME spi_bench SOURCES benchmarks/spi_bench.cpp DEPS spi pools)
 vtr_example(NAME spi_knob SOURCES examples/spi_knob.cpp DEPS spi executor pools
   OUTPUT examples/spi_knob.out FOOTPRINT spi)

@@ -197,6 +197,11 @@ Controllers for the Pi 5 are in [hal/rp1](../../../hal/rp1/README.md), and for o
 with the same block in [hal/designware](../../../hal/designware/README.md). There is none
 for the buses that Linux gives a program (`/dev/spidev0.0`).
 
+A Raspberry Pi Pico 2 has a [driver](../../../hal/rp2350/README.md) that waits for its
+bus. `spi::immediate bus(driver);` makes a bus for your tasks out of it. The tasks stay as
+they are, but nothing else runs while the bytes move: 32 us for four of them at 1 MHz. It
+does not do an `exchange`, words of another size than 8 bits, or bits in another order.
+
 ## When it goes wrong
 
 `command` does not throw: its result holds an `spi::error`. After a failed one the chip may

@@ -2062,6 +2062,9 @@ Done:
   collect.py has had `--wait` since 9e2ac649f.
 - [x] `perf/lock.py status --watch N`, `lock.py wait PID`, a dead holder read as free
   (7102ec8b0), and `watch` deciding on the state it printed (3914d9a50).
+- [ ] **H17.** `lock.py run -- CMD` refuses at once, naming the tool, when CMD is one that
+  takes the lock itself (`bench/collect.py`, `perf/ab.py`), instead of deadlocking; the
+  measure skill says so, and a worker wrapped one anyway. (12g display, 2026-12-24.)
 
 ## I. Fuzz
 

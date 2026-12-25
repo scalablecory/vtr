@@ -79,9 +79,9 @@ from ci import run as ci_run  # noqa: E402  what the tiers run of a preset's tes
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
 # every test (linux-clang an example's output that differs with the compiler, linux-fuzz the
-# replay tests' fuzz-built twins, windows-clang the Windows backends', the rest the image
-# tests).
-PRESETS = ('linux-gcc', 'linux-clang', 'linux-fuzz', 'windows-clang', 'kvm-x86_64',
+# replay tests' fuzz-built twins, windows-clang the Windows backends', wasm the tests in a
+# browser, the rest the image tests).
+PRESETS = ('linux-gcc', 'linux-clang', 'linux-fuzz', 'windows-clang', 'wasm', 'kvm-x86_64',
            'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32')
 RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
 EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'

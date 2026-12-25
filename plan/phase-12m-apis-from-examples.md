@@ -1891,15 +1891,26 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
       can sleep, and panics when a simulation can go no further. The guides of those five
       and of `gpio` are written with it.
-- [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
-      13 to 15).
-      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
-            one.
-      - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
-            timer as a clock; with them a program for a Pico 2 that does what the guides
-            do.
-      - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
-            answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
+- [x] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
+      13 to 15), on register models. The boards are in 15b and 15d.
+      - [x] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
+            one (`i2c_immediate_test`, `spi_immediate_test`). The chip models of `hal/ti`
+            serve a program's own tasks under them (`ti_tasks_test`).
+      - [x] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
+            timer as a clock (`rp2350_tasks_test`); with them a program for a Pico 2 that
+            does what the guides do (`hal/rp2350/examples/rp2350_house.cpp` on the models,
+            `rp2350_house_pico2.cpp` for the chip).
+      - [x] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
+            answers `bus_stuck` (`bcm2835_bsc_lines_test`), for a program that gives it the
+            lines. Without them a Pi 3 whose SDA is held low reads zeros.
+      - [ ] There is no `rp2350::board`, as 0246's `raspberry-pi` has for a Pi. A person
+            with both boards meets these differences: 1. a Pico 2 program begins with some
+            25 lines of addresses, reset bits and clocks; 2. a start that fails is `false`
+            or an error there, and an exception on a Pi; 3. nothing says that the image is
+            on the wrong board; 4. a loop polls at full speed there, and has no named
+            interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
+            a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
+            waited for, and the Pico's never does.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
@@ -1908,10 +1919,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       written with them. A program that polls too seldom is told `late`.
       - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
             breaks 5: wanted the wrong order refused by the compiler.
-      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
+      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true};` breaks 3:
             wanted the field in the chip's own configuration, not for the whole bus.
       - [ ] `read_register` costs 174 instructions more than the same `transfer` (943 to
             1117, Clang 20; 1600 to 1929, GCC 14: `i2c_bench` under `tools/perf/insn.py`).
+            The transfer itself takes 0.12 ms at 400 kHz, and the guide says so.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
@@ -2831,8 +2843,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `sciosense_test`, `examples/sciosense_faults.cpp`).
       - [x] A data line that is held low is `wrong_id` from `drain`, and gives no edge.
             Before, each `drain` gave 68 edges at period 0.
-      - [ ] The GPSDO HAT's firmware never calls `check()`: a converter that lost its
-            supply alone stays silent there until the image starts again.
+      - [x] The GPSDO HAT's firmware calls `check()` for a converter that gave no result in
+            a whole second, and starts one that lost its settings again
+            (`gpsdo_hat_twin_test`). It stayed silent until the image started again.
       - Holds 2: what the driver can see of a missing, restarted or held chip is an error
         with a text.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.

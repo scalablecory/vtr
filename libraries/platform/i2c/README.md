@@ -13,11 +13,14 @@ stretching past the bound, and a stuck bus. The in-flight operation owns the lea
 suite on their register models: the BCM BSC (`hal/bcm2835`, `bsc.hpp`, decision 0094),
 which also ran on QEMU raspi3b, and the DesignWare block (`hal/designware`), RP1's among
 them (`hal/rp1`). The synchronous `serial-bus` library stays the profile for drivers that
-block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in use.
+block on a bus (decision 0036); `immediate` takes such a controller, the RP2350's among
+them, for a program's tasks. [USAGE.md](USAGE.md) shows it in use.
 
 - `chip_at(bus, buffers, address, max_hz)`: a chip that takes its buffers from a pool. With
   it, `read_register<N>(chip, reg)` and `write_register(chip, reg, bytes)`, one transaction
   each, and `when_ready(time, limit, ask)`, which asks again while the address is refused.
+- `immediate(driver)`: a controller out of a driver that waits for its bus. It holds the
+  core for each transaction.
 - `address`: `seven(a)` (0x08 to 0x77) or `ten(a)`; `valid()`.
 - `device_config{address, max_hz}`.
 - `message`: `write` and `read` segments; `write_read(cmd, n)` for a register read, and
@@ -37,6 +40,7 @@ Footprint gate: `i2c_footprint`.
   `completion`, the checks, the concepts; the wire sequence and the meaning of each error
   are at its top.
 - `include/vtr/i2c/chip.hpp`: `chip_at` and the calls that take a chip.
+- `include/vtr/i2c/immediate.hpp`: `immediate`, and the shape of the driver it takes.
 - `include/vtr/i2c/sim.hpp`: the simulated controller and the `sim::target` a test
   device implements.
 - `include/vtr/i2c/testing/contract.hpp`: the contract suite and its `recorder` target.
@@ -59,8 +63,12 @@ completes it with nothing sent. A cancel of a transaction on the bus may let it 
 (the contract allows either; the simulator does), because stopping I²C mid-byte leaves the
 target holding SDA.
 
+`immediate` has no table: a transaction lives in the frame of the task that waits, and one
+whose task goes away before its turn is never sent. A cancel counts until its turn.
+
 ## Limits and frames
-`Depth` operations per controller (default 8); four segments per message; `Targets`
+`Depth` operations per controller (default 8), any number in `immediate`, which makes one
+transaction in each `poll()` and bounds it as its driver does; four segments per message; `Targets`
 target models in the simulator. A transaction that has not ended within
 `options::bound` (100 ms) fails with `timeout`; clock stretching is bounded separately
 (`stretch_bound`, 25 ms, the SMBus figure). `when_ready` is a coroutine with a frame until
@@ -75,6 +83,8 @@ pool until its transaction has ended.
 ## Not supported
 - Target (slave) mode, SMBus PEC, alerts and host notify, general call, high-speed mode
   (3.4 MHz), multi-controller beyond reporting arbitration loss.
+- In `immediate`: a probe, a message of more than a write and a read, 10-bit addresses, a
+  chip slower than the bus, and the count of bytes that went before a failure.
 - Linux's own I²C devices (i2c-dev): the controllers are for programs without an operating
   system.
 
@@ -93,7 +103,11 @@ pool until its transaction has ended.
   buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
   buffer and one byte more; two chips at once; `when_ready`'s pace, limit, last try, stop
   and other failures.
-- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
+- `i2c_immediate_test`: `immediate` over a scripted driver: the contract suite but for four
+  cases that a driver's call cannot express (three segments, a probe, the bytes before a
+  NACK or a lost bus); what it refuses; each failure's name; turns, a stop, a task that
+  goes away.
+- The mutation specs, killed by the three tests, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `i2c_bench`: the per-transaction cost of the machinery through the simulated

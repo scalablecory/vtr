@@ -38,12 +38,13 @@ only here.
 | `lan95xx/` | SMSC (Microchip) LAN95xx USB 2.0 Ethernet, the LAN9514 of the Pi 1 B+ to 3 B, as an `io::packet_device` over any `usb::host_controller` (decision 0081) | driver |
 | `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O or ADMA2 (decision 0080) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
-| `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
+| `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, also as a clock, GPIO and pads, pins that a task waits for, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
 | `rp1/` | The Raspberry Pi RP1 (Pi 5) over PCIe: identification, BARs, blocks claimed once with their clocks and sources, MSI-X routing with IACK, reset recovery, PLLs and clock generators, GPIO bank 0 with its mux, pads and interrupts, the I²C, SPI, I²S and DMA blocks (on `designware`; DMA within RP1's SRAM), the PWM blocks, clock outputs and the ADC; the simulated RP1 the RP1 block drivers' tests use (decision 0097) | driver |
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
 | `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
 | `sifive/` | SiFive blocks: the SPI controller of the FU540-C000 (QEMU `sifive_u`), as the `spi` controller, and its register model | driver |
+| `wasm/` | A WebAssembly module in a browser: exports, text through one buffer, the runtime that the compiler calls, a panic as an error of the page; the page's side in JavaScript (decision 0238) | machine |
 
 ## Which component drives a device
 
@@ -108,7 +109,10 @@ Two families exist, and a driver takes the one that matches how it waits:
   (`libraries/storage`) is the device driver over `spi`.
 
 The two coexist; the HAT's drivers are not being ported (decision 0088, consequences).
-`hal/rp2350` has its own `gpio` type, which is not the `gpio` library's.
+`i2c::immediate` and `spi::immediate` make a controller of the second family out of one of
+the first (decision 0243), so a program's own tasks run on the RP2350's buses too.
+`hal/rp2350` has its own `gpio` type, which is not the `gpio` library's; its `gpio_bank`
+has the pins that implement that library's concepts.
 
 ## Compositions
 
