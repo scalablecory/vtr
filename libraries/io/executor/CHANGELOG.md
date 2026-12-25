@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `on_line.hpp` (decision 0246): `on_line`, a device with the interrupt line that it holds
-  until it is served. It opens the line after each poll that followed an interrupt.
+  until it is served. It opens the line after each poll that followed an interrupt. A
+  device whose `acknowledge()` returns its causes is told of the interrupt before the poll.
   Usage guide unchanged: a Pi's guide shows it.
 - `run.hpp`: `run` gives back the task's result, takes sources of which none can sleep,
   moves the time of simulated ones (`simulated_source`), and works without an executor. It
