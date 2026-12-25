@@ -64,6 +64,19 @@ public:
   [[nodiscard]] host_text complete(std::string_view host, std::size_t at) const noexcept {
     return {host, at < count_ ? suffixes_[at].view() : std::string_view{}};
   }
+  // Whether `host`, a name under .local, is under a suffix, by whole labels, in any capitals and
+  // with or without a dot at its end: then it belongs to the domain that the machine is set up
+  // for, and its servers know it (decision 0248 item 10). Two do not count. The suffix itself:
+  // `cluster.local` may be a computer of the local network. And a suffix `local`, which would
+  // take in every such computer.
+  [[nodiscard]] bool has_domain_of(std::string_view host) const noexcept {
+    host = detail::without_root(host);
+    for (std::size_t i = 0; i < count_; ++i)
+      if (const std::string_view suffix = suffixes_[i].view();
+          suffix.contains('.') && host.size() > suffix.size() && detail::is_under(host, suffix))
+        return true;
+    return false;
+  }
 
 private:
   [[nodiscard]] bool has(std::string_view suffix) const noexcept {

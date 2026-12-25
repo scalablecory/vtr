@@ -50,5 +50,7 @@
  {"file": "hal/windows/dns-windows/src/system_resolver.cpp", "preset": "windows-clang", "test": "dns_windows_test",
   "from": "  if (!this->hosts_.has_newer() &&", "to": "  if (!this->hosts_.loading() &&",
   "filter": "without memory for its table",
-  "why": "a newer file is seen while the table of the old one waits for memory"}
+  "why": "a newer file is seen while the table of the old one waits for memory"},
+ {"file": "libraries/net/dns/include/vtr/dns/searching_resolver.hpp", "preset": "windows-clang", "test": "dns_windows_test", "from": "search_.has_domain_of(host.view()))", "to": "(search_.has_domain_of(host.view()) || true))", "filter": "under none of the system's suffixes", "why": "RFC 6762 22.1: no server hears of a name under .local that is under no suffix"},
+ {"file": "libraries/net/dns/include/vtr/dns/searching_resolver.hpp", "preset": "windows-clang", "test": "dns_windows_test", "from": "search_.has_domain_of(host.view()))", "to": "search_.has_domain_of(host.view()) && false)", "filter": "that ends in .local is asked of the servers", "why": "0248 item 10: a name under a suffix is asked of the servers"}
 ]

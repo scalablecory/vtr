@@ -59,7 +59,7 @@ TEST_CASE("dns linux: with ndots in the file a name with fewer dots goes through
 
 TEST_CASE("dns linux: with ndots:0, as Docker writes it, a bare name is asked for as it was "
           "written first, and then through the search line") {
-  lab t("", "nameserver 127.0.0.1\nsearch office.example corp.local\noptions ndots:0\n");
+  lab t("", "nameserver 127.0.0.1\nsearch office.example local\noptions ndots:0\n");
   t.scripts[0].hosts[1] = {"db", found_at(1), 300};
   t.scripts[0].hosts[2] = {"db.office.example", found_at(2), 300};
   t.scripts[0].hosts[3] = {"printer.office.example", found_at(3), 300};
@@ -68,7 +68,7 @@ TEST_CASE("dns linux: with ndots:0, as Docker writes it, a bare name is asked fo
   CHECK_EQ(t.scripts[0].queries, 1u);
   CHECK_EQ(t.say_whole(asked, "printer"), "printer.office.example: 192.0.2.3");
   const auto none = t.resolve(asked, "scanner");
-  CHECK_EQ(none.code, status::no_such_name); // and not what the suffix under .local says
+  CHECK_EQ(none.code, status::no_such_name); // and not what the suffix `local` says
   CHECK_EQ(none.full_name(), "scanner.office.example");
 }
 
@@ -122,17 +122,119 @@ TEST_CASE("dns linux: the hosts file knows a short name before any suffix, and a
   CHECK_EQ(t.say_whole(asked, "localhost"), "localhost: 127.0.0.1");
 }
 
-TEST_CASE("dns linux: a suffix under .local finds what the hosts file has, and no server hears of "
-          "it") {
+TEST_CASE("dns linux: a name under a suffix of the search line that ends in .local is asked of the "
+          "servers, short or whole, and the hosts file comes first") {
   lab t("192.0.2.78 scanner.corp.local\n", "nameserver 127.0.0.1\nsearch corp.local lab.example\n");
   t.scripts[0].hosts[1] = {"printer.corp.local", found_at(1), 300};
-  t.scripts[0].hosts[2] = {"printer.lab.example", found_at(2), 300};
+  t.scripts[0].hosts[2] = {"scanner.corp.local", found_at(3), 300};
+  t.scripts[0].hosts[3] = {"cutter.lab.example", found_at(2), 300};
   dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
   CHECK_EQ(t.say_whole(asked, "scanner"), "scanner.corp.local: 192.0.2.78");
-  CHECK_EQ(t.resolve(asked, "printer.corp.local").code, status::local_name);
+  CHECK_EQ(t.say_whole(asked, "scanner.corp.local"), "scanner.corp.local: 192.0.2.78");
   CHECK_EQ(t.scripts[0].queries, 0u);
-  CHECK_EQ(t.say_whole(asked, "printer"), "printer.lab.example: 192.0.2.2");
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.corp.local: 192.0.2.1");
   CHECK_EQ(t.scripts[0].queries, 1u);
+  asked.flush();
+  CHECK_EQ(t.say(asked, "Printer.CORP.local."), "192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 2u);
+  // "There is no such name" is an answer: for a whole name the last one, and for a short one the
+  // next suffix's turn.
+  const auto none = t.resolve(asked, "cutter.corp.local");
+  CHECK_EQ(none.code, status::no_such_name);
+  CHECK_EQ(none.full_name(), "cutter.corp.local");
+  CHECK_EQ(t.say(asked, "cutter"), "192.0.2.2");
+}
+
+TEST_CASE("dns linux: no server hears of a name under .local that is under no suffix of the search "
+          "line, and of its neighbor under one it does") {
+  lab t("", "nameserver 127.0.0.1\nsearch cluster.local\noptions ndots:5\n");
+  t.scripts[0].hosts[1] = {"db.cluster.local", found_at(1), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  for (const char* name : {"grinder.local", "db.evilcluster.local", "evilcluster.local",
+                           "cluster.local", "local", "db.cluster.local.grinder.local"}) {
+    CHECK_EQ(t.resolve(asked, name).code, status::local_name);
+    CHECK_EQ(t.scripts[0].queries, 0u);
+  }
+  CHECK_EQ(t.say(asked, "db.cluster.local."), "192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
+TEST_CASE("dns linux: `local` alone in the search line sends no name under .local to a server") {
+  lab t("192.0.2.78 scanner.local\n", "nameserver 127.0.0.1\nsearch local lab.example\n");
+  t.scripts[0].hosts[1] = {"grinder.local", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"grinder.lab.example", found_at(2), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.resolve(asked, "grinder.local").code, status::local_name);
+  CHECK_EQ(t.resolve(asked, "db.shop.local").code, status::local_name);
+  CHECK_EQ(t.say_whole(asked, "scanner"), "scanner.local: 192.0.2.78");
+  CHECK_EQ(t.scripts[0].queries, 0u);
+  CHECK_EQ(t.say_whole(asked, "grinder"), "grinder.lab.example: 192.0.2.2");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
+TEST_CASE(
+    "dns linux: with a Kubernetes search line a service is found by its short name and by its "
+    "whole one, and a name of the Internet too") {
+  lab t("", "nameserver 127.0.0.1\nsearch shop.svc.cluster.local svc.cluster.local cluster.local\n"
+            "options ndots:5\n");
+  t.scripts[0].hosts[1] = {"db.shop.svc.cluster.local", found_at(1), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.say_whole(asked, "db"), "db.shop.svc.cluster.local: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  asked.flush();
+  CHECK_EQ(std::string(t.resolve(asked, "db.shop").full_name()), "db.shop.svc.cluster.local");
+  CHECK_EQ(t.scripts[0].queries, 3u); // db.shop.shop.svc.cluster.local first
+  asked.flush();
+  const auto whole = t.resolve(asked, "db.shop.svc.cluster.local"); // four dots: short, too
+  CHECK_EQ(whole.code, status::ok);
+  CHECK_EQ(whole.full_name(), "db.shop.svc.cluster.local");
+  CHECK_EQ(t.scripts[0].queries, 7u);
+  CHECK_EQ(t.say(asked, "www.test"), "192.0.2.10");
+}
+
+TEST_CASE("dns linux: whether a name under .local is asked for goes by the search line as it is "
+          "now") {
+  lab t("", "nameserver 127.0.0.1\n");
+  t.scripts[0].hosts[1] = {"db.cluster.local", found_at(1), 300};
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  CHECK_EQ(t.resolve(asked, "db.cluster.local").code, status::local_name);
+  write(t.files.servers(), "nameserver 127.0.0.1\nsearch cluster.local\n");
+  t.clock.by = seconds(1);
+  CHECK_EQ(t.say(asked, "db.cluster.local"), "192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  // Another list, and the answer that is remembered is given no more.
+  write(t.files.servers(), "nameserver 127.0.0.1\nsearch other.local\n");
+  t.clock.by = seconds(2);
+  CHECK_EQ(t.resolve(asked, "db.cluster.local").code, status::local_name);
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
+TEST_CASE("dns linux: a name under .local whose suffix leaves the search line during its lookup is "
+          "not sent as it was written") {
+  lab t("", "nameserver 127.0.0.1\nsearch cluster.local\noptions ndots:5\n");
+  t.scripts[0].mode = reply::silent;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  struct change {
+    static task<void> look(dns::system_resolver& asked, std::string_view name,
+                           std::optional<dns::system_result>* out) {
+      *out = co_await asked.resolve(name, family::ipv4, seconds(20));
+    }
+    static task<void> run(lab& t, dns::system_resolver& asked,
+                          std::optional<dns::system_result>* out) {
+      t.loop.spawn(look(asked, "db.cluster.local", out));
+      while (t.scripts[0].queries == 0) // db.cluster.local.cluster.local
+        co_await t.loop.yield();
+      write(t.files.servers(), "nameserver 127.0.0.1\nsearch office.example\n");
+      asked.reload();
+      t.scripts[0].mode = reply::answer;
+      while (!*out)
+        co_await t.loop.yield();
+    }
+  };
+  std::optional<dns::system_result> out;
+  exec::run(t.loop, change::run(t, asked, &out), t.ring);
+  CHECK_EQ(out->code, status::local_name);
+  CHECK_EQ(out->full_name(), "db.cluster.local");
 }
 
 TEST_CASE("dns linux: a suffix that makes the name too long is passed over") {
