@@ -1,12 +1,17 @@
-// Compiled only, one case at a time (core_failure_refused_N in CMakeLists.txt): what
+// Compiled only, one VTR_CASE at a time (core_failure_refused_N in CMakeLists.txt): what
 // failure.hpp refuses. Case 0 is what it takes.
 #include <vtr/core/failure.hpp>
 
+#if VTR_CASE == 1
+constexpr std::size_t codes = 3; // one more than the list has
+#elif VTR_CASE == 2
+constexpr std::size_t codes = 1; // one less
+#else
+constexpr std::size_t codes = 2;
+#endif
+
 enum class error : unsigned char { torn = 1, wet };
-constexpr vtr::error_list<error, VTR_CASE == 1   ? 3
-                                 : VTR_CASE == 2 ? 1
-                                                 : 2>
-errors_of(error) noexcept {
+constexpr vtr::error_list<error, codes> errors_of(error) noexcept {
   return {"book", {{error::torn, "torn"}, {error::wet, "wet"}}};
 }
 

@@ -24,9 +24,7 @@ private:
 
 int main() {
   random::seeded_source chance(2026);
-  random::key secret{0, 0};
-  if (!random::make_key(chance, secret))
-    return 1;
+  const random::key secret = random::make_key(chance);
   const cloakroom tonight(random::derive(secret, 1)); // one secret, a key for each night
   const cloakroom tomorrow(random::derive(secret, 2));
 

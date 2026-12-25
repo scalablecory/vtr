@@ -370,7 +370,6 @@
   "libraries/core/buffer/include/vtr/buffer/shared.hpp": ["atomic_count", "basic_slice", "local_count", "shared_control"],
   "libraries/core/core/include/vtr/core/address.hpp": ["address"],
   "libraries/core/linalg/include/vtr/linalg/linalg.hpp": ["matrix"],
-  "libraries/core/random/include/vtr/random/generator.hpp": ["generator"],
   "libraries/core/random/include/vtr/random/hardware.hpp": ["hardware_source", "hardware_stats"],
   "libraries/core/sync/include/vtr/sync/rings.hpp": ["mpsc_ring", "spsc_ring", "std_atomics"],
   "libraries/core/sync/include/vtr/sync/sync.hpp": ["channel::receive_awaiter", "event::awaiter", "mutex::awaiter", "semaphore::awaiter"],

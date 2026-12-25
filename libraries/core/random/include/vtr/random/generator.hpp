@@ -9,6 +9,7 @@
 #pragma once
 
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -17,12 +18,30 @@
 
 namespace vtr::random {
 
+// Two generators with one state give the same numbers, so a generator is not copied: pass it
+// by reference, `fork()` it where two are wanted, and `copy()` it to repeat what it gives.
+// It moves; the one that was moved from is not to be used again, for it would repeat the
+// other's numbers.
+//
+// It is one of the standard's uniform random bit generators, so `std::ranges::shuffle` and
+// the distributions take it. What they make of its bits differs between standard libraries;
+// `below` and `between` give the same everywhere.
 class generator {
 public:
   static constexpr std::uint64_t rekey_interval = 1u << 16;
 
   // There is no default constructor: a generator is always keyed by the caller.
   explicit constexpr generator(const key& k) noexcept : k_(k) {}
+  generator(generator&&) noexcept = default;
+  generator& operator=(generator&&) noexcept = default;
+  // A second one that will give the same numbers: to replay them, as in a test.
+  [[nodiscard]] constexpr generator copy() const noexcept { return *this; }
+
+  using result_type = std::uint64_t;
+  // In parentheses, for windows.h has macros of these names.
+  [[nodiscard]] static constexpr result_type(min)() noexcept { return 0; }
+  [[nodiscard]] static constexpr result_type(max)() noexcept { return ~result_type{0}; }
+  result_type operator()() noexcept { return next(); }
 
   std::uint64_t next() noexcept {
     if (counter_ == rekey_interval)
@@ -65,6 +84,14 @@ public:
     while (drawn > width);
     return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + drawn);
   }
+  // The same numbers in the type of the ends: `between(1, 6)` is an int. Ends of two types,
+  // and unsigned ones of 64 bits, take the form above.
+  template <std::integral T>
+    requires(!std::same_as<T, bool> && (std::signed_integral<T> || sizeof(T) < 8))
+  T between(T least, T most) noexcept {
+    return static_cast<T>(
+        between(static_cast<std::int64_t>(least), static_cast<std::int64_t>(most)));
+  }
 
   void fill(std::span<std::byte> out) noexcept {
     for (std::size_t i = 0; i < out.size(); i += 8) {
@@ -78,6 +105,7 @@ public:
   generator fork() noexcept { return generator(key{next(), next()}); }
 
 private:
+  constexpr generator(const generator&) noexcept = default; // for copy()
   void rekey() noexcept {
     const std::uint64_t a[1] = {~std::uint64_t{0}};
     const std::uint64_t b[1] = {~std::uint64_t{1}};

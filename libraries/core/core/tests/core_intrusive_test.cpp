@@ -47,7 +47,7 @@ TEST_CASE("core: a copy of a linked element is in no list, and the list keeps it
   CHECK(!copy.linked());
   CHECK(!moved.linked());
   CHECK_EQ(copy.value, 2);
-  CHECK(b.linked());
+  CHECK(b.linked()); // NOLINT(bugprone-use-after-move): its place does not move
   CHECK_EQ(list.size(), 3u);
   while (list.pop_front()) {
   }
@@ -67,7 +67,7 @@ TEST_CASE("core: assigning to an element leaves each side's own links") {
   a = std::move(b);
   CHECK_EQ(list.size(), 2u);
   CHECK(list.pop_front() == &a);
-  CHECK(list.pop_front() == &b);
+  CHECK(list.pop_front() == &b); // NOLINT(bugprone-use-after-move): its place does not move
   CHECK(list.empty());
 }
 
@@ -97,7 +97,7 @@ TEST_CASE("core: a queue that moves takes its elements along, and pushes go on b
   queue from;
   from.push(a);
   queue to(std::move(from));
-  CHECK(from.empty());
+  CHECK(from.empty()); // NOLINT(bugprone-use-after-move): empty by contract
   to.push(b);
   CHECK(to.pop() == &a);
   CHECK(to.pop() == &b);

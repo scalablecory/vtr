@@ -30,11 +30,18 @@ endif()
 vtr_benchmark(NAME random_bench SOURCES benchmarks/random_bench.cpp DEPS random)
 vtr_example(NAME random_example SOURCES examples/random_example.cpp DEPS random
   OUTPUT examples/random_example.out FOOTPRINT random)
+# Windows' standard library shuffles in another way, so there these two only have to run.
+set(cards_run OUTPUT examples/random_cards.out)
+set(cards_test_run OUTPUT examples/random_cards_test.out)
+if(WIN32)
+  set(cards_run RUN)
+  set(cards_test_run RUN)
+endif()
 vtr_example(NAME random_cards SOURCES examples/random_cards.cpp examples/cards.hpp
-  DEPS random OUTPUT examples/random_cards.out)
+  DEPS random ${cards_run})
 vtr_example(NAME random_cloakroom SOURCES examples/random_cloakroom.cpp DEPS random
   OUTPUT examples/random_cloakroom.out)
 vtr_example(NAME random_no_chance SOURCES examples/random_no_chance.cpp DEPS random
   OUTPUT examples/random_no_chance.out)
 vtr_example(NAME random_cards_test SOURCES examples/random_cards_test.cpp DEPS random
-  OUTPUT examples/random_cards_test.out)
+  ${cards_test_run})

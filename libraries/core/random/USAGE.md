@@ -17,47 +17,36 @@ exactly, with every compiler and on every machine.
 using namespace vtr;
 
 int main() {
-  // Gives the same throws each time, for this page. A game takes real chance from its
-  // system: on Linux, random::getrandom_source chance;
-  random::seeded_source chance(2026);
-
-  random::key secret{0, 0};
-  if (!random::make_key(chance, secret))
-    return 1; // no chance to be had, so no game
-
-  // Key number 1 is for the dice alone.
-  random::generator dice(random::derive(secret, 1));
+  random::seeded_source chance(2026); // the same throws each time, for this page
+  random::generator dice(random::make_key(chance));
 
   for (int i = 0; i < 6; ++i)
-    std::printf("%d\n", static_cast<int>(dice.between(1, 6)));
+    std::printf("%d\n", dice.between(1, 6));
 }
 ```
 
 <!-- output: examples/random_example.out -->
 ```text
-4
-3
+5
+2
 3
 1
-3
-4
+1
+5
 ```
 
 There are three steps. A **source** gives real chance, slowly, and can fail. A **key** is
-a secret made from it, once, when the program starts. A **generator** makes the numbers,
-quickly, and cannot fail.
-
-**Use a key for one thing only.** `derive` makes as many keys from your secret as you have
-uses, each with a number that you choose, and the secret itself does nothing else. If you
-gave the same key to a generator and to the ticket codes further down, each ticket would
-tell its owner one of the generator's next numbers.
+a secret made from it, once, when the program starts: `make_key` throws if the source has
+nothing to give, so no program goes on without its secret. A **generator** makes the
+numbers, quickly, and cannot fail.
 
 `between(1, 6)` includes both ends, and `below(6)` gives 0 to 5. Each value is exactly as
-likely as the others, which `next() % 6` does not give you. `between` takes any two
-`int64_t`, and `below` a number of 32 bits. An empty range is not noticed: `between(6, 1)`
-gives 6, and `below(0)` gives 0.
+likely as the others, which `next() % 6` does not give you. `between` takes any two whole
+numbers of one type and answers in that type (an `unsigned` one of 64 bits it takes as an
+`int64_t`), and `below` takes a number of 32 bits. An empty range is not noticed:
+`between(6, 1)` gives 6, and `below(0)` gives 0.
 
-Link `vtr::random`, and for the source one of these:
+Link `vtr::random`, and for a real game put one of these in place of `seeded_source`:
 
 | Where | Source | From |
 |---|---|---|
@@ -77,38 +66,31 @@ using pack = std::array<int, 32>;
 
 inline pack new_pack() {
   pack cards{};
-  for (int i = 0; i < 32; ++i)
-    cards[static_cast<std::size_t>(i)] = i;
+  std::iota(cards.begin(), cards.end(), 0);
   return cards;
 }
 
-// Each order is as likely as any other: the last card changes places with one of all, the
-// one before it with one of the rest, and so on.
-inline void shuffle(pack& cards, vtr::random::generator& luck) {
-  for (std::uint32_t left = 32; left > 1; --left)
-    std::swap(cards[left - 1], cards[luck.below(left)]);
+inline pack shuffled_pack(vtr::random::generator& luck) {
+  pack cards = new_pack();
+  std::ranges::shuffle(cards, luck);
+  return cards;
 }
 ```
 
 <!-- example: examples/random_cards.cpp#tables -->
 ```cpp
 void deal(const char* table, random::generator& luck) {
-  pack cards = new_pack();
-  shuffle(cards, luck);
+  const pack cards = shuffled_pack(luck);
   std::printf("%s:", table);
-  for (std::size_t i = 0; i < 5; ++i) {
-    const int card = cards[i];
+  for (const int card : std::span(cards).first<5>())
     std::printf(" %c%c", "SHDC"[card / 8], "789TJQKA"[card % 8]);
-  }
   std::printf("\n");
 }
 
 int main() {
   random::seeded_source chance(2026);
-  random::key secret{0, 0};
-  if (!random::make_key(chance, secret))
-    return 1;
-  random::generator house(random::derive(secret, 1));
+  const random::key secret = random::make_key(chance);
+  random::generator house(random::derive(secret, 1)); // key number 1 is for the cards alone
 
   random::generator window = house.fork(); // a generator of its own for each table
   random::generator corner = house.fork();
@@ -120,15 +102,25 @@ int main() {
 
 <!-- output: examples/random_cards.out -->
 ```text
-window: SQ SJ HT SK S9
-corner: H7 DK HT DQ HA
-window: SK CK CA DA DK
+window: SJ S7 D9 HQ H9
+corner: C7 CQ DK DT S9
+window: ST C7 C8 H9 S8
 ```
+
+A generator goes where the standard library wants one, so `std::ranges::shuffle` takes it,
+and so do the distributions in `<random>`. What they make of its numbers is their own
+affair: on Windows the same key deals other cards. `between` and `below` give the same
+numbers everywhere.
 
 `fork()` makes a generator of its own for each table, 24 bytes large. If one table plays a
 round more, the cards at the other stay the same, which is what you want when you repeat a
 game to find a mistake. And whoever sees the cards at one table learns nothing about the
 other. A generator belongs to one thread: fork one for each before you start them.
+
+**Use a key for one thing only.** `derive` makes as many keys from your secret as you have
+uses, each with a number that you choose, and the secret itself does nothing else. If you
+gave the same key to a generator and to the ticket codes below, each ticket would tell its
+owner one of the generator's next numbers.
 
 ## Make a code that only you can check
 
@@ -155,9 +147,7 @@ private:
 
 int main() {
   random::seeded_source chance(2026);
-  random::key secret{0, 0};
-  if (!random::make_key(chance, secret))
-    return 1;
+  const random::key secret = random::make_key(chance);
   const cloakroom tonight(random::derive(secret, 1)); // one secret, a key for each night
   const cloakroom tomorrow(random::derive(secret, 2));
 
@@ -199,12 +189,15 @@ struct broken_chip {
 
 int main() {
   broken_chip chance;
-  random::key secret{0, 0};
-  if (!random::make_key(chance, secret))
-    std::printf("no chance to be had, the secret is still 0, 0\n");
+  try {
+    random::generator dice(random::make_key(chance));
+    three_throws("nobody", dice);
+  } catch (const io_failure&) {
+    std::printf("no chance to be had, so no game\n");
+  }
 
   random::generator ada(random::key{1, 2});
-  random::generator bob = ada; // a copy: he will throw what she throws
+  random::generator bob = ada.copy(); // he will throw what she throws
   three_throws("Ada", ada);
   three_throws("Bob", bob);
 }
@@ -212,16 +205,17 @@ int main() {
 
 <!-- output: examples/random_no_chance.out -->
 ```text
-no chance to be had, the secret is still 0, 0
+no chance to be had, so no game
 Ada: 6 6 2
 Bob: 6 6 2
 ```
 
-- **The source fails.** `make_key` returns `false`, and the compiler warns if you do not
-  look. The key is then what you wrote, and `0, 0` is no secret: end the program, or try
-  again later.
-- **A generator is copied.** Both go on with the same numbers, and nothing warns. Pass it
-  as `random::generator&`, and use `fork()` where you want two.
+- **The source fails.** `make_key` throws `vtr::io_failure`, which ends a program that
+  does not catch it. Where nothing may throw, `make_key(chance, secret)` fills a key that
+  you have and returns `false` instead: the key is then still what you wrote into it.
+- **Two generators with one future.** `random::generator bob = ada;` does not compile, for
+  Bob would throw what Ada throws, and two connections would wait equally long. Pass a
+  `random::generator&`, use `fork()` where you want two, and `copy()` to repeat a game.
 - **The program calls the system's `fork()`**, which has only the name in common with the
   generator's. Then parent and child have the same generator and the same keys, and draw
   the same numbers. Make a new key in the child.
@@ -233,8 +227,8 @@ somebody supplies it.
 
 ## Testing your program
 
-Write your code so that it takes a `random::generator&`, as `shuffle` does. Then a test
-can try ten thousand packs, and always the same ones:
+Write your code so that it takes a `random::generator&`, as `shuffled_pack` does. A test
+can then try ten thousand packs, and always the same ones:
 
 <!-- example: examples/random_cards_test.cpp#test -->
 ```cpp
@@ -243,8 +237,7 @@ int main() {
   std::array<int, 32> on_top{}; // how often each card came to lie first
   for (std::uint64_t seed = 0; seed < 10'000; ++seed) {
     random::generator luck(random::key{seed, 0});
-    pack cards = new_pack();
-    shuffle(cards, luck);
+    pack cards = shuffled_pack(luck);
     ++on_top[static_cast<std::size_t>(cards[0])];
 
     std::ranges::sort(cards);
@@ -258,7 +251,7 @@ int main() {
 
 <!-- output: examples/random_cards_test.out -->
 ```text
-0 broken packs; each card was first 283 to 350 times
+0 broken packs; each card was first 270 to 356 times
 ```
 
 With 32 cards, each should be first about 312 times.
@@ -270,17 +263,5 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 vtr's network code takes its secrets and delays from here. For a simulation that needs
 numbers by the billion and no secrecy, `std::mt19937_64` is faster: `between(1, 6)` took
 8.7 ns and the standard's die 2.7 ([README](README.md#benchmarks)). There are only whole
-numbers here, no fractions and no bell curve.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `random::key secret{0, 0};` breaks 3: a secret that is none must be written down first,
-  and stays if nobody looks at the answer. Wanted: `const auto secret =
-  random::make_key(chance);`, which throws when there is no chance to be had.
-- `random::generator bob = ada; // a copy: he will throw what she throws` breaks 3: wanted
-  that this does not compile, and `ada.copy()` for a test that means it.
-- `std::printf("%d\n", static_cast<int>(dice.between(1, 6)));` breaks 1: the answer is
-  always 64 bits wide. Wanted: `dice.between(1, 6)` gives an `int`.
-- `std::swap(cards[left - 1], cards[luck.below(left)]);` breaks 4: a generator does not
-  fit the standard's `std::shuffle` and distributions, so everybody writes this loop.
-  Wanted: `std::ranges::shuffle(cards, luck);`.
+numbers here: for fractions and a bell curve, give the generator to one of the standard's
+distributions.
