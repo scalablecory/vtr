@@ -1862,6 +1862,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         21 cores), and `topology-linux` tells cores apart whose `core_id` Linux repeats in
         each cluster of an Arm package. Both are shown on fake sysfs trees, not on such a
         machine.
+- [ ] The AArch64 platforms ask `devicetree` for memory, processors and console (decision
+      0250, items 14 to 18) in place of their own loops, which differ: `aarch64-kernel` uses
+      a memory node that is marked disabled, and `aarch64-uefi`'s `processor_ids` starts a
+      processor twice if the tree lists it twice. Read from the code; no machine with such a
+      tree is known. After batch 9, with its own check on QEMU. `rtc_seconds` reads a clock
+      that the firmware marks disabled, on purpose: it needs `dt::every`.
 
 ### Batch 10, platform, the buses
 
