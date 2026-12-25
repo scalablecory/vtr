@@ -17,7 +17,7 @@
 .area details > p { margin: 0.5rem 0; }
 .area details > :last-child { margin-bottom: 1.5rem; }
 
-.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem 2rem; margin: 0 0 2rem; font-size: 0.9375rem; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 0.75rem 2rem; margin: 0 0 2rem; font-size: 0.9375rem; }
 .levels dt { margin: 0; font-weight: 600; }
 .levels dd { margin: 0; color: var(--text-soft); }
 .board summary { display: grid; grid-template-columns: 18rem 1fr; gap: 0.25rem 1.5rem; align-items: center; font-weight: 400; }

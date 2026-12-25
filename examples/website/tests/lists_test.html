@@ -29,7 +29,7 @@ const looksAndWidths = async () => { // of the page that is there, with all of i
     say(`  text in ${name}`, `enough looked at: ${count > 150}, too faint: ${[...new Set(faint)]}`);
   }
   doc.documentElement.removeAttribute("style");
-  for (const wide of [1280, 700, 390, 320]) {
+  for (const wide of [1280, 700, 480, 390, 320]) {
     frame.style.width = `${wide}px`;
     await drawn();
     const beyond = all("summary *, .levels *, li, h1, h2").filter((each) => each.checkVisibility() && each.getBoundingClientRect().right > wide);
@@ -37,6 +37,10 @@ const looksAndWidths = async () => { // of the page that is there, with all of i
     // One, or on a telephone two; wide letters do not fit in two of the narrowest.
     const most = wide > 1000 ? 1 : wide === 320 && location.search === "?wide" ? 4 : 2;
     const rows = 1 + middles.filter((at, i) => i > 0 && at - middles[i - 1] > 8).length;
+    if (wide === 480) {
+      const [mark, tag, ...pages] = all(".top nav a").map((each) => each.getBoundingClientRect());
+      say("  on a telephone the pages are", `below the marker: ${pages.every(({ top }) => top >= tag.bottom && top >= mark.bottom)}`);
+    }
     say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.textContent.slice(0, 20)).join(" | ") || "none"}, the way to the pages in few lines: ${rows <= most}`);
   }
   frame.style.width = "1280px";

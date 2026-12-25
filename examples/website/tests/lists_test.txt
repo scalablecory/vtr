@@ -14,6 +14,8 @@ the libraries:
   text in dark: enough looked at: true, too faint: none
   1280 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   700 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  on a telephone the pages are: below the marker: true
+  480 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   with keys: found and opened: arena true, its program: true, without a ring that is seen: none
@@ -27,5 +29,7 @@ the boards:
   text in dark: enough looked at: true, too faint: none
   1280 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   700 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  on a telephone the pages are: below the marker: true
+  480 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
