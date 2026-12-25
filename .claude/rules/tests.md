@@ -26,6 +26,12 @@ to 4). This file is how tests are written here.
 - A script test's temporary directory comes from `run_dir.make(NAME)`
   (`tools/netns/run_dir.py`), not `mkdtemp`: it goes when the process ends, and the next
   run deletes one that a killed run left.
+- A page test (`vtr_browser_test`) runs with what a person's browser has, scroll bars
+  included. Its layout is checked over a grid of window sizes, and one case lets the
+  content grow and compares the places of what must stay.
+- A stand-in for a system marks what its author assumed and no document says; the first run
+  in the real system checks these marks first. A comparison before and after is read as a
+  list at its first run, a count is for later ones.
 - After a change to a peer's timing in a lab (dnsmasq's ping, a delay, a poll), run the
   lab's test with the most protocols five times: a delay can hide a race in the product.
 - Image resource checks use the image's selected features independently of the probes
@@ -102,8 +108,10 @@ to 4). This file is how tests are written here.
   `history`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values. A test reads `.error()` only after
-  `REQUIRE(!x)`: on a result holding a value it reads garbage that can equal the
-  expected error.
+  `REQUIRE(!x)`, and an `expected`'s or `optional`'s value only after `REQUIRE(x)`: the
+  wrong one reads garbage that can equal what the test expects on one build and not on
+  another. In a batch of survey or matrix rows, each mutation entry is written with its
+  case: a survivor there is often a missing requirement, not a weak test.
 - A count in output is asserted as a whole line or word, never a substring ("1 item(s)"
   also matches "11 item(s)"). A displayed number's check bounds its value, not only its
   form. A test's expected output is written from the formatter's code, not from memory.

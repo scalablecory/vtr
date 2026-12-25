@@ -101,6 +101,7 @@ second as a pointer.
 | `check.py list` before guessing names | advice | phase 13h's B17 puts it in the tools' error messages |
 | Keep output out of the context; long jobs in the background | advice; the harness blocks foreground sleep | `tools/wait.py` caps each call at 100 s and prints the command that resumes the wait |
 | Dependent commands in sequence; no commit with conflict markers | enforced for markers, advice otherwise | `tools/hooks/no_conflict_markers.py` |
+| No `git add` or commit beside a mutation run | enforced | `tools/hooks/no_commit_beside_mutant.py`, `tools/commit_checks.py` |
 | At most two build-heavy agents; quiet machine for measurements | advice | |
 | Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
 | A test over a minute is a defect (measured on linux-gcc at load up to 16, `tests.md`) | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |

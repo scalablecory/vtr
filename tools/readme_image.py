@@ -11,16 +11,19 @@ true to the tree.
                           [--check] [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
       .rodata, unwind tables, .data, .rela.dyn and .bss of hello_web.elf, and its code by
-      part from the symbol table through tools/readme_image_parts.json (each part's regex
-      is matched against a code symbol's qualified name; the first match wins, an empty one
-      takes the rest). From the .efi's section table it reads what elf2efi.py appends: the
+      part from the symbol table. tools/readme_image_parts.json has the table's groups, in
+      its order, each with its parts. A part of the code has regexes for a code symbol's
+      qualified name: the first part whose `match` finds one takes it, and when none does,
+      the first whose `rest` does. A part with `bytes` is something else in the file
+      (file_bytes). From the .efi's section table it reads what elf2efi.py appends: the
       function-name table (.vtrn) and the PE relocations (.reloc). The rows add up to the
-      file's size: the last, headers and alignment, takes what the others leave, and must
+      file's size: one of them, headers and alignment, takes what the others leave, and must
       lie between 0 and HEADERS_BOUND bytes (else exit 1, writing nothing: a section no row
-      counts is hiding there; `layout` shows which). A name no other regex takes (a
-      function in an anonymous namespace, a static initializer) is placed by its object
-      file's library, read from the link map (hello_web.map beside the ELF, or --map): an
-      object of libvtr_NAME.a counts as `vtr::NAME`. It also gives the
+      counts is hiding there; `layout` shows which). A name no regex takes (a function in an
+      anonymous namespace, a static initializer) is placed by its object file's library, read
+      from the link map (hello_web.map beside the ELF, or --map): an object of libvtr_NAME.a
+      counts as `vtr::NAME`. A function of the standard library that this does not place
+      either belongs to the first vtr type it was compiled for. It also gives the
       size of tests/hello-minimal's hello_minimal.efi, the same table with no option, for
       comparison. Rewrites the showcase's "What is in the image" block between its generated
       markers, dated today (--date to set it), and the README's one-line size block. --check
@@ -66,7 +69,7 @@ CODE_TYPES = frozenset('tTwW')
 UNWIND = ('.eh_frame_hdr', '.eh_frame', '.gcc_except_table')
 SECTIONS = ('.text', '.rodata', '.data', '.bss', '.rela.dyn') + UNWIND
 NAMES = '.vtrn'  # the function-name table elf2efi.py appends (image-builder/trace_names.py)
-# The last row, headers and alignment, takes what the others leave: the PE headers (1 KB),
+# The row of headers and alignment takes what the others leave: the PE headers (1 KB),
 # each section's padding to its 512-byte file alignment and the ELF's small dynamic-link
 # sections, 2.6 KB in hello_web.efi (2026-12-15). Past this, a section no row counts is
 # hiding there, and `measure` fails.
@@ -152,6 +155,10 @@ def load_parts(path=PARTS):
         return json.load(f)
 
 
+def all_parts(groups):
+    return [p for g in groups for p in g['parts']]
+
+
 def code_symbols(elf, addresses=False):
     """[(mangled name, size)] of elf's defined code symbols with a size; with
     `addresses`, [(mangled name, size, address)]."""
@@ -215,7 +222,7 @@ def demangle(names):
 def qualified(name):
     """A demangled function's qualified name without its return type, template arguments
     and parameters: `vtr::task<int> vtr::tcp::f<x>(int)` is `vtr::tcp::f`; an anonymous
-    namespace is `{anonymous}`."""
+    namespace is `{anonymous}`; `vtr::x::operator delete` keeps its two words."""
     depth = 0
     flat = []
     for ch in name.replace('(anonymous namespace)', '{anonymous}'):
@@ -228,7 +235,7 @@ def qualified(name):
         elif depth == 0:
             flat.append(ch)
     s = ''.join(flat).strip()
-    return s.split(' ')[-1]
+    return re.search(r'(\S*\boperator .*|\S*)$', s).group(0)
 
 
 MANGLED_NS = re.compile(r'_ZZ?(?:N[rVKRO]*)?(\d+)')
@@ -252,31 +259,35 @@ def from_mangling(raw):
     return '::'.join(names)
 
 
-def part_of(name, parts):
-    """The part whose regex matches name first (an empty regex matches anything)."""
-    for p in parts:
-        if not p['match'] or re.search(p['match'], name):
-            return p['part']
+def part_of(names, parts):
+    """The part that takes the first of names that any part takes, or None: for one name, the
+    first part whose `match` finds it, then the first whose `rest` does."""
+    for name in names:
+        for key in ('match', 'rest'):
+            for p in parts:
+                if key in p and re.search(p[key], name):
+                    return p['part']
     return None
 
 
 def part_sizes(rows, parts, objects=None):
-    """{part: bytes} of [(mangled, size)] or [(mangled, size, address)] rows: each name
-    demangled, or read from its mangling when the demangler could not; a name no part's
-    regex takes (an anonymous namespace's function, a static initializer) is placed by
-    the library its object came from (`objects`, {address: object} from the link map),
-    and else falls to the empty regex, or 'Other'."""
-    sums = {p['part']: 0 for p in parts}
-    sums.setdefault('Other', 0)
-    named = [p for p in parts if p['match']]
+    """{part: bytes} of [(mangled, size)] or [(mangled, size, address)] rows, for the parts
+    that are code. A symbol is placed by its name, demangled, or read from its mangling when
+    the demangler could not; else (an anonymous namespace's function, a static initializer)
+    by the library its object came from (`objects`, {address: object} from the link map);
+    else, for a function of the standard library, by the first vtr type in its full name. A
+    symbol that none of them places is in no part."""
+    sums = {p['part']: 0 for p in parts if 'bytes' not in p}
     for row, shown in zip(rows, demangle([r[0] for r in rows])):
         raw, size = row[0], row[1]
-        name = from_mangling(raw) if shown == raw and raw.startswith('_Z') else qualified(shown)
-        part = part_of(name, named)
-        if part is None and objects and len(row) > 2:
-            library = library_name(objects.get(row[2]))
-            part = part_of(library, named) if library else None
-        sums[part or part_of(name, parts) or 'Other'] += size
+        names = [from_mangling(raw) if shown == raw and raw.startswith('_Z')
+                 else qualified(shown)]
+        library = library_name(objects.get(row[2])) if objects and len(row) > 2 else None
+        names += [library] if library else []
+        names += re.findall(r'\bvtr::\w+', shown)[:1] if names[0].startswith('std::') else []
+        part = part_of(names, parts)
+        if part:
+            sums[part] += size
     return sums
 
 
@@ -405,36 +416,42 @@ def compiler(build_dir):
     return ''
 
 
-def measure(elf, efi, parts, minimal_efi, link_map=None):
+def measure(elf, efi, groups, minimal_efi, link_map=None):
     """The numbers the showcase shows: file size, sections and code by part (with
     `link_map`, the names no regex takes placed by their library), and the minimal image's
     file size."""
     objects = map_objects(link_map) if link_map else None
     return {'file': os.path.getsize(efi), 'sections': section_sizes(elf),
             'pe': pe_sections(efi),
-            'parts': part_sizes(code_symbols(elf, addresses=True), parts, objects),
+            'parts': part_sizes(code_symbols(elf, addresses=True), all_parts(groups), objects),
             'minimal': os.path.getsize(minimal_efi)}
 
 
-def file_rows(m):
-    """[(part, contents, bytes)] of the file past the code by part, whose last row takes
-    what the others leave, so that with the parts they add up to the file's size."""
+def file_bytes(m):
+    """{kind: bytes} of the file past the code by part, for the parts that name a kind in
+    `bytes`. `headers` is what everything else leaves, so that all add up to the file."""
     s, pe = m['sections'], m['pe']
-    rows = [
-        ('Code outside the symbols', 'alignment between functions, code with no symbol size',
-         s['.text'] - sum(m['parts'].values())),
-        ('Read-only data', 'constants, strings, tables, the font', s['.rodata']),
-        ('Unwind tables', 'what exceptions and stack traces unwind by (`.eh_frame`, '
-         '`.gcc_except_table`)', sum(s[k] for k in UNWIND)),
-        ('Data', 'initialized variables', s['.data']),
-        ('Function names (stack traces)', 'the name table elf2efi.py appends (`%s`)' % NAMES,
-         pe.get(NAMES, 0)),
-        ('Relocations', 'the ELF\'s and the PE\'s (`.rela.dyn`, `.reloc`)',
-         s['.rela.dyn'] + pe.get('.reloc', 0)),
-    ]
-    rest = m['file'] - sum(m['parts'].values()) - sum(r[2] for r in rows)
-    return rows + [('Headers and alignment', 'the PE headers, each section\'s padding to its '
-                    'file alignment, the ELF\'s dynamic-link remnants', rest)]
+    code = sum(m['parts'].values())
+    found = {'other': s['.text'] - code, 'rodata': s['.rodata'], 'data': s['.data'],
+             'unwind': sum(s[k] for k in UNWIND), 'names': pe.get(NAMES, 0),
+             'relocations': s['.rela.dyn'] + pe.get('.reloc', 0)}
+    return found | {'headers': m['file'] - code - sum(found.values())}
+
+
+def table(m, groups):
+    """[(group, bytes, [(part, contents, bytes)])] of the whole file. ValueError when the
+    parts leave a kind of file_bytes out, or name it twice: the table would not add up."""
+    past = file_bytes(m)
+    kinds = [p['bytes'] for p in all_parts(groups) if 'bytes' in p]
+    if sorted(kinds) != sorted(past):
+        raise ValueError('`bytes` of the parts must be %s, each once; they are %s'
+                         % (', '.join(sorted(past)), ', '.join(sorted(kinds))))
+    out = []
+    for g in groups:
+        rows = [(p['part'], p['contents'], past[p['bytes']] if 'bytes' in p
+                 else m['parts'][p['part']]) for p in g['parts']]
+        out.append((g['group'], sum(size for _, _, size in rows), rows))
+    return out
 
 
 def kb(n):
@@ -445,21 +462,18 @@ def fill(text):
     return textwrap.fill(text, WIDTH, break_on_hyphens=False)
 
 
-def render(m, parts, date, compiled_by):
+def render(m, groups, date, compiled_by):
     """The generated block's Markdown."""
     s = m['sections']
     lines = [fill(
         '`%s.efi` for x86-64 is **%s bytes**, %s bytes of them code. Its zero-initialized '
         'storage (`.bss`), which takes no space in the file, is %.1f MB. '
-        'The file holds the code grouped by role, then its data, its tables and its headers:'
+        'Each byte of the file is in one row, and the rows stand in groups with their sums:'
         % (APP, format(m['file'], ','), format(s['.text'], ','), s['.bss'] / 1e6)),
         '', '| Part | Contents | Size |', '|---|---|---|']
-    for p in parts:
-        lines.append('| %s | %s | %s |' % (p['part'], p['libraries'], kb(m['parts'][p['part']])))
-    if not any(p['part'] == 'Other' for p in parts):
-        lines.append('| Other | | %s |' % kb(m['parts']['Other']))
-    for part, contents, size in file_rows(m):
-        lines.append('| %s | %s | %s |' % (part, contents, kb(size)))
+    for group, total, rows in table(m, groups):
+        lines.append('| **%s** | | **%s** |' % (group, kb(total)))
+        lines += ['| %s | %s | %s |' % (part, what, kb(size)) for part, what, size in rows]
     lines.append('| **Total** | | **%s** |' % kb(m['file']))
     by = ' (%s)' % compiled_by if compiled_by else ''
     lines += ['', fill(
@@ -503,7 +517,7 @@ def cmd_measure(a, root=ROOT, out=print):
         if not os.path.exists(path):
             out('readme_image: %s does not exist; pass --build to build it' % path)
             return 2
-    parts = load_parts(a.parts)
+    groups = load_parts(a.parts)
     texts, olds = {}, {}
     for rel in (SHOWCASE, README):
         with open(os.path.join(root, rel)) as f:
@@ -519,18 +533,18 @@ def cmd_measure(a, root=ROOT, out=print):
         if a.map:
             out('readme_image: %s does not exist' % link_map)
             return 2
-        link_map = None  # names no regex takes stay in the catch-all part
-    numbers = measure(elf, efi, parts, minimal_efi, link_map)
+        link_map = None  # names no regex takes stay in `other`
+    numbers = measure(elf, efi, groups, minimal_efi, link_map)
     if numbers['pe'] is None:
         out('readme_image: %s is not a PE image' % efi)
         return 2
-    rest = file_rows(numbers)[-1][2]
+    rest = file_bytes(numbers)['headers']
     if not 0 <= rest <= HEADERS_BOUND:
         out('readme_image: the headers and alignment row is %s bytes, outside 0 to %s: '
             'a section no row counts? See `%s layout`; %s and %s are unchanged'
             % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL, SHOWCASE, README))
         return 1
-    news = {SHOWCASE: render(numbers, parts, date, compiler(build_dir)),
+    news = {SHOWCASE: render(numbers, groups, date, compiler(build_dir)),
             README: render_line(numbers)}
     if a.check:
         drifted = [rel for rel in news if olds[rel] != news[rel]]
@@ -567,7 +581,7 @@ def main(argv=None, root=ROOT, out=print):
                    help='the minimal PE image (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--map', help='the link map (default: the ELF\'s name with .map, if it '
                    'exists)')
-    m.add_argument('--parts', default=PARTS, help='the map of name regexes to parts')
+    m.add_argument('--parts', default=PARTS, help='the table\'s groups and parts')
     m.add_argument('--check', action='store_true', help='report drift and write nothing')
     m.add_argument('--date', help='the date the block names (default: today)')
     lay = sub.add_parser('layout', help='how the PE sections hold the ELF\'s')

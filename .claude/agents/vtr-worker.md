@@ -48,7 +48,9 @@ the lead's messages are lost with it. This file stays.
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
-  mutant, and nothing refuses that yet (`plan/tools.md` A70).
+  mutant. A hook and `commit_checks.py` refuse it.
+- **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
+  harness allows shell edits, and `cp` over a source is one.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
@@ -242,6 +244,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
   the first tests are green, before mutants, documents and gates.
+- Work that the owner looks at while it is built: first the tests of what will not change;
+  the page's own mutations and a fresh reader come after their last remark. A request of
+  theirs that changes the files under test ends the running check.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
@@ -491,15 +496,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   pass), then `gate NAME --only release,lint` (README fields, `valid()`, the CHANGELOG's
   hazard names, clang-tidy; a minute at most). After a gate fails, fix and rerun only the
   failed steps and those its last lines name as NOT RUN (`--only tests,release`), then the
-  whole gate once before you report. For an isolated Python lint repair, use
-  `tools/lint/py_lint.py FILE` as the intermediate failed-file check instead of repeating
-  component-wide C++ tidy; the final complete gate is still required. The standalone step
-  runs when a file of the component, a CMake file it reads or a tool its build runs
-  changed since main (`--standalone` forces it); when it is skipped although a required
-  library changed, the output names the cheaper check. While a batch is open,
-  `check.py gate --changed`; a finished item is gated by name. Read a failed gate's every
-  `[FAIL]` line (`grep -n FAIL` on its log), not only its last lines, and fix them all
-  before the next run.
+  whole gate once before you report; when the fix changed only a test's own file (no
+  library, CMake or fixture), the failed steps passing again is enough, and the report
+  says so. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE` as the
+  intermediate failed-file check instead of repeating component-wide C++ tidy; the final
+  complete gate is still required. The standalone step runs when a file of the component,
+  a CMake file it reads or a tool its build runs changed since main (`--standalone` forces
+  it); when it is skipped although a required library changed, the output names the
+  cheaper check. While a batch is open, `check.py gate --changed`; a finished item is
+  gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its log), not
+  only its last lines, and fix them all before the next run.
 
 ## Before you report
 

@@ -113,7 +113,7 @@ components of the registry's `components.wasm` and nothing else.
 | Function | Arguments | What it does |
 |---|---|---|
 | `vtr_wasm_module` | `NAME`, `SOURCES`, `DEPS` | The module `NAME.wasm`, whose exports are the functions marked `VTR_WASM_EXPORT` |
-| `vtr_browser_test` | `NAME`, `PAGE`, `MODULES`, `FILES`, `EXPECT`, `SCREEN` (`srgb` or `p3`) | A ctest test that opens `PAGE` in a headless browser with [run_page.py](../tools/browser/run_page.py), beside its directory's files, each of `MODULES` as `/<target>.wasm`, each of `FILES` by its name and `/module.js`; it compares what the page reports with the file `EXPECT`. Skipped without a browser |
+| `vtr_browser_test` | `NAME`, `PAGE`, `MODULES`, `FILES`, `EXPECT`, `SCREEN` (`srgb` or `p3`), `WIDE` (a second test, `<name>_wide`, with wide letters) | A ctest test that opens `PAGE` in a headless browser with [run_page.py](../tools/browser/run_page.py), beside its directory's files, each of `MODULES` as `/<target>.wasm`, each of `FILES` by its name and `/module.js`; it compares what the page reports with the file `EXPECT`. Skipped without a browser |
 
 ## Variables set across directories
 

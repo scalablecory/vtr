@@ -22,13 +22,20 @@ HERE = Path(__file__).resolve().parent
 SOFT, LOUD, BASS = 1000, 440, 60  # hertz; a tone is told from the others by its pitch
 TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
          'soft-bass': (BASS, -12.0)}
-SURROUND = tuple(500 + 100 * channel for channel in range(6))  # one pitch for each loudspeaker
 NEAR = 0.5  # dB
+# An output's identifier: in a device's name, and as a key of the registry.
+OUTPUT = re.compile(r'(\{0\.0\.0\.00000000\}\.|\\Audio\\Render\\)(\{[0-9a-f-]{36}\})', re.I)
+SCROLL = ('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
 SETUP_S, START_S = 90 * 60, 15 * 60
+# All that signtool's manifest names, or Windows does not start it.
 KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.dll.ini',
+       'appxsip.dll', 'appxpackaging.dll', 'opcservices.dll',
        'signtool.exe.manifest', 'makecat.exe.manifest',
        'Microsoft.Windows.Build.Signing.mssign32.dll.manifest',
-       'Microsoft.Windows.Build.Signing.wintrust.dll.manifest')
+       'Microsoft.Windows.Build.Signing.wintrust.dll.manifest',
+       'Microsoft.Windows.Build.Appx.AppxSip.dll.manifest',
+       'Microsoft.Windows.Build.Appx.AppxPackaging.dll.manifest',
+       'Microsoft.Windows.Build.Appx.OpcServices.dll.manifest')
 
 
 @dataclasses.dataclass(frozen=True)
@@ -66,16 +73,30 @@ def registry(text):
 
 
 def state(folder):
-    """All that a removal must bring back, as one dictionary."""
-    found = {}
+    """All that a removal must bring back, as one dictionary.
+
+    Windows makes an output anew, with another identifier, when an extension comes to its card
+    or goes. That is told by `outputs`; here each identifier is 'output 1' and so on.
+    """
+    found, names = {}, {}
+
+    def named(match):
+        return match[1] + names.setdefault(match[2].lower(), f'output {len(names) + 1}')
     for path in sorted(Path(folder).glob('state-*')):
         raw = path.read_bytes()
         text = raw.decode('utf-16' if raw[:2] == b'\xff\xfe' else 'utf-8', errors='replace')
+        text = OUTPUT.sub(named, text)
         if path.suffix == '.reg':
             found |= {(path.name, *place): data for place, data in registry(text).items()}
         elif path.name != 'state-log.txt':
             found |= {(path.name, line): '' for line in text.splitlines()}
     return found
+
+
+def outputs(folder):
+    """The identifiers of the outputs that a start's list of devices has."""
+    text = (Path(folder) / 'state-devices.txt').read_text(encoding='utf-8', errors='replace')
+    return sorted({match[2].lower() for match in OUTPUT.finditer(text)})
 
 
 def differences(before, after, noise=()):
@@ -122,9 +143,6 @@ class Experiment:
         shutil.copytree(HERE / 'guest', folder / 'guest')
         for tone, (hertz, db) in TONES.items():
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
-        for channel, hertz in enumerate(SURROUND):
-            sound.tone(folder / f'tones/surround-{channel}.wav', hertz, -12, 2, channels=6,
-                       only=channel)
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
         shutil.copyfile(self.files.contour, folder / 'kit/contour.exe')
@@ -139,8 +157,10 @@ class Experiment:
             (folder / 'Autounattend.xml').write_text(answer.text(), encoding='utf-8')
         return folder
 
-    def start(self, name, *steps, packages=None, iso=None, sound_as='card'):
-        """One start of the machine. Returns the folder of its results."""
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
+        """One start of the machine. Returns the folder of its results. `keys` are pressed after
+        each picture.
+        """
         stick.make(self.vm.stick, self._folder(steps, packages or {}, iso is not None))
         number = 1 + (len(list(self.vm.runs.iterdir())) if self.vm.runs.exists() else 0)
         run = self.vm.runs / f'{number:02}-{name}'
@@ -148,7 +168,7 @@ class Experiment:
             if iso:
                 self._watch_setup(running)
             else:
-                self._watch(running, START_S)
+                self._watch(running, START_S, keys)
         out = run / 'out'
         stick.results(self.vm.stick, out)
         if not (out / 'done.txt').exists():
@@ -167,7 +187,7 @@ class Experiment:
         Experiment._watch(running, SETUP_S)
 
     @staticmethod
-    def _watch(running, within):
+    def _watch(running, within, keys=()):
         """Waits for the end, with a picture each half minute for whoever looks for a reason."""
         began, taken = time.monotonic(), set()
 
@@ -177,6 +197,9 @@ class Experiment:
                 taken.add(half)
                 with contextlib.suppress(machine.Stopped, OSError):  # it may just be ending
                     running.picture(f'screen-{half:03}')
+                    for key in keys:
+                        running.key(key)
+                        time.sleep(0.3)
         running.until_off(within, look)
 
     @staticmethod
@@ -227,7 +250,7 @@ class Experiment:
         try:
             # The shortest that names the model.
             names = [name for name in cards[0]['hardware']
-                     if '&DEV_' in name and '&REV_' not in name]
+                     if re.search('&(DEV|PID)_', name) and '&REV_' not in name]
             return infs.Card(min(names, key=len), tuple(cards[0]['interfaces']))
         except ValueError as why:
             raise machine.Stopped(f'the sound card: {why}') from None
@@ -256,18 +279,17 @@ class Experiment:
                 out = self.start(f'{form}-play', play('soft', 'loud'), step('report'),
                                  step('state'))
                 drops[words] = self._drop(out)
-                if verdict(drops[words]) == 'ours alone':
-                    break
-            works = verdict(drops[words]) == 'ours alone'
-            if not works:
+            heard = [verdict(drop) == 'ours alone' for drop in drops.values()]
+            if not any(heard):
                 # It may be there and wait to be chosen, which only the pictures show.
-                out = self.start(f'{form}-settings', step('settings'))
-            return {'drops': drops, 'works': works, 'test_mode': test_mode, 'out': str(out)}
+                out = self.start(f'{form}-settings', step('settings'), keys=SCROLL)
+            return {'drops': drops, 'works': any(heard), 'test_mode': heard == [False, True],
+                    'out': str(out)}
 
         def removed():
             self._from_base(found['test_mode'])
             self._install(f'{form}-again', infs.QUIETER, form)
-            self.start(f'{form}-remove', step('remove', effect='quieter'),
+            self.start(f'{form}-remove', step('remove', effect='quieter', id=infs.QUIETER.id),
                        step('forget_certificate'))
             out = self.start(f'{form}-removed', step('wait', seconds=60), play('soft'),
                              step('state'))
@@ -275,6 +297,7 @@ class Experiment:
             before = state(base['out'])
             left = differences(before, state(out), differences(before, state(base['control'])))
             return {'drop': self._drop(out), 'left_count': len(left),
+                    'same output': outputs(base['out']) == outputs(out),
                     'left': [' | '.join(place) for place in left][:80]}
 
         def beside():
@@ -287,41 +310,62 @@ class Experiment:
 
         found = self.part(f'{form}: alone', alone)
         self.part(f'{form}: removed', removed)
-        self.part(f'{form}: beside', beside)
+        if found['works']:
+            self.part(f'{form}: beside', beside)
         return found['works']
 
     # --- Step 8, with the form that works.
     def contour(self, form):
         self._from_base(self.results[f'{form}: alone']['test_mode'])
         self._install('contour-install', infs.CONTOUR, form)
-        knob = self.start('contour-knob', play('soft-bass'), step(
-            'as_user', commands=['status', 'treble 0', 'bass 5', 'status']))
-        after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
-        found = {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
-                 'soft bass at first': self.levels(knob, BASS),
-                 'soft bass when turned': self.levels(after, BASS)}
-        for level in (1.0, 0.5):
+        found = {}
+        for level in (1.0, 0.5):  # with the 5 dB more that Contour has at first
             out = self.start('contour-loud', play('bass', level=level))
             found[f'loud bass at volume {level}'] = self.levels(out, BASS)
             found[f'volume {level}'] = (out / 'volume.txt').read_text(errors='replace')[:200]
+        knob = self.start('contour-knob', play('soft-bass', level=1.0), step(
+            'as_user', commands=['status', 'treble 0', 'bass 1', 'status']))
+        after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
+        # The knob moves while the tone plays.
+        live = self.start('contour-live', step(
+            'turn', tone='soft-bass.wav', commands=['treble 0', 'bass 0']))
+        found |= {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
+                  'soft bass at first': self.levels(knob, BASS),
+                  'soft bass when turned': self.levels(after, BASS),
+                  'turned while it plays': sound.ends(live.parent / 'sound.wav', BASS)}
         if form != 'card':  # to Windows this card is another one, which needs its own INF
             out = self.start('contour-by-windows', step('wait', seconds=60),
                              play('bass', level=0.5), sound_as='card without volume')
             found['loud bass at volume 0.5, by Windows'] = self.levels(out, BASS)
         return found
 
-    def surround(self, form):
-        self._from_base(self.results[f'{form}: alone']['test_mode'])
-        tones = [f'surround-{channel}' for channel in range(6)]
-
-        def heard(out):
-            return {hertz: [one and one['db'] for one in self.levels(out, hertz)]
-                    for hertz in SURROUND}
-        plain = self.start('surround-plain', step('wait', seconds=60), play(*tones),
-                           step('report'), sound_as='5.1')
-        self._install('surround-install', infs.QUIETER, form)
-        ours = self.start('surround-ours', play(*tones), step('report'), sound_as='5.1')
-        return {'plain': heard(plain), 'ours': heard(ours)}
+    # --- Another card: on USB, as headsets are, and then with 8 channels.
+    def usb(self):
+        """What each form does there. QEMU records two channels at most, so of the card with 8
+        only this is told: whether the effect is in the engine's process while it plays.
+        """
+        self._from_base(False)
+        plain = self.start('usb-plain', step('wait', seconds=60), step('card'), play('soft'),
+                           sound_as='usb')
+        found = {'plain': self._drop(plain)}
+        for form in infs.FORMS:
+            self._from_base(False)
+            card = self.card(plain) if form == 'card' else None
+            # The card has to be there when its extension comes.
+            self.start(f'usb-{form}-install', step('wait', seconds=30),
+                       step('install', effect='quieter', outside=False), sound_as='usb',
+                       packages={infs.QUIETER: infs.package(infs.QUIETER, form, card)})
+            out = self.start(f'usb-{form}-play', step('wait', seconds=30), play('soft'),
+                             step('report'), sound_as='usb')
+            found[form] = self._drop(out)
+        # The card's form is still installed.
+        out = self.start('usb-8-play', step('wait', seconds=60), play('soft'), step('report'),
+                         sound_as='usb with 8 channels')
+        said = (out / 'volume.txt').read_text(errors='replace')
+        engine = (out / 'modules.txt').read_text(errors='replace').partition('audiodg.exe')[2]
+        found['8 channels'] = {'channels': int(re.search(r'channels (\d+)', said)[1]),
+                               'in the engine': 'quieter_effect.dll' in engine.split('\n')[0]}
+        return found
 
     # --- Step 10: a DLL without any signature, and the engine's process unprotected.
     def unsigned(self, form):
@@ -340,8 +384,7 @@ class Experiment:
         works = [form for form in infs.FORMS if self.form(form)]
         if works:
             self.part('contour', lambda: self.contour(works[0]))
-            if works[0] != 'card':
-                self.part('5.1', lambda: self.surround(works[0]))
+        self.part('usb', self.usb)
         # Without one that works, the form that Microsoft documents.
         self.part('unsigned', lambda: self.unsigned(works[0] if works else 'card'))
         return report(self.results)
@@ -367,7 +410,7 @@ def report(results):
         if beside:
             lines.append(f"  beside a vendor's effect: {beside['heard']} "
                          f'({beside["vendor"]} dB before, {beside["with ours"]} dB with ours)')
-    for name in ('contour', '5.1', 'unsigned'):
+    for name in ('contour', 'usb', 'unsigned'):
         lines.append(f'{name}: ' + (json.dumps(results[name]) if name in results else 'not run'))
     lines.append('spatial sound: not run (a person switches it on in the settings)')
     return re.sub(r'[^\x20-\x7e\n]', '?', '\n'.join(lines))

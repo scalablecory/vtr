@@ -19,6 +19,8 @@ that library's own `examples/` directory.
   `vtr_app` as a Linux process, a UEFI image and a simulated twin; `/now` fetches by name.
 - [`theme-studio`](theme-studio/README.md): a static page that makes a color theme with
   `vtr::theme`, compiled to WebAssembly, and writes the C++ for it.
+- [`website`](website/README.md): the project's website for GitHub Pages: a first page with
+  hello-web's program beside its recorded screen, and the theme studio.
 - [`https`](https/README.md): the `http` server and client over `tls-stream` on io_uring
   kernel sockets, with a simulated twin and the curl, OpenSSL, tlsfuzzer and testssl.sh
   interoperability tests.

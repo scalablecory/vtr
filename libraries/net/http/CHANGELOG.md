@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the usage guide, `USAGE.md`, and its examples: `http_first` (a counter of the
+  words of an upload of any size, its body read as it comes), `http_report` (a report of
+  millions of rows written as the client takes it), `http_fetch` (the client against
+  stations that answer, are not there, say nothing or hang up) and `http_count_test` (the
+  first handler tested over simulated streams). The README's per-test evidence moved to
+  `tests/README.md`. The interop tests' programs moved from `examples/` to `tests/`
+  (`tests/http_hello_server.cpp`, `tests/http_hello_exchange_server.cpp`,
+  `tests/http_exchange_listener.hpp`, `tests/http_pipeline_client.cpp`), their targets
+  unchanged. New hazards:
+  - "A body that the client ends early gets the handler's answer";
+  - "A slow reader of a streamed response is bounded per buffer only".
+
 - Added: a handler's optional `response_written()`, which `connection` calls after each
   response is written whole, before it reads the next request (an event log ends the
   request when the transport has sent those bytes, decision 0244 A1). A handler without it
@@ -54,8 +66,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`http_sources_test`, `http_sources_transport_test`, `http_sources_refused_*`,
   `http_frames_sources`) and the freestanding probe. An empty pool is refused at once
   with a 503, as it always was without sources; the four hazards the waits brought go
-  with them. `examples/hello_exchange.cpp` is the plain server on
-  `uring::tcp_exchange_stream` again (`examples/exchange_listener.hpp`).
+  with them. examples/hello_exchange.cpp is the plain server on
+  `uring::tcp_exchange_stream` again (examples/exchange_listener.hpp).
 - Changed: `server_config` and `server_stats` are in `vtr/http/server_config.hpp`, which
   `server.hpp` includes.
 - Changed: `request`, `response`, `body_stream`, `retained`, `retention_budget` and the
@@ -82,9 +94,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   ephemeral listener, waits for a bounded HTTP response, captures startup diagnostics
   and reaps its single process on every exit. Concurrent variants use distinct ports.
 
-- Added: `examples/hello_exchange.cpp` (`http_hello_exchange`), the server unchanged on
+- Added: examples/hello_exchange.cpp (`http_hello_exchange`), the server unchanged on
   `uring::tcp_exchange_stream` (decision 0054) through `io::stream_as_byte_stream`
-  (`examples/exchange_listener.hpp`), with the interop tests run against it
+  (examples/exchange_listener.hpp), with the interop tests run against it
   (`http_interop_exchange`, `http_pipeline_interop_exchange`), and `http_uring_bench`, the
   server end to end over io_uring loopback on either stream.
 - Added: `request_parser` (`vtr/http/request_parser.hpp`), the request head as a `parse`

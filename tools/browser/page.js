@@ -14,6 +14,24 @@ export async function until(is_so, what, most = 20000) {
   }
 }
 
+// Gives the window `page` the widest letters that a system comes with, when the test's address
+// ends in "?wide": Verdana, or on Linux DejaVu Sans. The page names its fonts in the properties
+// below, and measures on "resize" what depends on them. A machine without such letters fails.
+export async function letters(page) {
+  if (location.search !== "?wide") return;
+  const plain = '"DejaVu Sans", Verdana', code = '"DejaVu Sans Mono", "Courier New"';
+  const pen = document.createElement("canvas").getContext("2d");
+  const widthIn = (font) => ((pen.font = `100px ${font}`), pen.measureText("the quick brown fox").width);
+  if (widthIn(plain) < 1.1 * widthIn('Arial, "Liberation Sans"') || widthIn(code) < 19 * 60) {
+    throw new Error("this machine has no wide letters");
+  }
+  const sheet = new page.CSSStyleSheet();
+  sheet.replaceSync(`:root { --letters: ${plain}; --plain: ${plain}; --sign: ${plain}; --code: ${code} }`);
+  page.document.adoptedStyleSheets = [...page.document.adoptedStyleSheets, sheet];
+  page.dispatchEvent(new page.Event("resize"));
+  await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+}
+
 addEventListener("error", (event) => {
   report(false, `${event.message} (${event.filename}:${event.lineno})`);
 });

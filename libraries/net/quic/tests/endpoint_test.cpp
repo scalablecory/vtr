@@ -117,6 +117,42 @@ TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
   CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).accepted);
 }
 
+TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial, within 3x "
+          "(5.2.2)") {
+  rig r;
+  r.refuse = true;
+  client_side a(23);
+  auto d = a.first(r.now);
+  std::array<std::byte, 1500> reply{};
+  const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK(res.conn == nullptr);
+  REQUIRE(res.reply > 0);
+  CHECK(res.reply <= 3 * d.size()); // 8.1
+  CHECK(res.reply < 100);           // one small packet, not padded
+  // One Initial, from the client's DCID to its SCID, that it opens and obeys.
+  header h, ch;
+  REQUIRE(parse_header(d, 0, ch) == header_status::ok);
+  REQUIRE(parse_header(std::span(reply.data(), res.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::initial);
+  CHECK_EQ(h.length, res.reply);
+  CHECK(same(h.dcid, ch.scid));
+  CHECK(same(h.scid, ch.dcid));
+  CHECK(h.token.empty());
+  a.c.receive(std::span(reply.data(), res.reply), addr(2, 443), 0, r.now);
+  CHECK(a.c.state() == conn_state::draining);
+  CHECK(!a.c.close_reason().local);
+  CHECK(!a.c.close_reason().app);
+  CHECK_EQ(a.c.close_reason().code,
+           static_cast<std::uint64_t>(transport_error::connection_refused));
+  // A client that is not refused gets no such answer: its Initial starts a connection.
+  r.refuse = false;
+  client_side b(24);
+  auto db = b.first(r.now);
+  const auto ok = r.ep->receive(db, addr(1, 2), r.now, reply);
+  CHECK(ok.accepted);
+  CHECK_EQ(ok.reply, 0u);
+}
+
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
   rig r;
   std::vector<std::byte> d(1200);
@@ -271,6 +307,12 @@ TEST_CASE("quic endpoint: a spoofed Initial cannot hold the only slot (Retry whe
   CHECK(!rb.accepted);
   CHECK_EQ(h.ep->statistics().refused, 1u);
   CHECK(h.server.state() == conn_state::established);
+  // The refusal is CONNECTION_REFUSED (5.2.2), which ends the client's attempt at once.
+  REQUIRE(rb.reply > 0);
+  CHECK(rb.reply <= 3 * db.size);
+  b.receive(std::span(reply.data(), rb.reply), h.server_addr, 0, h.now);
+  CHECK(b.state() == conn_state::draining);
+  CHECK_EQ(b.close_reason().code, static_cast<std::uint64_t>(transport_error::connection_refused));
 }
 
 TEST_CASE("quic endpoint: retry_reserve sends Retry before the slots run out") {

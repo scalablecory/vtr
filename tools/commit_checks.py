@@ -38,7 +38,10 @@ working tree: a [note] says when a commit of what is staged would hold less. No 
 runs here, nor does the C++ lint (`tools/check.py lint`); `tools/ci.sh deps` before a report
 runs these checks and the rest.
 
-Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV)."""
+While tools/mutate.py runs in this checkout, or has left a mutant in it, nothing is checked:
+what is staged then may be a mutant, and the checks would read one.
+
+Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV) or that refusal."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -47,6 +50,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from mutate import held  # noqa: E402
 
 
 def under(*prefixes):
@@ -149,6 +154,10 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     ap.add_argument('--since', metavar='REV', default='HEAD')
     ap.add_argument('--all', action='store_true')
     a = ap.parse_args(argv)
+    why = held.refusal(root, held.COMMIT)
+    if why:
+        print(why)
+        return 2
     base = git(root, 'merge-base', a.since, 'HEAD')
     if base is None:
         ap.error('--since: git finds no merge base of %s and HEAD' % a.since)

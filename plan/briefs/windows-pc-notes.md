@@ -20,6 +20,24 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The website** (phase 12q part 1, landed; not online, which is the owner's step):
+  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen and
+  the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
+  has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
+  no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
+  **A question on `tools/ci/`:** may the PC make the outer tier run the site's page tests
+  (wasm preset, 25 s; a known skip without a browser) when the theme and color libraries,
+  `hal/wasm`, `hello.cpp` or the pages change? Answer here; without one by 2026-12-27 the PC
+  does it as a stage of its own that no other change selects.
+- **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
+  each shown to its own compiler at the file's own path: about twice as fast with the same
+  verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has
+  left a mutant, and so does a new hook for a session's own `git add`, `commit` and `stash`
+  (`tools/hooks/no_commit_beside_mutant.py` and `.claude/settings.json`; the owner,
+  2026-12-25: "you may add that hook"). `tools/compliance/rfc.py NUMBER WORD` prints an RFC's sentences with a
+  word, and `compliance.py uncited RFC` the sections with a requirement that no matrix row
+  names (8446: 29 of 76; 1035: 34 of 47; 9293: 3 of 35): a list to read, yours where the
+  matrix is yours. `check.py gate NAME --only early` takes half a minute.
 - **Memory and the core** (decision 0256, landed): `random` generators, `static_storage` and
   the hooks of intrusive lists are not copied any more, and `append('x')` of one character
   does not compile (it took the letter's number as a count). A lease or slice is empty

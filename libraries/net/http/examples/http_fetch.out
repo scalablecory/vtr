@@ -1,0 +1,11 @@
+station at port <good>:
+  /reading: 200, 23 bytes: 21.4 C, 48 %, 1013 hPa
+  /log: 200, 201600 bytes
+station at port <nobody>:
+  cannot connect (connection refused)
+station at port <silent>:
+  /reading: no answer (canceled)
+  no answer within 2 s
+station at port <cut>:
+  /reading: 200, 23 bytes: 21.4 C, 48 %, 1013 hPa
+  /log: 200 cut off after 100800 bytes (connection reset)

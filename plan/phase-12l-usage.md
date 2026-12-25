@@ -458,6 +458,66 @@ parts of the same area, each closed as a batch.
   - [ ] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
         that item below.
+    - [x] `http`: an informed demo. Today: Boost.Beast, cpp-httplib, or nginx in front;
+          not measured, none installed. Four examples: a word counter that reads uploads
+          of any size as they come (100 MiB through a 16 KiB buffer, the server under
+          16 MiB at its peak), a report of up to ten million rows written as the client
+          takes it, a client asking stations that answer, are absent, say nothing or hang
+          up, and the counter tested on simulated streams and virtual time. Under `ulimit
+          -n 64` with 200 clients the server took no CPU while full and served again
+          after. Two readers. The newcomer's summing server compiled from the page alone
+          and failed only at link outside CMake; it guessed a dozen things (the piece's
+          type, `max_body`'s, whether `write` copies, the framing of a short answer, the
+          default content type, the headers, the simulation's library), all said now. The
+          sceptic's thirteen findings, all corrected: `body_timeout` is one deadline for
+          the whole body (a 1 GiB upload had 30 s), a failed body after the response
+          started sends what was written as whole, a cut upload got an empty 200 (the
+          example now answers 400; a README hazard and a 12m sub-item), a short report goes
+          out with a length and an HTTP/1.0 one unframed, a streamed 408 is counted twice,
+          an empty pool can close without a 503, the client's error table had four rows
+          wrong, a slow reader is bounded per buffer only (a new hazard), the fetch's
+          connect and body had no deadline, a refused body's answer waits for the body,
+          `serve_connection` lets `out_of_space` escape, the test ignored its refusals, and
+          the report answered HEAD with 400.
+    - [x] `web`: an informed demo. Today: Drogon, Crow or cpp-httplib; not measured, none
+          installed. Two examples: the lamps of a house, served on io_uring with a list
+          that takes a query, a switch per lamp and a server-sent events route that keeps
+          a vanished page from holding its connection, and the same routes tested by
+          `ask` without a server. Under `ulimit -n 64` with 200 clients the server took no
+          CPU while full and served again after. Two readers. The newcomer's thermostat
+          compiled from the page once the two names it guessed were in it (the 422 tag
+          `unprocessable_t`; it was not linked outside CMake); it guessed the query
+          syntax, the error tags, the includes, the head type and where `lamp_api` is
+          defined, all said now. The sceptic's fifteen findings, all corrected: `list`
+          wrote past its arena array for longer names (now sized from the names), an
+          optional query that does not convert takes its default and a query value is not
+          checked for `..`, an events stream held its connection for ever after a vanished
+          client (the example sends a comment; a 12m sub-item), a full server may reset
+          rather than answer 503, a literal beside a capture compiles, `/lamps/7` is the
+          handler's 404, `ask` answers an events path 404, the error table lacked 413 and
+          three 500s, the error page shows internals, 507 for exhaustion where the project
+          answers 503, the driver spun at end of stream, `send`'s false has three causes,
+          the router (not `fetch.hpp`) does no I/O, `ask` leaves out more than it said, and
+          `8080x` was taken as a port (in all five servers of the batch).
+    - [x] `http2`: an informed demo. Today: nghttp2, or nginx or a proxy in front of an
+          HTTP/1.1 server; not measured, none compared. Two examples: a weather station
+          served over HTTP/2 and HTTP/1.1 by one streaming handler, asked by curl (the
+          same log byte for byte from both, the reading beside a log of a million rows on
+          one connection ending first), and asked by this library's client over simulated
+          streams. Under `ulimit -n 64` with 200 idle connections on each port the server
+          took no CPU while full and answered both after. Two readers. The newcomer's
+          program did not compile: it guessed the test's headers, the client's type,
+          `said()` and `main`, which were outside the regions shown (the guide now shows
+          the test whole), and found eight unclear sentences, all rewritten. The sceptic's
+          findings, all corrected in the guide: a streamed write that finds no response
+          buffer is neither answered nor reset (a defect: a README hazard and a 12m
+          sub-item), a streamed response holds two `answers` buffers, a connection is
+          115,576 bytes and not 54 KiB, the 408 and REFUSED_STREAM rows were true only of
+          some handler kinds, body buffers are held while the handler runs (five a
+          stream), `exchange` has four ways to return false and `failed` does not cover
+          the others, the client's 16 slots, the log compared by length only, the request
+          timeout comment, and the server's end unreported.
+    - [ ] `http3`: not started in this batch (cut by the brief's order); next batch.
   - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
         client's question and its answer, a server name the certificate does not hold
         (`bad_certificate`) and a port where nobody serves (the handshake's time out);

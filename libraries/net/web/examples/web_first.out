@@ -1,0 +1,23 @@
+GET /changes (held open)
+  data:hall=0 kitchen=0 porch=0
+GET /lamps
+  200 hall: off | kitchen: off | porch: off
+POST /lamps/1/on
+  200 on
+  event: data:hall=0 kitchen=1 porch=0
+POST /lamps/2/on
+  200 on
+  event: data:hall=0 kitchen=1 porch=1
+GET /lamps/1
+  200 on
+
+GET /lamps/7
+  404 Not Found
+GET /lamps/x
+  404 Not Found
+DELETE /lamps/1
+  405 Method Not Allowed  Allow: GET, HEAD
+POST /lamps
+  405 Method Not Allowed  Allow: GET, HEAD
+BREW /lamps
+  501 Not Implemented

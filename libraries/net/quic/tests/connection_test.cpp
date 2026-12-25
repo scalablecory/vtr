@@ -874,8 +874,11 @@ TEST_CASE("quic migration: a server whose validation of a new peer address fails
   REQUIRE(h.handshake());
   const auto old = h.client_addr[0];
   h.client_addr[0] = addr(9, 40000); // a NAT rebinding: same socket, new address
-  bool dark = true;                  // the new address gets nothing from the server
-  h.tap = [&](dir d, std::vector<std::byte>&) { return d == dir::to_server || !dark; };
+  const auto rebound = h.client_addr[0];
+  bool dark = true; // the new address gets nothing from the server; the old one answers
+  h.tap = [&](dir d, std::vector<std::byte>&) {
+    return d == dir::to_server || !dark || !(h.tap_to == rebound);
+  };
   const auto id = *h.client.open_stream(stream_kind::bidi);
   REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
   REQUIRE(h.run_until([&] { return h.server.peer_address() == h.client_addr[0]; }));

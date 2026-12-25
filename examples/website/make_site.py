@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Makes the website in a directory: page/ with what the tree knows filled in, and the theme
+studio beside it.
+
+    make_site.py --out DIR --studio DIR [--address URL]
+
+The target `website` runs it. The studio's DIR is the folder that the target
+theme_studio_site makes. {{name}} in page/index.html stands for a value that is read from the
+tree: hello.cpp, the root README's license, the showcase's sizes, the recording and what its
+last frame says. Whatever is not found there, or has another shape than expected, ends the
+run with a message, and no site is made. ADDRESS is where the site will be, for the picture
+that a link to it shows elsewhere; nothing on the site depends on it. Tests:
+tests/make_site_test.py."""
+import argparse
+import html
+import importlib.util
+import re
+import shutil
+import struct
+import sys
+import tomllib
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+REPOSITORY = 'https://github.com/scalablecory/vtr'
+ADDRESS = 'https://scalablecory.github.io/vtr/'
+DOCS = 'examples/hello-web/docs/'
+LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
+
+
+class Stale(Exception):
+    """The tree does not have what the page repeats, or not as it was."""
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding='utf-8')
+
+
+def one(pattern, text, what, flags=0):
+    """The groups of PATTERN's first match in TEXT; WHAT names it when there is none."""
+    found = re.search(pattern, text, flags)
+    if not found:
+        raise Stale('not found: ' + what)
+    return found.groups()
+
+
+def prose(markdown):
+    """MARKDOWN's bold and code as HTML, its lines joined."""
+    text = html.escape(' '.join(markdown.split()), quote=False)
+    text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
+    return re.sub(r'`(.+?)`', r'<code>\1</code>', text)
+
+
+def pixels(path):
+    """(width, height, RGB bytes) of a PNG of 8 bits, with a palette or without."""
+    data = Path(path).read_bytes()
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise Stale('%s is no PNG' % path)
+    at, packed, palette = 8, b'', None
+    while at < len(data):
+        length, kind = struct.unpack('>I4s', data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        if kind == b'IHDR':
+            width, height, depth, color, _, _, interlaced = struct.unpack('>IIBBBBB', body)
+        elif kind == b'PLTE':
+            palette = [body[i:i + 3] for i in range(0, length, 3)]
+        elif kind == b'IDAT':
+            packed += body
+        at += length + 12
+    if depth != 8 or interlaced or color not in (2, 3):
+        raise Stale('%s: a kind of PNG that is not read here' % path)
+    step = 3 if color == 2 else 1
+    flat, before, out = zlib.decompress(packed), bytearray(width * step), []
+    for y in range(height):
+        start = y * (width * step + 1)
+        row = bytearray(flat[start + 1:start + 1 + width * step])
+        unfilter(flat[start], row, before, step)
+        out.append(row if color == 2 else b''.join(palette[i] for i in row))
+        before = row
+    return width, height, b''.join(out)
+
+
+def unfilter(kind, row, above, step):
+    """Takes a PNG row's filter back, in place (PNG, section 9)."""
+    for x in range(len(row)):
+        left = row[x - step] if x >= step else 0
+        corner = above[x - step] if x >= step else 0
+        up = above[x]
+        guess = left + up - corner
+        near = min((abs(guess - left), 0, left), (abs(guess - up), 1, up),
+                   (abs(guess - corner), 2, corner))[2]
+        row[x] = (row[x] + (0, left, up, (left + up) // 2, near)[kind]) & 255
+
+
+def screen_reader():
+    """tools/test-runner/screen_text.py, which reads such a screen in the tests of the image."""
+    spec = importlib.util.spec_from_file_location(
+        'screen_text', ROOT / 'tools/test-runner/screen_text.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Screen:
+    """The recording's last frame, read back: each row's text and place."""
+
+    def __init__(self, path):
+        reader = screen_reader()
+        self.width, self.height, rgb = pixels(path)
+        weights = [weight for _, weight in ZONES]
+        zones = reader.read_zones(rgb, self.width, self.height, LANES, weights)
+        places, scale, high = reader.zoned_layout(self.width, self.height, LANES, weights)
+        self.bar = reader.L['status_height'] * scale
+        self.rows = []  # (text, (x, y, width, height))
+        for (left, top, wide, _), rows in zip(places, zones):
+            for i, row in enumerate(rows):
+                if row:
+                    text = '%s %s: %s' % (row['category'], row['label'], row['words'])
+                    self.rows.append((text, (left, top + i * high, wide, high)))
+        self.lanes = self.find_lanes(reader, rgb, scale)
+        self.text = '\n'.join([reader.read_status(rgb, self.width, self.height),
+                               reader.read_counts(rgb, self.width, self.height),
+                               reader.zones_text(zones, [name for name, _ in ZONES])])
+        if '\ufffd' in self.text or not self.rows:
+            raise Stale('%s is not read as a screen of hello-web' % path)
+
+    def find_lanes(self, reader, rgb, scale):
+        """The place of each lane: the runs of rows with the mark of "now" at their end."""
+        x = self.width - (reader.L['margin'] + reader.L['lane_counts']) * scale - scale
+        top = reader.LANE_TOP * scale
+        end = top + LANES * reader.L['lane_pitch'] * scale
+        dark = [y for y in range(top, end + 1)
+                if sum(rgb[(y * self.width + x) * 3:(y * self.width + x) * 3 + 3]) < 300]
+        runs = [(a + 1, b - a - 1) for a, b in zip([top - 1, *dark], dark) if b - a > 4]
+        if len(runs) != LANES:
+            raise Stale('the recorded screen has %d lanes, not %d' % (len(runs), LANES))
+        left = reader.L['margin'] * scale - 6
+        return [(left, y - 3, self.width - 2 * left, high + 6) for y, high in runs]
+
+    def matching(self, line):
+        """The rows that LINE, a table of lines.toml, is about."""
+        found = [row for row in self.rows if 'rows' in line and re.search(line['rows'], row[0])]
+        if 'rows' in line and not found:
+            raise Stale('no row of the recorded screen matches ' + line['rows'])
+        return found
+
+    def places(self, line):
+        """Where the screen shows what LINE is about."""
+        out = []
+        if line.get('where') == 'all':
+            return [(0, 0, self.width, self.height)]
+        if line.get('where') == 'status':
+            out.append((0, 0, self.width, self.bar))
+        out += [self.lanes[i] for i in line.get('lanes', [])]
+        return out + [place for _, place in self.matching(line)]
+
+    def shown(self, line, most=4):
+        """Up to MOST of its rows as text, for where the picture is too small to read."""
+        return [re.sub(r': $', '', text) for text, _ in self.matching(line)[:most]]
+
+
+def sizes(showcase):
+    """The groups (name, KB, rows) of the showcase's table, each row (part, contents, KB), in
+    its order, and the text around the table."""
+    block, = one(r'## What is in the image\n(.*?)<!-- end generated -->', showcase,
+                 "the showcase's sizes", re.S)
+    groups = []
+    for bold, name, what, kb in re.findall(
+            r'^\| (\*\*)?(\w.*?)(?:\*\*)? \| (.*?) ?\| (?:\*\*)?([\d,.]+) KB(?:\*\*)? \|$',
+            block, re.M):
+        size = float(kb.replace(',', ''))
+        if bold:
+            groups.append((name, size, []))
+        elif groups:
+            groups[-1][2].append((name, what, size))
+    if len(groups) < 2 or groups.pop()[0] != 'Total' or not all(rows for _, _, rows in groups):
+        raise Stale("the showcase's table of sizes")
+    return groups, block
+
+
+def bar(sizes, most):
+    """SIZES as pieces of one bar, on a scale that ends at MOST."""
+    scale, at, pieces = 100 / most, 0, ''
+    for size in sizes:  # a gap of 0.4 between two pieces
+        pieces += '<rect x="%.2f" width="%.2f" height="8"/>' % (
+            at * scale, max(size * scale - 0.4, 0.2))
+        at += size
+    return ('<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">%s</svg>'
+            % pieces)
+
+
+def size_groups(groups):
+    """The groups on the page: each says its sum and its parts, and opens to their rows."""
+    most = max(total for _, total, _ in groups)
+    out = []
+    for name, total, rows in groups:
+        parts = ', '.join(part for part, _, _ in rows)
+        out.append('<details><summary><b>%s</b> <small>%s</small> <span>%s<i>%.1f KB</i></span>'
+                   '</summary>\n<table aria-label="%s">' % (
+                       html.escape(name), html.escape(parts),
+                       bar([size for _, _, size in rows], most), total, html.escape(name)))
+        out += ['<tr><th scope="row">%s</th><td>%s</td><td><span>%s<i>%.1f KB</i></span></td></tr>'
+                % (html.escape(part), prose(what), bar([size], most), size)
+                for part, what, size in rows]
+        out.append('</table></details>')
+    return '\n'.join(out)
+
+
+def options(program, screen, groups):
+    """(app_main as HTML with a mark on each line that lines.toml explains, how many lines it
+    has, those explanations as a list)."""
+    main = program[program.index('int vtr::platform::app_main()'):].rstrip('\n')
+    known = tomllib.loads((HERE / 'lines.toml').read_text(encoding='utf-8'))
+    size_of = {part: size for _, _, rows in groups for part, _, size in rows}
+    code, list_of = [], []
+    for text in main.split('\n'):
+        inner = text.strip()
+        name = next((name for name in known if inner.startswith(name)), None)
+        if name is None:
+            if text.startswith('    '):
+                raise Stale('lines.toml has nothing for ' + inner)
+            code.append(html.escape(text, quote=False))
+            continue
+        line = known.pop(name)
+        places = screen.places(line)
+        if not places and 'unseen' not in line:
+            raise Stale('lines.toml: %s is not on the screen, and "unseen" is missing' % name)
+        parts = line.get('parts', [])
+        if not set(parts) <= set(size_of):
+            raise Stale('%s: the table of sizes has no row %s' % (
+                name, ', '.join(sorted(set(parts) - set(size_of)))))
+        said = prose(line['says']) + (' ' + prose(line['unseen']) if 'unseen' in line else '')
+        if parts:
+            total = sum(size_of[part] for part in parts)
+            said += ' <span class="part">%s: %.1f KB of the image.</span>' % (
+                html.escape(', '.join(parts)), total)
+        shown = screen.shown(line)
+        if shown:
+            said += '<samp>%s</samp>' % html.escape('\n'.join(shown), quote=False)
+        number = len(list_of)
+        code.append('    <span class="option" data-line="%d" data-places="%s">%s</span>' % (
+            number, ';'.join('%d,%d,%d,%d' % place for place in places),
+            html.escape(inner, quote=False)))
+        list_of.append('<dt><code>%s</code></dt><dd id="line-%d">%s</dd>' % (
+            html.escape(inner.rstrip(','), quote=False), number, said))
+    if known:
+        raise Stale('hello.cpp no longer has ' + ', '.join(known))
+    return '\n'.join(code), main.count('\n') + 1, '\n'.join(list_of)
+
+
+def wordmark(ink):
+    """"vtr" in the font of the image's screen (libraries/media/text-grid/font), as SVG."""
+    font = screen_reader().load_font()
+    path, left = [], 0
+    for letter in 'vtr':
+        rows = font[ord(letter)][3:13]
+        used = [x for x in range(8) if any(row[x] == '#' for row in rows)]
+        for y, row in enumerate(rows):
+            path += ['M%d %dh1v1h-1z' % (left + x - used[0], y) for x in used if row[x] == '#']
+        left += used[-1] - used[0] + 2
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d 10"%s><path d="%s"/></svg>'
+            % (left - 1, ink, ''.join(path)), ''.join(path), left - 1)
+
+
+def icon(sheet):
+    """The browser tab's picture, in the theme's colors."""
+    fill, ink = (one(r'--%s:(#\w+)' % name, sheet, name)[0] for name in ('accent', 'on-accent'))
+    _, path, wide = wordmark('')
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -%d %d %d"><path fill="%s" '
+            'd="M-4 -%dh%dv%dh-%dz"/><path fill="%s" d="%s"/></svg>\n'
+            % (wide // 2 - 1, wide + 8, wide + 8, fill, wide // 2 - 1, wide + 8, wide + 8,
+               wide + 8, ink, path))
+
+
+def values(address):
+    """What the names in the page stand for."""
+    readme, showcase = read('README.md'), read('showcases/hello-web.md')
+    program, record = read('examples/hello-web/hello.cpp'), read(DOCS + 'README.md')
+    screen = Screen(ROOT / DOCS / 'event-log.png')
+    groups, block = sizes(showcase)
+    app_main, main_lines, explained = options(program, screen, groups)
+    failure = struct.unpack('>II', (ROOT / DOCS / 'error-page-fail.png').read_bytes()[16:24])
+    image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
+    if 'adds a round trip of about 150 ms' not in record:
+        raise Stale('the delay of the recorded network')
+    boot, requests = one(r'Boot and background convergence play at (\d+)x, driven HTTP at (\d+)x',
+                         record, "the recording's speed")
+    return {
+        'address': address, 'repository': REPOSITORY,
+        'wordmark': wordmark(' aria-hidden="true"')[0],
+        'app_main': app_main, 'main_lines': str(main_lines),
+        'all_lines': str(program.count('\n')), 'program': html.escape(program, quote=False),
+        'options': explained, 'screen_text': html.escape(screen.text, quote=False),
+        'width': str(screen.width), 'height': str(screen.height),
+        'recorded': one(r'on (\d{4}-\d\d-\d\d)', record, "the recording's date")[0],
+        'boot_speed': boot + '\u00d7', 'request_speed': requests + '\u00d7',
+        'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
+        'image_bytes': image,
+        'minimal_bytes': one(r'is \*\*([\d,]+) bytes\*\*\.', block.split('hello_minimal.efi')[1],
+                             "the small image's size")[0],
+        'measured': one(r'measured on (\d{4}-\d\d-\d\d)', block, "the sizes' date")[0],
+        'sizes': size_groups(groups),
+        'failure_width': str(failure[0]), 'failure_height': str(failure[1]),
+        'license': prose(one(r'\n## License\n\n(.*)', readme, "the README's license",
+                             re.S)[0]),
+    }
+
+
+def fill(page, known):
+    """PAGE with each {{name}} replaced; a name on one side only is refused."""
+    names = set(re.findall(r'\{\{(\w+)\}\}', page))
+    if names != set(known):
+        raise Stale('names of the page and of make_site.py differ: ' +
+                    ', '.join(sorted(names ^ set(known))))
+    return re.sub(r'\{\{(\w+)\}\}', lambda found: known[found[1]], page)
+
+
+def check_links(page):
+    """Refuses a link to a file of the repository that is not in the tree."""
+    for path in re.findall(re.escape(REPOSITORY) + r'/blob/main/([^"#]+)', page):
+        if not (ROOT / path).is_file():
+            raise Stale('the page links to %s, which is not there' % path)
+
+
+def make(out, studio, address):
+    """The site in OUT, which is emptied first."""
+    page = fill((HERE / 'page/index.html').read_text(encoding='utf-8'), values(address))
+    check_links(page)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    (out / 'index.html').write_text(page, encoding='utf-8')
+    (out / 'icon.svg').write_text(icon((HERE / 'colors.css').read_text(encoding='utf-8')),
+                                  encoding='utf-8')
+    for source, name in ((HERE / 'colors.css', 'colors.css'),
+                         (HERE / 'page/site.css', 'site.css'), (HERE / 'page/site.js', 'site.js'),
+                         (ROOT / DOCS / 'event-log.gif', 'screen.gif'),
+                         (ROOT / DOCS / 'event-log.png', 'screen.png'),
+                         (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
+        shutil.copyfile(source, out / name)
+    shutil.copytree(studio, out / 'theme-studio')
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--out', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--studio', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--address', default=ADDRESS, metavar='URL')
+    args = parser.parse_args(argv)
+    try:
+        make(args.out, args.studio, args.address)
+    except Stale as stale:
+        print('make_site.py: %s' % stale)
+        return 1
+    print(args.out)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

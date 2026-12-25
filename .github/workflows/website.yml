@@ -1,0 +1,80 @@
+name: website
+# Builds the website (examples/website/README.md), tests it in a browser and publishes it on
+# GitHub Pages. Started by hand alone: Actions, website, Run workflow. It publishes nothing
+# before Settings, Pages, Source is "GitHub Actions" (decision 0258).
+on: workflow_dispatch
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false # a publication that has begun ends
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/setup-github.sh
+      # The runner has Chrome, and tools/browser/browser.py looks for Playwright's shell. Without
+      # a browser the tests skip, which check.py takes for a failure.
+      - name: Give the tests the runner's Chrome
+        run: |
+          shell="$HOME/.cache/ms-playwright/chromium_headless_shell-runner/chrome"
+          mkdir -p "$shell"
+          ln -s "$(command -v google-chrome)" "$shell/chrome-headless-shell"
+        id: ready
+      # A test that fails hides no other's result: each of these runs once the runner is ready.
+      - run: tools/check.py test website_colors_runs,website_make_test -p linux-clang
+      - run: tools/check.py build -p wasm website
+        id: site
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: tools/check.py test website_page_test,website_page_test_wide,website_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - run: tools/check.py test theme_studio_page_test,theme_studio_page_test_wide,theme_studio_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      # What only this machine can show: how the pages look with its fonts. The pages send no
+      # report, so run_page.py waits its five seconds and says that they failed.
+      - name: Take pictures of the pages
+        if: ${{ failure() && steps.site.outcome == 'success' }}
+        run: |
+          site=build/wasm/vtr/website/site/vtr
+          mkdir -p build/logs/pictures
+          picture() {
+            python3 tools/browser/run_page.py --mount /vtr "$site" --mount /vtr/ "$site/index.html" \
+              --mount /vtr/theme-studio/ "$site/theme-studio/index.html" --timeout 5 \
+              --size "$2" --shot "build/logs/pictures/$1.png" "$3" || true
+          }
+          picture first 1280x900 vtr/
+          picture first-low 1366x650 vtr/
+          picture first-whole 1280x6000 vtr/
+          picture studio 1366x650 vtr/theme-studio/
+          picture studio-whole 1366x1600 vtr/theme-studio/
+          fc-match system-ui && fc-match sans-serif && fc-match monospace
+          fc-list : family | sort -u > build/logs/pictures/fonts.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ failure() }}
+        with:
+          name: logs-and-pictures
+          path: build/logs
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: build/wasm/vtr/website/site/vtr
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write # Pages checks with it which workflow it is that publishes
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

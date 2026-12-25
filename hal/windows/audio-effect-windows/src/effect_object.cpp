@@ -156,9 +156,14 @@ HRESULT effect_object::take_system(const APOInitSystemEffects3& from,
         logging_service, __uuidof(IAudioProcessingObjectLoggingService), to.log.any());
   if (from.pDeviceCollection == nullptr)
     return E_POINTER;
-  if (const HRESULT got =
-          from.pDeviceCollection->Item(from.nSoftwareIoDeviceInCollection, to.device.out());
-      FAILED(got))
+  // The last device is the output. `nSoftwareIoDeviceInCollection` names one before it, a part
+  // of the card, which has no store.
+  UINT count = 0;
+  if (const HRESULT got = from.pDeviceCollection->GetCount(&count); FAILED(got))
+    return got;
+  if (count == 0)
+    return E_INVALIDARG;
+  if (const HRESULT got = from.pDeviceCollection->Item(count - 1, to.device.out()); FAILED(got))
     return got;
   PROPVARIANT whose;
   PropVariantInit(&whose);

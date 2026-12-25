@@ -57,6 +57,14 @@
  },
  {
   "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
+  "from": "::madvise(run->data(), bytes, MADV_HUGEPAGE) == 0)",
+  "to": "::madvise(run->data(), 0, MADV_HUGEPAGE) == 0)",
+  "test": "allocators_hosted_huge_test",
+  "filter": "the kernel has the advice on the mapping of a huge request",
+  "why": "the advice is asked for, and for no byte of the mapping"
+ },
+ {
+  "file": "hal/linux/allocators-hosted/src/mmap_huge.cpp",
   "from": "  const std::size_t total = bytes + (align > page ? align - page : 0);",
   "to": "  const std::size_t total = bytes;",
   "test": "allocators_hosted_huge_test",

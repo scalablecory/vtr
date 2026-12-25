@@ -19,11 +19,13 @@ that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
 - Every packet, header, frame and transport parameter rule of RFC 9000, with packet
   protection, header protection, key updates and the AEAD limits of RFC 9001.
 - Streams with buffered writes, flush and FIN; flow control; connection ID issue and
-  retirement; path validation and migration; Retry, Version Negotiation, stateless reset,
-  idle timeout, closing and draining.
+  retirement; path validation and migration (the previous path validated after an
+  apparent one); Retry, Version Negotiation, stateless reset, idle timeout and a
+  keep-alive PING the application drives, closing and draining.
 - Loss detection, the PTO and NewReno with persistent congestion (RFC 9002).
 - A server endpoint routing datagrams to slots, with Retry tokens and rate-limited
-  stateless resets; a driver on any `io::datagram_socket` and `io::timer_service`.
+  stateless resets, answering a refused client with CONNECTION_REFUSED; a driver on any
+  `io::datagram_socket` and `io::timer_service`.
 - The TLS library's state machines in QUIC mode behind the handshake interface.
 
 API (each header's comments are the reference): `vtr/quic/connection.hpp`
@@ -171,6 +173,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. Without a
   free record such a connection keeps its slot until its period ends. An established
   connection its peer abandoned holds its slot until the idle timeout.
+- **Unrouted short headers go to the connection at their address.** A 1-RTT datagram no
+  connection ID routes is offered to the connection talking to its source address, so a
+  server sees its client's stateless reset (RFC 9000 10.3.1): a second scan of the slots,
+  and the bytes count toward that connection's received total.
+- **RTT samples only from recorded packets.** An ACK whose largest acknowledged packet was
+  ACK-only (we keep no record of those) gives no RTT sample, where RFC 9002 5.1 takes one
+  when another newly acknowledged packet elicited it: fewer samples, never a wrong one.
+- **A refused Initial is answered.** Every refusal (no slot, or a TLS session refused)
+  costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the
+  Initial that caused it, so it amplifies nothing.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -179,14 +191,27 @@ version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is co
 into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
 their keys (they are dropped; the peer's retransmission recovers them), client
 certificates (the TLS library answers a CertificateRequest with an empty Certificate).
+Three MAYs of RFC 9000 and 9002 are left out: skipping packet numbers to catch an
+optimistic ACK (RFC 9000 21.4; an ACK of a packet never sent is still caught, as
+PROTOCOL_VIOLATION), undoing a loss that a late ACK shows spurious (RFC 9002 7: the
+window stays reduced), and an occasional PING from a side that only acknowledges (RFC
+9000 13.2.4, "could": its received ranges are bounded by the range set, so its state does
+not grow). A keep-alive is the application's: `connection::ping()`, called from its own
+timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive option.
 
 ## Verification
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every codec rule
   (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
 - `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
-  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
-  error. `quic_endpoint_test` (17): routing, slots, stateless reset, Retry tokens.
+  `quic_misbehaviour_test` (41): each nameable peer misbehaviour closes with RFC 9000's
+  error. `quic_endpoint_test` (18): routing, slots, stateless reset, Retry tokens,
+  CONNECTION_REFUSED.
+- One behaviour a case: `quic_streams_test` (20, stream and flow-control frames, lost
+  control frames), `quic_handshake_test` (21, keys per level, Retry, Version Negotiation,
+  key updates, resets, the anti-deadlock probe), `quic_paths_test` (8, validation,
+  migration, NO_VIABLE_PATH), `quic_timing_test` (13, ACK timing, RTT samples, losses, the
+  PTO, idle and keep-alive, closing) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
   decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).
