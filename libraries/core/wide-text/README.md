@@ -52,5 +52,13 @@ checks the grammar, the refusals and the way back at 128 and 192 bits. Mutations
 
 ## Benchmarks
 
-`benchmarks/wide_text_bench.cpp` (`wide_text_bench`): 2026-12-25, not measured yet on a
-quiet machine.
+`benchmarks/wide_text_bench.cpp` (`wide_text_bench`): 2026-12-25, AMD Ryzen 9 5950X under
+WSL2, linux-clang (clang 20, optimized), not pinned, under the measurement lock at a
+1-minute load of 0.94 to 1.14, `tools/bench/collect.py --runs 5`:
+
+| 256 bits | ns |
+|---|---|
+| write 78 digits | 139.4 |
+| write 5 digits | 22.2 |
+| read 78 digits | 51.2 |
+| read 5 digits | 5.7 |

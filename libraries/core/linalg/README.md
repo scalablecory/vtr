@@ -102,13 +102,17 @@ repeated points; each reason for no fit; `nnls`'s `full_rank`.
 Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/linalg_bench.cpp` (`linalg_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
-2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/linalg_bench.cpp` (`linalg_bench`). 2026-12-25, AMD Ryzen 9 5950X under WSL2,
+Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 5 runs, not pinned, under the
+machine lock at a load average of 0.94 to 1.14:
 
 | Operation | ns/op |
 |---|---|
-| 3x3 product | 25.9 |
-| 3x3 UD factor | 15.1 |
-| 6x6 LDL^T factor and solve | 139.1 |
-| 40x4 QR least squares | 5237.1 |
+| 3x3 product | 17.3 |
+| 3x3 UD factor | 3.6 |
+| 6x6 LDL^T factor and solve | 58.2 |
+| 40x4 QR least squares | 771.1 |
+| 6x5 non-negative least squares | 2,177.7 |
+| a point into a `line_fitter` | 33.2 |
+| a point into a `linear_fitter<3>` | 71.6 |
+| a line from a fitter's points | 13.7 |

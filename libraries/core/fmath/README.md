@@ -180,22 +180,31 @@ infinities, NaNs and negatives. `freestanding_link_probe` takes a square root in
 with no libm.
 
 ## Benchmarks
-`benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
-2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-25, AMD Ryzen 9 5950X under WSL2,
+Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 5 runs, not pinned, under the
+machine lock at a load average of 0.94 to 1.14:
 
 | Function | ns/call |
 |---|---|
-| sqrt (by the integer root; run time takes the instruction since) | 373.3 |
-| exp | 32.5 |
-| log (the double-only form this table measured; the double-double form's number belongs in this row, from `fmath_bench`) | 22.0 |
-| pow(x, 2.4), x in (0, 1) | 105.8 |
-| cbrt | 86.6 |
-| hypot (its square root by the integer root) | 353.7 |
-| sin, \|x\| < 2 pi | 43.9 |
-| sin, x near 1e300 (Payne-Hanek) | 97.9 |
-| atan2 | 58.6 |
-| chi2_quantile(0.975, nu) (square roots by the integer root) | 13532.8 |
+| sqrt | 1.9 |
+| exp | 13.0 |
+| log | 13.3 |
+| pow(x, 2.4), x in (0, 1) | 44.9 |
+| cbrt | 30.5 |
+| hypot | 12.3 |
+| sin, \|x\| < 2 pi | 21.6 |
+| sin, x near 1e300 (Payne-Hanek) | 46.3 |
+| atan2 | 22.4 |
+| tan | 36.0 |
+| asin | 53.2 |
+| chi2_quantile(0.975, nu) | 4,379.9 |
+| `float`: expf | 17.9 |
+| `float`: sinf, \|x\| < 2 pi | 22.8 |
+| `float`: atan2f | 22.9 |
+| `float`: powf(x, 2.4), x in (0, 1) | 44.7 |
+
+The functions for `float` calculate in whole numbers, for a chip that has no `double`.
+On a processor that has one, they are no faster than those for `double`.
 
 What the square root instruction changed, in instructions per operation, which the
 machine and its load do not change (`tools/perf/insn.py`, linux-clang, 2,000 iterations;
@@ -207,6 +216,3 @@ a square root takes longer than an addition, so times fall by less):
 | `fmath: hypot` | 1,413.8 | 159.5 |
 | `fmath: chi2_quantile(0.975, nu)` | 31,197.6 | 19,565.0 |
 | `ntp: full client takes a reply` (`ntp_bench`) | 24,051.6 | 8,383.7 |
-
-The table of times has no run with the instruction yet, nor of `tan`, `asin` and the
-functions for `float`, which the benchmark has.

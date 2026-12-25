@@ -196,7 +196,7 @@ boundary.
 not pinned, under the measurement lock on a quiet machine (1-minute load about 1),
 `tools/bench/collect.py --runs 5 --ab` on `charconv_bench`. "Before" is the big decimal
 for every double, before the method of decision 0253, item 8. The one-call texts and the
-floats were not measured yet.
+floats, under the table, are of a later run the same day (load 0.94 to 1.14).
 
 | Input | charconv ns/op | before | hosted libstdc++ ns/op |
 |---|---|---|---|
@@ -217,6 +217,17 @@ floats were not measured yet.
 | `format_double` 4.9406564584124654e-324 (smallest) | 20.1 | 14,427 | |
 | `format_integer<int64_t>` -1234567 / `to_chars` | 9.4 | 9.4 | 4.3 |
 | `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 83.3 | 85.3 | 31.3 |
+
+| One call, or a `float` | charconv ns/op | hosted libstdc++ ns/op |
+|---|---|---|
+| `fixed` 1234.5678, 3 digits (`format_fixed`: 85.0) / `to_chars` fixed | 85.8 | 31.6 |
+| `fixed` 1.7976931348623157e308, 15 digits | 3,951.7 | |
+| `digits` -1234567 (`format_integer`: 9.4) / `to_chars` | 9.4 | 4.3 |
+| `to_float` "0.1" (short path) / `from_chars` | 7.0 | 7.6 |
+| `to_float` "3.4028235e38" (largest) | 22.8 | |
+| `format_float` 0.1f / `to_chars` | 24.5 | 21.8 |
+
+A text that is a value costs no measurable time over the call that writes into an array.
 
 `format_integer` takes 200 instructions to `to_chars`'s 105 (`tools/perf/insn.py
 charconv_bench --filter "int64_t> -1234567"`), which bears out that it takes about twice

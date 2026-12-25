@@ -289,8 +289,10 @@ the owner.
       - [x] The trap sees the calls that the DLL imports and those through an object of the
             engine's, for two buffers, invalid blocks and time stamps too (`AEW-10`,
             `AEW-11`). What it cannot see is in the README.
-      - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
-            their numbers in the READMEs, with those of Contour's block.
+      - [x] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
+            their numbers in the READMEs (2026-12-25, load 0.98): the object adds 0.3 µs
+            to a chain's block of 10 ms.
+      - [ ] The same for Contour's block, with section 3's numbers.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
       real one: install, hear or record the difference, turn it off, remove it, and find
       the output as it was. The removal is written and tested before the installation.
