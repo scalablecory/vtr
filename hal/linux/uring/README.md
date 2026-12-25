@@ -2,7 +2,12 @@
 
 Status: preview (0.4.0). Linux only (hosted). Decision 0017.
 
-From-scratch io_uring backend: raw syscalls, no liburing.
+Names: target `vtr::uring`, include `<vtr/uring/...>`, namespace `vtr::uring`.
+
+From-scratch io_uring backend: raw syscalls, no liburing. It gives the portable libraries
+Linux's TCP, UDP, files and TAP devices through `async-io`'s concepts, so the code written
+for them runs here unchanged; it is not a general Linux system-call wrapper (no Unix
+sockets, no byte-granular files). [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the kernel parses the network; completions come from the kernel)
 Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
@@ -31,9 +36,6 @@ queue bounded by the connection limit), `vtr/uring/buffer_ring.hpp` (`buffer_rin
 (`tcp_exchange_stream`), `vtr/uring/doorbell.hpp` (`doorbell`),
 `vtr/uring/tap.hpp` (`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp`
 (`block_file`). Each header opens with its contract.
-
-Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
-loop).
 
 The plain `tap_device` has no offloads: the stack computes and checks every checksum. That
 costs about 74 ns per full segment each way (ip README) against about 5 µs per segment of
@@ -89,7 +91,10 @@ selects it (the M1 TAP image keeps `tap_device`).
 - `src/exchange_state.hpp`: private exchange state, bounded SEND length and terminal
   completion seam.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
+
+### Ownership and lifetime
+
 Each operation owns its lease in a ring slot until the terminal CQE, even if the awaiting
 coroutine is destroyed. Closing a socket cancels its operations, and the ring keeps its
 descriptor open until the last of them has ended (`ring::close_fd`): the kernel resolves
@@ -115,36 +120,45 @@ from where they are. A received buffer is the reader's lease and goes back into 
 `buffer_ring` when dropped. The `buffer_ring` must outlive its streams, their operations
 and its leases (destroying it with a lease out panics), and the ring the buffer ring.
 
-## Cancellation
+### Cancellation
+
 Token cancellation submits `ASYNC_CANCEL`; the operation completes with `error::canceled`
 (or with data, if it won the race). A cancel that finds the submission queue full is kept
 on its slot and sent by the next `poll()` or `wait()`.
 
-## System calls
+### System calls
+
 `flush()` enters to submit. `poll()` enters to run deferred completions only when the
 kernel says some wait (`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`, or
-`IORING_SQ_CQ_OVERFLOW`); it entered on every pass while anything was in flight
-(`uring_test` "poll enters the kernel only when completions wait for it"). `wait()`
-enters to block.
+`IORING_SQ_CQ_OVERFLOW`; `uring_test` "poll enters the kernel only when completions wait
+for it"). `wait()` enters to block. `ring::stats()` counts the entries, SQEs and CQEs.
 
-## Failures
+### Failures of the ring
+
 `flush()` never reaps (it runs inside submissions, and reaping resumes coroutines). When
-`io_uring_enter` reports `EAGAIN` or `EBUSY` (kernel resources, CQ overflow), the SQEs stay
-published and are submitted by the next `poll()` or `wait()`, which then sleeps at most
-1 ms: a bounded retry, not a spin. Any other error from `io_uring_enter` panics with its
-errno: operations already in the kernel may still write into their buffers, so they
+`io_uring_enter` reports `EAGAIN` or `EBUSY` (kernel resources, CQ overflow), the SQEs
+stay published and are submitted by the next `poll()` or `wait()`, which then sleeps at
+most 1 ms: a bounded retry, not a spin. Any other error from `io_uring_enter` panics with
+its errno: operations already in the kernel may still write into their buffers, so they
 cannot be failed and their buffers reused. `wait()` with nothing in flight and no deadline
 blocks until a signal (returning would make the caller's loop spin). `set_enter_hook` is a
 test seam that replaces `io_uring_enter` with injected results.
 
-## Locality and concurrency
+### Locality and concurrency
+
 Single issuer: one thread per ring.
+
+### Pay-for-use
+
+Separate library; nothing else depends on it except Linux composition roots.
 
 ### Errors
 
 The TCP stream, listener, `connect` and `tcp_stream_source` are converted (decision 0096,
 async-io's README, Errors): reads and writes throw `connection_failure` (reset, aborted,
-timed out), `state_conflict` (`closed`) for an operation pending at `close()` (its
+timed out), `state_conflict` (`not_connected`) for a `flush_and_shutdown_write` whose
+linked shutdown finds the peer gone (`ENOTCONN`: under Known hazards),
+`state_conflict` (`closed`) for an operation pending at `close()` (its
 cancel is reported as `closed`, not `canceled`: `op_payload::fd_closed`), one started
 after it, or a write after the shutdown, `invalid_argument` for a read into a lease with
 no spare room (the kernel would complete it with 0, end of stream), and `io_failure` for
@@ -154,19 +168,24 @@ values; a whole-region send that a requested cancel cut short is `canceled` too
 the throw. `listen` throws
 `state_conflict` (`address_in_use`), `invalid_argument` (`address_unavailable`) or
 `io_failure`; `connect` throws `connection_failure` for a refusal, timeout or no route;
-accept's values are `io::is_accept_outcome`'s (a descriptor limit throws `io_failure`).
+accept's values are `io::is_accept_outcome`'s (`closed`, `canceled`, `no_buffer_space`,
+`connection_aborted` and `connection_reset` for a connection given up before it was taken,
+`no_descriptors` at the process's or the system's descriptor limit); another errno throws
+`io_failure`.
 `shutdown_write()` throws `state_conflict` (`closed`) on a closed stream.
 
 The UDP socket and `udp_socket_source` are converted too: `udp_socket::bind` (and the
 source's `open()`) throws `state_conflict` (`address_in_use`), `invalid_argument`
-(`address_unavailable`, an address not ours) or `io_failure` (a socket option refused,
-a descriptor limit); the socket is closed before the throw. Receive and send keep
+(`address_unavailable`, an address not ours), `out_of_space` (`no_descriptors` at a
+descriptor limit, `no_buffer_space` for the kernel's `ENOMEM` or `ENOBUFS`; `listen` and
+`connect` throw the same for their socket) or `io_failure` (a socket option refused);
+the socket is closed before the throw. Receive and send keep
 `io::is_datagram_outcome`'s values (`canceled`, `no_buffer_space`, and the ICMP-derived
 `connection_refused`, `host_unreachable`, `network_unreachable` the kernel reports on a
-connected socket or one with `IP_RECVERR`) and throw `state_conflict` (`closed`, pending at
-`close()` or after it), `invalid_argument` (`message_too_long`) and `io_failure` (another
-errno: `EACCES` for a broadcast without `SO_BROADCAST`, `EPERM` from a firewall). An
-unconnected socket without `IP_RECVERR` hears of no ICMP error. `set_ttl` throws
+connected socket or one with `IP_RECVERR`) and throw `state_conflict` (`closed`, pending
+at `close()` or after it), `invalid_argument` (`message_too_long`) and `io_failure`
+(another errno: `EACCES` for a broadcast without `SO_BROADCAST`, `EPERM` from a firewall).
+An unconnected socket without `IP_RECVERR` hears of no ICMP error. `set_ttl` throws
 `state_conflict` (`closed`) on a closed socket and `io_failure` if the kernel refuses.
 
 `block_file` is converted (`io::block_device`'s comment): `open` returns the file and
@@ -217,7 +236,8 @@ queue bound, no slot or SQE; counted in `tx_dropped`). A write that fails after
 boundary is netstack's `attach_device` and receive loops. Callers not yet converted
 (until 13j's E9) use `vtr/uring/legacy.hpp`.
 
-## Allocation
+### Allocation
+
 The ring's op table (`io::growing_op_table`) takes 16 KiB chunks of slots from the page
 provider (`alloc::pages`, or the `io::op_page_source` a constructor is given) as
 operations go in flight, and gives a wholly free chunk back, keeping one spare. A table
@@ -235,11 +255,6 @@ connection limit): a descriptor each, in a run of the ring's page source that st
 (`multishot_stats::overflow`); one the page source refuses room for too (`refused`), and
 an accept waiting for it then ends `no_buffer_space` (decision 0124: nothing waits).
 
-Fixed limits: the TAP device's MTU at most 1500. Each slot's payload holds either
-family's address (a `sockaddr_in6`, 12 bytes more than an IPv4 one). Frames: socket
-operations are awaiters and take none; `uring::connect` is one coroutine frame, in either
-family.
-
 A `buffer_ring` takes buffers from its pool on demand: `spare` when made, one more
 whenever a receive leaves fewer than `spare` in the kernel's ring or finds it empty.
 `entries` bounds only the buffers waiting in the kernel's ring; readers may hold any
@@ -255,6 +270,16 @@ of memory) or `max_ids` buffers are out, a receive that finds the ring empty end
 `buffer_ring_stats::refusals`); the data stays in the socket for the next read. A
 `tcp_exchange_stream` allocates its state (`new`) when made; it holds no buffer while no
 data waits for its reader, and a receive or send uses one ring slot while in flight.
+
+## Limits and frames
+
+- The TAP device's MTU is at most 1500.
+- Each slot's payload holds either family's address (a `sockaddr_in6`, 12 bytes more than
+  an IPv4 one).
+- A `multishot_listener` queues at most its `limit` connections; a `buffer_ring` hands out
+  at most `max_ids` buffers (above).
+- Frames: socket and block operations are awaiters and take none; `uring::connect` is one
+  coroutine frame, in either family.
 
 ## Known hazards
 - **Kernel failures are not injected in tests.** `io_uring_setup`, `mmap`, socket and
@@ -299,9 +324,12 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 - **An exchange stream's write cut partway breaks its output**: a write canceled after
   part of it was sent ends `canceled`, and the writes after it throw
   `connection_failure` (`connection_aborted`); close the stream.
-
-## Pay-for-use
-Separate library; nothing else depends on it except Linux composition roots.
+- **A peer that resets while a `flush_and_shutdown_write` is in flight can make it throw
+  `state_conflict` (`not_connected`)**, not `connection_failure`: the send went, and the
+  linked `IORING_OP_SHUTDOWN` found the socket reset (`ENOTCONN`). A visitor that sends
+  and closes without reading the answer does it. A loop that catches only
+  `connection_failure` lets it escape: catch `vtr::failure`. `uring_test` "a shutdown
+  write to a reset peer fails" sees the reset at the send instead, the other order.
 
 ## Not supported
 
@@ -356,46 +384,15 @@ Separate library; nothing else depends on it except Linux composition roots.
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment;
-operations in flight growing the table past a chunk and one that cannot get memory failing
-at once; a persistent submission error panicking with its message),
-`uring_descriptor_test` (8 cases: a stream closed with operations in flight keeps its
-descriptor until their terminal completions, the next socket never shut down by a stale
-linked shutdown; several receives on one socket each ended by close; at once with none; at
-the ring's destruction; `descriptor_freed` firing at the deferred close, not at `close()`;
-an accept with no descriptor free returning `no_descriptors`), `uring_multishot_test` (11
-cases: the listener contract over the plain and the multishot listener; several
-connections from one submission; connections no accept waits for queued in order; past the
-limit, and with the queue's memory refused, closed and counted at once; a canceled accept
-and a close each ending the request with its slot freed, queued connections closed; EMFILE
-ending the request and the next accept rearming it; a second accept panicking),
-`uring_ipv6_test` (the stream, datagram, socket source and stream source contracts over
-::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the port taken in
-both families, IPv4 still through them with `net.ipv6.bindv6only` set), `uring_tap_netns`
-(packet contract on a TAP in a namespace, the interface deleted under the device, packet
-and segmentation contracts on the segmenting TAP), `uring_echo_examples`,
-`uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
-bytes, a skip where the file system refuses it; writes at the right offset; a file shrunk
-under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving a short
-write, both thrown `io_failure` with the lease back; refusals, each with its kind: a file
-under one block, block sizes that are not a power of two or under 512, a transfer limit of
-0, a character device, a missing file, the partial last block, writes when read-only),
-`uring_exchange_test` (27 cases: decision 0054's stream contract and its panics over
-loopback through `tcp_exchange_stream`; an idle read holding no buffer; readers holding
-more buffers than the kernel's ring has slots; a read ending `no_buffer_space` at once
-while the buffer ring is empty and the pool dry, the next served once memory comes back;
-close ending a receive in the kernel, its descriptor kept until then; the buffer ring's
-growth from its pool, what it gives back, a receive with no spare taking one, a read
-ending `no_buffer_space` on a dry pool, ids past one block; its refusals and its panic
-when destroyed with a lease out; bounded SEND length and scripted zero, negative and
-canceled completions on real ring/socket state). Mutations: `tests/mutations.json`, each
-killed but those whose `why` says why they survive (a cancel the kernel cuts short only
-under load; set_ttl's closed check, equivalent because the closed handle's EBADF maps to
-`closed`; a buffer returned between an empty ring and its ENOBUFS completion; a slot
-leaving its descriptor's list after its handler; the buffer ring's full-ring and 16-bit id
-guards, which no case reaches; multishot's close of a connection completed between an
-abandon and its cancel, and its error check on a CQE flagged F_MORE, which the kernel
-never posts).
+
+Every socket, the TAP devices and `block_file` pass `async-io`'s shared contract suites
+(stream, datagram, clock, socket and stream sources, listener, packet, segmentation,
+block) over loopback, a TAP in a namespace and files: `uring_test`, `uring_ipv6_test`,
+`uring_multishot_test`, `uring_tap_netns`, `uring_block_test`, `uring_exchange_test`.
+`uring_descriptor_test` holds the descriptor-lifetime cases; the guide's three examples
+run against their outputs (`*_runs`), and `uring_footprint` is the footprint gate. Each
+test, with its case count, is in `tests/README.md`. Mutations: `tests/mutations.json`,
+each killed but those whose `why` says why they survive (`tests/README.md` lists them).
 
 ## Benchmarks
 

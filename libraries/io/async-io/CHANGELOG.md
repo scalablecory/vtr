@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Examples: the servers of `async_io_first` and `async_io_rude` end when the listener is
+  closed too, so a visitor that cannot connect no longer leaves them waiting; a ring that
+  cannot start says why.
+
 - Usage guide (`USAGE.md`): a greeting written once for any `byte_stream` and served over
   io_uring (`async_io_first`), a limit for visitors who say nothing, leave or reset
   (`async_io_rude`), and its test over `scripted_stream` (`async_io_greet_test`, now the

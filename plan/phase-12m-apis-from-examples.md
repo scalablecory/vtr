@@ -556,8 +556,8 @@ Each batch of 12l appends its components' items under its own heading below.
     - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
           and `ioring` end when `start_detached` finds no memory. They waited for a task
           that never began. No test refuses them a frame.
-    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
-          `uring`'s `udp_echo.cpp` still ignore its answer.
+    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`)
+          still ignores its answer (`uring`'s `udp_echo.cpp`, which did too, is removed).
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
@@ -2453,12 +2453,38 @@ does not follow. Not `color`, `theme` and `text-grid`.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
-- [ ] Defect: `hal/linux/uring/examples/tcp_echo.cpp` accepts again at once after every
-      failure (`if (!s) continue;`). `connection_aborted` is right that way; at the limit
-      of open files `accept` gives `no_descriptors` at once, again and again, so the loop
-      spins on the one thread that serves the connections too. The comment above it says
-      that such a failure ends the program. Found by reading, not run. Take
-      `io::accept_loop`, or its gate. The Linux lead's claim covers part of `uring`.
+- [x] `uring`'s `tcp_echo.cpp`, which accepted again at once after every refusal (a spin
+      at the descriptor limit), is removed with `udp_echo.cpp`: the guide's servers take a
+      bounded count (`uring_first`) or pause after a refusal (`async-io`'s examples).
+- [ ] `uring` ([guide](../hal/linux/uring/USAGE.md)): one loop object instead of a ring,
+      a clock and an executor, a ring that throws why it cannot start, and failures that
+      name what failed. The loop and the text are `iocp`'s item's too.
+      Target example: examples/uring_target.cpp (new): the two hundred visitors and the
+      disk note, with `uring::loop`, text read as text, and a missing image that says so.
+      - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `uring::loop loop;`.
+      - `if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here`
+        breaks 2: wanted `uring::ring ring;` that throws `unsupported` or
+        `permission_denied`, as the sockets throw; today both read `io_failure`.
+      - `listener.close(); // the server's accept then ends closed` breaks 1: wanted
+        `io::accept_each` (`async-io`'s item) with a stop token.
+      - `vtr::lease answer = buffers.try_acquire();` breaks 2: wanted `no_buffer_space` from
+        `receive_from` for an empty lease, which today takes the datagram as no bytes.
+      - `std::memset(rest.data(), 0, rest.size()); // a pool's buffer holds what it held before`
+        breaks 1: wanted `block.append_zeros(n)`.
+      - `std::printf("  failed: %s\n", f.what());` breaks 2: wanted "no such file:
+        missing.img" where it reads "I/O failure".
+      - `co_return std::string(reinterpret_cast<const char*>(text.data()), text.size());`
+        breaks 1: wanted `got.buffer.text()` (`async-io`'s `got.text()`).
+      - "files other than as block devices (`block_file`): no byte-granular file I/O"
+        breaks 4: wanted `co_await uring::read_file(ring, path, buffers)`.
+      - "Unix sockets, and files other than as block devices" breaks 4: wanted
+        `uring::unix_listener::listen(ring, "/run/app.sock")`.
+      - Holds 3: the same conversation runs on the native stack and the simulator through
+        `async-io`'s concepts; IPv6, multishot accept and the exchange stream are a type
+        away.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
+      - Held by the release check: `tests/block_file_test.cpp`, `tests/tap_test.cpp`.
 - [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
       sent as text, a time limit in one object, and names instead of addresses. Most of it
       belongs to `async-io` and `executor`, and `uring` gains the same.

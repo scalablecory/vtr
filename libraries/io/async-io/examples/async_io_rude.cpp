@@ -32,7 +32,7 @@ vtr::task<void> welcome(vtr::exec::executor& loop, vtr::uring::tcp_stream visito
 }
 // guide: end
 
-// As the first program's: each visitor in a task of its own.
+// Each visitor in a task of its own, `count` of them, or until the listener closes.
 vtr::task<void> serve(vtr::exec::executor& loop, vtr::uring::tcp_listener& listener,
                       vtr::buffer_pool& buffers, int count) {
   for (int taken = 0; taken < count;) {
@@ -50,6 +50,7 @@ vtr::task<void> serve(vtr::exec::executor& loop, vtr::uring::tcp_listener& liste
 }
 
 enum class manner { polite, silent, leaves, hangs_up_hard };
+int arrived = 0; // visitors who connected
 
 // One visitor, in its manner; gives what it heard. Each but the last waits until the
 // server hangs up, so that the server's lines keep the visitors' order.
@@ -59,6 +60,7 @@ vtr::task<std::string> visit(vtr::uring::ring& ring, io::ipv4_endpoint server,
     auto connected = co_await vtr::uring::connect(ring, server);
     if (!connected)
       co_return "no connection";
+    ++arrived;
     vtr::lease line = buffers.try_acquire();
     if (line.empty())
       co_return "no memory";
@@ -94,14 +96,17 @@ vtr::task<std::string> visit(vtr::uring::ring& ring, io::ipv4_endpoint server,
   }
 }
 
-vtr::task<std::string> visitors(vtr::uring::ring& ring, io::ipv4_endpoint server,
+vtr::task<std::string> visitors(vtr::uring::ring& ring, vtr::uring::tcp_listener& listener,
                                 vtr::buffer_pool& buffers) {
+  const io::ipv4_endpoint server = listener.local_endpoint();
   std::string heard;
   for (const manner how : {manner::polite, manner::silent, manner::leaves}) {
     const std::string answer = co_await visit(ring, server, buffers, how);
     heard += "visitor heard: " + answer + "\n";
   }
   co_await visit(ring, server, buffers, manner::hangs_up_hard);
+  if (arrived < 4)
+    listener.close(); // the server would wait for visitors who never came
   co_return heard;
 }
 
@@ -109,8 +114,8 @@ vtr::task<void> afternoon(vtr::exec::executor& loop, vtr::uring::ring& ring,
                           vtr::uring::tcp_listener& listener, vtr::buffer_pool& buffers,
                           std::string& heard) {
   try {
-    std::tie(std::ignore, heard) = co_await vtr::when_all(
-        serve(loop, listener, buffers, 4), visitors(ring, listener.local_endpoint(), buffers));
+    std::tie(std::ignore, heard) = co_await vtr::when_all(serve(loop, listener, buffers, 4),
+                                                          visitors(ring, listener, buffers));
   } catch (const vtr::failure& f) { // the listener itself failed
     std::printf("the server failed: %s\n", f.what());
   }
@@ -120,8 +125,8 @@ vtr::task<void> afternoon(vtr::exec::executor& loop, vtr::uring::ring& ring,
 
 int main() {
   vtr::uring::ring ring;
-  if (!ring.init()) {
-    std::puts("no io_uring here");
+  if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here
+    std::printf("no io_uring here: %s\n", io::to_string(ready.error()).data());
     return 1;
   }
   vtr::uring::tcp_listener listener;

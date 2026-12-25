@@ -854,12 +854,31 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
       - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
-- [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
+- [x] Batch 13a, the Linux backends: `hal/linux`. All eight have their guide, all
       informed demos, each tried by a fresh reader.
-  - [ ] `uring`, the last of the batch: left to the Linux lead, not the PC's
-        (`plan/claims.md`, "Free to take"). It has the full form.
-    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
-          took the session); no USAGE.md yet.
+  - [x] `uring`, the last of the batch, in the full form: an informed demo. Two hundred
+        echo visitors on one thread, each with a limit; a UDP question with a limit and a
+        taken port; a note kept in a disk image only where its mark is. `today:` blocking
+        sockets and a thread each, 55 lines: 6475 system calls under `strace -f` against
+        885 (206 ring entries), not timed. `tcp_echo` and `udp_echo` are removed (the
+        contract suites cover them; `tcp_echo` spun at the descriptor limit). A fresh
+        agent's daytime server compiled once it had `within.hpp` and a result `within`
+        takes: the guide now names both, the tokens, the pool's argument and the close at
+        destruction. The sceptic reproduced a hang: with `ulimit -n 150` the first program
+        waited for ever for visitors that could not connect; it now ends after a second.
+        Corrected: an empty buffer is refused (`invalid_argument`), not `no_buffer_space`,
+        and a UDP receive takes it as no bytes; `out_of_space` for a socket with no
+        descriptor; accept's values; the disk mark checked on the file that is written;
+        "an idle connection holds no buffer" is `tcp_exchange_stream`'s alone; the tests
+        do run in a container that forbids io_uring. Cut: "a client who finds no memory
+        is turned away at once" for frames (a frame throws). The README's accept and bind
+        errors were wrong the same way, now right.
+    - [ ] `ring::init` called again after a failure that came after `io_uring_setup`
+          (a missing feature, a failed `mmap`) overwrites `fd_` and the mappings and leaks
+          them (`hal/linux/uring/src/ring.cpp`, the sceptic's reading; not run).
+    - [ ] `vtr/uring/block.hpp`'s header says `no_buffer_space` means "the caller waits
+          for a completion and retries", against decision 0124's answer at once; the
+          header's comment, not the code, is to change.
   - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
         and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
         program shows, so the guide opens with them. A fresh agent wrote a server that loads
