@@ -1,36 +1,38 @@
 ---
 name: profile-uprof
-description: Profile vtr's Windows builds with AMD uProf from WSL - which functions a windows-clang program spends its time in, by timer samples, with fixed benchmark work and saved reports. Use to find CPU hotspots of a Windows build on an AMD machine; it gives no hardware counters while WSL2 is enabled.
+description: Profile vtr's Windows builds from WSL - which functions a windows-clang program spends its time in (AMD uProf timer samples), and its hardware counters (cycles, instructions, IPC, branch and cache misses, by Windows' own tracing) - with fixed benchmark work and saved reports. Use to find CPU hotspots of a Windows build, or to count its instructions and misses, on an AMD machine with WSL2 on.
 ---
 
 # Profile with uProf
 
-Use `python3 tools/perf/uprof.py`, from WSL, as the normal user. It answers one question:
-where does a Windows program spend its time? For a Linux program use `profile-vtune` or
-`insn.py`; for a speed claim use `measure`.
+Use `python3 tools/perf/uprof.py`, from WSL, as the normal user. It says where a Windows
+program spends its time, by function, and with `--counters` what the processor counted for
+the whole program. For a Linux program use `profile-vtune` or `insn.py`; for a speed claim
+use `measure`.
 
-**What works on the PC** (uProf 6.0.1520, Windows 11, checked 2026-12-23):
+**What works on the PC** (uProf 6.0.1520, Windows 11 build 26300, Ryzen 9 5950X, checked
+2026-12-24):
 
 | Wanted | Result |
 |---|---|
-| Timer samples (`--config tbp`, 1 ms) of a program uProf starts | Works, without elevation |
-| Hardware counters (`assess`, `cpi`) | Refused: "Only timer-based profiling (TBP) is available when WSL2 is enabled" |
-| uProf inside WSL | Not tried; AMD's guide does not mention WSL |
-| Counters in WSL2 itself | Linux perf events count cycles, instructions, branch misses and ops there (`perf_event_open`), so count a Linux build of the same code |
+| Time by function (timer samples, 1 ms) | Works, without elevation |
+| Counters of a whole program | `--counters`: works, through the installed runner, without a prompt |
+| Counters by function | None. Windows delivered no counter samples, elevated, by its API or by `wpr.exe` |
+| uProf's own counters (`assess`, `cpi`) | Refused, elevated too: it looks whether the Windows feature `VirtualMachinePlatform`, which WSL2 needs, is on |
 
-`info --system` prints "EBP Supported: Yes" all the same; only a collection shows the
-refusal. Do not turn WSL2 off, change boot settings, elevate, or use another project's
-profiling service to get counters: those are the owner's to decide.
+Do not turn WSL2 off, change boot settings, or patch uProf to get more: those are the
+owner's to decide.
 
-1. Run `doctor`. Never run an `AMDuProfCLI.exe` subcommand with `-h` from WSL: it waits
-   for a key. Its help is in the `Help\text` folder beside the program.
+1. Run `doctor`. It says whether the counter runner is installed. Never run an
+   `AMDuProfCLI.exe` subcommand with `-h` from WSL: it waits for a key. Its help is in the
+   `Help\text` folder beside the program.
 2. Build the target with `tools/check.py build -p windows-clang TARGET`. That preset is
    optimized and writes the PDB that gives functions their names.
 3. Choose an iteration count that runs for several seconds, then profile exactly one
    benchmark:
 
    ```sh
-   python3 tools/perf/uprof.py bench siphash-base --cpu 6 \
+   python3 tools/perf/uprof.py bench siphash-base --cpu 6 --counters \
      --binary build/windows-clang/vtr/random/random_bench.exe \
      --filter siphash24 --iterations 200000000
    ```
@@ -38,7 +40,8 @@ profiling service to get counters: those are the owner's to decide.
    The default is one warmup and three collections, 120 s for each step and 30 s of
    waiting for a quiet machine. A report takes about 9 s beside its collection. The tool
    takes the machine lock itself, so never wrap it in `lock.py run`; 75 means refused,
-   try later. The lock sees WSL's load only, not what Windows runs.
+   try later. The lock sees WSL's load only, not what Windows runs. No argument of the
+   program may have a space: uProf would split it.
 4. For another program use `run LABEL --cpu N -- PROGRAM.exe ARG...`. It must end by
    itself. uProf exits 0 even when the program fails, so for `run` read
    `collection.stdout`; `bench` checks its result line. `--input FILE` copies a file
@@ -48,10 +51,49 @@ profiling service to get counters: those are the owner's to decide.
 
 `build/uprof/LABEL/` holds `manifest.json` (commands, status, revision, hashes),
 `source.patch`, `load.json`, and for each run the raw session, `report.csv`,
-`hotspots.csv` and the logs. The program runs from a copy under
+`hotspots.csv`, `counters.json` and the logs. The program runs from a copy under
 `%LOCALAPPDATA%\vtr-uprof`, which is removed. After a failure the tool also stops that
 copy, because Windows keeps it running when uProf is killed from WSL. If the tool itself
 is killed with SIGKILL, look for the program in Task Manager.
 
 A function with few samples is noise: at 1 ms, 0.01 s is ten of them. Inlined code counts
 for the function that holds it. A name such as `ntdll.dll!0x18003c579` has no symbols.
+
+## Counters
+
+Each run with `--counters` starts the program once more, without uProf, and prints its
+counts, those of one iteration (`/op`) and their ratios.
+
+- The counts are of the program's own threads, from its start to its end: start-up is in
+  them, so give it seconds of work. Interrupts taken on its threads are in them too.
+- A program that it starts is not counted. `run` pins the timer collection to `--cpu`,
+  and not the counted run.
+- The instruction count can be compared between busy moments; cycles and misses cannot.
+  On `random_bench`'s `siphash24` it gave 193.2 an operation twice, and callgrind 193.1
+  for the Linux build.
+- `--counter NAME`, up to six times, counts others: `wpr.exe -pmcsources` lists the names.
+  They are Windows' names, and which event of the processor each one is, is not
+  documented: `DcacheMisses` need not be what a uProf or `perf` table calls that.
+- To find which function misses, count two benchmarks that differ in it.
+
+## The runner
+
+`tools/perf/counters/runner.ps1` runs elevated, as the scheduled task
+`\vtr\counters-runner`. It starts no program: it records every thread switch of the machine
+with the counters, for at most 600 s, while `uprof.py` runs the workload unelevated. The
+trace stays in a folder that only administrators can read and is deleted; the counts of the
+one program named come out. So any program of that user can learn the counts of any
+program's threads, by its file name. That is all that installing it gives away.
+
+Installing it needs the owner at the PC, for one administrator prompt: ask first. Read both
+scripts, put copies in a folder on a Windows drive, and take the `sha256sum` of the runner.
+Then, elevated:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
+  -Inbox C:\Users\name\AppData\Local\vtr-counters\inbox -Sha256 HASH
+```
+
+The same with `-Remove` takes it away. A changed `runner.ps1` works only once it is
+installed anew, after `-Remove`. The one installed is the copy here (2026-12-24): its
+sha256 begins 767e2f89.

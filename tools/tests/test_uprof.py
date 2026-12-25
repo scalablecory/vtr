@@ -22,7 +22,9 @@ def module(name, filename):
 
 support = module('uprof_test_support', 'vtune_support.py')
 lock = module('uprof_test_lock', 'lock.py')
-with mock.patch.dict(sys.modules, {'lock': lock, 'vtune_support': support}):
+win_counters = module('uprof_test_win_counters', 'win_counters.py')
+with mock.patch.dict(sys.modules, {'lock': lock, 'vtune_support': support,
+                                   'win_counters': win_counters}):
     vtune = module('uprof_test_vtune', 'vtune.py')
     with mock.patch.dict(sys.modules, {'vtune': vtune}):
         uprof = module('uprof_test_tool', 'uprof.py')
@@ -95,7 +97,7 @@ else:
 '''
 
 
-class Capture(unittest.TestCase):
+class Fixture(unittest.TestCase):  # shared with test_win_counters.py
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -145,6 +147,8 @@ class Capture(unittest.TestCase):
         self.assertIn(text, data['error'])
         return data
 
+
+class Capture(Fixture):
     def test_functions_are_saved_longest_first_and_the_copy_is_removed(self):
         code, out = self.run_tool()
         self.assertEqual(code, 0, out)
@@ -214,7 +218,7 @@ class Capture(unittest.TestCase):
     def test_wrong_arguments_create_nothing(self):
         linux = self.script('bench', BENCH)
         for name, value in [('--cpu', '64'), ('--iterations', '0'), ('--binary', str(linux)),
-                            ('--filter', ' ')]:
+                            ('--filter', ' '), ('--filter', 'two words')]:
             with self.subTest(name=name):
                 args = self.args.copy()
                 args[args.index(name) + 1] = value

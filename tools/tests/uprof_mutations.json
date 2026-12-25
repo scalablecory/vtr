@@ -8,8 +8,8 @@
   },
   {
     "file": "tools/perf/uprof.py",
-    "from": "if args.sub == 'bench' and not re.search(rf'\\b{args.iterations} iters', said):",
-    "to": "if False:",
+    "from": "        require_result(args, directory / 'collection.stdout')",
+    "to": "        pass",
     "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
     "why": "uProf exits 0 when the program failed, so the benchmark's result line is required"
   },
@@ -103,5 +103,82 @@
     "to": "names = dict(os.environ), []",
     "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
     "why": "only what WSLENV names reaches the Windows program"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "if any(re.search(r'\\s', option) for option in options):",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
+    "why": "uProf splits an argument with a space, so the program would get another one"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "    require_result(args, directory / 'counted.stdout')",
+    "to": "    pass",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a counted run whose benchmark did not finish is a failure"
+  },
+  {
+    "file": "tools/perf/uprof.py",
+    "from": "        win_counters.require(args.runner, args.timeout + 5)",
+    "to": "        pass",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a missing runner is found before the timer collections, not after them"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if seconds > SECONDS_MAX:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a time that the runner refuses is refused before anything runs"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "(path == result or modified(path) != before)",
+    "to": "True",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "the refusal of an earlier request is not this one's"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "    finally:\n        stop.touch()",
+    "to": "    finally:\n        pass\n    stop.touch()",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a failed program must not leave the machine-wide trace running"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if time.time() - old.stat().st_mtime > OLD_STOP_S:",
+    "to": "if True:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a recent stop file may be for a runner that has yet to look for it"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if not result['ok']:",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "counts of a trace that lost events are wrong"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if result['ended'] != 'stopped':",
+    "to": "if False:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "a recording that ended first has a part of the program's counts"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if t['image'].lower().rpartition('\\\\')[0].endswith(tail)]",
+    "to": "if t['image']]",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "another program of the same name is not counted"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "if not threads or not any(counts):",
+    "to": "if not threads:",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "counters that stay at zero counted nothing"
   }
 ]

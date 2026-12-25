@@ -188,7 +188,7 @@ second as a pointer.
 | `usage-guide`: a guide in the template's shape, every code block an example's text, every example's output compared, the index current | advice (a procedure and the grade); the shape, blocks and index enforced | `check_release.py` (`tools/usage/usage_guide.py`); `tools/usage/usage.py check` (`ci.sh deps`); `vtr_example`'s `OUTPUT` tests |
 | `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py`, `perf/vtune.py`, `perf/uprof.py` |
 | `profile-vtune`: hardware hotspots, fixed work and compact saved reports | enforced by the wrapper; attribution and comparison advice in the skill | `tools/perf/vtune.py`, `tools/tests/test_vtune.py`; `.agents/skills/profile-vtune` links to the same skill for Codex discovery |
-| `profile-uprof`: timer profiles of Windows builds, no counters, no elevation | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/tests/test_uprof.py`; `.agents/skills/profile-uprof` links to it |
+| `profile-uprof`: timer profiles of Windows builds, counters of the whole program, nothing elevated but the installed runner | enforced by the wrapper; reading the result is advice in the skill | `tools/perf/uprof.py`, `tools/perf/win_counters.py`, `tools/tests/test_uprof.py`, `tools/tests/test_win_counters.py`; `.agents/skills/profile-uprof` links to it |
 
 ### `rules/code.md`
 
