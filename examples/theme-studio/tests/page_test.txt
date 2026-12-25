@@ -10,6 +10,7 @@ done again: true
 drawn for 20 moves: 1
 the address while dragging: true
 dragged: hue 209, true
+the field while the strength moves, and at rest: 100, 300
 triad: true
 remark: One thing to look at
 it says: The main button is hard to see on a field or menu. The first way out has the keyboard: Make the main button lighter#8044f2

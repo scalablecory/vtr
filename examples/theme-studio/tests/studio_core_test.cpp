@@ -164,6 +164,17 @@ TEST_CASE("a color for both forms replaces each, and taken back in one it stays 
         notes_of(what).items[0].found.what != theme::finding::kind::given_twice);
 }
 
+TEST_CASE("one form's color, taken back, leaves the other form's own and no second line for it") {
+  studio::design what;
+  CHECK(studio::give(what, where::both, accent, 0x8044f2));
+  CHECK(studio::give(what, where::dark, accent, 0x7a3cf0));
+  CHECK(studio::take_back(what, where::light, accent));
+  CHECK_EQ(what.look.replacements.count, 1);
+  CHECK(!studio::is_given(what, theme::light, accent));
+  CHECK_EQ(color_of(what, theme::dark, accent).code, 0x7a3cf0u);
+  CHECK(read(link_of(what)).has_value());
+}
+
 TEST_CASE("without its colors a chart leaves no pair behind") {
   studio::design what = design_of("seed=dc2626&series=3&leave=series.danger&leave=accent.danger");
   studio::chart(what, 0);

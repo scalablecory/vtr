@@ -84,6 +84,13 @@ say("the address while dragging", page.location.hash === beforeDrag);
 send(field, "PointerEvent", "pointerup", at(0.6, 0.4));
 await drawn();
 say("dragged", `hue ${find("#knob").getAttribute("aria-valuenow")}, ${page.location.hash !== beforeDrag}`);
+find("#strength").value = 40;
+send(find("#strength"), "Event", "input");
+await drawn();
+const moving = find("#canvas").width;
+send(find("#strength"), "Event", "change");
+await drawn();
+say("the field while the strength moves, and at rest", `${moving}, ${find("#canvas").width}`);
 
 // A second color, and a remark that is mended.
 await go("#seed=6d28d9");

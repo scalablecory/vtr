@@ -65,14 +65,22 @@ bool take_back(design& from, where in, const theme::role& who) noexcept {
     });
   if (found)
     return true;
+  if (in == where::both)
+    return keep_only(list, [&](const replacement& each) { return each.who != who; });
+  // The other form keeps the one for both, unless it has one for itself alone.
+  const int here = static_cast<int>(in);
+  bool other_has_its_own = false;
+  for (const replacement& each : list)
+    other_has_its_own = other_has_its_own || (each.who == who && !each.in[here]);
+  if (other_has_its_own)
+    return keep_only(list,
+                     [&](const replacement& each) { return each.who != who || !each.in[here]; });
   for (int i = 0; i < list.count; ++i)
-    if (list.items[i].who == who && list.items[i].in[0] && list.items[i].in[1] &&
-        in != where::both) {
-      list.items[i].in[static_cast<int>(in)] = false;
+    if (list.items[i].who == who && list.items[i].in[here]) {
+      list.items[i].in[here] = false;
       return true;
     }
-  return in == where::both &&
-         keep_only(list, [&](const replacement& each) { return each.who != who; });
+  return false;
 }
 
 bool is_given(const design& in, theme::mode shown, const theme::role& who) noexcept {
