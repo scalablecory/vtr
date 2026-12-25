@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The model of the chip is public, for a program's own tests:
+  `vtr/lan95xx/testing/sim_lan95xx.hpp`.
 - A usage guide, [USAGE.md](USAGE.md), with examples that are tested; they replace
   `lan95xx_example`.
 - `device::use_address` gives the address for each later `start()`. The USB library's

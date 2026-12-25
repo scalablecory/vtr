@@ -78,6 +78,12 @@ and checks the model's `violations` and `faults()` at zero.
   a restart and mid-segment; unsupported shapes; stretching inside the bound; a stall
   (timeout at 2 × 29 clocks + 27 ms, the controller stopped, the bus usable); early DONE
   (fault); a full queue and an abandoned transfer.
+- `bcm2835_bsc_lines_test`, the same model beside `testing/gpio_model.hpp`, whose wires the
+  test holds: the contract suite with a controller that looks at its lines, polled and by
+  interrupt; SDA or SCL low before a START (`bus_stuck` after one clock, nothing sent, and
+  the next transaction made once the wire is free); a target that lets SDA go low while it
+  sends (`bus_stuck`, not zeros); a wire that rises slowly, and a poll that comes late; two
+  register reads for a transaction; a refused address keeps its own error; pins 44 and 45.
 - `bcm2835_spi_test` against `testing/spi0_model.hpp` (SPI0 with its FIFOs, CS lines of
   either polarity, a byte every 8 SCL periods, RXF stopping the clock; faults: stall, a
   stray byte): the SPI contract suite; the divider (65536 written as 0); refusals; an

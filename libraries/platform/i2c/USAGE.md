@@ -163,8 +163,15 @@ namespace pi = vtr::bcm2835;
 namespace i2c = vtr::i2c;
 using registers = vtr::regs::mmio_bus<>;
 
+i2c::result<std::uint32_t> count_on(auto& bus, vtr::exec::executor& time, auto& buffers) {
+  auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
+  if (!memory)
+    return std::unexpected(memory.error());
+  return vtr::exec::run(time, starts::count_start(time, *memory), bus);
+}
+
 // `core_hz` is the rate of the chip's core clock, from which the bus's is divided.
-i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz) {
+i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, bool on_qemu) {
   pi::gpio_bank<registers> pins(registers(0x3f20'0000));
   if (!pi::route(pins, pi::pin_groups::bsc1)) // GPIO 2 is SDA, GPIO 3 is SCL
     return std::unexpected(i2c::error::fault);
@@ -173,13 +180,15 @@ i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz) {
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
   vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them
   // The last field: this memory allows it, not every chip does, and QEMU needs it.
-  pi::bsc bus(registers(0x3f80'4000), clock,
-              {.core_hz = core_hz, .restart_may_become_stop_start = true});
-  auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
-  if (!memory)
-    return std::unexpected(memory.error());
-
-  return vtr::exec::run(time, starts::count_start(time, *memory), bus);
+  const pi::bsc_config config{.core_hz = core_hz, .restart_may_become_stop_start = true};
+  if (on_qemu) {
+    pi::bsc bus(registers(0x3f80'4000), clock, config);
+    return count_on(bus, time, buffers);
+  }
+  // A real bus looks at its two wires as well, so that a short is an error. QEMU has none.
+  const pi::bus_lines wires(registers(0x3f20'0000), 2, 3);
+  pi::bsc bus(registers(0x3f80'4000), clock, config, wires);
+  return count_on(bus, time, buffers);
 }
 ```
 
@@ -207,14 +216,24 @@ not show:
   chip may have forgotten the register by then and send a wrong one, so without that field
   the read is `late`. Then ask again: a read of a register can be repeated, unless reading
   it changes something in the chip.
-- **A busy chip and a bad wire.** QEMU's memory is ready at once. And this controller does
-  not notice a data line that is held low: it reads zeros from it.
+- **A busy chip and a bad wire.** QEMU's memory is ready at once, and it has no wires.
+  This controller does not notice by itself that its data line is held low: it reads zeros
+  from it, and a thermometer shows 0 degrees. That is what `wires` is for. With them the
+  line is looked at before each START and after each STOP, and one that stays low is
+  `bus_stuck`. A short that comes and goes in the middle of a transaction is not seen.
 
 A loop that sleeps until the interrupt comes is in
 [another demo](../../../platforms/aarch64-kernel/demo/bus_irq_demo.cpp). Controllers for
 the Pi 5 are in [hal/rp1](../../../hal/rp1/README.md), and for other chips with the same
 block in [hal/designware](../../../hal/designware/README.md). There is none for the buses
 that Linux gives a program (`/dev/i2c-1`).
+
+**A Raspberry Pi Pico 2** has a driver that waits for its bus. `i2c::immediate
+bus(driver);` makes a bus for your tasks out of it, and
+[rp2350's guide](../../../hal/rp2350/USAGE.md#two-tasks-at-once) has a whole program. The
+tasks stay as they are, but nothing else runs during a transaction: 0.12 ms for a register
+of two bytes at 400 kHz. Against that time it is nothing that `read_register` takes a fifth
+more instructions than the bare `transfer`.
 
 ## When it goes wrong
 
@@ -224,9 +243,11 @@ has a text for each to show, and they mean:
 - `nack_address`: nothing at this address, or a chip that is busy.
 - `nack_data`: the chip refused a byte. It has taken those before it.
 - `clock_stretch_timeout`: the chip held the clock for longer than the controller allows.
-- `bus_stuck`: a line is low, and nine clocks did not free it. A chip that was interrupted
-  while it sent does that, and a missing pull-up or a short does it for good.
-- `arbitration_lost`: another controller has won the bus, or a line is held low.
+- `bus_stuck`: a line stays low. A chip that was interrupted while it sent does that, and a
+  missing pull-up or a short does it for good. The Pi 5's controller has tried to free it
+  with nine clocks; the Pi 3's only says it, and only when it was given the wires.
+- `arbitration_lost`: another controller has won the bus, or a line is held low. A Pico 2
+  says this for a short.
 - `timeout`: the transaction did not end in time. With more than 16 bytes on the Pi, it
   can also be your loop that came too late.
 - `late`: your loop came too late for the next step, as above.
@@ -243,8 +264,8 @@ has a text for each to show, and they mean:
 `unsupported` for a clock that the controller cannot make. Some data sheets print the
 address shifted left by one, with the direction bit: their 0xa0 is 0x50 here.
 
-Not every controller can tell all of them apart: the Pi's reports neither a stuck bus nor
-a lost one. After a failed write, read back what matters.
+Not every controller can tell all of them apart: the Pi 3's never says that another one
+won the bus. After a failed write, read back what matters.
 
 ## Testing your program
 
@@ -368,7 +389,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them` breaks
   5: only the comment keeps the order of two lines. Wanted: the wrong order refused by the
   compiler.
-- `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3: whether a chip
+- `{.core_hz = core_hz, .restart_may_become_stop_start = true};` breaks 3: whether a chip
   minds a STOP is said for every chip on the bus at once. Wanted: the field in the chip's
   own configuration.
 - Held by the release check: `vtr/i2c/i2c.hpp device_config`.

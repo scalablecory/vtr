@@ -161,23 +161,23 @@ copied.
 - [x] Hardware RNG as the platform entropy source (`hal/bcm2835/rng.hpp` through
       `random::hardware_source`; `kernel_bcm_raspi3b_qemu`). The BCM2711's RNG200 is
       another block, not modelled by QEMU: phase 15.
-- [x] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card
-      and which serves Wi-Fi.
-      Done: the Arasan SDHCI is `hal/sdhci` (decision 0080: the card on the SDHCI,
-      GPIO 48 to 53 at ALT3, as the `mmc` overlay does), PIO, 32-bit accesses only;
-      `sdhci_test` against a register model (`tests/sim_sdhci.hpp`) with the block
-      contract over it, `sdhci_status_fuzz`; on QEMU raspi3b `rpi_3b_sd_qemu` (the card
-      identified, 337 blocks read and checked, a write read back) and
-      `rpi_3b_no_card_qemu`, and its simulated twin `rpi_3b_sd_sim` (the demo's checks,
-      `demo/sd_check.hpp`, over the register model). Reviewed 2026-12-12 (P13BS-4, 8, 17
-      fixed: "Fixes for the SD/LAN95xx review" below). Moved to 13f's "Carried from 13b"
-      on 2026-12-13 (Claude, under the delegation: no composition needs them):
+- [x] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card and
+      which serves Wi-Fi. Done: the Arasan SDHCI is `hal/sdhci` (decision 0080: the card
+      on the SDHCI, GPIO 48 to 53 at ALT3, as the `mmc` overlay does), PIO, 32-bit
+      accesses only; `sdhci_test` against a register model
+      (`vtr/sdhci/testing/sim_sdhci.hpp`) with the block contract over it,
+      `sdhci_status_fuzz`; on QEMU raspi3b `rpi_3b_sd_qemu` (the card identified, 337
+      blocks read and checked, a write read back) and `rpi_3b_no_card_qemu`, and its
+      simulated twin `rpi_3b_sd_sim` (the demo's checks, `demo/sd_check.hpp`, over the
+      register model). Reviewed 2026-12-12 (P13BS-4, 8, 17 fixed: "Fixes for the
+      SD/LAN95xx review" below). Moved to 13f's "Carried from 13b" on 2026-12-13 (Claude,
+      under the delegation: no composition needs them):
       - [ ] SDHOST (no composition needs it while the card is on the SDHCI);
       - [ ] SDMA and ADMA.
 - [x] DWC2 USB host. Device (gadget) mode for Zero 2 W's OTG port is optional.
       Done: `hal/dwc2` (decision 0070) in buffer DMA mode: control, bulk and interrupt
       transfers, cancellation, port loss, bounce buffers; `dwc2_test` against a register
-      model (`tests/sim_dwc2.hpp`), `kernel_usb_raspi3b_qemu` on QEMU raspi3b,
+      model (`vtr/dwc2/testing/sim_dwc2.hpp`), `kernel_usb_raspi3b_qemu` on QEMU raspi3b,
       `dwc2_channel_fuzz`. Reviewed 2026-12-12 (P13BU-6, 7, 9, 10 fixed: "Fixes for the
       USB/Pi review" below).
       - [ ] Split transactions, isochronous transfers and gadget mode: moved to 13f's
@@ -236,18 +236,18 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       - [ ] speed modes above default speed (CMD6, UHS);
       - [ ] an `sdhci-pci` composition.
 - [x] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
-      transfer interface, written from Microchip's datasheet and databook.
-      Done: `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host
-      controller: bring-up, the address given or the EEPROM's, one frame per transfer,
-      PHY link interrupts; `lan95xx_test` against a function model
-      (`tests/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte packets,
-      `lan95xx_rx_fuzz`; halted endpoints cleared, `stop()`, `idle()` and disconnects.
-      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Selected by the 3B's board build
-      `web_app_rpi_3b_lan` (2026-12-13; the QEMU image stays on CDC-ECM, QEMU has no
-      LAN95xx): `rpi_3b_lan_footprint` (LAN95xx and hub, no CDC-ECM) and its twin
+      transfer interface, written from Microchip's datasheet and databook. Done:
+      `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host controller:
+      bring-up, the address given or the EEPROM's, one frame per transfer, PHY link
+      interrupts; `lan95xx_test` against a function model
+      (`vtr/lan95xx/testing/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte
+      packets, `lan95xx_rx_fuzz`; halted endpoints cleared, `stop()`, `idle()` and
+      disconnects. Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Selected by the 3B's
+      board build `web_app_rpi_3b_lan` (2026-12-13; the QEMU image stays on CDC-ECM, QEMU
+      has no LAN95xx): `rpi_3b_lan_footprint` (LAN95xx and hub, no CDC-ECM) and its twin
       `m1_sim_rpi_3b_lan` (bring-up on hub port 1, fault rows with a cable pull through
-      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages), and recovery after
-      a USB loss (`m1_sim_rpi_3b_lan_usb_loss`, 2026-12-13, under the rpi-3b item).
+      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages), and recovery after a
+      USB loss (`m1_sim_rpi_3b_lan_usb_loss`, 2026-12-13, under the rpi-3b item).
       - [ ] What needs a board, moved to phase 15's "Moved from 13b" item at this
             phase's close: booting it, an independent check of the model, and the
             zero-length packets that rest on the USB rule, not the datasheet (P13BS-5, 7:
@@ -257,15 +257,15 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
 
 Each implements `io::packet_device`, which the native stack runs on.
 
-- [x] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU
-      does not model it. The same driver serves Pi 5 behind RP1 in phase 15. Done on QEMU
+- [x] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU does
+      not model it. The same driver serves Pi 5 behind RP1 in phase 15. Done on QEMU
       (decision 0066, proposed): `hal/cadence` `gem_device` (0.2.0); `cadence_gem_test`
-      (35 cases against `tests/sim_gem.hpp`, a model of QEMU 11.1.4's GEM, the packet
-      contract among them), `cadence_gem_fuzz` (forged write-backs, used bits anywhere,
-      multi-buffer frames, DMA exhaustion), and `kernel_gem_zcu102_qemu` (the packet
-      contract on QEMU's GEM with the PHY in loopback, frames by interrupt). Mutations in
-      `hal/cadence/README.md`. Reviewed 2026-12-12 ("Review of the GEM, PHY and zcu102
-      work" below).
+      (35 cases against `vtr/cadence/testing/sim_gem.hpp`, a model of QEMU 11.1.4's GEM,
+      the packet contract among them), `cadence_gem_fuzz` (forged write-backs, used bits
+      anywhere, multi-buffer frames, DMA exhaustion), and `kernel_gem_zcu102_qemu` (the
+      packet contract on QEMU's GEM with the PHY in loopback, frames by interrupt).
+      Mutations in `hal/cadence/README.md`. Reviewed 2026-12-12 ("Review of the GEM, PHY
+      and zcu102 work" below).
       - [ ] Non-coherent DMA and the transmit clock's rate, hazards in the README for
             the boards: moved to phase 15's "Moved from 13b".
 - [x] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model

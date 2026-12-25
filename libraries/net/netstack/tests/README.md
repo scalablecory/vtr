@@ -94,6 +94,9 @@ IPv6 host from a raw peer:
   from the new address, the groups reported again.
 - SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
   redirects.
+- `set_ipv6_events`: told when an address may be used, is another host's, is removed or
+  runs out, not while it is tentative; one taker at a time, none after it ends; a
+  router's name servers with their lifetime, 0 included.
 - MLD joins, leaves and queries; acceptance rules; a stack without IPv6 ignoring it.
 - UDP: the datagram contract between two IPv6 hosts (`udp6_socket` through an adapter
   whose `local_endpoint()` names the link-local address in place of the unspecified

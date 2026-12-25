@@ -20,6 +20,36 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
+  `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
+  driver's `testing/` now, so the web app's twins include them from there. The network driver
+  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
+  The images of `hello_web` and of the Pi's web app: +0 bytes.
+- **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
+  `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
+  answer in a browser as they do natively, to the bit. No tier runs the preset, and
+  `tools/ci/` is yours. If you want it: in `tools/ci/run.py`, `('wasm', ['-LE', '^long$']),`
+  in `PRESETS`; `'wasm'` in `OUTER` after `'linux-gcc-changed'` and in `LAST_LINE` after
+  `'linux-clang'` (not tried). It takes 6 s cold here and 3 s warm. Without a browser the
+  modules still build and link, and the 4 browser tests are skips; it knows Edge under WSL
+  and Playwright's Chromium shell, and the second was never run. Until then the PC runs it.
+- **An address, a name and a browser in one line each** on the native stack (decision 0248):
+  `net::any_address`, `net::machine_name` (with `find`) and `net::service_browser` in
+  `net-config`, and a whole simulated network for tests, `net-config-testing`. For you, when
+  you are there:
+  - `stack::set_ipv6_events` tells when an IPv6 address becomes usable or goes, so
+    `web_host`'s `native_ipv6` need not look once per `watch_period`. It costs `hello_web` 64
+    bytes on kvm-x86_64; the README's image size is yours to measure.
+  - IPv4 has no such event: a name looks at the machine's address each second.
+  - The native `receive_from` with an empty lease takes the datagram and says success.
+  - `web_host` has copies of its own of what `net-config` holds for link-local addresses.
+- **`vtr::kept`, one value that outlives a power cut** (decision 0245), on any block device
+  or flash: `kept::value<settings>(disk, {.at = 2048, .name = "thermostat"})`, `load_or`,
+  `save`, `claim`. Not for a real drive yet: the format on blocks is about to change (its
+  README, "Known hazards"). The CRC-32 is in `vtr/core/crc32.hpp` now, and `partition`'s header still
+  gives the same names. An empty card slot answers `not_connected`, no longer `unsupported`.
+- **Examples with a script on emulated ARM**: a `DRIVER` gets the program as one word there
+  too (`cmake/vtr.cmake`), so `sys.argv[1]` is always the program.
 - **Certificates in one call** (decision 0242, now whole): `x509::read_pem`,
   `x509::system_anchors()` from the new `x509-linux` and `x509-windows` (`x509-system` in
   CMake), `x509_crypto::verify_chain_for(host, sent, trusted, now)`, `signed_by`, and
@@ -31,8 +61,15 @@ Since a596484f9:
   `new-library`: a new header's example is the first program built with it, and a new public
   template gets a line in a freestanding probe in the same commit. For the worker file: the
   cheap checks that can change a header (compiled alone, the 32-bit images, `ci.sh deps`)
-  come before the mutation run, and `git status --ignored` before the hand-over. For
-  `tests.md`: a test that uses today's clock names the date on which it ends.
+  come before the mutation run, and `git status --ignored` before the hand-over; main is
+  fetched and merged once more directly before the closing gate; a decision record's promises
+  are read against the diff before its Evidence is written; an old mutation entry is run
+  again when its function or its killing test changed in behaviour, not for a comment. For
+  `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
+  start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
+  mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
+  empty until its loop has been read. For `new-library`: `gate NAME --only release` on the
+  skeleton, before the tests.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
   `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are

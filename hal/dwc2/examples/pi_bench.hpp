@@ -2,12 +2,11 @@
 // the board's hub on it, whose sockets take the models of devices. Time is simulated.
 #pragma once
 
-#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it
-
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/dwc2/splits.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp> // the model: only a bench needs it
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>

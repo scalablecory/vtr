@@ -6,8 +6,9 @@ Names: target `vtr::mdns`, include `<vtr/mdns/...>`, namespace `vtr::mdns`.
 
 A Multicast DNS responder (RFC 6762) for one host name, `<name>.local`, and up to 8
 service instances under it (DNS-SD, RFC 6763), for a machine whose network stack is in the
-program or that has a UDP socket on port 5353. It advertises; it does not look names or
-services up. [USAGE.md](USAGE.md) shows it in use.
+program or that has a UDP socket on port 5353. And a table that follows who else offers a
+service, `browse_table`, for whoever has such a socket. [USAGE.md](USAGE.md) shows the
+responder in use.
 
 - Generic over any `io::datagram_socket` bound to port 5353 and any `io::timer_service`:
   the same code runs over the native stack's UDP and over an io_uring socket.
@@ -23,10 +24,17 @@ API:
   `message_size`, `run`, `hostname`, `instance_name`, `current`, `stats`,
   `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
   `address_change`, `responder_stats`.
+- `vtr/mdns/browse.hpp`: `mdns::browse_table<Memory>`: `heard`, `write_question`,
+  `take_news`, `next_due`, `each`, `stats`; `browse_config`, `service_news`,
+  `service_change`, `browse_stats`.
 - `vtr/mdns/names.hpp`: `valid_hostname`, `valid_service_type`, `valid_txt`.
+- `vtr/mdns/text_error.hpp`: `text_error`, what is wrong with a name or a service.
+- `vtr/mdns/answer.hpp`: `address_in`, the answer to a question for one host's address.
+- `vtr/mdns/trouble.hpp`: `trouble`, why a machine has no name.
+- On the native stack `net-config` makes one object of these.
 - The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library.
 
-Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz` and by `dns_message_fuzz` of the `dns` library.
+Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz`, by `mdns_browse_fuzz` and by `dns_message_fuzz` of the `dns` library.
 Footprint gate: `mdns_footprint`
 Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.md`, `rfc1035.md`.
 
@@ -41,6 +49,12 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
 - `include/vtr/mdns/detail/split_writer.hpp`: one message as several datagrams.
 - `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of
   a received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
+- `include/vtr/mdns/browse.hpp`: `browse_table` and what it tells, declared with their
+  contracts; `include/vtr/mdns/detail/browse_impl.hpp`: the bodies.
+- `include/vtr/mdns/detail/shown_text.hpp`: a stranger's name as text that is safe to show.
+- `include/vtr/mdns/text_error.hpp`: the codes for a name or service that is not allowed.
+- `include/vtr/mdns/answer.hpp`: `address_in`, and which addresses a host can have.
+- `include/vtr/mdns/trouble.hpp`: `trouble` and its words.
 
 ## Ownership, cancellation, allocation
 
@@ -103,6 +117,33 @@ sent.
   responses that do not answer our QU probe of the last 2 s, and, with `config::on_link`,
   unicast messages from off the subnet. Records of another class and addresses of the
   wrong size are no conflict.
+
+### Following a service
+
+`browse_table` has no socket, timer or task: it is given messages and the time, and says
+what to send, what is new and when to look again. A responder's observer with
+`heard(message, from)` gives it the messages, since port 5353 can be bound once.
+
+- It asks for its type after 20 to 120 ms, a second later, then after twice the pause each
+  time up to an hour (5.2), with what it knows as known answers (7.1), in several messages
+  when one is too small (7.2). It does not ask what another host has just asked (7.3).
+- A record that lives a minute or longer is asked for again at 80, 85, 90 and 95 % of its
+  life, one of ten seconds or longer once, a shorter one never. A part that is missing is
+  asked for after a second, then after twice the pause each time, up to an hour.
+- A service is told of once it is whole: name, host, port and IPv4 address. A goodbye
+  counts after a second (10.1). Another host, port or address replaces the one known only
+  with the cache-flush bit, and only when that is older than a second (10.2).
+- Each service takes one block of 496 bytes from `Memory`, the frame pool unless the
+  program names another; all go back with the table. At most `browse_config::most` are
+  kept, 32 by default, half of them from one source address. When all are taken, the one
+  that has been incomplete the longest goes, but no whole one, and none whose end the
+  program has yet to hear of. `stats()` counts what found no place.
+- Questions about incomplete services go out six a second at most, whatever comes.
+- In `name` and `host` a question mark stands for each character that would steer a
+  display (controls, ends of lines, changes of the direction of writing) and each byte
+  that is not UTF-8. `label()` has the name as it was sent.
+- The constructor throws `invalid_argument` (`text_error::service_type`) for a type that is
+  none. Nothing else throws: what comes from the network is counted or passed over.
 
 ### Both address families
 
@@ -188,7 +229,10 @@ constructor and `set_services` do not throw.
 
 ## Not supported
 
-- A record cache and browsing: the responder advertises, it does not look services up.
+- A cache of any other record than those of the services that a `browse_table` follows.
+- In `browse_table`: IPv6 addresses (a service on a host without an IPv4 one is never
+  whole), the TXT record, more than one address for a host, and a flush of what stays
+  silent before its records run out (RFC 6762 10.4, 10.5, both MAY).
 - The configured name again after a rename: `name-2` stays for the responder's life.
 - DNS-SD subtypes and unicast DNS domains, multiple host names or interfaces.
 - More than 8 services; more than 4 IPv6 addresses (the rest are not announced).
@@ -210,12 +254,18 @@ constructor and `set_services` do not throw.
   renames of instances.
 - `mdns_split_test`: eight services that no packet holds, over both families, to a
   neighbor that does not reassemble.
+- `mdns_browse_test`: `browse_table` with time as a number: when it asks, what it tells,
+  floods, no memory, hostile names, cut messages; and `address_in` (35 cases).
+- `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
+  service on the simulated network (2 cases).
 - The examples run on the simulated network, each against its expected output.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
   and `dig` find the service and the name on the native stack and on io_uring sockets.
 - `mdns_responder_fuzz` (`fuzz/responder_fuzz.cpp`) drives the responder's `handle()` with
   two services, IPv4 or dual stack, over time, from the seeds in `fuzz/corpus/`; the codec
-  is fuzzed in `dns`.
+  is fuzzed in `dns`. `mdns_browse_fuzz` (`fuzz/browse_fuzz.cpp`, seeds in
+  `fuzz/browse_corpus/`) holds a `browse_table` to its places and to readable questions, and
+  reads each message with `address_in`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
   `tests/mutations.json`, without the DNS-SD logic's (`tests/README.md` says what was
   lost).

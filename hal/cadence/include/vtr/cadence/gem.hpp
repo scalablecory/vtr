@@ -129,6 +129,18 @@ struct gem_config {
   // divider (gem_mdc_divider; a rate past 540 MHz is bad_config). 0: the divider is kept
   // as found (QEMU does not model MDC; on a board, firmware may have set it).
   std::uint32_t pclk_hz = 0;
+
+  // Whether both rings have a size that the controller can have, and the clock a divider;
+  // `init` answers bad_config otherwise.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return ring_possible(rx_ring) && ring_possible(tx_ring) &&
+           (pclk_hz == 0 || gem_mdc_divider(pclk_hz) >= 0);
+  }
+
+private:
+  static constexpr bool ring_possible(std::uint16_t size) noexcept {
+    return size >= gem_min_ring && size <= gem_max_ring;
+  }
 };
 
 struct gem_stats {
@@ -156,6 +168,25 @@ enum class gem_init_error : std::uint8_t {
   no_mac,      // no station address (zero or multicast)
   no_buffers,  // the pool could not fill the receive ring
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(gem_init_error why) noexcept {
+  switch (why) {
+  case gem_init_error::bad_config:
+    return "a ring's size or the clock is not one that this controller can have";
+  case gem_init_error::no_memory:
+    return "the memory for the rings is too small, not on a multiple of 64, or out of the "
+           "controller's reach";
+  case gem_init_error::not_gem:
+    return "no network controller of this kind is at this address, or an older one";
+  case gem_init_error::unsupported:
+    return "a variant of the network controller that the driver does not know";
+  case gem_init_error::no_mac:
+    return "the network controller has no address: the program has to give one";
+  case gem_init_error::no_buffers:
+    return "there are too few buffers, or they are smaller than 2048 bytes";
+  }
+  return "unknown error";
+}
 
 namespace detail {
 inline void store32(std::byte* p, std::uint32_t v) noexcept {
@@ -306,9 +337,6 @@ public:
   };
 
 private:
-  static constexpr bool valid_ring(std::uint16_t n) noexcept {
-    return n >= gem_min_ring && n <= gem_max_ring;
-  }
   static constexpr std::uint16_t next(std::uint16_t i, std::uint16_t n) noexcept {
     return static_cast<std::uint16_t>(i + 1 == n ? 0 : i + 1);
   }

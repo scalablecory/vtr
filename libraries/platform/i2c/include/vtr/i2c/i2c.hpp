@@ -32,8 +32,9 @@
 //   clock_stretch_timeout   a target held SCL low longer than the controller's bound; the
 //                           controller sent STOP if the bus let it
 //   bus_stuck               SDA or SCL was low before START, and the controller's
-//                           recovery (nine clocks, then STOP) did not free it; nothing
-//                           was sent
+//                           recovery (nine clocks, then STOP), where it has one, did not
+//                           free it: nothing was sent. Or it was low after the STOP, on a
+//                           controller that looks: what was read is not to be trusted
 //   timeout, fault          the controller's own bound expired, or it failed
 //   late                    the program polled the bus too late to go on, so a repeated START
 //                           would have been a STOP and a START, and what followed another
@@ -74,7 +75,7 @@ enum class error : std::uint8_t {
   nack_data,             // a written byte was not acknowledged
   arbitration_lost,      // another controller won the bus
   clock_stretch_timeout, // a target held SCL low past the controller's bound
-  bus_stuck,             // a line held low that recovery did not free
+  bus_stuck,             // a line that stays low, before START or after STOP
   late,                  // poll() came too late for a repeated START
   timed_out,             // the program's own limit passed (io::within)
 };

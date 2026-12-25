@@ -1,14 +1,14 @@
 // The twin's host for the UEFI images (uefi.cpp): virtio-net over its device model (with
 // event indexes, checksum offload and segmentation offload negotiated, the large frames
 // from the image's pool) or, built with VTR_WEB_APP_SIM_E1000E or VTR_WEB_APP_SIM_IGB, the
-// Intel driver of the image of that name over its register model (hal/e1000/tests/
+// Intel driver of the image of that name over its register model (vtr/e1000/testing/
 // sim_nic.hpp), without segmentation offload (the driver offers none) or checksum
 // vouching. board_nic.cpp holds the definitions.
 #pragma once
 
 #if defined(VTR_WEB_APP_SIM_E1000E) || defined(VTR_WEB_APP_SIM_IGB)
 #define VTR_WEB_APP_SIM_INTEL 1
-#include "sim_nic.hpp"
+#include <vtr/e1000/testing/sim_nic.hpp>
 #else
 #include "sim_device.hpp"
 

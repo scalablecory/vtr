@@ -464,29 +464,14 @@ the drive's queue: when others fill the queue meanwhile, it throws too.
 
 ## When it goes wrong
 
-`init` returns what is wrong. To a person, that comes down to a few things:
+`init` returns what is wrong, as a value of `nvme::init_error`, and `describe` says it in
+words for the person who runs the program:
 
 <!-- example: examples/nvme_faults.cpp#why -->
 ```cpp
-const char* why(nvme::init_error e) {
-  using enum nvme::init_error;
-  switch (e) {
-  case absent:
-    return "nobody answers at its registers";
-  case disable_timeout:
-  case ready_timeout:
-  case admin_timeout:
-    return "it does not answer in time";
-  case controller_fatal:
-  case admin_failed:
-    return "it reports a failure of its own";
-  case no_namespace:
-    return "there is no storage on it, or not under this number";
-  case no_memory:
-    return "the memory is too small, not on a multiple of 4096, or out of the drive's reach";
-  default:
-    return "this driver does not know how to work with it";
-  }
+if (const auto started = on.start(); !started) {
+  std::printf("does not start: %s\n", describe(started.error()));
+  return;
 }
 ```
 
@@ -569,8 +554,8 @@ worn:        I/O failure, after 0 s
 locked:      read-only, after 0 s
 silent:      closed, after 30 s
 broken:      I/O failure, after 0 s
-dead:        does not start: it does not answer in time
-gone:        does not start: nobody answers at its registers
+dead:        does not start: the drive does not get ready in time: does it need longer after a power cut?
+gone:        does not start: no drive answers at its registers
 ```
 
 After `shutdown` the buffers are yours again, also when the drive does not react to it:
@@ -637,8 +622,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
   breaks 1: a program that has bytes and a place for them needs a `save` of its own.
   Wanted: `co_await disk.write_blocks(place, bytes, block_write::fua)`.
-- `return "it does not answer in time";` breaks 2: the errors of `init` have names and no
-  text. Wanted: `describe(started.error())`.
 - `disk.shutdown();` breaks 4: a request has no time limit, and `init` counts reads of a
   register, not seconds, though the drive says how long it may take. Wanted: a clock in
   `init`, and `{.time_limit = seconds(30)}`.
@@ -650,7 +633,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
   breaks 1: eight at a time is eight times the same line. Wanted:
   `co_await block::load(disk, first, into)`.
-- `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks 5:
-  the model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/nvme/testing/sim_controller.hpp>`.
-- Held by the release check: `vtr/nvme/nvme.hpp config`.

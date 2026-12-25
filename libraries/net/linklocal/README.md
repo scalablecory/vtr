@@ -9,8 +9,8 @@ address in 169.254/16, checks it with ARP probes, claims it and claims another w
 loses it. A sans-I/O engine and a coroutine driver over a timer service and a host that
 probes and configures; it names no stack, and the native stack's side is netstack's
 `net::link_local_host_adapter`. When to start and stop it (no lease for a while, a lease
-arriving) is the host's policy: the web hosts' `web::link_local` option, or the class of
-the guide. [USAGE.md](USAGE.md) shows it in use, alone and beside `dhcp`.
+arriving) is the host's policy: `net-config`'s `any_address`, which joins it with `dhcp`,
+or the web hosts' `web::link_local` option. [USAGE.md](USAGE.md) shows it in use.
 
 - The first candidate is a hash of the MAC, the same at every start; later ones come
   from a generator keyed by the MAC and an entropy key.
@@ -71,7 +71,7 @@ count begins anew after an address that was held for that long.
   hosts that had one address before their networks were joined can still both keep it for
   long.
 - **A DHCP client beside the agent needs a host of its own.** It shares the probe series
-  (below) and declares `broadcast_replies()`: the guide's `any_address.hpp` has one.
+  (below) and declares `broadcast_replies()`: `net-config`'s `any_address` has one.
 - **One probe series for two.** The stack has one, which a DHCP client and the agent share
   through `net::probe_series` (decision 0112 item 7): a DHCP probe replaces the agent's
   series, the agent waits until the client's ends and probes the same candidate again from

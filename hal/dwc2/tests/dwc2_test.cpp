@@ -5,14 +5,14 @@
 // errors, DMA refusals, channel exhaustion and shutdown with transfers in flight. Every
 // fixture checks on destruction that the model saw no access the hardware would refuse,
 // no broken device rule and no toggle out of step, and that every mapping was given back.
-#include "sim_dwc2.hpp"
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
@@ -195,6 +195,11 @@ struct ecm_fixture : fixture {
 };
 
 // --- initialization ------------------------------------------------------------------------
+
+TEST_CASE("dwc2: each error of init has words") {
+  using dwc2::init_error;
+  CHECK_EQ(testing::error_text_fault(init_error::no_device, init_error::no_memory), "");
+}
 
 TEST_CASE("dwc2: init brings the core up as a host with DMA and its interrupts") {
   fixture f;

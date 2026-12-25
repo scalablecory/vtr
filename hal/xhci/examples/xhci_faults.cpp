@@ -4,24 +4,6 @@
 
 #include <print>
 
-// guide: why
-const char* why(vtr::xhci::init_error error) {
-  switch (error) {
-  case vtr::xhci::init_error::no_device:
-    return "no xHCI controller at this address";
-  case vtr::xhci::init_error::unsupported:
-    return "a controller without 4 KiB pages";
-  case vtr::xhci::init_error::reset_timeout:
-    return "it does not come out of its reset";
-  case vtr::xhci::init_error::halt_timeout:
-    return "it does not stop, or does not start";
-  case vtr::xhci::init_error::no_memory:
-    return "no memory, or none that the controller can reach";
-  }
-  return "";
-}
-// guide: end
-
 int main() {
   static bench on;
   vtr::usb::testing::keyboard_model keyboard;
@@ -30,7 +12,7 @@ int main() {
   // guide: start
   const auto start = [] {
     const auto started = on.start();
-    std::println("{}", started ? "started" : why(started.error()));
+    std::println("{}", started ? "started" : describe(started.error()));
   };
   on.chip.cnr_sticks = true; // a chip that never gets ready
   start();

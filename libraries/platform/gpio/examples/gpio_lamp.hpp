@@ -1,5 +1,6 @@
 // A push button that switches a lamp on and off. gpio_lamp.cpp runs it on simulated pins,
-// gpio_pi.cpp on a Raspberry Pi's.
+// gpio_pi.cpp on a Raspberry Pi's. Mirrored in hal/rp2350/examples/rp2350_house.hpp: change
+// both.
 #pragma once
 
 #include <vtr/coro/task.hpp>

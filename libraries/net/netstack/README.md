@@ -182,18 +182,20 @@ reach no socket (RFC 4291 2.5.2, 2.5.3). `add_ipv6_address`, `ipv6_addresses`,
 `ipv6_link_local`, `ipv6_source_for` (RFC 6724 for one interface; no link-local source for
 a destination beyond the link, so a send there before a global address exists throws
 `invalid_argument` (`address_unavailable`)), `join_group6`/`leave_group6`,
-`ipv6_neighbors`, `ipv6_routers` and `ipv6_stats` are the API. UDP: `udp6_bind` gives a
-dual-stack `udp6_socket` (`endpoint_type = io::ipv6_endpoint`): IPv6 datagrams and IPv4
-ones on its port, the IPv4 ones reported mapped, a mapped destination sent over IPv4; the
-port is taken from both families. A queued IPv6 datagram keeps its addresses in its
-lease's headroom and a slot its family in padding, so IPv4 sockets and queues are no
-larger. The checksum is mandatory (a zero one is dropped) and computed in software even
-with offload. A datagram for no socket draws port unreachable; ICMPv6 errors follow RFC
-4443 2.4 (none to groups, errors or unspecified sources) under the IPv4 errors' token
-bucket; a malformed extension chain draws a parameter problem. TCP: `tcp6_listen` gives a
-dual-stack `tcp6_listener` (IPv4 clients seen mapped; the port taken from both families)
-and `tcp6_connect` a `tcp6_stream` (to a mapped address over IPv4); the stream is a
-`tcp_stream` with IPv6 endpoints. An IPv6 connection is an ordinary slot flagged in
+`ipv6_neighbors`, `ipv6_routers` and `ipv6_stats` are the API. `set_ipv6_events` tells one
+taker when an address becomes usable, proves to be another host's, or goes, and which name
+servers a router advertises (RFC 8106), which the stack itself does not keep. UDP:
+`udp6_bind` gives a dual-stack `udp6_socket` (`endpoint_type = io::ipv6_endpoint`): IPv6
+datagrams and IPv4 ones on its port, the IPv4 ones reported mapped, a mapped destination
+sent over IPv4; the port is taken from both families. A queued IPv6 datagram keeps its
+addresses in its lease's headroom and a slot its family in padding, so IPv4 sockets and
+queues are no larger. The checksum is mandatory (a zero one is dropped) and computed in
+software even with offload. A datagram for no socket draws port unreachable; ICMPv6 errors
+follow RFC 4443 2.4 (none to groups, errors or unspecified sources) under the IPv4 errors'
+token bucket; a malformed extension chain draws a parameter problem. TCP: `tcp6_listen`
+gives a dual-stack `tcp6_listener` (IPv4 clients seen mapped; the port taken from both
+families) and `tcp6_connect` a `tcp6_stream` (to a mapped address over IPv4); the stream
+is a `tcp_stream` with IPv6 endpoints. An IPv6 connection is an ordinary slot flagged in
 padding, its addresses in the IPv6 tables beside the slots, found through the same 4-tuple
 index as IPv4 connections (keyed by a hash of the IPv6 four-tuple; each slot keeps its
 home bucket, so removal hashes neither family); its ISN and timestamp offset hash the IPv6
@@ -243,7 +245,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_reports.hpp`: `udp_error`, `udp6_error`, `router_flags6` and
-  `echo_reply`, what the stack reports as plain values (`stack.hpp` includes it).
+  `echo_reply`, what the stack reports as plain values, and `ipv6_events`, whom it tells
+  of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks);

@@ -1,11 +1,10 @@
 // lan95xx: the driver over usb::testing::sim_host with the LAN95xx function model
 // (sim_lan95xx.hpp), which records every request the device would not accept.
-#include "sim_lan95xx.hpp"
-
 #include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>

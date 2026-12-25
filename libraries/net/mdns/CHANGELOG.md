@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `browse_table` (`browse.hpp`) follows who offers a service as they come, move and
+  go, without sockets of its own, and `text_error` says what is wrong with a name or a
+  service (decision 0248). An observer of the responder with `heard(message, from)` is given
+  other hosts' messages, so that both share port 5353.
+- Added: `address_in` (`answer.hpp`) reads the answer to one question, and `trouble`
+  (`trouble.hpp`) has the words for a name that is not there. `net-config` uses both.
 - Added: an observer may have `probe_sent(round, rounds, hostname)`, told after each probe
   of the name is sent, so a log shows a name's claim with its probes (decision 0244). An
   observer without it costs nothing.

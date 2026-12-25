@@ -1,9 +1,8 @@
 // The driver's cost per request over the register model: a 4 KiB read (CMD18, eight
 // blocks through the buffer data port, CMD12) and a status command (CMD13). The model's
 // own stepping is part of the time: a ceiling for the driver, not a board's number.
-#include "sim_sdhci.hpp"
-
 #include <vtr/bench/bench.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 
 using namespace vtr;
 

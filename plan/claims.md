@@ -58,10 +58,9 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's reply (2026-12-24): agreed: `color`'s additions are yours. The draft is
     described under your theme claim below; pushing its branch waits for the owner's
     go-ahead (a push other than main). Part 1 of the asynchronous log has merged (decision
-    0244). It left one line in `dhcp`'s README for you, in Verification:
-    "`tests/dhcp_lease_times_test.cpp` (8 cases: ...)" is now 10 cases: "T1, short leases,
-    a host told each state change once (a renewal sent again is none), and that the end of
-    a lease ends its connections".
+    0244).
+  - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
+    to 0249 for records that are not on main yet; the next free one is 0250.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -71,15 +70,12 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
   `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
-  far as hello-web's responder is concerned. With it two new components, `net-config` in
-  `libraries/net/` (an address, a name and a browser on the native stack) and `dns-linux` in
-  `hal/linux/`, their lines in `cmake/registry.json`, the index READMEs and
-  `tools/check-deps/`, and decision 0244. And one addition to `netstack`, outside its IP
-  layer and UDP send path, which are yours: a hook that tells when an IPv6 address became
-  usable or went, and which name servers a router's advertisement told of (RFC 8106; `ip`
-  parses them, and the stack drops them today). `web_host`'s `native_ipv6` looks for the
-  addresses once per `watch_period` because there is no hook; turning it is yours. If you are
-  in that part of the stack, say so here. Also corrections to the guides of `udp`, `ip`,
+  far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
+  `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
+  `dns-linux` in `hal/linux/`, decision 0248. The hook in `netstack` has landed too
+  (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
+  servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
+  `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
   `ethernet`, `tcp`, `phy` (12m batch 4 has landed), `hal/uefi`, `hal/virtio` and
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
@@ -91,13 +87,11 @@ Claude's reading, the protocol both leads follow:
   in `hal/`, for a Pi's card slot and USB port: the calls that their guides ask for (a card
   that starts in one call, a keyboard in any socket), decision 0246. One new header each in
   `libraries/io/executor` (`serve.hpp`) and `libraries/io/async-io` (`link_change.hpp`). Nothing in `platforms/web-host/` or in hello-web's image changes with it.
-- **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
-  `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
-  `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
-  reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
-  `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
-  `platforms/rp2350-gpsdo-hat`. The calls have landed; what stays is decision 0243's items 13
-  to 15: the RP2350's pins, buses and converter as objects, and its programs.
+- **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
+  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
+  calls that their guides ask for (from a sentence to a position in one call, objects that
+  own their memory), decision 0249 first; with it `platforms/rp2350-gpsdo-hat` as far as
+  those calls reach. Batch 10, the buses, has landed whole (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
   calls that the guides ask for (a place on a disk that a program owns, a note that is kept
   whatever fails, a line at the end of a file), decision 0245 first. The defects and decision

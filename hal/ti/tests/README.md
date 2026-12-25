@@ -14,3 +14,7 @@
   Data_Ready clearing, an earlier result not taken for the new one, three sensors on one
   bus.
 - Bus errors from every operation, and no spin on a failing bus.
+
+`ti_tasks_test` has no driver of this library in it. It puts the two models on the simulated
+controllers of `serial-bus`, those under `i2c::immediate` and `spi::immediate`, and lets a
+task read a temperature, meet a sensor that is unplugged, and set one DAC of two.

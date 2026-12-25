@@ -21,10 +21,10 @@ the test that proves it.
 - `interoperability/`: differential tests against independent implementations.
   `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
   `tcp_differential_netns`, in a network namespace): the M1 feature set, and timestamps
-  and PAWS, SACK and D-SACK, ECN; each scenario over IPv4 and IPv6.
-  `fat_exfat_format.cpp` (`fat_exfat_format_test`) formats a device with `fat` or `exfat`
-  over a volume of either, whole and cut at each write, and mounts what is left with both,
-  before and after a repair: one finds a volume at most, the old one whole or an empty one.
+  and PAWS, SACK and D-SACK, ECN; each scenario over IPv4 and IPv6. `fat_exfat_format.cpp`
+  (`fat_exfat_format_test`) formats a device with `fat` or `exfat` over a volume of
+  either, whole and cut at each write, and mounts what is left with both, before and after
+  a repair: one finds a volume at most, the old one whole or an empty one.
   `whose_disk.cpp` (`whose_disk_test`) puts a partition table of either kind, a FAT volume
   and an exFAT volume over each other and over a blank disk, whole and cut at each write,
   and asks every reader: the new owner alone finds the disk, or after a cut at most one.
@@ -46,15 +46,22 @@ the test that proves it.
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are
   registered with the compositions themselves.
-- `windows/`: the layers above the sockets over Windows' completion port (`hal/windows/iocp`),
-  their sources as they are. `include/` gives the names of `vtr::uring` to `vtr::iocp`, so
-  the HTTP client, the HTTPS examples (HTTP/1.1 and HTTP/2) and QUIC's `hq.cpp` compile for
-  Windows without an edit and run their `--self-test`, and
-  `integration/http_failure_test.cpp` compiles and runs there too.
+- `windows/`: the layers above the sockets over Windows' completion port
+  (`hal/windows/iocp`), their sources as they are. `include/` gives the names of
+  `vtr::uring` to `vtr::iocp`, so the HTTP client, the HTTPS examples (HTTP/1.1 and
+  HTTP/2) and QUIC's `hq.cpp` compile for Windows without an edit and run their
+  `--self-test`, and `integration/http_failure_test.cpp` compiles and runs there too.
   `layers_test.cpp` (`iocp_layers_test`, 9 cases) runs DNS, NTP and DHCP, and
-  `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of port
-  unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
+  `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of
+  port unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
   (`windows_loop_bench`) measures an idle pass of the event loop over the port.
+- `wasm/`: `answers.cpp` prints digests of what `fmath`, `color`, `charconv` and `theme`
+  answer for thousands of inputs, and the colors of one theme. Each hosted Linux preset
+  runs it as a program (`wasm_answers_native_runs`) and the preset `wasm` in a headless
+  browser (`wasm_answers_test`), both against `answers.txt`, so all of them agree bit for
+  bit. After a change that is meant to change an answer, write the file anew with
+  `tools/usage/run_example.py --write tests/wasm/answers.txt --` and the built program,
+  and look at which lines differ.
 
 A new kind of cross-library test gets its directory here when its first test is written.
 

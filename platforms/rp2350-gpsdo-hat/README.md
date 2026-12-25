@@ -38,6 +38,14 @@ Each second (`firmware::end_second`), after the receiver's report of the second'
 has booted (interfaces.md's rule), both DACs at the stored centre, both AS6500s configured
 and RSTIDX released, the TMP117s converting once a second. A device that does not answer is
 retried each second; the loop runs once the OCXO is on and the converters are indexed.
+Results from before the common RSTIDX release are dropped, and counted as unpaired.
+
+A converter whose supply alone failed comes back without its settings, and says nothing. So
+at a second's end `firmware` asks each converter that gave no result in the whole second
+(`as6500`'s `check()`, one transfer). One without its settings is configured again at once,
+RSTIDX is released again for both, and `converter_restarts` counts it: it costs the second
+in which it happened. One that does not answer is `converter_absent`, once a second; the
+other one goes on. One that only has no edges is left alone.
 
 The L8 findings it applies (`config.hpp`, `measurement.hpp`):
 - the CUSUM threshold is 15, not gpsdo's default 8 (about nine false steps a day at 1 Hz);
@@ -107,10 +115,11 @@ static constructor.
 
 ## Verification
 
-`gpsdo_hat_twin_test` (linux-gcc, about 7 minutes) runs the composition on its twin from
+`gpsdo_hat_twin_test` (linux-gcc, 7 seconds) runs the composition on its twin from
 power-on, each scenario its own seed, against L8's bounds: acquisition to lock, 4 hours
-locked, a 2-hour GNSS outage, a receiver time jump, a stuck then an empty converter, an
-OCXO frequency step and a DAC write cut short on the bus. The measured figures are in
+locked, a 2-hour GNSS outage, a receiver time jump, a stuck then an empty converter, one
+that lost its settings and one that is not there, an OCXO frequency step and a DAC write
+cut short on the bus. The measured figures are in
 `tests/README.md`; the mutation specs are in `tests/mutations.json`, and one surviving
 mutant (the ratio learned in every mode) is in `tests/README.md`.
 `gpsdo_hat_byte_ring_test`: the frames to the Pi stay in order through a full FIFO.

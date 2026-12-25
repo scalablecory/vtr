@@ -7,11 +7,11 @@
 // Input: two bytes, the window's size in dwords (14 bits, little-endian), then the window's
 // contents from offset 0 (what the input does not reach is zero).
 #include "caps_model.hpp"
-#include "sim_xhci.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <vtr/xhci/testing/sim_xhci.hpp>
 #include <vtr/xhci/xhci.hpp>
 
 using namespace vtr;

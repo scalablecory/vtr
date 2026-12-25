@@ -3,4 +3,4 @@
  7 s: the cable is in
 12 s: the card is gone
 the card fails after 255 frames: I/O failure
-does not start: it does not answer in time
+does not start: the card does not come out of its reset

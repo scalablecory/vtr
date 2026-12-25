@@ -193,12 +193,13 @@ addresses no host may have, a stored address, stops, reruns and `start_over`),
 `tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's return, a lost address or an empty
 pool at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
 waits for an answer, each frame refused, a stranger's replies, a year),
-`tests/dhcp_lease_times_test.cpp` (8 cases: T1, short leases, and that the end of a lease
-ends its connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware
-address). `dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz`
-fuzzes the parser and a build and parse round trip. The examples run on the simulated
-network, each against its expected output. The TAP integration test in `examples/web-app`
-takes a lease from dnsmasq. The mutation spec is `tests/mutations.json`.
+`tests/dhcp_lease_times_test.cpp` (10 cases: T1, short leases, a host told each state
+change once, a renewal sent again being none, and that the end of a lease ends its
+connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware address).
+`dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz` fuzzes the
+parser and a build and parse round trip. The examples run on the simulated network, each
+against its expected output. The TAP integration test in `examples/web-app` takes a lease
+from dnsmasq. The mutation spec is `tests/mutations.json`.
 
 ## Benchmarks
 

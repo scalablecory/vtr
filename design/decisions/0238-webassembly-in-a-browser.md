@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12o
-- Governs: `cmake/`, hal/wasm/, tools/browser/ (the last two do not exist yet)
+- Governs: `CMakeLists.txt`, `cmake/`, `hal/wasm/`, `tools/browser/`, `tests/wasm/`
 
 ## Context
 The theme studio (phase 12o) is a static page that runs `vtr::theme` in the browser, so
@@ -53,24 +53,32 @@ the page may load. Nothing may be installed, and the runtime has no third-party 
   tree, beside the toolchain file.
 - **3. Exceptions**: on, by `-fwasm-exceptions`. `cxxabi` serves them with a small part
   for WebAssembly in place of `unwind`, whose work the engine does. A module in which
-  nothing throws does not carry it.
-- **4. Host layer**: hal/wasm, kind `machine`. It has the entry points that a module
+  nothing throws does not carry it. This part is built last, by itself, since the studio
+  throws nothing. Until it is there, a module that throws or catches does not link: it
+  calls a function that nothing defines, whose name is the reason
+  (`hal/wasm/src/no_exceptions.cpp`). The alternative, a stand-in that panics, would show
+  the fault to whoever opens the page and not to whoever builds it.
+- **4. Host layer**: `hal/wasm`, kind `machine`. It has the entry points that a module
   needs (`memcpy` and its like, as each board's runtime has them), the buffer that text
   crosses in, and one import: the function that gets a panic's message before the
   module stops. Time, storage and drawing stay with the page's JavaScript; the module gets
   them as arguments. A second program may need more, and adds it then.
-- **5. Preset**: `wasm`, with a toolchain file, as every other target.
-  `-ffp-contract=off` as everywhere, so the colors are those of the native library, bit
-  for bit; a test compares them.
+- **5. Preset**: `wasm`, with a toolchain file, as every other target. `-ffp-contract=off`
+  as everywhere, so the colors are those of the native library, bit for bit.
+  `tests/wasm/answers.txt` holds what the libraries answer; the native program and the
+  module in a browser are each compared with it. The alternative, a native build within
+  the preset `wasm`, needs a second toolchain in one CMake build and shows no difference
+  between two native compilers.
 - **6. What a page loads**: its own files, by relative addresses. No request to another
   site, no storage, no cookie. It works from any static server; the content policy in the
   page says the same to the browser.
-- **7. Tests**: a runner in tools/browser/ serves the files on localhost, opens them in a
-  headless browser with a profile of its own that it deletes, and reads the result. It
+- **7. Tests**: a runner in `tools/browser/` serves the files on localhost, opens them in
+  a headless browser with a profile of its own that it deletes, and reads the result. It
   ends what it started. Without a browser the test says SKIP and why; that is not a pass.
 - **8. Not a new platform for everything**: only the libraries that a page uses are
-  promised to build for it (`core`, `fmath`, `charconv`, `color`, `theme`). The executor,
-  the network stack and the drivers are not.
+  promised to build for it (`core`, `wide`, `fmath`, `charconv`, `color`, `theme`:
+  `components.wasm` in `cmake/registry.json`). The executor, the network stack and the
+  drivers are not.
 
 ## Consequences
 - Whoever can build the tree on Ubuntu can build the page; there is nothing to fetch.

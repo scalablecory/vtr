@@ -2,7 +2,7 @@
 // formats' constants, from the LAN9500/LAN9500A and LAN9512/LAN9514 datasheets; and the
 // two decisions made from them without I/O: the duplex both ends' abilities give, and the
 // frame length an RX status word gives. lan95xx.hpp's device uses them; the function
-// model (tests/sim_lan95xx.hpp) answers with them.
+// model (testing/sim_lan95xx.hpp) answers with them.
 #pragma once
 
 #include <cstddef>

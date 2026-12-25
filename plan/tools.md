@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A67.** `mutate.py --build-only N OUT` leaves the program built from entry N's mutant,
+  to look for an input that tells it from the original: done three times by hand. (From the
+  theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
   that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
   run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
@@ -614,6 +617,9 @@ Done:
   failure, so the summary alone lists every failure: a worker read the last lines of a
   dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
   2026-12-24.)
+- [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
+  gates in a row tidied the same translation units about ten times over (over 15 min).
+  (12g async log, 2026-12-24.)
 
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a
@@ -634,6 +640,10 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
+  not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
+  tests and said ok, since a test's command named its file inside one word
+  (`--mount /x.wasm=PATH`). (From the theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
   (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
   2026-12-24.)
@@ -1183,6 +1193,14 @@ Done:
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
 - [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
+- [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
+  its function, the file's scope, a build file) and `--reasons entry,function` chooses by
+  it: 196 entries were named after a batch, and 12 of them could have a new verdict. (From
+  the buses' self-review, 2026-12-24, as the next two.)
+- [ ] **E77.** `mutate.py --only new` that finds no uncommitted entry says that it ran
+  nothing, names `--only branch`, and does not end with 0.
+- [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
+  prints the sizes of named types, and runs it in QEMU with a given amount of memory.
 
 Done:
 
@@ -1715,6 +1733,9 @@ Done:
   "Closed without the change" sentence, wrapped at its indent, and refuses a first clause
   still starting "partial:" or "untested". `decisions.py item NNNN N` prints one
   numbered item of a record. (M5 audit apply, 2026-12-24.)
+- [ ] **F15.** `decisions.py renumber` prints each line it changes and leaves alone a
+  citation of another record with the same number (one in `plan/claims.md` naming the
+  PC's 0238 was rewritten to the renumbered record's). (12g async log, 2026-12-24.)
 
 ## G. Docs, release and source checks
 
@@ -2056,6 +2077,9 @@ Done:
   collect.py has had `--wait` since 9e2ac649f.
 - [x] `perf/lock.py status --watch N`, `lock.py wait PID`, a dead holder read as free
   (7102ec8b0), and `watch` deciding on the state it printed (3914d9a50).
+- [ ] **H17.** `lock.py run -- CMD` refuses at once, naming the tool, when CMD is one that
+  takes the lock itself (`bench/collect.py`, `perf/ab.py`), instead of deadlocking; the
+  measure skill says so, and a worker wrapped one anyway. (12g display, 2026-12-24.)
 
 ## I. Fuzz
 
@@ -2514,6 +2538,11 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N21.** `tools/consumers.py HEADER`: the targets that include a header, per preset,
+  so a host-header change builds them all; and `--output PATTERN`, an old output line
+  grepped across the twins, `.py` tests, `tools/` drivers, `.out` files and `USAGE.md`
+  blocks. A changed host header broke the web app's UEFI images for hours, and console
+  changes broke script tests one at a time. (12g async log, 2026-12-24.)
 
 Done:
 

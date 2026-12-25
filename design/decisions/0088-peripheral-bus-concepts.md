@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-13
 - Phase: 13f
-- Governs: `hal/bcm2835/`, `hal/designware/`, `hal/rp1/`, `hal/sifive/`,
+- Governs: `hal/bcm2835/`, `hal/designware/`, `hal/rp1/`, `hal/rp2350/`, `hal/sifive/`,
   `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
   `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`,
   `tests/freestanding/link_probe.cpp`
@@ -142,7 +142,8 @@ zero-length write segment is an address probe. Errors: `nack_address`, `nack_dat
 (`transferred` says which byte), `arbitration_lost` (the controller stopped driving; the
 caller may retry), `clock_stretch_timeout` (a target held SCL low longer than the
 controller's bound), `bus_stuck` (SDA or SCL low before START and recovery, nine clocks
-and a STOP, did not free it; nothing was sent).
+and a STOP, did not free it; nothing was sent. Or low after the STOP, on a controller that
+looks: decision 0243).
 
 ### I²S
 `stream_config`: frame rate, channels (slots a frame), sample and slot bits, format
