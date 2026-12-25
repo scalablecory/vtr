@@ -16,11 +16,12 @@
 namespace vtr::theme {
 
 // Roles and their colors, in the order they were derived; the members of a set lie together.
-struct palette {
+template <class Color>
+struct basic_palette {
   static constexpr int most = 192;
 
   role who[most]{};
-  hex value[most]{};
+  Color value[most]{};
   int count = 0;
   mode shown = mode::light;
   level wanted = level::standard;
@@ -39,12 +40,12 @@ struct palette {
     const int at = index(name);
     return at >= 0 || name.member != role::single ? at : index(role{name.name, member});
   }
-  [[nodiscard]] constexpr std::optional<hex> find(const role& wanted_role) const noexcept {
+  [[nodiscard]] constexpr std::optional<Color> find(const role& wanted_role) const noexcept {
     const int at = index(wanted_role);
     return at < 0 ? std::nullopt : std::optional(value[at]);
   }
   // The colors a name stands for: one for a role, all of them for a set, none for neither.
-  [[nodiscard]] constexpr std::span<const hex> all(const role& name) const noexcept {
+  [[nodiscard]] constexpr std::span<const Color> all(const role& name) const noexcept {
     if (const int at = index(name); at >= 0)
       return {value + at, 1};
     const int first = index_for(name, 0);
@@ -72,9 +73,12 @@ struct palette {
     const int members = static_cast<int>(all(name).size());
     return member >= 0 && members == size ? run{first + member, 1} : run{first, members};
   }
-  [[nodiscard]] constexpr std::span<const hex> of(const run& which) const noexcept {
+  [[nodiscard]] constexpr std::span<const Color> of(const run& which) const noexcept {
     return {value + which.first, static_cast<std::size_t>(which.count)};
   }
 };
+
+// A theme of sRGB colors, the kind that every screen shows.
+using palette = basic_palette<hex>;
 
 } // namespace vtr::theme

@@ -1,0 +1,4 @@
+#include <vts{};
+
+constexpr auto look = theme::from(0x62d8d9)
+    .with(teriad)kcolors;

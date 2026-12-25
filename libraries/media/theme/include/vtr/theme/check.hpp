@@ -36,21 +36,26 @@
 namespace vtr::theme {
 
 namespace detail {
-constexpr void compare_fingerprint(report& out, const recipe& from, std::uint32_t now) noexcept {
+template <class Color>
+constexpr void compare_fingerprint(basic_report<Color>& out, const recipe& from,
+                                   std::uint32_t now) noexcept {
   if (now != from.expected)
-    out.add({.what = finding::kind::changed, .first = roles::brand, .fingerprint = now});
+    out.add({.what = finding_kinds::kind::changed, .first = roles::brand, .fingerprint = now});
 }
 
 // Out of line, so that a check without a fingerprint does not reserve the stack for one.
-[[gnu::noinline]] constexpr void check_fingerprint(report& out, const recipe& from) noexcept {
+template <class Color>
+[[gnu::noinline]] constexpr void check_fingerprint(basic_report<Color>& out,
+                                                   const recipe& from) noexcept {
   compare_fingerprint(out, from, fingerprint(from));
 }
 
 // Whether two fills would be taken for one another: Oklab with half the lightness, which a
 // shadow or a pressed button changes too.
-constexpr bool close(hex first, hex second) noexcept {
+template <class Color>
+constexpr bool close(const Color& first, const Color& second) noexcept {
   constexpr double near = 0.1;
-  auto here = first.as<color::oklab>(), there = second.as<color::oklab>();
+  auto here = first.template as<color::oklab>(), there = second.template as<color::oklab>();
   here.c[0] /= 2;
   there.c[0] /= 2;
   return color::delta_e_ok(here, there) < near;
@@ -58,7 +63,10 @@ constexpr bool close(hex first, hex second) noexcept {
 
 // Whether two fills would be, or one of them for `danger` by somebody who is color blind, to
 // whom a dark green brand is that red.
-constexpr void remark_close(report& out, role one, hex first, role other, hex second) noexcept {
+template <class Color>
+constexpr void remark_close(basic_report<Color>& out, role one, const Color& first, role other,
+                            const Color& second) noexcept {
+  using finding = basic_finding<Color>;
   if (close(first, second)) {
     out.add({.what = finding::kind::close,
              .first = one,
@@ -85,8 +93,9 @@ constexpr void remark_close(report& out, role one, hex first, role other, hex se
 }
 
 // Whether, and why, a fill is not the color that was given for it.
-constexpr void remark_moved(report& out, const recipe& from, const palette& colors, role fill,
-                            role given) noexcept {
+template <class Color>
+constexpr void remark_moved(basic_report<Color>& out, const recipe& from,
+                            const basic_palette<Color>& colors, role fill, role given) noexcept {
   const auto now = colors.find(fill), wanted = colors.find(given);
   if (!now || !wanted || *now == *wanted || from.exempts(fill, given) ||
       from.replacement_of(fill, colors.shown) != nullptr)
@@ -103,8 +112,10 @@ constexpr void remark_moved(report& out, const recipe& from, const palette& colo
 // mark that must be seen to use the page (1.4.11). Only of a color that the program chose, as
 // a seed or an override, or that a seed became: a yellow that the library picks, for `warning`
 // or as the partner of a blue, has no such contrast on white in any theme.
-constexpr void remark_blends(report& out, const recipe& from, const palette& colors,
-                             role fill) noexcept {
+template <class Color>
+constexpr void remark_blends(basic_report<Color>& out, const recipe& from,
+                             const basic_palette<Color>& colors, role fill) noexcept {
+  using finding = basic_finding<Color>;
   const auto given = colors.find(fill);
   const bool chosen = fill == roles::accent || (fill == roles::second && from.has_second) ||
                       from.replacement_of(fill, colors.shown) != nullptr;
@@ -113,7 +124,7 @@ constexpr void remark_blends(report& out, const recipe& from, const palette& col
   finding worst{.what = finding::kind::blends, .first = fill, .first_color = *given};
   worst.needed = worst.got = for_marks.standard;
   for (const role& behind : surfaces)
-    if (const hex under = colors.find(behind).value_or(*given); !from.exempts(fill, behind))
+    if (const Color under = colors.find(behind).value_or(*given); !from.exempts(fill, behind))
       if (const double now = contrast(*given, under); now < worst.got) {
         worst.second = behind;
         worst.second_color = under;
@@ -125,8 +136,10 @@ constexpr void remark_blends(report& out, const recipe& from, const palette& col
 
 // The two most alike to some vision, of a set and what it keeps clear of, when they are nearer
 // than would be good and that is no finding.
-constexpr void remark_alike(report& out, const recipe& from, const palette& colors,
-                            const addition& each) noexcept {
+template <class Color>
+constexpr void remark_alike(basic_report<Color>& out, const recipe& from,
+                            const basic_palette<Color>& colors, const addition& each) noexcept {
+  using finding = basic_finding<Color>;
   if (each.how.how != rule::kind::categories)
     return;
   const auto set = colors.all(each.who);
@@ -137,8 +150,8 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
     return from.replacement_of(who, colors.shown) != nullptr;
   };
   // When the pair is `checked`, the check asks for `asked` of the first `kinds` visions.
-  const auto look = [&](const role& first, hex a, const role& second, hex b, double wanted,
-                        double asked, int kinds, bool checked) {
+  const auto look = [&](const role& first, const Color& a, const role& second, const Color& b,
+                        double wanted, double asked, int kinds, bool checked) {
     const sights here(a), there(b);
     for (int who = 0; who < sights::kinds; ++who)
       if (const double now = color::delta_e_ok(here.by[who], there.by[who]);
@@ -165,7 +178,7 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
     for (const role& avoided : each.how.avoid) {
       if (from.exempts(each.who, avoided))
         continue;
-      const palette::run named = colors.meant(avoided, role::single, 0);
+      const auto named = colors.meant(avoided, role::single, 0);
       for (int other = named.first; other < named.first + named.count; ++other)
         look(member, set[i], colors.who[other], colors.value[other], kept_clear, kept_clear,
              clear_kinds(options, each.who.count, avoided_by(each.how, colors)), given(member));
@@ -177,8 +190,10 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
 
 // For each status that a set was not told to keep clear of, the member nearest to it, when a
 // person could take it for that status.
-constexpr void remark_meaning(report& out, const recipe& from, const palette& colors,
-                              const addition& each) noexcept {
+template <class Color>
+constexpr void remark_meaning(basic_report<Color>& out, const recipe& from,
+                              const basic_palette<Color>& colors, const addition& each) noexcept {
+  using finding = basic_finding<Color>;
   if (each.how.how != rule::kind::categories)
     return;
   constexpr double alike = 0.07; // in Oklab, to normal vision: a neighbouring hue
@@ -209,7 +224,9 @@ constexpr void remark_meaning(report& out, const recipe& from, const palette& co
 // Whether the recipe leaves open what a role of its own is for: nothing says what the role is
 // readable on, nor what is readable on it. Marks that lie on it, such as the bars of a chart,
 // say no more than that something does.
-constexpr void remark_unsettled(report& out, const recipe& from, const addition& asked) noexcept {
+template <class Color>
+constexpr void remark_unsettled(basic_report<Color>& out, const recipe& from,
+                                const addition& asked) noexcept {
   using kind = rule::kind;
   const rule& own = asked.how;
   if (own.settled || own.how == kind::ink || own.how == kind::step)
@@ -249,8 +266,10 @@ constexpr void remark_unsettled(report& out, const recipe& from, const addition&
 }
 
 // Whether a button that is pressed, or has the pointer on it, looks as it did.
-constexpr void remark_still(report& out, const recipe& from, const palette& colors,
-                            const role& stepped, const role& fill) noexcept {
+template <class Color>
+constexpr void remark_still(basic_report<Color>& out, const recipe& from,
+                            const basic_palette<Color>& colors, const role& stepped,
+                            const role& fill) noexcept {
   constexpr double noticed = 0.012; // in Oklab
   const auto now = colors.find(stepped), before = colors.find(fill);
   if (now && before && !from.exempts(stepped, fill) && difference(*now, *before) < noticed)
@@ -260,7 +279,9 @@ constexpr void remark_still(report& out, const recipe& from, const palette& colo
              .first_color = *now,
              .second_color = *before});
 }
-constexpr void remark_steps(report& out, const recipe& from, const palette& colors) noexcept {
+template <class Color>
+constexpr void remark_steps(basic_report<Color>& out, const recipe& from,
+                            const basic_palette<Color>& colors) noexcept {
   for (const core_rule& each : core_rules)
     if (each.how.how == rule::kind::step)
       remark_still(out, from, colors, each.who, each.how.from);
@@ -277,11 +298,14 @@ constexpr void remark_steps(report& out, const recipe& from, const palette& colo
 
 // Everything wrong with a theme; nothing when it is fine. `colors` is what derive gave for
 // `from`. The README has the stack it takes.
-[[nodiscard]] constexpr report check(const recipe& from, const palette& colors) noexcept {
-  detail::examination work(from, colors);
-  for (int part = 0; part + 1 < detail::examination::parts(from); ++part)
+template <class Color>
+[[nodiscard]] constexpr basic_report<Color> check(const recipe& from,
+                                                  const basic_palette<Color>& colors) noexcept {
+  detail::examination<Color> work(from, colors);
+  const int parts = work.parts(from);
+  for (int part = 0; part + 1 < parts; ++part)
     (void)work.run(part);
-  report out = work.run(detail::examination::parts(from) - 1);
+  basic_report<Color> out = work.run(parts - 1);
   if (from.expected != 0)
     detail::check_fingerprint(out, from);
   return out;
@@ -299,8 +323,10 @@ constexpr void remark_steps(report& out, const recipe& from, const palette& colo
 // - nothing says what a role of the recipe is for, or which text lies on it;
 // - a button looks the same under the pointer, or pressed, as before.
 // An exempted pair, or a set exempted with itself, is left out.
-[[nodiscard]] constexpr report remarks(const recipe& from, const palette& colors) noexcept {
-  report out;
+template <class Color>
+[[nodiscard]] constexpr basic_report<Color> remarks(const recipe& from,
+                                                    const basic_palette<Color>& colors) noexcept {
+  basic_report<Color> out;
   detail::remark_moved(out, from, colors, roles::accent, roles::brand);
   if (from.has_second)
     detail::remark_moved(out, from, colors, roles::second, roles::partner);

@@ -1,0 +1,7 @@
+#include <vtr/theme/checked.hpp>camespace the%r};
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+  .contrast(theme::level::high)
+ , acc/c.

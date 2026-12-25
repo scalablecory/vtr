@@ -1,0 +1,4 @@
+#include e_set series{ 5};
+
+constexpr auto look = theme::from(0x6d28d9)
+     .exempt(series, border)11

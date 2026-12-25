@@ -120,6 +120,8 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
   one color.
 - `include/vtr/theme/detail/derivation.hpp`: `derive`, in parts that each fit the
   compiler's limit on one constant expression.
+- `include/vtr/theme/detail/set_placement.hpp`: the colors of a set in a theme, for both
+  modes at once.
 - `include/vtr/theme/detail/surfaces.hpp`: where the surfaces go that a recipe with one or
   two of its own did not give.
 - `include/vtr/theme/detail/examination.hpp`: `check`, in such parts.
@@ -177,7 +179,7 @@ only); gradients and shadows; a third seed (add it as a role); a focus ring in t
 
 ## Verification
 `theme_pieces_test` (26 cases) checks the parts that need no theme: harmonies, ramps, the
-nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (35 cases) checks
+nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (36 cases) checks
 derivation: overrides, additions, harmonies, levels, that a member of a set keeps its hue
 between modes, the exact colors of one brand, and 1600 themes across the cube of brand
 colors without a finding. `theme_check_test` (54 cases) checks each kind of finding and

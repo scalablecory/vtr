@@ -51,21 +51,22 @@ constexpr auto explain(const report& found, mode shown, std::string_view what = 
 // expression (clang to about a million), so each part is one.
 template <const addition& Set, const palette& Light, const palette& Dark>
 struct placement;
-template <const recipe& Recipe, mode Mode, int Part = derivation::parts(Recipe) - 1>
+template <const recipe& Recipe, mode Mode, int Part = derivation<hex>::parts(Recipe) - 1>
 inline constexpr palette derived = [] {
+  using work = derivation<hex>;
   palette out = derived<Recipe, Mode, Part - 1>;
-  if constexpr (constexpr const addition* set = derivation::set_of(Recipe, Part); set != nullptr)
-    derivation(Recipe, out)
+  if constexpr (constexpr const addition* set = work::set_of(Recipe, Part); set != nullptr)
+    work(Recipe, out)
         .take(*set, placement<*set, derived<Recipe, mode::light, Part - 1>,
                               derived<Recipe, mode::dark, Part - 1>>::both);
   else
-    derivation(Recipe, out).run(Part);
+    work(Recipe, out).run(Part);
   return out;
 }();
 template <const recipe& Recipe, mode Mode>
 inline constexpr palette derived<Recipe, Mode, 0> = [] {
-  palette out = nothing_yet(Recipe, Mode);
-  derivation(Recipe, out).run(0);
+  palette out = nothing_yet<hex>(Recipe, Mode);
+  derivation<hex>(Recipe, out).run(0);
   return out;
 }();
 // What category_wheel::choose gives, each attempt an expression of its own.
@@ -92,11 +93,11 @@ consteval const category_choice& chosen() {
     return best;
 }
 // The colors of a set, chosen once for both modes, given the themes before it: what
-// derivation::place_sets gives.
+// place_sets gives.
 template <const addition& Set, const palette& Light, const palette& Dark, bool Wide>
 struct wheel_for {
-  static constexpr derivation::set_look in_light = derivation::look_of(Set, Light, Wide);
-  static constexpr derivation::set_look in_dark = derivation::look_of(Set, Dark, Wide);
+  static constexpr set_look in_light = look_of(Set, Light, Wide);
+  static constexpr set_look in_dark = look_of(Set, Dark, Wide);
   static constexpr category_wheel half{Set.who.count, in_light.view()};
   static constexpr category_wheel wheel = half.with(in_dark.view());
 };
@@ -114,18 +115,18 @@ struct placement {
   }
   static consteval both_sets place() {
     if constexpr (is_wide())
-      return derivation::sets_of(Set, wide::wheel, best_attempt<wide::wheel>());
+      return sets_of(Set, wide::wheel, best_attempt<wide::wheel>());
     else
-      return derivation::sets_of(Set, usual::wheel, chosen<usual::wheel>());
+      return sets_of(Set, usual::wheel, chosen<usual::wheel>());
   }
   static constexpr both_sets both = place();
 };
 
 template <const recipe& Recipe, const palette& Colors, int Part>
 inline constexpr report examined =
-    examination(Recipe, Colors, examined<Recipe, Colors, Part - 1>).run(Part);
+    examination<hex>(Recipe, Colors, examined<Recipe, Colors, Part - 1>).run(Part);
 template <const recipe& Recipe, const palette& Colors>
-inline constexpr report examined<Recipe, Colors, 0> = examination(Recipe, Colors).run(0);
+inline constexpr report examined<Recipe, Colors, 0> = examination<hex>(Recipe, Colors).run(0);
 
 template <const recipe& Recipe>
 inline constexpr recipe seeds_of = Recipe.seeds_only();
@@ -134,7 +135,7 @@ inline constexpr recipe seeds_of = Recipe.seeds_only();
 template <const recipe& Recipe, mode Mode>
 consteval const palette& from_seeds() {
   if constexpr (Recipe.replacements.count == 0)
-    return derived<Recipe, Mode, derivation::core_parts - 1>;
+    return derived<Recipe, Mode, derivation<hex>::core_parts - 1>;
   else
     return derived<seeds_of<Recipe>, Mode>;
 }
@@ -145,7 +146,7 @@ inline constexpr const both_sets& probed =
 
 template <const recipe& Recipe, const palette& Colors>
 consteval report whole_report() {
-  report out = examined<Recipe, Colors, examination::parts(Recipe) - 1>;
+  report out = examined<Recipe, Colors, examination<hex>::parts(Recipe) - 1>;
   if constexpr (Recipe.expected != 0)
     compare_fingerprint(out, Recipe,
                         fingerprint_of(from_seeds<Recipe, mode::light>(),

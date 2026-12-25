@@ -1,0 +1,1 @@
+constexpr auto lo=theme::from(0x6d28d9).exempt(series,accent) .exempt(accent, danger).exempt(series,accent

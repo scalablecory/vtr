@@ -56,6 +56,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 
 .field { position: relative; touch-action: none; cursor: crosshair }
 .field canvas { display: block; width: 100%; height: 126px; border-radius: 12px }
+/* Where sRGB ends in a field of Display P3: light and dark beside each other, seen on any color. */
+.srgb-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.srgb-line path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke: #0007; stroke-width: 2.5 }
+.srgb-line path + path { stroke: #fffb; stroke-width: 1 }
+.srgb-word { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; padding: 0 6px; border-radius: 8px; background: #000a; color: #fff; font-size: 11px; line-height: 16px }
+.outside { position: absolute; left: 8px; bottom: 7px; pointer-events: none; padding: 1px 8px; border-radius: 9px; background: #000b; color: #fff; font-size: 12px }
 .knob { position: absolute; width: 38px; height: 38px; margin: -19px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 1.5px #0009, 0 6px 18px #0006 }
 .knob:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 1.5px #0009, 0 0 0 8px #fff }
 .tune { display: flex; align-items: center; gap: 14px; margin-top: 9px }
@@ -67,6 +73,15 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 input[type=range] { appearance: none; flex: 1; min-width: 90px; height: 14px; border-radius: 7px; margin: 5px 0; background: var(--track, var(--border)); box-shadow: inset 0 0 0 1px #8886; cursor: pointer }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
+/* The strength where sRGB ends, on a screen that goes on, and the one where the field ends. The
+   thumb's middle stops 11 px from either end. */
+.ends { display: flex; flex: 1; position: relative }
+.srgb-end, .field-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
+.field-end { left: calc(11px + (100% - 22px) * var(--field)); top: 6px; bottom: 6px; width: 1px; box-shadow: 0 0 0 .5px #0008 }
+.srgb-end small, .field-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
+.field-end small { top: 20px }
+.ends:has(.srgb-end:not([hidden])) .field-end small { visibility: hidden } /* one at a time */
+.ends:hover small, .ends:focus-within small { display: block }
 /* It has its room always, so that the page does not jump when a part is chosen. */
 .role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }
 .role-row .quiet { padding: 4px 11px }
@@ -102,7 +117,16 @@ aside { grid-area: aside; min-width: 0 }
 .tabs [aria-selected=true] { color: var(--text); border-color: var(--accent-text) }
 .hint, .series { color: var(--text-soft); font-size: 14px }
 .series { display: flex; align-items: center; gap: 12px }
-.series select { background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 4px 6px }
+.eyes { color: var(--text-soft); font-size: 14px }
+.eyes.other { color: var(--text); font-weight: 650 } /* the previews are not what most people see */
+.eyes.other select { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text) }
+/* Always in sight while the page is shown through other eyes, and over nothing for good: the
+   page ends below it. */
+.eyes-on { position: fixed; left: 50%; bottom: 12px; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 9px 8px 17px; border-radius: 14px; background: var(--raised); border: 2px solid var(--accent-text); box-shadow: 0 10px 34px #0006; font-size: 14px; line-height: 1.35 }
+.eyes-on small { color: var(--text-soft); font-size: 12.5px }
+.eyes-on button { flex: none }
+main:has(.eyes-on:not([hidden])) { padding-bottom: 96px }
+.series select, .eyes select { background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 4px 6px }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
 
 .code { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px 14px }
@@ -132,9 +156,13 @@ aside { grid-area: aside; min-width: 0 }
 .mark.w1 { background: var(--warning); color: var(--on-warning) }
 .mark.w0 { background: var(--info-tint); color: var(--info-text) }
 
-#say { margin: 0; inset: auto; width: min(352px, calc(100vw - 24px)); background: var(--raised); color: var(--text); border: 1px solid var(--outline); border-radius: 12px; padding: 15px 16px 13px; box-shadow: 0 14px 44px #0005 }
-#say h2 { line-height: 1.4 }
-#say p { color: var(--text-soft); font-size: 13.5px; margin-top: 3px }
+.over { margin: 0; inset: auto; width: min(352px, calc(100vw - 24px)); background: var(--raised); color: var(--text); border: 1px solid var(--outline); border-radius: 12px; padding: 15px 16px 13px; box-shadow: 0 14px 44px #0005 }
+.over h2 { line-height: 1.4 }
+.over p { color: var(--text-soft); font-size: 13.5px; margin-top: 3px }
+#paste-box { width: min(520px, calc(100vw - 24px)) }
+#pasted { display: block; box-sizing: border-box; width: 100%; margin: 11px 0; padding: 9px 11px; resize: vertical; background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: 8px; font: 12.5px/20px ui-monospace, Consolas, monospace }
+#pasted[aria-invalid=true] { border-color: var(--danger) }
+#paste-why { color: var(--danger-text); font-weight: 600; margin: 0 0 11px }
 /* The two colors as they lie together, now and after the way that is under the pointer. */
 .samples { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px }
 .samples figure { margin: 0; min-width: 0 }
@@ -151,6 +179,7 @@ aside { grid-area: aside; min-width: 0 }
 .shown { position: relative; background: var(--ground); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 18px; min-width: 0 }
 .shown > .top { display: flex; align-items: center; gap: 6px; margin-bottom: 12px }
 .shown > .top b { font-size: 13px; margin-right: auto }
+.shown > .top small { color: var(--text-soft); font-weight: 400; font-size: 12.5px }
 .shown .level { background: var(--surface); border: 1px solid var(--outline); border-radius: 7px; padding: 2px 9px; font-size: 12.5px }
 .shown .mark { position: absolute; z-index: 1; margin: -11px; box-shadow: 0 0 0 2px var(--surface) }
 .shown .mark::after { content: ""; position: absolute; inset: -5px }
@@ -213,9 +242,34 @@ aside { grid-area: aside; min-width: 0 }
 .legend i { width: 11px; height: 11px; border-radius: 3px; flex: none }
 .legend b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums }
 
-@media (max-width: 1080px) { .work { grid-template: "picker" auto "previews" auto "aside" auto / minmax(0, 1fr) } }
+#part-done { display: none }
+/* One column. While a part is changed, what changes it stays in sight at the top, as low as it can
+   be: the field has the hue and the lightness, and the row of the part is with it (studio.js). */
+@media (max-width: 1080px) {
+  .work { display: flex; flex-direction: column; align-items: stretch }
+  .picker { display: contents }
+  .recipe { margin: 0 }
+  .mover .role-row { margin: 9px 0 0 }
+  .mover.stays { position: sticky; top: 0; z-index: 3; margin: 0 -24px; padding: 10px 24px; background: var(--ground); border-bottom: 1px solid var(--border); box-shadow: 0 8px 18px -8px #0006 }
+  .stays .chips { display: none }
+  /* A screen reader moves a slider in one direction, so the field alone is not enough for it:
+     these two are there, and in sight while they have the focus. */
+  .stays .in-field:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .stays canvas { height: 104px }
+  .stays .shades { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -2px; padding: 2px }
+  .stays .shades button { flex: none }
+  .stays #part-done { display: block; margin-left: auto }
+}
+/* A telephone on its side. */
+@media (max-width: 1080px) and (max-height: 500px) {
+  .mover.stays { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px }
+  .stays .role-row { grid-column: 1 / -1; flex-wrap: nowrap }
+  .stays .shades { flex: 1 1 0; min-width: 0 }
+  .stays canvas { height: 72px }
+}
 @media (max-width: 720px) {
   main { padding: 12px 14px 36px }
+  .mover.stays { margin: 0 -14px; padding: 10px 14px }
   .pair { grid-template-columns: minmax(0, 1fr) }
   .output { max-height: none }
 }

@@ -25,19 +25,24 @@
 
 <div class="work">
 <section class="picker" aria-label="Color">
+  <div class="mover" id="mover">
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
   <div class="field" id="field">
     <canvas id="canvas" aria-hidden="true"></canvas>
+    <svg class="srgb-line" id="srgb-line" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
+    <small class="srgb-word" id="srgb-word" aria-hidden="true" hidden>beyond sRGB</small>
+    <p class="outside" id="outside" role="status" hidden></p>
     <div class="knob" id="knob" role="slider" tabindex="0" aria-label="Hue and lightness"
          aria-valuemin="0" aria-valuemax="360"></div>
   </div>
   <div class="tune">
     <label class="hex"><span class="unseen">Color</span><input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
     <div class="sliders">
-      <label><span>Hue</span><input type="range" id="hue" min="0" max="359" step="1"></label>
-      <label><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.5"></label>
-      <label><span>Strength</span><input type="range" id="strength" min="0" max="100" step="0.5"></label>
+      <label class="in-field"><span>Hue</span><input type="range" id="hue" min="0" max="100" step="0.01"></label>
+      <label class="in-field"><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
+      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="field-end"><small>on to the most this screen shows</small></i><i class="srgb-end" id="srgb-end" hidden><small>sRGB ends here</small></i></b></label>
     </div>
+  </div>
   </div>
   <div class="recipe">
     <fieldset class="harmonies" id="harmony"><legend>Second color</legend>
@@ -66,8 +71,11 @@
       <label>Colors <select id="members"></select></label>
       <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
     </div>
+    <label class="eyes" id="eyes-row">Seen by <select id="eyes">
+      <option value="0">most people</option><option value="1">red-blind people</option><option value="2">green-blind people</option><option value="3">blue-blind people</option>
+    </select></label>
   </div>
-  <div class="role-row">
+  <div class="role-row" id="role-row">
     <p class="hint" id="hint">Click any part below to give it a color of its own.</p>
     <div class="shades of-role" id="shades" role="group" aria-label="Colors of this part"></div>
     <fieldset class="choice of-role" id="where"><legend class="unseen">Change it in</legend>
@@ -76,6 +84,7 @@
       <label><input type="radio" name="where" value="2"><span>Both</span></label>
     </fieldset>
     <button type="button" class="quiet of-role" id="take-back">Take back</button>
+    <button type="button" class="main of-role" id="part-done">Done</button>
   </div>
   <div class="pair" id="shown" role="tabpanel"></div>
 </section>
@@ -88,6 +97,7 @@
         <button type="button" role="tab" id="tab-css" aria-controls="output" data-output="css">CSS</button>
       </div>
       <button type="button" class="not-yet" id="not-yet" hidden>Does not compile yet</button>
+      <button type="button" class="quiet" id="paste" aria-haspopup="dialog">Paste</button>
       <button type="button" class="main" id="copy">Copy</button>
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
@@ -99,9 +109,20 @@
   </section>
 </aside>
 </div>
+<div class="eyes-on" id="eyes-on" hidden>
+  <p><b role="status" id="eyes-words"></b> <small>Codes and names stay the true colors.</small></p>
+  <button type="button" class="quiet" id="eyes-back">Back to true colors</button>
+</div>
 </main>
 <p class="unseen" id="told" role="status"></p>
-<div id="say" popover role="dialog" aria-labelledby="say-words"></div>
+<div id="say" class="over" popover role="dialog" aria-labelledby="say-words"></div>
+<div id="paste-box" class="over" popover role="dialog" aria-labelledby="paste-title">
+  <h2 id="paste-title">Paste a snippet from this studio</h2>
+  <p id="paste-about">The C++, as you copied it or as it stands in your code. It takes the place of the theme here; Undo brings that back.</p>
+  <textarea id="pasted" rows="9" wrap="off" spellcheck="false" autocomplete="off" aria-label="The snippet" aria-describedby="paste-about paste-why"></textarea>
+  <p id="paste-why" role="alert" hidden></p>
+  <button type="button" class="main" id="use-paste">Use this theme</button>
+</div>
 <p id="stopped" class="stopped">Loading the theme library.</p>
 <noscript><p class="stopped">The studio runs the theme library in your browser, and needs JavaScript for it.</p></noscript>
 </body>

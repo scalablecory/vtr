@@ -17,6 +17,8 @@ WINDOWS = '/mnt/c/Windows/System32/'
 OPTIONS = ('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
            '--disable-background-networking', '--disable-component-update', '--disable-sync',
            '--disable-extensions', '--mute-audio', '--hide-scrollbars')
+# The color profile of a screen: a page sees it as the media feature color-gamut.
+SCREENS = {'srgb': 'srgb', 'p3': 'display-p3-d65'}
 
 
 def find():
@@ -73,7 +75,7 @@ def run_folder(browser):
             print('browser: could not delete ' + folder)
 
 
-def command(browser, inside, url, shot, size):
+def command(browser, inside, url, shot, size, screen=None):
     """The command line that opens URL, with its files in INSIDE, the folder's name to the
     browser."""
     slash = '\\' if browser == 'edge' else '/'
@@ -81,17 +83,20 @@ def command(browser, inside, url, shot, size):
     argv = [EDGE] if browser == 'edge' else [browser, '--no-sandbox']
     argv += [*OPTIONS, '--user-data-dir=' + inside + slash + 'profile',
              '--window-size=%d,%d' % size]
+    if screen:
+        argv.append('--force-color-profile=' + SCREENS[screen])
     # Either ends the browser when the page has loaded.
     argv.append('--screenshot=' + inside + slash + 'shot.png' if shot else '--dump-dom')
     return [*argv, url]
 
 
-def visit(browser, url, timeout, shot=None, size=(1280, 900)):
+def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None):
     """Opens URL and returns True when the page has loaded, or False after TIMEOUT seconds, with
-    the browser ended. With SHOT, a path, writes a picture of the page there."""
+    the browser ended. With SHOT, a path, writes a picture of the page there. SCREEN, a key of
+    SCREENS, is what the browser takes its screen for."""
     with run_folder(browser) as folder:
         inside = said_by(['wslpath', '-w', folder]) if browser == 'edge' else folder
-        run = subprocess.Popen(command(browser, inside, url, shot, size), cwd=folder,
+        run = subprocess.Popen(command(browser, inside, url, shot, size, screen), cwd=folder,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         try:

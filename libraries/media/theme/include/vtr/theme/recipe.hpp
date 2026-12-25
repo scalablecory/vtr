@@ -69,6 +69,12 @@ struct given_color {
     value = outside ? fitted(color::convert<color::oklch>(color::color_cast<double>(any)))
                     : hex{color::encode<color::b8g8r8x8>(shown)};
   }
+
+  // As a theme of this type of color has it.
+  template <class Color>
+  [[nodiscard]] constexpr Color in() const noexcept {
+    return Color(value);
+  }
 };
 
 // A role of the program's own, or a set of them, and its rule.
