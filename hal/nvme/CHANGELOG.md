@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `describe` of an `init_error` and of a `namespace_error`: why the drive does not start,
+  in words for the person who runs the program. `config::valid()`.
+- The simulated drive is public, for a program's own tests:
+  `vtr/nvme/testing/sim_controller.hpp`.
 - [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
   boots on two emulated drives (`guides_nvme_qemu`). Its game writes only to a block with
   the game's mark, and the guide says what a read costs in frames.

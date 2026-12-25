@@ -2,10 +2,9 @@
 // on a high-speed device, over the register model (whose own TRB walking is part of the
 // time: this measures the driver plus a model, a ceiling, not a board's number), and a
 // zero-length OUT (one TRB, the TD programming and event alone).
-#include "sim_xhci.hpp"
-
 #include <vtr/bench/bench.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/xhci/testing/sim_xhci.hpp>
 #include <vtr/xhci/xhci.hpp>
 
 using namespace vtr;

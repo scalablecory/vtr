@@ -1,14 +1,13 @@
 // What a coroutine frame that is refused does to lan95xx::device. Each case is run again and
 // again with the default pool emptied one turn of the loop later, so that every frame taken on
 // the way is refused once; afterwards the device has to work as before.
-#include "sim_lan95xx.hpp"
-
 #include <optional>
 #include <utility>
 #include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>

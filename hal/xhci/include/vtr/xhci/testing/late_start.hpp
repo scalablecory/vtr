@@ -9,7 +9,7 @@
 //    restart: the endpoint then runs its transfer;
 //  - the context may say Running by the time the failure is looked at (`at_failed_stop`);
 //  - a defective controller may never start it (`never`).
-// Time is the model's step().
+// Time is the model's step(). Not for images.
 #pragma once
 
 #include <map>
@@ -17,6 +17,7 @@
 
 namespace vtr::xhci::testing {
 
+// The fault (above), and the endpoints that wait for their start.
 struct late_start {
   static constexpr unsigned never = ~0u;
   bool on = false;             // doorbells on Stopped endpoints start them late

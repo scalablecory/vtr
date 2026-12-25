@@ -185,6 +185,18 @@ enum class init_error : std::uint8_t {
   no_clock,      // no base clock (neither the capabilities nor the caller give one)
   unsupported,   // the controller cannot supply 3.3 V
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::reset_timeout:
+    return "the card slot's controller does not come out of its reset";
+  case init_error::no_clock:
+    return "the speed of the card slot's clock is not known: the program has to give it";
+  case init_error::unsupported:
+    return "the card slot cannot supply 3.3 V";
+  }
+  return "unknown error";
+}
 
 struct options {
   std::uint32_t base_clock_hz = 0; // 0: from the capabilities (the BCM2835's come from the tree)

@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
+  `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
+  driver's `testing/` now, so the web app's twins include them from there. The network driver
+  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
+  The images of `hello_web` and of the Pi's web app: +0 bytes.
 - **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
   `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
   answer in a browser as they do natively, to the bit. No tier runs the preset, and

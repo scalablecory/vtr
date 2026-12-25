@@ -400,6 +400,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   address and hands it on. Wanted: the socket above does it.
 - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of the USB
   controller is the program's to carry. Wanted: the interrupt in `dwc2`'s `init`.
-- `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the driver's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/lan95xx/testing/sim_lan95xx.hpp>`.

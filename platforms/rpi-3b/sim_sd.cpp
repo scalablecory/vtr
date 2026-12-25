@@ -1,7 +1,7 @@
 // The simulated twin of the rpi_3b_sd and rpi_3b_sdhost images
 // (platforms/aarch64-kernel/demo/sd_demo.cpp): the same checks (sd_check.hpp, compiled here
 // as there) over the same drivers. For rpi_3b_sd that is hal/sdhci on its register model
-// (hal/sdhci/tests/sim_sdhci.hpp) with the base clock the image takes from the tree and the
+// (vtr/sdhci/testing/sim_sdhci.hpp) with the base clock the image takes from the tree and the
 // card detect the BCM2835 lacks; for rpi_3b_sdhost, hal/bcm2835's sdhost on its model
 // (vtr/bcm2835/testing/sdhost_model.hpp) with the tree's core clock. Over either the card
 // driver; the card is the SD model holding the pattern qemu_run.py --sd-pattern writes,
@@ -11,7 +11,6 @@
 // What it does not cover: the images' GPIO routing of the card pins (ALT3, ALT0) and their
 // interrupt binding (rpi_3b_sd_qemu and rpi_3b_sdhost_qemu do).
 #include "sd_check.hpp"
-#include "sim_sdhci.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -21,6 +20,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sd/high_speed.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 

@@ -61,7 +61,6 @@ elseif(NOT VTR_FREESTANDING)
       LABELS "m1;sim"
       DEPS ${web_app_deps} dhcp netstack e1000 simulation random TIMEOUT 120)
     if(TARGET m1_sim_${nic})
-      target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
       m1_sim_fault_rows(m1_sim_${nic} m1-sim 120 ${m1_fault_rows})
       m1_sim_board(m1_sim_${nic} ${m1_board_shortages} "device receive")

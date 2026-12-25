@@ -6,6 +6,8 @@
 // for reading from the device holds `unwritten`.
 //
 // Bus addresses go up from `next`, each mapping's with its buffer's place in a cache line.
+//
+// For tests. Not for images.
 #pragma once
 
 #include <algorithm>
@@ -19,10 +21,12 @@
 
 namespace vtr::sdhci::testing {
 
+// The domain (above), with what the driver has mapped.
 struct bounce_dma {
   static constexpr bool coherent = false;
   static constexpr std::byte unwritten{0xd3};
   using direction = machine::dma_direction;
+  // A mapping that lives: the CPU's bytes, and the copy that the device sees.
   struct entry {
     std::byte* data;
     std::uint64_t bus;

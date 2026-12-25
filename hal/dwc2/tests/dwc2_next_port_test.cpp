@@ -3,8 +3,6 @@
 // device, so only a hub's ports can leave two devices at address 0: a high-speed hub with
 // full-speed devices, reached in splits by the port that was reset last, and with high-speed
 // ones, which nothing but their address tells apart.
-#include "sim_dwc2.hpp"
-
 #include <array>
 #include <functional>
 #include <memory>
@@ -12,6 +10,7 @@
 #include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/dwc2/splits.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>

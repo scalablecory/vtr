@@ -49,8 +49,6 @@ elseif(NOT VTR_FREESTANDING)
     ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
     DEPS ${web_app_deps} dhcp netstack cadence phy simulation random TIMEOUT 120)
   if(TARGET m1_sim_gem)
-    target_include_directories(m1_sim_gem PRIVATE ${VTR_ROOT}/hal/cadence/tests
-      ${VTR_ROOT}/libraries/net/phy/tests)
     target_compile_definitions(m1_sim_gem PRIVATE VTR_WEB_APP_SIM_GEM)
     m1_sim_fault_rows(m1_sim_gem m1-sim 120 loss duplication corruption jitter "every fault")
     m1_sim_board(m1_sim_gem ${m1_board_shortages})

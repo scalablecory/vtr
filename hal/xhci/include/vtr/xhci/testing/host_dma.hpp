@@ -1,5 +1,5 @@
 // The DMA domain of the register model (sim_xhci.hpp): what the driver mapped, and the only
-// way the model reaches memory.
+// way the model reaches memory. Not for images.
 #pragma once
 
 #include <algorithm>
@@ -19,6 +19,7 @@ namespace vtr::xhci::testing {
 struct host_dma {
   static constexpr bool coherent = true;
   using direction = machine::dma_direction;
+  // A mapping that lives.
   struct entry {
     const std::byte* data;
     std::size_t size;
@@ -39,7 +40,7 @@ struct host_dma {
   // host address; each mapping moves it to the page after its last.
   std::uint64_t place = 0;
 
-  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction d) {
+  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction dir) {
     if (capacity == 0) {
       ++refused;
       return std::unexpected(machine::dma_error::exhausted);
@@ -47,46 +48,47 @@ struct host_dma {
     if (capacity > 0)
       --capacity;
     const auto r = machine::dma_range(buffer);
-    const dma_addr at = add(r.data(), r.size(), d, false);
-    if (bounce && d == direction::from_device)
+    const dma_addr at = add(r.data(), r.size(), dir, false);
+    if (bounce && dir == direction::from_device)
       maps.back().copy.assign(r.size(), std::byte{0xd3});
     else if (bounce)
       maps.back().copy.assign(r.begin(), r.end());
     return at;
   }
-  void unmap(const lease& buffer, direction d) {
+  void unmap(const lease& buffer, direction dir) {
     const auto r = machine::dma_range(buffer);
     for (auto it = maps.begin(); it != maps.end(); ++it)
-      if (!it->fixed && it->data == r.data() && it->size == r.size() && it->dir == d) {
-        if (d != direction::to_device)
+      if (!it->fixed && it->data == r.data() && it->size == r.size() && it->dir == dir) {
+        if (dir != direction::to_device)
           std::copy(it->copy.begin(), it->copy.end(), r.begin());
         maps.erase(it);
         return;
       }
     ++mismatched;
   }
-  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) {
+  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> memory) {
     if (refuse_static) {
       ++refused;
       return std::unexpected(machine::dma_error::unaddressable);
     }
-    return add(s.data(), s.size(), direction::both, true);
+    return add(memory.data(), memory.size(), direction::both, true);
   }
-  void unmap_static(std::span<const std::byte> s) {
+  void unmap_static(std::span<const std::byte> memory) {
     for (auto it = maps.begin(); it != maps.end(); ++it)
-      if (it->fixed && it->data == s.data() && it->size == s.size()) {
+      if (it->fixed && it->data == memory.data() && it->size == memory.size()) {
         maps.erase(it);
         return;
       }
     ++mismatched;
   }
-  // The host bytes of [a, a + n), if one live mapping covers them for the access.
-  std::byte* reach(std::uint64_t a, std::size_t n, bool write) const {
+  // The host bytes that the `length` bytes at bus address `at` are, if one live mapping covers
+  // them for the access.
+  std::byte* reach(std::uint64_t at, std::size_t length, bool write) const {
     for (const auto& m : maps)
-      if (a >= m.bus && a + n <= m.bus + m.size &&
+      if (at >= m.bus && at + length <= m.bus + m.size &&
           (m.dir == direction::both ||
            (write ? m.dir == direction::from_device : m.dir == direction::to_device)))
-        return const_cast<std::byte*>(m.copy.empty() ? m.data : m.copy.data()) + (a - m.bus);
+        return const_cast<std::byte*>(m.copy.empty() ? m.data : m.copy.data()) + (at - m.bus);
     return nullptr;
   }
   [[nodiscard]] long live() const { return static_cast<long>(maps.size()); }

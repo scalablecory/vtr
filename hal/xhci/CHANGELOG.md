@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe(init_error)`: why the controller does not start, in words for the person who
+  runs the program.
+- The register model is public, for a program's own tests:
+  `vtr/xhci/testing/sim_xhci.hpp`.
 - `host::has(address)`: whether the device that was enumerated at this address is still
   the one there, also after an exchange that its port does not show. `usb::root_watcher`
   asks it, and the usage guide watches the ports with that one.

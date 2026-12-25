@@ -2,7 +2,6 @@
 // that cannot be sent, and a controller that does not start.
 #include "board_bench.hpp"
 #include "who_is_here.hpp"
-#include "why.hpp"
 
 #include <algorithm>
 #include <array>
@@ -86,5 +85,5 @@ int main() {
   vtr::cadence::testing::sim_gem other(dma, {.modid = 0x0001'0000}); // an older one
   static bench wrong{.chip = other, .dma = dma};
   if (const auto started = wrong.start(); !started)
-    std::printf("does not start: %s\n", why(started.error()));
+    std::printf("does not start: %s\n", describe(started.error()));
 }
