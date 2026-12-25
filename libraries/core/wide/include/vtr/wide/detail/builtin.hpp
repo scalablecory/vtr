@@ -1,5 +1,5 @@
-// The built-in integers that convert to UInt and Int, and back with to(). The compiler's 128-bit types are
-// named, not left to the standard library's traits: whether std::integral, std::is_signed
+// The built-in integers that convert to UInt and Int, and back with to(). The compiler's 128-bit
+// types are named, not left to the standard library's traits: whether std::integral, std::is_signed
 // and std::make_unsigned know them depends on the compiler's options and on the library.
 #pragma once
 

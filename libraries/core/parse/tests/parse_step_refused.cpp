@@ -1,28 +1,25 @@
 // What does not compile, and the text that says so (parse_step_refused_N, CMakeLists.txt).
+#include <type_traits>
 #include <vtr/parse/feeder.hpp>
 #include <vtr/parse/step.hpp>
 
-using vtr::parse::cursor;
-using vtr::parse::decision;
+#if !defined(VTR_CASE)
+#define VTR_CASE 0 // compiles
+#endif
+
+using answer = std::conditional_t<VTR_CASE == 2, bool, vtr::parse::decision>; // no decision
 
 class parser {
 public:
   static constexpr std::size_t lookahead = VTR_CASE == 3 ? 0 : 1;
-#if VTR_CASE == 2
-  bool step(cursor& text, auto&){// no decision
-#else
-  decision step(cursor& text, auto&) {
-#endif
-                                 text.skip(1);
-  return {};
-}
+  answer step(vtr::parse::cursor& text, auto&) {
+    text.skip(1);
+    return {};
+  }
 #if VTR_CASE != 1 // may the input end here?
-  bool finish(auto&) {
-  return true;
-}
+  bool finish(auto&) { return true; }
 #endif
-}
-;
+};
 
 int main() {
 #if VTR_CASE == 4
