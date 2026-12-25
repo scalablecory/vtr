@@ -12,8 +12,8 @@ the partition table is damaged: its checksum does not match
 -- copied to a smaller disk
 the partition table does not fit this disk: it may be a copy of a larger one
 -- block 0 erased
-no table is found: do not take that for an empty disk
+this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
 -- a blank disk
-no table is found: do not take that for an empty disk
+nothing known is on this disk
 -- a disk that fails once
 the disk could not be read: check it and its connection

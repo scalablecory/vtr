@@ -93,18 +93,19 @@ A filesystem, wear levelling, bad blocks (NAND), erase suspend, parts whose eras
 differ over the device (a driver refuses them), more than one core using a device.
 
 ## Verification
-- `flash_test`: 27 cases. The contract suite on `memory_device` in five configurations:
+- `flash_test`: 29 cases. The contract suite on `memory_device` in five configurations:
   program units of 1, 16 and 256 bytes, one size for all units, and the wider damage; the
   power is cut at each step of an erase and a program over it. Then the geometry and range
   checks; ranges that are unspecified after a cancellation, a destroyed task, a cut and a
-  failure, and that they keep their value until the next start when asked to; both damages
-  of a cut; how long a read waits; the counted mistakes; a stuck, a failing and a
-  read-only part; refused configurations.
+  failure, and that they keep their value until the next start, or fail half of their
+  reads, when asked to; both damages of a cut, and the page that the device says; how long
+  a read waits; the counted mistakes; a stuck, a failing and a read-only part; refused
+  configurations.
 - The suite fails a case that a fixture has no hook for, so it cannot be counted as
   passed.
 - `flash_power_runs`: the guide's settings survive two power cuts at each pair of steps.
-- `flash_first_runs`, `flash_log_runs`: the guide's settings and log erase nothing on a chip
-  that holds something else.
+- `flash_first_runs`, `flash_log_runs`: the guide's settings and log erase nothing on a
+  chip that holds something else.
 - Mutation specs: `tests/mutations.json`, each killed by the test it names.
 
 ## Benchmarks

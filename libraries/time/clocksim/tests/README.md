@@ -10,7 +10,18 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 and 1000 s; deterministic terms (offset, drift, temperature, EFC) integrate exactly into
 phase; the receiver's sawtooth stays within one clock period, its qErr correction leaves
 only receiver noise, outages suppress edges, and a receiver clock at a whole number of
-periods per second hangs the sawtooth; capture counters floor and wrap.
+periods per second hangs the sawtooth; capture counters floor and wrap. Each kind of
+quartz: the Allan deviation at 1 s is its own number to 20%, and over 2000 seeds the first
+rate spreads as wide as its box, to 6%. The receiver's lasting error has its size to 5%
+and its correlation after its time over 400,000 s; outages come again on time.
+
+## clocksim_bench_test
+
+`tests/clocksim_bench_test.cpp`: `nmea::receiver` reads the bench's sentences for the right
+second and place; an outage takes the pulse, the fix and the name; a miscount changes the
+name and not the pulse; the leap second is 23:59:60 and no step in TAI; the DAC pulls from
+the next second on and refuses a code out of range; `off()` tells 100 us and 3 ns apart
+from a timer of 4 ns; the correction takes the receiver's 8 ns steps out to 0.05 ns.
 
 ## clocksim_hat_test
 

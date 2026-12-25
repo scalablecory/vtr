@@ -56,7 +56,7 @@ public:
     predict();
     ensemble_output out;
     fault fg = fault::none, fc = fault::none;
-    if (zg.valid) {
+    if (zg.usable()) {
       const linalg::vector<6> h{{1, 0, 0, 0, 0, 0}};
       init_once(0, zg.phase);
       const auto inn = kf_.preview(h, zg.phase, c_.gnss_variance);
@@ -75,7 +75,7 @@ public:
         out.used_gnss = true;
       }
     }
-    if (zc.valid) {
+    if (zc.usable()) {
       const linalg::vector<6> h{{-1, 0, 0, 1, 0, 0}};
       init_once(1, zc.phase + kf_.state()[0]);
       const auto inn = kf_.preview(h, zc.phase, c_.capture_variance);

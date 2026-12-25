@@ -18,7 +18,10 @@ vtr_test(NAME usb_root_watch_test SOURCES tests/usb_root_watch_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_sockets_test SOURCES tests/usb_sockets_test.cpp
   DEPS usb executor pools simulation allocators)
-foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test)
+vtr_test(NAME usb_keyboards_test SOURCES tests/usb_keyboards_test.cpp
+  DEPS usb executor pools simulation allocators)
+foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test
+    usb_keyboards_test)
   if(TARGET ${t})
     # It brings a page source of its own, in place of the build's, and the default pool has to
     # use that one under the sanitizers as well.
@@ -67,6 +70,12 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND usb_frames_key AND TARGET usb_tes
     $<TARGET_FILE:usb_sockets_test> ${usb_frames_key})
   set_tests_properties(usb_sockets_frames PROPERTIES
     LABELS "build-target:usb_sockets_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+  add_test(NAME usb_keyboards_frames COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/keyboards_frames.json
+    $<TARGET_FILE:usb_keyboards_test> ${usb_frames_key})
+  set_tests_properties(usb_keyboards_frames PROPERTIES
+    LABELS "build-target:usb_keyboards_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -76,11 +85,11 @@ vtr_benchmark(NAME usb_bench SOURCES benchmarks/usb_bench.cpp DEPS usb)
 vtr_example(NAME usb_first SOURCES examples/usb_first.cpp examples/usb_meet.hpp
   DEPS usb executor simulation OUTPUT examples/usb_first.out FOOTPRINT usb)
 vtr_example(NAME usb_typing SOURCES examples/usb_typing.cpp examples/usb_typing.hpp
-  DEPS usb executor simulation OUTPUT examples/usb_typing.out)
+  DEPS usb executor pools simulation OUTPUT examples/usb_typing.out)
 vtr_example(NAME usb_stick SOURCES examples/usb_stick.cpp DEPS usb executor simulation
   OUTPUT examples/usb_stick.out)
 vtr_example(NAME usb_sockets SOURCES examples/usb_sockets.cpp examples/usb_sockets.hpp
   DEPS usb executor pools simulation OUTPUT examples/usb_sockets.out)
 # Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
-vtr_example(NAME usb_pi SOURCES examples/usb_pi.cpp
-  DEPS usb executor dwc2 bcm2835 aarch64 BOARD aarch64)
+vtr_example(NAME usb_pi SOURCES examples/usb_pi.cpp examples/usb_typing.hpp
+  DEPS usb executor pools raspberry-pi aarch64 BOARD aarch64)

@@ -81,8 +81,43 @@ Since a596484f9:
   same fixture in which it does, since the fixture may be unable to show it. For the worker
   file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
   component is asked for when the change is designed; a component meets its first real peer
-  with its first working version, not at the end. For `new-library`: `gate NAME --only release` on the
-  skeleton, before the tests.
+  with its first working version, not at the end. For `new-library`: `gate NAME --only release`
+  on the skeleton, before the tests. From three more batches (2026-12-24), for the worker file:
+  a fresh reader comes when the first tests are green, before mutants, documents and gates (it
+  found 12 defects in storage after everything had passed); a new check in an old fuzz target
+  is run for 60 s as a new target is; a defect found in `fat` is looked for in `exfat` in the
+  same turn. For `tests.md`: a call with modes has a table of modes against faults before its
+  cases; a state that recovers by itself is looked at in every step; `gmtime_s` of Windows ends
+  the program after the year 3000. For `code.md`: no argument reads a state that another
+  argument of the same call changes. For `protocols.md`: a matrix row comes before the code
+  when a change decides what goes on the wire. For `drivers.md`: a model records breaks of DMA
+  and memory order from its first version. For `tests.md`: a deadline is tested by asking for
+  it, not only by what wakes up; and what closes a batch when `--since main --skip-proven`
+  selects hours (the entries whose code or killing test changed since they were proven; after
+  a refactoring with the same output to the byte, those whose lines changed). For the worker
+  file: it says `origin/main` where it means the ref, since the local `main` is stale in a
+  worktree (`--since main` too); a commit is a command of its own, after what it depends on.
+- **The web hosts' request arenas take their pages from the heap; the reason has gone.** The
+  owner (2026-12-16): "the arena should pull from the buffer pool when it can allocate pages
+  of a specific length, otherwise it should allocate from the general-purpose heap". On
+  2026-12-24 they described it so again, on the arena's guide. Decision 0114 ("Open questions
+  for the owner") has the hosts on heap pages because a `buffer_pool` then had a fixed count
+  over memory given at its start. `paged_buffer_pool` (0113, item 7) takes pages on demand,
+  and 0124 and 0205 name no other reason. `platforms/web-host/` is yours: please look
+  whether `arena_pages` should draw from the host's packet pool, by its bytes and its
+  instructions for a request, and write the reason into 0114 if the heap stays. The PC's
+  decision 0251 (soon on main) renames `arena_memory` to `page_supply`, with the old name as
+  an alias, and adds `arena_from(pool, then_heap)`; nothing of yours has to change for it.
+- **Drivers, 12m batch 15** (decision 0246, steps 3 to 6): `nvme::drive`, `e1000::card`,
+  `xhci::controller`, `usb::keyboards`, `pci::host`, `exec::on_line`, `io::link_change`, and a
+  new component, `hal/raspberry-pi`. `hello_web` has the same sections. For you:
+  `tools/readme_image.py measure --build --check` reports drift in `showcases/hello-web.md`
+  that is on main without this batch.
+- **Audio, time and storage, 12m** (decisions 0247, 0249, 0245): `audio::player`, `loudness_of`
+  and `contour::enhancer`; `gpsdo::ensemble_clock`, and `hatproto`'s fields of one standard
+  deviation now end in `sigma`; `fat::drive` with `keep`, `load` and `append`, `fat::rename`,
+  `partition::identify`. `io::make_legacy_block_op` is public (it goes with E9), and `sd` says
+  `io_failure`, not `timed_out`, for a block that the card cannot correct.
 - **A paper on the hard edge at blue in an OKLCH picker**, asked for by the owner:
   `research/blue-edge-in-oklch.md`. `color::max_chroma` really jumps beside blue in sRGB and
   Rec. 2020. The README of `libraries/media/color` names that hazard ("it gives 0.266, though

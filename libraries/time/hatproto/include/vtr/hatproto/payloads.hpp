@@ -14,24 +14,42 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/hatproto/detail/cursor.hpp>
 #include <vtr/hatproto/error.hpp>
 #include <vtr/hatproto/frame.hpp>
+#include <vtr/timebase/instant.hpp>
+#include <vtr/timebase/units.hpp>
 
 namespace vtr::hatproto {
 
 // Units (the document's "Units"): offsets and phases in scaled nanoseconds (2^-16 ns,
 // signed 64-bit), fractional frequency in 2^-64 (signed 64-bit), uncertainties unsigned
 // in the unit of their value, time of day in TAI seconds since 1970-01-01 TAI.
+// The fields are what the wire has; the member functions say the same in units.
 using scaled_ns = std::int64_t;
 inline constexpr scaled_ns scaled_ns_per_ns = 65536;
 inline constexpr scaled_ns scaled_ns_per_second = 1'000'000'000LL * 65536;
 
+// A pulse `late` after the second (before it if negative), as a clock that gives it: one
+// that is behind gives its pulse late.
+constexpr timebase::offset pulse_at(scaled_ns late) noexcept {
+  return timebase::behind(timebase::ns(static_cast<double>(late) / 65536));
+}
+// The wire has one standard deviation, which the truth exceeds one time in three. This is
+// twice that, which it exceeds one time in twenty.
+constexpr timebase::fine_duration nineteen_in_twenty(std::uint64_t sigma) noexcept {
+  return timebase::ns(2 * static_cast<double>(sigma) / 65536);
+}
+
 enum class mode : std::uint8_t { warm_up = 0, acquire = 1, lock = 2, holdover = 3, recovery = 4 };
 
 constexpr bool valid(mode m) noexcept { return static_cast<std::uint8_t>(m) <= 4; }
+
+// What the board's clock is doing, in words.
+[[nodiscard]] constexpr const char* describe(mode now) noexcept;
 
 struct version_triple {
   std::uint16_t major = 0, minor = 0, patch = 0;
@@ -94,10 +112,10 @@ inline constexpr std::uint8_t mcu_crystal = 3;
 struct member {
   std::uint8_t id = 0;
   bool present = false;
-  scaled_ns phase = 0;                 // against ensemble time
-  std::uint64_t phase_uncertainty = 0; // scaled ns, 1 sigma
-  std::int64_t frequency = 0;          // fractional, 2^-64
-  std::uint64_t frequency_uncertainty = 0;
+  scaled_ns phase = 0;           // against ensemble time
+  std::uint64_t phase_sigma = 0; // scaled ns, 1 sigma
+  std::int64_t frequency = 0;    // fractional, 2^-64
+  std::uint64_t frequency_sigma = 0;
   std::uint32_t weight = 0; // 2^-31: 0x80000000 is 1; at most 1
   friend constexpr bool operator==(const member&, const member&) = default;
 };
@@ -116,9 +134,30 @@ struct epoch {
   scaled_ns gnss_offset = 0; // each PPS edge's offset from ensemble time
   scaled_ns ocxo_offset = 0;
   scaled_ns ensemble_offset = 0;
-  std::uint64_t time_uncertainty = 0; // ensemble time against the timescale, scaled ns, 1 sigma
+  std::uint64_t time_sigma = 0; // ensemble time against the timescale, scaled ns, 1 sigma
   std::uint8_t member_count = 0;
   std::array<member, max_members> members{};
+
+  // The second that this is about.
+  [[nodiscard]] constexpr timebase::instant time() const noexcept {
+    return timebase::instant::from_seconds(tai_seconds);
+  }
+  // How far off the board's time is at most, 19 times in 20, against the time of its GPS
+  // receiver. The board does not know of an error that the receiver keeps for minutes.
+  [[nodiscard]] constexpr timebase::fine_duration good_to() const noexcept {
+    return nineteen_in_twenty(time_sigma);
+  }
+  // Each pulse against the board's time, behind if it came late: the receiver's, that of the
+  // steered quartz, and that of the board's time itself. Nothing if it did not come.
+  [[nodiscard]] constexpr std::optional<timebase::offset> gnss_pulse() const noexcept {
+    return (edges & edge::gnss) != 0 ? std::optional(pulse_at(gnss_offset)) : std::nullopt;
+  }
+  [[nodiscard]] constexpr std::optional<timebase::offset> ocxo_pulse() const noexcept {
+    return (edges & edge::ocxo) != 0 ? std::optional(pulse_at(ocxo_offset)) : std::nullopt;
+  }
+  [[nodiscard]] constexpr std::optional<timebase::offset> ensemble_pulse() const noexcept {
+    return (edges & edge::ensemble) != 0 ? std::optional(pulse_at(ensemble_offset)) : std::nullopt;
+  }
 };
 
 // ---- cross (0x11, HAT) ----
@@ -128,6 +167,11 @@ struct epoch {
 struct pi_count {
   std::uint64_t cycles = 0;
   std::uint32_t fraction = 0;
+  // The fraction in millionths, to the nearest, but never a whole cycle.
+  [[nodiscard]] constexpr std::uint32_t millionths() const noexcept {
+    const std::uint64_t nearest = (std::uint64_t{fraction} * 1'000'000 + (1ull << 31)) >> 32;
+    return nearest < 1'000'000 ? static_cast<std::uint32_t>(nearest) : 999'999;
+  }
   friend constexpr bool operator==(const pi_count&, const pi_count&) = default;
 };
 
@@ -156,7 +200,7 @@ struct cross {
   pi_count ensemble_pps;
   pi_count gnss_pps;
   std::int64_t pi_frequency = 0; // the Pi clock against ensemble time, fractional, 2^-64
-  std::uint64_t pi_frequency_uncertainty = 0;
+  std::uint64_t pi_frequency_sigma = 0;
   std::uint8_t marker_count = 0;
   std::array<marker, max_markers> markers{};
 };
@@ -292,512 +336,123 @@ struct error_reply {
 
 namespace detail {
 
-inline size_result finish(const writer& w) noexcept {
-  if (w.failed())
-    return std::unexpected(error::no_room);
-  return w.size();
-}
+inline size_result finish(const writer& w) noexcept;
 
-inline status finish(const reader& r) noexcept {
-  if (r.failed())
-    return std::unexpected(error::truncated);
-  if (!r.at_end())
-    return std::unexpected(error::trailing);
-  return {};
-}
+inline status finish(const reader& r) noexcept;
 
-inline void put(writer& w, const version_triple& v) noexcept {
-  w.u16(v.major);
-  w.u16(v.minor);
-  w.u16(v.patch);
-}
+inline void put(writer& w, const version_triple& v) noexcept;
 
-inline version_triple get_version(reader& r) noexcept {
-  version_triple v;
-  v.major = r.u16();
-  v.minor = r.u16();
-  v.patch = r.u16();
-  return v;
-}
+inline version_triple get_version(reader& r) noexcept;
 
 constexpr bool printable(char c) noexcept { return c >= 0x20 && c <= 0x7e; }
 
 // A list of `count` records of `record` bytes must fill the rest of the payload exactly.
 inline status check_count(const reader& r, std::size_t count, std::size_t max,
-                          std::size_t record) noexcept {
-  if (r.failed())
-    return std::unexpected(error::truncated);
-  if (count > max || r.remaining() != count * record)
-    return std::unexpected(error::bad_count);
-  return {};
-}
+                          std::size_t record) noexcept;
 
 } // namespace detail
 
 // hello
 
-constexpr status check(const hello& h) noexcept {
-  if (h.slot > 1)
-    return std::unexpected(error::bad_value);
-  if (h.receiver_fw_size > hello::max_receiver_fw)
-    return std::unexpected(error::bad_count);
-  for (std::size_t i = 0; i < h.receiver_fw_size; ++i)
-    if (!detail::printable(h.receiver_fw[i]))
-      return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const hello& h) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const hello& h) noexcept {
-  if (auto c = check(h); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u16(h.board_revision);
-  detail::put(w, h.firmware);
-  w.u8(h.slot);
-  w.u32(h.capabilities);
-  w.u8(h.receiver_fw_size);
-  w.bytes(std::as_bytes(std::span(h.receiver_fw.data(), h.receiver_fw_size)));
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const hello& h) noexcept;
 
-inline status decode(std::span<const std::byte> in, hello& h) noexcept {
-  detail::reader r(in);
-  h.board_revision = r.u16();
-  h.firmware = detail::get_version(r);
-  h.slot = r.u8();
-  h.capabilities = r.u32();
-  h.receiver_fw_size = r.u8();
-  if (auto c = detail::check_count(r, h.receiver_fw_size, hello::max_receiver_fw, 1); !c)
-    return c;
-  const auto s = r.bytes(h.receiver_fw_size);
-  for (std::size_t i = 0; i < s.size(); ++i)
-    h.receiver_fw[i] = static_cast<char>(s[i]);
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(h);
-}
+inline status decode(std::span<const std::byte> in, hello& h) noexcept;
 
 // epoch
 
-constexpr status check(const epoch& e) noexcept {
-  if (!valid(e.mode) || (e.edges & ~edge::all) != 0)
-    return std::unexpected(error::bad_value);
-  if (e.member_count > epoch::max_members)
-    return std::unexpected(error::bad_count);
-  for (std::size_t i = 0; i < e.member_count; ++i)
-    if (e.members[i].weight > weight_one)
-      return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const epoch& e) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const epoch& e) noexcept {
-  if (auto c = check(e); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.i64(e.tai_seconds);
-  w.u8(static_cast<std::uint8_t>(e.mode));
-  w.u8(e.edges);
-  w.i64(e.gnss_offset);
-  w.i64(e.ocxo_offset);
-  w.i64(e.ensemble_offset);
-  w.u64(e.time_uncertainty);
-  w.u8(e.member_count);
-  for (std::size_t i = 0; i < e.member_count; ++i) {
-    const member& m = e.members[i];
-    w.u8(m.id);
-    w.u8(m.present ? 1 : 0);
-    w.i64(m.phase);
-    w.u64(m.phase_uncertainty);
-    w.i64(m.frequency);
-    w.u64(m.frequency_uncertainty);
-    w.u32(m.weight);
-  }
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const epoch& e) noexcept;
 
-inline status decode(std::span<const std::byte> in, epoch& e) noexcept {
-  detail::reader r(in);
-  e.tai_seconds = r.i64();
-  e.mode = static_cast<mode>(r.u8());
-  e.edges = r.u8();
-  e.gnss_offset = r.i64();
-  e.ocxo_offset = r.i64();
-  e.ensemble_offset = r.i64();
-  e.time_uncertainty = r.u64();
-  e.member_count = r.u8();
-  if (auto c = detail::check_count(r, e.member_count, epoch::max_members, epoch::member_size); !c)
-    return c;
-  for (std::size_t i = 0; i < e.member_count; ++i) {
-    member& m = e.members[i];
-    m.id = r.u8();
-    const std::uint8_t flags = r.u8();
-    if (flags > 1)
-      return std::unexpected(error::bad_value);
-    m.present = flags != 0;
-    m.phase = r.i64();
-    m.phase_uncertainty = r.u64();
-    m.frequency = r.i64();
-    m.frequency_uncertainty = r.u64();
-    m.weight = r.u32();
-  }
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(e);
-}
+inline status decode(std::span<const std::byte> in, epoch& e) noexcept;
 
 // cross
 
-constexpr status check(const cross& x) noexcept {
-  if ((x.flags & ~cross_flag::all) != 0)
-    return std::unexpected(error::bad_value);
-  if (x.marker_count > cross::max_markers)
-    return std::unexpected(error::bad_count);
-  for (std::size_t i = 0; i < x.marker_count; ++i)
-    if (x.markers[i].offset < 0 || x.markers[i].offset >= scaled_ns_per_second)
-      return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const cross& x) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const cross& x) noexcept {
-  if (auto c = check(x); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.i64(x.tai_seconds);
-  w.u8(x.flags);
-  w.u64(x.ensemble_pps.cycles);
-  w.u32(x.ensemble_pps.fraction);
-  w.u64(x.gnss_pps.cycles);
-  w.u32(x.gnss_pps.fraction);
-  w.i64(x.pi_frequency);
-  w.u64(x.pi_frequency_uncertainty);
-  w.u8(x.marker_count);
-  for (std::size_t i = 0; i < x.marker_count; ++i) {
-    const marker& m = x.markers[i];
-    w.u32(m.seq);
-    w.i64(m.offset);
-    w.u64(m.count.cycles);
-    w.u32(m.count.fraction);
-  }
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const cross& x) noexcept;
 
-inline status decode(std::span<const std::byte> in, cross& x) noexcept {
-  detail::reader r(in);
-  x.tai_seconds = r.i64();
-  x.flags = r.u8();
-  x.ensemble_pps.cycles = r.u64();
-  x.ensemble_pps.fraction = r.u32();
-  x.gnss_pps.cycles = r.u64();
-  x.gnss_pps.fraction = r.u32();
-  x.pi_frequency = r.i64();
-  x.pi_frequency_uncertainty = r.u64();
-  x.marker_count = r.u8();
-  if (auto c = detail::check_count(r, x.marker_count, cross::max_markers, cross::marker_size); !c)
-    return c;
-  for (std::size_t i = 0; i < x.marker_count; ++i) {
-    marker& m = x.markers[i];
-    m.seq = r.u32();
-    m.offset = r.i64();
-    m.count.cycles = r.u64();
-    m.count.fraction = r.u32();
-  }
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(x);
-}
+inline status decode(std::span<const std::byte> in, cross& x) noexcept;
 
 // stability
 
-constexpr status check(const stability_request& s) noexcept {
-  if (!valid(s.statistic))
-    return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const stability_request& s) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const stability_request& s) noexcept {
-  if (auto c = check(s); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u8(s.member);
-  w.u8(static_cast<std::uint8_t>(s.statistic));
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const stability_request& s) noexcept;
 
-inline status decode(std::span<const std::byte> in, stability_request& s) noexcept {
-  detail::reader r(in);
-  s.member = r.u8();
-  s.statistic = static_cast<statistic>(r.u8());
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(s);
-}
+inline status decode(std::span<const std::byte> in, stability_request& s) noexcept;
 
-constexpr status check(const stability_table& t) noexcept {
-  if (!valid(t.statistic))
-    return std::unexpected(error::bad_value);
-  if (t.point_count > stability_table::max_points)
-    return std::unexpected(error::bad_count);
-  std::uint64_t last_tau = 0;
-  for (std::size_t i = 0; i < t.point_count; ++i) {
-    const stability_point& p = t.points[i];
-    if (p.tau_ns <= last_tau || !detail::finite(p.value) || !detail::finite(p.lower) ||
-        !detail::finite(p.upper) || !(p.lower >= 0) || !(p.lower <= p.value) ||
-        !(p.value <= p.upper))
-      return std::unexpected(error::bad_value);
-    last_tau = p.tau_ns;
-  }
-  return {};
-}
+constexpr status check(const stability_table& t) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const stability_table& t) noexcept {
-  if (auto c = check(t); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u8(t.member);
-  w.u8(static_cast<std::uint8_t>(t.statistic));
-  w.u8(t.point_count);
-  for (std::size_t i = 0; i < t.point_count; ++i) {
-    const stability_point& p = t.points[i];
-    w.u64(p.tau_ns);
-    w.f64(p.value);
-    w.f64(p.lower);
-    w.f64(p.upper);
-  }
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const stability_table& t) noexcept;
 
-inline status decode(std::span<const std::byte> in, stability_table& t) noexcept {
-  detail::reader r(in);
-  t.member = r.u8();
-  t.statistic = static_cast<statistic>(r.u8());
-  t.point_count = r.u8();
-  if (auto c = detail::check_count(r, t.point_count, stability_table::max_points,
-                                   stability_table::point_size);
-      !c)
-    return c;
-  for (std::size_t i = 0; i < t.point_count; ++i) {
-    stability_point& p = t.points[i];
-    p.tau_ns = r.u64();
-    p.value = r.f64();
-    p.lower = r.f64();
-    p.upper = r.f64();
-  }
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(t);
-}
+inline status decode(std::span<const std::byte> in, stability_table& t) noexcept;
 
 // receiver
 
-constexpr status check(const receiver& v) noexcept {
-  if (static_cast<std::uint8_t>(v.survey) > 3)
-    return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const receiver& v) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const receiver& v) noexcept {
-  if (auto c = check(v); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.i64(v.tai_seconds);
-  w.u8(v.has_quantization ? 1 : 0);
-  w.i64(v.quantization);
-  w.u8(static_cast<std::uint8_t>(v.survey));
-  w.u32(v.survey_seconds);
-  w.u32(v.survey_accuracy_mm);
-  w.u32(v.alarms);
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const receiver& v) noexcept;
 
-inline status decode(std::span<const std::byte> in, receiver& v) noexcept {
-  detail::reader r(in);
-  v.tai_seconds = r.i64();
-  const std::uint8_t flags = r.u8();
-  v.quantization = r.i64();
-  v.survey = static_cast<survey_state>(r.u8());
-  v.survey_seconds = r.u32();
-  v.survey_accuracy_mm = r.u32();
-  v.alarms = r.u32();
-  if (auto c = detail::finish(r); !c)
-    return c;
-  if (flags > 1)
-    return std::unexpected(error::bad_value);
-  v.has_quantization = flags != 0;
-  return check(v);
-}
+inline status decode(std::span<const std::byte> in, receiver& v) noexcept;
 
 // fw_begin
 
-constexpr status check(const fw_begin& b) noexcept {
-  if (b.image_size == 0)
-    return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const fw_begin& b) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const fw_begin& b) noexcept {
-  if (auto c = check(b); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u32(b.image_size);
-  w.bytes(b.sha256);
-  detail::put(w, b.version);
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const fw_begin& b) noexcept;
 
-inline status decode(std::span<const std::byte> in, fw_begin& b) noexcept {
-  detail::reader r(in);
-  b.image_size = r.u32();
-  const auto h = r.bytes(32);
-  for (std::size_t i = 0; i < h.size(); ++i)
-    b.sha256[i] = h[i];
-  b.version = detail::get_version(r);
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(b);
-}
+inline status decode(std::span<const std::byte> in, fw_begin& b) noexcept;
 
 // fw_chunk
 
-constexpr status check(const fw_chunk& c) noexcept {
-  if (c.data.empty() || c.data.size() > fw_chunk::max_data)
-    return std::unexpected(error::bad_count);
-  return {};
-}
+constexpr status check(const fw_chunk& c) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const fw_chunk& c) noexcept {
-  if (auto k = check(c); !k)
-    return std::unexpected(k.error());
-  detail::writer w(out);
-  w.u32(c.offset);
-  w.u16(static_cast<std::uint16_t>(c.data.size()));
-  w.bytes(c.data);
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const fw_chunk& c) noexcept;
 
-inline status decode(std::span<const std::byte> in, fw_chunk& c) noexcept {
-  detail::reader r(in);
-  c.offset = r.u32();
-  const std::uint16_t n = r.u16();
-  if (auto k = detail::check_count(r, n, fw_chunk::max_data, 1); !k)
-    return k;
-  c.data = r.bytes(n);
-  if (auto k = detail::finish(r); !k)
-    return k;
-  return check(c);
-}
+inline status decode(std::span<const std::byte> in, fw_chunk& c) noexcept;
 
 // The empty payloads: fw_commit and fw_status_request.
 
 inline size_result encode(std::span<std::byte>, const fw_commit&) noexcept { return 0; }
-inline status decode(std::span<const std::byte> in, fw_commit&) noexcept {
-  return detail::finish(detail::reader(in));
-}
+inline status decode(std::span<const std::byte> in, fw_commit&) noexcept;
 inline size_result encode(std::span<std::byte>, const fw_status_request&) noexcept { return 0; }
-inline status decode(std::span<const std::byte> in, fw_status_request&) noexcept {
-  return detail::finish(detail::reader(in));
-}
+inline status decode(std::span<const std::byte> in, fw_status_request&) noexcept;
 
 // fw_status
 
-constexpr status check(const fw_status& s) noexcept {
-  if (static_cast<std::uint8_t>(s.state) > 4 || static_cast<std::uint8_t>(s.result) > 4)
-    return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const fw_status& s) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const fw_status& s) noexcept {
-  if (auto c = check(s); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u8(static_cast<std::uint8_t>(s.state));
-  w.u32(s.received);
-  w.u8(static_cast<std::uint8_t>(s.result));
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const fw_status& s) noexcept;
 
-inline status decode(std::span<const std::byte> in, fw_status& s) noexcept {
-  detail::reader r(in);
-  s.state = static_cast<fw_state>(r.u8());
-  s.received = r.u32();
-  s.result = static_cast<fw_result>(r.u8());
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(s);
-}
+inline status decode(std::span<const std::byte> in, fw_status& s) noexcept;
 
 // gnss_bridge
 
-inline size_result encode(std::span<std::byte> out, const gnss_bridge& g) noexcept {
-  detail::writer w(out);
-  w.u8(g.enter ? 1 : 0);
-  w.u8(g.boot_download ? 1 : 0);
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const gnss_bridge& g) noexcept;
 
-inline status decode(std::span<const std::byte> in, gnss_bridge& g) noexcept {
-  detail::reader r(in);
-  const std::uint8_t enter = r.u8();
-  const std::uint8_t boot = r.u8();
-  if (auto c = detail::finish(r); !c)
-    return c;
-  if (enter > 1 || boot > 1)
-    return std::unexpected(error::bad_value);
-  g.enter = enter != 0;
-  g.boot_download = boot != 0;
-  return {};
-}
+inline status decode(std::span<const std::byte> in, gnss_bridge& g) noexcept;
 
 // ack
 
-inline size_result encode(std::span<std::byte> out, const ack& a) noexcept {
-  detail::writer w(out);
-  w.u8(static_cast<std::uint8_t>(a.request));
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const ack& a) noexcept;
 
-inline status decode(std::span<const std::byte> in, ack& a) noexcept {
-  detail::reader r(in);
-  a.request = static_cast<frame_type>(r.u8());
-  return detail::finish(r);
-}
+inline status decode(std::span<const std::byte> in, ack& a) noexcept;
 
 // error
 
-constexpr status check(const error_reply& e) noexcept {
-  const auto f = static_cast<std::uint8_t>(e.fault);
-  if (f < 1 || f > 5)
-    return std::unexpected(error::bad_value);
-  return {};
-}
+constexpr status check(const error_reply& e) noexcept;
 
-inline size_result encode(std::span<std::byte> out, const error_reply& e) noexcept {
-  if (auto c = check(e); !c)
-    return std::unexpected(c.error());
-  detail::writer w(out);
-  w.u8(static_cast<std::uint8_t>(e.fault));
-  w.u8(static_cast<std::uint8_t>(e.request));
-  return detail::finish(w);
-}
+inline size_result encode(std::span<std::byte> out, const error_reply& e) noexcept;
 
-inline status decode(std::span<const std::byte> in, error_reply& e) noexcept {
-  detail::reader r(in);
-  e.fault = static_cast<fault>(r.u8());
-  e.request = static_cast<frame_type>(r.u8());
-  if (auto c = detail::finish(r); !c)
-    return c;
-  return check(e);
-}
+inline status decode(std::span<const std::byte> in, error_reply& e) noexcept;
 
 // A whole frame of M::type carrying `m`, written into `out`.
 template <class M>
-size_result encode_frame(std::span<std::byte> out, std::uint16_t seq, const M& m) noexcept {
-  if (out.size() < header_size + crc_size)
-    return std::unexpected(error::no_room);
-  const std::size_t room = out.size() - header_size - crc_size;
-  const auto n = encode(out.subspan(header_size, room < max_payload ? room : max_payload), m);
-  if (!n)
-    return n;
-  return seal_frame(out, M::type, seq, *n);
-}
+size_result encode_frame(std::span<std::byte> out, std::uint16_t seq, const M& m) noexcept;
 
 } // namespace vtr::hatproto
+
+#include <vtr/hatproto/detail/payloads_impl.hpp> // IWYU pragma: export

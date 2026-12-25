@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `text_reader` (`text_reader.hpp`, decision 0249): the serial line read back, with a fuzz
+  target, and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
+- `frame_view::as<T>()`, with the new `error::another_kind`; `epoch` and `pvtrt` say their
+  times and errors in units, `good_to()` 19 times in 20 (decision 0249).
+- Renamed: `epoch::time_uncertainty` is `time_sigma`, `member`'s are `phase_sigma` and
+  `frequency_sigma`, `cross`'s is `pi_frequency_sigma`, and `pvtrt::uncertainty` is `sigma`.
+  They are one standard deviation, as before, and the wire is the same.
+- `hatproto` depends on `nmea` and `timebase`. The payload codecs' bodies are in
+  `detail/payloads_impl.hpp`.
 - `describe` for `error` and `fault`: each in words, for the person who runs the program. It
   replaces `to_string(error)`, which nothing used. `fault` is declared in `error.hpp`, which
   `payloads.hpp` includes.

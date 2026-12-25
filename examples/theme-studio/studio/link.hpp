@@ -38,6 +38,12 @@ struct linked {
 };
 [[nodiscard]] std::optional<linked> read_link(std::string_view text) noexcept;
 
+// Puts one part, "key=value", in a design that has a seed. False for one that write_link would
+// not write there, a second one of a kind included; `to` is then of no use.
+bool take_part(linked& to, std::string_view part) noexcept;
+// Whether a pair names the chart's set, and there is none: no link and no snippet says that.
+[[nodiscard]] bool leaves_no_set(const design& what) noexcept;
+
 // Takes one part of a design back: "dark.accent", "leave=accent.danger", "second", "harmony",
 // "contrast", "series" or "pin", as a line of the snippet names it. False when it is not there.
 bool undo_part(design& in, std::string_view part) noexcept;

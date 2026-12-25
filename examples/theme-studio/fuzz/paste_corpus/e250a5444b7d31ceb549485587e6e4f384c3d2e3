@@ -1,0 +1,9 @@
+#includer::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from( 0x8044f2)
+    .with(text_soft, 0x555555)
+    .add(series, theme::distinct()
+        .clear_ofØ„Œˆccess, s;

@@ -204,76 +204,49 @@ says whether you meant it. `vtr/usb/stick.hpp` shows one.
   for it wants that hub to itself. So a program there has the sockets or the network, and
   not both.
 
-## Read a keyboard that comes and goes
+## Read every keyboard
+
+`usb::keyboards` is an object for `usb::sockets` that takes each keyboard, in any socket,
+and gives you the keys of all of them in the order in which they were pressed:
 
 <!-- example: examples/usb_typing.hpp#typing -->
 ```cpp
-// The controller writes into these, so make one that is never destroyed: a `static` one.
+// Gives `put` each character that is typed on any keyboard, in any socket, until `stop`.
 template <class Host>
-struct keyboard_port {
-  alignas(64) std::array<std::byte, 4096> memory{};
-  vtr::usb::device device;
-  std::optional<vtr::usb::hid::keyboard<Host, vtr::exec::executor>> keys;
-};
-
-// Gives `put` each character that is typed, until the keyboard is pulled out (not_connected) or
-// `stop` is requested (canceled). `unsupported`: what is plugged in is no keyboard.
-template <class Host>
-vtr::task<vtr::io::error> typing(Host& host, vtr::exec::executor& time, keyboard_port<Host>& on,
-                                 void (*put)(char), vtr::io::cancel_token stop) {
-  vtr::lease scratch = vtr::lease::borrow(on.memory);
-  if (const auto met = co_await meet(host, time, on.device, scratch, stop); !met)
-    co_return met.error();
-  const auto found = vtr::usb::hid::find_keyboard(scratch.bytes());
-  if (!found)
-    co_return vtr::io::error::unsupported;
-  auto& keys = on.keys.emplace(host, time);
-  if (const auto ready = co_await keys.start(on.device, *found, std::move(scratch), stop); !ready)
-    co_return ready.error();
-
+vtr::task<void> typing(Host& host, vtr::exec::executor& time, vtr::buffer_pool& buffers,
+                       void (*put)(char), vtr::io::cancel_token stop) {
+  vtr::usb::keyboards keys(host, time, buffers);
+  vtr::usb::sockets usb(host, time, buffers, keys);
   vtr::io::cancel_source end;
-  vtr::exec::task_scope reading(time);
-  reading.spawn(keys.run(end.token()));
-  while (host.port().enabled && !stop.requested()) {
-    co_await time.sleep_for(vtr::time::milliseconds(10));
-    while (const auto key = keys.next())
-      if (key->pressed && key->ascii != 0)
-        put(key->ascii);
-  }
-  end.request_cancel(); // run() does not end by itself, not even without a keyboard
-  co_await reading.join();
-  co_return stop.requested() ? vtr::io::error::canceled : vtr::io::error::not_connected;
+  vtr::exec::task_scope beside(time);
+  beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone
+
+  while (const auto key = co_await keys.pressed(stop))
+    if (key->ascii != 0)
+      put(key->ascii);
+
+  end.request_cancel();
+  co_await beside.join();
+  co_await keys.close(); // before `keys` ends
 }
 ```
 
-This ends when the keyboard is pulled out, so the program runs it again and again:
-
-<!-- example: examples/usb_typing.cpp#again -->
-```cpp
-template <class Host>
-vtr::task<void> keep_typing(Host& host, vtr::exec::executor& time, keyboard_port<Host>& on,
-                            vtr::io::cancel_token stop) {
-  while (!stop.requested()) {
-    const auto why = co_await typing(host, time, on, [](char c) { std::printf("%c\n", c); }, stop);
-    std::puts(say(why));
-    co_await time.sleep_for(milliseconds(1000), stop); // and look again
-  }
-}
-```
+A keyboard may be pulled out and come back while `pressed` waits. It goes on, and gives
+nothing back before `stop`.
 
 The characters are those of a US keyboard, and Enter is `'\n'`. `key->usage` is the number
 of the key, for another layout or for keys that are no character, those of the number pad
-among them. A key that is held down comes once, and Caps Lock is a key like any other:
-repeating and shifting are your program's. `put` may request the stop. Keys that wait
-already still come after it.
+among them. `key->at` is the keyboard's socket. A key that is held down comes once, and
+Caps Lock is a key like any other: repeating and shifting are your program's. When a key
+is let go, nobody tells you here; `hid_keyboard.hpp` has that, for one keyboard.
 
-While somebody types, nothing is allocated. Each task that you or the library awaits takes
-a frame from the heap: a few when a device is met, and one for `run`. Reading a stick
-takes them for each request.
+512 keys wait while your program does something else, half a minute of somebody typing.
+After that new ones are dropped, and `keys.stats().dropped` counts them. `keys` is 4.5 KB
+large, and each keyboard takes a buffer and about 1.5 KB from the heap while it is
+plugged in. Each `pressed` takes a small frame from the heap.
 
-**The controller writes into the variables of `keyboard_port` by itself**, for as long as
-the keyboard is used. A variable that ends too early is memory that somebody else owns by
-then. That is why they are `static`.
+A program with a stick too gives both to `sockets`: `vtr::usb::sockets usb(host, time,
+buffers, stick, keys);`.
 
 ## Read a stick
 
@@ -342,43 +315,34 @@ give them `usb::msc::legacy::disk` from `vtr/usb/mass_storage_legacy.hpp` in pla
 
 ## Put it on a board
 
-The same `typing`, on a Raspberry Pi 3A+ or Zero 2 W with no operating system:
+The same `typing`, on a Raspberry Pi 3 or Zero 2 W with no operating system:
 
 <!-- example: examples/usb_pi.cpp#board -->
 ```cpp
-namespace pi = vtr::bcm2835;
-using registers = vtr::regs::mmio_bus<>;
-using ram = vtr::aarch64::noncoherent_memory; // the USB block does not see the caches
-using dma = vtr::machine::linear_dma_domain<ram>;
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
 
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
 };
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-vtr::task<void> keep(vtr::task<vtr::io::error> work, vtr::io::error& out_end) {
-  out_end = co_await std::move(work);
-}
-
-vtr::io::error typing_on_pi(void (*put)(char), vtr::io::cancel_token stop) {
-  constexpr std::uint64_t ram_on_the_bus = 0xc000'0000; // where devices find address 0
-  alignas(64) static std::uint32_t words[16];
-  pi::firmware<registers, ram> firmware(registers(0x3f00'b880), words, ram_on_the_bus);
-  if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))
-    return vtr::io::error::io_failure;
-
-  static dma memory(dma::window{vtr::phys_addr{0}, vtr::dma_addr{ram_on_the_bus}, 1u << 30});
-  static vtr::dwc2::host<registers, dma> port;
-  if (!port.init(registers(0x3f98'0000), memory))
-    return vtr::io::error::io_failure;
-
-  static pi::system_clock<registers> clock{registers(0x3f00'3000)};
-  static vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static keyboard_port<vtr::dwc2::host<registers, dma>> on;
-  no_sleep idle;
-  auto end = vtr::io::error::io_failure;
-  vtr::exec::run(executor, keep(typing(port, executor, on, put, stop), end), idle, port);
-  return end;
+// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`. False: USB did not start.
+bool typing_on_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts,
+                  void (*put)(char), vtr::io::cancel_token stop) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  static pi::usb_port usb(board); // the controller writes into it
+  static vtr::paged_buffer_pool<> buffers{2048};
+  try {
+    usb.start(); // the firmware switches it on
+  } catch (const vtr::failure& e) {
+    hw::print("USB: %s\n", e.what());
+    return false;
+  }
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
+  vtr::exec::run(time, typing(usb, time, buffers, put, stop), idle, interrupts, usb_line);
+  usb.shutdown();
+  return true;
 }
 ```
 
@@ -389,23 +353,17 @@ QEMU has a model of the chip and of a keyboard, and a test types on it:
 guides: usb: vtr was typed
 ```
 
-It has not run on a real Pi. Your start-up maps the memory from 0x3f00'0000 on as device
-memory, turns the caches on, and calls this once, as [a
-demo](../../../platforms/aarch64-kernel/demo/guides_pi_demo.cpp) does. Link `vtr::dwc2`,
-`vtr::bcm2835` and `vtr::aarch64` too.
+It has not run on a real Pi. What your start-up does before is in
+[`raspberry-pi`'s guide](../../../hal/raspberry-pi/USAGE.md#put-it-on-the-pi), where
+`board` and `usb_port` come from, and [a
+demo](../../../platforms/aarch64-kernel/demo/guides_pi_demo.cpp) does it. Link
+`vtr::raspberry-pi` and `vtr::aarch64` too. On the Zero 2 W the port is the small socket
+marked USB, and the keyboard needs an adapter (OTG).
 
-These two boards have one port with nothing in between. On the Zero 2 W it is the small
-socket marked USB, and the keyboard needs an adapter (OTG). A Pi 3B has a hub on the
-board, and so does many a keyboard. Then the port has a hub on it, and `typing` returns
-`unsupported`. The way behind one is [`usb::sockets`](#any-socket-and-hubs), or
-`usb::hub_device` by hand, and on this controller a slow device there also needs
-`vtr/dwc2/splits.hpp`. [A
-demo](../../../platforms/aarch64-kernel/demo/usb_demo.cpp) for the Pi 3B does both.
-
-Other controllers are [hal/dwc2](../../../hal/dwc2/README.md)'s, on other chips, and
-[hal/xhci](../../../hal/xhci/README.md), which PCs have. A network adapter is
-`usb::cdc::ecm_device`, and `cdc::supervisor` brings it back after it was gone. On Linux
-and Windows the system has the ports, and there is no way to them here.
+A PC's controller is `xhci::controller`, in [hal/xhci](../../../hal/xhci/USAGE.md), and
+[hal/dwc2](../../../hal/dwc2/README.md) is on other chips than the Pi's too. A network
+adapter is `usb::cdc::ecm_device`, and `cdc::supervisor` brings it back after it was gone.
+On Linux and Windows the system has the ports, and there is no way to them here.
 
 ## When it goes wrong
 
@@ -445,44 +403,44 @@ no answer: not connected
 
 A stick that hangs can hold a request for 30 seconds before it fails.
 
-What no error tells you: that the keyboard is gone. `keys.run()` goes on waiting, so
-`typing` looks at `host.port().enabled` itself. That is only right for a device in the
-controller's own port, because behind a hub the port to look at is the hub's.
+What no error tells you: that a keyboard is gone. `keys.pressed()` goes on waiting for the
+others, and for the next one. `keys.count()` says how many there are, and an object like
+`doorman` above, after `keys` in the list, hears of the rest.
 
 ## Testing your program
 
-The simulated port takes the models of a keyboard, a stick and others, and lets go of them
-when the test says so:
+The simulated port takes the models of a hub, a keyboard, a stick and others, and lets go
+of them when the test says so:
 
 <!-- example: examples/usb_typing.cpp#bench -->
 ```cpp
 vtr::sim::world world;
 vtr::sim::virtual_clock clock(world);
-vtr::exec::executor executor{vtr::time::clock_ref(clock)};
+vtr::exec::executor time{vtr::time::clock_ref(clock)};
 static usb::testing::sim_host port;
-static keyboard_port<usb::testing::sim_host> on;
+static vtr::paged_buffer_pool<> buffers{2048};
 
-usb::testing::keyboard_model keyboard;
-usb::testing::storage_model stick;
-port.attach(&keyboard);
-world.after(milliseconds(500), [&] {
-  keyboard.press(0x02, {0x0b}); // shift and H
-  keyboard.type(0x0c);          // I
+usb::testing::keyboard_model big, small;
+usb::testing::hub_model hub(4);
+hub.plug(1, &big);
+hub.plug(2, &small);
+port.attach(&hub);
+world.after(milliseconds(1000), [&] {
+  big.press(0x02, {0x0b}); // shift and H
+  big.type(0x0c);          // I
 });
-world.after(milliseconds(1000), [&] { port.detach(); });
-world.after(milliseconds(2500), [&] { port.attach(&keyboard); });
-world.after(milliseconds(3000), [&] { keyboard.type(0x1e); }); // 1
-world.after(milliseconds(3500), [&] { port.attach(&stick); });
+world.after(milliseconds(1500), [&] { hub.unplug(1); });
+world.after(milliseconds(2000), [&] { small.type(0x1e); }); // 1
+world.after(milliseconds(2500), [&] { hub.plug(1, &big); });
+world.after(milliseconds(4000), [&] { big.type(0x1f); }); // 2
 ```
 
 <!-- output: examples/usb_typing.out -->
 ```text
 H
 i
-nothing is plugged in
 1
-nothing is plugged in
-that is no keyboard
+2
 ```
 
 The model presses keys by their number: a to z are 0x04 to 0x1d, 1 to 9 and 0 are 0x1e to
@@ -495,20 +453,16 @@ model can stall, lie about its status and break off in the middle.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Once a device is ready, it is pleasant: characters come out of a queue, and a stick is a
-block device. The way there is long, and each program walks it again.
+Keyboards and sticks are objects that follow the sockets by themselves. A device of
+another kind, by hand, is a long way, and each program walks it again. Nothing of it has
+met a real board.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
-  three calls with nine arguments come before the first line about a keyboard. Wanted:
+  three calls with nine arguments come before the first line about a device. Wanted:
   `const auto device = co_await usb::meet(host, time, stop);`.
-- `while (host.port().enabled && !stop.requested()) {` breaks 4: the program has to notice
-  by itself that the keyboard has gone. Wanted: `keys.run()` that returns `not_connected`.
-- `while (const auto key = keys.next())` breaks 1: keys are polled every 10 ms. Wanted:
-  `const auto key = co_await keys.pressed(stop);`.
-- `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: the program has to know
-  the size and the alignment. Wanted: a device that brings its own.
-- `const char* say(vtr::io::error why) {` breaks 2: `not_connected` stands for an empty
-  port and for a reader without a card. Wanted: an error for each.
+- `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
+  breaks 1: a program with one keyboard runs two objects, and ends both in the right
+  order. Wanted: `usb::keyboards keys(host, time, buffers);` that needs nothing beside it.
 - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.

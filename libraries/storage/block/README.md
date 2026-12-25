@@ -131,9 +131,9 @@ the test injects).
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
-- `block_power_test`: 4 cases. What the contract does not promise is not kept: a write in
-  flight at a flush, one that a failed flush covered, and one on its way to a disk without
-  a cache.
+- `block_power_test`: 5 cases. What the contract does not promise is not kept: a write in
+  flight at a flush, one that a failed flush covered, one on its way to a disk without a
+  cache, and, when asked, the reads of a sector that a cut tore.
 - `block_cache_test`: which slot a full cache gives up, that a step gets four sectors, and
   what a flush's answer makes of the sectors that were sent.
 - `block_run_test`: the length of a run at every limit and with cached sectors in its way,

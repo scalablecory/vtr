@@ -4,10 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Kinds of quartz by name (`quartz.hpp`), `oscillator::step` with a time and conditions in
+  words, `run`, `offset` and `runs`; outages that come again, a receiver's error that
+  lasts, and `bench`, a whole board (decision 0249), whose `count_after` catches the pulse
+  of anything else that you simulate. `clocksim` depends on `nmea`, `time`
+  and `timebase` for them. The calls with bare numbers are as they were.
+- `gnss_receiver::add_outage` returns whether it was kept, and dropped the ninth without a
+  word before. It and `add_jump` are `[[nodiscard]]` (decision 0249).
 - A usage guide, `USAGE.md`, and its examples: three oscillators for a week, a loop
   through an outage, and the same loop on a hundred clocks. They replace `free_run.cpp`.
-- Hazards named in the README: "The ninth outage is dropped without a word", "Two models
-  with one seed have the same noise".
+- Hazards named in the README: "Two models with one seed have the same noise".
 - Experimental: simulated oscillators (power-law noise, drift, warm-up, temperature,
   EFC), GNSS receiver PPS (sawtooth, qErr, bias, ionosphere, outages) and capture
   counters (decision 0032, proposed).

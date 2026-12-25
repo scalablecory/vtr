@@ -224,66 +224,55 @@ library.
 
 <!-- example: examples/lan95xx_pi.cpp#pi -->
 ```cpp
-namespace pi = vtr::bcm2835;
-using registers = vtr::regs::mmio_bus<>;
-using ram = vtr::aarch64::noncoherent_memory; // the controller does not see the caches
-using dma = vtr::machine::linear_dma_domain<ram>;
-using usb_host = vtr::dwc2::host<vtr::dwc2::splits<registers>, dma>;
+namespace hw = vtr::aarch64;
+namespace pi = vtr::raspberry_pi;
 
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
+struct board_lines { // your start-up's: opens a line that its interrupt handler shut
+  static void open(unsigned line) noexcept;
 };
+using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
 
-vtr::task<void> morning(network_socket<usb_host>& socket, vtr::buffer_pool& buffers,
-                        vtr::exec::executor& loop, vtr::io::mac_address who, bool& awake) {
-  awake = co_await wake(socket, buffers, loop, who);
+template <class Host>
+vtr::task<void> morning(network_socket<Host>& socket, vtr::buffer_pool& buffers,
+                        vtr::exec::executor& time, vtr::io::mac_address who, bool& awake) {
+  awake = co_await wake(socket, buffers, time, who);
 }
 
-// Call it once.
-bool wake_from_pi(vtr::io::mac_address who) {
-  constexpr std::uint64_t ram_on_the_bus = 0xc000'0000; // where devices find address 0
-  alignas(64) static std::uint32_t words[16];
-  static pi::firmware<registers, ram> firmware(registers(0x3f00'b880), words, ram_on_the_bus);
-  if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))
-    vtr::aarch64::print("USB: the firmware does not say that it has power\n"); // it may have
-  const auto own = firmware.mac_address();
+// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`.
+bool wake_from_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts,
+                  vtr::io::mac_address who) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  static pi::usb_port usb(board);
+  try {
+    usb.start(); // the firmware switches it on
+  } catch (const vtr::failure& e) {
+    hw::print("USB: %s\n", e.what());
+    return false;
+  }
+  const auto own = board.firmware().mac_address();
   if (!own) {
-    vtr::aarch64::print("the firmware does not say the Pi's own address\n");
+    hw::print("the Pi's own address: %s\n", describe(own.error()));
     return false;
   }
-
-  static dma memory(dma::window{vtr::phys_addr{0}, vtr::dma_addr{ram_on_the_bus}, 1u << 30});
-  static usb_host host;
-  if (!host.init(registers(0x3f98'0000), memory)) {
-    vtr::aarch64::print("the USB controller does not start\n");
-    return false;
-  }
-
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   static vtr::paged_buffer_pool<> buffers{2048};
-  static network_socket<usb_host> socket(host, loop, buffers);
+  static network_socket socket(usb, time, buffers);
   socket.card.use_address({*own});
 
-  no_sleep idle;
+  vtr::exec::on_line usb_line(interrupts, 0, usb);
   bool awake = false;
-  vtr::exec::run(loop, morning(socket, buffers, loop, who, awake), idle, host);
+  vtr::exec::run(time, morning(socket, buffers, time, who, awake), idle, interrupts, usb_line);
   return awake;
 }
 ```
 
-This compiles, and has run nowhere: QEMU's Pi has no such chip. Its USB part is the one of
-[`dwc2`'s guide](../dwc2/USAGE.md#put-it-on-a-raspberry-pi-3b), which QEMU runs, and
-which explains the power, the two views of the memory and the loop that never sleeps.
+This compiles, and has run nowhere: QEMU's Pi has no such chip. Its USB part, `board` and
+`usb_port`, is that of [`raspberry-pi`'s
+guide](../raspberry-pi/USAGE.md#put-it-on-the-pi), which QEMU runs, and which says what
+your start-up has to do before.
 
 - **`own` comes from the Pi's firmware.** Every Pi has another. On a 3B it normally begins
   with `b8:27:eb`, but do not test for that.
-- **Your start-up** has mapped the memory from `0x3f00'0000` on as device memory, turned
-  the caches on, called `vtr::aarch64::init_counter()`, and has memory for coroutines,
-  exceptions and a console. [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md)
-  is one.
-- Link `vtr::dwc2`, `vtr::bcm2835` and `vtr::aarch64` too.
+- Link `vtr::raspberry-pi` and `vtr::aarch64` too.
 - The other sockets are on the same hub, and `path` owns the hub. A program that wants a
   keyboard as well has to look after the hub itself, as in
   [`dwc2`'s guide](../dwc2/USAGE.md#read-a-keyboard-in-any-socket).
@@ -372,8 +361,8 @@ on.run(bad_morning(on));
 ```
 
 - `on.world.after` takes a time from now. The minute that `wake` waits takes no time.
-- **What you push onto `on.chip.to_host` arrives:** a `std::vector<std::byte>` with a plain
-  Ethernet frame, without the checksum at its end.
+- **What you push onto `on.chip.to_host` arrives:** a `std::vector<std::byte>` with a
+  plain Ethernet frame, without the checksum at its end.
 - **What the card has sent is in `on.pc.heard`.** The bench's PC says nothing until it is
   called.
 - The model carries frames while its cable is out, too, and keeps all that wait. A real
@@ -398,5 +387,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 1: the program runs the driver's two tasks. Wanted: `socket.run(until)`.
 - `socket.card.use_address({*own});` breaks 1: the program asks the firmware for the
   address and hands it on. Wanted: the socket above does it.
-- `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of the USB
-  controller is the program's to carry. Wanted: the interrupt in `dwc2`'s `init`.

@@ -16,8 +16,9 @@ inline constexpr int surface_count = 3;
 inline constexpr role surface_roles[surface_count] = {roles::ground, roles::surface, roles::raised};
 
 // The three as the rules give them, and which of them the program gave.
+template <class Color>
 struct surface_colors {
-  hex value[surface_count]{};
+  Color value[surface_count]{};
   bool given[surface_count]{};
 
   [[nodiscard]] constexpr int count_given() const noexcept {
@@ -47,8 +48,9 @@ constexpr double following(const double (&usual)[surface_count], int from, doubl
 }
 
 // Whether white or black has a contrast of `ratio` on all three.
-constexpr bool some_text_on(const surface_colors& all, double ratio) noexcept {
-  needed_contrasts needed;
+template <class Color>
+constexpr bool some_text_on(const surface_colors<Color>& all, double ratio) noexcept {
+  needed_contrasts<Color> needed;
   needed.add(all.value, ratio);
   return needed.met_by(0) || needed.met_by(1);
 }
@@ -56,12 +58,13 @@ constexpr bool some_text_on(const surface_colors& all, double ratio) noexcept {
 // The three, where `usual` has their usual colors but for those given. A surface that follows
 // takes the hue of the one it follows too: beside a cream page a card is not violet. Black and
 // white have none to take, and leave it the brand's.
-constexpr surface_colors placed(const surface_colors& usual,
-                                const double (&lightness)[surface_count], mode shown,
-                                level wanted) noexcept {
+template <class Color>
+constexpr surface_colors<Color> placed(const surface_colors<Color>& usual,
+                                       const double (&lightness)[surface_count], mode shown,
+                                       level wanted) noexcept {
   if (usual.count_given() == 0 || usual.count_given() == surface_count)
     return usual;
-  surface_colors out = usual;
+  surface_colors<Color> out = usual;
   int leader = 0; // of all that follow, or the lower of two
   while (!usual.given[leader])
     ++leader;
@@ -85,7 +88,7 @@ constexpr surface_colors placed(const surface_colors& usual,
     tone next =
         there[0] < nearly_black || there[0] > nearly_white ? tone_of(usual.value[i]) : there;
     next[0] = at;
-    out.value[i] = fitted(next);
+    out.value[i] = Color::fitted(next);
   }
   // A page that is neither light nor dark has room for text of one kind and little more: what
   // follows it then has its color.

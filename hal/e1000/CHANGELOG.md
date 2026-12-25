@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `vtr/e1000/card.hpp` (decision 0246): `card`, with `e1000e_card` and `igb_card`, an Intel
+  card that starts in one call over a `pci::host`, throws in words, sleeps until the card
+  interrupts, and notices when it is gone. `vtr/e1000/testing/sim_pc.hpp` is a simulated
+  PC for programs over it. The usage guide shows both.
+- `nic_device` lets the card reach memory only after its reset, where its waits have
+  `begin_dma` (`card`'s): one that did not stop earlier cannot write into memory that is
+  no longer its own.
 - `describe(init_error)`: why the card does not start, in words for the person who runs the
   program. `nic_config::valid()`: whether both rings have a possible size.
 - The register models are public, for a program's own tests:

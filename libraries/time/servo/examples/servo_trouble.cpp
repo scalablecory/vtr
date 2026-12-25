@@ -1,68 +1,73 @@
 // Runs the loop of steer.cpp into trouble, and tests it on a hundred clocks.
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <limits>
-#include <vtr/servo/pi.hpp>
+#include <vtr/clocksim/clocksim.hpp>
+#include <vtr/servo/clock_steering.hpp>
 
-namespace servo = vtr::servo;
+using namespace vtr;
+using timebase::behind, timebase::fast, timebase::slow;
+using timebase::ms, timebase::per_million, timebase::s;
 
 namespace {
 // guide: loop
-// The clock, in place of the real one.
-struct simulated_clock {
-  double off;      // seconds
-  double own_rate; // seconds a second
-  double wiring = 1;
-  void run(double change) { off += own_rate + wiring * change; }
+struct trouble {
+  int from = 0, until = 0; // the seconds in which each measurement is a NaN
+  bool backwards = false;  // the hardware slows down when it is told to go faster
 };
 
 struct outcome {
-  double off;     // at the end
-  double past;    // the furthest it went past zero, to the other side
-  double at_most; // the part of the time in which the steering was at its limit
+  timebase::offset off;             // at the end
+  timebase::fine_duration past;     // the furthest that it went past right
+  timebase::fine_duration at_limit; // how long it has steered as hard as it may
+  int refused;                      // the measurements that were no number
 };
 
-// Ten minutes of the program's loop; no measurement arrives between `lost` and `found`.
-outcome steer(simulated_clock clock, int lost = 0, int found = 0) {
-  servo::pi_controller steering(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);
-  const double side = clock.off < 0 ? -1 : 1;
+// Ten minutes of the program's loop, with a clock that is set behind and runs at `own`.
+outcome steer(timebase::offset set, timebase::rate own, trouble with = {}) {
+  clocksim::oscillator clock(clocksim::quartz{.runs = own}, 1);
+  servo::clock_steering steering({.time_constant = s(30), .at_most = per_million(500)});
   outcome seen{};
   for (int second = 0; second < 600; ++second) {
-    const double off =
-        second >= lost && second < found ? std::numeric_limits<double>::quiet_NaN() : clock.off;
-    clock.run(steering.update(-off, 1));
-    seen.past = std::max(seen.past, -side * clock.off);
-    seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;
+    seen.off = clock.offset() + set;
+    seen.past = std::max(seen.past, set.behind() > s(0) ? seen.off.ahead() : seen.off.behind());
+    const bool lost = second >= with.from && second < with.until;
+    const auto measured = lost ? behind(s(std::numeric_limits<double>::quiet_NaN())) : seen.off;
+    const auto rate = steering.update(measured, s(1));
+    clock.step(s(1), {.steered = with.backwards ? slow(rate.fast()) : rate});
   }
-  seen.off = clock.off;
+  seen.at_limit = steering.at_limit_for();
+  seen.refused = int(steering.refused());
   return seen;
 }
 // guide: end
 
 void show(const char* what, const outcome& seen) {
-  std::printf("%-20s off by %+9.3f ms, at its limit %3.0f%% of the time\n", what, seen.off * 1e3,
-              seen.at_most * 100);
+  std::printf("%-20s off by %7.3f ms, at its limit for %3.0f s, refused %d\n", what,
+              seen.off.size().ms(), seen.at_limit.seconds(), seen.refused);
 }
 } // namespace
 
 int main() {
   // guide: trouble
-  show("all well:", steer({-0.040, -20e-6}));
-  show("a minute unmeasured:", steer({-0.040, -20e-6}, 200, 260));
-  show("never measured:", steer({-0.040, -20e-6}, 0, 600));
-  show("too fast to hold:", steer({-0.040, 700e-6}));
-  show("connected backwards:", steer({-0.040, -20e-6, -1}));
+  const auto set = behind(ms(40));
+  const auto own = slow(per_million(20));
+  show("all well:", steer(set, own));
+  show("a minute unmeasured:", steer(set, own, {.from = 200, .until = 260}));
+  show("never measured:", steer(set, own, {.until = 600}));
+  show("too wrong to hold:", steer(set, fast(per_million(700))));
+  show("connected backwards:", steer(set, own, {.backwards = true}));
   // guide: end
 
   // guide: hundred
-  double worst_off = 0, worst_past = 0;
+  timebase::fine_duration off, past;
   for (int i = 0; i < 100; ++i) {
-    const auto seen = steer({(i - 49.5) * 1e-3, (i % 10 - 4.5) * 20e-6}); // 50 ms, 90 ppm
-    worst_off = std::max(worst_off, std::fabs(seen.off));
-    worst_past = std::max(worst_past, seen.past);
+    // Up to 50 ms wrong to either side, and up to 90 ppm.
+    const auto seen = steer(behind(ms(i - 49.5)), slow(per_million((i % 10 - 4.5) * 20)));
+    off = std::max(off, seen.off.size());
+    past = std::max(past, seen.past);
   }
-  std::printf("100 clocks: at most %.3f ms off after ten minutes, %.1f ms past zero before\n",
-              worst_off * 1e3, worst_past * 1e3);
+  std::printf("100 clocks: at most %.3f ms off after ten minutes, %.1f ms past right before\n",
+              off.ms(), past.ms());
   // guide: end
 }

@@ -9,8 +9,10 @@
 namespace vtr::xhci {
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
+template <class WasReset>
 std::expected<void, init_error> host<B, Dma, A>::init(B bus, std::uint64_t bus_bytes, Dma& dma,
-                                                      time::clock_ref clock) noexcept {
+                                                      time::clock_ref clock,
+                                                      WasReset was_reset) noexcept {
   shutdown();
   if (wedged_)
     return std::unexpected(init_error::halt_timeout);
@@ -59,6 +61,7 @@ std::expected<void, init_error> host<B, Dma, A>::init(B bus, std::uint64_t bus_b
     return std::unexpected(init_error::reset_timeout);
   if (!(rd(op_ + op::pagesize) & 1))
     return std::unexpected(init_error::unsupported);
+  was_reset();
 
   const run shared = take_run(memory_bytes(), memory_bytes());
   if (shared.start == nullptr)

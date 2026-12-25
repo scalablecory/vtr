@@ -338,9 +338,8 @@ private:
   legacy_op<A> op_;
 };
 
-namespace detail {
-// Notes what `buffer` is (its storage, whether borrowed, its region), then makes the
-// operation with `make`, which takes `buffer`.
+// The old form of the block operation that `make()` returns, as make_legacy_op. It notes what
+// `buffer` is (its storage, whether borrowed, its region) before `make` takes it.
 template <class Make>
 legacy_block_op<std::invoke_result_t<Make&>> make_legacy_block_op(vtr::lease& buffer, Make make) {
   const std::uint32_t offset = buffer.offset(), size = buffer.size();
@@ -350,7 +349,6 @@ legacy_block_op<std::invoke_result_t<Make&>> make_legacy_block_op(vtr::lease& bu
     buffer.set_region(offset, size);
   return {std::in_place, lent, offset, size, std::move(make)};
 }
-} // namespace detail
 
 // A converted block device in the old form (until 13j's E9 converts fat, exfat and
 // partition): read_blocks and write_blocks return every code in the completion, flush()
@@ -372,12 +370,12 @@ public:
 
   auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                    cancel_token token = {}) {
-    return detail::make_legacy_block_op(
+    return make_legacy_block_op(
         buffer, [&] { return D::read_blocks(lba, count, std::move(buffer), token); });
   }
   auto write_blocks(std::uint64_t lba, vtr::lease buffer, cancel_token token = {},
                     block_write option = block_write::none) {
-    return detail::make_legacy_block_op(
+    return make_legacy_block_op(
         buffer, [&] { return D::write_blocks(lba, std::move(buffer), token, option); });
   }
   auto flush(cancel_token token = {}) {

@@ -47,7 +47,7 @@ template <std::uint32_t Cause, auto Hook>
 [[gnu::always_inline]] inline void route_with_hook(const std::uint32_t* saved) noexcept {
   static_assert((Cause & 0x80000000u) != 0, "an interrupt's mcause (bit 31 set)");
   static_assert(noexcept(Hook()), "an interrupt hook is noexcept");
-  std::uint32_t cause;
+  unsigned long cause; // a register's width, also where a 64-bit host parses this
   asm volatile("csrr %0, mcause" : "=r"(cause));
   if (cause == Cause) {
     vtr_rv_call_on_interrupted_stack(Hook);

@@ -85,6 +85,7 @@ options from the state.
 | `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0244), and the carrier's changes (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
+| `web::zoned_display{config}` | `<vtr/web/zoned_display.hpp>` | with `event_log`, the display drawn as canvas's zoned sink instead of a text grid: a status bar, a waterfall of the last seconds with a lane per category, zones of evolving operations (an activity ring, then a check or a cross); the console says `display: WxH, zoned, scale S, N lanes, zones W:W:W` | UEFI (no display elsewhere) |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
 ```cpp
@@ -525,6 +526,15 @@ an image on this host for a file that calls `run_services` itself.
   with `web::live_log`.
 - `{linux,sim,uefi}/include/vtr/web_host/host_live_log.hpp`: each host's part for
   `web::live_log` (none on Linux; an empty part on the twin and UEFI).
+- `common/include/vtr/web/zoned_display.hpp`: `web::zoned_display` (the option: canvas's
+  `zoned_config`, the lanes, zones and colours), the display drawn as zones of evolving
+  operations instead of a text grid (decision 0244).
+- `{linux,sim,uefi}/include/vtr/web_host/host_zoned_display.hpp`: each host's part for
+  `web::zoned_display` (none on Linux, an empty part on the twin: neither has a display);
+  on UEFI, `zoned_screen`, the zoned sink over the firmware's framebuffer with its back
+  buffer from the page heap, which the event log's part draws instead of its grid; its
+  status bar is the status line less the requests' count (the bar counts the requests
+  served beside the operations in flight).
 - `common/include/vtr/web_host/hook_signal.hpp`: `hook_signal`, a part's wait that a host
   hook ends, with no timer firing.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,

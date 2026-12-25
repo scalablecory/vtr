@@ -49,8 +49,8 @@
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp",
-  "from": "const std::size_t n = in_.max_packet;",
-  "to": "const std::size_t n = sizeof(buf_.bytes);",
+  "from": "buffer.clear(buffer.capacity() - in_.max_packet);",
+  "to": "buffer.clear(0);",
   "test": "usb_hid_test",
   "filter": "presses and releases",
   "why": "a read asks for one packet, not the whole buffer"

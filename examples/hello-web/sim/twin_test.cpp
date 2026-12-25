@@ -5,6 +5,7 @@
 // duplication, reordering) in their own cases. Host 1 serves DNS, 2 the application, 4 is
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
+#include "../colors.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -31,6 +32,7 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web/stability.hpp>
 #include <vtr/web_host/clock_stability.hpp>
+#include <vtr/web_host/https.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 #include <vtr/web_host/status_line.hpp>
 
@@ -233,6 +235,23 @@ TEST_CASE("hello-web twin: / is the dashboard for a client that prefers HTML, th
   CHECK(hello_web::dashboard_js.find("get('/ntp')") != std::string_view::npos);
   CHECK(hello_web::dashboard_js.find("get('/stability')") != std::string_view::npos);
   CHECK_EQ(t.request_accepting("/", "image/png").code, 406);
+}
+
+TEST_CASE("hello-web twin: the dashboard's style sheet is the theme's, light and dark, at "
+          "/theme.css") {
+  twin host;
+  REQUIRE(host.started == 0);
+  // colors.cpp writes it: the properties, light and dark, then the page's rules on them.
+  CHECK(hello_web::dashboard.find(R"(<link rel="stylesheet" href="/theme.css">)") !=
+        std::string_view::npos);
+  const auto sheet = host.request("/theme.css");
+  CHECK_EQ(sheet.code, 200);
+  CHECK_EQ(sheet.field("Content-Type"), "text/css; charset=utf-8");
+  CHECK_EQ(sheet.body, hello_web::theme_css);
+  CHECK(sheet.body.starts_with(":root{color-scheme:light dark;--ground:#"));
+  CHECK(sheet.body.find("@media(prefers-color-scheme:dark){:root{--ground:#") !=
+        std::string_view::npos);
+  CHECK(sheet.body.find("body{margin:0;background:var(--ground)") != std::string_view::npos);
 }
 
 TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the series' exact "
@@ -946,6 +965,35 @@ TEST_CASE("hello-web twin: the event log's ring drops nothing through the boot, 
     // lines wait (14 records with one request).
     CHECK(*t.env.log_peak <= ring_records / 2);
     CHECK(*t.env.log_peak >= 8u);
+  }
+}
+
+TEST_CASE("hello-web twin: plain requests at once, up to the plain port's limit, are served "
+          "together and all complete within 100 ms") {
+  // The default limit of 32 keeps a quarter for HTTPS: 24 on the plain port. The server's
+  // pools grow by pages as an image's do, so none of them is refused for a buffer. The
+  // client has spoken to the server before: a cold neighbour cache holds back a burst's
+  // SYNs until ARP answers, and drops those past its queue for their retransmission.
+  for (const std::size_t at_once : {10u, 24u}) {
+    twin t(1, {}, four);
+    REQUIRE(t.synchronize());
+    REQUIRE(t.env.https_budget != nullptr);
+    REQUIRE(at_once <= t.env.https_budget->total - t.env.https_budget->reserve);
+    REQUIRE(t.request("/").code == 200);
+    const std::uint64_t syn_dropped = t.sim.hosts[1]->net.stats().tcp_syn_dropped;
+    std::vector<reply> got(at_once);
+    for (reply& out : got)
+      t.sim.ex.spawn(get(t.sim.hosts[2]->net, t.client_pool, "/", &out));
+    CHECK(t.sim.run_until(
+        [&] { return std::ranges::all_of(got, [](const reply& r) { return r.code != 0; }); },
+        milliseconds(100)));
+    for (const reply& r : got)
+      CHECK_EQ(r.code, 200);
+    CHECK_EQ(t.env.server->no_buffer, 0u);
+    CHECK_EQ(t.env.server->requests, at_once + 1);
+    // Served at once, not one after another.
+    CHECK_EQ(t.env.https_budget->peak[0], at_once);
+    CHECK_EQ(t.sim.hosts[1]->net.stats().tcp_syn_dropped, syn_dropped);
   }
 }
 

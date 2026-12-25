@@ -1,0 +1,7 @@
+#includec};
+
+constexpr auto look = theme::from(0x6d28d9)
+ . 
+    exempt(accent, danger)
+    .expect(0x1234abcd);
+constexpr theme::checked<look>inlines;

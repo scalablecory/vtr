@@ -12,6 +12,7 @@
 namespace vtr::e1000 {
 
 struct igb_chip {
+  static constexpr std::uint16_t pci_device = 0x10c9;
   static constexpr std::uint16_t msix_vectors = 10; // the physical function's (8.2: 25 shared)
   static constexpr bool restart_autoneg = true;
 
@@ -146,7 +147,7 @@ struct igb_chip {
   static bool tx_done(const std::byte* d) noexcept { return detail::load32(d + 12) & tx_dd; }
 };
 
-inline constexpr std::uint16_t device_82576 = 0x10c9;
+inline constexpr std::uint16_t device_82576 = igb_chip::pci_device;
 
 // The 82576 driver over bus B (BAR0) and DMA domain Dma.
 template <regs::bus B, machine::dma_domain Dma>

@@ -140,5 +140,13 @@
   "test": "confidence_test",
   "filter": "EDF formulas reduce to the textbook limits",
   "why": "three points of random-walk FM are too few: the formula divides by N - 3"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/history.hpp",
+  "from": "wide::UInt<PW>, none<K>>;",
+  "to": "wide::UInt<PW>, none<(void(K), 0)>>;",
+  "test": "stability_test",
+  "filter": "a stored sample takes 8 bytes",
+  "why": "the sums that are not kept take no room"
  }
 ]

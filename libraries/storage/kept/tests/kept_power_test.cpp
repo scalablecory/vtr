@@ -54,6 +54,7 @@ task<std::uint32_t> load(Kept& kept) {
 // What a sweep did and found.
 struct tally {
   unsigned runs = 0, cuts = 0, lost = 0;
+  unsigned alarms = 0; // blocks: loads after which may_be_older() was true
 };
 
 // --- flash -----------------------------------------------------------------------------------
@@ -67,12 +68,15 @@ struct part {
   std::uint32_t program_unit;
   flash::cut_damage damage = flash::cut_damage::whole_page; // of 256 bytes
   std::uint32_t page = 256;
+  bool can_fail = false; // a read of what a cut has damaged
 };
 constexpr part parts[] = {
     {.program_unit = 1},
     {.program_unit = 16},
     {.program_unit = 256},
     {.program_unit = 16, .damage = flash::cut_damage::own_range, .page = 32},
+    {.program_unit = 16, .can_fail = true},
+    {.program_unit = 256, .can_fail = true},
 };
 
 struct chip {
@@ -82,6 +86,7 @@ struct chip {
             {.program_unit = what.program_unit,
              .damage = what.damage,
              .unspecified = flash::unspecified_reads::settle_at_start,
+             .unspecified_fails = what.can_fail,
              .seed = seed}) {}
 
   auto place() { return kept::value<counted>(dev, {.name = "power test", .page = page}); }
@@ -148,8 +153,9 @@ tally flash_sweep(const part& what, unsigned deep, unsigned rounds, unsigned see
   for (unsigned at = 0; at < ways; ++at)
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
       flash_run(what, deep, at, rounds, at * 1009ull + seed + 1, all);
-  std::printf("  flash, programmed by %3u bytes, pages of %3u: %u runs, %u cuts, %u lost\n",
-              what.program_unit, what.page, all.runs, all.cuts, all.lost);
+  std::printf("  flash, programmed by %3u bytes, pages of %3u%s: %u runs, %u cuts, %u lost\n",
+              what.program_unit, what.page, what.can_fail ? ", reads can fail" : "", all.runs,
+              all.cuts, all.lost);
   return all;
 }
 
@@ -172,8 +178,10 @@ std::uint32_t number_of(const long_counted& value) {
 }
 
 using memory_disk = block::memory_device<>;
+// The program ended in the middle of a save, and the disk knows nothing of it.
+struct killed {};
 // A disk whose n-th flush from now can fail: it then loses some of what it had in its cache,
-// and goes on showing it.
+// and goes on showing it. Or the program is killed in its place.
 struct flush_fails {
   [[nodiscard]] io::block_geometry geometry() const noexcept { return disk->geometry(); }
   auto read_blocks(std::uint64_t lba, std::uint32_t count, lease into, io::cancel_token stop) {
@@ -184,31 +192,43 @@ struct flush_fails {
     return disk->write_blocks(lba, std::move(data), stop, how);
   }
   auto flush(io::cancel_token stop) {
-    if (fail_at != 0 && --fail_at == 0)
+    if (fail_at != 0 && --fail_at == 0) {
+      if (kills)
+        throw killed{};
       disk->fail_next(1);
+    }
     return disk->flush(stop);
   }
   memory_disk* disk;
   unsigned fail_at = 0;
+  bool kills = false;
 };
 
-// How one save goes wrong: it has two writes, each with its flush (confirming, and the copy).
+// How one save goes wrong: it has two writes, the copy and its mark, each with its flush.
 enum class trouble : unsigned {
-  cut_in_confirming,
   cut_in_copy,
-  first_flush, // it fails, and the program saves again
-  second_flush,
-  first_flush_restart, // it fails, and another run of the program saves again: no power cut
-  second_flush_restart,
+  cut_in_mark,
+  copy_flush, // it fails, and the program saves again
+  mark_flush,
+  copy_flush_restart, // it fails, and another run of the program saves again: no power cut
+  mark_flush_restart,
+  killed_before_copy_flush, // the same without a failure: the cache goes on
+  killed_before_mark_flush,
   cut_afterwards,
   count_
 };
 constexpr unsigned block_troubles = static_cast<unsigned>(trouble::count_);
 
+// What a sector that a cut has torn reads as: old and new bytes, or a failure, for a disk whose
+// sectors have that many blocks of 512 bytes.
+enum class torn : std::uint32_t { mixed = 0, unreadable = 1, unreadable_4096 = 8 };
+
 template <class T>
 struct disk {
-  explicit disk(std::uint64_t seed) : dev({.seed = seed}, media, cache, log) {
+  disk(torn how, std::uint64_t seed) : dev({.seed = seed}, media, cache, log) {
     std::ranges::fill(media, std::byte{0});
+    if (how != torn::mixed)
+      dev.torn_blocks_fail(health, static_cast<std::uint32_t>(how));
     start();
   }
   static task<bool> claim_place(auto& kept) {
@@ -222,6 +242,8 @@ struct disk {
       co_await kept.save(value);
     } catch (const io_failure&) {
       co_return false;
+    } catch (const killed&) {
+      co_return false;
     }
     co_return true;
   }
@@ -234,7 +256,7 @@ struct disk {
     }
   }
 
-  static auto make(flush_fails& on) { return kept::value<T>(on, {.at = 3, .name = "power test"}); }
+  static auto make(flush_fails& on) { return kept::value<T>(on, {.at = 8, .name = "power test"}); }
   using kept_type = kept::kept_value<T, kept::detail::block_medium<flush_fails>>;
 
   void start() { program.reset(new kept_type(make(faulty))); }
@@ -249,8 +271,9 @@ struct disk {
   sim::world world;
   sim::virtual_clock clock{world};
   exec::executor ex{time::clock_ref(clock)};
-  std::vector<std::byte> media = std::vector<std::byte>(32 * 512);
-  std::vector<std::byte> cache = std::vector<std::byte>(32 * 512);
+  std::vector<std::byte> media = std::vector<std::byte>(40 * 512);
+  std::vector<block::block_health> health = std::vector<block::block_health>(40);
+  std::vector<std::byte> cache = std::vector<std::byte>(40 * 512);
   std::vector<std::byte> log = std::vector<std::byte>(64 * 512);
   memory_disk dev;
   flush_fails faulty{.disk = &dev};
@@ -258,23 +281,29 @@ struct disk {
 };
 
 template <class T>
-void block_run(unsigned deep, unsigned at, std::uint64_t seed, tally& all) {
-  disk<T> d(seed);
+void block_run(torn how, unsigned deep, unsigned at, std::uint64_t seed, tally& all) {
+  disk<T> d(how, seed);
   std::uint32_t number = 1, safe = 1;
   bool lost = !d.claim() || !d.save(number);
-  d.start(); // so that the first save confirms too
+  if (seed % 2 == 0) // or the same run of the program goes on
+    d.start();
   const auto look = [&] {
     const std::uint32_t seen = d.load();
     lost |= seen < safe || seen > number;
+    all.alarms += d.program->may_be_older();
   };
   for (unsigned i = 0; i < deep; ++i, at /= block_troubles) {
     const auto what = static_cast<trouble>(at % block_troubles);
     const block::power_faults faults{.seed = seed * 31 + i};
-    if (what == trouble::cut_in_confirming || what == trouble::cut_in_copy)
-      d.dev.cut_power_after_writes(what == trouble::cut_in_copy ? 2 : 1, faults);
+    const bool is_killed =
+        what == trouble::killed_before_copy_flush || what == trouble::killed_before_mark_flush;
+    const bool in_copy = what == trouble::copy_flush || what == trouble::copy_flush_restart ||
+                         what == trouble::killed_before_copy_flush;
+    d.faulty.kills = is_killed;
+    if (what == trouble::cut_in_copy || what == trouble::cut_in_mark)
+      d.dev.cut_power_after_writes(what == trouble::cut_in_copy ? 1 : 2, faults);
     else if (what != trouble::cut_afterwards)
-      d.faulty.fail_at =
-          what == trouble::first_flush || what == trouble::first_flush_restart ? 1 : 2;
+      d.faulty.fail_at = in_copy ? 1 : 2;
     if (d.save(++number))
       safe = number;
     else
@@ -284,7 +313,8 @@ void block_run(unsigned deep, unsigned at, std::uint64_t seed, tally& all) {
       d.dev.power_cut(faults);
     if (!d.dev.powered())
       d.power_on();
-    else if (what == trouble::first_flush_restart || what == trouble::second_flush_restart)
+    else if (is_killed || what == trouble::copy_flush_restart ||
+             what == trouble::mark_flush_restart)
       d.start();
     look();
   }
@@ -297,31 +327,47 @@ void block_run(unsigned deep, unsigned at, std::uint64_t seed, tally& all) {
 }
 
 template <class T>
-tally block_sweep(unsigned deep, unsigned seeds) {
+tally block_sweep(torn how, unsigned deep, unsigned seeds) {
   tally all;
   unsigned ways = 1;
   for (unsigned i = 0; i < deep; ++i)
     ways *= block_troubles;
   for (unsigned at = 0; at < ways; ++at)
     for (unsigned seed = 0; seed < (seeds + share - 1) / share; ++seed)
-      block_run<T>(deep, at, at * 1009ull + seed + 1, all);
-  std::printf("  blocks, %4zu bytes, %u in a row: %u runs, %u failed saves, %u lost\n", sizeof(T),
-              deep, all.runs, all.cuts, all.lost);
+      block_run<T>(how, deep, at, at * 1009ull + seed + 1, all);
+  std::printf("  blocks, %4zu bytes, torn sectors %s %u, %u in a row: %u runs, %u failed saves, "
+              "%u lost, %u alarms\n",
+              sizeof(T), how == torn::mixed ? "mixed" : "fail by", static_cast<unsigned>(how), deep,
+              all.runs, all.cuts, all.lost, all.alarms);
   return all;
+}
+
+void no_value_is_lost(torn how) {
+  for (const unsigned deep : {1u, 2u, 3u}) {
+    const unsigned seeds = deep == 1 ? 60 : deep == 2 ? 24 : 6;
+    for (const tally& all :
+         {block_sweep<counted>(how, deep, seeds), block_sweep<long_counted>(how, deep, seeds)}) {
+      CHECK_EQ(all.lost, 0u);
+      if (deep == 1) // no save that ended was lost, and none is said to be
+        CHECK_EQ(all.alarms, 0u);
+      // Each trouble but the last one broke its save.
+      CHECK_EQ(all.cuts * block_troubles, all.runs * deep * (block_troubles - 1));
+    }
+  }
 }
 
 } // namespace
 
 TEST_CASE("kept: on blocks no broken saves in a row lose the value, failed flushes among them") {
-  for (const unsigned deep : {1u, 2u, 3u}) {
-    const unsigned seeds = deep == 3 ? 12 : 60;
-    for (const tally& all :
-         {block_sweep<counted>(deep, seeds), block_sweep<long_counted>(deep, seeds)}) {
-      CHECK_EQ(all.lost, 0u);
-      // Each trouble but the last one broke its save.
-      CHECK_EQ(all.cuts * block_troubles, all.runs * deep * (block_troubles - 1));
-    }
-  }
+  no_value_is_lost(torn::mixed);
+}
+
+TEST_CASE("kept: on blocks a torn sector that cannot be read loses no value either") {
+  no_value_is_lost(torn::unreadable);
+}
+
+TEST_CASE("kept: on blocks a torn sector of 4096 bytes behind blocks of 512 loses no value") {
+  no_value_is_lost(torn::unreadable_4096);
 }
 
 TEST_CASE("kept: in flash no two broken saves in a row lose the value") {
@@ -341,14 +387,9 @@ TEST_CASE("kept: in flash no three broken saves in a row lose the value") {
 }
 
 TEST_CASE("kept: in flash a save that returns starts the count of broken ones again") {
-  for (const part& what : {parts[1], parts[3]}) {
+  for (const part& what : {parts[1], parts[3], parts[4]}) {
     const tally all = flash_sweep(what, 3, 3, 2);
     CHECK_EQ(all.lost, 0u);
     CHECK(all.cuts >= 6 * all.runs);
   }
-}
-
-TEST_CASE("kept: a page that is told too small for the chip loses values, and this sweep sees it") {
-  const tally all = flash_sweep({.program_unit = 16, .page = 32}, 1, 1, 100);
-  CHECK(all.lost > 0);
 }

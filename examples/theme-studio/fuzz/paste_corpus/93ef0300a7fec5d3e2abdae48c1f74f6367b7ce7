@@ -1,0 +1,7 @@
+#pragma once//include <cstdin once
+#include <cstdint> /s own
+namespace theme=vtr::theme;/* the
+colors */
+inline constexpr auto brand=theme::from(0X0F766E).partner(0xf59ef0);
+inline constexpr theme::checked<brand>pagelette;// atrors */
+inline constexpr auto brand=theme::from(0X0F766E).partnette;

@@ -40,6 +40,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/regs/regs.hpp>
@@ -197,6 +198,14 @@ enum class init_error : std::uint8_t {
   }
   return "unknown error";
 }
+// For an object that throws them (raspberry-pi's card_slot).
+constexpr vtr::errc to_errc(init_error why) noexcept {
+  return why == init_error::reset_timeout ? vtr::errc::timed_out : vtr::errc::unsupported;
+}
+inline constexpr vtr::error_domain init_error_domain{
+    "sdhci start",
+    [](std::uint16_t why) noexcept { return describe(static_cast<init_error>(why)); }};
+constexpr const vtr::error_domain& domain_of(init_error) noexcept { return init_error_domain; }
 
 struct options {
   std::uint32_t base_clock_hz = 0; // 0: from the capabilities (the BCM2835's come from the tree)
@@ -279,6 +288,14 @@ public:
   // Card insertion and removal are acknowledged here whatever runs (a level-triggered
   // line would otherwise stay up), and so is anything pending with no request running.
   bool poll() noexcept;
+
+  // Whether a request runs or waits to.
+  [[nodiscard]] bool has_requests() const noexcept { return cur_ != nullptr || !q_.empty(); }
+  // Whether the running request waits until the card is done with the one before it, which raises
+  // no interrupt: only a poll() finds it.
+  [[nodiscard]] bool waits_for_card() const noexcept {
+    return cur_ != nullptr && phase_ == phase::inhibit;
+  }
 
   // Fails every request with closed and stops the controller's clock. An armed interrupt
   // function is called, so that its waiter finds the host shut down.

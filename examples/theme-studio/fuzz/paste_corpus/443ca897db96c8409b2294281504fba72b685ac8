@@ -1,0 +1,6 @@
+#pragma oncers */
+inline constexpr auto brand=theme::from(0X0F766E).partner(0xf59e0b).with(theme::light,ground,0xfff8f0);
+inline constexpr theme::checked<brand>palete;// a tht,ground,5xfff8f0);
+inline constexpr theme::checked<brand>palette;// a fid,0xfff8f0);
+inline constexpr theme::checked<brand>palette;//.partner(0xf5â8n0);
+inline constexpr theme::checked<//and>palÿÿv¿=pšcette;

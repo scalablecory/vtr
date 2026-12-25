@@ -5,9 +5,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased
 
 - `describe(init_error)`: why the controller does not start, in words for the person who
-  runs the program.
+  runs the program. Its codes can be thrown (`to_errc`, `domain_of`), which
+  `raspberry-pi`'s `usb_port` does.
 - The register model is public, for a program's own tests:
-  `vtr/dwc2/testing/sim_dwc2.hpp`.
+  `vtr/dwc2/testing/sim_dwc2.hpp`. Its port loses the device while it has no power.
 - `USAGE.md`, a usage guide whose examples run in the tests: `dwc2_first`, `dwc2_keys`,
   `dwc2_faults`, and `dwc2_pi`, booted on QEMU's Pi 3. They replace the one before.
 - Fixed: on the BCM2835 to BCM2837 an IN could complete before its last bytes were in memory,

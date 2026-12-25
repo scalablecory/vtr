@@ -245,6 +245,37 @@ class EncodeTest(unittest.TestCase):
             image.seek(i)
             self.assertEqual(image.convert('RGB').tobytes(), picture[2], 'frame %d' % i)
 
+    def several_hundred_colors(self):
+        """Three 20x10 pictures, 200 colors each and 400 in all: past one table."""
+        greys = [bytes([i, i, 0]) for i in range(200)]
+        blues = [bytes([0, i, 200]) for i in range(200)]
+        first = (20, 10, b''.join(greys))
+        second = (20, 10, b''.join(blues))
+        third = drawn(second, 3, 2, greys[7])
+        return [first, second, third]
+
+    def test_past_256_colors_each_frame_has_its_own_table(self):
+        data = self.animation(self.several_hundred_colors(), [10, 10, 10])
+        self.assertEqual(data[10] & 0x80, 0)  # no global color table
+        # Each image descriptor (after its graphic control extension) has a local table.
+        # The extension is 8 bytes; the descriptor's packed byte is its tenth.
+        at = [i + 8 for i in range(len(data) - 3) if data[i:i + 3] == b'\x21\xf9\x04']
+        self.assertEqual([data[i] for i in at], [0x2c] * 3)
+        self.assertTrue(all(data[i + 9] & 0x80 for i in at), [data[i + 9] for i in at])
+
+    def test_a_frame_of_more_than_256_colors_is_refused(self):
+        rgb = b''.join(bytes([i & 0xff, i >> 8, 1]) for i in range(300))
+        with self.assertRaisesRegex(ValueError, 'more than 256'):
+            self.animation([(300, 1, rgb)], [10])
+
+    @unittest.skipIf(Image is None, 'Pillow is not installed')
+    def test_pillow_reads_frames_of_their_own_tables(self):
+        pictures = self.several_hundred_colors()
+        image = Image.open(io.BytesIO(self.animation(pictures, [10, 10, 10])))
+        for i, picture in enumerate(pictures):
+            image.seek(i)
+            self.assertEqual(image.convert('RGB').tobytes(), picture[2], 'frame %d' % i)
+
 
 if __name__ == '__main__':
     unittest.main()

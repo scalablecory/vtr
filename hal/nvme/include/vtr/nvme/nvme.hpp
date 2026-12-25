@@ -43,7 +43,7 @@
 // that reports a fatal status (CSTS.CFS) or disappears (CSTS all ones) is found by
 // check_device(). Both shut the controller down (CC.SHN, bounded), disable it (bounded),
 // and then always turn off its DMA (registers::stop_dma: PCI bus mastering), before any
-// buffer in flight is given back; init turns it on (start_dma).
+// buffer in flight is given back; the start turns it on (start_dma).
 //
 // Ordering (decision 0095, vtr/barrier/dma.hpp): a command and the zeroed queues are
 // stored before their doorbell or CC.EN after a dma_wmb; a phase tag is read before the
@@ -272,7 +272,7 @@ enum class init_error : std::uint8_t {
   case init_error::no_namespace:
     return "there is no storage on the drive, or not under this number";
   case init_error::unsupported_format:
-    return "the drive is formatted with extra bytes beside each block";
+    return "the drive's blocks carry extra bytes, which this driver cannot use: format it without";
   case init_error::bad_format:
     return "the drive says a block size that makes no sense";
   case init_error::no_memory:
@@ -299,10 +299,20 @@ struct stats {
       fatal = 0;               // check_device found CSTS.CFS or a missing controller
 };
 
-template <registers R, machine::dma_domain Dma, std::size_t QueueDepth = 32>
+// A device that nobody watches: it has no code or state for what nvme::drive (drive.hpp) adds,
+// which is a time for each request, and which writes no flush has confirmed.
+struct unwatched {
+  static constexpr bool watches = false;
+  using owner = unwatched;             // who may call the private functions
+  using failures = io::block_failures; // how a request throws
+};
+
+template <registers R, machine::dma_domain Dma, std::size_t QueueDepth = 32,
+          class Watch = unwatched>
 class device {
   static_assert(Dma::coherent, "nvme::device needs a cache-coherent DMA domain");
   static_assert(QueueDepth >= 1 && QueueDepth <= 1023);
+  friend typename Watch::owner;
 
   enum class kind : std::uint8_t { read, write, flush };
   struct payload {
@@ -319,7 +329,7 @@ class device {
     kind k;
     io::block_write option;
   };
-  struct ops_common : io::block_failures { // throws: decision 0096, README's Errors
+  struct ops_common : Watch::failures { // throws: decision 0096, README's Errors
     using backend_type = device;
     using table_type = device::table_type;
     using params_type = params;
@@ -460,17 +470,46 @@ private:
     c.b[3] = static_cast<std::byte>(cid >> 8);
   }
 
-  // Waits for CSTS.RDY to read `ready`, bounded; nothing on success.
-  std::optional<init_error> wait_ready(bool ready) noexcept;
-  // Clears CC.EN and waits for CSTS.RDY 0. False if it stays 1.
-  bool disable() noexcept {
+  // --- the start: init, and nvme::drive's, go through these stages, and differ in how they wait
+  enum class stage : std::uint8_t { // what the controller has been told, and is waited for
+    disabling,
+    enabling,
+    controller, // Identify Controller
+    namespaces, // the active namespace list
+    namespace_, // Identify Namespace
+    queues,     // Set Features Number of Queues
+    completions,
+    submissions,
+  };
+  static constexpr init_error timeout_of(stage at) noexcept {
+    return at == stage::disabling  ? init_error::disable_timeout
+           : at == stage::enabling ? init_error::ready_timeout
+                                   : init_error::admin_timeout;
+  }
+  // Checks the controller and `mem`, and tells the controller to disable: the first stage. After
+  // an error the device is as if nobody had called it.
+  std::expected<void, init_error> begin(R& r, Dma& dma, std::span<const std::byte> mem,
+                                        const config& cfg) noexcept;
+  // One look at what stage `at` waits for. If it is there, the next command is sent, and `at` is
+  // the next stage; after the last, true: the device runs. After an error comes fail().
+  std::expected<bool, init_error> go_on(stage& at, std::span<std::byte> mem) noexcept;
+  // The steps of go_on(). enable: false if the DMA domain does not map `mem`.
+  bool enable(std::span<std::byte> mem) noexcept;
+  std::expected<void, init_error> set_geometry(const namespace_identity& ns) noexcept;
+  void send_admin(command c) noexcept;
+  // Whether CSTS.RDY is `ready`; whether the admin command sent last was answered.
+  std::expected<bool, init_error> look_ready(bool ready) noexcept;
+  std::expected<bool, init_error> look_admin() noexcept;
+
+  void clear_enable() noexcept {
     const std::uint32_t cc = r_->read32(reg::cc);
     r_->write32(reg::cc, cc == ~0u ? 0 : cc & ~(cc_bits::enable | cc_bits::shn_mask));
-    return !wait_ready(false).has_value();
   }
-
-  // One admin command, its completion awaited (init only). The result dword on success.
-  std::expected<std::uint32_t, init_error> admin(command c) noexcept;
+  // Clears CC.EN and waits for CSTS.RDY 0, bounded.
+  void disable() noexcept;
+  // Tells a running controller to shut down, and waits, bounded. True if it did, so that its
+  // cache is on the medium.
+  bool write_back() noexcept;
 
   io::result<bool> submit(slot& s, const params& p) noexcept;
 
@@ -485,8 +524,9 @@ private:
   void complete(const completion_entry& c) noexcept;
 
   // Shuts down and disables the controller, stops its DMA, then fails every request in
-  // flight with `e`.
+  // flight with `e`. A watched device waits for the controller only when `e` is closed.
   void stop(io::error e) noexcept;
+  // Ends a start that failed.
   std::unexpected<init_error> fail(init_error e) noexcept;
 
   R* r_ = nullptr;
@@ -513,6 +553,7 @@ private:
   bool in_use_[QueueDepth]{};
   table_type table_;
   nvme::stats stats_{};
+  [[no_unique_address]] Watch watch_;
 };
 
 // --- PCI --------------------------------------------------------------------------------------

@@ -123,7 +123,8 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
   struct named {
     const char* name;
     operation op;
-    std::size_t begins; // how many of /d/f's bytes it leaves
+    std::size_t begins;       // how many of /d/f's bytes it leaves
+    const char* to = nullptr; // a rename: its other name
   };
   const auto on_f = [](auto&& then) {
     return operation([then](volume_fs& f) -> fat::result<void> {
@@ -144,6 +145,10 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
       {"rewrite",
        [](volume_fs& f) { return plain(f.open("/d/f", {.create = true, .truncate = true})); }, 0},
       {"remove", [](volume_fs& f) { return f.remove("/d/f"); }, 0},
+      {"rename", [](volume_fs& f) { return f.rename("/d/f", "/d/a longer name.txt"); }, 3000,
+       "/d/a longer name.txt"},
+      {"move", [](volume_fs& f) { return f.rename("/d/f", "/another place for it"); }, 3000,
+       "/another place for it"},
   };
   const auto start = image(false);
   for (const named& each : ops) {
@@ -151,6 +156,13 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
       if (!same(f.get("/keep"), kept))
         return false;
       auto got = f.get("/d/f");
+      if (each.to != nullptr) { // one name has the bytes; the other is no file, or an empty one
+        const auto moved = f.get(each.to);
+        if (moved && !moved->empty() && got && !got->empty())
+          return false;
+        if (moved && !moved->empty())
+          got = moved;
+      }
       return each.begins == 0 ||
              (got && got->size() >= each.begins &&
               std::equal(got->begin(), got->begin() + static_cast<std::ptrdiff_t>(each.begins),
@@ -158,7 +170,7 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
     };
     std::string trouble;
     for (const fault kind : every_fault) {
-      int points = 0, lost = 0, long_chains = 0;
+      int points = 0, lost = 0, long_chains = 0, repairs = 0;
       for (std::size_t n = 1;; ++n) {
         disk d(start, false);
         volume_fs f(d);
@@ -171,6 +183,12 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
           if (trouble.size() < 200)
             trouble += std::string(name_of(kind)) + " " + std::to_string(n) + ": " + what + "; ";
         };
+        if (each.to != nullptr && f.vol.needs_repair()) {
+          ++repairs;
+          const auto refused = f.put("/after", kept);
+          if (refused || refused.error() != fat::error::needs_repair || !repaired(f))
+            wrong("no repair");
+        }
         if (f.vol.needs_repair() || !f.put("/after", pattern(9, 2900)) || !f.sync())
           wrong("takes no file");
         auto r = f.check();
@@ -186,8 +204,10 @@ TEST_CASE("fat step: an operation broken off at any step costs no other file, an
           wrong("a repair does not make it clean");
       }
       CHECK(points > 1);
-      std::printf("%-8s %-13s: %3d steps, %2d with lost clusters, %2d long chains\n", each.name,
-                  name_of(kind), points, lost, long_chains);
+      CHECK((repairs <= 4 ||
+             repairs < points / 2)); // a rename that did not get to its second name is taken back
+      std::printf("%-8s %-13s: %3d steps, %2d with lost clusters, %2d long chains, %d repairs\n",
+                  each.name, name_of(kind), points, lost, long_chains, repairs);
     }
     CHECK_EQ(std::string(each.name) + ": " + trouble, std::string(each.name) + ": ");
   }

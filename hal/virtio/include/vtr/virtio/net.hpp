@@ -85,6 +85,12 @@ struct net_config {
   // 5.1.3.1): capabilities() then gives tso_max_frame, and try_transmit_segmented sends
   // a TCP frame of several segments that the device cuts.
   bool segmentation_offload = true;
+
+  // Whether init takes it as it is written. Otherwise init rounds queue_size down to one that is
+  // valid, or fails for one below 2.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return queue_size >= 2 && queue_size <= max_queue && std::has_single_bit(queue_size);
+  }
 };
 
 // The largest frame try_transmit_segmented takes: an Ethernet header and an IP packet of

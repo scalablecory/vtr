@@ -78,6 +78,7 @@ public:
   // Faults.
   bool hang_commands = false;
   bool cnr_sticks = false, hcrst_sticks = false, halt_sticks = false, bios_keeps = false;
+  bool bus_master = true; // PCI's bit: without it the controller works on nothing in memory
   bool strict_stop = true;
   late_start late; // endpoints that start later than their doorbell
   bool trailing_success = false;
@@ -126,7 +127,17 @@ public:
   // producer's) and raises the interrupt.
   void inject(trb event) { post(event); }
 
+  // It is as when its power came on; what is plugged in stays.
+  void power_on() {
+    hard_reset();
+    cnr_left_ = o_.cnr_reads;
+  }
+
   [[nodiscard]] bool irq() const noexcept;
+  // Whether an event makes it send its interrupt.
+  [[nodiscard]] bool interrupts_on() const noexcept {
+    return (iman_ & bits::iman_ie) != 0 && (usbcmd_ & bits::cmd_inte) != 0;
+  }
   [[nodiscard]] bool running() const noexcept { return !(usbsts_ & bits::sts_hch); }
   [[nodiscard]] std::uint32_t config_register() const noexcept { return config_; }
   [[nodiscard]] std::uint64_t dcbaap() const noexcept { return dcbaap_; }

@@ -1,0 +1,7 @@
+#include <vtr/the::", 5};
+
+constexpr auto look = theme::from(0x6d28d9)
+      .contrast(theme::level::high)
+    .with(theme::dark, series, 0x8044f2)
+  .witraised)
+        .clears;

@@ -276,6 +276,13 @@ TEST_CASE("stability: a constant frequency offset changes no frequency stability
     CHECK(same_value(a[j], b[j]));
 }
 
+TEST_CASE("stability: a stored sample takes 8 bytes, and 16 more for each running sum") {
+  CHECK_EQ(sizeof(history<0>::entry), 8u);
+  CHECK_EQ(sizeof(history<1, 64>::entry), 16u);
+  CHECK_EQ(sizeof(history<2, 64>::entry), 24u);
+  CHECK_EQ(sizeof(history<3, 64>::entry), 32u);
+}
+
 TEST_CASE("stability: running sums that wrap their width give exact results") {
   // Phases near 2^60 wrap a 64-bit running sum every 16 samples; MDEV, PDEV and holdover
   // terms are still exact because only the small final differences must fit.

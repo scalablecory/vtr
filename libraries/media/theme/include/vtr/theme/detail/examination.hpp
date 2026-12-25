@@ -1,6 +1,7 @@
 // How check.hpp's `check` goes through a recipe and the colors derived from it.
 #pragma once
 
+#include <span>
 #include <string_view>
 
 #include <vtr/theme/core_rules.hpp>
@@ -25,7 +26,8 @@ constexpr bool good_name(std::string_view name) noexcept {
 }
 
 // How many colors a set was told to keep clear of.
-constexpr int avoided_by(const rule& how, const palette& colors) noexcept {
+template <class Color>
+constexpr int avoided_by(const rule& how, const basic_palette<Color>& colors) noexcept {
   int out = 0;
   for (const role& each : how.avoid)
     out += colors.meant(each, role::single, 0).count;
@@ -35,8 +37,12 @@ constexpr int avoided_by(const rule& how, const palette& colors) noexcept {
 // Checks one theme, a part at a time as derivation does: the recipe and the library's
 // requirements, then what the rule of each addition promises, then the recipe's own
 // requirements. The recipe and the palette must outlive the object.
+template <class Color>
 class examination {
 public:
+  using palette = basic_palette<Color>;
+  using finding = basic_finding<Color>;
+  using report = basic_report<Color>;
   static constexpr int core_parts = 2;
 
   static constexpr int parts(const recipe& from) noexcept {
@@ -94,7 +100,8 @@ private:
     out_.count = kept;
   }
 
-  using kind = finding::kind;
+  using kind = finding_kinds::kind;
+  using named_colors = typename palette::run;
 
   // A span of the palette: one role, or the members of a set.
   struct place {
@@ -117,9 +124,9 @@ private:
 
   constexpr void examine_recipe() noexcept {
     if (recipe_.seed.outside)
-      outside(roles::brand, recipe_.seed.value);
+      outside(roles::brand, recipe_.seed);
     if (recipe_.has_second && recipe_.second_seed.outside)
-      outside(roles::partner, recipe_.second_seed.value);
+      outside(roles::partner, recipe_.second_seed);
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
       out_.add({.what = kind::too_long}); // of no role in particular
@@ -162,7 +169,7 @@ private:
     if (colors_.index(each.who) < 0)
       missing(each.who);
     if (each.color.outside)
-      outside(each.who, each.color.value);
+      outside(each.who, each.color);
     for (int k = 0; k < which; ++k)
       if (const replacement& other = recipe_.replacements.items[k];
           other.who == each.who && other.in[0] == each.in[0] && other.in[1] == each.in[1])
@@ -194,7 +201,7 @@ private:
     earlier(each.how.from);
     earlier(each.how.to);
     const auto all_earlier = [&](const role& name) {
-      const palette::run meant = meant_by(each, name, each.who.count - 1);
+      const named_colors meant = meant_by(each, name, each.who.count - 1);
       if (meant.count == 0 || meant.first + meant.count > at)
         missing(name);
     };
@@ -206,8 +213,11 @@ private:
       out_.add({.what = kind::too_long, .first = first});
   }
 
-  constexpr void outside(const role& who, hex nearest) noexcept {
-    out_.add({.what = kind::outside, .first = who, .has_suggestion = true, .suggestion = nearest});
+  constexpr void outside(const role& who, const given_color& given) noexcept {
+    out_.add({.what = kind::outside,
+              .first = who,
+              .has_suggestion = true,
+              .suggestion = given.template in<Color>()});
   }
 
   constexpr bool exempt(int first, int second) const noexcept {
@@ -223,7 +233,7 @@ private:
   }
 
   // The colors meant by a name in what the rule of an addition asks of its member `member`.
-  constexpr palette::run meant_by(const addition& each, const role& name,
+  constexpr named_colors meant_by(const addition& each, const role& name,
                                   int member) const noexcept {
     const bool own = each.set && each.how.how != rule::kind::categories;
     return colors_.meant(name, own ? member : role::single, own ? each.who.count : 0);
@@ -262,7 +272,7 @@ private:
       const int member = colors_.who[here].member;
       if (categories && given(here))
         for (const role& avoided : how.avoid) {
-          const palette::run named = colors_.meant(avoided, role::single, 0);
+          const named_colors named = colors_.meant(avoided, role::single, 0);
           for (int of = named.first; of < named.first + named.count; ++of)
             examine_apart(here, sights(colors_.value[here]), of, sights(colors_.value[of]),
                           kept_clear, kinds);
@@ -274,7 +284,7 @@ private:
         if (const int text = colors_.index_for(how.to, member); text >= 0)
           examine_contrast(text, here, for_text.at(colors_.wanted));
       for (const need& asked : how.needs) {
-        const palette::run named = meant_by(each, asked.other, member);
+        const named_colors named = meant_by(each, asked.other, member);
         for (int other = named.first; other < named.first + named.count; ++other)
           examine_need(asked, here, other);
       }
@@ -346,7 +356,7 @@ private:
   constexpr void examine_crowded(const place& set) noexcept {
     color::color<color::oklab, double> seen[palette::most]{};
     for (int i = 0; i < set.count; ++i) {
-      seen[i] = colors_.value[set.first + i].as<color::oklab>();
+      seen[i] = colors_.value[set.first + i].template as<color::oklab>();
       for (int k = 0; k < i; ++k) {
         const double x = seen[i].c[0] - seen[k].c[0], y = seen[i].c[1] - seen[k].c[1],
                      z = seen[i].c[2] - seen[k].c[2], squared = x * x + y * y + z * z;
@@ -365,7 +375,7 @@ private:
   }
 
   constexpr void examine_contrast(int a, int b, double needed) noexcept {
-    const hex first = colors_.value[a], second = colors_.value[b];
+    const Color first = colors_.value[a], second = colors_.value[b];
     const double got = contrast(first, second);
     if (got >= needed || exempt(a, b))
       return;
@@ -378,8 +388,9 @@ private:
                   .needed = needed};
     // For the color that the program gave: the other would follow it.
     found.for_second = given(b) && !given(a);
-    const hex changed = found.for_second ? second : first, kept = found.for_second ? first : second;
-    found.suggestion = readable(changed, kept, needed);
+    const Color changed = found.for_second ? second : first;
+    const Color kept = found.for_second ? first : second;
+    found.suggestion = readable_shade(changed, std::span<const Color>(&kept, 1), needed);
     found.has_suggestion = contrast(found.suggestion, kept) >= needed;
     out_.add(found);
   }

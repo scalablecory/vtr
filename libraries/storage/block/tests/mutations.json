@@ -1,4 +1,7 @@
 [
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    const std::size_t count = std::min<std::size_t>(sector_blocks_, health_.size() - first);", "to": "    const std::size_t count = std::min<std::size_t>(1, health_.size() - first);", "test": "block_power_test", "filter": "a torn sector cannot be read", "why": "the blocks of one sector share a torn one's fate"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    std::ranges::replace(health_, block_health::covered, block_health::unreadable);", "to": "    (void)0;", "test": "block_power_test", "filter": "a torn sector cannot be read", "why": "a write that only the cache has does not mend the media"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      std::ranges::fill(health_.subspan(static_cast<std::size_t>(lba), count), block_health::sound);", "to": "      (void)0;", "test": "block_power_test", "filter": "a torn sector cannot be read", "why": "a write that reaches the media mends the sector"},
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
   "from": "      if (r.through)\n        destage_completed();",

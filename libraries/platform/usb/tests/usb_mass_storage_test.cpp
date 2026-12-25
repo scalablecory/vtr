@@ -918,6 +918,35 @@ TEST_CASE("mass storage: a second request while one runs is refused as a value")
   CHECK(f.reads_as(2, 0));
 }
 
+TEST_CASE("mass storage: a disk says whether its device answers, unless a request runs") {
+  static constexpr auto ask = [](rig& r, int& there) -> task<void> {
+    const bool answers = co_await r.drive.present(time::milliseconds(100));
+    there = answers ? 1 : 0;
+  };
+  static constexpr auto beside = [](rig& r, bool first, int& there,
+                                    usb::testing::storage_outcome& a) -> task<void> {
+    if (first)
+      co_await when_all(ask(r, there), rig::read_task(r, 1, 1, {}, a));
+    else
+      co_await when_all(rig::read_task(r, 1, 1, {}, a), ask(r, there));
+  };
+  rig f;
+  int there = -1;
+  REQUIRE(f.run(ask(f, there)));
+  CHECK_EQ(there, 0); // it has no device yet
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.run(ask(f, there)));
+  CHECK_EQ(there, 1);
+  usb::testing::storage_outcome refused, read;
+  REQUIRE(f.run(beside(f, true, there, refused)));
+  CHECK_EQ(there, 1);
+  REQUIRE(!refused.ok());
+  CHECK(refused.code() == io::error::no_buffer_space);
+  REQUIRE(f.run(beside(f, false, there, read)));
+  CHECK_EQ(there, 0); // not known: the read has the buffer
+  CHECK(read.ok());
+}
+
 TEST_CASE("mass storage: endpoints with packet sizes no bulk pipe has are refused") {
   for (const unsigned size : {4u, 100u, 2048u}) {
     rig f;

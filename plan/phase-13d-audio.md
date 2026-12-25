@@ -174,8 +174,11 @@ The order is the close-out's ("Limitations and recommended order of further work
         (12l, 2026-12-23). `contour::enhancer` gives the same circuit knobs in decibels and
         keeps the middle (decision 0247 item 20); `prepare` and `contour_wav` are unchanged.
   - [ ] `enhancer`'s two knobs and its `hold` (a band at 60 Hz, q 0.7, 3 to 1 above -25 dB, 6
-        dB at most) are a first proposal, measured and not listened to.
-        `libraries/media/contour/examples/contour_listen.cpp` writes a file to hear.
+        dB at most) are a first proposal.
+        `libraries/media/contour/examples/contour_listen.cpp` writes a file to hear. The
+        owner on it (2026-12-24): "i gave contour the listen, it seemed to work good."
+        Claude's reading: the effect and `hold` are sound in kind; the defaults stay a
+        proposal, since the file is a synthetic loop and not matched in level.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.
