@@ -641,12 +641,35 @@ parts of the same area, each closed as a batch.
         did not start it again after, and that the bus could hand out the answer to the
         question before; all corrected. No PHY on a board has been tried, and the page
         says so. The intent review of these five: serves, no findings.
-  - [ ] `netstack`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to
-        take"). To look at when it is written: on a
-        /31 link it takes its peer for the broadcast address (four comparisons with
-        `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
-        later piece of the same packet starts a new one, which its IPv6 half no longer
-        does (RFC 5722).
+  - [x] `netstack` (the Linux lead's, 2026-12-25): an informed demo. A page served to a
+        laptop on a simulated cable, a sensor put together by hand with no TCP (1984 bytes
+        of tables) over a cable that loses one frame in five, and how each failure looks
+        and how long it takes. `today:` an operating system's sockets: the kernel's stack
+        served 186,130 requests a second at 24 connections and this one over TAP 190,003,
+        an upload 3471.3 against 482.7 MB/s (the web app's numbers); lwIP on a board, not
+        measured (not in the tree). A sceptic read the examples before the prose: the
+        laptop let a refusal escape as a panic and waited without a limit, an empty lease
+        was a panic at `append`, an accept loop would spin on a closed listener, and the
+        collector misnamed a lost datagram; all corrected. The trouble example found two
+        defects, in phase 12g ("From the netstack guide"): a connect with no route, and
+        one to an address nobody has, wait 183 s for `timed_out`. The README's Errors had
+        claimed `network_unreachable` for no route; corrected, and a hazard. Of the two
+        defects named here before: `subnet_broadcast()` is right on a /31 since `ip`'s 12m
+        work, and the test netstack lacks is open in 12m; the IPv4 reassembly that frees
+        its slot on an overlap is in 12g. The newcomer, given only the guide, served "/"
+        and "/count" with a 404 on port 8080 and a laptop that asked each with a limit:
+        it compiled and ran first time (`tools/probe.py`); its guesses gave the page
+        `office.ex` and `run`'s limit, why the second visit is faster, which value or
+        throw a short-cut request meets, the frame sums spelt out, that `receive_loop`
+        is started by the program (the guide's `#work` block now holds it), that `http`
+        is the way to a real server, and what lwIP lacks beside it. The reader against
+        the code corrected: `with_scope` asks only what takes its token (a visitor ends
+        at its own deadline); IPv6 also waits a connect's timeout (a soft error, then
+        `host_unreachable`), in the README too; Linux refuses no route at once; the
+        simulated hosts' 8 KiB buffers; a close sends a reset only over unread bytes;
+        `run` is false on a stall too; the UDP refusal comes at a send too, and
+        `no_buffer_space` also for no free port; `canceled` after partial writes; and in
+        `netstack_trouble` a read lease and a UDP send's value that went unchecked.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
       `net-config`, `net-config-testing`.
   - [x] `net-config-testing` (2026-12-24): an informed demo. `today:` network namespaces with

@@ -1041,6 +1041,43 @@ and is not changed, so nothing that is new here is used by an image yet.
         less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
         `hello_web` (decision 0240, "Evidence").
       - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
+- [ ] `netstack` ([guide](../libraries/net/netstack/USAGE.md)): a time limit, received
+      text and a machine put together are each one line. Target example:
+      examples/netstack_board.cpp (new): a board that serves its page and sends its
+      readings, its card, frames, pools and stack one declaration, each wait with a limit
+      in its own call, with no cast to read text and no check before `append`.
+      - `const exec::executor::deadline limit(loop, late, loop.now() + vtr::time::seconds(5));`
+        breaks 1: wanted `co_await guest.read(std::move(request), loop.within(5s))`.
+      - `const std::string_view text(reinterpret_cast<const char*>(head.data()), head.size());`
+        breaks 1: wanted `request.text()` (shared with every guide that reads text from a
+        lease).
+      - `if (reply.tailroom() < hello.size())` breaks 2: wanted `if
+        (!reply.try_append(hello))`; `append` asserts, so an empty pool is a panic unless
+        checked first.
+      - `stack({.secret = secret, .mac = mac, .ip = {address, 24, {}}}, limits, clock, frames,
+        {})` breaks 2: wanted a `net::machine<card_type>` holding the card, its frames and
+        the TCP pools, built from the configuration and the limits.
+      - `small_stack::table_bytes<small_stack::protocols>(limits)` breaks 1: wanted
+        `small_stack::table_bytes(limits)`.
+      - `network.limits.connections = 2; // the laptop's own table: two connections at once`
+        breaks 3: wanted `network.add_host(9, {.connections = 2})` in `simulation`'s
+        `sim_network`.
+      - "is not refused at once, and an address resolution that fails is reported to
+        nobody" breaks 4: a defect, open in phase 12g ("From the netstack guide").
+      - Holds 5: no example reaches into `detail/` or works around a defect; the 183 s
+        lines of `netstack_trouble` show the defect as it is.
+      - Held by the release check: `vtr/net/stack_config.hpp ipv6_config`,
+        `vtr/net/stack_config.hpp stack_config`.
+      - Held by the release check: `tests/ipv4_test_config.cpp`,
+        `tests/ipv4_test_icmp.cpp`, `tests/ipv4_test_pmtu.cpp`, `tests/ipv4_test_tcp.cpp`,
+        `tests/ipv4_test_udp.cpp`, `tests/ipv6_test_groups.cpp`,
+        `tests/ipv6_test_icmp.cpp`, `tests/ipv6_test_mld.cpp`, `tests/ipv6_test_nd.cpp`,
+        `tests/ipv6_test_slaac.cpp`, `tests/ipv6_test_tcp.cpp`, `tests/ipv6_test_udp.cpp`,
+        `tests/steering_test.cpp`, `tests/tso_test.cpp`.
+      - [ ] `examples/netstack_example.cpp`, frames in and out by hand, is the only check
+        of a TCP segment to a stack without TCP (protocol unreachable) and of a fragment
+        to one without reassembly; it stays as the program `netstack_udp_only` gates until
+        a test of `netstack_ipv4_test` checks both and `netstack_sensor` takes the gate.
 - [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
       way to an IPv4 neighbour another; IPv6 has none yet. Target example:
       `examples/ethernet_send.cpp`.

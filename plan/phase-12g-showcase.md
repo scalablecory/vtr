@@ -2942,6 +2942,30 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               passes `web::error_page` has one), so a panic names its frames with no
               tool (it prints addresses and the image line); the aarch64-kernel
               image's `.img` has no append step for it.
+- From the netstack guide (12l usage9, 2026-12-25):
+  - [ ] `tcp_connect` to an address beyond the subnet, on a stack with no gateway and no
+        route for it, is not refused: the SYN is retried and the connect throws
+        `connection_failure` (`timed_out`) after 183 s. Expected: `connection_failure`
+        (`network_unreachable`) at once, as the README's Errors promises and as a UDP send
+        does (`src/stack_udp.cpp`, `send_as`); `connect_awaiter::await_ready`
+        (`src/stack_streams.cpp`) checks only for a stack without an address. Probe:
+        `libraries/net/netstack/examples/netstack_trouble.cpp`, the line "an address beyond
+        the cable" (`tools/check.py test netstack_trouble_runs`).
+  - [ ] An IPv4 address resolution that fails tells nobody: a `tcp_connect` to an on-link
+        address that no host has waits for its SYN retries and throws `timed_out` after
+        183 s; a UDP datagram or a ping parked for the address is dropped without a word.
+        Expected: the failure reported as `host_unreachable` to what was parked, within the
+        resolution's bound (`stack_config::neighbors`: its request interval times its
+        requests), as IPv6 neighbor discovery reports address unreachable (README, IPv6).
+        Probe: the same example, the line "nobody has the address".
+  - [ ] IPv4 reassembly frees its slot on an overlap (`src/stack_input.cpp`, `on_fragment`:
+        `slot->buf.reset()` for `result::overlap`), so a later fragment of the same
+        datagram starts a new reassembly, which may complete from pieces of a datagram
+        already found to be forged. Expected: as the IPv6 half does (RFC 5722 for IPv6;
+        IPv4 by the same policy, decision 0022): the key kept as discarded until the
+        reassembly timeout, its later fragments dropped. Probe: `netstack_ipv4_test`
+        "overlapping fragments discard the datagram" sends no fragment after the overlap; a
+        case that sends the rest of the datagram after it shows the new reassembly.
 
 ## M5 validation
 
