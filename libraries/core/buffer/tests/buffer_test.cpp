@@ -103,6 +103,38 @@ TEST_CASE("buffer: a moved-from slice is empty") {
   CHECK_EQ(text(b.bytes()), "hello");
 }
 
+TEST_CASE("buffer: append copies text and bytes behind what is there") {
+  std::byte storage[32];
+  vtr::lease letter = vtr::lease::borrow(storage);
+  letter.clear(4);
+  CHECK_EQ(text(letter.append("hello")), "hello"); // without the literal's 0
+  const std::string_view more = ", world";
+  const auto went = letter.append(more);
+  CHECK(went.data() == storage + 4 + 5);
+  CHECK_EQ(text(went), more);
+  const std::byte bytes[] = {std::byte{'!'}, std::byte{'?'}};
+  letter.append(std::span<const std::byte>(bytes));
+  CHECK_EQ(text(letter.bytes()), "hello, world!?");
+  CHECK_EQ(letter.append("").size(), 0u);
+  CHECK_EQ(letter.append(0).size(), 0u); // a count, not text
+  CHECK_EQ(letter.size(), 14u);
+}
+
+TEST_CASE("buffer: append fills the spare to its last byte, and panics one past it") {
+  std::byte storage[8];
+  vtr::lease letter = vtr::lease::borrow(storage);
+  letter.clear(2);
+  CHECK(vtr::testing::panics([&] { letter.append("1234567"); }));
+  letter.append("123456");
+  CHECK_EQ(letter.tailroom(), 0u);
+  CHECK_EQ(letter.append("").size(), 0u);
+  // A length whose low 32 bits would fit.
+  const reserved_addresses space(std::size_t{1} << 32);
+  REQUIRE(space.data() != nullptr);
+  CHECK(vtr::testing::panics(
+      [&] { letter.append(std::span<const std::byte>(space.data(), std::size_t{1} << 32)); }));
+}
+
 TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
   constexpr std::size_t big = std::size_t{1} << 32;
   const reserved_addresses space(big + 1);

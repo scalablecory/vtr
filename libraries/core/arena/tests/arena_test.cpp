@@ -712,6 +712,19 @@ TEST_CASE("arena: make, make_array and copy, and nullptr or empty when refused")
   CHECK(!a.copy("x").has_value());
 }
 
+TEST_CASE("arena: `if (!x)` says no for make, make_array and copy, and none is a yes") {
+  test_memory mem;
+  arena a(mem);
+  CHECK(a.make<entry>() && a.make_array<entry>(2) && a.copy("x"));
+  CHECK(a.make_array<entry>(0) && a.copy(""));
+  CHECK(a.make_array<entry>(0).empty());
+  CHECK(!a.make_array<entry>(SIZE_MAX / sizeof(entry) + 3));
+  mem.none = true;
+  CHECK(!a.make<entry>());
+  CHECK(!a.make_array<entry>(2));
+  CHECK(!a.copy("x"));
+}
+
 TEST_CASE("arena: make aligns for its type, and make_array zeroes reused memory") {
   vtr::fixed_buffer_pool<1024, 1> pool;
   test_memory mem(&pool);

@@ -313,7 +313,7 @@ private:
   block* blocks_ = nullptr;  // every block held, pages and runs, newest first
   std::size_t retired_ = 0;  // bytes handed out from blocks that are not current
   std::size_t peak_ = 0;     // the largest used() seen at a rewind, shrink or release
-  page_supply* memory_;     // what the slow path draws from; null: a room alone
+  page_supply* memory_;      // what the slow path draws from; null: a room alone
 };
 
 } // namespace vtr::alloc

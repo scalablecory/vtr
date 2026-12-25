@@ -299,8 +299,8 @@ void arena::rewind(const position& to) noexcept {
   retired_ = to.retired;
   // What the page handed out after `to`: up to where it was, or all of it when another page
   // has become current since. Last: `to` may be there.
-  vtr::fill_returned(cur, static_cast<std::size_t>(
-                                 (dropped_end != nullptr ? dropped_end : end_) - cur));
+  vtr::fill_returned(cur,
+                     static_cast<std::size_t>((dropped_end != nullptr ? dropped_end : end_) - cur));
   // Nothing taken since `to` (a mark and rewind within the current page, the common case):
   // nothing goes back.
   if (newer != stop)
@@ -309,10 +309,10 @@ void arena::rewind(const position& to) noexcept {
 
 void arena::release() noexcept {
   // One heap page that becomes the spare (a request's common end on the hosts) first.
-  block* const only = blocks_;
+  block* const newest = blocks_;
   page_supply* const memory = memory_;
-  if (only != nullptr && only->next == nullptr && only->ctx == heap_page && memory->keep_spare &&
-      memory->spare.page == nullptr) [[likely]] {
+  if (newest != nullptr && newest->next == nullptr && newest->ctx == heap_page &&
+      memory->keep_spare && memory->spare.page == nullptr) [[likely]] {
     peak_ = peak();
     arena_stats& stats = memory->stats;
     if (peak_ > stats.peak_used)
@@ -320,39 +320,37 @@ void arena::release() noexcept {
     ++stats.arenas;
     ++stats.pages_given;
     spare_page& spare = memory->spare;
-    spare.page = only;
-    spare.bytes = only->bytes;
+    spare.page = newest;
+    spare.bytes = newest->bytes;
     spare.give = memory->give;
     spare.ctx = memory->ctx;
     blocks_ = current_ = nullptr;
     cur_ = end_ = empty_;
     retired_ = 0;
-    fill_room(only); // no field of the arena is touched from here
+    fill_room(newest); // no field of the arena is touched from here
     return;
   }
-  block* const list = only;
-  page_supply* const m = memory;
   peak_ = peak();
-  if (m != nullptr && peak_ > m->stats.peak_used)
-    m->stats.peak_used = peak_;
-  if (list != nullptr && list->next == nullptr) {
+  if (memory != nullptr && peak_ > memory->stats.peak_used)
+    memory->stats.peak_used = peak_;
+  if (newest != nullptr && newest->next == nullptr) {
     // A caller's room alone (a scratch arena's common end): emptied in place. It is current
     // and nothing was retired, as no other block was ever taken.
-    if (list->release == &keep_room) {
-      cur_ = room_of(list, header_bytes);
-      fill_room(list);
+    if (newest->release == &keep_room) {
+      cur_ = room_of(newest, header_bytes);
+      fill_room(newest);
       return;
     }
-    ++m->stats.arenas; // one block from the memory: a pool page, a run
+    ++memory->stats.arenas; // one block from the memory: a pool page, a run
     blocks_ = current_ = nullptr;
     cur_ = end_ = empty_;
     retired_ = 0;
-    return give_back(list, m); // no field of the arena is touched from here
+    return give_back(newest, memory); // no field of the arena is touched from here
   }
   // A caller's room is the oldest block, and stays.
   block* room = nullptr;
-  for (block* b = list; b != nullptr; b = b->next)
-    if (b->release == &keep_room)
+  for (block* b = newest; b != nullptr; b = b->next)
+    if (b->next == nullptr && b->release == &keep_room)
       room = b;
   retired_ = 0;
   if (room != nullptr) {
@@ -364,10 +362,10 @@ void arena::release() noexcept {
     blocks_ = current_ = nullptr;
     cur_ = end_ = empty_;
   }
-  if (list == room)
+  if (newest == room)
     return;
-  ++m->stats.arenas;
-  give_back_all(list, room, m); // no field of the arena is touched from here
+  ++memory->stats.arenas;
+  give_back_all(newest, room, memory); // no field of the arena is touched from here
 }
 
 void arena::adopt(arena& from) noexcept {
