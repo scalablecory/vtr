@@ -15,6 +15,9 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/iphelper/network.hpp>
 
@@ -59,9 +62,9 @@ inline std::optional<io::ipv6_address> usable(const ::SOCKET_ADDRESS& server,
   return v6;
 }
 
-// name_servers, from the adapters in `first`'s list.
-template <class Address>
-std::size_t select_name_servers(const ::IP_ADAPTER_ADDRESSES* first, std::span<Address> out) {
+// The adapters of `first`'s list whose servers and suffixes count, in the order they do.
+inline std::vector<const ::IP_ADAPTER_ADDRESSES*>
+adapters_in_use(const ::IP_ADAPTER_ADDRESSES* first) {
   std::vector<const ::IP_ADAPTER_ADDRESSES*> adapters;
   for (const auto* each = first; each != nullptr; each = each->Next)
     if (each->OperStatus == IfOperStatusUp && each->IfType != IF_TYPE_SOFTWARE_LOOPBACK)
@@ -69,19 +72,75 @@ std::size_t select_name_servers(const ::IP_ADAPTER_ADDRESSES* first, std::span<A
   std::ranges::stable_sort(adapters, {}, [](const ::IP_ADAPTER_ADDRESSES* each) {
     return std::min(each->Ipv4Metric, each->Ipv6Metric);
   });
-  std::size_t count = 0;
-  for (const auto* adapter : adapters) {
+  return adapters;
+}
+
+template <class T>
+void add_once(std::vector<T>& to, T each) {
+  if (!std::ranges::contains(to, each))
+    to.push_back(std::move(each));
+}
+
+template <class Address>
+std::vector<Address> servers_of(const std::vector<const ::IP_ADAPTER_ADDRESSES*>& adapters) {
+  std::vector<Address> servers;
+  for (const auto* adapter : adapters)
     for (const auto* server = adapter->FirstDnsServerAddress; server != nullptr;
-         server = server->Next) {
-      const auto address = usable(server->Address, Address{});
-      if (!address || std::ranges::contains(out.first(count), *address))
-        continue;
-      if (count == out.size())
-        return count;
-      out[count++] = *address;
-    }
-  }
+         server = server->Next)
+      if (const auto address = usable(server->Address, Address{}))
+        add_once(servers, *address);
+  return servers;
+}
+
+// name_servers, from the adapters in `first`'s list.
+template <class Address>
+std::size_t select_name_servers(const ::IP_ADAPTER_ADDRESSES* first, std::span<Address> out) {
+  const auto servers = servers_of<Address>(adapters_in_use(first));
+  const std::size_t count = std::min(servers.size(), out.size());
+  std::ranges::copy_n(servers.begin(), static_cast<std::ptrdiff_t>(count), out.begin());
   return count;
+}
+
+// `text` in UTF-8; empty when it is not UTF-16.
+inline std::string utf8(std::wstring_view text) {
+  // A UTF-16 unit is at most three bytes. 0 for an empty text and for a refused one.
+  std::string out(text.size() * 3, '\0');
+  const int size = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+                                         static_cast<int>(text.size()), out.data(),
+                                         static_cast<int>(out.size()), nullptr, nullptr);
+  out.resize(static_cast<std::size_t>(size));
+  return out;
+}
+
+// read_name_settings, from the adapters in `first`'s list, the machine's own domain and the
+// machine's list of suffixes, which has commas between them.
+inline name_settings select_name_settings(const ::IP_ADAPTER_ADDRESSES* first,
+                                          std::wstring_view domain, std::wstring_view list) {
+  const auto adapters = adapters_in_use(first);
+  name_settings out{.servers = servers_of<io::ipv6_address>(adapters), .suffixes = {}};
+  const auto add = [&out](std::wstring_view suffix) {
+    if (std::string text = utf8(suffix); !text.empty())
+      add_once(out.suffixes, std::move(text));
+  };
+  constexpr std::wstring_view between = L", \t";
+  while (true) {
+    list.remove_prefix(std::min(list.find_first_not_of(between), list.size()));
+    if (list.empty())
+      break;
+    const std::size_t end = std::min(list.find_first_of(between), list.size());
+    add(list.substr(0, end));
+    list.remove_prefix(end);
+  }
+  if (!out.suffixes.empty())
+    return out;
+  add(domain);
+  for (const auto* adapter : adapters) {
+    if (adapter->DnsSuffix != nullptr)
+      add(adapter->DnsSuffix);
+    for (const auto* each = adapter->FirstDnsSuffix; each != nullptr; each = each->Next)
+      add(each->String);
+  }
+  return out;
 }
 
 // What stands for "anywhere outside" when the default interface is looked for: 192.0.2.1 and

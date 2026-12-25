@@ -1,0 +1,4 @@
+localhost has address 127.0.0.1
+192.0.2.7 has address 192.0.2.7
+nowhere.invalid: there is no such name
+grinder.local: names under .local are asked for on the local network (mdns), not of a server

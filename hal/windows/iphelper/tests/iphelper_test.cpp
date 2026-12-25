@@ -65,6 +65,19 @@ public:
       at = &(*at)->Next;
     *at = &made;
   }
+  // `text` lives as long as the list. The first is the connection's own suffix.
+  void suffix(::IP_ADAPTER_ADDRESSES& of, std::wstring_view text) {
+    if (of.DnsSuffix == nullptr) {
+      of.DnsSuffix = texts_.emplace_back(text).data();
+      return;
+    }
+    auto& made = suffixes_.emplace_back();
+    std::ranges::copy(text, made.String);
+    auto** at = &of.FirstDnsSuffix;
+    while (*at != nullptr)
+      at = &(*at)->Next;
+    *at = &made;
+  }
   [[nodiscard]] const ::IP_ADAPTER_ADDRESSES* first() const { return &adapters_.front(); }
 
 private:
@@ -87,7 +100,15 @@ private:
   std::deque<::IP_ADAPTER_DNS_SERVER_ADDRESS> servers_;
   std::deque<::IP_ADAPTER_UNICAST_ADDRESS> unicasts_;
   std::deque<::sockaddr_storage> sockets_;
+  std::deque<::IP_ADAPTER_DNS_SUFFIX> suffixes_;
+  std::deque<std::wstring> texts_;
 };
+
+using texts = std::vector<std::string>;
+texts suffixes_of(const adapter_list& list, std::wstring_view domain = {},
+                  std::wstring_view machine_list = {}) {
+  return iphelper::detail::select_name_settings(list.first(), domain, machine_list).suffixes;
+}
 
 template <class Address, std::size_t N>
 std::vector<Address> servers_of(const adapter_list& list) {
@@ -154,6 +175,61 @@ TEST_CASE("iphelper: name servers come by their interface's metric, each once") 
   // The lower of the two families' metrics is the interface's.
   slow.Ipv6Metric = 5;
   CHECK((servers_of<io::ipv4_address, 4>(list) == std::vector{v4(1), v4(2), v4(3)}));
+}
+
+TEST_CASE(
+    "iphelper: suffixes come as their interfaces' servers do, the connection's own one before "
+    "its list, each once") {
+  adapter_list list;
+  auto& slow = list.add(4, 50);
+  list.server(slow, v4(1));
+  list.suffix(slow, L"slow.example");
+  list.suffix(slow, L"both.example");
+  auto& fast = list.add(5, 10);
+  list.server(fast, v4(2));
+  list.suffix(fast, L"");
+  list.suffix(fast, L"first.example");
+  list.suffix(fast, L"both.example");
+  auto& bare = list.add(6, 5); // servers, and no suffix
+  list.server(bare, v4(3));
+  auto& down = list.add(7, 1);
+  down.OperStatus = IfOperStatusDown;
+  list.suffix(down, L"unplugged.example");
+  CHECK((suffixes_of(list) == texts{"first.example", "both.example", "slow.example"}));
+  // The machine's own domain comes first.
+  CHECK((suffixes_of(list, L"slow.example") ==
+         texts{"slow.example", "first.example", "both.example"}));
+  const auto all = iphelper::detail::select_name_settings(list.first(), {}, {});
+  using mapped = io::ipv6_address;
+  CHECK((all.servers ==
+         std::vector{mapped::mapped(v4(3)), mapped::mapped(v4(2)), mapped::mapped(v4(1))}));
+}
+
+TEST_CASE("iphelper: a list of suffixes for the whole machine stands for every other") {
+  adapter_list list;
+  list.suffix(list.add(4, 50), L"wire.example");
+  CHECK((suffixes_of(list, L"home.example", L"b.example,a.example, c.example") ==
+         texts{"b.example", "a.example", "c.example"}));
+  // One with nothing in it is none.
+  CHECK((suffixes_of(list, L"home.example", L" ,") == texts{"home.example", "wire.example"}));
+}
+
+TEST_CASE("iphelper: a suffix comes in UTF-8, and one that is not text is left out") {
+  adapter_list list;
+  auto& only = list.add(4, 50);
+  list.suffix(only, L"b\u00fcro.example");
+  list.suffix(only, L"\xd800.example"); // half a character
+  CHECK((suffixes_of(list) == texts{"b\xc3\xbcro.example"}));
+}
+
+TEST_CASE("iphelper: the machine's own settings have the servers that name_servers gives") {
+  const auto now = iphelper::read_name_settings();
+  std::array<io::ipv6_address, 32> servers;
+  const std::size_t count = iphelper::name_servers(std::span<io::ipv6_address>(servers));
+  // Without the values: they are this machine's.
+  CHECK(std::ranges::equal(now.servers, std::span(servers).first(count)));
+  for (const std::string& each : now.suffixes)
+    CHECK(!each.empty());
 }
 
 TEST_CASE("iphelper: name servers past the room given are dropped") {

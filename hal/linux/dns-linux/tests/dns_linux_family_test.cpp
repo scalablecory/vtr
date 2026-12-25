@@ -135,7 +135,7 @@ TEST_CASE(
 }
 
 TEST_CASE("dns linux: with IPv6 switched off for the network, a lookup and a connection are as "
-          "before") {
+          "before, and an IPv6 server in the file costs no time") {
   if (!network_of_our_own())
     SKIP("this system gives no network namespace");
   CHECK_EQ(said_in_child([] {
@@ -146,11 +146,13 @@ TEST_CASE("dns linux: with IPv6 switched off for the network, a lookup and a con
              std::ifstream("/proc/sys/net/ipv6/conf/all/disable_ipv6") >> off;
              if (off != "1")
                return std::string("it is still on");
-             lab t("127.0.0.1 door\n");
+             lab t("127.0.0.1 door\n", "nameserver 2001:db8::53\nnameserver 127.0.0.1\n");
              dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
-             return t.say(asked, "www.test") + " " + t.say(asked, "door");
+             const std::string found = t.say(asked, "www.test");
+             const bool quick = t.took < seconds(1);
+             return found + (quick ? " at once, " : " late, ") + t.say(asked, "door");
            }),
-           "192.0.2.10 127.0.0.1");
+           "192.0.2.10 at once, 127.0.0.1");
 }
 
 TEST_CASE("dns linux: where no socket of either family can be opened, making a resolver throws") {

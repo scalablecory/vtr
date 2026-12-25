@@ -17,6 +17,9 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
   out.type = type;
   const std::uint32_t flushes_before = flushes_;
   bool any_failure = false, any_asked = false;
+  bool passed_over = false; // a server that no query could be sent to
+  bool round_asked = false; // of this round, whether one could
+  time::instant round_began = timers_->now();
   time::duration wait = cfg_.timeout;
   std::array<std::uint8_t, max_servers> asked{}; // how often, by this lookup
   silent_last::order order = order_.round(server_count_, timers_->now());
@@ -37,6 +40,12 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
       at = *earlier;
     } else {
       if (next >= server_count_) {
+        // A round of which no query could leave takes its time all the same: who asks again
+        // at once would else never stop.
+        if (!round_asked)
+          co_await wait_out(round_began + wait, stop);
+        round_asked = false;
+        round_began = timers_->now();
         if (++round >= cfg_.attempts)
           break;
         wait = wait * 2; // saturates
@@ -51,7 +60,7 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
     const std::uint32_t flushes = flushes_;
     auto r = co_await ask(servers_[at], wanted, type, wait, stop);
     if (r.kind == outcome::answer) {
-      if (r.answer.code != status::ok && order_.stands_in(at)) {
+      if (r.answer.code != status::ok && (order_.stands_in(at) || passed_over)) {
         denied = r.answer;
         denied_by = at;
         continue;
@@ -66,6 +75,8 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
     }
     any_failure |= r.kind == outcome::failure;
     any_asked |= r.asked;
+    round_asked |= r.asked || r.kind == outcome::failure;
+    passed_over |= !r.asked && r.kind == outcome::timeout;
   }
   if (stop.requested()) {
     out.code = status::canceled;

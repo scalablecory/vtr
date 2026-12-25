@@ -29,12 +29,14 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/either_family.hpp>
+#include <vtr/dns/files_error.hpp>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/machine_resolver.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/search_list.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/random/entropy.hpp>
 #include <vtr/random/siphash.hpp>
 
 namespace vtr::dns {
@@ -57,6 +59,13 @@ private:
   host_text asked_;
 };
 
+// What a system_resolver saw of the system's settings, all of them together: its files, and on
+// Windows what the system says of its network.
+struct system_files_stats {
+  std::uint64_t read = 0;   // times that they were read or asked for, the first times too
+  std::uint64_t failed = 0; // times that it failed later: the old answers stay
+};
+
 // Who derives from it has, for this one, `look_again()`, which reads the system's settings if
 // they are new, and `hosts_text()`, the hosts file's text, and calls set_servers and set_search.
 template <class Six, class Four, class SixStreams, class FourStreams, io::timer_service Timers>
@@ -70,8 +79,18 @@ class searching_resolver
 public:
   // The suffixes that a name without a dot is completed with, in their order.
   [[nodiscard]] const search_list& search() const noexcept { return search_; }
+  [[nodiscard]] const system_files_stats& files_stats() const noexcept { return files_stats_; }
 
 protected:
+  // Throws: io_failure (files_error::no_chance).
+  template <random::entropy_source Chance>
+  static random::key key_from(Chance& chance) {
+    random::key made{0, 0};
+    if (!random::make_key(chance, made))
+      raise<io_failure>(files_error::no_chance);
+    return made;
+  }
+
   // Throws: what stands in the way of a socket of either family, by its code.
   searching_resolver(Timers& timers, sockets_type sockets, streams_type streams,
                      const random::key& seed)
@@ -118,6 +137,8 @@ protected:
         co_return system_result(found, wanted);
     }
   }
+
+  system_files_stats files_stats_; // counted by who derives from it
 
 private:
   // `known`, but for a name of the machine's own domain under .local, which a server is asked

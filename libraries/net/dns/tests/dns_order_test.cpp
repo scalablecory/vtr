@@ -106,6 +106,31 @@ TEST_CASE("dns order: a dead first server costs two lookups its two seconds, and
   CHECK_EQ(t.queries(), "2 4 0");
 }
 
+TEST_CASE("dns order: a server that no query can be sent to costs no time, and its stand-in's \"no "
+          "such name\" is not remembered") {
+  office t;
+  // Another network, to which this machine knows no way.
+  t.endpoints[0] = {io::ipv4_address::from_octets(203, 0, 113, 1), dns::server_port};
+  t.asked.set_servers(std::span(t.endpoints).first(2));
+  for (const char* each : office::names)
+    CHECK_EQ(t.say(each), "found, 0 s");
+  CHECK_EQ(t.queries(), "0 4 0");
+  CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
+  CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
+  CHECK_EQ(t.queries(), "0 6 0");
+}
+
+TEST_CASE("dns order: when no query can be sent to any server, a lookup takes the time of one") {
+  office t;
+  t.endpoints[0] = {io::ipv4_address::from_octets(203, 0, 113, 1), dns::server_port};
+  t.endpoints[1] = {io::ipv4_address::from_octets(203, 0, 113, 2), dns::server_port};
+  t.asked.set_servers(std::span(t.endpoints).first(2));
+  for (int i = 0; i < 2; ++i) { // and it is not remembered: the way may be back at any moment
+    CHECK_EQ(t.resolve("a.test").code, dns::status::timed_out);
+    CHECK_EQ(t.took_ms, 6000);
+  }
+}
+
 TEST_CASE("dns order: servers that reply are asked as they were given") {
   office t;
   for (const char* name : office::names)

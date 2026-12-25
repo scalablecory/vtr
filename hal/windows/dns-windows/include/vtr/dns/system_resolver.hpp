@@ -1,0 +1,136 @@
+// Names to addresses as this Windows system sees them: the name servers and the suffixes of its
+// network adapters, and its hosts file, over a completion port (decision 0248 item 10).
+//
+//   dns::system_resolver resolver(port, loop, chance);
+//   const auto found = co_await resolver.resolve("www.example.com", dns::family::ipv4,
+//                                                time::seconds(4));
+//
+// A lookup answers from the first of these that knows: the text itself, if it is an address;
+// `localhost` and the names under it, which are this machine; the hosts file; then the
+// servers, with dns::resolver's memory. A name without a dot is completed with the system's
+// suffixes, and `found.full_name()` says which name it was (searching_resolver.hpp). A name
+// under .local is refused with `local_name`, unless a suffix has its domain, and one under
+// .invalid or .onion does not exist (hosts.hpp).
+//
+// It does not go through Windows' own lookup, the DNS Client service, and so knows neither its
+// memory nor its rules for single domains, which a VPN may set, and asks nobody on the local
+// network.
+//
+// The system is asked for all of it when the object is made. A lookup looks at most once a
+// second whether the hosts file is still the same, by its times and size, and asks for the
+// servers and suffixes again when the network changed, or after ten seconds: Windows does not
+// tell when somebody sets another server. That question blocks the loop for up to a few
+// milliseconds, and a hosts file that is new for as long as the disk takes. The hosts file is
+// searched from its start for each name that is looked for.
+//
+// Without IPv6 on this machine the sockets are IPv4 ones, and IPv6 servers are left out. That
+// is found out once, when the object is made.
+//
+// The object belongs to its executor's core, and outlives its lookups (asserted).
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/dns/files_error.hpp>
+#include <vtr/dns/host_text.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/dns/searching_resolver.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/iocp/net.hpp>
+#include <vtr/iocp/port.hpp>
+#include <vtr/iphelper/network.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::dns {
+
+// Where a system_resolver has the system's settings from; a test names its own.
+struct system_files {
+  // The hosts file's path in UTF-8. Empty: the one in Windows' own directory. A file that does
+  // not exist has nothing in it.
+  std::string_view hosts{};
+  // Gives the servers and suffixes, and throws as read_name_settings does.
+  iphelper::name_settings (*names)() = &iphelper::read_name_settings;
+};
+
+// What it is made of.
+using system_resolver_base =
+    searching_resolver<io::legacy_socket_source<iocp::udp6_socket_source>,
+                       io::legacy_socket_source<iocp::udp_socket_source>,
+                       io::legacy_stream_source<iocp::tcp6_stream_source>,
+                       io::legacy_stream_source<iocp::tcp_stream_source>, exec::executor>;
+
+// The resolver, with its sockets, its buffers and the hosts file's text. Its calls are those of
+// machine_resolver.hpp: `resolve`, which gives a system_result, `flush`, `servers` and `stats`.
+// `resolve` throws std::bad_alloc too, when it asks the system again and there is no memory.
+// Without any name server a lookup that needs one ends with `no_servers`.
+class system_resolver : public system_resolver_base {
+public:
+  static constexpr std::size_t max_file = 8 * 1024 * 1024; // of the hosts file: 8 MiB
+  static constexpr time::duration look_again_after = time::seconds(1);
+  static constexpr time::duration ask_again_after = time::seconds(10);
+
+  // `chance` is read once, here. `port` and `loop` outlive the object; `files` are copied.
+  // Throws: io_failure or out_of_space (files_error) for a hosts file that is there and cannot
+  // be read or is too long, and for a `chance` without random numbers; io_failure or
+  // out_of_space when Windows refuses the question for its servers; what opening a socket
+  // throws, when neither an IPv6 nor an IPv4 one can be opened; std::bad_alloc.
+  template <random::entropy_source Chance>
+  system_resolver(iocp::port& port, exec::executor& loop, Chance& chance,
+                  const system_files& files = {})
+      : system_resolver(port, loop, key_from(chance), files) {}
+
+  // Asks for the servers and suffixes and reads the hosts file now, new or not. Throws as the
+  // constructor does for them, and then the old answers stay.
+  void reload();
+
+private:
+  template <class, class, io::timer_service>
+  friend class machine_resolver;
+  template <class, class, class, class, io::timer_service>
+  friend class searching_resolver;
+
+  // Which file a text was read from, in Windows' 100 ns: all zero for none.
+  struct identity {
+    std::uint64_t size = 0, created = 0, written = 0;
+    friend bool operator==(const identity&, const identity&) = default;
+  };
+  struct file {
+    identity was{};
+    std::string text{};
+  };
+  system_resolver(iocp::port& port, exec::executor& loop, const random::key& secret,
+                  const system_files& files);
+
+  // Of the hosts file now; all zero when there is none, or it cannot be asked.
+  [[nodiscard]] identity look_at_hosts() const noexcept;
+  // The hosts file now. Throws as reload does.
+  [[nodiscard]] file read_hosts() const;
+
+  void ask_again();
+  void read_hosts_again();
+  void take(const iphelper::name_settings& now) noexcept;
+  // For searching_resolver.
+  void look_again();
+  [[nodiscard]] std::string_view hosts_text() const noexcept { return hosts_.text; }
+  vtr::task<system_result> look_up(host_text host, std::uint16_t type, io::cancel_token stop);
+
+  iphelper::name_settings (*names_)();
+  std::wstring hosts_path_;
+  file hosts_;
+  time::instant looked_; // when the hosts file was looked at last
+  time::instant asked_;  // when Windows was asked for the servers last
+  // Set on a thread of Windows' when the network may have changed, and cleared by the loop
+  // before it asks. The watch goes first, so that nobody sets it after.
+  std::atomic<bool> changed_ = false;
+  iphelper::change_watch watch_;
+};
+
+} // namespace vtr::dns

@@ -232,12 +232,15 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
   const time::instant until = sent + wait;
   auto asked = co_await sock->send_to(std::move(l), server, stop);
   asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
-  // Any other failure to send is a query lost on its way: the wait below bounds it.
+  // Any other failure to send is a query lost on its way: a wait bounds it.
   if (!asked.status && ran_short(asked.status.error())) {
     a.kind = outcome::no_resources;
     co_return a;
   }
   a.asked = asked.status.has_value();
+  if constexpr (has_order)
+    if (!a.asked) // ask_in_turn has another server to ask meanwhile, or waits
+      co_return a;
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);

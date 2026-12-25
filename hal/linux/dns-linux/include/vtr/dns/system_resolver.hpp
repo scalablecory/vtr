@@ -47,12 +47,6 @@ struct system_files {
   std::string_view hosts = "/etc/hosts";
 };
 
-// What a system_resolver saw of its files, both together.
-struct system_files_stats {
-  std::uint64_t read = 0;   // times that a file was new and was read, the first times too
-  std::uint64_t failed = 0; // times that a new one could not be: the old answers stay
-};
-
 // What it is made of.
 using system_resolver_base =
     searching_resolver<uring::legacy::udp6_socket_source, uring::legacy::udp_socket_source,
@@ -80,7 +74,6 @@ public:
   // Reads both files now, new or not. Throws as the constructor does for them, and then the
   // old answers stay.
   void reload();
-  [[nodiscard]] const system_files_stats& files_stats() const noexcept { return files_stats_; }
 
 private:
   template <class, class, io::timer_service>
@@ -99,13 +92,6 @@ private:
     identity was{};
     std::string text{};
   };
-  template <random::entropy_source Chance>
-  static random::key key_from(Chance& chance) {
-    random::key made{0, 0};
-    if (!random::make_key(chance, made))
-      raise<io_failure>(files_error::no_chance);
-    return made;
-  }
   system_resolver(uring::ring& ring, exec::executor& loop, const random::key& secret,
                   const system_files& files);
 
@@ -123,7 +109,6 @@ private:
 
   file servers_file_, hosts_file_;
   time::instant looked_; // when the files were looked at last
-  system_files_stats files_stats_;
 };
 
 } // namespace vtr::dns
