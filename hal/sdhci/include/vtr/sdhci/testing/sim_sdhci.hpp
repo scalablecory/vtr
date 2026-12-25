@@ -49,8 +49,6 @@
 // is the independent check, and in phase 15 a Pi.
 #pragma once
 
-#include "bounce_dma.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -63,6 +61,7 @@
 #include <vtr/regs/sim.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sdhci/sdhci.hpp>
+#include <vtr/sdhci/testing/bounce_dma.hpp>
 
 namespace vtr::sdhci::testing {
 

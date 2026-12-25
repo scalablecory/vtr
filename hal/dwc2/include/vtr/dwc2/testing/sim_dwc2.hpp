@@ -38,14 +38,13 @@
 // independent checks are QEMU's raspi3b (kernel_usb_raspi3b_qemu) and, in phase 15, a Pi.
 #pragma once
 
-#include "sim_tt.hpp"
-
 #include <cstring>
 #include <map>
 #include <span>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/dwc2/dwc2.hpp>
+#include <vtr/dwc2/testing/sim_tt.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/regs/sim.hpp>
 #include <vtr/usb/testing/sim_host.hpp>

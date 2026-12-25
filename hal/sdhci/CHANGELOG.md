@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The register model is public, for a program's own tests:
+  `vtr/sdhci/testing/sim_sdhci.hpp`.
 - `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`,
   `sdhci_blocks`, `sdhci_log`, `sdhci_faults`, and `sdhci_pi`, booted on QEMU's Pi 3. They
   replace `sdhci_example`.

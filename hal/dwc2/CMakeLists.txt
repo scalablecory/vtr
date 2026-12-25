@@ -38,8 +38,3 @@ endforeach()
 # Booted by kernel_guides_usb_qemu (platforms/aarch64-kernel).
 vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp examples/why.hpp
   DEPS dwc2 executor pools bcm2835 aarch64 machine regs usb BOARD aarch64)
-foreach(t dwc2_channel_fuzz dwc2_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()

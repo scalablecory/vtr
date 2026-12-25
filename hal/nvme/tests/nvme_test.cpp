@@ -7,11 +7,10 @@
 // controller that never becomes ready, never disables, never answers or reports a fatal
 // status, a full queue, DMA mapping failures, an abandoned request, shutdown with
 // requests in flight, and the PCI register window.
-#include "sim_controller.hpp"
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/nvme/nvme.hpp>
+#include <vtr/nvme/testing/sim_controller.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>

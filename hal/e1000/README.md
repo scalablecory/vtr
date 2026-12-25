@@ -43,6 +43,8 @@ Header-only.
   register layout, legacy descriptors and MSI-X wiring.
 - `include/vtr/e1000/igb.hpp`: `igb_chip` and `igb_device`, the 82576's advanced
   descriptors, queue enables and MSI-X wiring.
+- `include/vtr/e1000/testing/sim_nic.hpp`: the register models of both chips, for this
+  library's tests and a program's own (bodies in `testing/detail/`).
 - `include/vtr/e1000/pci.hpp`: `pci_function`: BAR0 and the MSI-X table mapped, memory
   decoding and bus mastering enabled.
 
@@ -193,10 +195,10 @@ the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx in
 
 ## Verification
 - `e1000_test`: every case on both chips against register models written from the 82574
-  and 82576 datasheets (`tests/sim_nic.hpp`), which record any access or ring rule the
-  hardware refuses: init and its every failure, polled mode, the shared packet contract,
-  ring wrap and full rings, receive errors and forged write-backs, DMA refusals, small
-  caller leases, the interrupts and link changes, shutdown with buffers in flight, a
+  and 82576 datasheets (`vtr/e1000/testing/sim_nic.hpp`), which record any access or ring
+  rule the hardware refuses: init and its every failure, polled mode, the shared packet
+  contract, ring wrap and full rings, receive errors and forged write-backs, DMA refusals,
+  small caller leases, the interrupts and link changes, shutdown with buffers in flight, a
   removed device (STATUS all ones), and the PCI probe.
 - `e1000_writeback_fuzz`: a hostile device; every buffer and mapping comes back.
 - QEMU (`kvm-x86_64`): `m1_uefi_e1000e` and `m1_uefi_igb` run the web application with a

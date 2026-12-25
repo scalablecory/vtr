@@ -630,9 +630,6 @@ controller has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the driver's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/xhci/testing/sim_xhci.hpp>`.
 - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
   1: without the watcher or a `usb::shared_bus` the program gives out the addresses, and
   with either it still writes the steps around them. Wanted:

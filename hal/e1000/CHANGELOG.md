@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The register models are public, for a program's own tests:
+  `vtr/e1000/testing/sim_nic.hpp`.
 - [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
   boots on both chips (`guides_e1000_qemu`).
 - Fixed: `shutdown()` of a card that was pulled, and that no `link_changed()` had noticed,

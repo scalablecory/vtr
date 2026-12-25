@@ -4,8 +4,6 @@
 // no broken rule and no toggle out of step, and that every mapping and page was given back.
 #pragma once
 
-#include "sim_xhci.hpp"
-
 #include <cstdio>
 #include <cstring>
 #include <vtr/allocators/allocator.hpp>
@@ -20,6 +18,7 @@
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/hub.hpp>
 #include <vtr/usb/recovery.hpp>
+#include <vtr/xhci/testing/sim_xhci.hpp>
 #include <vtr/xhci/xhci.hpp>
 
 namespace xt {

@@ -39,9 +39,6 @@
 // phase 15.
 #pragma once
 
-#include "host_dma.hpp"
-#include "late_start.hpp"
-
 #include <cstring>
 #include <map>
 #include <optional>
@@ -53,6 +50,8 @@
 #include <vtr/machine/machine.hpp>
 #include <vtr/usb/testing/sim_host.hpp>
 #include <vtr/xhci/spec.hpp>
+#include <vtr/xhci/testing/host_dma.hpp>
+#include <vtr/xhci/testing/late_start.hpp>
 
 namespace vtr::xhci::testing {
 

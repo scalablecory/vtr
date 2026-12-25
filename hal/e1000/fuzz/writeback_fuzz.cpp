@@ -8,10 +8,9 @@
 // invalid_argument and a receive nothing (the device stays on the bus), the model must see
 // no access the hardware refuses, and after shutdown every buffer is back in its pool and
 // every mapping given back.
-#include "sim_nic.hpp"
-
 #include <cstdint>
 #include <vtr/coro/detached.hpp>
+#include <vtr/e1000/testing/sim_nic.hpp>
 
 using namespace vtr;
 

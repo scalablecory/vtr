@@ -86,8 +86,8 @@ checked against the databook or on a board (phase 15).
   transfers, and `idle()` says when the host has given everything back.
 - No checksum offload, no VLAN filtering, no multicast hash (all multicast is passed),
   no Wake-on-LAN or suspend.
-- A function model (`tests/sim_lan95xx.hpp`) at the USB transfer interface, written from
-  the datasheets, runs under the simulated host and the DWC2 register model.
+- A function model (`vtr/lan95xx/testing/sim_lan95xx.hpp`) at the USB transfer interface,
+  written from the datasheets, runs under the simulated host and the DWC2 register model.
 
 ## Consequences
 - A 3B composition can drive the board's own Ethernet; the M1 compositions stay on

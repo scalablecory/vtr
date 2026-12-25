@@ -5,8 +5,7 @@
 // loopback, and shutdown with buffers in flight. Every fixture checks on destruction that
 // the model saw no access the hardware would refuse and no broken device rule (the
 // priority queue parked included), and that every mapping was given back.
-#include "sim_gem.hpp"
-
+#include <vtr/cadence/testing/sim_gem.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/testing/testing.hpp>

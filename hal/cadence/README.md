@@ -39,12 +39,13 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
   `gem_device`'s member functions.
 - `include/vtr/cadence/gem_regs.hpp`: the GEM's registers and bits (`gem_reg`,
   `gem_bits`).
-- `tests/sim_gem.hpp`: a register model of the GEM as QEMU 11.1.4 behaves (the cached
-  receive descriptor and its stop, the address filter, priority queues that must be
+- `include/vtr/cadence/testing/sim_gem.hpp`, for this library's tests and a program's own
+  (bodies in `testing/detail/`): a register model of the GEM as QEMU 11.1.4 behaves (the
+  cached receive descriptor and its stop, the address filter, priority queues that must be
   parked, MDIO to the `phy` library's PHY model, PHY loopback) and as silicon may (lost
   transmit starts, a frame that fails with the queue pointer reset, a clear-on-write
-  interrupt status, MDIO frames that take time), with a checking DMA domain whose
-  `on_map` hook lets the device run in the middle of the driver's work.
+  interrupt status, MDIO frames that take time), with a checking DMA domain whose `on_map`
+  hook lets the device run in the middle of the driver's work.
 
 ## Ownership, cancellation, allocation
 The UART owns no memory: one bus pointer and a dropped-byte counter. The GEM owns every
@@ -146,7 +147,7 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 ## Verification
 - `cadence_test`: the UART against a register model: the baud table, init and its FIFO
   resets (also one that never ends), the bounded transmit wait, receive and its interrupt.
-- `cadence_gem_test` against `tests/sim_gem.hpp`: init and its every failure, the packet
+- `cadence_gem_test` against the register model: init and its every failure, the packet
   contract, the rings, forged write-backs, each transmit error (the program woken, the next
   frame sent), DMA refusals, shutdown, the interrupt, `set_link`, the MDIO port and the PHY
   drivers; every test checks that the model saw no refused access and every mapping returned.

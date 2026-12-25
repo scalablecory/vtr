@@ -65,12 +65,14 @@ Footprint gate: `kernel_xhci_footprint`.
   slot, command and TD functions.
 - `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
   event handlers and the teardown.
-- `tests/sim_xhci.hpp`: the register model over host memory with `usb::testing`
+- `include/vtr/xhci/testing/sim_xhci.hpp`, for this library's tests and a program's own
+  (bodies in `testing/detail/`): the register model over host memory with `usb::testing`
   functions on its ports and behind `hub_model`s.
-- `tests/host_dma.hpp`: its coherent DMA domain, which gives each mapping a bus address of
-  its own and checks every controller access against live mappings.
-- `tests/late_start.hpp`: its fault of an endpoint that starts later than its doorbell,
-  written from Linux's description.
+- `include/vtr/xhci/testing/host_dma.hpp`: its coherent DMA domain, which gives each
+  mapping a bus address of its own and checks every controller access against live
+  mappings.
+- `include/vtr/xhci/testing/late_start.hpp`: its fault of an endpoint that starts later
+  than its doorbell, written from Linux's description.
 - `tests/caps_model.hpp`: a register window whose layout the test or the fuzzer writes,
   counting accesses outside it.
 
@@ -199,8 +201,8 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 118 cases, 109 of them over the register model `tests/sim_xhci.hpp`, which
-  records every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
+- `xhci_test`: 118 cases, 109 of them over the register model `sim_xhci`, which records
+  every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
   cancellation races, forged events, refused pages and a controller that does not halt.
 - `xhci_next_port_test`: 13 cases of an enumeration that ends early, in every way, and
   what the next port gives: root ports, a hub's, and one after the other.

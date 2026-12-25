@@ -650,7 +650,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
   breaks 1: eight at a time is eight times the same line. Wanted:
   `co_await block::load(disk, first, into)`.
-- `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks 5:
-  the model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/nvme/testing/sim_controller.hpp>`.
 - Held by the release check: `vtr/nvme/nvme.hpp config`.

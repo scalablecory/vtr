@@ -458,7 +458,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1: a
   program asks again and again whether the cable is in. Wanted:
   `co_await card.link_change(stop)`, which the card's interrupt ends.
-- `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/e1000/testing/sim_nic.hpp>`.
 - Held by the release check: `vtr/e1000/nic.hpp nic_config`.

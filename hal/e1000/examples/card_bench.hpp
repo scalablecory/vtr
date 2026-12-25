@@ -2,8 +2,6 @@
 // clock that is only a number.
 #pragma once
 
-#include "../tests/sim_nic.hpp" // the model: only a bench needs it
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -12,6 +10,7 @@
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/e1000/e1000e.hpp>
+#include <vtr/e1000/testing/sim_nic.hpp> // the model: only a bench needs it
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/io/address.hpp>

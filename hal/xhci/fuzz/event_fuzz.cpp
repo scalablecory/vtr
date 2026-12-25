@@ -11,10 +11,9 @@
 // Input: records of 18 bytes: an op byte (bit 0: step the model first; bit 1: aim the
 // pointer at an endpoint's dequeue pointer, bits 2-7 its offset in TRBs, signed), a DCI
 // byte for the aim, and the 16-byte TRB.
-#include "sim_xhci.hpp"
-
 #include <cstdlib>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/xhci/testing/sim_xhci.hpp>
 #include <vtr/xhci/xhci.hpp>
 
 using namespace vtr;

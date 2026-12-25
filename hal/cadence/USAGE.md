@@ -525,7 +525,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   have names and no text. Wanted: `describe(started.error())`.
 - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: a program asks the serial
   port again and again. Wanted: `co_await port.read_line(line)`.
-- `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/cadence/testing/sim_gem.hpp>`.
 - Held by the release check: `vtr/cadence/gem.hpp gem_config`, `tests/gem_test.cpp`.

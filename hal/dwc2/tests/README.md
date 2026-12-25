@@ -7,12 +7,12 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 ## dwc2_test
 
 `tests/dwc2_test.cpp` (linux-gcc, linux-clang, linux-asan). Every case runs over the
-register model (`tests/sim_dwc2.hpp`) and fails on any register access the core would
-refuse, any device rule broken (a channel re-enabled while running, a misaligned HCDMA, a
-status stage the wrong way, an access outside the stage's mapping), any data toggle out
-of step, and any mapping left behind. The model also checks HCCHAR.LSPDDEV against the
-device's speed and restarts an endpoint's toggle at CLEAR_FEATURE(ENDPOINT_HALT), as a
-device does.
+register model (`vtr/dwc2/testing/sim_dwc2.hpp`) and fails on any register access the core
+would refuse, any device rule broken (a channel re-enabled while running, a misaligned
+HCDMA, a status stage the wrong way, an access outside the stage's mapping), any data
+toggle out of step, and any mapping left behind. The model also checks HCCHAR.LSPDDEV
+against the device's speed and restarts an endpoint's toggle at
+CLEAR_FEATURE(ENDPOINT_HALT), as a device does.
 
 - The shared packet contract runs for CDC-ECM over the driver.
 - The ECM transmit deadline: a function that NAKs its OUT data for good, the running
@@ -27,10 +27,10 @@ device does.
 ## dwc2_split_test
 
 `tests/dwc2_split_test.cpp`, 41 cases (linux-gcc, linux-clang, linux-asan), over the same
-model with a high-speed hub on the root port and `tests/sim_tt.hpp` as its transaction
-translator. The model also fails on a full- or low-speed device addressed without a split,
-a split that names another hub or port, a complete split of a packet the hub does not have,
-an OUT's with data, and an interrupt split outside its microframes.
+model with a high-speed hub on the root port and `vtr/dwc2/testing/sim_tt.hpp` as its
+transaction translator. The model also fails on a full- or low-speed device addressed
+without a split, a split that names another hub or port, a complete split of a packet the
+hub does not have, an OUT's with data, and an interrupt split outside its microframes.
 
 - Enumeration at full and low speed, behind a second hub too; an address used again behind
   another port, or on the root port once the hub is gone; a high-speed device, whole.

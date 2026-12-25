@@ -556,8 +556,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `pi::usb_port port(clock)`.
 - `struct no_sleep { // the loop asks again and again` breaks 4: the controller's
   interrupt is the program's to carry to `poll`. Wanted: the interrupt in `init`.
-- `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the driver's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/dwc2/testing/sim_dwc2.hpp>`.
 - "Isochronous transfers, high-bandwidth endpoints" breaks 4: headsets and cameras do not
   work. Wanted: isochronous transfers.

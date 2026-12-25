@@ -5,10 +5,9 @@
 // Every case runs on both chips; every fixture checks on destruction that the model saw
 // no access the hardware would refuse and no broken device rule, and that every mapping
 // was given back.
-#include "sim_nic.hpp"
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/e1000/pci.hpp>
+#include <vtr/e1000/testing/sim_nic.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/testing/testing.hpp>
 

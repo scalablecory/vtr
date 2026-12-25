@@ -44,8 +44,3 @@ vtr_example(NAME lan95xx_faults SOURCES examples/lan95xx_faults.cpp examples/wak
 # Compiled only: QEMU has no LAN95xx.
 vtr_example(NAME lan95xx_pi SOURCES examples/lan95xx_pi.cpp examples/wake.hpp
   DEPS lan95xx ethernet executor pools dwc2 bcm2835 aarch64 machine regs usb BOARD aarch64)
-foreach(t lan95xx_rx_fuzz lan95xx_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()

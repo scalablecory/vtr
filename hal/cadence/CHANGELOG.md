@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The register model is public, for a program's own tests:
+  `vtr/cadence/testing/sim_gem.hpp`.
 - A usage guide, [USAGE.md](USAGE.md), with examples that are tested; they replace
   `gem_example` and `uart_example`.
 - Fixed: a frame that failed (an underrun, the retry limit, a frame cut by a bus error)

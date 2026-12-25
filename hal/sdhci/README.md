@@ -51,12 +51,13 @@ Footprint gate: `sdhci_footprint`
   the descriptor table, the DMA mappings, `adma2_stats`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
   the clock and bus width, poll and its request steps, the line resets).
-- `tests/sim_sdhci.hpp`: the register model over `regs::sim_space` with an
+- `include/vtr/sdhci/testing/sim_sdhci.hpp`, for this library's tests and a program's own
+  (bodies in `testing/detail/`): the register model over `regs::sim_space` with an
   `sd::testing::sim_card` or an `sdio::testing::sim_io_card` in its slot; it checks the
   controller's rules (no command while inhibited, no data port access without buffer
   ready, 32-bit accesses, resets) and walks an ADMA2 table.
-- `tests/bounce_dma.hpp`: the DMA domain it reaches memory through: a copy of each
-  mapping.
+- `include/vtr/sdhci/testing/bounce_dma.hpp`: the DMA domain it reaches memory through: a
+  copy of each mapping.
 - `tests/harness.hpp`: the card driver over the driver over the model, as a fixture.
 
 ## Ownership, cancellation, allocation

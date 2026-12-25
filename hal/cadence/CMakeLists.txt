@@ -27,9 +27,3 @@ vtr_example(NAME cadence_serial SOURCES examples/cadence_serial.cpp DEPS cadence
 # Booted by kernel_guides_cadence_qemu (platforms/aarch64-kernel).
 vtr_example(NAME cadence_board SOURCES examples/cadence_board.cpp examples/who_is_here.hpp
   examples/why.hpp DEPS cadence ethernet executor pools aarch64 regs BOARD aarch64)
-foreach(t cadence_gem_test cadence_gem_fuzz cadence_gem_bench cadence_first cadence_faults)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
-      ${VTR_ROOT}/libraries/net/phy/tests)
-  endif()
-endforeach()

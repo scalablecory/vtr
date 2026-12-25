@@ -5,10 +5,9 @@
 // errors, DMA refusals, channel exhaustion and shutdown with transfers in flight. Every
 // fixture checks on destruction that the model saw no access the hardware would refuse,
 // no broken device rule and no toggle out of step, and that every mapping was given back.
-#include "sim_dwc2.hpp"
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>

@@ -44,12 +44,9 @@ vtr_example(NAME xhci_board SOURCES examples/xhci_board.cpp examples/xhci_board.
   examples/xhci_ports.hpp DEPS xhci executor pci aarch64 BOARD aarch64)
 vtr_example(NAME xhci_pc SOURCES examples/xhci_pc.cpp examples/xhci_board.hpp
   examples/xhci_ports.hpp DEPS xhci executor pci x86_64 BOARD x86_64)
-foreach(t xhci_test xhci_storage_test xhci_next_port_test xhci_shared_bus_test
-    xhci_root_watch_test xhci_event_fuzz xhci_caps_fuzz xhci_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()
+if(TARGET xhci_caps_fuzz) # caps_model.hpp
+  target_include_directories(xhci_caps_fuzz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+endif()
 foreach(t xhci_test xhci_storage_test xhci_next_port_test xhci_shared_bus_test xhci_root_watch_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each doorbell (decision 0095)
     target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)

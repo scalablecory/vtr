@@ -2,8 +2,6 @@
 // some machines that answer, and a clock that is only a number.
 #pragma once
 
-#include "../tests/sim_gem.hpp" // the model: only a bench needs it
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -13,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/cadence/gem.hpp>
+#include <vtr/cadence/testing/sim_gem.hpp> // the model: only a bench needs it
 #include <vtr/coro/task.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/exec/event_loop.hpp>
