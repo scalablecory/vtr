@@ -12,6 +12,7 @@ namespace linklocal = vtr::linklocal;
 
 namespace {
 
+// guide: tell
 // Gives each address to the stack, and tells of it.
 struct telling_host : vtr::net::link_local_host_adapter {
   explicit telling_host(workshop& w) : link_local_host_adapter(w.machine), shop(&w) {}
@@ -23,6 +24,7 @@ struct telling_host : vtr::net::link_local_host_adapter {
   }
   workshop* shop;
 };
+// guide: end
 
 struct machine {
   explicit machine(workshop& w)

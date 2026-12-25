@@ -375,7 +375,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --sd-pattern 4
     EXPECT "QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz" "guides sd demo ok")
   vtr_qemu_test(NAME kernel_guides_no_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
-    ARGS ${raspi3b} --expect-status 35 EXPECT "no SD card answers: the slot is empty")
+    ARGS ${raspi3b} --expect-status 35 EXPECT "no card answers: is one in")
   # The image code of dwc2's usage guide: a hub, as a Pi 3B has, with a keyboard and a stick.
   vtr_kernel_image(NAME kernel_guides_usb_demo SOURCES demo/guides_usb_demo.cpp
     ${hal_guides}/dwc2/examples/dwc2_pi.cpp

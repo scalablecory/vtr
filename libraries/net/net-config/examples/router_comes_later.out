@@ -1,0 +1,8 @@
+    5 s: none (no server answers)
+   16 s: 169.254.195.236 (no server answers)
+   (the router is plugged in)
+   66 s: 10.0.0.50 (a server's)
+   (it is pulled out)
+ 5571 s: none (the lease is over, and no server renewed it)
+ 5575 s: none (no server answers)
+ 5587 s: 169.254.195.236 (no server answers)

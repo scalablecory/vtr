@@ -378,68 +378,68 @@
   "why": "the OTP answer must echo the rows asked"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "        if (!late_ && (st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 &&\n            rd(bsc_regs::dlen) == 0)",
-  "to": "        if (!late_ && (st & bsc_regs::s_done) == 0)",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "      if (!late_ && (st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 &&\n          rd(bsc_regs::dlen) == 0)",
+  "to": "      if (!late_ && (st & bsc_regs::s_done) == 0)",
   "test": "bcm2835_bsc_test",
   "why": "the next segment is chained only once every byte has left the FIFO"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "    if (chained_ &&\n        (st & (bsc_regs::s_done | bsc_regs::s_ta)) == (bsc_regs::s_done | bsc_regs::s_ta)) {",
-  "to": "    if (false) {",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "  if (chained_ &&\n      (st & (bsc_regs::s_done | bsc_regs::s_ta)) == (bsc_regs::s_done | bsc_regs::s_ta)) {",
+  "to": "  if (false) {",
   "test": "bcm2835_bsc_test",
   "why": "a START the controller took after its STOP is not started again"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "          ++missed_restarts_; // it sent STOP: what follows would be a new transfer",
-  "to": "          // not counted",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "        ++missed_restarts_; // it sent STOP: what follows would be a new transfer",
+  "to": "        // not counted",
   "test": "bcm2835_bsc_test",
   "why": "a repeated START that became STOP and START is counted"
  },
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "          if (!cfg_.restart_may_become_stop_start)\n            return missed(at_ + seg_len());", "to": "          if (false)\n            return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "that comes too late is", "why": "a read after a STOP the caller did not allow is reported as a success"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "          if (!cfg_.restart_may_become_stop_start)\n            return missed(at_ + seg_len());", "to": "          if (true)\n            return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "a late repeated START goes on", "why": "the caller's leave for STOP and START has no effect"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "      late_ = !cfg_.restart_may_become_stop_start;", "to": "      late_ = false;", "test": "bcm2835_bsc_test", "filter": "ends on the bus, and is", "why": "a START queued in the STOP is reported as a repeated one"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "      late_ = !cfg_.restart_may_become_stop_start;", "to": "      late_ = true;", "test": "bcm2835_bsc_test", "filter": "a START queued in the STOP is taken once", "why": "the caller's leave does not reach a START queued in the STOP"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "        if (!late_ && (st & bsc_regs::s_done) == 0", "to": "        if ((st & bsc_regs::s_done) == 0", "test": "bcm2835_bsc_test", "filter": "is the last of its transaction", "why": "a transaction that is to be late goes on with its next segment"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "        if (chained_ && !in_time_ && !cfg_.restart_may_become_stop_start) {", "to": "        if (false) {", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "a read whose START may have followed a STOP is reported as a success"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "    in_time_ = in_time_ || (began && (st & bsc_regs::s_done) == 0);", "to": "    (void)began;", "test": "bcm2835_bsc_test", "filter": "one transfer with a repeated START", "why": "a repeated START seen in time is taken for a missed one"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "false;", "test": "bcm2835_bsc_test", "filter": "needs no poll before the end", "why": "with interrupts every short read is late"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "true;", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "with interrupts a START queued too late is taken as in time"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "return complete(moved, i2c::error::late);", "to": "return complete(moved, i2c::error::fault);", "test": "bcm2835_bsc_test", "filter": "that comes too late is", "why": "a program that polls too seldom is told that the controller failed"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "        if (!cfg_.restart_may_become_stop_start)\n          return missed(at_ + seg_len());", "to": "        if (false)\n          return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "that comes too late is", "why": "a read after a STOP the caller did not allow is reported as a success"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "        if (!cfg_.restart_may_become_stop_start)\n          return missed(at_ + seg_len());", "to": "        if (true)\n          return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "a late repeated START goes on", "why": "the caller's leave for STOP and START has no effect"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "    late_ = !cfg_.restart_may_become_stop_start;", "to": "    late_ = false;", "test": "bcm2835_bsc_test", "filter": "ends on the bus, and is", "why": "a START queued in the STOP is reported as a repeated one"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "    late_ = !cfg_.restart_may_become_stop_start;", "to": "    late_ = true;", "test": "bcm2835_bsc_test", "filter": "a START queued in the STOP is taken once", "why": "the caller's leave does not reach a START queued in the STOP"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "      if (!late_ && (st & bsc_regs::s_done) == 0", "to": "      if ((st & bsc_regs::s_done) == 0", "test": "bcm2835_bsc_test", "filter": "is the last of its transaction", "why": "a transaction that is to be late goes on with its next segment"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "      if (chained_ && !in_time_ && !cfg_.restart_may_become_stop_start) {", "to": "      if (false) {", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "a read whose START may have followed a STOP is reported as a success"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "  in_time_ = in_time_ || (began && (st & bsc_regs::s_done) == 0);", "to": "  (void)began;", "test": "bcm2835_bsc_test", "filter": "one transfer with a repeated START", "why": "a repeated START seen in time is taken for a missed one"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "false;", "test": "bcm2835_bsc_test", "filter": "needs no poll before the end", "why": "with interrupts every short read is late"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "true;", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "with interrupts a START queued too late is taken as in time"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "return complete(moved, i2c::error::late);", "to": "return complete(moved, i2c::error::fault);", "test": "bcm2835_bsc_test", "filter": "that comes too late is", "why": "a program that polls too seldom is told that the controller failed"},
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "    tout = tout < 1 ? 1 : tout > 0xffff ? 0xffff : tout;",
-  "to": "    tout = tout < 1 ? 1 : tout;",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "  tout = tout < 1 ? 1 : tout > 0xffff ? 0xffff : tout;",
+  "to": "  tout = tout < 1 ? 1 : tout;",
   "test": "bcm2835_bsc_test",
   "why": "CLKT saturates at its 16 bits"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "    if (!began)\n",
-  "to": "    if (!began && false)\n",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "  if (!began)\n",
+  "to": "  if (!began && false)\n",
   "test": "bcm2835_bsc_test",
   "why": "a NACK before a queued segment began is placed in the segment before"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "    if (clock_->now() < deadline_)\n      return false;\n    ++timeouts_;",
-  "to": "    if (true)\n      return false;\n    ++timeouts_;",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "  if (clock_->now() < deadline_)\n    return false;\n  ++timeouts_;",
+  "to": "  if (true)\n    return false;\n  ++timeouts_;",
   "test": "bcm2835_bsc_test",
   "why": "a transaction past its bound times out"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "      if (pos_ == seg_len() && last_segment() && !rest) {",
-  "to": "      if (pos_ == seg_len() && last_segment() && (!rest || true)) {",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "    if (pos_ == seg_len() && last_segment() && !rest) {",
+  "to": "    if (pos_ == seg_len() && last_segment() && (!rest || true)) {",
   "test": "bcm2835_bsc_test",
   "why": "DONE with a byte left in the FIFO is a fault"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "    wr(bsc_regs::del, (fedl << 16) | redl);",
-  "to": "    wr(bsc_regs::del, ((fedl << 16) | redl) & 0);",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "  wr(bsc_regs::del, (fedl << 16) | redl);",
+  "to": "  wr(bsc_regs::del, ((fedl << 16) | redl) & 0);",
   "test": "bcm2835_bsc_test",
   "why": "DEL is programmed for the rate"
  },
@@ -655,15 +655,15 @@
   "why": "a channel the firmware keeps (not in dma-channel-mask) is refused"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "      start |= bsc_regs::c_intd | (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
-  "to": "      start |= (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "    start |= bsc_regs::c_intd | (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
+  "to": "    start |= (reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
   "test": "bcm2835_bsc_test",
   "filter": "interrupts refill and drain",
   "why": "the end of a transfer interrupts, not the bound"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
   "from": "(reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
   "to": "(reading() ? bsc_regs::c_intr : 0u);",
   "test": "bcm2835_bsc_test",
@@ -671,7 +671,7 @@
   "why": "a write longer than the FIFO is refilled on TXW"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
   "from": "(reading() ? bsc_regs::c_intr : bsc_regs::c_intt);",
   "to": "(reading() ? 0u : bsc_regs::c_intt);",
   "test": "bcm2835_bsc_test",
@@ -679,7 +679,7 @@
   "why": "a read longer than the FIFO is drained on RXR"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
   "from": "18ull * left - 9)",
   "to": "18ull * left + 9)",
   "test": "bcm2835_bsc_test",
@@ -687,7 +687,7 @@
   "why": "the look for a write segment's end comes while its last byte is on the wire"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
   "from": "wake_for_restart(seen, left != 0 ? left : seg_len());",
   "to": "wake_for_restart(seen, left != 0 ? left : 16u);",
   "test": "bcm2835_bsc_test",
@@ -695,9 +695,9 @@
   "why": "a segment queued behind another is looked for from its own length"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "      if (active_ != nullptr && wake_.at < deadline_)",
-  "to": "      if (false)",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp",
+  "from": "    if (active_ != nullptr && wake_.at < deadline_)",
+  "to": "    if (false)",
   "test": "bcm2835_bsc_test",
   "filter": "a repeated START is queued in time",
   "why": "next_due() is the repeated START's time when that comes before the bound"
@@ -931,7 +931,7 @@
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "  barrier::dma_rmb(); // the", "to": "  // the", "test": "bcm2835_dma_test", "why": "over a coherent domain the status is read before the bytes"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_spi_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_aux_spi_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "    if (active_ != nullptr)\n      return deadline_;", "to": "    if (active_ != nullptr)\n      return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_bsc_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "  if (active_ != nullptr)\n    return deadline_;", "to": "  if (active_ != nullptr)\n    return Interrupts ? time::instant::max() : deadline_;", "test": "bcm2835_bsc_test", "filter": "its interrupts lost", "why": "the bound is what finds a transfer whose interrupts are lost"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "      unmap_all();\n      return refuse();\n    }\n    mapped_second_ = true;", "to": "      return refuse();\n    }\n    mapped_second_ = true;", "test": "bcm2835_dma_test", "filter": "leaves its source unmapped", "why": "a refused destination leaves the source mapped"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp", "from": "dma_regs::cs_active | dma_regs::cs_wait_writes | priorities", "to": "dma_regs::cs_active | dma_regs::cs_wait_writes | (priorities & 0)", "test": "bcm2835_dma_test", "filter": "the two priorities", "why": "the priorities of the config never reach CS"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "a->value + n <= 0x1'0000'0000ull", "to": "a->value + n != 0", "test": "bcm2835_dma_test", "filter": "32 address bits", "why": "an address past 32 bits is cut off and the engine writes elsewhere"},
@@ -941,8 +941,8 @@
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "  if (q_.any_canceled() ||", "to": "  if ((q_.any_canceled() && false) ||", "test": "bcm2835_dma_test", "filter": "the cancel of a queued transfer", "why": "a queued transfer's cancel waits for the one in flight"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "!wedged_ && stop_requested_))", "to": "!wedged_ && stop_requested_ && false))", "test": "bcm2835_dma_test", "filter": "an abandoned transfer make poll() due", "why": "the engine writes on after a cancel, until the bound"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/dma_engine.hpp", "from": "    clear_errors();\n    return true;", "to": "    return true;", "test": "bcm2835_dma_test", "filter": "errors an earlier owner left", "why": "errors left in DEBUG fail the first transfer"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "    if (q_.any_canceled())", "to": "    if (q_.any_canceled() && false)", "test": "bcm2835_bsc_test", "filter": "the cancel of a queued transfer", "why": "a queued transfer's cancel waits for the one in flight"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "bsc_max_cdiv = 0xfffe;", "to": "bsc_max_cdiv = 32768;", "test": "bcm2835_bsc_test", "filter": "the divider, delays", "why": "rates the divider reaches are refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "  if (q_.any_canceled())", "to": "  if (q_.any_canceled() && false)", "test": "bcm2835_bsc_test", "filter": "the cancel of a queued transfer", "why": "a queued transfer's cancel waits for the one in flight"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc_regs.hpp", "from": "bsc_max_cdiv = 0xfffe;", "to": "bsc_max_cdiv = 32768;", "test": "bcm2835_bsc_test", "filter": "the divider, delays", "why": "rates the divider reaches are refused"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp", "from": "    if (q_.any_canceled())", "to": "    if (q_.any_canceled() && false)", "test": "bcm2835_spi_test", "filter": "the cancel of a queued transfer", "why": "a queued transfer's cancel waits for the one in flight"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp", "from": "      idle_until_ = time::instant::min(); //", "to": "      //", "test": "bcm2835_spi_test", "filter": "a canceled wait", "why": "a canceled wait for one select's idle time delays another device"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp", "from": "    if (q_.any_canceled())", "to": "    if (q_.any_canceled() && false)", "test": "bcm2835_aux_spi_test", "filter": "the cancel of a queued transfer", "why": "a queued transfer's cancel waits for the one in flight"},
@@ -988,5 +988,12 @@
  {"file": "hal/bcm2835/include/vtr/bcm2835/detail/dma_impl.hpp", "from": "    if (a)\n      domain_->unmap_static(cb_bytes);", "to": "    (void)0;", "test": "bcm2835_dma_test", "filter": "a second init maps", "why": "control blocks mapped where the engine cannot reach stay mapped"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp", "from": "    return describe(static_cast<property_error>(why.code));", "to": "    return describe(static_cast<firmware_refusal>(why.code));", "test": "bcm2835_firmware_test", "filter": "each error has a text", "why": "an unknown question is said to be a refusal"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp", "from": "  return why.what == fb_error::firmware ? describe(why.firmware) : describe(why.what);", "to": "  return describe(why.what);", "test": "bcm2835_firmware_test", "filter": "each error has a text", "why": "a screen that failed does not say what the firmware said"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "  while (sd::request* r = closed.pop_front()) {", "to": "  while (sd::request* r = closed.empty() ? q_.pop_front() : closed.pop_front()) {", "test": "bcm2835_sdhost_test", "filter": "may start the host and submit", "why": "a request submitted while a stop is told is ended by that stop's loop"}
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "  while (sd::request* r = closed.pop_front()) {", "to": "  while (sd::request* r = closed.empty() ? q_.pop_front() : closed.pop_front()) {", "test": "bcm2835_sdhost_test", "filter": "may start the host and submit", "why": "a request submitted while a stop is told is ended by that stop's loop"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "  if (quiet_or_wait(watch::before_start))", "to": "  if (true)", "test": "bcm2835_bsc_lines_test", "filter": "low before a START", "why": "a START is sent to a bus that is held"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "      return !quiet_or_wait(watch::after_stop) || complete(", "to": "      return complete(", "test": "bcm2835_bsc_lines_test", "filter": "goes low in a transaction", "why": "bytes read from a wire that is held low are a success"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "  if (!high && !over)", "to": "  if (!high && !over && false)", "test": "bcm2835_bsc_lines_test", "filter": "rises within one clock's time", "why": "a line that rises slowly is taken for one that is held"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "std::exchange(watch_.waits, watch::none)", "to": "watch_.waits", "test": "bcm2835_bsc_lines_test", "filter": "goes low in a transaction", "why": "after a failure the next transaction is taken for the one before"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/bsc_impl.hpp", "from": "half_clocks(2);", "to": "half_clocks(20);", "test": "bcm2835_bsc_lines_test", "filter": "low before a START", "why": "a held line keeps the bus for ten clocks"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc_lines.hpp", "from": "& both_) == both_", "to": "& both_) != 0", "test": "bcm2835_bsc_lines_test", "filter": "low before a START", "why": "one line that is high hides the other"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc_lines.hpp", "from": "gpio_regs::level + 4 * (sda / 32)", "to": "gpio_regs::level + 0 * (sda / 32)", "test": "bcm2835_bsc_lines_test", "filter": "upper half", "why": "the wrong pins are looked at"}
 ]

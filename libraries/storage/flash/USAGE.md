@@ -8,9 +8,11 @@ the step that you name.
 
 If your chip's maker or your system gives you a store for settings, such as NVS in ESP-IDF
 and Zephyr, use that. littlefs has files besides. Both have met more power cuts than the
-page of code below. Take this library when you have neither, or when you write such a
-store and want to test it. For files there is nothing here. An SD card or a drive is no
-raw flash either, since it can be written over: see [block](../block/USAGE.md).
+page of code below. If one value is all that you keep, [kept](../kept/USAGE.md) does it in
+a line, and holds through more cuts than this page's code, which two in a row can defeat.
+Take this library when you have neither, or when you write such a store and want to test
+it. For files there is nothing here. An SD card or a drive is no raw flash either, since
+it can be written over: see [block](../block/USAGE.md).
 
 ## A first program
 
@@ -237,9 +239,10 @@ erased may read as a 1 now and as a 0 later. This is how flash surprises people:
 **Sixteen equal readings are no proof.** The chip in memory decides anew at each reading,
 and there they are enough. A real cell may read the same all day and differ tomorrow. We
 tried that too, with cells that change only at a restart, and then 126 of 4800 double cuts
-lost everything. The opposite can happen as well: one wrong reading makes good settings
-look broken. If you cannot live with that, take three units in turn, so that a save never
-erases one of the two newest copies.
+lost everything. To try it yourself, give the chip
+`.unspecified = vtr::flash::unspecified_reads::settle_at_start`. The opposite can happen
+as well: one wrong reading makes good settings look broken. If you cannot live with that,
+take three units in turn, so that a save never erases one of the two newest copies.
 
 A save erases one of the two units, and a unit wears out. Look in your chip's data sheet
 for how many erases it stands. With 100,000, for example, two units last for more than 20

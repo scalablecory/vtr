@@ -11,9 +11,9 @@ inline const char* why(vtr::io::error e) {
   using enum vtr::io::error;
   switch (e) {
   case not_connected:
-    return "there is no card in the slot";
-  case unsupported: // a slot that cannot tell whether a card is in it says this too
-    return "no SD card answers: the slot is empty, or something else is in it";
+    return "no card answers: is one in, and is it an SD card?";
+  case unsupported:
+    return "the card in the slot is of a kind that cannot be used here";
   case timed_out:
     return "the card does not get ready";
   default:

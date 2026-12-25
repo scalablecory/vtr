@@ -386,6 +386,19 @@ class Examples(Tree):
         self.assertEqual(ug.tested_examples(it), [
             {'test': 'a_runs', 'expected': '/r/a.out', 'files': ['/r/a.cpp']}])
 
+    def test_a_page_covers_its_files_and_its_modules_sources(self):
+        words = ['python3', '/r/tools/browser/run_page.py', '--mount', '/', '/r/tests', '--mount',
+                 '/a.html', '/r/a.html', '--mount', '/a.wasm', '$<TARGET_FILE:a>', '--expect',
+                 '/r/a.out', 'test.html']
+        it = types.SimpleNamespace(
+            tests=['page', 'any_text', 'other'],
+            words={'page': words, 'any_text': words[:-3], 'other': ['x', *words[2:]]},
+            wrapped=dict.fromkeys(('page', 'any_text', 'other'), ['a']),
+            sources={'a': ['/r/a.cpp']}, global_properties={})
+        self.assertEqual(ug.tested_examples(it), [
+            {'test': 'page', 'expected': '/r/a.out',
+             'files': ['/r/a.cpp', '/r/tests', '/r/a.html', '$<TARGET_FILE:a>']}])
+
     def test_a_boards_code_is_held_by_its_build_alone(self):
         self.write('examples/board.cpp', '')
         tested = self.compared('first', 'task')

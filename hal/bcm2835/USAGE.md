@@ -305,7 +305,7 @@ interface shows the driver at work on a Pi:
 | For | Driver | Has run on |
 |---|---|---|
 | [lamps, buttons](../../libraries/platform/gpio/USAGE.md) | `gpio_bank` | QEMU; buttons only on a model |
-| [sensors on two wires](../../libraries/platform/i2c/USAGE.md) | `bsc` | QEMU |
+| [sensors on two wires](../../libraries/platform/i2c/USAGE.md) | `bsc` | QEMU; its look at the wires (`bus_lines`) only on a model |
 | [chips on four wires](../../libraries/platform/spi/USAGE.md) | `spi0`; `aux_spi` for SPI1 and SPI2 | QEMU; `aux_spi` on a model |
 | [fans, dimmers, servos](../../libraries/platform/pwm/USAGE.md) | `pwm_block` | a model |
 | [sound](../../libraries/platform/i2s/USAGE.md) | `pcm_controller` | a model |

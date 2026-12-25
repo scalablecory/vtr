@@ -56,6 +56,34 @@ constexpr bool close(hex first, hex second) noexcept {
   return color::delta_e_ok(here, there) < near;
 }
 
+// Whether two fills would be, or one of them for `danger` by somebody who is color blind, to
+// whom a dark green brand is that red.
+constexpr void remark_close(report& out, role one, hex first, role other, hex second) noexcept {
+  if (close(first, second)) {
+    out.add({.what = finding::kind::close,
+             .first = one,
+             .second = other,
+             .first_color = first,
+             .second_color = second});
+    return;
+  }
+  if (other != roles::danger)
+    return;
+  const sights here(first), there(second);
+  finding worst{.what = finding::kind::alike,
+                .first = one,
+                .second = other,
+                .first_color = first,
+                .second_color = second,
+                .got = told_apart,
+                .needed = told_apart};
+  for (int i = 1; i < sights::kinds; ++i)
+    if (const double now = color::delta_e_ok(here.by[i], there.by[i]); now < worst.got)
+      worst.got = now, worst.who = sights::each[i];
+  if (worst.got < told_apart)
+    out.add(worst);
+}
+
 // Whether, and why, a fill is not the color that was given for it.
 constexpr void remark_moved(report& out, const recipe& from, const palette& colors, role fill,
                             role given) noexcept {
@@ -263,9 +291,10 @@ constexpr void remark_steps(report& out, const recipe& from, const palette& colo
 // - `accent` moved away from the brand color, or `second` from a second color that was given;
 // - a fill that the program chose, as a seed or an override, has less contrast on a surface than
 //   a mark needs, so that its button wants an outline;
-// - two of `accent`, `second` and `danger` are nearly one color;
+// - two of `accent`, `second` and `danger` are nearly one color, or one of the first two is
+//   `danger` to somebody who is color blind;
 // - two of a set, or one of it and a color it keeps clear of, look alike to some vision. What
-//   the library chose is never a finding, only this;
+//   the library chose is only this, and a finding where two of a set are one color;
 // - a member of a set is close to a status color that the set was not told to keep clear of;
 // - nothing says what a role of the recipe is for, or which text lies on it;
 // - a button looks the same under the pointer, or pressed, as before.
@@ -283,12 +312,8 @@ constexpr void remark_steps(report& out, const recipe& from, const palette& colo
                                {roles::second, roles::accent}};
   for (const auto& pair : pairs) {
     const auto first = colors.find(pair[0]), second = colors.find(pair[1]);
-    if (first && second && detail::close(*first, *second) && !from.exempts(pair[0], pair[1]))
-      out.add({.what = finding::kind::close,
-               .first = pair[0],
-               .second = pair[1],
-               .first_color = *first,
-               .second_color = *second});
+    if (first && second && !from.exempts(pair[0], pair[1]))
+      detail::remark_close(out, pair[0], *first, pair[1], *second);
   }
   for (const addition& each : from.additions) {
     detail::remark_alike(out, from, colors, each);

@@ -166,12 +166,13 @@ Hosted presets (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-f
 builds Windows ones from WSL2, for the components that support it. `kvm-x86_64`,
 `kvm-x86_64-1core` and `qemu-aarch64` build UEFI images and run them under QEMU.
 `qemu-aarch64-kernel` builds AArch64 kernel images for the board models. `qemu-cortex-m`
-and `qemu-riscv32` build the constrained profile, which has no heap.
+and `qemu-riscv32` build the constrained profile, which has no heap. `wasm` builds
+WebAssembly modules and tests them in a headless browser.
 
 Toolchains:
 - GCC 14 and Clang 20 on Linux;
-- Clang 20 for the images, and for Windows with the headers and libraries of Visual
-  Studio's Build Tools, and LLVM 20's development headers (decision 0210);
+- Clang 20 for the images and WebAssembly, and for Windows with the headers and libraries
+  of Visual Studio's Build Tools, and LLVM 20's development headers (decision 0210);
 - `arm-none-eabi` and `riscv-none-elf` GCC for the microcontrollers.
 
 The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:
