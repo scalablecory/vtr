@@ -232,5 +232,5 @@ erase unit, and a type with pointers.
 
 `kept_bench` measures what `kept` costs beside the medium: the devices are in memory, and
 take no time. Clang 20 on a Ryzen 9 5950X (32 threads) under WSL2, not pinned, beside
-other builds at a load of 19: 0.79 us to load 64 bytes from blocks, 0.99 us to save them;
-2.6 us and 3.9 us in flash. A quiet machine has not measured it yet.
+other builds at a load of 10: 0.79 us to load 64 bytes from blocks, 1.2 us to save them;
+2.8 us and 4.4 us in flash. A quiet machine has not measured it yet.

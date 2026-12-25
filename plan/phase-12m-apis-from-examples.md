@@ -1166,7 +1166,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
             first programs need another task: the log, and a power cut in a reader's own code.
             The score's `make_sure` loses a score on a disk that cannot read a torn sector.
-      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
+      - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
             machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
             `spi-nor` chip's model, a card's, or a disk of QEMU's.
@@ -1441,6 +1441,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
       night on one card, dated, repaired after a power cut, with no buffer, lease, table of
       letters, record format or error switch.
+      - [ ] A writable mount that finds the bitmap, the table of letters or the root not
+            allocated asks for a repair, and has written its dirty mark all the same
+            (`detail/exfat_impl.hpp`, `system_clusters_allocated`). Before an `exfat::drive`:
+            it must be able to say `needs_repair` with nothing written. `fat` had the same.
       - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
         breaks 1: wanted `exfat::volume volume(card);`.
       - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
