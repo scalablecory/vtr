@@ -147,6 +147,10 @@ to 4). This file is how tests are written here.
 - A test that asserts an arena peak or a pool's allocation count first lists every
   allocation on the path (a decoded value, a coroutine frame, the block itself), so the
   check fails when the one it is about moves.
+- A test that counts the bytes of `operator new` checks its counter first, in a case of its
+  own, and runs on windows-clang: Microsoft's allocator adds 39 bytes to a piece of 4096 or
+  more, and its `monotonic_buffer_resource` takes its blocks from there
+  (`json_memory_test.cpp`).
 - An adapter between two concepts is tested over a scripted implementation of its source
   concept (`vtr/io/testing/scripted_stream.hpp`) before a contract suite runs
   through it: a real implementation hides the forms it does not use.

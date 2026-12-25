@@ -2683,7 +2683,8 @@ Done:
   when a `CMakeLists.txt` only gains a target (it took all 283 of a component, 114 of them
   as "build"). `check.py test` prints a skip known on this machine as `[SKIP]` with its
   reason, not as `[FAIL]`. `sessions/stats.py --waits FILE`: each wait of over a minute, and
-  the command it was for.
+  the command it was for. `check.py gate` says, on a machine with the windows-clang
+  toolchain, when a component that preset builds has not passed there at this code.
 - [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
   (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
   round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source
