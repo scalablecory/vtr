@@ -98,13 +98,17 @@ respecting the MAD floor; P-squared within 0.01 to 0.05 sigma of exact quantiles
 over-confident and pessimistic noise models, scalar and three-dimensional.
 
 ## Benchmarks
-`benchmarks/robust_bench.cpp` (`robust_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
-2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
-pinned, under the machine lock at a load average of 1.0 to 1.2:
+`benchmarks/robust_bench.cpp` (`robust_bench`), Clang 20 optimized (linux-clang), not
+pinned, under the machine lock, ns for each operation. 5950X: 2026-12-25, AMD Ryzen 9
+5950X, 1-minute load 0.97 to 1.26 on 32 threads, `tools/bench/collect.py --runs 5
+robust_bench`, fastest median of five. i7: 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), load 1.0 to 1.2, median of 5 per run, fastest of 3 runs.
 
-| Operation | ns/op |
-|---|---|
-| rolling window of 63: push + median + MAD + Hampel test | 592.2 |
-| exact moments add | 2.2 |
-| P-squared add | 20.6 |
-| CUSUM add | 3.8 |
+| Operation | 5950X | i7 |
+|---|---|---|
+| rolling window of 63: push + median + MAD + Hampel test | 268.1 | 592.2 |
+| exact moments add | 1.0 | 2.2 |
+| P-squared add | 13.3 | 20.6 |
+| CUSUM add | 2.0 | 3.8 |
+| `outliers<31>` add | 98.7 | not measured |
+| `creep` add | 9.8 | not measured |

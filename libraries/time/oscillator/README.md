@@ -102,10 +102,14 @@ crystal (a cubic).
 - The figures: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/oscillator_bench.cpp` (`oscillator_bench`): not yet measured (the machine
-was shared with other builds when this landed).
+`benchmarks/oscillator_bench.cpp` (`oscillator_bench`). 2026-12-25, AMD Ryzen 9 5950X,
+Clang 20 optimized (linux-clang), not pinned, under the machine lock at a 1-minute load of
+0.97 to 1.26 on 32 threads, `tools/bench/collect.py --runs 5 oscillator_bench`, fastest
+median of five:
 
 | Benchmark | ns/op |
 |---|---|
-| statistics push (4 estimators x 10 factors) | not yet measured |
-| model pulse | not yet measured |
+| statistics push (4 estimators x 10 factors) | 702.7 |
+| model pulse | 32.9 |
+| `crystal` compare | 198.1 |
+| `steadiest<2>` over 16 s, add | 970.0 |

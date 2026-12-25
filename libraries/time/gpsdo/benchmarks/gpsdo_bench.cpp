@@ -5,11 +5,14 @@
 #include <memory>
 
 #include <vtr/bench/bench.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/gpsdo/capture.hpp>
 #include <vtr/gpsdo/characterize.hpp>
+#include <vtr/gpsdo/clock.hpp>
 #include <vtr/gpsdo/clock_ensemble.hpp>
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/ensemble.hpp>
+#include <vtr/gpsdo/ensemble_clock.hpp>
 
 using namespace vtr::gpsdo;
 
@@ -140,6 +143,66 @@ BENCHMARK("gpsdo: characterizer add (7 members, 28 pairs, 8 taus)", n) {
     c->add(z);
     vtr::bench::do_not_optimize(c->epochs());
   }
+}
+
+namespace {
+namespace timebase = vtr::timebase;
+
+// A board of which the clock has the lock: the quartz runs as the DAC pulls it, and every
+// pulse is caught a count or two off.
+class locked_board {
+public:
+  locked_board() {
+    for (int i = 0; i < 4000; ++i)
+      clock_.second(next(), [this](std::int64_t code) { dac_ = code; });
+    VTR_ASSERT(clock_.status().mode == mode::lock);
+  }
+  clock_reading next() {
+    const double pull = (static_cast<double>(dac_) - 32767.5) / 32767.5 * 1e-7;
+    counts_ += 240e6 * (1 + pull + 2e-8); // the quartz itself is 20 parts in 10^9 fast
+    ++second_;
+    return {.caught = caught(0), .name = timebase::instant::from_seconds(second_)};
+  }
+  // The count at a member's pulse of this second.
+  std::uint64_t caught(std::int64_t member) const {
+    const std::int64_t off = (second_ * 7 + member * 3) % 5 - 2;
+    return static_cast<std::uint64_t>(static_cast<std::int64_t>(counts_) + off) & 0xffff'ffff;
+  }
+  void run(const clock_reading& seen) {
+    clock_.second(seen, [this](std::int64_t code) { dac_ = code; });
+  }
+  const vtr::gpsdo::clock& own() const { return clock_; }
+
+private:
+  vtr::gpsdo::clock clock_{
+      {.quartz = quartz::ovenized,
+       .receiver = {.jitter = timebase::ns(5)},
+       .timer_hz = 240'000'000,
+       .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)}}};
+  std::int64_t dac_ = 32768;
+  double counts_ = 0;
+  std::int64_t second_ = 1'000'000;
+};
+} // namespace
+
+BENCHMARK("gpsdo: clock, one second", n) {
+  static locked_board board;
+  for (std::uint64_t i = 0; i < n; ++i)
+    board.run(board.next());
+  vtr::bench::do_not_optimize(board.own().status());
+}
+
+BENCHMARK("gpsdo: clock and ensemble_clock of 3 receivers, one second", n) {
+  static locked_board board;
+  static ensemble_clock<3> all(
+      {.members = {receiver{.jitter = timebase::ns(5)}, receiver{.jitter = timebase::ns(6)},
+                   receiver{.jitter = timebase::ns(20)}}});
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const clock_reading first = board.next();
+    board.run(first);
+    all.second(board.own(), {first, {.caught = board.caught(1)}, {.caught = board.caught(2)}});
+  }
+  vtr::bench::do_not_optimize(all.times());
 }
 
 VTR_BENCH_MAIN
