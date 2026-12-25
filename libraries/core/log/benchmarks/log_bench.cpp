@@ -121,4 +121,72 @@ BENCHMARK("log: the same console line through a text_target", n) {
   }
 }
 
+// Operations and run-time levels (decision 0244): a start and a done in each mode, and an
+// ordinary record through a logger with level slots, kept and turned off.
+namespace {
+struct slotted : vtr::log::config {
+  static constexpr std::size_t level_slots = 16;
+};
+using slotted_logger = vtr::log::logger<slotted, vtr::log::sinks<null_sink>>;
+} // namespace
+
+// Each start and done is two records; the drain runs every 16 operations, its cost included.
+BENCHMARK("log: an operation (start with a field, done with a field), drained to a null sink", n) {
+  static bench_clock clock;
+  static kept lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  for (std::uint64_t i = 0; i < n; ++i) {
+    auto op = lg.start<vtr::log::cat::dns, "lookup {addr}">(addr);
+    op.done<"ttl {ttl_s}">(static_cast<std::uint32_t>(i));
+    if ((i & 15) == 15)
+      lg.drain_some(32);
+  }
+  lg.drain_some(64);
+}
+
+BENCHMARK("log: the same operation with its category off at run time", n) {
+  static bench_clock clock;
+  static slotted_logger lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  lg.set_off(vtr::log::cat::dns);
+  for (std::uint64_t i = 0; i < n; ++i) {
+    auto s = static_cast<std::uint32_t>(i);
+    vtr::bench::do_not_optimize(s);
+    auto op = lg.start<vtr::log::cat::dns, "lookup {addr}">(addr);
+    op.done<"ttl {ttl_s}">(s);
+  }
+}
+
+BENCHMARK("log: the same operation with its level compiled out", n) {
+  static bench_clock clock;
+  static compiled_out lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  for (std::uint64_t i = 0; i < n; ++i) {
+    auto s = static_cast<std::uint32_t>(i);
+    vtr::bench::do_not_optimize(s);
+    auto op = lg.start<vtr::log::cat::dns, "lookup {addr}">(addr);
+    op.done<"ttl {ttl_s}">(s);
+  }
+}
+
+BENCHMARK("log: an enabled call through a logger with run-time levels, drained to a null sink", n) {
+  static bench_clock clock;
+  static slotted_logger lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  for (std::uint64_t i = 0; i < n; ++i) {
+    lg.info<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(addr,
+                                                                static_cast<std::uint32_t>(i));
+    if ((i & 31) == 31)
+      lg.drain_some(32);
+  }
+  lg.drain_some(64);
+}
+
+BENCHMARK("log: the same call with its category off at run time", n) {
+  static bench_clock clock;
+  static slotted_logger lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  lg.set_off(vtr::log::cat::dhcp);
+  for (std::uint64_t i = 0; i < n; ++i) {
+    auto s = static_cast<std::uint32_t>(i);
+    vtr::bench::do_not_optimize(s);
+    lg.info<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(addr, s);
+  }
+}
+
 VTR_BENCH_MAIN

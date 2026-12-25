@@ -574,6 +574,52 @@ TEST_CASE("full client: queried events count successful sends, never failed or s
   }
 }
 
+TEST_CASE("full client: each reply taken is a replied event after its query, with the filter's "
+          "sample") {
+  fixture f;
+  f.sclocks.push_back({&f.w, tai(2026, 12, 11), duration::ratio(3, 2)});
+  f.ex.spawn(serve(f, 0));
+  event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
+  client_t* client = nullptr;
+  f.ex.spawn(run_events_client(f, 1, &log, &client));
+  (void)f.run_until([] { return false; }, time::seconds(60));
+  std::size_t replies = 0;
+  bool open = false; // a queried event not yet replied to
+  for (std::size_t i = 0; i < log.events.size(); ++i) {
+    const ntp::association_event& e = log.events[i];
+    if (e.what == ntp::association_event::kind::queried)
+      open = true;
+    if (e.what != ntp::association_event::kind::replied)
+      continue;
+    CHECK(open); // a reply follows its query
+    open = false;
+    ++replies;
+    CHECK_EQ(e.association, 0u);
+    CHECK(log.servers[i] == fixture::server_ep(0));
+    CHECK(e.has_sample);
+    CHECK(e.delay > 0.0);
+    CHECK(e.delay < 1.0);
+  }
+  CHECK(replies > 0);
+  CHECK(replies <= f.stats.sent);
+  f.finish();
+}
+
+TEST_CASE("full client: a query nobody answers has no replied event") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
+  client_t* client = nullptr;
+  f.ex.spawn(run_events_client(f, 2, &log, &client)); // nobody answers
+  (void)f.run_until([] { return false; }, time::seconds(10));
+  std::size_t queries = 0;
+  for (const ntp::association_event& e : log.events) {
+    CHECK(e.what != ntp::association_event::kind::replied);
+    queries += e.what == ntp::association_event::kind::queried ? 1 : 0;
+  }
+  CHECK(queries > 0);
+  f.finish();
+}
+
 TEST_CASE("full client: a server added in a removed one's slot is reported from unused, even "
           "in the same state") {
   fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});

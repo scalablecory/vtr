@@ -168,6 +168,105 @@ day instead of the time since the start, call
 is the time since 1970 in UTC minus your clock's, as a `time::duration`, and lines from
 the instant `since` on show it. Lines logged before keep the old time.
 
+## Follow something that takes time
+
+Some things are not an instant: a watering takes minutes, a valve stays open inside it.
+`start` logs the beginning and gives you a token; its `done`, `failed` and `progress` log
+the rest, each line with the same number, so whoever reads the log sees which end belongs
+to which start, how long it took, and what it was part of. And a level per category can
+change while the program runs, when its settings keep room for it.
+
+<!-- example: examples/log_watering.cpp -->
+```cpp
+// A greenhouse waters its beds at night: the watering takes minutes, each bed's valve is
+// open for a while inside it, and the log shows each as a line that starts and ends, tied
+// by its number. Halfway through, the gardener asks the valves to say more.
+#include <cstdio>
+#include <string_view>
+#include <vtr/log/console.hpp>
+#include <vtr/log/logger.hpp>
+#include <vtr/log/operation.hpp>
+
+using namespace vtr;
+
+struct screen {
+  void write(std::string_view text) noexcept { std::fwrite(text.data(), 1, text.size(), stdout); }
+};
+
+struct hand_clock {
+  time::instant at;
+  time::instant now() noexcept { return at; }
+};
+
+inline constexpr log::category watering{log::cat::app_first, "water", 12};
+inline constexpr log::category valves{log::cat::app_first + 1, "valve", 14};
+
+// A level per category that can change while the program runs: one byte for each
+// category number up to the valves'. Debug lines are kept in the program, and off until
+// asked for.
+struct settings : log::config {
+  static constexpr log::level min_level = log::level::debug;
+  static constexpr std::size_t level_slots = valves.id + 1;
+};
+
+int main() {
+  hand_clock clock;
+  using console = log::console_sink<screen>;
+  log::logger<settings, log::sinks<console>> night(time::clock_ref(clock),
+                                                   log::sinks<console>(console(screen{}, {})));
+  for (const log::category& each : {watering, valves})
+    (void)night.set_level(each, log::level::info);
+
+  {
+    // The whole watering is one operation; each bed's valve is another, under it.
+    auto round = night.start<watering, "night watering of {beds} beds">(3);
+    for (int bed = 1; bed <= 3; ++bed) {
+      if (bed == 2) // the gardener wants to see the flow too
+        (void)night.set_level(valves, log::level::debug);
+      auto valve = night.start<valves, "bed {bed} open">(round.id(), bed);
+      clock.at += time::seconds(40);
+      night.debug<valves, "bed {bed}: {litres} l so far">(bed, 2.5);
+      clock.at += time::seconds(50);
+      if (bed == 3) {
+        valve.failed<"bed {bed}: no flow, valve stuck">(bed);
+        break; // the round stops here
+      }
+      valve.done<"bed {bed} watered">(bed);
+      round.progress<"{bed} of 3 done">(bed);
+    }
+    clock.at += time::milliseconds(500);
+  } // `round` was not ended: it goes as cancelled.
+  night.drain_some(64);
+}
+```
+
+<!-- output: examples/log_watering.out -->
+```text
++0.000 I water > #1 night watering of 3 beds
++0.000 I valve > #2 bed 1 open (in #1)
++90.000 I valve < #2 (90.0 s) bed 1 watered
++90.000 I water ~ #1 1 of 3 done
++90.000 I valve > #3 bed 2 open (in #1)
++130.000 D valve bed 2: 2.5 l so far
++180.000 I valve < #3 (90.0 s) bed 2 watered
++180.000 I water ~ #1 2 of 3 done
++180.000 I valve > #4 bed 3 open (in #1)
++220.000 D valve bed 3: 2.5 l so far
++270.000 W valve x #4 (90.0 s) bed 3: no flow, valve stuck
++270.500 I water < #1 (270.5 s) cancelled
+```
+
+`>` is a start, `~` a step along the way, `<` an end that went well and `x` one that did
+not; the time in brackets is how long since the start. A start given another's number
+(`round.id()`) says `(in #1)`. A token that goes without an end logs `cancelled`, so an
+exception or a task stopped halfway still closes its line. When its level is left out of
+the program, a token is empty and costs nothing, like any other line.
+
+`set_level` works only for the categories whose number is below `level_slots`, and only
+above `min_level`: what the settings leave out is still not in the program. A line that
+has started keeps going after its category is turned off, so no start is left without its
+end.
+
 ## Send events somewhere else too
 
 What receives the events is a sink: any type with `void write(const log::record&)
@@ -413,6 +512,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   that takes any logger needs the word `template` in each call. Wanted:
   `events.debug<heating, "{degrees} degrees">(degrees);`, on a logger whose type does not
   name its sinks.
-- "Changing the level or categories at run time" breaks 2: a program in use cannot be
-  asked to say more. Wanted: a level per category that can change, for those who choose
-  it.
+- `static constexpr std::size_t level_slots = valves.id + 1;` breaks 1: a program has to
+  know the numbers of its categories to keep room for their levels, and the application's
+  numbers start at 64. Wanted: room for the categories a program names, counted for it.

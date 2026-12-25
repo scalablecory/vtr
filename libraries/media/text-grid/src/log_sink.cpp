@@ -42,9 +42,31 @@ void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
   for (std::size_t pad = name.size(); pad < log::category_columns; ++pad)
     out.write(" ");
   out.write(" ");
+  // An operation's mark, id and elapsed time, as log::console_sink writes them (decision
+  // 0244 item 10): mirrored in libraries/core/log/include/vtr/log/console.hpp, change both.
+  const log::kind k = rec.kind();
+  if (log::of_operation(k)) {
+    out.use(foreground(log::kind_color(k)));
+    out.write(log::operation_marker(k));
+    out.use(attribute{});
+    out.write(" #");
+    log::write_unsigned(out, rec.op_id());
+    out.write(" ");
+    if (log::ends_operation(k)) {
+      out.write("(");
+      log::write_elapsed(out, rec.at - rec.started());
+      out.write(") ");
+    }
+  }
   if (rec.lvl() >= log::level::warning)
     out.use(foreground(log::level_color(rec.lvl())));
   log::write_message(out, rec);
+  if (k == log::kind::start && rec.parent() != 0) {
+    out.use(attribute{});
+    out.write(" (in #");
+    log::write_unsigned(out, rec.parent());
+    out.write(")");
+  }
   screen.end_line();
 }
 

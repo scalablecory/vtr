@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import ntp_peer  # noqa: E402
 import run_dir  # noqa: E402
@@ -36,10 +37,10 @@ ROUTER_ADDR = 'fd00:76:75::1'     # the router's address on it
 DNS_ADDR = 'fd00:76:77::53'       # the services' prefix, off the link: routed
 NTP_ADDR = 'fd00:76:77::123'
 PORT = 8080
-# The event log's lines (log's console format, plain on a pipe) that show NTP over IPv6:
-# the AAAA answer, the source, and the clock set from it.
+# The event log's lines (log's console format, plain on a pipe, undecorated: log_lines.py)
+# that show NTP over IPv6: the AAAA lookup's end, the source, and the clock set from it.
 LOG_LINES = [
-    r' I dns  pool\.ntp\.org → ' + re.escape(NTP_ADDR) + r'$',
+    r' I dns  pool\.ntp\.org → ' + re.escape(NTP_ADDR) + ' ' + log_lines.ELAPSED + '$',
     r' I ntp  ' + re.escape(NTP_ADDR) + r' added from the pool$',
     r' I ntp  clock stepped by ',
 ]
@@ -149,7 +150,7 @@ def main():
         print('hello_routed6: GET /now 200, %.1f s' % (time.monotonic() - started))
         proc.terminate()
         proc.wait(timeout=10)
-        lines = proc.stderr.read().splitlines()
+        lines = log_lines.undecorated(proc.stderr.read()).splitlines()
         for want in LOG_LINES:
             if not any(re.search(want, text) for text in lines):
                 raise RuntimeError('no log line matching %r in %r' % (want, lines[-20:]))

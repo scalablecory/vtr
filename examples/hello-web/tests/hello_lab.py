@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'netns'),
                 os.path.join(ROOT, 'tools', 'test-runner')]
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
@@ -219,12 +220,15 @@ def plain(out):
 
 def wait_console(out, pattern, wait_s, guest=None):
     """The first match of PATTERN (text or compiled; ^ and $ are each line's in a text) on
-    the plain console, waiting up to WAIT_S for it, or None; with GUEST, not past its end."""
+    the plain console, or else on it undecorated (log_lines.py: an operation's end as the
+    line it was before operations), waiting up to WAIT_S for it, or None; with GUEST, not
+    past its end."""
     pattern = re.compile(pattern, re.MULTILINE) if isinstance(pattern, str) else pattern
     deadline = time.monotonic() + wait_s
     while True:
         over = time.monotonic() > deadline or (guest is not None and guest.poll() is not None)
-        found = pattern.search(plain(out))
+        text = plain(out)
+        found = pattern.search(text) or pattern.search(log_lines.undecorated(text))
         if found or over:
             return found
         time.sleep(0.1)

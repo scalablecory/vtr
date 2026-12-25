@@ -31,7 +31,8 @@ enum class param_kind : std::uint8_t {
   capture,
   query,
   stop,
-  body
+  body,
+  cause
 };
 
 template <class A, class... State>
@@ -51,6 +52,8 @@ consteval param_kind classify() noexcept {
     return param_kind::response;
   else if constexpr (std::same_as<A, io::cancel_token>)
     return param_kind::stop;
+  else if constexpr (std::same_as<A, web::cause>)
+    return param_kind::cause;
   else if constexpr ((std::derived_from<U, http::request> && !std::same_as<U, http::request>) ||
                      (std::derived_from<U, http::response> && !std::same_as<U, http::response>)) {
     // Decision 0108 item 13: one table serves every version, so a handler takes the
@@ -68,8 +71,8 @@ consteval param_kind classify() noexcept {
     return param_kind::body;
   } else {
     static_assert(sizeof(A) == 0, "web: a handler parameter binds a state (S&), web::arena&, const "
-                                  "http::request&, http::response&, io::cancel_token, a capture, "
-                                  "a web::query or a body type (<vtr/web/json.hpp>)");
+                                  "http::request&, http::response&, io::cancel_token, web::cause, "
+                                  "a capture, a web::query or a body type (<vtr/web/json.hpp>)");
     return param_kind::state;
   }
 }
@@ -84,6 +87,15 @@ consteval std::size_t state_index() noexcept {
   while (!same[i])
     ++i;
   return i;
+}
+
+// A web::cause parameter's value: the router's cause_source state's, or none without one.
+template <class... S>
+constexpr web::cause cause_of(const S&... states) noexcept {
+  if constexpr ((std::same_as<S, web::cause_source> || ...))
+    return std::get<state_index<web::cause_source, S...>()>(std::tie(states...)).current;
+  else
+    return {};
 }
 
 // What a failed binding answers: 0 when it bound.
@@ -445,6 +457,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         return static_cast<alloc::arena&>(request_arena);
       else if constexpr (kinds[K] == param_kind::stop)
         return rq.stop();
+      else if constexpr (kinds[K] == param_kind::cause)
+        return cause_of(states...);
       else if constexpr (kinds[K] == param_kind::request)
         return static_cast<const http::request&>(*handler_rq);
       else if constexpr (kinds[K] == param_kind::response)
