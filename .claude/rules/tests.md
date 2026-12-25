@@ -29,6 +29,8 @@ to 4). This file is how tests are written here.
 - A page test (`vtr_browser_test`) runs with what a person's browser has, scroll bars
   included. Its layout is checked over a grid of window sizes, and one case lets the
   content grow and compares the places of what must stay.
+- Checkouts share compiled files (ccache), so a path in debug information can name another
+  worktree: a test that reads one compares only what does not depend on the checkout.
 - A stand-in for a system marks what its author assumed and no document says; the first run
   in the real system checks these marks first. A comparison before and after is read as a
   list at its first run, a count is for later ones.

@@ -1,5 +1,6 @@
 // The __cxa_* layer (abi.hpp) over one core's state (runtime.hpp) and the level I unwinder
-// (vtr/unwind/abi.hpp): throwing, catching, rethrowing, and the per-core states.
+// (vtr/unwind/abi.hpp): allocating, catching, rethrowing, and the per-core states.
+// __cxa_throw is in throw.cpp.
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -84,14 +85,6 @@ __cxa_refcounted_exception* __cxa_init_primary_exception(void* object, std::type
                                                          void (*destroy)(void*)) noexcept {
   return reinterpret_cast<__cxa_refcounted_exception*>( // NOLINT: an opaque handle
       vtr::cxxabi::init_primary(object, type, destroy));
-}
-
-void __cxa_throw(void* object, std::type_info* type, void (*destroy)(void*)) {
-  vtr::cxxabi::core_state& state = this_core_state();
-  exception_header* header =
-      vtr::cxxabi::prepare_throw(state, object, type, destroy, &vtr::cxxabi::native_cleanup);
-  (void)_Unwind_RaiseException(header);
-  vtr::cxxabi::unhandled(state, header);
 }
 
 void* __cxa_get_exception_ptr(void* header) noexcept {

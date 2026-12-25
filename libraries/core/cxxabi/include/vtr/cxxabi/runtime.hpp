@@ -40,8 +40,8 @@ void vtr_exception_give(void* memory, std::size_t bytes) noexcept;
 namespace vtr::cxxabi {
 
 inline constexpr std::size_t slots_per_core = 4;
-// How many slots exceptions take before they ask for memory. The others wait for a throw
-// that finds none.
+// How many slots, the first ones, exceptions take before they ask for memory. The others
+// wait for a throw that finds none.
 inline constexpr std::size_t slots_before_memory = 1;
 // The largest thrown object a slot holds, in bytes (vtr's kinds are at most 32: decision
 // 0096 item 9).
@@ -117,8 +117,9 @@ public:
   static constexpr std::size_t capacity = slots_per_core;
   static constexpr std::size_t slot_bytes = sizeof(record) + object_capacity;
 
-  // A free slot's record, zeroed but for `core`; null when every slot is taken.
-  record* take(unsigned core) noexcept;
+  // A free slot's record, zeroed but for `core`, among the `first` slots; null when all of
+  // these are taken. The object's bytes are what the last one left.
+  record* take(unsigned core, std::size_t first = capacity) noexcept;
   // Puts back the slot `entry` came from. `entry` must be this pool's.
   void put(record* entry) noexcept;
   // The live entry's slot, or capacity when it is not owned by this pool.

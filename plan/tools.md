@@ -2753,6 +2753,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
+  `footprint.py diff` says when the target links none of the changed files; `insn.py
+  --by-function` with a base prints both sides; `check.py build --at` accepts a directory
+  under `build/scratch/`.
 - [ ] **N82.** `check.py test NAME --write-expected` for page tests, which lists the new
   lines that hold "false" and asks to read them: the runner's own switch wrote a real fault
   down as the expected text. And `check.py gate website` runs the site's script tests, not

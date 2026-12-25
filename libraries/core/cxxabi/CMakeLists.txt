@@ -9,10 +9,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # (x86-64, AArch64, RV32, and 32-bit Arm with the EHABI) also compiles the ABI entry
 # points over the image's tables. A hosted build keeps the toolchain's runtime
 # (libsupc++), whose names the entry points are.
-set(cxxabi_sources src/runtime.cpp src/memory.cpp)
+set(cxxabi_sources src/runtime.cpp src/memory.cpp src/uncaught.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
-  list(APPEND cxxabi_sources src/abi.cpp src/exception_slot.cpp src/personality.cpp src/except_table.cpp
-       src/std_exceptions.cpp src/type_info.cpp src/class_walk.cpp src/pointer_type_info.cpp
+  list(APPEND cxxabi_sources src/abi.cpp src/throw.cpp src/exception_slot.cpp src/personality.cpp
+       src/except_table.cpp src/std_exceptions.cpp src/type_info.cpp src/class_walk.cpp src/pointer_type_info.cpp
        src/bad_cast.cpp src/nested.cpp src/stdexcept.cpp)
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # 32-bit Arm (the EHABI) ends a cleanup through __cxa_end_cleanup.

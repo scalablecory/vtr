@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
+  (decision 0257 item 20).
 - `print_trace()`, and a crash's trace with the function that failed and its callers, as
   on `aarch64-uefi` (decision 0257 items 12 to 15).
 - `bind_irq` also takes a source with a gate of the program's own over `rearm_irq`.

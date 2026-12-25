@@ -1,7 +1,7 @@
-// One core's exception state (runtime.hpp): where records come from (a slot, the program's
-// memory, a slot again without memory), the caught list, handler counts through catch,
-// rethrow and nested catches, reference counts of exception_ptr and dependent exceptions,
-// foreign exceptions, and the core check. The cases follow what compiled code calls in each
+// One core's exception state (runtime.hpp): where records come from (a slot, the program's memory,
+// a slot again without memory), the caught list, handler counts through catch, rethrow and nested
+// catches, reference counts of exception_ptr and dependent exceptions, foreign exceptions, the core
+// check, and the text of an uncaught one. The cases follow what compiled code calls in each
 // situation (Itanium C++ ABI, 2.4 and 2.5): __cxa_allocate_exception, __cxa_throw,
 // __cxa_begin_catch, __cxa_end_catch, __cxa_rethrow, std::current_exception and
 // std::rethrow_exception.
@@ -11,8 +11,10 @@
 #include <cstring>
 #include <new>
 #include <optional>
+#include <string_view>
 
 #include <vtr/cxxabi/runtime.hpp>
+#include <vtr/cxxabi/uncaught.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::cxxabi;
@@ -410,6 +412,16 @@ TEST_CASE("foreign: rethrown, it leaves at its handler's end undeleted, and the 
   CHECK_EQ(state.live(), 0U);
 }
 
+TEST_CASE("foreign: caught again inside the handler that rethrew it, it has one record") {
+  core_state state;
+  exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
+  (void)begin_catch(state, &foreign);
+  CHECK(prepare_rethrow(state) == &foreign);
+  CHECK(begin_catch(state, &foreign) == &foreign + 1);
+  CHECK_EQ(state.caught.size(), 1U);
+  CHECK_EQ(state.live(), 1U);
+}
+
 TEST_CASE("foreign: with neither memory nor a slot for its place in the list, refused") {
   core_state state;
   foreign_deleted = 0;
@@ -452,6 +464,22 @@ TEST_CASE("caught list: fifty handlers inside each other, native and foreign, en
   CHECK_EQ(foreign_deleted, 25);
   CHECK_EQ(state.live(), 0U);
   CHECK_EQ(pieces, 0U);
+}
+
+std::array<char, 32> console{};
+std::size_t console_size = 0;
+void to_console(char c) noexcept {
+  if (console_size < console.size())
+    console[console_size++] = c;
+}
+
+TEST_CASE("an uncaught exception's text is one line, each control character a question mark") {
+  console_size = 0;
+  put("no\n\x1b[2Jw\xc3\xa4ter", to_console);
+  CHECK(std::string_view(console.data(), console_size) == "no??[2Jw\xc3\xa4ter");
+  put(nullptr, to_console); // a what() may return null
+  put("", to_console);
+  CHECK_EQ(console_size, std::strlen("no??[2Jw\xc3\xa4ter"));
 }
 
 TEST_CASE("a handler's null object (a thrown null pointer) is caught, not refused") {

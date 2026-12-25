@@ -29,7 +29,8 @@ Since a596484f9:
   in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`
   prints the callers on the five boards, through an interrupt too. An image has
   `<stdexcept>`. Its exceptions have no limit in number or size any more but its memory;
-  three slots stay for when that is out. `hello_web.efi` is 2,560 bytes larger for it. For
+  three slots stay for when that is out. One that nobody catches ends the image with its
+  type and text before the panic. `hello_web.efi` is 2,560 bytes larger for it. For
   you:
   - the question on hello-web's crash report under our claim;
   - `hello_web_footprint_event_log` (kvm-x86_64, qemu-aarch64) requires
