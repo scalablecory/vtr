@@ -1,5 +1,6 @@
 // Fuzzes studio::read_link with the text after an address's '#', which anybody can write: what
-// it takes, it writes and reads back unchanged, and every part of it can be taken back.
+// it takes, it writes and reads back unchanged, and every part of it can be taken back. The same
+// text also goes to studio::read_color, as if it stood in the color box.
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -10,7 +11,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   const std::string_view text(reinterpret_cast<const char*>(data), size);
-  if (!check_link(text).empty())
+  if (!check_link(text).empty() || !check_color(text).empty())
     std::abort();
   const auto read = studio::read_link(text);
   if (!read)
