@@ -181,10 +181,10 @@ blamed = fault;
 how far ahead each is, and how good it is, in ns
 1 h  all    0.0 (  4.0)   quartz    3.0 (  7.0)   receiver   -1.4 (  5.4)
 2 h  all    0.0 (  3.3)   quartz    2.6 (  5.9)   receiver    0.3 (  3.7)
-3 h  all    0.0 (  3.2)   quartz    1.4 (  4.6)   receiver    4.4 (  7.6)
-4 h  all    0.0 (  3.1)   quartz   -1.6 (  4.8)   receiver   -0.4 (  3.6)
-5 h  all    0.0 (  3.1)   quartz   -0.5 (  3.6)   receiver    1.7 (  4.9)
-6 h  all    0.0 (  3.1)   quartz   -1.3 (  4.4)   receiver   -4.9 (  8.0)
+3 h  all    0.0 (  3.2)   quartz    1.5 (  4.7)   receiver    4.5 (  7.7)
+4 h  all    0.0 (  3.2)   quartz   -1.6 (  4.8)   receiver   -0.4 (  3.6)
+5 h  all    0.0 (  3.1)   quartz   -0.5 (  3.7)   receiver    1.7 (  4.8)
+6 h  all    0.0 (  3.1)   quartz   -1.3 (  4.4)   receiver   -5.0 (  8.1)
 6.02 h  number 0: one of them is off
 7 h  all    0.0 (  3.7)   quartz  -41.2 ( 44.9)   receiver  -41.2 ( 44.9)
 8 h  all    0.0 (  3.6)   quartz  -40.3 ( 43.9)   receiver  -40.1 ( 43.7)
