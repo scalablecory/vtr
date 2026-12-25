@@ -138,34 +138,29 @@ def component(effect, pack=None, outside=False):
 
 
 # How a card's driver names an effect: by itself, as an endpoint, a mode or a stream effect or in
-# the two ways of Windows Vista ("pre-mix", "post-mix"), or in a list. The number is its place
-# among the keys of effects; a list has one of its own, and so has the list of its modes.
-SINGLE = {'efx': 7, 'mfx': 6, 'sfx': 5, 'postmix': 2, 'premix': 1}
-LISTS = {'efx': (15, 7), 'mfx': (14, 6), 'sfx': (13, 5)}
+# the way of Windows Vista ("post-mix"), or in lists. The number is its place among the keys of
+# effects, and the second one that of the list of modes that it is for.
+NAMED = {'efx': (7, 7), 'mfx': (6, 6), 'sfx': (5, 5), 'postmix': (2, None)}
+LISTS = {'list': ((15, 7),),
+         # As a common onboard card has it, with the two for sound that the card mixes itself.
+         'every list': ((13, 5), (14, 6), (15, 7), (19, 11), (20, 12))}
 
 
-def _named(effect, named, first):
-    """The lines of a card's extension that name the effect. `first`, pairs of a kind of list and
-    another effect: what is put into the lists before ours."""
-    if named != 'list':
-        lines = [_add('FX\\0', f'{FX},{SINGLE[named]}', TEXT, effect.id)]
-        if named in LISTS:
-            lines += [_add('FX\\0', f'{MODES},{LISTS[named][1]}', LIST_APPEND, *MODE_LIST)]
-        return lines
+def _named(effect, named):
+    """The lines of a card's extension that name the effect."""
     lines = []
-    for kind, (number, modes) in LISTS.items():
-        ids = [other.id for where, other in first if where == kind]
-        if kind == 'efx':
-            ids.append(effect.id)
-        if ids:  # appended, so that the effects of others stay in the list
-            lines += [_add('FX\\0', f'{FX},{number}', LIST_APPEND, *ids),
-                      _add('FX\\0', f'{MODES},{modes}', LIST_APPEND, *MODE_LIST)]
+    for number, modes in LISTS.get(named) or (NAMED[named],):
+        # A list is appended to, so that the effects of others stay in it.
+        lines.append(_add('FX\\0', f'{FX},{number}', LIST_APPEND if named in LISTS else TEXT,
+                          effect.id))
+        if modes is not None:
+            lines.append(_add('FX\\0', f'{MODES},{modes}', LIST_APPEND, *MODE_LIST))
     return lines
 
 
-def extension(effect, card=None, named='list', first=(), without=()):
-    """What brings the component to the computer, or with a `card` to that. `without`: ways in
-    SINGLE whose entry is taken out of the card's keys."""
+def extension(effect, card=None, named='list'):
+    """What brings the component to the computer, or with a `card` to that. `named`: how, one of
+    NAMED or LISTS."""
     lines = _head('Extension', '{E2F84CE7-8EFA-411C-AA69-97454CA4CB57}',
                   f'{effect.word.lower()}_ext.cat', f'ExtensionId = {effect.extension}')
     device = card.hardware if card else 'COMPUTER\\Generic'
@@ -176,13 +171,8 @@ def extension(effect, card=None, named='list', first=(), without=()):
     if card:
         lines += ['', '[Extension.NT.Interfaces]']
         lines += [f'AddInterface = {AUDIO_INTERFACES},"{name}",Output' for name in card.interfaces]
-        lines += ['', '[Output]', 'AddReg = Output.Effects']
-        if without:
-            lines += ['DelReg = Output.Gone', '', '[Output.Gone]',
-                      *(f'HKR,"FX\\0","{FX},{SINGLE[way]}"' for way in without)]
-        lines += ['', '[Output.Effects]',
-                  _add('FX\\0', f'{FX},0', TEXT, ANY_OUTPUT),
-                  *_named(effect, named, first)]
+        lines += ['', '[Output]', 'AddReg = Output.Effects', '', '[Output.Effects]',
+                  _add('FX\\0', f'{FX},0', TEXT, ANY_OUTPUT), *_named(effect, named)]
         # Where the effect's settings are kept. Without these keys Windows opens no store for
         # them (0x80070490, "element not found"), neither to a program nor to the effect.
         context = f'FX\\0\\{effect.id}'

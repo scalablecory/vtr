@@ -172,29 +172,17 @@ class Infs(unittest.TestCase):
             infs.package(infs.QUIETER, 'card')
 
     def test_an_effect_that_is_named_alone_is_in_no_list(self):
-        for named, number in (('efx', 7), ('mfx', 6), ('postmix', 2)):
+        for named, number in (('efx', 7), ('mfx', 6), ('sfx', 5), ('postmix', 2)):
             text = infs.package(infs.VENDOR, 'card', CARD, named=named)['vendor_ext.inf']
             self.assertIn(f'"{infs.FX},{number}",0,"{infs.VENDOR.id}"', text)
-            self.assertNotIn(f'"{infs.FX},15"', text)
-            self.assertNotIn(f'"{infs.FX},14"', text)
+            for other in (13, 14, 15):
+                self.assertNotIn(f'"{infs.FX},{other}"', text)
 
-    def test_a_vendors_effect_is_listed_before_ours(self):
-        text = infs.package(infs.QUIETER, 'card', CARD,
-                            first=(('efx', infs.VENDOR),))['quieter_ext.inf']
-        self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.VENDOR.id}","{infs.QUIETER.id}"', text)
-        self.assertNotIn(f'"{infs.FX},14"', text)
-        text = infs.package(infs.QUIETER, 'card', CARD,
-                            first=(('mfx', infs.VENDOR),))['quieter_ext.inf']
-        self.assertNotIn('DelReg', text)
-        self.assertIn(f'"{infs.FX},14",0x00010008,"{infs.VENDOR.id}"\n', text)
-        self.assertIn(f'"{infs.MODES},6",0x00010008,', text)  # or the list is for no sound
-        self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.QUIETER.id}"\n', text)
-
-    def test_a_vendors_own_entry_is_taken_out(self):
-        text = infs.package(infs.QUIETER, 'card', CARD, first=(('efx', infs.VENDOR),),
-                            without=('efx',))['quieter_ext.inf']
-        self.assertIn('[Output]\nAddReg = Output.Effects\nDelReg = Output.Gone\n\n[Output.Gone]\n'
-                      f'HKR,"FX\\0","{infs.FX},7"\n\n[Output.Effects]\n', text)
+    def test_an_effect_in_every_list_has_the_modes_of_each(self):
+        text = infs.package(infs.VENDOR, 'card', CARD, named='every list')['vendor_ext.inf']
+        for number, modes in ((13, 5), (14, 6), (15, 7), (19, 11), (20, 12)):
+            self.assertIn(f'"{infs.FX},{number}",0x00010008,"{infs.VENDOR.id}"\n', text)
+            self.assertIn(f'"{infs.MODES},{modes}",0x00010008,', text)  # or it is for no sound
 
     def test_a_dll_outside_is_in_no_catalogue(self):
         files = infs.package(infs.QUIETER, 'pack-efx', None, True)
@@ -497,11 +485,14 @@ class Experiment(InFolder):
         before = len(fake.starts)
         installer.run(fake)
         starts = fake.starts[before:]
-        found = fake.results['a vendor named alone, efx']
-        self.assertEqual(found['ours as it is']['drops'], [3, 9])
-        self.assertEqual(found["the vendor's listed by us"]['heard'], 'both')
-        self.assertEqual(starts[:6], ['restore base', 'efx-plain-1', 'efx-plain-1-play',
-                                      'efx-plain-2', 'efx-plain-2-play', 'restore base'])
+        found = fake.results['beside a vendor named as efx']
+        self.assertEqual((found['vendor'], found['with ours'], found['both heard']), (3, 9, True))
+        self.assertEqual(starts[:6], ['restore base', 'efx-vendor', 'efx-vendor-play',
+                                      'efx-quieter', 'efx-quieter-play', 'restore base'])
+        # One of them alone is not both, whichever it is.
+        for drops in ([3, 3], [3, 6], [0, 6]):
+            with mock.patch.object(fake, '_drop', lambda out, left=iter(drops): next(left)):
+                self.assertFalse(installer.beside(fake, 'sfx')['both heard'])
         self.assertIn('loud bass without an effect: ', installer.report(fake.results))
 
     def test_the_registry_of_an_export(self):

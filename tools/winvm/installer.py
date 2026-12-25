@@ -7,30 +7,20 @@ import infs
 step, play = experiment.step, experiment.play
 
 
-def _heard(its, name, installs):
-    """Installs one after the other from `base`, each heard after a restart: the drops."""
-    drops, out = [], None
-    its._from_base(False)
-    for number, (effect, how) in enumerate(installs, 1):
-        its._install(f'{name}-{number}', effect, 'card', **how)
-        out = its.start(f'{name}-{number}-play', play('soft'), step('report'), step('state'))
-        drops.append(its._drop(out))
-    return {'drops': drops, 'heard': experiment.verdict(drops[-1]), 'out': str(out)}
-
-
-def vendor_alone(its, named):
-    """A vendor's effect that its driver names by itself and not in a list, and then ours: as we
-    install it beside a list, with the vendor's put into the lists by us, and with its own entry
-    taken out too.
+def beside(its, named):
+    """A vendor's effect that its driver names in some way, and then ours in the list: how much
+    quieter the tone is with the first and with both, after a restart each.
     """
-    vendor = (infs.VENDOR, {'named': named})
-    kind = named if named in infs.LISTS else 'efx'
-    listed = {'first': ((kind, infs.VENDOR),)}
-    return {words: _heard(its, f'{named}-{word}', [vendor, (infs.QUIETER, how)])
-            for word, words, how in (
-                ('plain', 'ours as it is', {}),
-                ('listed', "the vendor's listed by us", listed),
-                ('moved', 'and its own entry gone', {**listed, 'without': (named,)}))}
+    word, drops, out = named.replace(' ', '-'), [], None
+    its._from_base(False)
+    for effect, how in ((infs.VENDOR, {'named': named}), (infs.QUIETER, {})):
+        name = f'{word}-{effect.word.lower()}'
+        its._install(name, effect, 'card', **how)
+        out = its.start(f'{name}-play', play('soft'), step('report'), step('state'))
+        drops.append(its._drop(out))
+    vendor, both = drops
+    return {'vendor': vendor, 'with ours': both, 'out': str(out),
+            'both heard': None not in drops and vendor > 1 and abs(both - vendor - 6) < 0.5}
 
 
 def loud(its):
@@ -42,8 +32,8 @@ def loud(its):
 
 
 PARTS = {
-    **{f'a vendor named alone, {named}': lambda its, named=named: vendor_alone(its, named)
-       for named in infs.SINGLE},
+    **{f'beside a vendor named as {named}': lambda its, named=named: beside(its, named)
+       for named in (*infs.NAMED, 'every list')},
     'loud bass without an effect': loud,
 }
 
