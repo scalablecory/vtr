@@ -26,16 +26,18 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 859 KB as the files are, 815 of them the recording. The picture of an error
-page (57 KB) and the studio's module for the slider (508 KB, 104 when compressed) come when
-the page is scrolled to them.
+The first page is 877 KB as the files are, 815 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 62 KB. The picture of an
+error page (57 KB) and the studio's module for the slider (508 KB, 104 when compressed)
+come when the page is scrolled to them.
 
 ## What is read from the tree
 
 `make_site.py` fills `page/index.html` in: the program, the root README's license, the
 image's sizes, the recording's date and speeds. It reads the recording's last frame with
-`tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what it
-says. When something is not there or has changed its shape, it says what and makes nothing.
+`tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what
+it says. When something is not there or has changed its shape, it says what and makes
+nothing.
 
 - **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
 - **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
@@ -61,14 +63,15 @@ Settings, Pages, Source: "GitHub Actions".
 
 ## Tests
 
-- `website_make_test`: the page from this tree has the whole program, all sizes, the license
-  and one disclaimer; each kind of thing that is missing is refused; the pictures' format.
+- `website_make_test`: the page from this tree has the whole program, all sizes, the
+  license and one disclaimer; each kind of thing that is missing is refused; the pictures'
+  format.
 - `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
 - `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
-  chosen, the recording stopped and started, the contrast of every text in light, in dark and
-  over the hues, the way into the studio, a snippet copied and pasted there, that a chosen
-  line, its words and the whole screen are seen in 108 windows from 360 to 1400 pixels wide,
-  what is asked for from where, the links.
+  chosen, the recording stopped and started, the contrast of every text in light, in dark
+  and over the hues, the way into the studio, a snippet copied and pasted there, that a
+  chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
+  pixels wide, what is asked for from where, the links.
 - `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
   is seen, and what the browser tells a screen reader.
 

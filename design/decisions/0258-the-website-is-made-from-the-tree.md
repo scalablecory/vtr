@@ -42,8 +42,9 @@ publishes it, how and when. What a page may load is settled: decision 0238 item 
 - **1. A composition.** `examples/website/` depends on hello-web's source and pictures, the
   showcase, the root README and the theme studio, and nothing depends on it.
 - **2. Read at build time.** `make_site.py` reads the program, the README's words on the
-  license, the sizes and their dates, and the recording with its date and speeds. The places on the recorded screen that a line of the program lights up come from
-  the picture itself, read by the reader of the image's own tests
+  license, the sizes and their dates, and the recording with its date and speeds. The
+  places on the recorded screen that a line of the program lights up come from the picture
+  itself, read by the reader of the image's own tests
   (`tools/test-runner/screen_text.py`). What is written by hand, a sentence for each line
   of `app_main`, is in `lines.toml`. Whatever is missing on either side ends the run.
 - **3. The colors are a vtr theme**, from one color, checked by the compiler. A visitor can

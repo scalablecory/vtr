@@ -20,9 +20,9 @@ Claude's reading:
   studio first. What a browser cannot run, such as an image that boots without an operating
   system, is shown by its recorded screen and its source, said to be a recording.
 - **Honest.** The first page says that this is an experiment, written by AI agents and
-  reviewed by no person, in words made from the owner's (below). No number without its machine and date, no claim that the
-  tree does not back, and nothing that reads as an offer to use it: there is no license
-  yet (decision 0001).
+  reviewed by no person, in words made from the owner's (below). No number without its
+  machine and date, no claim that the tree does not back, and nothing that reads as an
+  offer to use it: there is no license yet (decision 0001).
 - **The page comes before its machinery.** Part 1 is small, by hand where that is quicker,
   and good enough to be online. What the tree knows and a page repeats (a program, a size,
   a table) is read from the tree when the site is built, so that it cannot go stale.
@@ -60,14 +60,15 @@ Claude's reading:
       pixels wide and from 600 high. The page says that it runs vtr once the module has
       come. Strips under the slider show how light its colors are and those of HSL.
   - [x] The owner on the disclaimer (2026-12-25): "the disclaimer reads a bit too strong
-    now. lets soften it. my intent is to show (make better words) "this is made by AI, it's
-    riddled with bugs and its code has not been reviewed by a human. it has been guided (in
-    places) design by an experienced systems engineer but only so much. this isn't intended
-    to be used for professional projects. this is an experiment in long-running, autonomous
-    agentic orchestration against hugely complex code bases and is intentionally hands-off.
-    please don't misuse it." -- the vibe i want is an honest excitement of an experiment
-    with a clear disclaimer that this is not making promises it wasn't intended to keep."
-    Claude's reading: the page has words of its own, no longer the README's, on a quiet tint.
+    now. lets soften it. my intent is to show (make better words) "this is made by AI,
+    it's riddled with bugs and its code has not been reviewed by a human. it has been
+    guided (in places) design by an experienced systems engineer but only so much. this
+    isn't intended to be used for professional projects. this is an experiment in
+    long-running, autonomous agentic orchestration against hugely complex code bases and
+    is intentionally hands-off. please don't misuse it." -- the vibe i want is an honest
+    excitement of an experiment with a clear disclaimer that this is not making promises
+    it wasn't intended to keep." Claude's reading: the page has words of its own, no
+    longer the README's, on a quiet tint.
   - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of
@@ -82,7 +83,7 @@ Claude's reading:
   `website_keys_test`).
 - [x] Quality, checked and not only looked at: keyboard, the names a screen reader gets,
   contrast by the theme library, a telephone's width, light and dark, no request to another
-  host, no broken link, the first page's weight (859 KB, 815 of them the recording), and
+  host, no broken link, the first page's weight (877 KB, 815 of them the recording), and
   something to read where scripts or WebAssembly are off.
   - [ ] No person has used it with a screen reader or on a telephone, and no browser but
     Chromium's has shown it.
