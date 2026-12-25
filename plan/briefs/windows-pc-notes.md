@@ -56,7 +56,10 @@ Since a596484f9:
   `new-library`: a new header's example is the first program built with it, and a new public
   template gets a line in a freestanding probe in the same commit. For the worker file: the
   cheap checks that can change a header (compiled alone, the 32-bit images, `ci.sh deps`)
-  come before the mutation run, and `git status --ignored` before the hand-over. For
+  come before the mutation run, and `git status --ignored` before the hand-over; main is
+  fetched and merged once more directly before the closing gate; a decision record's promises
+  are read against the diff before its Evidence is written; an old mutation entry is run
+  again when its function or its killing test changed in behaviour, not for a comment. For
   `tests.md`: a test that uses today's clock names the date on which it ends.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and

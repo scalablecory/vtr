@@ -1186,6 +1186,14 @@ Done:
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
 - [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
+- [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
+  its function, the file's scope, a build file) and `--reasons entry,function` chooses by
+  it: 196 entries were named after a batch, and 12 of them could have a new verdict. (From
+  the buses' self-review, 2026-12-24, as the next two.)
+- [ ] **E77.** `mutate.py --only new` that finds no uncommitted entry says that it ran
+  nothing, names `--only branch`, and does not end with 0.
+- [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
+  prints the sizes of named types, and runs it in QEMU with a given amount of memory.
 
 Done:
 

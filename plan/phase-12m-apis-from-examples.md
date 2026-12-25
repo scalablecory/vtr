@@ -1905,6 +1905,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+      - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
+            while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
+            survived there.
+      - [ ] 63 of the entries in `hal/rp2350/tests/mutations.json` were not run since they
+            were moved; three of the 31 that were run had proved nothing before.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
