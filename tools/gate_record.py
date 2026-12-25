@@ -13,8 +13,13 @@ A pass counts while the content of all this is the same:
   every CMake file: a new test or a new dependency is a change of one, or of the above
   the machine: kernel, Python, QEMU, environment, compilers, installed packages
 
-and for a week. Not seen: a build tree configured by hand with other options, and a new Windows
-SDK. The release check is never left out, since it compares with main."""
+  the options that the build tree was configured with (OPTIONS)
+
+and for a week. Not seen: a new Windows SDK. The release check is never left out, since it
+compares with main.
+
+Every path in it is from the checkout's root, so a pass in one worktree of this machine counts
+in another whose files are the same (`gated`, for `tools/merge.py tests`)."""
 import glob
 import json
 import os
@@ -35,6 +40,9 @@ CMAKE = re.compile(r'(^|/)CMakeLists\.txt$|\.cmake$')
 PROGRAMS = ('g++-14', 'clang++-20', 'ld.lld-20', 'cmake', 'ninja', 'ctest', 'qemu-aarch64',
             'aarch64-linux-gnu-g++-14')
 PACKAGES = '/var/lib/dpkg/status'
+OPTIONS = re.compile(r'(VTR_\w+|CMAKE_BUILD_TYPE|CMAKE_TOOLCHAIN_FILE|CMAKE_\w+_COMPILER|'
+                     r'CMAKE_(C|CXX|ASM|EXE_LINKER|SHARED_LINKER|MODULE_LINKER)_FLAGS\w*):'
+                     r'(?!INTERNAL|STATIC)\w+=')
 
 
 # Where the records are, in place of the checkout's build/gate: for the tests.
@@ -154,15 +162,31 @@ def machine():
     programs = [shutil.which(p) or p for p in PROGRAMS]
     programs += sorted(glob.glob(os.path.join(prefix, 'bin', 'qemu-system-*')))
     return [platform.release(), sys.version, [stat(p) for p in [*programs, PACKAGES]],
-            sorted((k, v) for k, v in os.environ.items() if proven.ENVIRONMENT.match(k))]
+            sorted((k, v) for k, v in os.environ.items()
+                   if proven.ENVIRONMENT.match(k) and k != 'CMAKE_BUILD_PARALLEL_LEVEL')]
+
+
+def options(root, step):
+    """What the build tree of a `tests PRESET` step was configured with, the checkout's path
+    left out of it; None when it is not configured, or for another step."""
+    words = step.split()
+    if words[0] != 'tests':
+        return None
+    try:
+        with open(os.path.join(root, 'build', words[1], 'CMakeCache.txt'),
+                  encoding='utf-8', errors='replace') as f:
+            return proven.digest(sorted(line.strip().replace(os.path.abspath(root), '.')
+                                        for line in f if OPTIONS.match(line)))
+    except OSError:
+        return None
 
 
 # -- the steps that passed
 
-def record(tree, name, own, steps, before, now=None):
+def record(tree, name, own, steps, before, now=None, tests=None):
     """Notes the steps of component `name` that passed: `steps`, {step: the directories it was
     built from}. `before`, the Tree at the gate's start: a step whose files changed since is
-    not noted. The steps that were noted."""
+    not noted. `tests`: {step: the ctest tests that ran}. The steps that were noted."""
     data = load(tree.root, 'passed.json')
     mine = data.setdefault(name, {})
     noted = []
@@ -171,6 +195,8 @@ def record(tree, name, own, steps, before, now=None):
         inputs = tree.digest(dirs)
         if before.digest(dirs) == inputs:
             mine[step] = {'inputs': inputs, 'directories': dirs,
+                          'options': options(tree.root, step),
+                          'tests': sorted((tests or {}).get(step, ())),
                           'at': time.time() if now is None else now}
             noted.append(step)
     save(tree.root, 'passed.json', data)
@@ -180,21 +206,45 @@ def record(tree, name, own, steps, before, now=None):
 def passed(tree, name, steps, now=None, env=os.environ):
     """When every one of `steps` passed on these same files, the oldest one's time, or None.
     Never under CI, nor after a week."""
-    if not steps or env.get('CI') or env.get('GITHUB_ACTIONS'):
+    if not steps or in_ci(env):
         return None
     now = time.time() if now is None else now
     mine, digests, oldest = load(tree.root, 'passed.json').get(name, {}), {}, now
     for step in steps:
         was = mine.get(step)
-        if was is None or not 0 <= now - was['at'] < A_WEEK:
-            return None
-        dirs = tuple(was['directories'])
-        if dirs not in digests:
-            digests[dirs] = tree.digest(dirs)
-        if digests[dirs] != was['inputs']:
+        if was is None or not still(tree, step, was, digests, now):
             return None
         oldest = min(oldest, was['at'])
     return time.strftime('%a %H:%M', time.localtime(oldest))
+
+
+def in_ci(env):
+    return bool(env.get('CI') or env.get('GITHUB_ACTIONS'))
+
+
+def still(tree, step, was, digests, now):
+    """Whether a pass counts for `tree`. `digests` keeps what was computed."""
+    if not 0 <= now - was['at'] < A_WEEK or was.get('options') != options(tree.root, step):
+        return False
+    dirs = tuple(was['directories'])
+    if dirs not in digests:
+        digests[dirs] = tree.digest(dirs)
+    return digests[dirs] == was['inputs']
+
+
+def gated(tree, wanted, roots, now=None, env=os.environ):
+    """{preset: {test: the checkout}} of the tests that a gate in one of the checkouts `roots`
+    passed on files that are the same in `tree`. `wanted`: {preset: the tests of interest}."""
+    found, digests = {}, {}
+    now = time.time() if now is None else now
+    for root in () if in_ci(env) else roots:
+        for steps in load(root, 'passed.json').values():
+            for step, was in steps.items():
+                preset = [*step.split(), ''][1]
+                tests = set(was.get('tests', ())) & set(wanted.get(preset, ()))
+                if tests and still(tree, step, was, digests, now):
+                    found.setdefault(preset, {}).update(dict.fromkeys(tests, root))
+    return found
 
 
 # -- the times

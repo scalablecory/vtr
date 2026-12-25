@@ -7,6 +7,7 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -139,6 +140,12 @@ class Digest(Repository):
             with self.subTest(path):
                 self.assertFalse(self.changes(lambda p=path: self.write(p, 'changed\n')))
 
+    def test_the_environment_changes_it_but_not_the_number_of_jobs(self):
+        now = gate_record.machine()
+        for name, same in (('CMAKE_BUILD_PARALLEL_LEVEL', True), ('CTEST_X', False)):
+            with patch.dict(os.environ, {name: '4'}):
+                self.assertEqual(gate_record.machine() == now, same, name)
+
     def test_the_machine_changes_it(self):
         before = self.tree().digest(self.DIRS)
         with patch.object(gate_record, 'machine', return_value=['another']):
@@ -168,6 +175,39 @@ class Passed(Repository):
         self.assertIsNone(self.passed())
         self.write(B + '/include/b.hpp', FILES[B + '/include/b.hpp'])
         self.assertIsNotNone(self.passed())
+
+    def test_another_build_option_or_no_build_tree_runs_it_again(self):
+        cache = 'CMAKE_CXX_FLAGS:STRING=%s\nVTR_X:BOOL=ON\nOTHER:PATH=%s\n'
+        self.write('build/p/CMakeCache.txt', cache % ('', self.root))
+        self.record()
+        self.write('build/p/CMakeCache.txt', cache % ('', '/elsewhere'))
+        self.assertIsNotNone(self.passed())
+        self.write('build/p/CMakeCache.txt', cache % ('-O0', self.root))
+        self.assertIsNone(self.passed())
+        os.remove(self.root + '/build/p/CMakeCache.txt')
+        self.assertIsNone(self.passed())
+
+    def test_a_pass_in_another_checkout_counts_while_its_files_are_the_same(self):
+        self.write('build/p/CMakeCache.txt', 'VTR_ROOT:PATH=%s/x\n' % self.root)
+        other = self.root + '-other'
+        self.addCleanup(shutil.rmtree, other, True)
+        shutil.copytree(self.root, other)
+        self.write('build/p/CMakeCache.txt', 'VTR_ROOT:PATH=%s/x\n' % other)
+        os.replace(self.root + '/build/p/CMakeCache.txt', other + '/build/p/CMakeCache.txt')
+        self.write('build/p/CMakeCache.txt', 'VTR_ROOT:PATH=%s/x\n' % self.root)
+        there = gate_record.Tree(other, {'a': A, 'b': B, 'c': C, 's': S})
+        gate_record.record(there, 'a', A, {'tests p': {B}, 'standalone': {B}}, there, self.NOW,
+                           {'tests p': ['a_test', 'late'], 'standalone': ['a_test']})
+
+        def gated(wanted=None, later=10, env=()):
+            return gate_record.gated(self.tree(), wanted or {'p': {'a_test', 'x'}},
+                                     [self.root, other], self.NOW + later, dict(env))
+        self.assertEqual(gated(), {'p': {'a_test': other}})
+        self.assertEqual(gated({'q': {'a_test'}}), {})
+        self.assertEqual(gated(env={'CI': 'true'}), {})
+        self.assertEqual(gated(later=gate_record.A_WEEK), {})
+        self.write(B + '/include/b.hpp', '// changed\n')
+        self.assertEqual(gated(), {})
 
     def test_every_step_must_have_passed(self):
         self.record()

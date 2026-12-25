@@ -543,7 +543,8 @@ class Memory:
                                             'standalone' else 'vtr/%s/all' % name)
             except (proven.Unreadable, ValueError, KeyError):
                 pass  # what it was built from cannot be told, so it runs again
-        gate_record.record(tree, name, self.dirs[name], steps, self.start)
+        gate_record.record(tree, name, self.dirs[name], steps, self.start,
+                           tests={step: ran for step, (_, _, ran) in built.items()})
 
 
 # The presets a gate falls back on, for a component with no test on its usual ones.
