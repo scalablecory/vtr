@@ -79,6 +79,7 @@ unavoidable.
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/linux/x509-linux` | `vtr::x509-linux` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
+| `hal/windows/dns-windows` | `vtr::dns-windows` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
 | `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |

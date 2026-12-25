@@ -55,8 +55,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     __builtin_trap();
   for (std::size_t i = 0; i < list.size(); ++i) {
     const vtr::dns::host_text whole = list.complete("printer", i);
-    if (whole.c_str() && (!whole.view().starts_with("printer.") ||
-                          !whole.view().ends_with(list[i]) || !list.covers(whole.view())))
+    if (whole.c_str() &&
+        (!whole.view().starts_with("printer.") || !whole.view().ends_with(list[i])))
       __builtin_trap();
   }
   return 0;

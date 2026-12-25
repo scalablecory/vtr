@@ -7,11 +7,8 @@
 #endif
 #include <windows.h>
 
-#include <algorithm>
 #include <array>
-#include <span>
 #include <utility>
-#include <vtr/dns/search_list.hpp>
 #include <vtr/io/address.hpp>
 
 namespace vtr::dns {
@@ -154,10 +151,7 @@ void system_resolver::read_hosts_again() {
 
 void system_resolver::take(const iphelper::name_settings& now) noexcept {
   set_servers(now.servers);
-  std::array<std::string_view, search_list::most> suffixes;
-  const std::size_t count = std::min(now.suffixes.size(), suffixes.size());
-  std::ranges::copy_n(now.suffixes.begin(), static_cast<std::ptrdiff_t>(count), suffixes.begin());
-  set_search(std::span<const std::string_view>(suffixes).first(count));
+  set_search(now.suffixes);
 }
 
 vtr::task<system_result> system_resolver::look_up(host_text host, std::uint16_t type,

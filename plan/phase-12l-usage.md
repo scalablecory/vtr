@@ -530,7 +530,8 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
       `net-config`.
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
-        `dns-linux`, an informed demo.
+        `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
+        from `dns-windows`' guide yet.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:

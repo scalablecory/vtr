@@ -968,8 +968,14 @@ and is not changed, so nothing that is new here is used by an image yet.
         (`hal/linux/uring/include/vtr/uring/net.hpp`) is a coroutine that takes no
         allocator.
       - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
-      - "search lists and the options of" breaks 4: wanted the `search` line in
-        `system_resolver`, for a name without a dot.
+      - [x] The `search` line in `system_resolver`, for a name without a dot; `resolver` and
+        `net::resolver` complete none, and the guide's table says so (2026-12-24;
+        `dns_linux_search_test`, `dns_search_test`).
+      - [x] A server that no query can be sent to costs a lookup no time under `silent_last`;
+        it took 2 s, an IPv6 server on a machine without IPv6 for one (2026-12-24;
+        `dns_order_test`).
+      - [x] One base for `net::resolver` and the two `system_resolver`s:
+        `dns::machine_resolver` and `dns::searching_resolver` (2026-12-24).
       - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
@@ -2301,6 +2307,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       doorbell, and a test in which the network changes.
       Target example: examples/iphelper_target.cpp (new): a responder that follows the
       machine from one network to the next, name servers included.
+      - [x] `read_name_settings`: the servers of all adapters, IPv6 ones too, and the suffixes
+        in Windows' order (2026-12-24, for `dns-windows`; `iphelper_test`).
       - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
@@ -2374,14 +2382,36 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a bare name is completed as
-      the rest of the system completes it. New with batch 5 (0248 item 10).
-      Target example: `hal/linux/dns-linux/examples/host.cpp` as it is, given `printer`.
-      - "`search` and `domain` lines" breaks 4: wanted the search list, for a name without a
-        dot.
-      - "It needs a kernel with IPv6" breaks 4: wanted IPv4 sockets where there are none for
-        IPv6, as in some containers.
-      - [ ] Not tested: a kernel without IPv6.
+- [ ] `dns-windows` ([guide](../hal/windows/dns-windows/USAGE.md)): Windows' own rules for
+      single domains, too. New with batch 5 (0248 item 10).
+      Target example: `hal/windows/dns-windows/examples/dns_windows_host.cpp` as it is, given
+      a name that only the VPN's servers know.
+      - [x] The object, with the servers and suffixes of the adapters that are up
+        (`iphelper::read_name_settings`), the hosts file and `localhost` (2026-12-24;
+        `dns_windows_test`, and by hand names of the Internet on Windows 11).
+      - "It does not know the rules for single domains" breaks 4: wanted the policy table
+        read, and each name asked of the servers that it says.
+      - "Questions go out as they are" breaks 4: wanted a word when Windows is set to encrypt
+        them, or encryption here too.
+      - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
+        network a test may change.
+      - [ ] Numbers from a quiet machine: `dns_windows_bench`.
+      - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
+        code.
+      - Holds 1: a line to make, and one for a lookup.
+      - Holds 2: each outcome has a text, and a file that cannot be read an exception that
+        names it.
+      - Holds 3: other settings and another hosts file are an argument, and on Linux the
+        object has the same calls.
+- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a name with a dot is completed
+      where the program asks for it. New with batch 5 (0248 item 10).
+      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+      - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
+      - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
+        `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
+        network namespace).
+      - "The `options` of resolv.conf" breaks 4: wanted `ndots`, for who asks for it.
+      - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [ ] Numbers from a quiet machine: `dns_linux_bench`.
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that

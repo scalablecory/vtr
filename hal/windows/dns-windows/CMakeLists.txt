@@ -11,5 +11,8 @@ vtr_example(NAME dns_windows_host SOURCES examples/dns_windows_host.cpp
   DEPS dns-windows random-windows
   ARGS localhost 192.0.2.7 nowhere.invalid grinder.local
   OUTPUT examples/dns_windows_host.out)
+vtr_example(NAME dns_windows_knock SOURCES examples/dns_windows_knock.cpp
+  DEPS dns-windows random-windows
+  OUTPUT examples/dns_windows_knock.out)
 vtr_benchmark(NAME dns_windows_bench SOURCES benchmarks/dns_windows_bench.cpp
   DEPS dns-windows random-windows)

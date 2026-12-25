@@ -9,8 +9,8 @@
 // `localhost` and the names under it, which are this machine; the hosts file; then the
 // servers, with dns::resolver's memory. A name without a dot is completed from the `search`
 // line, and `found.full_name()` says which name it was (searching_resolver.hpp). A name under
-// .local is refused with `local_name`, unless the search line has its domain, and one under
-// .invalid or .onion does not exist (hosts.hpp).
+// .local is refused with `local_name`, and one under .invalid or .onion does not exist
+// (hosts.hpp).
 //
 // Both files are read when the object is made. A lookup looks at most once a second whether
 // they are still the same, by their time, size and number, and reads what is new: short system

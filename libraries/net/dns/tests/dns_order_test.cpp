@@ -144,6 +144,9 @@ TEST_CASE("dns order: a server that fails is not a silent one: its reply is ther
   for (const char* name : office::names)
     CHECK_EQ(t.say(name), "found, 0 s");
   CHECK_EQ(t.queries(), "4 4 0");
+  t.scripts[1].mode = reply::server_failure;
+  CHECK_EQ(t.resolve("inside.test").code, dns::status::server_failure);
+  CHECK(t.took_ms < 1000);
 }
 
 TEST_CASE("dns order: two questions without a reply make a server silent only when they follow "

@@ -1,4 +1,5 @@
-"""Runs host (the command given) in dns's small network, with a printer in /etc/hosts; then
+"""Runs host (the command given) in dns's small network, with a printer in /etc/hosts and
+example.com as the search domain; then
 with a first name server that is dead, and says how long that took in whole seconds."""
 import pathlib
 import sys
@@ -14,7 +15,8 @@ enter({
     'shop.example.com': [(A, '192.0.2.30')],
 })
 put_file('/etc/hosts', '127.0.0.1 localhost\n192.0.2.77 printer.office printer\n')
-run('localhost', 'printer', 'www.example.com', 'nowhere.example.com', 'grinder.local')
+put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\nsearch example.com\n')
+run('localhost', 'printer', 'shop', 'www.example.com', 'nowhere.example.com', 'grinder.local')
 
 put_file('/etc/resolv.conf', 'nameserver 127.0.0.9\nnameserver 127.0.0.1\n')
 for names in (['www.example.com'], ['www.example.com', 'mail.example.com'],

@@ -9,7 +9,6 @@
 
 #include <array>
 #include <cstddef>
-#include <span>
 #include <string_view>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/hosts.hpp>
@@ -22,9 +21,9 @@ class search_list {
 public:
   static constexpr std::size_t most = 6;
 
-  // Takes these in place of those it has. One that is no domain's name, or is there already,
-  // is left out, and so are those past `most`.
-  void set(std::span<const std::string_view> suffixes) noexcept {
+  // Takes these, a range of texts, in place of those it has. One that is no domain's name, or
+  // is there already, is left out, and so are those past `most`.
+  void set(const auto& suffixes) noexcept {
     count_ = 0;
     for (const std::string_view each : suffixes) {
       const host_text copy(detail::without_root(each));
@@ -47,14 +46,6 @@ public:
   // `host` with suffix number `at`; c_str() is null when that is too long for a name.
   [[nodiscard]] host_text complete(std::string_view host, std::size_t at) const noexcept {
     return {host, suffixes_[at].view()};
-  }
-  // Whether `host` is one of the suffixes or a name under one: a name of this machine's own
-  // network.
-  [[nodiscard]] bool covers(std::string_view host) const noexcept {
-    for (std::size_t i = 0; i < count_; ++i)
-      if (detail::is_under(host, suffixes_[i].view()))
-        return true;
-    return false;
   }
 
 private:

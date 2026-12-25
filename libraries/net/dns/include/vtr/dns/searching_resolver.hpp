@@ -14,9 +14,8 @@
 // `printer` are never those of two machines. So does a failure: with a server that is silent,
 // `printer` would else be another domain's printer for as long.
 //
-// A name under .local is asked for on the local network and of no server (RFC 6762 22.1),
-// unless it is in the machine's own domain: whoever set the search list to corp.local has
-// servers that know it.
+// A name under .local is asked for on the local network and of no server (RFC 6762 22.1). So a
+// suffix under .local finds what the hosts file has, and is passed over otherwise.
 #pragma once
 
 #include <array>
@@ -110,7 +109,7 @@ protected:
         now[count++] = server;
     this->take_servers(std::span<const io::ipv6_endpoint>(now).first(count));
   }
-  void set_search(std::span<const std::string_view> suffixes) noexcept { search_.set(suffixes); }
+  void set_search(const auto& suffixes) noexcept { search_.set(suffixes); }
 
   // The lookup, for `self.look_up`.
   template <class Self>
@@ -118,7 +117,7 @@ protected:
                                              io::cancel_token stop) {
     const typename base::counted under_way(self);
     self.look_again();
-    if (const auto here = self.known_or_own(host, type, self.hosts_text()))
+    if (const auto here = self.known(host, type, self.hosts_text()))
       co_return system_result(*here, host);
     const bool complete = search_list::completes(host.view());
     // The list may be another one after an answer was waited for: it goes on with that one.
@@ -128,12 +127,12 @@ protected:
       if (!wanted.c_str() && !last)
         continue; // too long with this suffix
       result found;
-      const auto here = last ? std::nullopt : self.known_or_own(wanted, type, self.hosts_text());
+      const auto here = last ? std::nullopt : self.known(wanted, type, self.hosts_text());
       if (here)
         found = *here;
       else
         found = co_await self.ask(wanted, type, stop);
-      if (last || found.code != status::no_such_name)
+      if (last || (found.code != status::no_such_name && found.code != status::local_name))
         co_return system_result(found, wanted);
     }
   }
@@ -141,16 +140,6 @@ protected:
   system_files_stats files_stats_; // counted by who derives from it
 
 private:
-  // `known`, but for a name of the machine's own domain under .local, which a server is asked
-  // for.
-  [[nodiscard]] std::optional<result> known_or_own(const host_text& host, std::uint16_t type,
-                                                   std::string_view hosts) const noexcept {
-    auto here = this->known(host, type, hosts);
-    if (here && here->code == status::local_name && search_.covers(host.view()))
-      here.reset();
-    return here;
-  }
-
   search_list search_;
 };
 

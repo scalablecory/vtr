@@ -7,5 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: `dns::system_resolver` (decision 0248), names to addresses with this
   system's name servers and hosts file, with a usage guide (`USAGE.md`) and the programs
   `host` and `knock`, whose output is checked.
-- Known hazards (README): It needs a kernel with IPv6; A slow `/etc` stops the loop; An
-  answer is not proof; A file that is written in place can be read half.
+- A name without a dot is completed from the `search` or `domain` line, and
+  `system_result::full_name()` says which name was found.
+- Without IPv6 the sockets are IPv4 ones, and IPv6 servers are left out. The constructor
+  threw there.
+- Moved to `dns`, under the same names: `files_error.hpp` and `system_files_stats`, which
+  `dns-windows` has too.
+- Known hazards (README): Whether there is IPv6 is found out once; A slow `/etc` stops the
+  loop; An answer is not proof; A file that is written in place can be read half.

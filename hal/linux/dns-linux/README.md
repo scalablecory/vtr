@@ -12,14 +12,17 @@ Kept out of `dns` so that portable library stays free of OS headers.
 
 - Asks the servers of `/etc/resolv.conf`, over UDP and, for an answer that is cut short,
   over TCP. A server that is dead is asked last for five minutes.
+- Completes a name without a dot from the file's `search` or `domain` line, and says which
+  name was found.
 - Knows the names of `/etc/hosts`, and `localhost`. Names under `.local`, `.invalid` and
   `.onion` go to no server.
 - Sees within a second that one of the files is another, and `reload` reads them at once.
+- Works without IPv6 too, with IPv4 sockets.
 
-API: `vtr/dns/system_resolver.hpp` (`system_resolver`, `system_files`,
-`system_files_stats`), `vtr/dns/files_error.hpp` (`files_error`). The outcomes are `dns`'s
-(`result`, `status`, `family`), and `dns::connector` takes the object as its resolver.
-[USAGE.md](USAGE.md) shows it in use.
+API: `vtr/dns/system_resolver.hpp` (`system_resolver`, `system_files`). What it shares
+with `dns-windows`, which has the same object for Windows, is in `dns`: `system_result`,
+`system_files_stats` and the calls (`vtr/dns/searching_resolver.hpp`), and `files_error`.
+`dns::connector` takes the object as its resolver. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the files are the system's own; their readers and the parser of the servers' answers are `dns`'s, fuzzed there)
 Footprint gate: `dns-linux_footprint`
@@ -27,8 +30,8 @@ Footprint gate: `dns-linux_footprint`
 ## Files
 
 - `include/vtr/dns/system_resolver.hpp`: the object.
-- `include/vtr/dns/files_error.hpp`: what keeps it from being made.
-- `src/system_resolver.cpp`: the files, and a lookup's way through what it knows.
+- `src/system_resolver.cpp`: the two files, when they are read and kept.
+- `tests/lab.hpp`: two scripted servers in a network namespace, for the tests.
 
 ## Ownership, cancellation, allocation
 
@@ -53,17 +56,23 @@ How a lookup ended is a value, `result::code`. What is thrown:
   for a file that is there and cannot be read, `out_of_space` (`too_large`),
   `std::bad_alloc`. After a throw from `reload` the old answers stay. The constructor also
   throws `io_failure` (`no_chance`) for a source of chance that gives nothing, and what
-  `uring` throws when no IPv6 socket can be opened.
+  `uring` throws when neither an IPv6 nor an IPv4 socket can be opened. Where the machine
+  is only short of descriptors or memory, that is not taken for a lack of IPv6.
 - `resolve`: `out_of_space` for a coroutine frame, and `std::bad_alloc` when there is a
   new hosts file and no memory for it.
 
 ## Limits and frames
 
-- 3 servers, 4 addresses of a name and 8 remembered answers, as `dns` has them. Without a
-  `nameserver` line the server is 127.0.0.1 (resolv.conf(5)).
+- 3 servers, 6 search domains, 4 addresses of a name and 8 remembered answers, as `dns`
+  has them. Without a `nameserver` line the server is 127.0.0.1 (resolv.conf(5)). The last
+  `search` or `domain` line counts.
+- A name without a dot is a question for each search domain that does not have it. Only
+  "there is no such name" leads on to the next: a failure ends the search, and so does a
+  name without an address of the kind asked for, so that the two addresses of `printer`
+  are of one machine.
 - Each file up to `system_resolver::max_file`, 8 MiB. The hosts file is searched from its
   start for each lookup.
-- The object is 3728 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
+- The object is 5296 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
   bytes, one for each lookup that waits for a server. An answer over TCP has to fit into
   one.
 - Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 3.5
@@ -72,8 +81,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Known hazards
 
-- **It needs a kernel with IPv6.** Its sockets are IPv6 ones, which reach IPv4 servers
-  too. Where they cannot be opened the constructor throws.
+- **Whether there is IPv6 is found out once,** when the object is made. Where IPv6 comes
+  later, a program that wants its servers makes a new one.
 - **A slow `/etc` stops the loop.** The files are read with blocking calls. It matters
   when they are on a network drive or large.
 - **An answer is not proof**, as for `dns`: let TLS tell who is there.
@@ -83,8 +92,10 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Not supported
 
-- `search` and `domain` lines, so a bare `printer` is asked for as it is, and the
-  `options` of resolv.conf.
+- The `options` of resolv.conf, `ndots` among them: a name with a dot is never completed
+  (RFC 1535). The variables `LOCALDOMAIN` and `RES_OPTIONS`, and a search domain from the
+  machine's own name where the file has none.
+- A company's domain under `.local`: its servers are not asked (RFC 6762 22.1).
 - `/etc/nsswitch.conf` and what it names: LDAP, mDNS, a container's own names.
 - A server with a link-local IPv6 address (`fe80::1%eth0`), which is skipped.
 - What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
@@ -95,10 +106,16 @@ How a lookup ended is a value, `result::code`. What is thrown:
   on kernel sockets: which source answers which name; files that change, vanish, cannot be
   read or are too long; a dead first server; the limit and the token; TCP;
   `dns::connector`; an object that goes before its lookup.
+- `dns_linux_search_test` (10 cases), in the same network: which names the servers are
+  asked for, in which order, and what ends the search.
+- `dns_linux_family_test` (7 cases): a process whose kernel refuses IPv6 sockets (a
+  seccomp filter), a network with IPv6 switched off, neither family, and the sockets of
+  either.
 - `host_runs`: the guide's program, with a hosts file, and with a dead first server.
 - `knock_runs`: a connect to a name of the hosts file, and to one of the server's.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a kernel without IPv6, and a read that a signal interrupts.
+- **Not tested**: a kernel built without IPv6 (the filter stands for one), and a read that
+  a signal interrupts.
 
 ## Benchmarks
 

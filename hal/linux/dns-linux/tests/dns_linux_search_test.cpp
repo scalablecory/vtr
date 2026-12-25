@@ -92,16 +92,17 @@ TEST_CASE("dns linux: the hosts file knows a short name before any suffix, and a
   CHECK_EQ(t.say_whole(asked, "localhost"), "localhost: 127.0.0.1");
 }
 
-TEST_CASE("dns linux: names of this network's own domain under .local go to its servers, and other "
-          "ones do not") {
-  lab t("", "nameserver 127.0.0.1\ndomain corp.local\n");
+TEST_CASE("dns linux: a suffix under .local finds what the hosts file has, and no server hears of "
+          "it") {
+  lab t("192.0.2.78 scanner.corp.local\n", "nameserver 127.0.0.1\nsearch corp.local lab.example\n");
   t.scripts[0].hosts[1] = {"printer.corp.local", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"printer.lab.example", found_at(2), 300};
   dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
-  CHECK_EQ(t.say_whole(asked, "printer"), "printer.corp.local: 192.0.2.1");
-  CHECK_EQ(t.say_whole(asked, "printer.corp.local"), "printer.corp.local: 192.0.2.1");
-  const unsigned before = t.scripts[0].queries;
-  CHECK_EQ(t.resolve(asked, "grinder.local").code, status::local_name);
-  CHECK_EQ(t.scripts[0].queries, before);
+  CHECK_EQ(t.say_whole(asked, "scanner"), "scanner.corp.local: 192.0.2.78");
+  CHECK_EQ(t.resolve(asked, "printer.corp.local").code, status::local_name);
+  CHECK_EQ(t.scripts[0].queries, 0u);
+  CHECK_EQ(t.say_whole(asked, "printer"), "printer.lab.example: 192.0.2.2");
+  CHECK_EQ(t.scripts[0].queries, 1u);
 }
 
 TEST_CASE("dns linux: a suffix that makes the name too long is passed over") {

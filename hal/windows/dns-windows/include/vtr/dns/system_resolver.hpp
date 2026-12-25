@@ -9,8 +9,8 @@
 // `localhost` and the names under it, which are this machine; the hosts file; then the
 // servers, with dns::resolver's memory. A name without a dot is completed with the system's
 // suffixes, and `found.full_name()` says which name it was (searching_resolver.hpp). A name
-// under .local is refused with `local_name`, unless a suffix has its domain, and one under
-// .invalid or .onion does not exist (hosts.hpp).
+// under .local is refused with `local_name`, and one under .invalid or .onion does not exist
+// (hosts.hpp).
 //
 // It does not go through Windows' own lookup, the DNS Client service, and so knows neither its
 // memory nor its rules for single domains, which a VPN may set, and asks nobody on the local

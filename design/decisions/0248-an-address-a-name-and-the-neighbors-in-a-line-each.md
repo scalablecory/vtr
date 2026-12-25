@@ -3,9 +3,10 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (batch 5)
-- Governs: `hal/linux/dns-linux/`, `libraries/io/async-io/`, `libraries/net/dhcp/`,
-  `libraries/net/dhcp6/`, `libraries/net/dns/`, `libraries/net/linklocal/`,
-  `libraries/net/mdns/`, `libraries/net/net-config/`, `libraries/net/net-config-testing/`,
+- Governs: `hal/linux/dns-linux/`, `hal/windows/dns-windows/`, `hal/windows/iphelper/`,
+  `libraries/io/async-io/`, `libraries/net/dhcp/`, `libraries/net/dhcp6/`,
+  `libraries/net/dns/`, `libraries/net/linklocal/`, `libraries/net/mdns/`,
+  `libraries/net/net-config/`, `libraries/net/net-config-testing/`,
   `libraries/net/netstack/`
 
 ## Context
@@ -154,6 +155,42 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   calls that block the loop, as glibc's lookups do, and is as slow as the disk where
   `/etc` is not in memory. A file that can no longer be read leaves the old answers and is
   counted. `reload()` does the same at once, and throws.
+  - **A name without a dot is completed,** because this object says that it sees names as
+    the machine sees them, and `printer` works in every other program there. The suffixes
+    of the last `search` or `domain` line are tried in order, six at most, in the hosts
+    file and at the servers, and then the name as it is: the DNS of a Docker network knows
+    its containers by bare names. Only "no such name" leads on to the next. A failure ends
+    the search, or a server that is down for a moment would make `printer` another
+    machine. `system_result::full_name()` says which name was found, and owns its bytes.
+  - **A name with a dot never is,** and a dot at the end means the whole name. Otherwise
+    `www.bank.example` is asked for under the company's suffix too, and whoever has that
+    name can answer (RFC 1535). So `options ndots`, on which Kubernetes counts, is not
+    read, and `db.shop` is not found there. `dns::resolver` and `net::resolver` complete
+    nothing: they have no list, and a program that is told of servers has not said that it
+    wants its short names sent about.
+  - **A suffix under `.local` finds only what the hosts file has.** Many companies have
+    `corp.local` and servers that know it, and systemd-resolved asks them. RFC 6762 22.1
+    says that a resolver should not, without such an exception, and what we send does not
+    deviate from an RFC. So `printer` is not found there. Whoever needs that network takes
+    `dns::resolver`, whose caller decides about `.local`.
+  - **Without IPv6** the sockets are IPv4 ones, and IPv6 servers are left out. The object
+    finds that out once, when it is made: only "this kind of address does not exist here"
+    counts, and too few descriptors do not.
+  - **`dns-windows`** has the same object for Windows, with the port in the ring's place.
+    Its servers are those of all adapters that are up, by `GetAdaptersAddresses`, as
+    `GetNetworkParams` knows IPv4 alone. Its suffixes are the machine-wide list where
+    there is one, by policy or by hand, and it replaces the others. Else they are the
+    machine's own domain, and then for each adapter, the one with the lowest metric first,
+    the suffix that its network gave and its own list. An adapter with servers and no
+    suffix adds its servers. It asks for all this again when Windows says that the
+    network changed, and every ten seconds, as a suffix can change without such news. No
+    server at all is `no_servers`, because nothing answers at 127.0.0.1 there as on Linux.
+    It does not go through Windows' DNS Client service, and so knows nothing of a VPN's
+    servers for single domains, encrypted questions and the names of the local network.
+  - **One base:** `net::resolver` and the two share `dns::machine_resolver`: the resolver
+    with its sockets and buffers, the calls, the count of lookups. The two share
+    `dns::searching_resolver` over it, which has the order above. Each says only where its
+    servers, suffixes and hosts come from.
 - **11. A silent server is asked last.** It is an option of the resolver's type, which
   `system_resolver` and `net::resolver` have, and one without it has none of its fields.
   The order is the program's otherwise, because a company's first server knows names that
@@ -167,7 +204,12 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
     are given to the program, and not remembered. If the earlier one has missed only one
     question, it is asked once more first. So one lost packet does not make `intranet`
     unknown, and two do so only for the lookup that they hit;
-  - when all are silent, the order is the program's.
+  - when all are silent, the order is the program's;
+  - a server that no query can be sent to, for want of a way there, costs no time: the next
+    one is asked at once. It is not silent, so its place is its own as soon as there is a
+    way. A round of which no query could leave takes its time all the same, 6 s for a
+    lookup whatever the number of servers, so that a program without a network does not
+    ask in a circle.
 - **12. `net::resolver`** follows the servers that came with an address:
   `net::resolver lookup(machine, loop, {.seed = secret}, four, six)`, with one address
   object or two. Before each lookup it compares their `name_servers` with those that it
@@ -239,7 +281,7 @@ their size is part of its frame:
 | `machine_name` | 1,720 (1,536), and 2,992 (2,760) with a service: the responder is 1,328 or 2,560 | the same |
 | `service_browser` | 464 (432): the type's name, the questions' times. A lone one has its socket too: 704 (576) | about 450 for each service found, from the frame pool |
 | `net::resolver` | 3,440, and 3,512 with IPv6: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
-| `system_resolver` | 3,728 | the same, and the two files' text |
+| `system_resolver` | 5,296, and 5,272 on Windows: 1,500 of it for the suffixes | the same, and the files' text |
 
 All are measured on x86-64, and all but the two resolvers on `qemu-cortex-m`. The addresses
 are a third larger than was estimated: the copy of the host name, the two copies of the
@@ -319,12 +361,12 @@ Nothing here needs these. Each is better with them.
 
 | | why |
 |---|---|
-| `dns-windows` | the same for Windows, by `GetNetworkParams` and its hosts file. The next one, once `dns-linux` has shown the shape |
 | the texts of a service (TXT) in the browser | up to 1,300 bytes each. When a program needs a path or a model |
 | services over IPv6 alone | the table has room for one IPv4 address. A dual-stack one when `machine_name` gets the IPv6 socket |
 | stored leases for `dhcp6` | a feature of the client, not of this shape |
 | one question for equal lookups at the same time | a security item of phase 11d |
-| search lists | they send a name to more servers than the program thinks |
+| `options ndots` | it sends whole names to more servers than the program thinks (item 10). If a program for Kubernetes asks for it, as a choice of the program |
+| Windows' rules for single domains (the policy table) | when somebody's VPN needs them: they are in the registry, or `DnsQueryEx` follows them |
 
 ### Order
 
@@ -364,6 +406,12 @@ Built and measured:
 - a lookup with a dead first server, three times: 2 s, 2 s and then none (`dns_order_test`,
   and on Linux the example `host`). One lost packet, and a name that only the first server
   knows: `dns_order_test`;
+- without IPv6: a process that may open no IPv6 socket (a seccomp filter), and a network
+  namespace with IPv6 switched off (`dns_linux_family_test`). A kernel built without it was
+  not at hand;
+- `dns-windows` on Windows 11 with its own settings: names of the Internet were found.
+  Windows' first server, over IPv6, answered nobody, Windows' own tools neither, and cost
+  two lookups 2 s each and later ones nothing. The committed tests ask scripted servers;
 - a flood of invented services: at most six questions a second (`mdns_browse_test`).
   `mdns_browse_fuzz` and `dns_hosts_fuzz` are the two new parsers' fuzz targets.
 

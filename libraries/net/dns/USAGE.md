@@ -11,14 +11,16 @@ not one itself.
 the resolver of this page is:
 
 - on Linux, `dns::system_resolver resolver(ring, loop, chance);` of
-  [dns-linux](../../../hal/linux/dns-linux/USAGE.md) asks whom your system asks, and knows
-  `/etc/hosts`;
+  [dns-linux](../../../hal/linux/dns-linux/USAGE.md) asks whom your system asks, completes
+  short names as it does, and knows `/etc/hosts`; on Windows it is the same object of
+  [dns-windows](../../../hal/windows/dns-windows/USAGE.md), with a port in place of the
+  ring;
 - on the native stack, `net::resolver names(machine, loop, {.seed = secret}, address);` of
   [net-config](../net-config/USAGE.md#ask-for-a-name-of-the-internet) asks the servers
   that came with the machine's address.
 
 Make a `dns::resolver` yourself, as here, when the servers, the sockets or the memory are
-yours to choose. What each of them knows, beside the C library with its usual settings:
+yours to choose. What each of them knows, beside Linux' C library with its usual settings:
 
 | | `getaddrinfo` | `system_resolver` | `net::resolver` | `dns::resolver` |
 |---|---|---|---|---|
@@ -26,7 +28,8 @@ yours to choose. What each of them knows, beside the C library with its usual se
 | A server that says nothing | is asked first each time | is asked last for 5 minutes | the same | is asked first, or last with `silent_last` |
 | `/etc/hosts` | yes | yes | there is none | no; `find_in_hosts` reads a text |
 | `localhost` | if `/etc/hosts` has it | yes | yes | asks a server |
-| A bare `printer` | tries the search domains | asks for `printer` | the same | the same |
+| A bare `printer` | tries the search domains, then `printer` | the same; `full_name()` says which it was | asks for `printer` alone | the same |
+| `printer.lab`, with a dot | tries it, then the search domains | asks for it alone | the same | the same |
 | The file's `options` | yes | no | there are none | `config` |
 | `grinder.local` | with a plugin, if installed | says `local_name`; ask [mdns](../mdns/USAGE.md) | the same; `machine_name::find` finds it | asks a server |
 | `.invalid`, `.onion` | asks a server | do not exist | do not exist | asks a server |
@@ -39,6 +42,26 @@ answers come in one packet, asks for anything but addresses, or asks a server wi
 link-local IPv6 address. So for a program on Linux desktops that must find every name that
 the user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other kinds of
 records c-ares.
+
+The two on the right never complete a name, because that sends it to more servers than the
+program thinks. Neither does any of the three complete one with a dot: `www.bank.example`
+would then be asked for as `www.bank.example.office.example` too, and whoever has that
+name could answer (RFC 1535). And in a company whose own domain ends in `.local`, only
+`dns::resolver` finds its names: the other two ask no server about `.local`.
+
+**On Windows** its own lookup is another program, the DNS Client service, and
+`system_resolver` does not go through it:
+
+| | Windows (`getaddrinfo`, `DnsQueryEx`) | `system_resolver` |
+|---|---|---|
+| Whom it asks | the servers of all adapters, the next ones after a second | the same servers, one after the other, 2 s each at first |
+| A name that a VPN or a company has servers for (the policy table) | asks those | asks the usual ones |
+| Encrypted questions (DNS over HTTPS) | where they are set up | never: they go out in plain text |
+| Suffixes for a bare `printer` | the list for all adapters if there is one, else the PC's domain and the adapters' | the same, 6 at most |
+| A PC of the local network, without a server | asks it (LLMNR, mDNS, NetBIOS) | no |
+| `grinder.local` | asks the local network | says `local_name`; ask [mdns](../mdns/USAGE.md) |
+| Remembers answers | for all programs | 8, for itself |
+| The hosts file | yes | yes |
 
 ## A first program
 
@@ -491,9 +514,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `connector.connect(host, port, vtr::time::seconds(10))`.
 - `struct test_network {` breaks 4: a test needs a network, and has to build it. Wanted:
   `dns::testing::network office;`.
-- "search lists and the options of" breaks 4: a bare `printer` is asked for as it is,
-  where the rest of the system tries `printer.office.example`. Wanted: `system_resolver`
-  reads the `search` line.
 - "merging concurrent identical lookups" breaks 3: coroutines that need the same name at
   the same time send a query each, and each query helps a forger. Wanted: the later ones
   wait for the first one's answer.

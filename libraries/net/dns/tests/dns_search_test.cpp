@@ -28,7 +28,7 @@ std::string suffixes_of(std::string_view text, std::size_t room = 6) {
 
 dns::search_list list_of(std::initializer_list<std::string_view> suffixes) {
   dns::search_list made;
-  made.set({suffixes.begin(), suffixes.size()});
+  made.set(suffixes);
   return made;
 }
 
@@ -91,14 +91,6 @@ TEST_CASE("dns search list: a completed name is as long as a host's name may be,
   CHECK(dns::host_text("", suffix).c_str() == nullptr);
   CHECK(dns::host_text("printer", "").c_str() == nullptr);
   CHECK_EQ(list_of({"a", "b.example"}).complete("printer", 1).view(), "printer.b.example");
-}
-
-TEST_CASE("dns search list: it covers its suffixes and the names under them, by whole labels") {
-  const auto list = list_of({"a", "corp.local"});
-  for (const char* own : {"corp.local", "x.corp.local", "X.CORP.LOCAL.", "b.a"})
-    CHECK(list.covers(own));
-  for (const char* other : {"local", "xcorp.local", "x.local", ""})
-    CHECK(!list.covers(other));
 }
 
 TEST_CASE("dns system_result: copied into a dns::result it loses the name alone") {

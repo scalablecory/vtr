@@ -1,7 +1,8 @@
 // Prints the addresses of the names on its command line, as this machine sees them: with its
-// name servers, its /etc/hosts and localhost.
+// name servers and search domains, its /etc/hosts and localhost.
 #include <cstdio>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/dns/system_resolver.hpp>
@@ -17,8 +18,9 @@ vtr::task<void> look_up(dns::system_resolver& resolver, std::span<char*> names) 
     const auto found = co_await resolver.resolve(name, dns::family::ipv4, vtr::time::seconds(4));
     if (found.code != dns::status::ok)
       std::printf("%s: %s\n", name.data(), describe(found.code));
+    const std::string whole(found.full_name()); // shop.example.com for shop
     for (std::size_t i = 0; i < found.count; ++i)
-      std::printf("%s has address %s\n", name.data(), io::text(found.v4(i)).c_str());
+      std::printf("%s has address %s\n", whole.c_str(), io::text(found.v4(i)).c_str());
   }
 }
 

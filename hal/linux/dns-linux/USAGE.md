@@ -3,12 +3,13 @@
 Your program runs on an event loop and has to reach `www.example.com`. `getaddrinfo` would
 find the address and hold up everything else until it has, for many seconds on a bad day.
 Here a lookup is one line with `co_await`, and the rest of your program goes on. It asks
-the servers that the system asks, and knows the names in `/etc/hosts`.
+the servers that the system asks, completes a bare `printer` with the system's search
+domains, and knows the names in `/etc/hosts`.
 
-**It is not all that `getaddrinfo` knows.** A bare `printer` is not completed with the
-search domains of `/etc/resolv.conf`, and what `/etc/nsswitch.conf` brings in, a company's
-directory for one, is not asked. The guide of [dns](../../../libraries/net/dns/USAGE.md)
-has a table of the differences. When a user must reach every name that their desktop
+**It is not all that `getaddrinfo` knows.** What `/etc/nsswitch.conf` brings in, a
+company's directory for one, is not asked, and the `options` of `/etc/resolv.conf` are not
+read. The guide of [dns](../../../libraries/net/dns/USAGE.md) has a table of the
+differences. When a user must reach every name that their desktop
 knows, call `getaddrinfo` in a thread.
 
 ## A first program
@@ -18,9 +19,10 @@ The addresses of the names on the command line:
 <!-- example: examples/host.cpp -->
 ```cpp
 // Prints the addresses of the names on its command line, as this machine sees them: with its
-// name servers, its /etc/hosts and localhost.
+// name servers and search domains, its /etc/hosts and localhost.
 #include <cstdio>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/dns/system_resolver.hpp>
@@ -36,8 +38,9 @@ vtr::task<void> look_up(dns::system_resolver& resolver, std::span<char*> names) 
     const auto found = co_await resolver.resolve(name, dns::family::ipv4, vtr::time::seconds(4));
     if (found.code != dns::status::ok)
       std::printf("%s: %s\n", name.data(), describe(found.code));
+    const std::string whole(found.full_name()); // shop.example.com for shop
     for (std::size_t i = 0; i < found.count; ++i)
-      std::printf("%s has address %s\n", name.data(), io::text(found.v4(i)).c_str());
+      std::printf("%s has address %s\n", whole.c_str(), io::text(found.v4(i)).c_str());
   }
 }
 
@@ -56,14 +59,15 @@ int main(int argc, char** argv) try {
 }
 ```
 
-It runs here with a printer in the hosts file, and then three times with a first name
-server that is dead:
+It runs here with a printer in the hosts file and `example.com` as the search domain, and
+then three times with a first name server that is dead:
 
 <!-- output: examples/host.out -->
 ```text
-$ host localhost printer www.example.com nowhere.example.com grinder.local
+$ host localhost printer shop www.example.com nowhere.example.com grinder.local
 localhost has address 127.0.0.1
 printer has address 192.0.2.77
+shop.example.com has address 192.0.2.30
 www.example.com has address 192.0.2.10
 nowhere.example.com: there is no such name
 grinder.local: names under .local are asked for on the local network (mdns), not of a server
@@ -81,6 +85,10 @@ shop.example.com has address 192.0.2.30
 (4 s)
 ```
 
+- **`full_name()` says which name was found:** `shop` is `shop.example.com` here. A name
+  without a dot is tried with each search domain in turn, and then as it is, which finds
+  the other containers of a Docker network. A name with a dot is never completed, so in
+  Kubernetes write `db.shop.svc.cluster.local`, and not `db.shop`.
 - **`describe` has the words** for each way that a lookup can end. `resolve` throws only
   when there is no memory. For IPv6 ask for `dns::family::ipv6` and read `found.v6(i)`.
 - **The four seconds are your limit.** Without it a lookup ends when the servers have had
@@ -88,7 +96,6 @@ shop.example.com has address 192.0.2.30
   An `io::cancel_token` as the last argument gives a lookup up when you request it.
 - **A dead server costs two lookups two seconds each**, and the third nothing: it is asked
   last from then on, for five minutes.
-
 - **Keep the object for the whole program.** It serves all coroutines of its loop, and
   remembers eight answers for as long as their servers allow. Let it go when its lookups
   have ended: it stops the program with `lookups_ == 0` otherwise.
@@ -104,8 +111,8 @@ this library.
 
 ## Connect to a name
 
-Most programs want the address only to connect to it. A `dns::connector` takes the object as
-its resolver, and tries each address of the name:
+Most programs want the address only to connect to it. A `dns::connector` takes the object
+as its resolver, and tries each address of the name:
 
 <!-- example: examples/knock.cpp#knock -->
 ```cpp
@@ -136,20 +143,26 @@ no address was found for the name
 ```
 
 `made.stream` is the connection, for as long as `made` lives. An address is printed in its
-IPv6 form, because these sockets reach both families. `{}` is where a cancel token goes. More
-about it is in the guide of [dns](../../../libraries/net/dns/USAGE.md#connect-by-name).
+IPv6 form, because these sockets reach both families. `{}` is where a cancel token goes.
+More about it is in the guide of
+[dns](../../../libraries/net/dns/USAGE.md#connect-by-name).
+
+**In a container without IPv6** the lookups work as they are. `knock`'s own sockets do not
+where the kernel gives no IPv6 ones at all: there take
+`dns::either_family_streams(streams, streams4)`, with a second source of
+`tcp_stream_source`, in the place of `streams`.
 
 ## When it goes wrong
 
 - **It throws at the start:** one of the two files is there and cannot be read, or the
-  system has no IPv6 sockets, as some containers do not. `what()` says which.
+  system gives no sockets. `what()` says which.
 - **"no name server gave a usable answer in time"** means that the servers were silent, or
   your four seconds were over, or the network is down. `resolver.servers()` has those that
   it asks.
 - **"this machine has no socket or buffer free"** comes at once, so pause before you try
   again.
 - **A name that `ping` finds is not found here:** then the system knows it from elsewhere,
-  the search domains for one. Try the whole name.
+  or completes it although it has a dot (`options ndots`). Try the whole name.
 - **A new line in `/etc/hosts` has no effect:** `resolver.files_stats().failed` counts the
   times that a file could not be read again. The old answers stay then.
 
@@ -163,21 +176,20 @@ does, on a network inside the program.
 
 ## Know what it costs
 
-The object is under four kilobytes. A lookup that waits for a server takes about 3.5
-kilobytes for its coroutines and a buffer of 4; one that the hosts file answers takes no
-buffer. The hosts file stays in memory, and is searched from its start each time, so one
-with a hundred thousand lines against advertisements makes itself felt
+The object is a little over five kilobytes. A lookup that waits for a server takes about
+3.5 kilobytes for its coroutines and a buffer of 4; one that the hosts file answers takes
+no buffer. The hosts file stays in memory, and is searched from its start each time, so
+one with a hundred thousand lines against advertisements makes itself felt
 ([README](README.md#limits-and-frames)).
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Ready for a program that asks for whole names.
+Ready for a program whose names are in the DNS or in `/etc/hosts`.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "`search` and `domain` lines" breaks 4: people type `printer` and mean
-  `printer.office.example`. Wanted: the search list, for a name without a dot.
-- "It needs a kernel with IPv6" breaks 4: some containers have none. Wanted: IPv4 sockets
-  there.
+- "The `options` of resolv.conf" breaks 4: Kubernetes sets `ndots:5` and counts on it, so
+  `db.shop` is found there by every other program. Wanted: `ndots`, for who asks for it,
+  because it sends whole names to more servers than the program thinks.
