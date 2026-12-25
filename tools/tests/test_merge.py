@@ -290,8 +290,69 @@ class Start(Fixture):
 
     def test_no_such_branch_and_one_already_merged(self):
         self.assertEqual(self.run_it('start', 'nothing'), 2)
+        self.write('hand.md', 'an edit of the next merge\n')
         self.assertEqual(self.run_it('start', 'main'), 0)
+        self.assertIn('nothing to merge: HEAD holds main (', self.said)
         self.assertFalse(self.merging())
+
+
+class Commit(Fixture):
+    def start(self, files=None):
+        self.branch(files or {'new.txt': 'x\n'})
+        self.run_it('start', 'work')
+
+    def commit_it(self, text='work: a file', trailer=TRAILER):
+        with mock.patch.dict(os.environ, {'MERGE_TRAILER': trailer}):
+            return self.run_it('commit', text)
+
+    def refused(self, why):
+        self.assertEqual(self.commit_it(), 2, self.said)
+        self.assertIn('    ' + why, self.said)
+        self.assertTrue(self.merging())
+
+    def test_it_ends_the_merge_with_the_message_and_the_line(self):
+        self.start()
+        self.write('loose.txt', 'x\n')
+        self.assertEqual(self.commit_it(), 0, self.said)
+        self.assertEqual(self.git('log', '-1', '--format=%B'),
+                         'Merge work: a file\n\n' + TRAILER)
+        self.assertEqual(len(self.git('log', '-1', '--format=%P').split()), 2)
+        self.assertRegex(self.said, 'loose.txt\ncommitted [0-9a-f]+ Merge work: a file\n$')
+
+    def test_a_message_of_its_own_form_stays_and_the_option_wins(self):
+        self.start()
+        other = 'Co-Authored-By: X <x@y>'
+        self.assertEqual(self.run_it('commit', 'Merge it\n\nMore.', '--trailer', other), 0)
+        self.assertEqual(self.git('log', '-1', '--format=%B'), 'Merge it\n\nMore.\n\n' + other)
+
+    def test_without_the_line_it_refuses_unless_the_message_has_it(self):
+        self.start()
+        for trailer in ('', 'x', 'Signed-off-by: x'):
+            self.assertEqual(self.commit_it(trailer=trailer), 2)
+            self.assertIn('--trailer LINE, or set MERGE_TRAILER', self.said)
+        self.assertEqual(self.commit_it('Merge it\n\n' + TRAILER, ''), 0, self.said)
+        self.assertEqual(self.git('log', '-1', '--format=%B'), 'Merge it\n\n' + TRAILER)
+
+    def test_it_refuses_while_a_conflict_or_its_marker_stands(self):
+        self.write('hand.md', 'ours\n')
+        self.branch({'hand.md': 'theirs\n'})
+        self.commit('main moves')
+        self.assertEqual(self.run_it('start', 'work'), 1)
+        self.refused('still in conflict: hand.md')
+        self.assertNotIn('not added', self.said)
+        self.git('add', 'hand.md')
+        self.refused('hand.md:1: leftover conflict marker')
+        self.write('hand.md', 'both\n')
+        self.refused('changed and not added: hand.md')
+        self.git('add', 'hand.md')
+        self.assertEqual(self.commit_it(), 0, self.said)
+
+    def test_without_a_merge_or_a_message_it_refuses(self):
+        self.assertEqual(self.commit_it(), 2)
+        self.assertIn('no merge is under way', self.said)
+        self.start()
+        self.assertEqual(self.commit_it(' '), 2)
+        self.assertIn('the message is empty', self.said)
 
 
 class Check(Fixture):

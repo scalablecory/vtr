@@ -259,11 +259,11 @@ Verification names the file. Where a composition's spec holds a library's mutati
   test checks the state in which its input is cut.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
-- `--quiet` prints only what was not killed and the summary: use it for output an agent
-  reads. `--estimate` says how long a selection takes; `--indices` prints it without
-  running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs
-  what did not pass in the last run; `--show-output` prints a survivor's output. Exit 4
-  is a pass but for entries whose oracle skips on this machine.
+- `--quiet` prints what was not killed, the summary and a line a minute: use it for output
+  an agent reads. `--estimate` says how long a selection takes; `--indices` prints it
+  without running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed`
+  runs what did not pass in the last run; `--show-output` prints a survivor's output. Exit
+  4 is a pass but for entries whose oracle skips on this machine.
 - A run that would take over 10 minutes is refused (exit 2) with the command for a part
   that fits, and one that takes longer than it said stops there (exit 3); `--yes` lifts
   both.

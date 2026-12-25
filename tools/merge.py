@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Merges a worker's branch, in four steps, each a command of its own:
+"""Merges a worker's branch, in five steps, each a command of its own:
 
     tools/merge.py start BRANCH      merge without a commit; generated files are regenerated
     tools/merge.py check             the tree's checks, at the same time (about 30 s)
+    tools/merge.py commit "x: what it brings" [--trailer LINE]
     tools/merge.py tests [--run]     the tests of what differs from origin/main
     tools/merge.py push [COMMIT] [--dry-run]     to origin's main, never with force
 
@@ -14,12 +15,17 @@ generated block (GENERATED below) is settled by regenerating it, and one in a ra
 sides only took entries out by the entries that both kept (tools/merge_ratchet.py); any other stops
 the merge with its files named: resolve them, `git add` them, and give the same command again. It
 ends before the commit, for the edits that belong in it (plan/claims.md, the notes). BRANCH may be
-any commit, `origin/main` too.
+any commit, `origin/main` too; one that HEAD holds already is said and ends it, exit 0.
 
 `check` runs tools/commit_checks.py's checks on what differs from origin/main, and those a merge
 can break whatever changed: the board pages, the source checks, conflict markers, whitespace
 errors (not in fuzz corpora) and paths of your home directory in added lines. Run it before or
 after the commit: a pass counts for the files, not for the commit.
+
+`commit` ends the merge with the message given, after "Merge " unless it starts with that, and
+the Co-Authored-By line of --trailer or of the variable MERGE_TRAILER. It refuses while a file
+is in conflict, holds a conflict marker or has changes that were not added, and without such a
+line.
 
 `tests` turns each changed component into the word that `check.py test --like` takes, so that
 the tests of its users that carry its name run too, and prints the commands, a line for each
@@ -40,7 +46,9 @@ another `tests --run` in this checkout is building refuses.
 on top of it, committed or not. It refuses when origin/main (fetched first) is no ancestor, a
 new commit has no Co-Authored-By line, `check` has not passed on the files of the commit, or a
 test that `tests --run` started on its code failed or did not finish; and without COMMIT, when
-the tree is not clean. When no test ran at all it only says so.
+the tree is not clean. When no test ran at all it only says so. The tests' results are kept by
+the content of the code, so a commit of documents or mutation specs alone on top of a tested one
+needs `check` and no test again.
 
 An interrupted step leaves nothing to repair: give it again, or `git merge --abort`. The results
 are in build/merge/. Exit: 0 done, 1 something failed or needs a hand, 2 refused, nothing done."""
@@ -80,6 +88,8 @@ END = '<!-- end generated -->'
 BUILT = re.compile(r'(^|/)(build|__pycache__)/|\.profraw$')
 
 COAUTHOR = 'Co-Authored-By'
+# The variable with that line. No VTR_ name: those count as an input of every gate's record.
+TRAILER = 'MERGE_TRAILER'
 
 
 # -- start
@@ -194,6 +204,9 @@ def start(root, args):
               % under_way[:12])
         return REFUSED
     if not under_way:
+        if not git(root, 'merge-base', '--is-ancestor', commit, 'HEAD').returncode:
+            print('nothing to merge: HEAD holds %s (%s) already' % (args.branch, commit[:9]))
+            return 0
         directory = worktree_of(root, args.branch)
         if directory and os.path.realpath(directory) != os.path.realpath(root):
             loose, ignored = strays(directory)
@@ -217,7 +230,7 @@ def start(root, args):
                                   '--no-commit', commit)
         if not commit_of(root, 'MERGE_HEAD'):
             print(text.rstrip())
-            return 1 if failed else 0  # refused by git, or nothing to merge
+            return 1 if failed else 0  # refused by git
     others = settle(root)
     if others:
         print('[CONFLICT] resolve these, `git add` them, and give the same command again:')
@@ -228,8 +241,47 @@ def start(root, args):
         return 1
     files = out(root, 'diff', '--cached', '--name-only', 'HEAD').splitlines()
     print('merged %s without a commit: %d files. Next: edit what belongs in the merge '
-          '(plan/claims.md), `git add` it, tools/merge.py check, git commit -F FILE'
-          % (args.branch, len(files)))
+          '(plan/claims.md), `git add` it, tools/merge.py check, tools/merge.py commit "what it '
+          'brings"' % (args.branch, len(files)))
+    return 0
+
+
+# -- commit
+
+def commit_step(root, args):
+    text, trailer = args.message.strip(), args.trailer or os.environ.get(TRAILER) or ''
+    reasons = []
+    if not commit_of(root, 'MERGE_HEAD'):
+        reasons.append('no merge is under way: tools/merge.py start BRANCH')
+    if not text:
+        reasons.append('the message is empty')
+    said = re.compile('(?im)^%s: *\\S' % COAUTHOR)
+    if trailer and not said.match(trailer) or not trailer and not said.search(text):
+        reasons.append('no line "%s: ..." for the commit: give --trailer LINE, or set %s'
+                       % (COAUTHOR, TRAILER))
+    reasons += ['still in conflict: ' + f for f in unmerged(root)]
+    left = status(root)
+    # A file in conflict is said above.
+    reasons += ['changed and not added: ' + f for how, f in left
+                if how[1] != ' ' and how != '??' and 'U' not in how]
+    reasons += [line for line in git(root, 'diff', '--cached', '--check',
+                                     'HEAD').stdout.splitlines() if 'conflict marker' in line]
+    if reasons:
+        print('[REFUSED] not committed:')
+        say(reasons, 1000)
+        return REFUSED
+    loose = [f for how, f in left if how == '??']
+    if loose:
+        print('[note] not in the commit, for git does not track them:')
+        say(loose)
+    if not re.match(r'(?i)merge\b', text):
+        text = 'Merge ' + text
+    failed, said = to_the_end(root, 'commit', '-q', '-m', text,
+                              *(['--trailer', trailer] if trailer else []))
+    if failed:
+        print('[FAIL] git commit:\n' + said.rstrip())
+        return 1
+    print('committed ' + out(root, 'log', '-1', '--format=%h %s').strip())
     return 0
 
 
@@ -360,6 +412,9 @@ def main(argv=None, root=ROOT):
     p.add_argument('branch')
     p.add_argument('--stray-ok', action='store_true')
     sub.add_parser('check')
+    p = sub.add_parser('commit')
+    p.add_argument('message')
+    p.add_argument('--trailer', metavar='LINE', help='default: $' + TRAILER)
     p = sub.add_parser('tests')
     p.add_argument('-p', '--preset', default=merge_tests.PRESETS)
     p.add_argument('--words')
@@ -373,7 +428,7 @@ def main(argv=None, root=ROOT):
     sub.add_parser('look')
     a = ap.parse_args(argv)
     steps = {'start': start, 'check': check_step, 'tests': merge_tests.tests, 'push': push,
-             'look': lambda root, _: look(root)}
+             'commit': commit_step, 'look': lambda root, _: look(root)}
     try:
         return steps[a.step](os.path.abspath(a.root), a)
     except (RuntimeError, proven.Unreadable, cmake_tests.Unsupported) as e:
