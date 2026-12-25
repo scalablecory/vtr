@@ -365,5 +365,10 @@ its own check on QEMU.
 Item 4 was tried in a scratch file, 2026-12-24, with Clang 20 and GCC 14 at `-O2` for
 x86-64: `set(control::enable, true)` through a field that is a value has the same load,
 mask, or and store as the line written by hand, and one load more for the base address
-that the block holds. `set` of a write-1-to-clear or a read-only field is refused. No
-other item has been built.
+that the block holds. `set` of a write-1-to-clear or a read-only field is refused.
+
+What was built was compared with main without it, 2026-12-24. An image that uses none of
+it pays nothing: `hello_web` has 32 bytes of code less on `kvm-x86_64` and the same
+section sizes on `qemu-aarch64`, and `guides_nvme_demo` has 32 bytes less on
+`kvm-x86_64`. The restore and the reset below a bridge have run on the simulated bus
+only.

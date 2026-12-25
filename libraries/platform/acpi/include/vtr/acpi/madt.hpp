@@ -66,8 +66,8 @@ inline std::optional<interrupt_pin> interrupt_input(std::span<const std::byte> m
     if (address == 0 || first > global || (found && first <= nearest))
       continue;
     nearest = first;
-    found = interrupt_pin{address, static_cast<std::uint8_t>(std::min(global - first, 255u)),
-                          trigger == 3, polarity == 3};
+    const auto input = std::min<std::uint32_t>(global - first, 255);
+    found = interrupt_pin{address, static_cast<std::uint8_t>(input), trigger == 3, polarity == 3};
   }
   if (found && global - nearest >= 240) // the most inputs that an I/O APIC can have
     return std::nullopt;
