@@ -1,7 +1,8 @@
 // web::zoned_display on the UEFI host (<vtr/web/zoned_display.hpp>): the option's part holds
 // nothing; the event-log part (<vtr/web_host/host_log.hpp>) draws its display as the zoned
 // sink, which this header gives it (display_of): the firmware's framebuffer
-// (platform::display()), a back buffer of its size from the page heap, and canvas's paint
+// (platform::display()), a back buffer of its size and the sink itself from the page heap,
+// taken when the display opens, and canvas's paint
 // task beside the log's drain, with the status bar the text grid's status line would show.
 // Without a display, without room for the back buffer, or with a screen under
 // canvas::zoned_sink's minimum, the console alone shows the log and says why.
@@ -9,7 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <new>
 #include <span>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
@@ -60,8 +61,18 @@ public:
                       view->width, view->height);
       return nullptr;
     }
+    auto room = alloc::pages_provider::allocate(sizeof(sink_type), alignof(sink_type));
+    if (!room) {
+      alloc::pages_provider::deallocate(*memory, alignof(canvas::color));
+      platform::print("display: %ux%u, no zoned display (no memory for its sink)\n", view->width,
+                      view->height);
+      return nullptr;
+    }
+    back_ = *memory;
+    sink_room_ = *room;
     const std::span<canvas::color> back(reinterpret_cast<canvas::color*>(memory->data()), pixels);
-    sink_.emplace(canvas::surface(back, view->width, view->height, view->width), *view, config);
+    sink_ = ::new (static_cast<void*>(room->data()))
+        sink_type(canvas::surface(back, view->width, view->height, view->width), *view, config);
     // The layout's inputs, which tools/test-runner/screen_text.py's zoned_shape reads: the
     // lanes' count and the zones' weights, a zone beside the one before it after "|"
     // instead of ":".
@@ -75,10 +86,21 @@ public:
     platform::print("display: %ux%u, zoned, scale %d, %u lanes, zones %s\n", view->width,
                     view->height, static_cast<int>(sink_->scale()),
                     static_cast<unsigned>(config.lanes.size()), weights);
-    return &*sink_;
+    return sink_;
+  }
+  zoned_screen() noexcept = default;
+  zoned_screen(const zoned_screen&) = delete;
+  zoned_screen& operator=(const zoned_screen&) = delete;
+  // Ends the sink and gives its pages and the back buffer's back.
+  ~zoned_screen() {
+    if (sink_ == nullptr)
+      return;
+    sink_->~sink_type();
+    alloc::pages_provider::deallocate(sink_room_, alignof(sink_type));
+    alloc::pages_provider::deallocate(back_, alignof(canvas::color));
   }
   // Whether open found a display.
-  [[nodiscard]] bool opened() const noexcept { return sink_.has_value(); }
+  [[nodiscard]] bool opened() const noexcept { return sink_ != nullptr; }
   // The columns to format the status line in (with a display): the bar's, and room for the
   // requests' count, which without_requests then takes out.
   [[nodiscard]] std::uint32_t columns() const noexcept {
@@ -110,7 +132,11 @@ public:
 private:
   // "  requests " and up to ten digits.
   static constexpr std::size_t requests_columns = 21;
-  std::optional<canvas::zoned_sink> sink_; // the display's sink; open sets it
+  // The display's sink, built by open in pages of its own (its rows and lines are tens of
+  // kilobytes, which an image without a display would otherwise hold in .bss); null until.
+  sink_type* sink_ = nullptr;
+  std::span<std::byte> sink_room_; // the sink's pages, while sink_ is set
+  std::span<std::byte> back_;      // the back buffer's pages, likewise
 };
 
 // With web::zoned_display, the event log's part draws the zoned screen.

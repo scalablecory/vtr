@@ -46,3 +46,12 @@ shows.
   beside a zone whose header says it is idle.
 
 Usage guide unchanged: the bars' look changes no call and no text the guide shows.
+- `srgb_of` is 1 KB (1024 entries, a linear value's top 10 bits), and `srgb_code` refines
+  its code by a few comparisons to the code nearest the whole value, which `mix_light`
+  now returns (it was the code nearest the value's 16-step bucket's middle).
+- `zoned_layout.hpp`: the zoned display's layout constants, which `zoned_draw.cpp` draws
+  by and `tools/test-runner/screen_text.py` reads from the header, so the reader cannot
+  drift from the drawing.
+
+Usage guide unchanged: the table's size and the layout's names change no call the guide
+makes and no text it shows.

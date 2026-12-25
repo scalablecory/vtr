@@ -2120,6 +2120,18 @@ line), each part's absence still proven by a footprint gate.
               had: an ended bar is now fainter and a live one has a bright head at its
               growing end, so the lane and the zone agree (canvas_zoned_test's "a live bar
               has a bright head ...").
+        - [x] Part 2's leftovers: the UEFI host's zoned sink is built in pages of its own
+              when the display opens (`zoned_screen`, placement new; given back with the
+              back buffer at its end), not in a `std::optional` in .bss; `srgb_of` is 1 KB
+              (a linear value's top 10 bits) and `srgb_code` refines it to the nearest code
+              by at most `srgb_steps_up` comparisons (4); the waterfall's and zones'
+              distances are `canvas/zoned_layout.hpp`, which zoned_draw.cpp draws by and
+              screen_text.py reads (`load_layout`). hello_web on kvm-x86_64 against the
+              merge base, with items 1 and 2: .bss -36,864, .rodata -3,008 (srgb_of
+              -3,072), .text +2,640; qemu-aarch64 .bss -36,864, .rodata -2,992.
+              hello_minimal, web_app_uefi and hello_web_events (no display) unchanged by
+              it. Tests: canvas_test's "every linear value goes to the code ... nearest",
+              test_screen_text's "the distances are read from the canvas header".
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
