@@ -347,6 +347,12 @@ function Do-turn($step) {
 
 function Do-wait($step) { Start-Sleep $step.seconds }
 
+# A script of whoever asks (`winvm.py ask`), with all of the above. What it says is the answer.
+function Do-ask($step) {
+  . "$Stick\ask\$($step.script)" *>&1 | Out-String -Stream -Width 200 |
+    Out-File -Encoding UTF8 "$out\answer.txt"
+}
+
 # The page of the default output, where Windows offers the effects to choose from. The host
 # takes a picture each half minute, and presses keys to go on in the page.
 function Do-settings($step) {

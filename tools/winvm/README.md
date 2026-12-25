@@ -9,12 +9,19 @@ record has the results. It is for trying each later Windows too, and the install
 tools/check.py build -p windows-clang quieter_effect,vendor_effect,contour_effect,contour
 tools/winvm/winvm.py --home FOLDER --images FOLDER prove
 tools/winvm/winvm.py --home FOLDER --images FOLDER run --iso WINDOWS.iso
+tools/winvm/winvm.py --home FOLDER --images FOLDER ask QUESTION.ps1 THEN.ps1
 ```
 
 The ISO is the evaluation of Windows 11 Enterprise, English, x64, which its user registers
 for and downloads. `run` needs nobody: it sets Windows up, does the steps and prints what
 it found. After a stop the same command goes on after the last finished part. `report`
-prints what is known, `check` says what is missing, `delete` removes the machine.
+prints what is known, `check` says what is missing, `delete` removes the machine. `run
+--again PART` does a finished part again, and keeps the old results beside the new.
+
+`ask` is for one question to Windows, without a new step: each PowerShell script is one
+start of the machine, the first on the snapshot `base` and each other on what the one
+before left. It prints what the script says, and how much quieter the soft tone was if the
+script played it (`Do-play`). A script may use all that `guest/job.ps1` has.
 
 ## The machine
 
@@ -60,6 +67,8 @@ picture for each half minute.
   runs alone.
 - `sound.py`: writes tones and measures them in a recording. It also runs alone.
 - `answer.py`: the answer file for the setup, and its check against Microsoft's pages.
+- `installer.py`: what the program that installs has to know of Windows: a vendor's effect
+  that its driver names alone, and loud bass without an effect.
 - `infs.py`: the installation files of each form, and the catalogues' lists.
 - `guest/agent.ps1`, `guest/job.ps1`: what runs inside. They refuse any other computer.
 - `proof.py`: what `prove` shows. `on_windows.py`, `inf_read.cpp`: what this computer's

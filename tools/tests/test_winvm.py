@@ -20,6 +20,7 @@ import answer  # noqa: E402
 import disc  # noqa: E402
 import experiment  # noqa: E402
 import infs  # noqa: E402
+import installer  # noqa: E402
 import machine  # noqa: E402
 import on_windows  # noqa: E402
 import sound  # noqa: E402
@@ -170,6 +171,24 @@ class Infs(unittest.TestCase):
         with self.assertRaises(ValueError):
             infs.package(infs.QUIETER, 'card')
 
+    def test_an_effect_that_is_named_alone_is_in_no_list(self):
+        for named, number in (('efx', 7), ('mfx', 6), ('postmix', 2)):
+            text = infs.package(infs.VENDOR, 'card', CARD, named=named)['vendor_ext.inf']
+            self.assertIn(f'"{infs.FX},{number}",0,"{infs.VENDOR.id}"', text)
+            self.assertNotIn(f'"{infs.FX},15"', text)
+            self.assertNotIn(f'"{infs.FX},14"', text)
+
+    def test_a_vendors_effect_is_listed_before_ours(self):
+        text = infs.package(infs.QUIETER, 'card', CARD,
+                            first=(('efx', infs.VENDOR),))['quieter_ext.inf']
+        self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.VENDOR.id}","{infs.QUIETER.id}"', text)
+        self.assertNotIn(f'"{infs.FX},14"', text)
+        text = infs.package(infs.QUIETER, 'card', CARD,
+                            first=(('mfx', infs.VENDOR),))['quieter_ext.inf']
+        self.assertIn(f'"{infs.FX},14",0x00010008,"{infs.VENDOR.id}"\n', text)
+        self.assertIn(f'"{infs.MODES},6",0x00010008,', text)  # or the list is for no sound
+        self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.QUIETER.id}"\n', text)
+
     def test_a_dll_outside_is_in_no_catalogue(self):
         files = infs.package(infs.QUIETER, 'pack-efx', None, True)
         self.assertNotIn('.dll', files['quieter.cdf'])
@@ -313,8 +332,8 @@ class FakeWindows(experiment.Experiment):
         self.starts.append(f'restore {name}')
         self.installed, self.test_mode = {}, False
 
-    def _packages(self, effect, form, outside=False):
-        return {effect: form}
+    def _packages(self, effect, form, outside=False, **how):
+        return {effect: how or form}
 
     def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
         self.starts.append(name)
@@ -425,6 +444,59 @@ class Experiment(InFolder):
         self.assertEqual(again.starts, [])
         self.assertIn('WORKS', text)
 
+    def test_a_part_is_done_again_when_that_is_asked(self):
+        fake, _ = self.run_with(lambda form, test_mode: True)
+        with self.assertRaisesRegex(machine.Stopped, 'not done yet: usbb; there are: setup'):
+            fake.forget('usb', 'usbb')
+        self.assertIn('usb', fake.results)
+        fake.forget('usb')
+        kept = json.loads((self.folder / 'results-1.json').read_text())
+        self.assertIn('usb', kept)
+        before = len(fake.starts)
+        with mock.patch.object(sound, 'ends', lambda path, hertz: []):
+            fake.run(Path('a.iso'))
+        self.assertIn('usb-plain', fake.starts[before:])
+        self.assertNotIn('contour-knob', fake.starts[before:])
+
+    def test_a_script_of_ours_is_asked(self):
+        built = self.folder / 'built'
+        built.mkdir()
+        for name in (*experiment.KIT, 'contour.exe', 'a.ps1', 'b.inf'):
+            (built / name).write_text(name)
+        vm = mock.Mock(home=self.folder)
+        its = experiment.Experiment(vm, experiment.Files(built, built, built / 'contour.exe'))
+        its.results = {'base': {'soft': -12.0}}
+        seen = []
+
+        def start(name, *steps):
+            folder = its._folder(steps, {}, False)
+            seen.append((name, sorted(path.name for path in (folder / 'ask').iterdir()),
+                         json.loads((folder / 'job.json').read_text())['steps']))
+            (self.folder / 'answer.txt').write_text('\ufeffhere\n', encoding='utf-8')
+            return self.folder
+        with mock.patch.object(its, 'start', start), \
+                mock.patch.object(its, '_soft', lambda out: -18.0):
+            said, drop, _ = its.ask(built / 'a.ps1', beside=[built / 'b.inf'])
+            vm.restore.assert_called_once_with('base')
+            its.ask(built / 'a.ps1', None)
+            vm.restore.assert_called_once()
+        self.assertEqual((said, drop), ('here\n', 6.0))
+        self.assertEqual(seen[0], ('ask-a', ['a.ps1', 'b.inf'], [{'do': 'ask', 'script': 'a.ps1'}]))
+        self.assertEqual(seen[1][1], ['a.ps1'])
+        self.assertEqual(its._beside, [])  # a later start is not given them
+
+    def test_a_vendor_that_is_named_alone(self):
+        fake, _ = self.run_with(lambda form, test_mode: True)
+        before = len(fake.starts)
+        installer.run(fake)
+        starts = fake.starts[before:]
+        found = fake.results['a vendor named alone, efx']
+        self.assertEqual(found['ours as it is']['drops'], [3, 9])
+        self.assertEqual(found["the vendor's listed by us"]['heard'], 'both')
+        self.assertEqual(starts[:6], ['restore base', 'efx-plain-1', 'efx-plain-1-play',
+                                      'efx-plain-2', 'efx-plain-2-play', 'restore base'])
+        self.assertIn('loud bass without an effect: ', installer.report(fake.results))
+
     def test_the_registry_of_an_export(self):
         text = ('Windows Registry Editor Version 5.00\r\n\r\n[HKEY\\A]\r\n"b"=hex:01,\\\r\n'
                 '  02\r\n@="c"\r\n\r\n[HKEY\\D]\r\n')
@@ -439,7 +511,8 @@ class Experiment(InFolder):
                           'not clear'])
 
     def test_every_step_is_one_of_the_scripts(self):
-        source = (ROOT / 'tools/winvm/experiment.py').read_text()
+        source = ''.join((ROOT / f'tools/winvm/{name}.py').read_text()
+                         for name in ('experiment', 'installer'))
         script = (ROOT / 'tools/winvm/guest/job.ps1').read_text()
         asked = set(re.findall(r"step\(\s*'(\w+)'", source))
         self.assertGreater(len(asked), 8)
