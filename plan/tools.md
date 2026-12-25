@@ -2563,9 +2563,9 @@ Done:
   `default_pool`'s), or lists those missing. (From the core/arena adversarial review's
   self-review, 2026-12-17.)
 - [ ] **N5.** `probe.py --sizes -p PRESET` (each function's size, to compare forms of one
-  change) and `--sizeof TYPE...` (`sizeof` of private nested types through a generated
-  probe; gdb has no type information for `vtr::net` in the image). (From tools batch 5,
-  2026-12-15.)
+  change), and private nested types for `--sizeof TYPE`, which gives the size of a type
+  that a program can name (N73); gdb has no type information for `vtr::net` in the image.
+  (From tools batch 5, 2026-12-15.)
 - [ ] **N6.** `probe.py --callgrind` (instructions per iteration of a marked loop) or
   `--insn FILTER`, building and counting in one step, with `tools/bench/include` on its
   include path. (From the exception-traces research self-review, 2026-12-14; also
