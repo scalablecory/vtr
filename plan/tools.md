@@ -2695,6 +2695,14 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N78.** Six tests fail on linux-aarch64 on an x86-64 machine, all through qemu-user or
+  the build for it and none by a fault of the library (the PC's lead, 2026-12-25; the same
+  at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line `qemu: uncaught target
+  signal` (`gheap_example_runs`, `gheap_misuse_runs`). `allocators_hosted_huge_test` and
+  three cases of `gheap_linux_test` skip, with the reason, where the kernel's answers about
+  huge pages and resident memory are not the program's. And `footprint.py
+  --atomics-only-in` knows the calls that `-moutline-atomics` puts in place of the
+  instructions (`gheap_heap_footprint`, `gheap_page_footprint` call themselves vacuous).
 - [ ] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names` prints
   every source or header with an error, not one and a count; for a header that most of the
   tree includes it checks one source of each component first, so that a run cut by its
