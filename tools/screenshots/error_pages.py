@@ -3,7 +3,7 @@
 screenshots.py cannot run: it needs Playwright's Chromium, for the dashboard.
 
 usage: tools/screenshots/error_pages.py [--image IMG] [--no-build] [--out DIR]
-                                        [--page-width PX] [--unoptimized]
+                                        [--page-width PX]
 
 It builds hello_web on kvm-x86_64, boots the image in the lab of hello-web's tests (a network
 namespace; hello_lab.py), and saves what it answers to a browser's GET of the failing routes.
@@ -13,9 +13,8 @@ captions get their new sizes, and a last paragraph says how and from which build
 taken; the other pictures and lines stay. A whole run of screenshots.py writes all of it anew.
 No time is measured, so there is no measurement lock.
 
-Without a PNG optimizer it refuses, as screenshots.py does (decision 0111); --unoptimized takes
-the pictures all the same, and the paragraph says so. Exit status: 0, 1 with the reason, 77 no
-browser. Tests: tools/tests/test_error_pages.py; mutations:
+Without a PNG optimizer it refuses, as screenshots.py does (decision 0111). Exit status: 0, 1 with
+the reason, 77 no browser. Tests: tools/tests/test_error_pages.py; mutations:
 tools/tests/error_pages_mutations.json."""
 import argparse
 import datetime
@@ -101,12 +100,11 @@ def recaption(text, sizes, note):
     return text + '\n' + note + '\n'
 
 
-def note(day, build, width, optimized):
+def note(day, build, width):
     """How the pictures were taken."""
-    size = '' if optimized else '; no PNG optimizer has made them smaller'
     return ('%s on %s, by `tools/screenshots/error_pages.py`: the answers of hello_web on %s, '
             'built at %s and booted under QEMU, saved by curl and shown unchanged by a headless '
-            'browser, %d pixels wide%s.' % (RETAKEN, day, shots.PRESET, build, width, size))
+            'browser, %d pixels wide.' % (RETAKEN, day, shots.PRESET, build, width))
 
 
 def parse_args(argv):
@@ -116,7 +114,6 @@ def parse_args(argv):
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--out', default=shots.OUT)
     parser.add_argument('--page-width', type=int, default=760)
-    parser.add_argument('--unoptimized', action='store_true')
     parser.add_argument('--fetch', metavar='DIR', help='only save the pages in DIR')
     return parser.parse_args(argv)
 
@@ -127,9 +124,9 @@ def main(argv):
         fetch(args.image, args.fetch)
         return 0
     optimizer = shots.png.find_optimizer()
-    if optimizer is None and not args.unoptimized:
+    if optimizer is None:
         print('error_pages: no PNG optimizer (oxipng, zopflipng or optipng): tools/README.md says '
-              'how to install oxipng; --unoptimized does without', file=sys.stderr)
+              'how to install oxipng', file=sys.stderr)
         return 1
     found = browser.find()
     if found is None:
@@ -148,18 +145,11 @@ def main(argv):
             pictures[name] = show(folder, kept, args.page_width, found)
     sizes = {}
     for name, picture in pictures.items():
-        path = os.path.join(args.out, name)
-        if optimizer:
-            sizes[name] = shots.save(picture, path, optimizer)
-        else:
-            shots.png.write_png(path, *picture)
-            sizes[name] = os.path.getsize(path)
-        print('%s: %dx%d, %d bytes' % (path, picture[0], picture[1], sizes[name]))
+        sizes[name] = shots.save(picture, os.path.join(args.out, name), optimizer)
     record = os.path.join(args.out, 'README.md')
     with open(record, encoding='utf-8') as f:
         text = f.read()
-    text = recaption(text, sizes, note(datetime.date.today().isoformat(), build, args.page_width,
-                                       optimizer is not None))
+    text = recaption(text, sizes, note(datetime.date.today().isoformat(), build, args.page_width))
     with open(record, 'w', encoding='utf-8') as f:
         f.write(text)
     return 0

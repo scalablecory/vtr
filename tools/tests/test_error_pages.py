@@ -92,20 +92,23 @@ class CaptionsTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '0 captions of ' + FAIL):
             error_pages.recaption('# nothing\n', {FAIL: 7}, 'n')
 
-    def test_the_note_says_when_no_optimizer_ran(self):
-        self.assertIn('no PNG optimizer', error_pages.note('d', 'commit c', 760, False))
-        self.assertNotIn('optimizer', error_pages.note('d', 'commit c', 760, True))
-
 
 class MainTest(unittest.TestCase):
-    def run_main(self, *words, optimizer=None, found='edge', wrong=False):
-        """main() with a stand-in for the image and the browser: (status, folder's files)."""
+    def run_main(self, optimizer=('oxipng', '/bin/oxipng'), found='edge', wrong=False):
+        """main() with a stand-in for the image, the browser and the optimizer, which makes every
+        picture 5 bytes: (status, folder's files)."""
+        def optimize(path, tool, **_):
+            self.assertEqual(tool, optimizer)
+            Path(path).write_bytes(b'small')
+            return 99, 5
+
         def show(_folder, kept, _width, _found):
             if wrong and kept == 'fail-plain.html':
                 raise RuntimeError('no picture')
             return shown(30, 20, [(1, 1)])
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.object(png, 'find_optimizer', return_value=optimizer), \
+                mock.patch.object(png, 'optimize', optimize), \
                 mock.patch.object(error_pages.browser, 'find', return_value=found), \
                 mock.patch.object(error_pages.shots, 'build_note', return_value='commit c'), \
                 mock.patch.object(error_pages, 'show', show), \
@@ -114,27 +117,29 @@ class MainTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             Path(out, 'README.md').write_text(RECORD, encoding='utf-8')
             try:
-                status = error_pages.main(['--no-build', '--out', out, *words])
+                status = error_pages.main(['--no-build', '--out', out])
             except RuntimeError:
                 status = 'raised'
             return status, {p.name: p.read_bytes() for p in Path(out).iterdir()}
 
     def test_without_an_optimizer_it_refuses(self):
-        status, files = self.run_main()
+        status, files = self.run_main(optimizer=None)
         self.assertEqual((status, files), (1, {'README.md': RECORD.encode()}))
 
-    def test_unoptimized_takes_both_and_says_so(self):
-        status, files = self.run_main('--unoptimized')
-        self.assertEqual((status, sorted(files)), (0, ['README.md', PLAIN, FAIL]))
-        record = files['README.md'].decode()
-        self.assertIn('`%s` (%d bytes)' % (FAIL, len(files[FAIL])), record)
-        self.assertIn('no PNG optimizer', record)
+    def test_both_are_optimized_and_captioned_with_their_sizes(self):
+        status, files = self.run_main()
+        self.assertEqual(status, 0)
+        record = files.pop('README.md').decode()
+        self.assertEqual(files, {FAIL: b'small', PLAIN: b'small'})
+        self.assertIn('`%s` (5 bytes)' % FAIL, record)
+        self.assertIn('`%s` (5 bytes)' % PLAIN, record)
+        self.assertIn('built at commit c and booted', record)
 
     def test_without_a_browser_it_is_a_skip(self):
-        self.assertEqual(self.run_main('--unoptimized', found=None)[0], 77)
+        self.assertEqual(self.run_main(found=None)[0], 77)
 
     def test_a_page_that_fails_leaves_every_file_as_it_was(self):
-        status, files = self.run_main('--unoptimized', wrong=True)
+        status, files = self.run_main(wrong=True)
         self.assertEqual((status, files), ('raised', {'README.md': RECORD.encode()}))
 
 
