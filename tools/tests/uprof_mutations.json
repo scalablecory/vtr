@@ -113,14 +113,14 @@
   },
   {
     "file": "tools/perf/uprof.py",
-    "from": "    require_result(args, directory / 'counted.stdout')",
+    "from": "    require_result(args, directory / f'counted-{label}.stdout')",
     "to": "    pass",
     "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
     "why": "a counted run whose benchmark did not finish is a failure"
   },
   {
     "file": "tools/perf/uprof.py",
-    "from": "        win_counters.require(args.runner, args.timeout + 5)",
+    "from": "        win_counters.require(args.runner, args.timeout + 5, args.sets)",
     "to": "        pass",
     "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
     "why": "a missing runner is found before the timer collections, not after them"
@@ -180,5 +180,26 @@
     "to": "if not threads:",
     "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
     "why": "counters that stay at zero counted nothing"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "(n not in ours or kept.get(n) != ours[n])]",
+    "to": "n not in kept]",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "Windows cuts a long code silently, so a name in the registry may count another event"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "statistics.median(run[name] for run in runs)",
+    "to": "runs[0][name] + 1",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "the table shows the median of the runs"
+  },
+  {
+    "file": "tools/perf/win_counters.py",
+    "from": "'installed' if kept == ours else",
+    "to": "'installed' if kept else",
+    "cmd": "python3 -m unittest -q -f tools/tests/test_win_counters.py",
+    "why": "doctor tells a runner that is not this checkout's"
   }
 ]

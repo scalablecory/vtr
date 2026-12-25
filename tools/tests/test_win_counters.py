@@ -23,7 +23,7 @@ class Counted(base.Fixture):
         self.refused.parent.mkdir(parents=True)
         (self.runner / 'config.json').write_text(
             '\ufeff' + json.dumps({'inbox': str(self.inbox)}), encoding='utf-8')
-        self.args = ['--runner', str(self.runner)] + self.args + ['--counters']
+        self.args = ['--runner', str(self.runner)] + self.args + ['--counters', 'windows']
         self.requests, self.answer = [], {}
         self.set('start_task', self.start)
         self.set('wsl_path', Path)
@@ -69,25 +69,70 @@ class Counted(base.Fixture):
         code, out = self.run_tool()
         self.assertEqual(code, 0, out)
         data = json.loads((self.output / 'sample/manifest.json').read_text())
-        self.assertEqual(data['runs'][0]['counters'], {
-            'TotalCycles': 200, 'InstructionRetired': 400, 'BranchInstructions': 40,
-            'BranchMispredictions': 1, 'DcacheAccesses': 50, 'DcacheMisses': 5})
-        for said in ('InstructionRetired=400 (4/op)', 'IPC=2.00', 'Mispredicted=2.500%',
-                     'Dcache missed=10.000%'):
-            self.assertIn(said, out)
+        self.assertEqual(data['runs'][0]['counters'], {'windows': [
+            ['TotalCycles', 200], ['InstructionRetired', 400], ['BranchInstructions', 40],
+            ['BranchMispredictions', 1], ['DcacheAccesses', 50], ['DcacheMisses', 5]]})
+        lines = [' '.join(line.split()) for line in out.splitlines()]
+        for said in ('windows, median of 1 count /op /1000 instr spread',
+                     'InstructionRetired 400 4 1000 0.0%', 'DcacheMisses 5 0.05 12.5 0.0%',
+                     'instructions a cycle 2.00', 'branches mispredicted 2.500%'):
+            self.assertIn(said, lines)
         self.assertEqual(self.requests[0]['program'], 'bench.exe')
         self.assertEqual(self.requests[0]['seconds'], 125)
         self.assertEqual(self.stops(), [])
 
     def test_without_counters_the_runner_is_not_started(self):
-        self.args.remove('--counters')
+        self.args = self.args[:-2]
         self.assertEqual(self.run_tool()[0], 0)
         self.assertEqual(self.requests, [])
 
-    def test_named_counters_replace_the_usual_ones(self):
-        self.answer = {'threads': []}
-        self.fails('nothing was counted', '--counter', 'IcacheMisses')
-        self.assertEqual(self.requests[0]['counters'], ['IcacheMisses'])
+    def test_each_set_has_a_run_of_its_own_and_so_have_the_named_counters(self):
+        code, out = self.run_tool('--counters', 'memory', '--counter', 'IcacheMisses')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r['counters'] for r in self.requests], [
+            list(win_counters.SETS['windows']), list(win_counters.SETS['memory']),
+            ['IcacheMisses']])
+        self.assertIn('chosen, median of 1', out)
+
+    def test_every_set_fits_one_run_and_its_events_are_defined(self):
+        win_counters.require(self.runner, 1, win_counters.SETS)
+        for names in win_counters.SETS.values():
+            self.assertTrue(set(names) & set(win_counters.INSTRUCTIONS))
+
+    def test_an_event_that_windows_does_not_keep_as_defined_is_refused(self):
+        kept = win_counters.registry_text()
+        for said, text, name in (
+                ('AMD_OPS', kept.replace('0xc1\n', '0xc2\n'), 'AMD_OPS'),
+                ('AMD_DTLB_WALKS', kept.replace('0xf0', '0xff'), 'AMD_DTLB_WALKS'),
+                ('AMD_CYCLES', '', 'AMD_CYCLES'), ('AMD_IC_MISSES', kept, 'AMD_IC_MISSES')):
+            with self.subTest(said=said):
+                self.set('registry_text', lambda text=text: text)
+                code, out = self.run_tool('--counter', name)
+                self.assertEqual(code, 1)
+                self.assertIn('not in the registry', out)
+                self.assertIn(said, out)
+                self.assertFalse(self.output.exists())
+
+    def test_the_table_has_the_median_and_how_far_the_runs_are_apart(self):
+        runs = [{'AMD_INSTRUCTIONS': n, 'AMD_OPS': 0} for n in (1000, 900, 1100)]
+        lines = [line.split() for line in win_counters.table('x', runs, None)]
+        self.assertEqual(lines[1], ['AMD_INSTRUCTIONS', '1000', '-', '1000', '20.0%'])
+        self.assertEqual(lines[2], ['AMD_OPS', '0', '-', '0', '-'])
+
+    def test_doctor_tells_another_runner_and_a_missing_event(self):
+        ours = (win_counters.HERE / 'runner.ps1').read_bytes()
+        for script, said in ((ours, 'runner: installed\n'), (b'other', 'but not the runner.ps1')):
+            (self.runner / 'runner.ps1').write_bytes(script)
+            self.args = self.args[:6] + ['doctor']
+            self.stage.mkdir(exist_ok=True)
+            code, out = self.run_tool()
+            self.assertEqual(code, 0, out)
+            self.assertIn(said, out)
+            self.assertIn('--counters core: ready', out)
+        self.set('registry_text', lambda: '')
+        out = self.run_tool()[1]
+        self.assertIn('--counters core: not in the registry: AMD_CYCLES', out)
+        self.assertIn('--counters windows: ready', out)
 
     def test_counts_of_zero_are_failed(self):
         folder = f'{self.stage}/sample-{os.getpid()}'
@@ -121,7 +166,7 @@ class Counted(base.Fixture):
             (next(self.stage.iterdir()) / 'fail').touch()
             self.start()
         self.set('start_task', start)
-        data = self.fails('counted exited 4')
+        data = self.fails('counted-windows exited 4')
         self.assertEqual(self.stopped, [data['staged']])
         self.assertEqual(len(self.stops()), 1)
 

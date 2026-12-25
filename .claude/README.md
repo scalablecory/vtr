@@ -29,6 +29,7 @@ when it is needed, beside the rules on its subject, and merge it with one it ext
 | `rules/tools.md` | `tools/**/*.py`, `tools/**/*.sh` | lint and rewrap, tests on fixture trees, imports by path, in-memory tree sweeps, tool mutation specs |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `anti-monkeys-paw`, `debug-network`, `measure`, `profile-vtune`, `profile-uprof`, `merge-worker`, `session-review`, `upkeep`, `usage-guide` |
 | `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `usage-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
+| `skills/profile-uprof/*.md` | read from its `SKILL.md` when needed | `counters.md` (what each counter counts), `setup.md` (installing the runner and the events, with the owner) |
 | `agents/vtr-worker.md` | a worker's prompt | reading, designing a change, the shared machine, quality, plan records, gates, the report, the self-review |
 | `agents/intent-reviewer.md` | the prompt of the judge that `anti-monkeys-paw` starts | what counts as the owner's intent, the two steps, what a finding needs, the verdict |
 | `skills/anti-monkeys-paw/intent-file.md` | read before `INTENT.md` is written | what goes in `INTENT.md`, how a statement is refined and confirmed, how to ask the user |

@@ -2,7 +2,7 @@
 <!-- AMD's own events for a Ryzen 9 5950X (family 0x19, model 0x21, stepping 0), under names
      that uprof.py's counter option takes. register.ps1 has wpr.exe enter them; Persist keeps
      them over a restart. Codes and unit masks are those of `AMDuProfCLI info - -list
-     predefined-events`; .claude/skills/profile-uprof/SKILL.md says what each counts.
+     predefined-events`; .claude/skills/profile-uprof/counters.md says what each counts.
      No event above 0xFF: Windows keeps eight bits of the code and counts another event
      (0x18E, the instruction cache, became 0x8E; 0x28F, the op cache, 0x8F). -->
 <WindowsPerformanceRecorder Version="1.0" Author="vtr">

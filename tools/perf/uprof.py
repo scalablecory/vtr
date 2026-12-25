@@ -65,10 +65,24 @@ def doctor(args):
             if re.search(r'Version|OS Details|TBP Supported|Hypervisor (Enabled|Vendor)', line):
                 print(' '.join(line.split()))
     print('Counters: uProf refuses them while WSL2 is enabled, whatever it lists as supported.')
-    print('Counter runner, for --counters: ' + (
-        'installed' if win_counters.installed(args.runner) else
-        'not installed (.claude/skills/profile-uprof/SKILL.md)'))
+    print('Counter runner: ' + win_counters.runner_state(args.runner))
+    for label, names in win_counters.SETS.items():
+        wrong = win_counters.wrong_events(names)
+        print(f'--counters {label}: ' + ('not in the registry: ' + ', '.join(wrong) if wrong
+                                         else 'ready'))
     return 0
+
+
+def show(directory, top):
+    """The bounded summary, and a table for each set of counters."""
+    code = support.show(directory, top)
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    if code == 0:
+        for label in manifest['settings'].get('sets') or {}:
+            runs = [dict(run['counters'][label]) for run in manifest['runs']]
+            print('\n'.join(win_counters.table(label, runs,
+                                               manifest['settings'].get('iterations'))))
+    return code
 
 
 def sections(path):
@@ -170,14 +184,15 @@ def require_result(args, path):
         raise ValueError(f'the benchmark did not finish; see {path.name}')
 
 
-def counted(args, program, options, directory, env, stage):
+def counted(args, label, program, options, directory, env, stage):
     """One more run of the program, without uProf, counted by the runner."""
-    saved = directory / 'counters.json'
-    with win_counters.recording(args.runner, Path(program).name, args.counters,
+    saved = directory / f'counters-{label}.json'
+    with win_counters.recording(args.runner, Path(program).name, args.sets[label],
                                 args.timeout + 5, saved):
-        vtune.checked([program, *options], directory, 'counted', args, env)
-    require_result(args, directory / 'counted.stdout')
-    return win_counters.totals(saved, windows_path(stage))
+        vtune.checked([program, *options], directory, f'counted-{label}', args, env)
+    require_result(args, directory / f'counted-{label}.stdout')
+    # Pairs: the manifest sorts a dictionary's names, and a set has an order.
+    return list(win_counters.totals(saved, windows_path(stage)).items())
 
 
 def perform(args, output, manifest, env, stage):
@@ -204,10 +219,8 @@ def perform(args, output, manifest, env, stage):
         save_hotspots(directory / 'hotspots.csv', functions)
         run['metrics'] = {'CPU Time': f'{total:.3f}', 'Collector Type': 'uProf timer, 1 ms'}
         shutil.copytree(session, directory / 'session')
-        if args.counters:
-            run['counters'] = counted(args, program, options, directory, env, stage)
-            run['metrics'].update(win_counters.metrics(
-                run['counters'], args.iterations if args.sub == 'bench' else None))
+        run['counters'] = {label: counted(args, label, program, options, directory, env, stage)
+                           for label in args.sets}
         support.save(output / 'manifest.json', manifest)
 
 
@@ -251,9 +264,11 @@ def capture(args):
         raise ValueError('the workload must be a Windows .exe (the windows-clang preset)')
     if any(re.search(r'\s', option) for option in options):
         raise ValueError('uProf splits an argument that has a space: use one without')
-    args.counters = args.counter or (list(win_counters.DEFAULT) if args.counters else [])
-    if args.counters:
-        win_counters.require(args.runner, args.timeout + 5)
+    args.sets = {label: win_counters.SETS[label] for label in args.counters}
+    if args.counter:
+        args.sets[win_counters.CHOSEN] = args.counter
+    if args.sets:
+        win_counters.require(args.runner, args.timeout + 5, args.sets)
     env = environment(args.env)
     inputs = [Path(p).resolve(strict=True) for p in args.input]
     output = Path(args.output).resolve() / args.label
@@ -287,7 +302,7 @@ def capture(args):
         manifest['finished'] = time.time()
         support.save(output / 'manifest.json', manifest)
         shutil.rmtree(stage, ignore_errors=True)
-    support.show(output, 5)
+    show(output, 5)
     return {'complete': 0, 'refused': 75}.get(manifest['status'], 1)
 
 
@@ -309,10 +324,11 @@ def parser():
                        help='hash an input file and copy it beside the program')
         p.add_argument('--env', action='append', default=[], help='record and set KEY=VALUE')
         p.add_argument('--runs', type=vtune.count, default=3)
-        p.add_argument('--counters', action='store_true',
-                       help='count cycles, instructions, branches and data cache accesses too')
+        p.add_argument('--counters', action='append', default=[], metavar='SET',
+                       choices=list(win_counters.SETS),
+                       help='count a set, in a run of its own: ' + ', '.join(win_counters.SETS))
         p.add_argument('--counter', action='append', metavar='NAME',
-                       help='count this instead, up to six (names: wpr.exe -pmcsources)')
+                       help='count this in one more run, up to six (wpr.exe -pmcsources)')
         p.add_argument('--timeout', type=vtune.positive, default=120,
                        help='seconds per subprocess')
         p.add_argument('--max-load', type=vtune.positive, default=1.0)
@@ -336,7 +352,7 @@ def main(argv=None):
         if args.sub == 'doctor':
             return doctor(args)
         if args.sub == 'show':
-            return support.show(args.directory, args.top)
+            return show(args.directory, args.top)
         return capture(args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'uprof: {error}', file=sys.stderr)

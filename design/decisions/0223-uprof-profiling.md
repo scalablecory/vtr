@@ -52,6 +52,8 @@ elevated scripts used for Hyper-V were a way. They are, but not for uProf itself
   `zen3.wprp` defines them and Windows' `wpr.exe` enters them, since Microsoft documents
   that format for AMD and not the registry's. `register.ps1` then compares what Windows
   kept with what was asked, because it cuts a code above 0xFF to eight bits silently.
+  `uprof.py` compares them again before each run, and counts named sets (`--counters
+  core`), so that the choice of counters and their ratios are not left to the reader.
 
 ## Consequences
 Windows builds can be profiled by function on this machine, and counted as a whole. A

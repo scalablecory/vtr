@@ -97,6 +97,15 @@ else:
 '''
 
 
+def registry_text():
+    """What reg.exe prints when Windows keeps every event of zen3.wprp."""
+    top = 'HKEY_LOCAL_MACHINE\\SYSTEM\\ProfileSource\\Architecture:1-Family:25'
+    return f'\r\n{top}\r\n    Family    REG_DWORD    0x19\r\n' + ''.join(
+        f'\r\n{top}\\{name}\r\n    Interval    REG_DWORD    0x10000\r\n'
+        f'    Event    REG_DWORD    {event:#x}\n    Unit    REG_DWORD    {unit:#x}\n'
+        for name, (event, unit) in win_counters.defined().items())
+
+
 class Fixture(unittest.TestCase):  # shared with test_win_counters.py
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -118,6 +127,7 @@ class Fixture(unittest.TestCase):  # shared with test_win_counters.py
         self.stopped = []
         for obj, name, value in [(uprof, 'ROOT', self.root), (uprof, 'windows_path', str),
                                   (uprof, 'stop_leftover', self.stopped.append),
+                                  (win_counters, 'registry_text', registry_text),
                                   (lock, 'measuring', self.measuring)]:
             patch = mock.patch.object(obj, name, value)
             patch.start()
