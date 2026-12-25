@@ -2675,6 +2675,12 @@ Done:
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
 - [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
+  (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
+  round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source
+  that includes a header, on each preset; `probe.py --same-code`, whether two versions of a
+  probe give the same machine code, and `probe.py --sizeof TYPE`; `indexes.py` counts
+  ranges of finding ids in backticks.
 - [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
   runs check-deps on the headers of a commit, and names a changed `.cpp` that no compile
   command holds; `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
