@@ -1,8 +1,0 @@
-; aÿÿÿÿÿÿ
-nameserver 2001:db8::1
-  nameserver 192.168.1.1
-n%meserm
-nameserver	10.0.0.1 #namrver 2001:db8:1:
-  nameserver 192.168.1.1
-eserver 10.01
-

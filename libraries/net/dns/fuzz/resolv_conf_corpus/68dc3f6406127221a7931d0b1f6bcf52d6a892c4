@@ -1,9 +1,0 @@
-; n; name1:; domest
-nameserver 9225:db8::8::1
-; a ct
-nameserver 9225:db8::8::1
-; a c1:; domest
-nameserver 9225:db8::db8::1
-; aame1:; domest
-nameserver 9225:db8::db8::1
-; a com m

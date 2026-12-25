@@ -1,8 +1,0 @@
- n©
-nameserver 9::1
-  rver 30.00.sT
-nameserver 2001:db9::1
-  nameserver 191:db9::1
-  rver 300.0.sT
-nameserver 2001:db9::1
-  nameserver 192.16::1le

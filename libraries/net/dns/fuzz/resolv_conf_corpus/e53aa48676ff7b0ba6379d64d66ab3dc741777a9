@@ -1,0 +1,10 @@
+;a cmain %xample.com
+nameserver	10.0.0.1 a omment
+domain example.com
+nameserver	10.0.0.1 .0.0.1 # firàt
+nameserver 192.168.1.1
+nrver 10.0.0n2
+nameserver 10.0.0.3
+er 10eserve# fir0st
+nameserver 2001:db8:2001:db8::1
+1:; d 

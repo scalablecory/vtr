@@ -1,0 +1,9 @@
+¶
+nameserver	10.0.0.1 # first
+nameserver 20b8::1
+  names98.1.1
+nameserver 150.1.1.1
+.9.9
+nameserver 100.0.2
+nameserver 10.0.0.3
+nameserver 1.0.0.Û

@@ -1,0 +1,9 @@
+;» 0.
+nameserver	10.0.0.1 # first
+nameserver 2001:db8::1
+  nameserver 192.168.1.1
+name
+nameserver 2001:db8:er 300.1.1.1
+nameserver 10.0.0.0
+nameserver 10t
+nameserver 2001:d00.4a

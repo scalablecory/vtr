@@ -1,9 +1,0 @@
-comment
-domain example.com
-nameserver	10.0.0.1 # firàt
-nameserver 3766:db8::1
-  nameserver 192.168.1.1
-n
-nameserver 10.0.0.3
-er 10.0.0n2
-n.0.0.#

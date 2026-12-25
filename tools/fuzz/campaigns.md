@@ -113,6 +113,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 1,481,951 | 252 / 1492 | 522 | clean (same machine; the search line added; hand-written seeds kept) |
+| `dns_resolv_conf_fuzz` | 2026-12-24 | 60 | 855,176 | 283 / 1711 | 581 | clean (same machine; `ndots` added; hand-written seeds kept) |
 | `wav_fuzz` | 2026-12-24 | 120 | 2,121,597 | 348 / 1171 | 235 | clean (same machine, 1 in parallel, as the next three; `from_bytes`, files without lengths and `to_bytes` added; hand-written seeds kept) |
 | `audio_sample_fuzz` | 2026-12-24 | 120 | 6,630,929 | 187 / 987 | 194 | clean (`decoder` and `dither` added; hand-written seeds kept) |
 | `audio_chain_fuzz` | 2026-12-24 | 120 | 118,673 | 697 / 2961 | - | FAILED (new target): a filter with a q of 1e-9 never settles, and its time came out as minus infinity; fixed, kept as the seed `widest_band_pass` |
