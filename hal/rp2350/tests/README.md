@@ -100,15 +100,16 @@ every 2^28 words) is a static_assert: the model cannot run that far.
 
 ## rp2350_tasks_test
 
-What a task awaits, over the models above. `gpio_bank`: the `gpio` contract suite with pins
-known when it is compiled and pins chosen at run time; the level an output starts at, and
-that its wire moves once at most; each pull; a claim, and what a pin does when it is given
-back; the edges of two pins in one register, each with its kind; an edge from before;
-edges and a level on one pin; a wait for low that begins while one for high ends; an
-interrupt that the program enabled by itself; no register read while nobody waits. `timer_clock`: the clock contract, its rate over years, a delay's
-length. The masters under `i2c::immediate` and `spi::immediate`: a register read and
-written, a command, a bus that is not open, a clock that the chip or the block cannot do,
-nobody at the address, SDA held low, a stuck shifter.
+What a task awaits, over the models above. `gpio_bank`: the `gpio` contract suite with
+pins known when it is compiled and pins chosen at run time; the level an output starts at,
+and that its wire moves once at most; each pull; a claim, and what a pin does when it is
+given back; the edges of two pins in one register, each with its kind; an edge from
+before; edges and a level on one pin; a wait for low that begins while one for high ends;
+an interrupt that the program enabled by itself; no register read while nobody waits.
+`timer_clock`: the clock contract, its rate over years, a delay's length. The masters
+under `i2c::immediate` and `spi::immediate`: a register read and written, a command, a bus
+that is not open, a clock that the chip or the block cannot do, nobody at the address, SDA
+held low, a stuck shifter.
 
 ## Equivalent mutants
 

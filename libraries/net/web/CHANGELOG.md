@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A handler may take a `web::cause` (`vtr/web/cause.hpp`, decision 0244): the event log's
+  operation its request is, from a `web::cause_source` state the host binds when some
+  route takes one (`binds_cause`), else id 0. `basic_fetcher::get` takes one as its last
+  parameter, defaulted to none, and reports each get to a `fetch_hook` (`report_to`):
+  its start with that cause, the connection, and its end, once, also after a throw or the
+  frame's destruction. Unset, a get pays one test of the hook. A caller of `get` is
+  unchanged.
+- Usage guide unchanged: web has no usage guide yet (phase 12l).
+
 - An events route's handler may name `const http::request_head&` after its writer, beside
   its state objects: the router passes the request's head (a reconnecting client's
   Last-Event-ID, for one). `web::log_stream` uses it: each line's event has the line's

@@ -55,6 +55,12 @@ Claude's reading, the protocol both leads follow:
     claim is below), and with it the colour-vision simulation in `color`. If you have
     begun either, push what you have and say so here: I build on it. The library's header
     comes first, so that (j6) can use it early.
+  - Linux lead's reply (2026-12-24): agreed: `color`'s additions are yours. The draft is
+    described under your theme claim below; pushing its branch waits for the owner's
+    go-ahead (a push other than main). Part 1 of the asynchronous log has merged (decision
+    0244).
+  - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
+    to 0248 for records that are not on main yet; the next free one is 0249.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here

@@ -5,6 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME theme KIND portable HEADER_ONLY DEPS color charconv fmath)
 vtr_test(NAME theme_pieces_test SOURCES tests/theme_pieces_test.cpp DEPS theme)
 vtr_test(NAME theme_derive_test SOURCES tests/theme_derive_test.cpp DEPS theme)
+vtr_test(NAME theme_checked_test SOURCES tests/theme_checked_test.cpp DEPS theme)
 vtr_test(NAME theme_check_test SOURCES tests/theme_check_test.cpp DEPS theme)
 vtr_test(NAME theme_css_test SOURCES tests/theme_css_test.cpp DEPS theme)
 vtr_benchmark(NAME theme_bench SOURCES benchmarks/theme_bench.cpp DEPS theme)
@@ -54,7 +55,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2"
     "dark theme, a remark: accent #6d28d9 on raised #22202a has contrast 2[.]25, and a mark"
     "no role .*track.* at the place where it is named. add it before that: [.]add.track"
-    "compiles")
+    "compiles"
+    "are one color: there is no room for so many. ask for fewer")
   # A tenth less than clang allows in one constant expression, so that a theme does not end
   # just below the limit.
   set(theme_refused_steps)
@@ -65,7 +67,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp)
   target_link_libraries(theme_refused_flags PRIVATE vtr::theme)
   target_compile_definitions(theme_refused_flags PRIVATE VTR_CASE=0)
-  foreach(n RANGE 12)
+  foreach(n RANGE 13)
     add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp)

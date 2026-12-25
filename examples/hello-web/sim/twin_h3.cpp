@@ -301,8 +301,9 @@ TEST_CASE("hello-web h3 twin: a live-log stream over HTTP/2 on TCP 443 is logged
   for (std::string& line : host.logged())
     if (line.find(" GET /log ") != std::string::npos)
       lines.push_back(std::move(line));
-  REQUIRE(lines.size() == 1u);
-  CHECK(lines[0].starts_with("I http 10.0.0.4 GET /log HTTP/2 "));
+  REQUIRE(lines.size() == 2u); // the request's start, then its end
+  CHECK_EQ(lines[0], "I http > 10.0.0.4 GET /log HTTP/2");
+  CHECK(lines[1].starts_with("I http 10.0.0.4 GET /log HTTP/2 "));
 }
 
 TEST_CASE("hello-web h3 twin: an HTTP/2 connection on TCP 443 is told of HTTP/3 by one ALTSVC "
@@ -435,8 +436,9 @@ TEST_CASE("hello-web h3 twin: the awaited, pulling and streaming routes run over
   for (std::string& line : host.logged())
     if (line.find(" GET /log ") != std::string::npos)
       lines.push_back(std::move(line));
-  REQUIRE(lines.size() == 1u);
-  CHECK(lines[0].starts_with("I http 10.0.0.4 GET /log HTTP/3 200 "));
+  REQUIRE(lines.size() == 2u); // the request's start, then its end
+  CHECK_EQ(lines[0], "I http > 10.0.0.4 GET /log HTTP/3");
+  CHECK(lines[1].starts_with("I http 10.0.0.4 GET /log HTTP/3 200 "));
 }
 
 namespace {

@@ -75,11 +75,21 @@ inline constexpr category_choice attempted =
 template <const category_wheel& Wheel>
 inline constexpr category_choice attempted<Wheel, 0> = Wheel.attempt(0);
 template <const category_wheel& Wheel, int Which = 0>
-consteval const category_choice& chosen() {
-  if constexpr (attempted<Wheel, Which>.good || Which + 1 == category_wheel::most_attempts)
+consteval const category_choice& best_attempt() {
+  if constexpr (attempted<Wheel, Which>.good || Which + 1 == Wheel.attempts())
     return attempted<Wheel, Which>;
   else
-    return chosen<Wheel, Which + 1>();
+    return best_attempt<Wheel, Which + 1>();
+}
+template <const category_wheel& Wheel>
+inline constexpr category_wheel roomier_than = Wheel.roomier();
+template <const category_wheel& Wheel>
+consteval const category_choice& chosen() {
+  constexpr const category_choice& best = best_attempt<Wheel>();
+  if constexpr (Wheel.is_crowded(best))
+    return category_wheel::better(best, best_attempt<roomier_than<Wheel>>());
+  else
+    return best;
 }
 // The colors of a set, chosen once for both modes, given the themes before it: what
 // derivation::place_sets gives.

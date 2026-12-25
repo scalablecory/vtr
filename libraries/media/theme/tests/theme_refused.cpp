@@ -56,6 +56,8 @@ constexpr auto look = theme::from(0x6d28d9).no_remarks();
 #elif VTR_CASE == 11 // a rule that names a role that was never added
 constexpr auto look =
     theme::from(0x6d28d9).add(lane, theme::categories().readable_on(track, theme::for_marks));
+#elif VTR_CASE == 13 // more colors than there is room for
+constexpr auto look = theme::from(0x6d28d9).add(theme::role_set{"many", 80}, theme::distinct());
 #elif VTR_CASE == 9  // one mode, read without an object
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0];
