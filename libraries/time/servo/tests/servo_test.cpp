@@ -228,6 +228,49 @@ TEST_CASE("servo: the EFC model takes a measured gain at a code") {
   CHECK(std::fabs(m.gain_per_code(at) / truth - 1) < 1e-12);
 }
 
+// Decision 0249: a loop that is right keeps its knob still. Three days of one measurement a
+// second at one setting are 259200 of them; they say nothing about the slope, and it must
+// be there on the day that the knob has to move.
+TEST_CASE("servo: the EFC model keeps its slope through three days at one setting") {
+  double worst_slope = 0, worst_level = 0;
+  for (std::uint64_t seed = 1; seed <= 9; ++seed) {
+    rng r{seed};
+    efc_model m(0, 65535, 1e-6);
+    // 1.3 ppm of pull, 0.2 high, a little curved, aging 1 ppb a day; 0.01 ppm of noise.
+    auto truth = [&](double code, double days) {
+      const double u = m.normalized(code);
+      return 0.2e-6 + 1.3e-6 * u + 0.05e-6 * u * u + 1e-9 * days;
+    };
+    for (const double code : {8000, 20000, 32000, 44000, 56000})
+      m.learn(code, truth(code, 0) + 1e-8 * r.normal());
+    constexpr double at = 45000;
+    for (int second = 1; second <= 3 * 86400; ++second)
+      m.learn(at, truth(at, second / 86400.0) + 1e-8 * r.normal());
+    const double slope = (truth(at + 1, 0) - truth(at - 1, 0)) / 2;
+    worst_slope = std::fmax(worst_slope, std::fabs(m.gain_per_code(at) / slope - 1));
+    worst_level = std::fmax(worst_level, std::fabs(m.frequency(at) - truth(at, 3)));
+  }
+  std::printf("three days at one setting: slope within %.3f, level within %.2f ppb\n", worst_slope,
+              worst_level * 1e9);
+  CHECK(worst_slope < 0.05); // what five measurements at the start can tell
+  CHECK(worst_level < 1e-9); // and the aging was followed
+}
+
+TEST_CASE("servo: the EFC model learns nothing from a number that is not finite") {
+  efc_model m(0, 65535, 1e-6);
+  m.learn(20000, 1e-7);
+  const auto before = m.coefficients();
+  m.learn(30000, std::nan(""));
+  m.learn(std::nan(""), 1e-7);
+  m.learn(30000, HUGE_VAL);
+  m.learn(-HUGE_VAL, 1e-7);
+  for (std::size_t i = 0; i < 3; ++i)
+    CHECK_EQ(m.coefficients()[i], before[i]);
+  m.learn(30000, 1e-7); // and the next good one is learned from
+  CHECK(m.coefficients()[0] != before[0]);
+  CHECK(std::isfinite(m.gain_per_code(30000)));
+}
+
 TEST_CASE("servo: the NCO actuator realizes a frequency far finer than one addend step") {
   nco_actuator nco(0x80000000u); // resolution 2^-31 = 4.7e-10
   const double y = 1.234567e-11; // 1/38 of a step

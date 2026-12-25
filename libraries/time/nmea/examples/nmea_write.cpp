@@ -7,7 +7,7 @@ namespace nmea = vtr::nmea;
 
 // What the test is of: your program's handler, in place of this one.
 void show(const nmea::sentence& s) {
-  const auto fix = nmea::parse(s).and_then(nmea::decode_gga);
+  const auto fix = nmea::decode<nmea::gga>(s);
   std::puts(fix && fix->quality > 0 ? "a position" : "no position");
 }
 

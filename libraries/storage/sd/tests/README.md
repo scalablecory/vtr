@@ -13,6 +13,8 @@ each killed by the test it names, with the filter given.
 - The block contract suite for SDHC and SDSC cards.
 - Every error path: command timeout, response and data CRC, status error bits, busy
   timeout, removal, a controller that never completes, cancellation.
+- A block that the card cannot correct: it sends nothing, the data times out, and the
+  status after it (CARD_ECC_FAILED) makes that an `io_failure`; a write cures the block.
 - Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a
   version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
   lease; a card pulled and put back with and without card detect; OUT_OF_RANGE from CMD12

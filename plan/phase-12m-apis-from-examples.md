@@ -414,6 +414,16 @@ Each batch of 12l appends its components' items under its own heading below.
         that overwrites what goes back, as `test_memory` does.
       - Holds 2: each call does what its name says, `mark` and `rewind` included.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] **Where an arena's memory comes from is plain in the first program.** The owner
+        (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
+        from an arena. that doesn't make any sense to me as a realistic example. the arena
+        would be pulling from potentially an object/buffer pool or gheap". Claude's
+        reading: `arena_memory` is no arena but the place that pages come from (a buffer
+        pool, else the default heap), and `alloc::arena party(memory)` does not say so.
+        Wanted: a call that names the pool or the heap where the arena is made, a name for
+        `arena_memory` that no one takes for an arena, and a first program that is a real
+        use (a request whose arena takes its pages from the server's buffer pool) in place
+        of the badges. The other guides that make an arena follow. Decision 0251.
   - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
         2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
         memory, drops all that `a` holds. A position carries its block's address and
@@ -1156,13 +1166,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
       - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
             chip (a phase with hardware).
-      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
-            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
-            would hide that a newer one may be lost: decide which, for disks first.
+      - [x] A half written copy that the medium cannot read: `load()` gives the good one beside
+            it, and `may_be_older()` is true when that can be an older value than the last
+            finished save's (`kept_unreadable_test.cpp`, `kept_power_test`; decision 0245
+            items 3 and 4). It took a new format on blocks, with a mark behind each copy.
+      - [ ] In flash a copy whose bytes went bad later, and can be read, gives the older value
+            with no word: its marks are found by its size, which is then not to be trusted.
       - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
             `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
             first programs need another task: the log, and a power cut in a reader's own code.
-      - [ ] `kept_bench` was measured beside other builds (a load of 19). Measure it on a quiet
+            The score's `make_sure` loses a score on a disk that cannot read a torn sector.
+      - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
             machine.
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
             `spi-nor` chip's model, a card's, or a disk of QEMU's.
@@ -1207,9 +1221,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       found, opened and made, with no buffer or wrapper.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
-      - `std::puts("no table is found: do not take that for an empty disk");` breaks 2:
-        wanted a different answer for a blank disk, a file system without a table, a GPT
-        without its mark and an MBR without partitions.
+      - [x] `partition::identify(disk, buffer)` has another answer for a blank disk, a file
+            system without a table, a GPT without its mark and an MBR without partitions
+            (decision 0245 item 11). It took the guide's list from one answer to these.
       - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
         `co_await partition::read_table(disk)`.
       - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
@@ -1239,17 +1253,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
       and go, without knowing what a controller wants.
-      Target example: examples/sd_target.cpp (new): the weather station, which waits for a
-      card and writes to it, with one kind of error.
+      Target example: [`sd_log.cpp`](../libraries/storage/sd/examples/sd_log.cpp): the
+      weather station, which writes to whatever card is in the slot, with one kind of error.
+      - [x] A program that writes now and then needs no wait for a card and no memory of the
+            last one: a `fat::drive` looks at the card in each call (`find_medium()`, which
+            is `init()`).
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
       - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
         buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
         plain way to write it fails there only.
-      - `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1: wanted
-        `sd::card` under a file system; it goes with 13j's E9.
-      - `vtr::task<part_type> find_card(card_type& card) {` breaks 4: wanted
-        `co_await fat::first_of(card)`.
+      - [x] `sd::card` in its usual form is under a file system, and the partition is found by
+            the drive.
       - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
         4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
         true only from the second failure on, also for the same card when it could not be
@@ -1346,46 +1361,43 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 - [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
       or replace a file safely, in one line each, on a volume that needs nothing but its
       card.
-      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
-      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+      Target example: [`fat_station.cpp`](../libraries/storage/fat/examples/fat_station.cpp):
+      the station's log and its settings on a card, dated, repaired after a power cut, with
+      no buffer, lease or error switch.
+      - [x] `fat::drive` (library `drive`, decision 0245 items 7 to 18): `append`, `keep` and
+            `load`, which find, mount and repair the card by themselves, and say what stands
+            on a disk without FAT. A power cut leaves the old file or the new one, and no
+            line of an earlier call missing (`drive_files_test`).
+      - [ ] A drive has one of FAT's hazards still: on a card that tears a sector, the size of
+            the file that an `append` is changing can come out too small, and the lines of
+            earlier calls go with the repair. `last_repair()` counts it.
+      - [ ] A cut in the moment when `keep` makes the file beside can leave an empty file under
+            a short name (`STATIO~1.NEW`; 3 of 800 cuts), which nothing removes.
+      - [ ] A drive was run on devices in memory only: not on a real card, a stick or QEMU.
+      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
+        file by which a drive knows its card. Wanted: a drive that makes one itself.
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
-        breaks 1: wanted `co_await log.append(line);`.
+        breaks 1: wanted `co_await volume.write(file, file.size, line);`.
       - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2:
+      - `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2:
         wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
         is there, `fat::describe`).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
-      - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
-        `co_await volume.mount(fat::first_of(card))`.
-      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
-        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
-        whose `format` was cut short, or another file system.
-      - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat` too
-        (nothing of it is tried):
-        - When it returns, the file holds exactly these bytes and they are safe. It writes a
-          file beside it, syncs, renames and syncs, so a power cut leaves the old or the new.
-        - The caller holds the bytes, borrowed until it returns. So the volume needs no memory
-          for them, and their size has no limit but the free space.
-        - It syncs once before it writes. If that says `writes_lost`, the loss is somebody
-          else's: it throws that, and has changed nothing. It cannot bring back what it was
-          not given.
-        - If its own sync says `writes_lost`, it does what the guide's loop does: `abandon()`,
-          mount, repair, write again, five times at most, then it throws. The volume keeps the
-          arguments of its mount for that, and the repair's bitmap is memory given at the mount.
-        - Open files of others have ended with that mount: their next use says so, as after
-          each `abandon()` (decision 0241). So no other operation may run during it, and a
-          caller may not call `abandon()` meanwhile.
-        - A log that grows is not served by it: that wants an append with the same promise.
+      - [x] The volume of an ordinary card is found by the drive: `find_volume` with its three
+            objects is gone from the guide.
+      - [x] A card without FAT says what stands on it (`drive::error`).
+      - [x] The loop, the mount and the repair after a failed save are in the drive's
+            `append` and `keep`.
       - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
-      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
-        wanted `co_await volume.mount(card, {.repair = true})`.
-      - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
-        `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - [x] A volume that needs a repair gets it when the program's own file is on it
+            (`.ours`), and else when a person says so (`repair()`).
+      - [x] Settings are kept whole by `drive.keep`, without two files that take turns.
+      - [x] `volume.rename(from, to)`: a power cut leaves one name or both, never neither
+            (`fat_rename_test`; decision 0245 item 16). A directory keeps its place.
       - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
       - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
         `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
@@ -1439,6 +1451,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
       night on one card, dated, repaired after a power cut, with no buffer, lease, table of
       letters, record format or error switch.
+      - [ ] A writable mount that finds the bitmap, the table of letters or the root not
+            allocated asks for a repair, and has written its dirty mark all the same
+            (`detail/exfat_impl.hpp`, `system_clusters_allocated`). Before an `exfat::drive`:
+            it must be able to say `needs_repair` with nothing written. `fat` had the same.
       - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
         breaks 1: wanted `exfat::volume volume(card);`.
       - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
@@ -1536,20 +1552,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 8, time
 
-- [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
-      degrees and a point in time, each in one call.
-      Target example: examples/nmea_target.cpp (new): position, speed and time printed
-      from a serial port in ten lines, with no arithmetic and no nested optional.
-      - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
-        breaks 4: wanted `fix->latitude->degrees()`, in a header of its own, since the
-        firmware uses no floating point here.
-      - `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
-        breaks 1: wanted `if (const auto at = fix->position())`.
-      - `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: wanted
-        `nmea::decode<gga>(s)`.
-      - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
-        `fix->utc(released)`, which corrects the week rollover.
-      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+- [x] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): `nmea::receiver` gives a position
+      in degrees and a point in time, each in one call and with how good it is, from the
+      bytes and the pulse (decision 0249); `decode<gga>(s)`, `degrees`, and decoders for
+      VTG, GLL, GST and TXT. Examples: `nmea_where.cpp`, `nmea_clock.cpp`, `nmea_pulse.cpp`.
       - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.
@@ -1574,21 +1580,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
-- [ ] `servo` ([guide](../libraries/time/servo/USAGE.md)): a loop set up by names and
-      units, that says when it is at its limit and what it refused.
-      Target example: examples/servo_target.cpp (new): the first program with a time
-      constant in seconds of `std::chrono`, one limit, and a line of output when the
-      steering has been at its limit for a minute.
-      - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
-        breaks 3: made for a clock only, and bare numbers; wanted
-        `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
-      - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
-        breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
-        three days of one a second gave the wrong sign in three runs of nine); wanted
-        one that keeps what a new measurement says nothing about.
-      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
-        wanted `steering.limited()`, and a count of the measurements refused.
-      - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
+- [x] `servo` ([guide](../libraries/time/servo/USAGE.md)): `clock_steering` and
+      `controller`, a loop set up by names and units, that says for how long it is at its
+      limit and what it refused; `knob` and `between_steps` (decision 0249). Examples:
+      `steer.cpp`, `servo_valve.cpp`, `servo_knob.cpp`, `servo_between.cpp`.
+      - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
+        level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
       says how sure it is, and whose `phase_noise` can be set alone (today that makes it
@@ -1607,17 +1604,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         and more oscillators are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
-- [ ] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment that can be
-      printed, as a date and a time of day, in UTC or at a fixed offset from it.
-      Target example: examples/timebase_target.cpp (new): the first program without a
-      division or a modulo, and the clock of the timer printed to the nanosecond with no
-      cast.
-      - `of_day / 3600, of_day / 60 % 60,` breaks 1: wanted `timebase::civil(*utc)` with
-        `hour`, `minute` and `second`, or `timebase::format(*utc)`.
-      - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
-        `format`, with the number of digits.
+- [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
+      date and a time of day, in UTC or at a fixed offset from it; and four units whose
+      direction is a word (decision 0249). Examples: `timebase_first.cpp`, without a
+      division, and `timebase_wall.cpp`, a timer's moment to the nanosecond.
       - [x] A time that cannot be converted says why in words.
-      - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1649,41 +1640,30 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
-      of their kind, a step that says what each number is, and any number of outages.
-      Target example: examples/clocksim_target.cpp (new): the first program with no noise
-      parameter in it, and a year with an outage each month.
-      - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
-        breaks 1: wanted `clocksim::watch_crystal`, `tcxo` and `ocxo`, each with a source
-        for its numbers.
-      - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
-        `clock.step(1s, {.steered_by = loop.output()})`.
-      - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
-        without a word; wanted `bool`, as `add_jump` has.
+- [x] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
+      of their kind, each number with its source; `step(s(1), {.steered = rate})`; outages
+      that come again; and `clocksim::bench`, a whole board whose receiver can fail
+      (decision 0249). Examples: `clocksim_first.cpp`, `clocksim_board.cpp`.
+      - [x] `gps.add_outage(hour * 3600, hour * 3600 + 60)` says whether it was kept, and
+        the compiler insists on a look.
       - Holds 3: every noise, fault and receiver property is a field, and the program under
         test is the caller's own.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
-- [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
+- [x] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
-      Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
-      with no noise parameter and nothing for the caller to report back.
-      - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
-        breaks 1: wanted `gpsdo::quartz::ovenized`, and for one receiver what
-        `characterizer` does for several.
-      - `loop.applied(now.request);` breaks 1: wanted
-        `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
-      - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock up to three times a simulated day;
-        wanted `gpsdo::discipline loop(about, times)`.
-      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
-        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
-        to three times it; wanted a loop that estimates it from its innovations'
-        correlation, and reports it.
-      - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-        breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
-      - "receiver time-jump detection from receiver messages" breaks 4: wanted
-        `phase_sample::jumped`.
+      Example: `libraries/time/gpsdo/examples/gpsdo_three.cpp`, the ensemble's time, the
+      steered quartz's and the raw receiver's, each with how good it is.
+      - [x] `gpsdo::clock` (decision 0249): the first program names what stands on three
+        data sheets, the clock knows what the DAC did and the steps of its timer, and
+        finds a lasting error by itself. `good_to` holds in 28 of 30 situations; the guide
+        names the two others.
+      - [x] `gpsdo::ensemble_clock` (decision 0249): several receivers and second clocks
+        beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
+        one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
+        three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
+        `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
         `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
         `vtr/gpsdo/clock_ensemble.hpp member_config`,
@@ -1695,20 +1675,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `vtr/gpsdo/discipline.hpp discipline_config`,
         `vtr/gpsdo/ensemble.hpp ensemble_config`, `vtr/gpsdo/pps.hpp pps_config`,
         `tests/capture_test.cpp`, `tests/clock_ensemble_test.cpp`.
-- [ ] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md)): records that say what
-      they are, times in units, and a program for the Pi.
-      Target example: examples/hatproto_target.cpp (new): the first program without a type
-      check by hand and without a scale factor.
-      - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
-        breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
-      - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
-        `second.time_uncertainty.ns()`.
-      - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
-        for each, for a Pi with only the serial line.
-      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
-        for the Pi.
-      - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md), decision 0249): records
+      that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
+      they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
+      and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
+      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
+        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
 
 ### Batch 9, platform, the machine
 

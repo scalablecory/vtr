@@ -7,12 +7,17 @@
 //
 // The place holds two copies, which take turns, and knows them by the program's name:
 // - in flash, two erase units, from unit `at` on;
-// - on blocks, two areas of `room` bytes one behind the other, from block `at` on: 16 blocks of
-//   512 bytes, unless `room` says otherwise.
+// - on blocks, 16 KiB from block `at` on: for each copy `room` bytes, and 4096 for its mark. That
+//   is 32 blocks of 512 bytes or 4 of 4096, unless `room` says otherwise.
 //
 // What a cut leaves. On blocks: the old value or the new one, however many cuts there are. In
 // flash: the same, unless four saves in a row are broken off; the README says why, and on what
 // that rests. A value whose save did not return may be seen, and the one before it again.
+//
+// A copy that the medium cannot read. Most disks answer so for a sector that a cut has torn, and
+// then the other copy is the right one: load() gives it, and the next save() writes over what
+// cannot be read. But a copy that was saved long ago can go bad too, and then the other one is
+// the value before it: may_be_older() is true.
 //
 // Whose place it is. Flash that reads as a new chip is taken by the first save. Everything else
 // that is not of this name is refused with `foreign`, a block of zeros too: many files have
@@ -26,9 +31,13 @@
 // canceled among them; `out_of_space` (no_buffer_space) without memory; and
 //   invalid_argument (kept::error::no_room)       the place is not on the device, which may not
 //                                                 be open, or the value does not fit in it
+//   invalid_argument (kept::error::not_aligned)   see on_blocks
+//   invalid_argument (kept::error::small_page)    see in_flash
 //   state_conflict (kept::error::foreign)         see above; nothing was written
 //   state_conflict (kept::error::other_version)   see load(); nothing was written
 //   malformed_data (kept::error::damaged)         both copies are broken: claim() starts anew
+//   io_failure (io_failure)                       also when one copy cannot be read and the other
+//                                                 one is none: claim() writes over both
 // After a save() or claim() that failed, the old value stands or the new one. Call it again.
 #pragma once
 
@@ -69,9 +78,13 @@ struct block_number {
   std::uint64_t value;
 };
 
-// Where a value is kept on blocks. `version`: change it with the type (load()). `room`: the
-// bytes for each of the two copies, a head of 64 bytes included. It says where the second copy
-// is, so it can never change.
+// Where a value is kept on blocks. `at` counts the device's own blocks. The place has to begin at
+// a multiple of 4096 bytes, since a cut can damage that much around a block of 512: there `at` is
+// a multiple of 8, and with blocks of 4096 it is any number. On a slice or a partition it counts
+// from its start, which should be such a multiple too: nobody here can check it. `version`:
+// change it with the type (load()). `room`: the bytes for each of the two copies, a head of 64
+// bytes included, rounded up to a multiple of 4096. It says where the second copy is, so it can
+// never change.
 struct on_blocks {
   block_number at;
   place_name name;
@@ -81,7 +94,8 @@ struct on_blocks {
 // The same in flash, `at` in erase units. `page`: the bytes that a power cut during a write can
 // damage, a page of the chip. A copy and its nine marks each have pages of their own, so a value
 // has 1728 bytes in an erase unit of 4096. For a chip with smaller erase units that damages only
-// what it was writing, make `page` smaller, down to 32. It says where the marks are, so it can
+// what it was writing, make `page` smaller, down to 32. One that is smaller than what the device
+// says of itself (flash::geometry::page) is refused. It says where the marks are, so it can
 // never change.
 struct in_flash {
   place_name name;
@@ -127,6 +141,12 @@ public:
     const std::optional<T> found = co_await load();
     co_return found.value_or(otherwise);
   }
+  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms,
+  // may be the value before the one that was saved last. Worth a line in the program's log. A
+  // save() cures it. A cut during a save is no such loss, and one of them leaves this false on
+  // blocks. In flash a copy that cannot be read makes it true, whatever the reason was, and one
+  // whose bytes are wrong does not.
+  [[nodiscard]] bool may_be_older() const noexcept { return place_.may_be_older(); }
 
   // The value that an older program saved, with its type and version. After it, save() may
   // write the new type over it. Without it, save() refuses: a program that was put back to an
@@ -138,8 +158,8 @@ public:
   }
 
   // When it returns, `value` is there after the next power cut. It writes nothing for the value
-  // that is in force already. The first save after a start or a failure is another matter: on
-  // blocks it writes that value's own bytes over it once, in flash it writes a new copy.
+  // that this object saved last. But the first save after a start or a failure writes a copy even
+  // of the value that is there: a program that starts often compares with what it loaded.
   [[nodiscard]] task<void> save(T value) {
     const auto bytes = std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
     co_await place_.save(bytes, version_);

@@ -55,6 +55,31 @@ struct hole_named {
   std::uint32_t count = 0;
 };
 
+// A part that did not program once, and says that it did, or that it did not.
+struct liar {
+  [[nodiscard]] flash::geometry geometry() const noexcept { return part->geometry(); }
+  auto read(std::uint64_t at, std::uint32_t bytes, lease into, io::cancel_token stop = {}) {
+    return part->read(at, bytes, std::move(into), stop);
+  }
+  task<io::completion<std::size_t>> program(std::uint64_t at, lease data,
+                                            io::cancel_token stop = {}) {
+    if (lies_at++ == lie) {
+      if (admits)
+        co_return io::completion<std::size_t>{std::unexpected(io::error::io_failure),
+                                              std::move(data)};
+      co_return io::completion<std::size_t>{std::size_t{data.size()}, std::move(data)};
+    }
+    co_return co_await part->program(at, std::move(data), stop);
+  }
+  auto erase(std::uint64_t at, std::uint64_t bytes, io::cancel_token stop = {}) {
+    return part->erase(at, bytes, stop);
+  }
+  flash::memory_device* part;
+  int lie;
+  bool admits = false;
+  int lies_at = 0;
+};
+
 } // namespace
 
 TEST_CASE("kept: a type whose bytes are not all members' is refused") {
@@ -259,13 +284,13 @@ TEST_CASE("kept: a copy in a later format is refused, not taken for a stranger's
       CHECK(put_right(copy));
     };
     for (const std::size_t area : {std::size_t{0}, fixture::area}) {
-      make(area, std::byte{2});
+      make(area, std::byte{3});
       CHECK(medium.run(kept.load()).why == kept::error::other_version);
       CHECK(medium.run(kept.save({.celsius = 1})).why == kept::error::other_version);
-      make(area, std::byte{1});
+      make(area, std::byte{2});
     }
     for (const std::size_t area : {std::size_t{0}, fixture::area})
-      make(area, std::byte{2});
+      make(area, std::byte{3});
     CHECK(medium.run(kept.claim()).kind == thrown::none);
     CHECK(medium.run(kept.save({.celsius = 1})).kind == thrown::none);
     CHECK_EQ(medium.run(kept.load_or({})).value.celsius, 1);
@@ -296,29 +321,34 @@ TEST_CASE("kept: the value that is there is not written again") {
   auto second = d.place<settings>();
   const auto writes = d.changes();
   CHECK(d.run(second.save({.celsius = 30})).kind == thrown::none);
-  CHECK_EQ(d.changes(), writes + 1); // confirmed
+  CHECK_EQ(d.changes(), writes + 2); // a copy and its mark
   CHECK(d.run(second.save({.celsius = 30})).kind == thrown::none);
-  CHECK_EQ(d.changes(), writes + 1);
+  CHECK_EQ(d.changes(), writes + 2);
 }
 
 TEST_CASE(
     "kept: a device that fails leaves the old value or the new one, and the next save works") {
-  on_each_medium([](auto& medium) {
-    auto kept = medium.template place<settings>();
-    CHECK(medium.run(kept.claim()).kind == thrown::none);
-    CHECK(medium.run(kept.save({.celsius = 30})).kind == thrown::none);
-    if constexpr (std::decay_t<decltype(medium)>::is_flash)
-      medium.dev.fail_next();
-    else
-      medium.dev.fail_writes(0, 1000);
-    CHECK(medium.run(kept.save({.celsius = 31})).kind == thrown::io_failure);
-    if constexpr (!std::decay_t<decltype(medium)>::is_flash)
-      medium.dev.fail_writes(0, 0);
-    const auto left = medium.run(kept.load_or({})).value.celsius;
-    CHECK(left == 30 || left == 31);
+  const auto after = [](auto& medium, auto& kept) {
+    CHECK_EQ(medium.run(kept.load_or({})).value.celsius, 30);
     CHECK(medium.run(kept.save({.celsius = 32})).kind == thrown::none);
     CHECK_EQ(medium.run(kept.load_or({})).value.celsius, 32);
-  });
+  };
+  disk d;
+  auto on_blocks = d.place<settings>();
+  CHECK(d.run(on_blocks.claim()).kind == thrown::none);
+  CHECK(d.run(on_blocks.save({.celsius = 30})).kind == thrown::none);
+  d.dev.fail_writes(0, 1000);
+  CHECK(d.run(on_blocks.save({.celsius = 31})).kind == thrown::io_failure);
+  d.dev.fail_writes(0, 0);
+  after(d, on_blocks);
+  for (const int bad : {2, 3}) { // the second save's copy, and its mark
+    chip c;
+    liar part{.part = &c.dev, .lie = bad, .admits = true};
+    auto kept = kept::value<settings>(part, {.name = "test", .at = 1});
+    CHECK(c.run(kept.save({.celsius = 30})).kind == thrown::none);
+    CHECK(c.run(kept.save({.celsius = 31})).kind == thrown::io_failure);
+    after(c, kept);
+  }
 }
 
 TEST_CASE("kept: a failed read reaches the caller") {
@@ -331,25 +361,6 @@ TEST_CASE("kept: a failed read reaches the caller") {
 }
 
 namespace {
-// A part that says that it programmed, and did not.
-struct liar {
-  [[nodiscard]] flash::geometry geometry() const noexcept { return part->geometry(); }
-  auto read(std::uint64_t at, std::uint32_t bytes, lease into, io::cancel_token stop = {}) {
-    return part->read(at, bytes, std::move(into), stop);
-  }
-  task<io::completion<std::size_t>> program(std::uint64_t at, lease data,
-                                            io::cancel_token stop = {}) {
-    if (lies_at++ == lie)
-      co_return io::completion<std::size_t>{std::size_t{data.size()}, std::move(data)};
-    co_return co_await part->program(at, std::move(data), stop);
-  }
-  auto erase(std::uint64_t at, std::uint64_t bytes, io::cancel_token stop = {}) {
-    return part->erase(at, bytes, stop);
-  }
-  flash::memory_device* part;
-  int lie, lies_at = 0;
-};
-
 task<void> save_twice_at_once(auto& kept) {
   co_await when_all(kept.save({.celsius = 1}), kept.save({.celsius = 2}));
 }
@@ -386,14 +397,41 @@ TEST_CASE("kept: a place that is not whole on the device is refused") {
     auto off = kept::value<settings>(c.dev, {.name = "test", .at = 2, .page = page});
     CHECK(refused(c.run(off.load())));
   }
-  auto last_blocks = kept::value<settings>(d.dev, {.at = 16, .name = "test"});
+  auto last_blocks = kept::value<settings>(d.dev, {.at = 24, .name = "test"});
   CHECK(d.run(last_blocks.claim()).kind == thrown::none);
-  for (const std::uint64_t at : {std::uint64_t{17}, std::uint64_t{32}, ~std::uint64_t{0}}) {
+  for (const std::uint64_t at : {std::uint64_t{25}, std::uint64_t{32}, ~std::uint64_t{0}}) {
     auto off = kept::value<settings>(d.dev, {.at = at, .name = "test"});
     CHECK(refused(d.run(off.load())));
     CHECK(refused(d.run(off.save({}))));
     CHECK(refused(d.run(off.claim())));
   }
+}
+
+TEST_CASE("kept: a place on blocks that shares a sector of 4096 bytes is refused") {
+  disk d;
+  for (const std::uint64_t at : {1u, 4u, 7u, 9u, 23u}) {
+    auto beside = kept::value<settings>(d.dev, {.at = at, .name = "test"});
+    for (const auto& answer : {d.run(beside.save({})), d.run(beside.claim())}) {
+      CHECK(answer.kind == thrown::invalid_argument);
+      CHECK(answer.why == kept::error::not_aligned);
+    }
+    CHECK(d.run(beside.load()).why == kept::error::not_aligned);
+  }
+  CHECK_EQ(d.changes(), 0u);
+}
+
+TEST_CASE("kept: a page that is smaller than the chip's own is refused") {
+  chip c;
+  for (const std::uint32_t page : {32u, 255u}) {
+    auto small = kept::value<settings>(c.dev, {.name = "test", .at = 1, .page = page});
+    CHECK(c.run(small.load()).why == kept::error::small_page);
+    const auto answer = c.run(small.save({}));
+    CHECK(answer.kind == thrown::invalid_argument);
+    CHECK(answer.why == kept::error::small_page);
+  }
+  CHECK_EQ(c.changes(), 0u);
+  auto larger = kept::value<settings>(c.dev, {.name = "test", .at = 1, .page = 300});
+  CHECK(c.run(larger.save({})).kind == thrown::none);
 }
 
 TEST_CASE("kept: the largest value fits, and one byte more is refused") {
@@ -435,21 +473,21 @@ TEST_CASE("kept: a chip with small erase units takes a small page") {
 }
 
 TEST_CASE("kept: a value of many blocks goes in the pieces that the disk takes") {
-  std::vector<std::byte> bytes(128 * 512);
+  std::vector<std::byte> bytes(136 * 512);
   loop events;
   block::memory_device<> dev({.max_transfer_blocks = 3, .volatile_cache = false}, bytes, {}, {});
   using large = block_of<20000>;
-  auto kept = kept::value<large>(dev, {.at = 1, .name = "test", .room = 24000});
+  auto kept = kept::value<large>(dev, {.at = 8, .name = "test", .room = 24000});
   const auto run = [&](auto work) { return exec::run(events.ex, settle(std::move(work)), dev); };
   CHECK(run(kept.claim()).kind == thrown::none);
   for (const unsigned seed : {1u, 2u, 3u})
     CHECK(run(kept.save(pattern<20000>(seed))).kind == thrown::none);
-  auto again = kept::value<large>(dev, {.at = 1, .name = "test", .room = 24000});
+  auto again = kept::value<large>(dev, {.at = 8, .name = "test", .room = 24000});
   CHECK(run(again.load_or({})).value.bytes == pattern<20000>(3).bytes);
-  CHECK(run(again.save(pattern<20000>(4))).kind == thrown::none); // confirmed in pieces too
+  CHECK(run(again.save(pattern<20000>(4))).kind == thrown::none);
   CHECK(run(again.load_or({})).value.bytes == pattern<20000>(4).bytes);
   // One that is much longer than what is asked for is checked whole, and is another version.
-  auto small = kept::value<settings>(dev, {.at = 1, .name = "test", .room = 24000});
+  auto small = kept::value<settings>(dev, {.at = 8, .name = "test", .room = 24000});
   CHECK(run(small.load()).why == kept::error::other_version);
   CHECK(run(small.claim()).kind == thrown::none);
   CHECK(run(small.save({.celsius = 5})).kind == thrown::none);
@@ -470,6 +508,10 @@ TEST_CASE("kept: each error has its kind of code and a text of its own") {
   CHECK(to_errc(other_version) == errc::unsupported);
   CHECK(to_errc(damaged) == errc::malformed);
   CHECK(to_errc(no_room) == errc::out_of_range);
+  CHECK(to_errc(not_aligned) == errc::invalid_argument);
+  CHECK(to_errc(small_page) == errc::invalid_argument);
+  CHECK(std::strstr(describe(not_aligned), "multiple of 4096") != nullptr);
+  CHECK(std::strstr(describe(small_page), "set `page`") != nullptr);
   CHECK(std::strstr(describe(foreign), "something else") != nullptr);
   CHECK(std::strstr(describe(other_version), "another version") != nullptr);
   CHECK(std::strstr(describe(damaged), "damaged") != nullptr);

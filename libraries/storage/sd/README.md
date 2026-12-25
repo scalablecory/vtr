@@ -26,7 +26,8 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
 - `sd::testing::sim_card` and `sim_host`: a card model with faults and a host that runs
   it, for the library's tests and the controllers'.
 
-Entry points: `sd::card(host, timers)`, `init(cancel)`, `geometry()`, `read_blocks`,
+Entry points: `sd::card(host, timers)`, `init(cancel)` (also as `find_medium(cancel)`, the
+name under which a `fat::drive` looks for a card), `geometry()`, `read_blocks`,
 `write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the
 same with `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller`
 and `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
@@ -69,17 +70,17 @@ coroutine frames is allocated.
 `io::block_device`'s comment): each throws from inside its task, after the card is back in
 the transfer state (best effort) and with the lease released: `io_failure` for every
 failure of the card or the controller, the code kept (`io_failure` for CRC, status error
-bits and lost data, `timed_out` for a card that stays busy or a command past
-`command_limit`, `not_connected` for a removed card, `not_found` for an exchanged one:
-there is another card in the slot, or none, not a missing file); `state_conflict`
-(`closed`) before `init()` succeeded or over a shut-down controller; `invalid_argument`
-(`invalid_argument`) for a request the checks refuse. A failure leaves the card usable (a
-lost card is identified again by the next request), but for an exchange, which lasts until
-`init()` ("Status errors and lost cards"). `out_of_space` when a coroutine frame is
-refused, from `init()` too; after one within a transfer the next request identifies the
-card again. Values: the bytes moved, `canceled`, and `no_buffer_space` while another
-request runs. `init()` keeps its `io::result<void>` until 13j's E9. `legacy::card`
-(`legacy.hpp`) gives the old form.
+bits, lost data and a block that the card cannot correct, `timed_out` for a card that
+stays busy or a command past `command_limit`, `not_connected` for a removed card,
+`not_found` for an exchanged one: there is another card in the slot, or none, not a
+missing file); `state_conflict` (`closed`) before `init()` succeeded or over a shut-down
+controller; `invalid_argument` (`invalid_argument`) for a request the checks refuse. A
+failure leaves the card usable (a lost card is identified again by the next request), but
+for an exchange, which lasts until `init()` ("Status errors and lost cards").
+`out_of_space` when a coroutine frame is refused, from `init()` too; after one within a
+transfer the next request identifies the card again. Values: the bytes moved, `canceled`,
+and `no_buffer_space` while another request runs. `init()` keeps its `io::result<void>`
+until 13j's E9. `legacy::card` (`legacy.hpp`) gives the old form.
 
 ## Limits and frames
 

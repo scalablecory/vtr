@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/flash/flash.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/kept/error.hpp>
 
 namespace vtr::kept::detail {
 
@@ -19,7 +21,12 @@ constexpr std::uint64_t round_up(std::uint64_t n, std::uint64_t unit) noexcept {
   return (n + unit - 1) / unit * unit;
 }
 
-// Two areas of `room` bytes, one behind the other, from block `at` on.
+// The largest sector that a disk has behind smaller blocks. A cut can damage all of the one that
+// was being written, so nothing shares one with a copy or with its mark.
+inline constexpr std::uint32_t sector_bytes = 4096;
+
+// Two areas, one behind the other, from block `at` on. Each has `room` bytes for a copy, rounded
+// up to whole sectors, and a sector for its mark.
 template <io::block_device D>
 class block_medium {
 public:
@@ -29,11 +36,17 @@ public:
 
   // The smallest piece that is written; reads are whole ones of it too.
   [[nodiscard]] std::uint32_t unit() const noexcept { return disk_->geometry().block_size; }
-  [[nodiscard]] std::uint64_t area_bytes() const noexcept { return round_up(room_, unit()); }
-  // Whether both areas are on the disk. False for one that is not open and has no blocks.
-  [[nodiscard]] bool fits() const noexcept {
+  // Of an area, without the mark behind it.
+  [[nodiscard]] std::uint64_t copy_bytes() const noexcept { return round_up(room_, sector()); }
+  [[nodiscard]] std::uint64_t area_bytes() const noexcept { return copy_bytes() + sector(); }
+  // Why the place cannot be used on this disk, one that is not open among them.
+  [[nodiscard]] std::optional<error> refusal() const noexcept {
     const std::uint64_t blocks = disk_->geometry().block_count, both = 2 * area_bytes() / unit();
-    return both <= blocks && at_ <= blocks - both;
+    if (both > blocks || at_ > blocks - both)
+      return error::no_room;
+    if (at_ % (sector() / unit()) != 0)
+      return error::not_aligned;
+    return std::nullopt;
   }
 
   // Appends `bytes` bytes of the area, from its byte `from` on, to `into`.
@@ -70,6 +83,7 @@ public:
   }
 
 private:
+  [[nodiscard]] std::uint32_t sector() const noexcept { return std::max(sector_bytes, unit()); }
   [[nodiscard]] std::uint64_t block(unsigned area, std::uint64_t from) const noexcept {
     return at_ + (area * area_bytes() + from) / unit();
   }
@@ -91,12 +105,17 @@ public:
   [[nodiscard]] std::uint32_t page() const noexcept { return page_; }
   [[nodiscard]] std::uint32_t unit() const noexcept { return chip_->geometry().program_unit; }
   [[nodiscard]] std::uint64_t area_bytes() const noexcept { return chip_->geometry().erase_unit; }
-  [[nodiscard]] bool fits() const noexcept {
+  // Why the place cannot be used on this chip, one that is not open among them.
+  [[nodiscard]] std::optional<error> refusal() const noexcept {
     const flash::geometry size = chip_->geometry();
     if (!size.valid() || page_ > size.erase_unit)
-      return false;
+      return error::no_room;
     const std::uint64_t units = size.bytes / size.erase_unit;
-    return units >= 2 && at_ <= units - 2;
+    if (units < 2 || at_ > units - 2)
+      return error::no_room;
+    if (page_ < size.page)
+      return error::small_page;
+    return std::nullopt;
   }
 
   task<void> read(unsigned area, std::uint64_t from, std::uint32_t bytes, lease& into) {

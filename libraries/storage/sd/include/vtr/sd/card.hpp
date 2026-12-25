@@ -161,6 +161,8 @@ public:
 
   // Identifies the card, whichever it is, and puts it in the transfer state (above).
   task<io::result<void>> init(io::cancel_token stop);
+  // The same, by the name that every device with a medium has (usb::stick, nvme::drive).
+  task<io::result<void>> find_medium(io::cancel_token stop = {}) { return init(stop); }
 
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,

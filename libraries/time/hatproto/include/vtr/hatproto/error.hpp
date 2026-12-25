@@ -16,6 +16,7 @@ enum class error : std::uint8_t {
   bad_value,    // an enumeration, flag or range a field must lie in
   bad_syntax,   // a text line that is not a well-formed $PVTRC sentence
   bad_checksum, // a text line whose checksum does not match
+  another_kind, // a record, sound for all we know, of another type than the one asked for
 };
 
 // What happened and what to look at, in words for the person who runs the program.
@@ -37,6 +38,8 @@ enum class error : std::uint8_t {
     return "this line is not a message of the board";
   case error::bad_checksum:
     return "the line was damaged on its way";
+  case error::another_kind:
+    return "this is a message of another kind";
   }
   return "unknown error";
 }

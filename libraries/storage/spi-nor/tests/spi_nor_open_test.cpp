@@ -18,7 +18,7 @@ TEST_CASE("spi_nor: open finds the part, its identity and its geometry") {
   CHECK(f.program(0, 1).threw == not_open);
   CHECK(f.erase(0, 4096).threw == not_open);
   CHECK(f.open().completed);
-  CHECK(f.dev.geometry() == (flash::geometry{64 * 1024, 1, 4096}));
+  CHECK(f.dev.geometry() == (flash::geometry{64 * 1024, 1, 4096, 256}));
   CHECK(f.dev.id() == (jedec_id{0xef, {0x40, 0x18}}));
   CHECK(f.dev.table() == sfdp_status::ready);
   CHECK(!f.dev.read_only());
