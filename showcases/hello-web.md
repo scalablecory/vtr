@@ -25,7 +25,9 @@ DNS and NTP lookups are seen in flight; a request is handled in microseconds onc
 has arrived, so its line ends at once, and only the held `/log` streams stay live in the
 Web zone. The Network zone keeps a live line for each open connection, its protocol and
 the requests it has carried so far (four at once near the end), and the Time zone shows
-ten whole lines of NTP's queries, their offsets and the clock's moves. Each frame is a QMP
+ten whole lines of NTP's queries, their offsets and the clock's moves. The status bar
+counts the operations in flight, the core's busy share (7 to 9% while the clients send)
+and the requests served. Each frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
@@ -292,15 +294,17 @@ operation over the last four seconds (whole while live, faint once ended, three 
 and "+N"), and below it the Web, Network and Time zones, a row per operation with a ring,
 a check or a cross. It needs nothing more from the image than the console's lines.
 
-<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="760">
+<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 
 *The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
 after boot: the clock synchronized to the lab's NTP server, the stability charts' first
 averaging time (they grow one octave at a time as NTP polls every 64 s), the server's
-counters after the traffic of the event log above, and the log panel's last lines over
-`/log`, the page's own polling among them. The run fails on any script error or failed
-request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
-[examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
+counters after the traffic of the event log above, the operations panel drawing the same
+lines as the display does (the held `/log` stream a live bar and row, the connections
+live in the Network zone, the requests just served checked), and the log panel's last
+lines over `/log`, the page's own polling among them. The run fails on any script error
+or failed request on the page. Taken by `tools/screenshots/screenshots.py`; the build is
+in [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad

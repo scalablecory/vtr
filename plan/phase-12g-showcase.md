@@ -2150,14 +2150,15 @@ line), each part's absence still proven by a footprint gate.
               console's lines pixel for pixel (hello_qemu_test's check_screen_shows), its
               status line a host's with no NTP and a row a fetch's 200. hello_web (and the
               Hyper-V image) keep the zoned display.
-        - [x] The README's GIF and screenshots retaken (2026-12-25, at 56e537e0, 0.33 s a
-              frame): event-log.gif 968,367 bytes, 68 frames, under MAX_GIF_BYTES. Read
-              with screen_text before the commit: near the end the Network zone holds four
+        - [x] The README's GIF and screenshots retaken (2026-12-25, at ed4384346, after
+              j4 and j5's busy share; 0.4 s a frame, as 0.33 s made 1,011,442 bytes, over
+              MAX_GIF_BYTES): event-log.gif 815,257 bytes, 56 frames. Read with
+              screen_text before the commit: near the end the Network zone holds four
               live connections (the HTTP/1.1 client's at "5 requests", the HTTP/2 one at
               "10 requests", the two `/log` streams'), the Web zone two held `/log`
-              streams, the status bar "6 in flight", and the Time zone ten whole NTP lines
-              (no "dela…"). The README's, the showcase's and docs/README.md's captions say
-              so.
+              streams, the status bar "6 in flight   9% busy   19 served", and the Time
+              zone ten whole NTP lines (no "dela…"); dashboard.png shows the operations
+              panel. The README's, the showcase's and docs/README.md's captions say so.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.
@@ -2180,8 +2181,8 @@ line), each part's absence still proven by a footprint gate.
           stand-in `/log` in headless Chromium: each zone's rows, a live bar's pixel, an
           ended bar's 0.3 blend, an empty lane's track) and "... needs its script";
           hello_web_twin's "the operations panel's script is served as JavaScript ...".
-      - [ ] `dashboard.png` predates the panel: the next retake (a quiet window) shows
-            it, and its caption in `screenshots.py`'s SHOTS names it then.
+      - [x] `dashboard.png` shows the panel (the retake at ed4384346), and its caption in
+            `screenshots.py`'s SHOTS names it.
       - [ ] A live bar takes the first sub-row no live bar holds, drawn over the ended
             bars there; the display instead sends those ended bars to "+N".
       - [ ] Times come from the lines' own stamps, so a stream that switches from uptime
