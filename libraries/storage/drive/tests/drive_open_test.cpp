@@ -1,6 +1,6 @@
 // drive: which medium and which volume it takes, when it repairs, when it refuses, and what it
 // leaves alone.
-#include "fixture.hpp"
+#include "kit.hpp"
 
 #include <array>
 #include <cstring>
@@ -14,8 +14,6 @@ namespace {
 
 constexpr std::string_view ours = "/station-7.csv";
 
-using fat_drive = fat::drive<slot>;
-
 // A drive over a slot with this card.
 struct rig {
   explicit rig(card* one, drive::options how = {.ours = ours}) : on(in, how) {
@@ -26,13 +24,12 @@ struct rig {
     return run(in, on.append(path, text));
   }
   slot in;
-  fat_drive on;
+  test_drive on;
 };
 
-template <class Kit>
 card made(const char* label = "OTHER", std::size_t blocks = 4096) {
   card blank(blocks);
-  typename Kit::volume v(blank);
+  bare_volume v(blank);
   v.format(label);
   return card(v.bytes);
 }
@@ -43,7 +40,6 @@ struct part {
   bool formatted;
 };
 // A GPT with parts of 4096 blocks from block 2048 on.
-template <class Kit>
 card divided(std::span<const part> parts) {
   card whole(2048 + parts.size() * 4096 + 64);
   std::vector<pt::gpt_spec> specs;
@@ -57,7 +53,7 @@ card divided(std::span<const part> parts) {
                      .last = first + 4095,
                      .name = parts[i].name});
     if (parts[i].formatted) {
-      typename Kit::volume v(whole, first, 4096);
+      bare_volume v(whole, first, 4096);
       v.format();
       whole.media = v.bytes;
       whole.cache = v.bytes;
@@ -71,10 +67,9 @@ card divided(std::span<const part> parts) {
 }
 
 // The card as a write that was broken off leaves it.
-template <class Kit>
 card marked(const card& from) {
   card copy(from.bytes());
-  typename Kit::volume v(copy);
+  bare_volume v(copy);
   REQUIRE(v.mount());
   v.put("/other.txt", "other"); // marks the volume; no unmount
   return card(v.bytes);
@@ -83,7 +78,7 @@ card marked(const card& from) {
 } // namespace
 
 TEST_CASE("a medium that is there is looked for once, whatever is opened and closed") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   REQUIRE(r.append("1\n").ok());
   CHECK_EQ(r.in.looks, 1u);
@@ -106,10 +101,10 @@ TEST_CASE("without a medium a call says no_medium, and the next one looks again"
     CHECK(!r.on.is_open());
     CHECK_EQ(r.in.looks, i);
   }
-  card one = made<fat_kit>();
+  card one = made();
   r.in.put(one);
   CHECK(r.append("2\n").ok());
-  CHECK(loaded<fat_kit>(one, ours) == "2\n");
+  CHECK(loaded(one, ours) == "2\n");
 }
 
 TEST_CASE("what find_medium() says is thrown with its code") {
@@ -122,7 +117,7 @@ TEST_CASE("what find_medium() says is thrown with its code") {
 }
 
 TEST_CASE("a first look that fails is made once more, after find_medium()") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   REQUIRE(r.append("1\n").ok());
   r.in.fail_at = 1;
@@ -134,24 +129,24 @@ TEST_CASE("a first look that fails is made once more, after find_medium()") {
   CHECK(lost.kind == thrown::io_failure);
   CHECK(lost.code == errc::io_failure);
   CHECK_EQ(r.in.looks, 3u);
-  CHECK(loaded<fat_kit>(one, ours) == "1\n2\n");
+  CHECK(loaded(one, ours) == "1\n2\n");
 }
 
 TEST_CASE("another card between two calls gets the next line, and nothing of the first card") {
-  card first = made<fat_kit>("FIRST"), second = made<fat_kit>("SECOND");
+  card first = made("FIRST"), second = made("SECOND");
   rig r(&first);
   REQUIRE(r.append("one\n").ok());
   const auto before = first.bytes();
   r.in.put(second);
   REQUIRE(r.append("two\n").ok());
   CHECK(first.bytes() == before);
-  CHECK(loaded<fat_kit>(second, ours) == "two\n");
-  CHECK(loaded<fat_kit>(first, ours) == "one\n");
+  CHECK(loaded(second, ours) == "two\n");
+  CHECK(loaded(first, ours) == "one\n");
 }
 
 TEST_CASE("a card pulled out at any request ends the mount, and the lines before it stay") {
   for (unsigned at = 1;; ++at) {
-    card one = made<fat_kit>(), other = made<fat_kit>();
+    card one = made(), other = made();
     rig r(&one);
     REQUIRE(r.append("first\n").ok());
     REQUIRE(run(r.in, r.on.open()).ok());
@@ -170,7 +165,7 @@ TEST_CASE("a card pulled out at any request ends the mount, and the lines before
     CHECK(other.bytes() == before);
     r.in.put(one);
     REQUIRE(r.append("third\n").ok());
-    const std::string all = loaded<fat_kit>(one, ours);
+    const std::string all = loaded(one, ours);
     CHECK(all == "first\nthird\n" || all == "first\nsecond\nthird\n");
   }
 }
@@ -179,17 +174,17 @@ TEST_CASE("the only partition with the file system is taken, and a PC's start-up
   const part parts[] = {{pt::type_guid::efi_system, "EFI", true},
                         {pt::type_guid::linux_data, "root", false},
                         {pt::type_guid::basic_data, "data", true}};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   const auto before = one.bytes();
   rig r(&one);
   REQUIRE(r.append("1\n").ok());
-  CHECK(loaded<fat_kit>(one, ours) == "1\n");
+  CHECK(loaded(one, ours) == "1\n");
   // Nothing outside of the third partition has changed.
   const auto after = one.bytes();
   const std::size_t from = (2048 + 2 * 4096) * 512, to = from + 4096 * 512;
   CHECK(std::equal(before.begin(), before.begin() + from, after.begin()));
   CHECK(std::equal(before.begin() + to, before.end(), after.begin() + to));
-  fat_kit::volume v(one, 2048 + 2 * 4096, 4096);
+  bare_volume v(one, 2048 + 2 * 4096, 4096);
   REQUIRE(v.mount());
   CHECK_EQ(v.names().size(), 1u);
 }
@@ -197,7 +192,7 @@ TEST_CASE("the only partition with the file system is taken, and a PC's start-up
 TEST_CASE("two partitions that fit are refused until one is named") {
   const part parts[] = {{pt::type_guid::basic_data, "music", true},
                         {pt::type_guid::basic_data, "data", true}};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   const auto before = one.bytes();
   rig r(&one);
   const auto lost = r.append("1\n");
@@ -211,14 +206,14 @@ TEST_CASE("two partitions that fit are refused until one is named") {
 
   rig named(&one, {.partition = u"data"});
   REQUIRE(named.append("1\n").ok());
-  CHECK(loaded<fat_kit>(one, ours, {.partition = u"data"}) == "1\n");
-  CHECK(loaded<fat_kit>(one, ours, {.partition = u"music"}) == "(none)");
+  CHECK(loaded(one, ours, {.partition = u"data"}) == "1\n");
+  CHECK(loaded(one, ours, {.partition = u"music"}) == "(none)");
 }
 
 TEST_CASE("a name that two partitions have is refused") {
   const part parts[] = {{pt::type_guid::basic_data, "data", true},
                         {pt::type_guid::basic_data, "data", true}};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   rig r(&one, {.partition = u"data"});
   CHECK(r.append("1\n").is(drive_error::which_partition));
 }
@@ -226,7 +221,7 @@ TEST_CASE("a name that two partitions have is refused") {
 TEST_CASE("more partitions than a drive looks at are refused, unless none can be meant") {
   std::vector<part> parts(17, part{pt::type_guid::basic_data, "x", false});
   parts[3] = {pt::type_guid::basic_data, "data", true};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   CHECK(rig(&one).append("1\n").is(drive_error::which_partition));
   CHECK(rig(&one, {.partition = u"data"}).append("1\n").is(drive_error::which_partition));
   CHECK(rig(&one, {.partition = u"none"}).append("1\n").is(drive_error::no_such_partition));
@@ -234,25 +229,25 @@ TEST_CASE("more partitions than a drive looks at are refused, unless none can be
 
 TEST_CASE("an MBR's partition is taken, and has no name") {
   card one(2048 + 4096 + 4096);
-  fat_kit::volume v(one, 2048, 4096);
+  bare_volume v(one, 2048, 4096);
   v.format();
   const pt::mbr_entry entries[] = {{.type = 0x0c, .first = 2048, .count = 4096},
                                    {.type = 0xef, .first = 2048 + 4096, .count = 4096}};
   pt::build_mbr(std::span(v.bytes).first(512), entries, 7);
   card with(v.bytes);
   CHECK(rig(&with).append("1\n").ok());
-  CHECK(loaded<fat_kit>(with, ours) == "1\n");
+  CHECK(loaded(with, ours) == "1\n");
   CHECK(rig(&with, {.partition = u"data"}).append("1\n").is(drive_error::no_such_partition));
 }
 
 TEST_CASE("a volume on the whole disk has no partition name") {
-  card one = made<fat_kit>();
+  card one = made();
   CHECK(rig(&one, {.partition = u"data"}).append("1\n").is(drive_error::no_such_partition));
 }
 
 TEST_CASE("a table whose first copy is damaged is refused") {
   const part parts[] = {{pt::type_guid::basic_data, "data", true}};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   auto bytes = one.bytes();
   bytes[512 + 60] ^= std::byte{1}; // in the first header
   card damaged(bytes);
@@ -288,6 +283,18 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
          b[510] = std::byte{0x55};
          b[511] = std::byte{0xaa};
        }},
+#if defined(DRIVE_TESTS_EXFAT)
+      {drive_error::other_fat,
+       [](std::vector<std::byte>& b) {
+         b[0] = std::byte{0xe9};
+         b[12] = std::byte{2}; // sectors of 512 bytes, one a cluster, one reserved, two FATs
+         b[13] = b[14] = std::byte{1};
+         b[16] = std::byte{2};
+         b[21] = std::byte{0xf8};
+         b[510] = std::byte{0x55};
+         b[511] = std::byte{0xaa};
+       }},
+#else
       {drive_error::other_exfat,
        [](std::vector<std::byte>& b) {
          b[0] = std::byte{0xe9};
@@ -295,6 +302,7 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
          b[510] = std::byte{0x55};
          b[511] = std::byte{0xaa};
        }},
+#endif
       {drive_error::other_partitions,
        [](std::vector<std::byte>& b) {
          const pt::mbr_entry entry{.type = 0x83, .first = 2048, .count = 1024};
@@ -329,17 +337,22 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
 }
 
 TEST_CASE("a volume's start that cannot be one is the volume's own error") {
-  card one = made<fat_kit>();
+  card one = made();
   auto bytes = one.bytes();
-  bytes[17] = bytes[18] = std::byte{0}; // no first directory
-  bytes[22] = bytes[23] = std::byte{0}; // and no table
+  if (kit::is_exfat) {
+    for (const std::size_t block : {0, 12})
+      bytes[block * 512 + 110] = std::byte{3}; // the number of FATs, in both boot regions
+  } else {
+    bytes[17] = bytes[18] = std::byte{0}; // no first directory
+    bytes[22] = bytes[23] = std::byte{0}; // and no table
+  }
   card damaged(bytes);
-  CHECK(!rig(&damaged).append("1\n").ok());
+  CHECK(rig(&damaged).append("1\n").is(kit::system::no_volume));
   CHECK(damaged.bytes() == bytes);
 }
 
 TEST_CASE("a marked volume that is not shown to be ours is not touched") {
-  const card one = marked<fat_kit>(made<fat_kit>());
+  const card one = marked(made());
   for (const drive::options how : {drive::options{.ours = ours}, drive::options{}}) {
     card copy(one.bytes());
     rig r(&copy, how);
@@ -361,15 +374,15 @@ TEST_CASE("a marked volume that is not shown to be ours is not touched") {
     CHECK(!r.on.last_repair()); // once
     CHECK(!r.on.is_open());
     CHECK(r.append("1\n").ok());
-    CHECK(loaded<fat_kit>(copy, "/other.txt") == "other");
+    CHECK(loaded(copy, "/other.txt") == "other");
   }
 }
 
 TEST_CASE("a marked volume with our file on it is repaired without a question") {
   for (const std::string_view shows : {ours, std::string_view("/station-7.csv.1A2B3C4D.new")}) {
-    card one = made<fat_kit>();
+    card one = made();
     {
-      fat_kit::volume v(one);
+      bare_volume v(one);
       REQUIRE(v.mount());
       v.put(shows, "1\n");
       one.media = one.cache = v.bytes; // not unmounted
@@ -379,16 +392,16 @@ TEST_CASE("a marked volume with our file on it is repaired without a question") 
     CHECK(r.on.last_repair().has_value());
     REQUIRE(r.append("3\n").ok());
     CHECK(!r.on.last_repair()); // it was unmounted
-    fat_kit::volume after(one);
+    bare_volume after(one);
     REQUIRE(after.mount(true));
     CHECK_EQ(after.faults(), 0u);
   }
 }
 
 TEST_CASE("a directory of our file's name shows nothing") {
-  card one = made<fat_kit>();
+  card one = made();
   {
-    fat_kit::volume v(one);
+    bare_volume v(one);
     REQUIRE(v.mount());
     REQUIRE(run(v.dev, v.vol.mkdir(ours)).value->has_value());
     v.put("/x", "x");
@@ -399,7 +412,7 @@ TEST_CASE("a directory of our file's name shows nothing") {
 }
 
 TEST_CASE("repair() of a sound volume finds nothing, on an open drive too") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   REQUIRE(run(r.in, r.on.repair()).ok());
   auto report = r.on.last_repair();
@@ -415,7 +428,7 @@ TEST_CASE("repair() of a sound volume finds nothing, on an open drive too") {
 TEST_CASE("erase_and_format() erases the volume that is meant and leaves its neighbors") {
   const part parts[] = {{pt::type_guid::efi_system, "EFI", true},
                         {pt::type_guid::basic_data, "data", true}};
-  card one = divided<fat_kit>(parts);
+  card one = divided(parts);
   rig r(&one);
   REQUIRE(r.append("1\n").ok());
   const auto before = one.bytes();
@@ -424,8 +437,8 @@ TEST_CASE("erase_and_format() erases the volume that is meant and leaves its nei
   const auto after = one.bytes();
   const std::size_t from = (2048 + 4096) * 512;
   CHECK(std::equal(before.begin(), before.begin() + from, after.begin()));
-  CHECK(loaded<fat_kit>(one, ours).empty()); // it is there and empty: the card is known
-  fat_kit::volume v(one, 2048 + 4096, 4096);
+  CHECK(loaded(one, ours).empty()); // it is there and empty: the card is known
+  bare_volume v(one, 2048 + 4096, 4096);
   REQUIRE(v.mount(true));
   CHECK_EQ(v.names().size(), 1u);
   CHECK_EQ(v.faults(), 0u);
@@ -434,7 +447,7 @@ TEST_CASE("erase_and_format() erases the volume that is meant and leaves its nei
 TEST_CASE("erase_and_format() erases nothing when two fit, also behind a damaged first table") {
   const part parts[] = {{pt::type_guid::basic_data, "one", true},
                         {pt::type_guid::basic_data, "two", true}};
-  auto bytes = divided<fat_kit>(parts).bytes();
+  auto bytes = divided(parts).bytes();
   for (const bool damaged : {false, true}) {
     if (damaged)
       bytes[512 + 60] ^= std::byte{1}; // in the first header
@@ -444,48 +457,48 @@ TEST_CASE("erase_and_format() erases nothing when two fit, also behind a damaged
     CHECK(one.bytes() == bytes);
   }
   const part alone[] = {{pt::type_guid::basic_data, "one", true}};
-  bytes = divided<fat_kit>(alone).bytes();
+  bytes = divided(alone).bytes();
   bytes[512 + 60] ^= std::byte{1};
   card one(bytes);
   rig r(&one);
   REQUIRE(run(r.in, r.on.erase_and_format()).ok());
-  fat_kit::volume v(one); // on the whole disk
+  bare_volume v(one); // on the whole disk
   CHECK(v.mount(true));
 }
 
 TEST_CASE("erase_and_format() on an open drive leaves it open, and without `ours` nothing on it") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one, {});
   REQUIRE(run(r.in, r.on.open()).ok());
   REQUIRE(run(r.in, r.on.erase_and_format()).ok());
   CHECK(r.on.is_open());
   REQUIRE(run(r.in, r.on.close()).ok());
-  fat_kit::volume v(one);
+  bare_volume v(one);
   REQUIRE(v.mount(true));
   CHECK(v.names().empty());
 }
 
 TEST_CASE("a disk that cannot be written says so, and is read") {
-  card made_one = made<fat_kit>();
+  card made_one = made();
   {
     rig r(&made_one);
     REQUIRE(r.append("1\n").ok());
   }
   card locked(made_one.bytes(), {.read_only = true});
   rig r(&locked);
-  CHECK(r.append("2\n").is(fat::error::read_only));
-  CHECK(run(r.in, r.on.erase_and_format()).is(fat::error::read_only));
-  CHECK(loaded<fat_kit>(locked, ours) == "1\n");
+  CHECK(r.append("2\n").is(kit::error::read_only));
+  CHECK(run(r.in, r.on.erase_and_format()).is(kit::error::read_only));
+  CHECK(loaded(locked, ours) == "1\n");
 }
 
 TEST_CASE("a drive opened for reading writes nothing until it is opened for writing") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   REQUIRE(r.append("1\n").ok());
   const unsigned changes = r.in.changes();
   REQUIRE(run(r.in, r.on.open({.read_only = true})).ok());
   CHECK(r.on.volume().read_only());
-  CHECK(r.append("2\n").is(fat::error::read_only));
+  CHECK(r.append("2\n").is(kit::error::read_only));
   CHECK(r.on.is_open());
   REQUIRE(run(r.in, r.on.open({.read_only = true})).ok());
   CHECK_EQ(r.in.changes(), changes);
@@ -494,11 +507,11 @@ TEST_CASE("a drive opened for reading writes nothing until it is opened for writ
   REQUIRE(run(r.in, r.on.open({.read_only = true})).ok()); // it can be read already
   CHECK(r.append("3\n").ok());
   REQUIRE(run(r.in, r.on.close()).ok());
-  CHECK(loaded<fat_kit>(one, ours) == "1\n3\n");
+  CHECK(loaded(one, ours) == "1\n3\n");
 }
 
 TEST_CASE("volume() is of an open drive, and its handles end with the mount") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   const auto closed = io::testing::caught_from([&] { (void)r.on.volume(); });
   CHECK(closed.kind == thrown::state_conflict);
@@ -510,13 +523,13 @@ TEST_CASE("volume() is of an open drive, and its handles end with the mount") {
   REQUIRE(run(r.in, r.on.open()).ok());
   std::array<std::byte, 8> memory;
   const auto read = run(r.in, r.on.volume().read(**file.value, 0, lease::borrow(memory)));
-  CHECK(read.value->first == std::unexpected(fat::error::invalid_argument));
+  CHECK(read.value->first == std::unexpected(kit::error::invalid_argument));
   r.on.forget();
   CHECK(!r.on.is_open());
 }
 
 TEST_CASE("close() says that what was written may be lost, and the drive is closed") {
-  card one = made<fat_kit>();
+  card one = made();
   rig r(&one);
   REQUIRE(run(r.in, r.on.open()).ok());
   auto file = run(r.in, r.on.volume().open("/x", {.create = true}));
@@ -528,7 +541,7 @@ TEST_CASE("close() says that what was written may be lost, and the drive is clos
 }
 
 TEST_CASE("a second call while one runs panics, and so does forget()") {
-  card one = made<fat_kit>();
+  card one = made();
   const auto during = [&](auto second) {
     return vtr::testing::panics([&] {
       rig r(&one);
@@ -543,7 +556,7 @@ TEST_CASE("a second call while one runs panics, and so does forget()") {
 }
 
 TEST_CASE("a device that wants buffers at more than a page is refused") {
-  card one(made<fat_kit>().bytes(), {.buffer_alignment = 8192});
+  card one(made().bytes(), {.buffer_alignment = 8192});
   rig r(&one);
   CHECK(r.append("1\n").is(drive_error::unsuitable_alignment));
 }
@@ -555,5 +568,87 @@ TEST_CASE("a card with blocks of 4096 bytes works, and buffers start where it wa
   alignas(4096) static std::array<std::byte, 8192> text{};
   text.fill(std::byte{'x'});
   REQUIRE(run(r.in, r.on.append(ours, text)).ok());
-  CHECK_EQ(loaded<fat_kit>(one, ours).size(), text.size());
+  CHECK_EQ(loaded(one, ours).size(), text.size());
 }
+
+#if defined(DRIVE_TESTS_EXFAT)
+TEST_CASE("our file shows whose the volume is also when its own entry is torn") {
+  card one = made();
+  std::vector<std::byte> bytes;
+  {
+    bare_volume v(one);
+    REQUIRE(v.mount());
+    v.put(ours, "1\n");
+    const auto entry = run(v.dev, v.vol.stat(ours));
+    const auto at = (*entry.value)->slots[0];
+    bytes = v.bytes; // not unmounted
+    bytes[at.lba * 512 + at.offset + 12] ^= std::byte{1}; // its time: the checksum is wrong
+  }
+  card torn(bytes);
+  rig r(&torn);
+  CHECK(run(r.in, r.on.holds(ours)).value == true);
+  CHECK(loaded(torn, ours) == describe(exfat::error::corrupt));
+  CHECK_EQ(r.in.changes(), 0u);
+  CHECK(rig(&torn, {.ours = "/another"}).append("2\n").is(drive_error::needs_repair));
+  CHECK(torn.bytes() == bytes);
+  REQUIRE(r.append("2\n").ok());
+  const auto report = r.on.last_repair();
+  REQUIRE(report);
+  CHECK_EQ(report->notes, 1u);
+  CHECK(loaded(torn, ours) == "1\n2\n");
+}
+
+TEST_CASE("a root directory that cannot be read shows nothing") {
+  card one = marked(made());
+  bare_volume v(one);
+  REQUIRE(v.mount(true));
+  const auto& shape = v.vol.geometry();
+  auto bytes = one.bytes();
+  // The root's chain goes on in a cluster that no volume has.
+  const std::size_t at = shape.fat_offset * 512uz + shape.root_cluster * 4uz;
+  bytes[at] = bytes[at + 1] = bytes[at + 2] = std::byte{0xf0};
+  bytes[at + 3] = std::byte{0};
+  card damaged(bytes);
+  rig r(&damaged);
+  CHECK(r.append("1\n").is(exfat::error::corrupt));
+  CHECK(run(r.in, r.on.holds(ours)).value == false);
+  CHECK(damaged.bytes() == bytes);
+}
+
+TEST_CASE("repair() tells what it changed on a volume that is damaged and not marked") {
+  card one = made();
+  std::vector<std::byte> bytes = one.bytes();
+  {
+    bare_volume v(one);
+    REQUIRE(v.mount(true));
+    const auto& shape = v.vol.geometry();
+    // The root directory is a cluster that the bitmap calls free. The bitmap begins in cluster 2.
+    const std::uint32_t bit = shape.root_cluster - 2;
+    bytes[shape.cluster_sector(2) * 512 + bit / 8] &= ~(std::byte{1} << bit % 8);
+  }
+  card damaged(bytes);
+  rig r(&damaged);
+  CHECK(r.append("1\n").is(drive_error::needs_repair));
+  CHECK(damaged.bytes() == bytes);
+  REQUIRE(run(r.in, r.on.repair()).ok());
+  const auto report = r.on.last_repair();
+  REQUIRE(report);
+  CHECK_EQ(report->bits_set, 1u);
+  CHECK(r.append("1\n").ok());
+}
+
+TEST_CASE("a partition whose first boot region is damaged is taken, and not free space") {
+  const part parts[] = {{pt::type_guid::basic_data, "data", true}};
+  auto bytes = divided(parts).bytes();
+  bytes[2048 * 512 + 110] = std::byte{3}; // the number of FATs
+  card one(bytes);
+  rig r(&one);
+  REQUIRE(r.append("1\n").ok());
+  CHECK(loaded(one, ours) == "1\n");
+
+  bytes[2060 * 512 + 110] = std::byte{3}; // and in the second region
+  card both(bytes);
+  CHECK(rig(&both).append("1\n").is(exfat::error::not_exfat));
+  CHECK(both.bytes() == bytes);
+}
+#endif

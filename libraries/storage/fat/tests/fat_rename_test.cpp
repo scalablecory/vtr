@@ -1,6 +1,6 @@
-// fat: rename(): what it changes, what it refuses, what it costs, and what a power cut at each
-// of its writes leaves, with the sector torn byte by byte. What a refused frame or a failed
-// request leaves is in fat_step_test and fat_flush_test.
+// fat: rename() and create(): what they change, what they refuse, what a rename costs, and what a
+// power cut at each of their writes leaves, with the sector torn byte by byte. What a refused frame
+// or a failed request leaves is in fat_step_test and fat_flush_test.
 #include "harness.hpp"
 
 #include <vtr/block/testing/torn_writes.hpp>
@@ -215,6 +215,54 @@ TEST_CASE("fat: a remove cut by power loss leaves the file under its whole name,
   std::printf("%d cuts in a remove: %d with the file, %d without\n", cuts, there, gone);
   CHECK_EQ(renamed, 0);
   CHECK(there > 0 && gone > 0);
+}
+
+TEST_CASE("fat: create() makes an empty file, and refuses a name that is taken or wrong") {
+  disk d(image(small, long_name, false));
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto create = [&](const char* path) { return wait(d.dev, f.vol.create(path)); };
+  REQUIRE(create("/to/a new name of three slots.txt"));
+  const auto made = f.get("/to/a new name of three slots.txt");
+  CHECK(made && made->empty());
+  CHECK(says(create(long_name), fat::error::exists));
+  CHECK(says(create("/to"), fat::error::exists));
+  CHECK(says(create("/none/x"), fat::error::not_found));
+  CHECK(says(create("/"), fat::error::invalid_argument));
+  CHECK(says(create("/a?b"), fat::error::invalid_name));
+  REQUIRE(f.unmount());
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(says(create("/x"), fat::error::read_only));
+  expect_clean(f.check());
+}
+
+// open() can leave the short part of its entry alone, a file called ANEWNA~1.TXT.
+TEST_CASE("fat: a file that create() makes has its whole name after a power cut, or is not there") {
+  const auto start = image(small, "/A.TXT", false);
+  for (const char* name : {"/a new name of three slots.txt", "/NEW.TXT"}) {
+    int there = 0, gone = 0, renamed = 0;
+    const int cuts = cut_each_write<disk>(
+        start, tear_shape::any, 300u,
+        [&](disk& d) {
+          fs f(d);
+          if (f.mount() && wait(d.dev, f.vol.create(name)))
+            if (auto h = f.open(name))
+              (void)(f.write(*h, 0, body) && f.sync());
+        },
+        [&](disk& d) {
+          fs f(d);
+          REQUIRE(f.mount());
+          bool found = false;
+          for (const std::string& each : f.list("/")) {
+            found = found || "/" + each == name;
+            renamed += each != "to" && each != "keep" && each != "A.TXT" && "/" + each != name;
+          }
+          ++(found ? there : gone);
+        });
+    std::printf("%s: %d cuts: %d with the file, %d without\n", name, cuts, there, gone);
+    CHECK_EQ(renamed, 0);
+    CHECK(there > 0 && gone > 0);
+  }
 }
 
 // A cut at every write: the file has its bytes under the old name, the new one or both, and

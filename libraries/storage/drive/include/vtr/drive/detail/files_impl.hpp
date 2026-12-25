@@ -198,7 +198,17 @@ template <io::block_device D, class System>
 auto basic_drive<D, System>::append_once(std::string_view path, std::span<const std::byte> bytes,
                                          std::optional<std::uint64_t>& old_size) -> task<cause> {
   step_result<typename System::file> file;
-  for (bool tidied = false;; tidied = true) {
+  // A keep() that was cut off may have left the file's bytes beside it: an empty file takes
+  // them. And one that load() could take for this file, when a cut in this call hides it, goes.
+  bool tidied = false;
+  for (bool now = System::may_hide_files;; now = true) {
+    if (now) {
+      bool there = false;
+      const cause failed = co_await tidy(path, there);
+      if (failed)
+        co_return failed;
+      tidied = true;
+    }
     file = co_await open_file(path, {.create = true});
     if (!file)
       co_return file.error();
@@ -206,11 +216,6 @@ auto basic_drive<D, System>::append_once(std::string_view path, std::span<const 
       co_return volume_error::is_dir;
     if (file->size != 0 || old_size || tidied)
       break;
-    // A keep() that was cut off may have left the file's bytes beside it.
-    bool there = false;
-    const cause failed = co_await tidy(path, there);
-    if (failed)
-      co_return failed;
   }
   if (!old_size)
     old_size = file->size;
@@ -327,10 +332,26 @@ auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<ca
 template <io::block_device D, class System>
 auto basic_drive<D, System>::open_file(std::string_view path, typename System::open_mode how)
     -> task<step_result<typename System::file>> {
-  const auto opened = co_await volume_.open(path, how);
-  if (!opened)
+  // FAT makes a file with create(), so that a power cut leaves none under a short name. An
+  // exFAT file has only one name.
+  constexpr bool has_create = requires { volume_.create(path); };
+  bool make = how.create;
+  if constexpr (has_create)
+    how.create = false;
+  for (;;) {
+    const auto opened = co_await volume_.open(path, how);
+    if (opened)
+      co_return *opened;
+    if constexpr (has_create) {
+      if (std::exchange(make, false) && opened.error() == volume_error::not_found) {
+        const auto made = co_await volume_.create(path);
+        if (!made)
+          co_return std::unexpected(why(made.error()));
+        continue;
+      }
+    }
     co_return std::unexpected(why(opened.error()));
-  co_return *opened;
+  }
 }
 
 template <io::block_device D, class System>
@@ -352,10 +373,12 @@ template <io::block_device D, class System>
 auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byte> memory)
     -> task<step_result<std::optional<std::size_t>>> {
   const auto size = co_await size_of(path);
-  if (!size)
+  // Its entry may be the one that a cut in keep() tore, after the bytes beside it were whole.
+  const bool damaged = !size && size.error() == cause(volume_error::corrupt);
+  if (!size && !damaged)
     co_return std::unexpected(size.error());
   std::string_view from = path;
-  if (size->value_or(0) == 0) {
+  if (damaged || size->value_or(0) == 0) {
     bool longer = false; // one beside it has no room in `memory`
     for (unsigned number = 0;; ++number) {
       const auto found = co_await find_beside(path, number);
@@ -364,6 +387,8 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
       if (!*found) {
         if (longer)
           co_return std::unexpected(cause(error::too_long));
+        if (damaged)
+          co_return std::unexpected(size.error());
         if (!*size)
           co_return std::optional<std::size_t>{};
         co_return std::optional<std::size_t>(0); // an empty file is one
@@ -426,17 +451,20 @@ auto basic_drive<D, System>::size_of(std::string_view path)
 template <io::block_device D, class System>
 auto basic_drive<D, System>::is_there(std::string_view path) -> task<step_result<bool>> {
   const auto size = co_await size_of(path);
-  if (!size) {
+  // A torn write of the file's own entry, or something worse: then its directory cannot be read
+  // to the end either.
+  const bool damaged = !size && size.error() == cause(volume_error::corrupt);
+  if (!size && !damaged) {
     if (size.error() == cause(volume_error::is_dir))
       co_return false;
     co_return std::unexpected(size.error());
   }
-  if (*size)
+  if (size && *size)
     co_return true;
-  const auto beside = co_await find_beside(path, 0);
+  const auto beside = co_await find_beside(path, damaged ? ~0u : 0u); // ~0: none is that many-th
   if (!beside)
     co_return std::unexpected(beside.error());
-  co_return beside->has_value();
+  co_return damaged || beside->has_value();
 }
 
 // The checksum in the name of the `number`-th file beside `path`, or nothing.

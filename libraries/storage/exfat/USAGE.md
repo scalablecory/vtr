@@ -148,11 +148,82 @@ memory of the coroutines.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Settings and a log beside the clips
+
+The program above works with the file system itself, and erases its card at each start.
+For a line at the end of a file, or a small file that has to be whole, there is an
+`exfat::drive`, from `<vtr/exfat/drive.hpp>`. It finds the volume on the card, in a
+partition or without one, and repairs it after a power cut:
+
+<!-- example: examples/exfat_drive.cpp#camera -->
+```cpp
+// Names that only this program gives. By the first one, in `.ours`, the drive knows the camera's
+// own card.
+constexpr const char* settings = "/foxcam-settings.txt";
+constexpr const char* log = "/foxcam-log.txt";
+
+// `done` counts the calls that have returned.
+vtr::task<void> night(drive_type& drive, std::string_view wanted, int& done) {
+  co_await drive.open(); // until close(); it repairs the card if the power went the last time
+  co_await drive.append(log, "19:02 armed\n");
+  ++done;
+  co_await drive.keep(settings, wanted); // the old settings or these, never a half
+  ++done;
+  co_await drive.append(log, "02:41 fox\n");
+  ++done;
+  co_await drive.close();
+}
+```
+
+It has `vtr::exfat::drive drive(card, {.ours = settings});`, and `card` is any device of
+this repository in its usual form.
+
+- **`append`** adds to the end of a file, and makes the file when there is none.
+- **`keep`** replaces a whole file. When the power goes in the middle, the old contents
+  are there or the new ones, never a mixture. It is for settings, not for clips.
+- **`load`** reads a whole file into your memory. It gives nothing when there is no such
+  file, and throws when the file is longer than the memory.
+- **`volume()`** gives the volume of an open drive, with the calls of the first program:
+  that is where the clips go.
+- A failure is thrown as a `vtr::failure`, and `what()` is a text for a person.
+
+[`exfat_drive.cpp`](examples/exfat_drive.cpp) cuts the power at each write, a hundred
+times with other damage. Then it lets a request to the card fail:
+
+<!-- output: examples/exfat_drive.out -->
+```text
+1400 power cuts, something lost 0 times
+100 failed requests: 0 calls failed, something lost 0 times
+```
+
+No call failed in the last line, because a drive writes again by itself what a card did
+not save.
+
+**`.ours` tells the drive which card is the camera's.** A card on which a write was broken
+off needs a repair before anybody writes to it, and a repair gives away what belongs to no
+file yet. On a card without that file it may have been the film of another camera: the
+drive throws, and writes nothing. When a person has said that the card is theirs, call
+`drive.repair()`. So take a name that no other program gives a file.
+
+**A drive never formats a card by itself.** `erase_and_format()` does, for a person who
+said so.
+
+**A line that `append` had made safe stays, but after a power cut other bytes can stand
+behind the last one.** `drive.last_repair()` tells: `notes` in it counts the files whose
+entry was half written. For a log that has to be exact, give each line a checksum, as the
+recorder [below](#record-for-hours-and-lose-the-power) does. A file from `keep` is not
+affected.
+
+One call at a time: a second one while the first runs stops the program. Let coroutines
+take turns with a `vtr::sync::mutex`. The guide of [`fat`](../fat/USAGE.md#keep-files-on-a-card)
+shows more of a drive: it is the same one.
+
 ## Take the card that somebody puts in
 
-A card from the shop has a partition table first, and the file system in a partition;
-`block::slice` is that part of the card. `mount_first` looks at each part, and at the
-whole card when it has none:
+A drive does this for you. If you want the volume without one, this is how. A card from
+the shop has a partition table first, and the file system in a partition; `block::slice`
+is that part of the card. `mount_first` looks at each part, and at the whole card when it
+has none:
 
 <!-- example: examples/exfat_card.cpp#find -->
 ```cpp
@@ -567,6 +638,9 @@ the volume: 1560 bytes, 4096 for its sectors, 8192 for its letters
 
 ### When `sync` fails
 
+A drive's `append` and `keep` see to this by themselves, up to five times. What follows is
+for what you write through a volume.
+
 **Call it again, and look at the answer.** Most programs need no more than that. The
 volume still has what is not safe yet, and writes all of it once more. When `sync` says
 that it worked, that is true, whatever went wrong before. If `io` stays, try the card in
@@ -575,42 +649,9 @@ another slot, then throw it away.
 One error is different: `writes_lost`. Large pieces go straight from your memory to the
 card, and the volume does not keep them. When the card then fails to save, nobody has them
 but you. Calling `sync` again does not help: the volume writes nothing more until it is
-mounted again. So keep what you wrote since the last good `sync` until the next one:
-
-<!-- example: examples/exfat_keep.cpp#safe -->
-```cpp
-// Makes a note safe that was written. `note` is all that was written since the last good sync.
-// False: this card does not save any more.
-vtr::task<bool> make_safe(storage& on, const std::string& note) {
-  for (int tries = 0; tries < 5; ++tries) {
-    const auto saved = co_await on.volume.sync();
-    if (saved)
-      co_return true;
-    if (saved.error() != exfat::error::writes_lost)
-      continue; // the volume has everything yet, and the next sync writes it again
-
-    on.volume.abandon(); // it does not have the note any more, but we do
-    (co_await on.volume.mount(on.card, on.sectors, on.letters)).value();
-    std::vector<std::uint64_t> bitmap(exfat::repair_bitmap_words(on.volume.geometry()));
-    (co_await exfat::repair(on.volume, bitmap)).value();
-    co_await write(on.volume, note);
-    ++on.mounted_again;
-  }
-  co_return false;
-}
-```
-
-The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
-throw away what the next `sync` can still save.
-
-[`exfat_keep.cpp`](examples/exfat_keep.cpp) does this on cards that fail once while they
-save, and lose other things each time. Then it cuts the power:
-
-<!-- output: examples/exfat_keep.out -->
-```text
-100 notes of  100 bytes: mounted again for   0, missing after a power cut 0
-100 notes of 4096 bytes: mounted again for 100, missing after a power cut 0
-```
+mounted again. So keep what you wrote since the last good `sync` until the next one. After
+`writes_lost` call `volume.abandon()`, mount, repair, and write it again. Not after `io`:
+`abandon` writes nothing, and would throw away what the next `sync` can still save.
 
 Linux does not write again after a failed `fsync`, and the next one may say that all is
 well. That is why the database PostgreSQL stops itself at the first failure and starts
@@ -618,10 +659,10 @@ again from its log.
 
 **After such a failure, do not believe what you read** until the card was taken out or lost
 its power, file contents included. A card may go on showing what it has lost. So write
-again from memory, without looking first what is missing. A program that keeps two copies
-and starts again meanwhile can take the lost one for the newer one, and write over the only
-good one. The library cannot see that, and we know no cure in a program: tell your user,
-and let the card lose its power before anything is saved again.
+again from memory, without looking first what is missing. A drive does that within one
+call. But when the call has thrown and the program starts again, `load` may give what the
+card only shows. The library cannot see that, and we know no cure in a program: tell your
+user, and let the card lose its power before anything is saved again.
 
 If two volumes are on one card, only the one that asked hears of the failure. Tell the
 other: `other.other_flush_failed()`.
@@ -659,8 +700,9 @@ device in one line.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It reads and writes cards of any size that exFAT allows, and keeps what was synced through
-a power cut, if you follow the advice on records above. What it lacks is a short way to say
-the usual things, and frames that fit a small controller.
+a power cut, if you follow the advice on records above. A drive says the usual things of
+settings and logs in a line. What it lacks is a volume that is as easy to use, a recording
+that finds its own end, and frames that fit a small controller.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -675,26 +717,14 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: what it throws does
   not say what the matter is, only its number. Wanted: a thrown `vtr::failure` that says
   `no space` by itself.
-- `if (saved.error() != exfat::error::writes_lost)` breaks 4: when the card fails to save,
-  each program needs a loop, a mount and a repair to get its bytes there. Wanted:
-  `co_await volume.keep("/note.txt", note);`, which returns when they are safe.
 - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an empty
   `std::optional` at the end, and throws when it cannot read.
-- `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: finding the file
-  system of an ordinary card takes two functions, and four objects that have to outlive
-  each other. Wanted: `co_await volume.mount(exfat::first_of(card))`.
-- `if (volume.needs_repair()) {` breaks 1: every program that writes needs this and ten
-  lines more, and one that forgets it works until the first power cut. Wanted:
-  `co_await volume.mount(card, {.repair = true})`.
 - `struct record_head {` breaks 4: each program that records has to make up a format to
   find its own end again. Wanted: `exfat::journal log(volume, "/Recordings/1.rec");`,
   which opens at the last whole record.
 - "timestamps from a clock" breaks 4: files get the date that you set last, so a recorder
   that runs for days has to set it again. Wanted: `exfat::volume volume(card, clock);`.
-- "rename replacing an existing name" breaks 4: to replace a file you have to `remove` the
-  old one first, and after a power cut between the two the name is missing. Wanted:
-  `co_await volume.replace("/settings", bytes);`.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
 - "An operation takes up to 22 KB of coroutine frames" breaks 4: a controller with 32 KB of

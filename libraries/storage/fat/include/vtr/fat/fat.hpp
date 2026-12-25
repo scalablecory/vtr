@@ -321,7 +321,16 @@ public:
   // Opens a file or a directory. A file marked read-only opens in any mode, but a write or
   // truncate through the handle, and open_mode::truncate, fail with read_only; remove() does
   // not look at the mark.
+  //
+  // A power cut before the next sync() can leave an empty file of another name where one was
+  // created: the short name that FAT gives a long one (NOTES~1.TXT), without the long one.
+  // create() does not.
   task<result<file>> open(std::string_view path, open_mode m = {});
+
+  // Makes an empty file, or fails with exists. Whatever a power cut does during this call or
+  // later, the file has this whole name or is not there. That costs a sync(); the file itself is
+  // safe after the next one.
+  task<result<void>> create(std::string_view path);
 
   task<result<file>> mkdir(std::string_view path);
 

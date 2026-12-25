@@ -98,10 +98,11 @@ task<void> basic_drive<D, System>::repair() {
   cause failed;
   if (!open_) {
     now.opened = true;
+    report_.reset(); // of an earlier call
     failed = co_await open_volume(false, repairs::any);
   }
-  // Also a volume that is not marked: a person asked for it.
-  const bool repaired = now.opened && volume_.was_dirty();
+  // Also a volume that needs none: a person asked for it.
+  const bool repaired = now.opened && report_.has_value();
   if (!failed && !repaired)
     failed = co_await repair_volume();
   failed = co_await end(now, failed);

@@ -1,4 +1,4 @@
-// The bodies of fat::volume's rename and of what it uses (locate, set_first_byte,
+// The bodies of fat::volume's create, rename and of what they use (locate, set_first_byte,
 // second_entry, and delete_entry, which is remove()'s too). Their declarations and contracts
 // are in `../fat.hpp`, which includes this file at its end; included first, it includes fat.hpp,
 // which then finishes this file's definitions.
@@ -68,6 +68,34 @@ task<result<void>> volume<D, CacheSectors>::delete_entry(const entry_info& entry
     }
   } const parts{this, entry};
   co_return co_await sync();
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::create(std::string_view path) {
+  if (auto w = may_write(); !w)
+    co_return w;
+  file dir;
+  std::string_view leaf;
+  const auto there = co_await locate(path, dir, leaf);
+  if (there)
+    co_return std::unexpected(error::exists);
+  if (there.error() != error::not_found || leaf.empty()) // empty: no such directory
+    co_return std::unexpected(there.error());
+  const auto made = co_await create_entry(dir, leaf, attr::archive, 0);
+  if (!made)
+    co_return std::unexpected(made.error());
+  // As in rename(): complete on the disk while it does not count, and then its first byte.
+  second_entry unfinished{this, *made};
+  const slot_pos at = made->slots[made->slot_count - 1];
+  std::byte* const entry = fast(at.lba, kind::dir, access::write) + at.offset;
+  const std::byte first = entry[0];
+  entry[0] = std::byte{0xe5};
+  if (auto r = co_await sync(); !r)
+    co_return r;
+  if (auto r = co_await set_first_byte(at, first); !r)
+    co_return r;
+  unfinished.of = nullptr;
+  co_return result<void>{};
 }
 
 template <io::block_device D, std::size_t CacheSectors>
