@@ -5,6 +5,8 @@ import os
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
               'hal/riscv/src/': 'qemu-riscv32',
+              'hal/wasm/src/': 'wasm', 'hal/wasm/examples/': 'wasm',
+              'hal/wasm/tests/probe.cpp': 'wasm', 'hal/wasm/tests/throws.cpp': 'wasm',
               'hal/x86_64/src/': 'kvm-x86_64',
               # the rest of hyperv is also built on an x86-64 host
               'hal/hyperv/src/timer.cpp': 'kvm-x86_64',
