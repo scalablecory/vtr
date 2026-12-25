@@ -188,13 +188,18 @@ function Do-plant($step) {
     COR_PROFILER_PATH = "$user\plant-0.dll"; windir = $user }
   foreach ($name in $values.Keys) { Set-ItemProperty $own $name $values[$name] }
 }
-# What came of it. First two programs that do not protect themselves, to see that it works: one
-# of Windows', copied beside the DLLs, and PowerShell as the user has it.
+# What came of it. Then two programs that do not protect themselves, to see that it works:
+# Windows' rundll32, copied beside one planted DLL and told to load it, and PowerShell as the
+# user has it. With all of the DLLs beside it, a program of Windows does not start, and shows a
+# window that nobody closes.
 function Do-planted($step) {
   Get-ChildItem $planted -Name | Set-Content "$out\planted.txt"
-  Copy-Item "$env:WINDIR\System32\whoami.exe" "$user\victim.exe"
-  $ran = Start-Process "$user\victim.exe" -Wait -PassThru -WindowStyle Hidden
-  Add-Content "$out\control.txt" ('victim {0:X8}' -f $ran.ExitCode)
+  New-Item -ItemType Directory -Force "$user\alone" | Out-Null
+  Copy-Item "$env:WINDIR\System32\rundll32.exe" "$user\alone\victim.exe"
+  Copy-Item "$Stick\kit\plant.dll" "$user\alone\newdev.dll"
+  $ran = Start-Process "$user\alone\victim.exe" 'newdev.dll,Nothing' -PassThru -WindowStyle Hidden
+  # It may show a window too, since the DLL has no such function: it was loaded by then.
+  if (-not $ran.WaitForExit(10000)) { $ran.Kill() }
   $own = Get-ItemProperty HKCU:\Environment
   foreach ($name in 'COR_ENABLE_PROFILING', 'COR_PROFILER', 'COR_PROFILER_PATH') {
     Set-Item "env:$name" $own.$name

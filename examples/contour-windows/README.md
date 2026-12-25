@@ -71,6 +71,8 @@ If something is wrong:
   help whoever looks into it.
 - **"no sound has gone through it since Windows started":** play something, and ask again.
   If it stays so while you hear the sound, Windows plays without Contour.
+- **"it cannot play now":** connect the loudspeakers or the headphones that have Contour,
+  and it plays again.
 - **"it cannot be heard here", and why:** this output has more channels or another rate
   than Contour can take. The sound plays on without it.
 
@@ -94,10 +96,11 @@ There is no window with knobs. A window is a later item.
   rubbish from a broken program: the output is below full scale again within a tenth of a
   second, and as it would have been, to 1 % of full scale, within 0.6 s, or 1.5 s with
   `hold`.
-- `contour_command_test.cpp` (17 cases): each command on outputs of the test, whose
+- `contour_command_test.cpp` (18 cases): each command on outputs of the test, whose
   settings are the DLL's in the engine for tests; words that are not understood; no
-  output, no Contour, and a Windows that fails; what `install` and `remove` say, ask and
-  refuse, with rights and without. `contour_help.out` is what `contour help` prints.
+  output, no Contour, its sound card taken out, and a Windows that fails; what `install`
+  and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
+  `contour help` prints.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not

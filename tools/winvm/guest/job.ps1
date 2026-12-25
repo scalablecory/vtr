@@ -315,7 +315,9 @@ function Do-report($step) {
 function Do-as_user($step) {
   New-Item -ItemType Directory -Force C:\vtr\user | Out-Null
   Copy-Item "$Stick\kit\contour.exe" C:\vtr\user
-  $lines = @('@echo off', 'whoami /groups | findstr S-1-16- > C:\vtr\user\said.txt')
+  # The rights that it has, and whether it got what Do-plant put into the user's environment.
+  $lines = @('@echo off', 'whoami /groups | findstr S-1-16- > C:\vtr\user\said.txt',
+    'set COR_PROFILER >> C:\vtr\user\said.txt 2>nul')
   foreach ($words in $step.commands) {
     if ($words -notmatch '^[a-z0-9. -]+$') { throw "not a command: $words" }
     $lines += "C:\vtr\user\contour.exe $words >> C:\vtr\user\said.txt 2>&1"

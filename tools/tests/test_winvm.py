@@ -393,7 +393,7 @@ class FakeInstaller(FakeWindows):
 
     def _restored(self, name):
         super()._restored(name)
-        self.there, self.refuses = 'nothing', False
+        self.there, self.refuses, self.maker = 'nothing', False, False
 
     def _run(self, program, words):
         """The status of a command, after which `there` is what is there."""
@@ -414,7 +414,9 @@ class FakeInstaller(FakeWindows):
     def _remains(self):
         there, whole = self.there != 'nothing', self.there == 'whole'
         self.asked = getattr(self, 'asked', 0) + 1
-        return {'certificates': {'Root': int(self.there == 'something'), 'My': 0}, 'keys': 0,
+        # The maker's certificate has a key, and ours leaves one if it is not deleted.
+        keys = int(self.maker) + int('keys' in self.bad and there)
+        return {'certificates': {'Root': int(self.there == 'something'), 'My': 0}, 'keys': keys,
                 'packages': 2 * there, 'folders': ['Contour'] * there,
                 'files': ['Contour.exe'] * there, 'key': there, 'listed': there,
                 'journal': ('whole ' if whole else 'begun ') + '1 loud card' if there else '',
@@ -427,7 +429,7 @@ class FakeInstaller(FakeWindows):
         for one in steps:
             if one['do'] == 'install' and one['effect'] == 'vendor':
                 (form,) = how['packages'].values()
-                self.refuses = form['named'] in ('efx', 'postmix')
+                self.refuses, self.maker = form['named'] in ('efx', 'postmix'), True
             for words in one.get('commands', []) if one['do'] in (
                     'contour', 'while_it_plays') else []:
                 lines.append(f'> {words}\n= {self._run("contour", words)}\nsaid\n')
@@ -447,7 +449,11 @@ class FakeInstaller(FakeWindows):
                 self._run('contour', 'remove')
             elif one['do'] == 'planted':
                 (out / 'planted.txt').write_text('a.exe x.dll\n' if 'plants' in self.bad else '')
-                (out / 'control.txt').write_text('powershell.exe user plant.dll\n')
+                (out / 'control.txt').write_text(
+                    'victim.exe user a.dll\n' * ('no plant' not in self.bad)
+                    + 'powershell.exe user b.dll')
+                (out / 'as-user.txt').write_text('' if 'no plant' in self.bad else
+                                                 'COR_PROFILER_PATH=b.dll')
             elif one['do'] == 'play_long':
                 (out / 'engine.txt').write_text('now memory 5000 handles 1\n' * 8)
                 (out.parent / 'sound.wav').write_text('')
@@ -520,6 +526,17 @@ class Installer(InFolder):
         wrong = self.wrong(self.run_with('plants', 'volume'))
         self.assertEqual(wrong, {'planted files': ['ran: a.exe x.dll'],
                                  'cut off': ['the volume changed']})
+
+    def test_a_plant_that_shows_nothing_proves_nothing(self):
+        self.assertEqual(self.wrong(self.run_with('no plant')), {'planted files': [
+            'the plant does not work with victim.exe',
+            'the program did not get the planted environment']})
+
+    def test_a_key_of_ours_beside_the_makers(self):
+        wrong = self.wrong(self.run_with('keys'))["beside a maker's effect"]
+        self.assertEqual(sorted(wrong), sorted(
+            f'{named}: keys 1, packages 2' for named in (*infs.NAMED, 'every list')
+            if named not in ('efx', 'postmix')))
 
     def test_an_hour_with_a_gap(self):
         for course in ([None, *[-7.0] * 4, None, *[-7.0] * 4], [-7.0] * 4 + [-8.0] * 4):

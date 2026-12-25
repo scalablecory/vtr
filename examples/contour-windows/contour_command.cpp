@@ -240,6 +240,10 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
   }
   settings.save(now);
 }
+
+constexpr const char* not_here =
+    "Contour is installed, but it cannot play now: its output is not connected, or the\n"
+    "installation was cut off. \"contour remove\" takes it away in either case.\n";
 } // namespace
 
 answer run(std::span<const string_view> words, computer& on) {
@@ -253,9 +257,13 @@ answer run(std::span<const string_view> words, computer& on) {
   try {
     std::vector<fx::output> all = on.outputs();
     const bool installed = on.installed();
+    // Windows knows no effect of a sound card that is not connected.
+    const bool away = !installed && on.is_there();
     if (all.empty())
       return {1, string("Nothing is connected that could play now.\n") +
-                     (installed ? "" : "Contour is not installed on this computer.\n")};
+                     (installed ? ""
+                      : away    ? not_here
+                                : "Contour is not installed on this computer.\n")};
     if (asked.output) {
       fx::output one;
       if (auto wrong = choose(all, *asked.output, one))
@@ -274,10 +282,11 @@ answer run(std::span<const string_view> words, computer& on) {
     }
     if (!installed) {
       if (asked.does != what::status)
-        return {1, "Contour is not installed on this computer, so nothing was changed. \"contour "
-                   "install\" does it.\n"};
-      string say = "Contour is not installed on this computer. The sound of these outputs is as "
-                   "Windows makes it:\n";
+        return {1, away ? string("Nothing was changed. ") + not_here
+                        : "Contour is not installed on this computer, so nothing was changed. "
+                          "\"contour install\" does it.\n"};
+      string say = away ? not_here : "Contour is not installed on this computer. ";
+      say += "The sound of these outputs is as Windows makes it:\n";
       for (const auto& each : all)
         say += "  " + name_of(each) + "\n";
       return {0, say};

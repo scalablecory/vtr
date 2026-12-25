@@ -328,6 +328,29 @@ TEST_CASE("contour command: without Contour, status says so and nothing is opene
   CHECK_EQ(here.opened, 0);
 }
 
+TEST_CASE("contour command: with its sound card taken out, Contour is not called removed") {
+  const std::string here_not =
+      "Contour is installed, but it cannot play now: its output is not connected, or the\n"
+      "installation was cut off. \"contour remove\" takes it away in either case.\n";
+  desk none{};
+  none.has_contour = false;
+  none.there = true;
+  const answer alone = none.say({"status"});
+  CHECK_EQ(alone.status, 1);
+  CHECK_EQ(alone.text, "Nothing is connected that could play now.\n" + here_not);
+  desk here{"Headphones"};
+  here.has_contour = false;
+  here.there = true;
+  const answer got = here.say({"status"});
+  CHECK_EQ(got.status, 0);
+  CHECK_EQ(got.text, here_not + "The sound of these outputs is as Windows makes it:\n"
+                                "  Headphones (the default output)\n");
+  const answer bass = here.say({"bass", "5"});
+  CHECK_EQ(bass.status, 1);
+  CHECK_EQ(bass.text, "Nothing was changed. " + here_not);
+  CHECK_EQ(here.opened, 0);
+}
+
 TEST_CASE("contour command: what is not understood changes nothing and says why") {
   desk here{"Speakers"};
   const auto refused = [&](std::initializer_list<std::string_view> words, std::string_view why) {

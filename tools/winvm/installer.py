@@ -275,16 +275,22 @@ def makers(its):
         silent = named in ('efx', 'postmix')
         its._from_base(False)
         its._install(f'maker-{word}', infs.VENDOR, 'card', named=named)
-        out = its.start(f'maker-{word}-install', play('soft-bass'), contour(INSTALL), REMAINS)
+        out = its.start(f'maker-{word}-install', play('soft-bass'), REMAINS, contour(INSTALL),
+                        REMAINS)
         vendor = bass(its, out)
+        before, found_now = remains(out)
+        theirs = before['keys']  # of the certificate that the maker's files are signed with
+        found_now['keys'] -= theirs
         wrong += [f'{named}: {one}' for one in
-                  refused(out, int(silent)) + (left if silent else is_whole)(remains(out)[0])]
+                  refused(out, int(silent)) + (left if silent else is_whole)(found_now)]
         found[named] = {'maker': round(plain - vendor, 2), 'said': answers(out)[0][2].strip()}
         if silent:
             continue
         both = bass(its, its.start(f'maker-{word}-both', play('soft-bass')))
         out = its.start(f'maker-{word}-remove', contour(REMOVE), REMAINS)
-        wrong += [f'{named}: {one}' for one in refused(out) + left(remains(out)[0])]
+        (gone,) = remains(out)
+        gone['keys'] -= theirs
+        wrong += [f'{named}: {one}' for one in refused(out) + left(gone)]
         after = bass(its, its.start(f'maker-{word}-after', play('soft-bass')))
         found[named] |= {'both': round(plain - both, 2), 'after': round(plain - after, 2)}
         if not 4 < both - vendor < 6 or abs(after - vendor) > 0.2:
@@ -330,10 +336,12 @@ def plants(its):
         return path.read_text(encoding='utf-8-sig').splitlines() if path.exists() else []
     planted, control = lines('planted.txt'), lines('control.txt')
     wrong = is_whole(remains(out)[0]) + [f'ran: {one}' for one in planted]
-    if not any('powershell.exe' in one for one in control):
-        wrong.append('the plant does not work: nothing is shown')
-    return {'wrong': wrong, 'control': control,
-            'said': (out / 'as-user.txt').read_text(encoding='utf-8-sig', errors='replace')}
+    wrong += [f'the plant does not work with {name}' for name in ('victim.exe', 'powershell.exe')
+              if not any(name in one for one in control)]
+    said = (out / 'as-user.txt').read_text(encoding='utf-8-sig', errors='replace')
+    if 'COR_PROFILER_PATH=' not in said:
+        wrong.append('the program did not get the planted environment')
+    return {'wrong': wrong, 'control': control, 'said': said}
 
 
 def playing(its):
