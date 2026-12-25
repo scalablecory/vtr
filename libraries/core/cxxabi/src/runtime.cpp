@@ -12,11 +12,10 @@ namespace vtr::cxxabi {
 
 // ---- The slots
 
-record* exception_pool::take(unsigned core) noexcept {
-  for (std::size_t i = 0; i < capacity; ++i) {
+record* exception_pool::take(unsigned core, std::size_t first) noexcept {
+  for (std::size_t i = 0; i < first; ++i) {
     if (!used_[i]) {
       used_[i] = true;
-      slots_[i] = {};
       auto* r = new (slots_[i].data()) record{};
       r->core = core;
       return r;
@@ -76,8 +75,10 @@ namespace {
 // A record and room for an object of `size` bytes after it; null when there is none.
 record* take(core_state& state, std::size_t size) noexcept {
   const bool fits = size <= object_capacity;
-  if (fits && state.pool.in_use() < slots_before_memory) {
-    return state.pool.take(state.core);
+  if (fits) {
+    if (record* const r = state.pool.take(state.core, slots_before_memory); r != nullptr) {
+      return r;
+    }
   }
   constexpr std::size_t largest = SIZE_MAX - sizeof(record) - (alignof(record) - 1);
   if (size <= largest) {
@@ -188,9 +189,9 @@ unwind::exception_header* prepare_throw(core_state& state, void* object, const v
 }
 
 std::optional<void*> begin_catch(core_state& state, unwind::exception_header* header) noexcept {
-  const bool caught = innermost(state) == header; // already, by a handler around this one
+  // One that is on top already was caught by a handler around this one.
   if (!is_native(header)) {
-    if (!caught) {
+    if (innermost(state) != header) {
       record* r = take(state, 0);
       if (r == nullptr) {
         return std::nullopt;
@@ -201,7 +202,7 @@ std::optional<void*> begin_catch(core_state& state, unwind::exception_header* he
     return header + 1;
   }
   record* r = record_of(header);
-  if (!caught) {
+  if (state.caught.top() != r) {
     state.caught.push(r);
   }
   // A rethrown exception (negative count) caught again counts its old handlers too.
