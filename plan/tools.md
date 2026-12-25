@@ -2653,6 +2653,10 @@ Done:
   grepped across the twins, `.py` tests, `tools/` drivers, `.out` files and `USAGE.md`
   blocks. A changed host header broke the web app's UEFI images for hours, and console
   changes broke script tests one at a time. (12g async log, 2026-12-24.)
+- [ ] **N68.** Three from the tools batch 12 self-review (2026-12-25): `commit_checks.py`
+  checks the changed mutation specs and those that quote a changed file, not all 270 (50.8
+  s at each commit); `mutate.py --quiet` says once a minute how far it is; `merge.py`'s
+  `tests` step moves to a file of its own.
 
 Done:
 

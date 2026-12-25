@@ -201,19 +201,19 @@ The mutation spec is `tests/mutations.json`; `tests/README.md` has the evidence 
 music, silence, a tail that dies away and samples that are no numbers; a limiter; a
 player. For 10 ms of stereo at 48,000: the time on an AMD Ryzen 9 5950X under WSL2
 (2026-12-25, linux-clang, `tools/bench/collect.py --runs 5`, under the measurement lock,
-1-minute load 0.82 to 1.23), and the instructions (`tools/perf/insn.py`, linux-clang,
+1-minute load 0.94 to 0.99), and the instructions (`tools/perf/insn.py`, linux-clang,
 x86-64, 2026-12-24):
 
 | 10 ms of stereo | µs | instructions |
 |---|---|---|
 | a high-pass | 3.4 | |
 | a high-pass, a peak, a compressor and a gain | 7.9 | 115,816 |
-| the same four on silence | 7.7 | |
-| the same four on a sound that dies away | 7.8 | |
-| the same four on samples that are no numbers | 8.0 | |
+| the same four on silence | 7.8 | |
+| the same four on a sound that dies away | 8.0 | |
+| the same four on samples that are no numbers | 8.1 | |
 | the same four while a filter is changed | 17.8 | |
-| a gain and a limiter that has work | 51.9 | 756,909 |
-| a player, one sound of its own rate | 3.1 | 73,173 |
-| a player, one sound at 44,100 | 74.3 (before the resampler got faster) | 1,048,880 |
+| a gain and a limiter that has work | 52.3 | 756,909 |
+| a player, one sound of its own rate | 3.2 | 73,173 |
+| a player, one sound at 44,100 | 71.3 | 1,048,880 |
 
 The dearest of them, a sound at another rate, takes 0.7% of the 10 ms.

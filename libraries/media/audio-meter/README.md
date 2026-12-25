@@ -117,16 +117,16 @@ The loudness range of EBU Tech 3342, loudness of objects and scenes (Annex 4), l
 ## Benchmarks
 
 `audio_meter_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang,
-`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.82 to
-1.23):
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.94 to
+0.99):
 
 | | time |
 |---|---|
-| `processor`, one stereo float32 frame | 19.3 ns |
+| `processor`, one stereo float32 frame | 19.2 ns |
 | `meter`, 10 ms of stereo at 48 kHz | 3.3 µs |
 | `loudness`, 10 ms of stereo at 48 kHz | 3.2 µs |
-| `loudness`, 10 ms of stereo at 96 kHz | about 42 µs (one run on a busy machine) |
-| `true_peak`, 10 ms of stereo at 48 kHz | about 27 µs (one run on a busy machine) |
+| `loudness`, 10 ms of stereo at 96 kHz | 39.7 µs |
+| `true_peak`, 10 ms of stereo at 48 kHz | 25.0 µs |
 
 `loudness` costs far more than twice as much at 96 kHz as at 48, since it has one more
 duty there. The two filters of the weighting are designed for each rate and cost the same
