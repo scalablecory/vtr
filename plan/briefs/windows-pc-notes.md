@@ -93,7 +93,10 @@ Since a596484f9:
   when a change decides what goes on the wire. For `drivers.md`: a model records breaks of DMA
   and memory order from its first version. For `tests.md`: a deadline is tested by asking for
   it, not only by what wakes up; and what closes a batch when `--since main --skip-proven`
-  selects hours (the entries whose code or killing test changed since they were proven).
+  selects hours (the entries whose code or killing test changed since they were proven; after
+  a refactoring with the same output to the byte, those whose lines changed). For the worker
+  file: it says `origin/main` where it means the ref, since the local `main` is stale in a
+  worktree (`--since main` too); a commit is a command of its own, after what it depends on.
 - **The web hosts' request arenas take their pages from the heap; the reason has gone.** The
   owner (2026-12-16): "the arena should pull from the buffer pool when it can allocate pages
   of a specific length, otherwise it should allocate from the general-purpose heap". On
