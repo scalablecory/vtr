@@ -31,10 +31,12 @@ What is different from a hosted program:
   it interrupted may be in the middle of a throw, or of taking memory.
   Mark it `noexcept`, and pass a failure on as a value.
 
-What nobody catches ends the program with `vtr panic: std::terminate`, which names neither
-the type nor its `what()`, nor where it was thrown. With
-[throw-trace](../throw-trace/USAGE.md) linked in, one line at the start of `app_main`
-prints all three first, also for a task: `vtr::throw_trace::print_uncaught()`.
+What nobody catches ends the program, and the last lines say what it was: `uncaught
+St13runtime_error: the pump does not turn`, then `vtr panic: std::terminate`. The type is
+spelled as the compiler does it inside, `St` for `std::` and a length before each name.
+Where it was thrown is not there. With [throw-trace](../throw-trace/USAGE.md) linked in,
+one line at the start of `app_main` prints that too, and the type as you wrote it, also
+for a task: `vtr::throw_trace::print_uncaught()`.
 
 It costs about 7 KB of code in an x86-64 image, 21 KB more for
 [unwind](../unwind/USAGE.md), which finds the handler, and 768 bytes of memory for each
@@ -103,5 +105,7 @@ them, and compares 91 casts and catches with what GCC's own runtime answers.
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The language and its standard exceptions work as in a hosted program, and vtr's own
-libraries throw through them. Not there: a text from a `std::string`, `std::system_error`,
-and an exception that crosses from one processor to another.
+libraries throw through them. An exception that nobody catches is named with its text
+before the program ends, as on Linux, but for the spelling of the type. Not there: a text
+from a `std::string`, `std::system_error`, and an exception that crosses from one
+processor to another.

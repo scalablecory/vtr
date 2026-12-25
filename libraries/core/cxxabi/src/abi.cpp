@@ -8,6 +8,7 @@
 
 #include <vtr/core/panic.hpp>
 #include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/uncaught.hpp>
 
 #ifndef VTR_ALLOC_MAX_CPUS
 #define VTR_ALLOC_MAX_CPUS 1
@@ -142,3 +143,21 @@ void __cxa_call_unexpected(void* header) { __cxa_call_terminate(header); }
 } // extern "C"
 
 } // namespace __cxxabiv1
+
+extern "C" VTR_CXXABI_SMALL void vtr_print_exception(vtr::cxxabi::put_char out) noexcept {
+  static constinit bool printing = false; // what() below may itself end in std::terminate
+  vtr::cxxabi::record* const r = vtr::cxxabi::current(vtr::cxxabi::this_core_state());
+  if (r == nullptr || printing)
+    return;
+  printing = true;
+  const auto* type = static_cast<const std::type_info*>(r->type);
+  void* object = vtr::cxxabi::object_of(r);
+  constexpr unsigned outermost = 1; // __do_catch: not inside a pointer's type
+  vtr::cxxabi::put("uncaught ", out);
+  vtr::cxxabi::put(type->name(), out);
+  if (typeid(std::exception).__do_catch(type, &object, outermost)) {
+    vtr::cxxabi::put(": ", out);
+    vtr::cxxabi::put(static_cast<const std::exception*>(object)->what(), out);
+  }
+  out('\n');
+}

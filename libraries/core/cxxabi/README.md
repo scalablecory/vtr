@@ -84,6 +84,9 @@ Footprint gate: `cxxabi_footprint`.
 - `src/exception_slot.cpp`: that accessor, linked only where it is called.
 - `src/memory.cpp`: `vtr_exception_take` and `vtr_exception_give` where the platform
   defines none: no memory in an image (the slots alone), `operator new` when hosted.
+- `include/vtr/cxxabi/uncaught.hpp`: `vtr_print_exception`, with which a platform prints
+  an exception that nobody caught.
+- `src/uncaught.cpp`: how its texts are written.
 - `include/vtr/cxxabi/abi.hpp`: the `__cxa_*` and personality declarations, the running
   core's state and the image's exception table (no-OS builds).
 - `include/vtr/cxxabi/type_info.hpp`: the `__cxxabiv1` type-info classes, the walk's
@@ -156,7 +159,8 @@ without RTTI. A failed `dynamic_cast` to a reference throws `std::bad_cast`, `ty
 of a null pointer's object `std::bad_typeid`. A throw nothing
 catches, a `throw;` with nothing caught, an exception reaching code the compiler marked
 as never throwing (a `noexcept` function, a destructor run during unwinding) call
-`std::terminate`, the platform's panic.
+`std::terminate`. The vtr platforms' prints the exception first, as `uncaught TYPE: TEXT`
+(`vtr_print_exception`), and panics.
 
 ## Limits and frames
 With memory left there is no limit on the number of exceptions, their size or the depth of
@@ -203,7 +207,7 @@ targets, 624 on RV32 and 884 on Cortex-M. No coroutine frames.
 Host tests over hand-written LSDAs check the parser, the personality's decision and the
 per-core state. `unwind_frames_qemu` throws and catches real C++ exceptions on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, and compares 91 casts,
-`typeid`s and catches with libsupc++'s answers; ten more images end in their panics.
+`typeid`s and catches with libsupc++'s answers; twelve more images end in their panics.
 `throw_lifetime_qemu` holds forty exceptions at once and throws with no memory left, and
 `std_errors_qemu` throws each class of `<stdexcept>`.
 `guides_qemu` boots the usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What

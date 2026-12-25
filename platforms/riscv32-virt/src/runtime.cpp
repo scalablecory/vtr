@@ -125,10 +125,20 @@ extern "C" void vtr_console_write(const char* text, std::size_t size) noexcept {
   vtr::platform::write(text, size);
 }
 
-// libstdc++ calls this when a noexcept boundary or a hardened precondition fails. Weak: an
-// image that calls throw_trace::print_uncaught has one that prints the exception first.
+// Prints the type and text of an exception that nobody caught (vtr/cxxabi/uncaught.hpp), in an
+// image that throws; null in one that does not.
+extern "C" [[gnu::weak]] void vtr_print_exception(void (*out)(char) noexcept) noexcept;
+
+// What an exception that nobody catches ends in, a noexcept function that throws, and a
+// hardened precondition of libstdc++. Weak: an image that calls throw_trace::print_uncaught
+// has one that prints the exception with its trace.
+// Mirrored in platforms/uefi-common/src/runtime.cpp: change both.
 namespace std {
-[[gnu::weak]] void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+[[gnu::weak]] void terminate() noexcept {
+  if (vtr_print_exception != nullptr)
+    vtr_print_exception([](char c) noexcept { vtr::platform::print("%c", c); });
+  vtr_panic_handler("std::terminate", "", 0);
+}
 } // namespace std
 
 // No heap: a class with a virtual destructor still names these from its deleting
