@@ -1,5 +1,11 @@
 tickets.sold 11
 tickets.refused 1
 tickets.free_seats 69 gauge
-popcorn.queue 3 gauge
+popcorn.queue 1 gauge
 popcorn.longest_queue 4 peak
+popcorn.freezer_celsius -18 gauge
+popcorn.waited_seconds.up_to_30 1
+popcorn.waited_seconds.up_to_60 2
+popcorn.waited_seconds.up_to_300 2
+popcorn.waited_seconds.count 3
+popcorn.waited_seconds.sum 465

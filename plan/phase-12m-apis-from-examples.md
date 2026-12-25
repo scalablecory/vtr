@@ -185,12 +185,13 @@ Each batch of 12l appends its components' items under its own heading below.
       - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: wanted
         a missing code that does not compile. A `switch` finds it, and costs the two
         functions and the object that the list replaces.
+      - `quietest_first_.push_back(s);` breaks 4: wanted `insert(before, s)` and `back()`,
+        for a list in order of anything but time (found by a reader, 2026-12-25).
       - Holds 1: a load, a throw, an element that leaves its list and a loop over it are
         one short line each.
       - Holds 2: the kinds are thrown and caught by names that say what failed.
       - Holds 3: the same headers serve a program on an operating system and one without,
         and a library's own codes need no change where the kind is caught.
-      - Holds 4: numbers of every size in both orders, from an array, a place or a pointer.
   - [x] A copy of an element that is in an `intrusive_list` or `intrusive_queue` is in none,
         and assigning to an element leaves its links alone. Before, erasing the copy cut the
         list at the original's neighbors.
@@ -328,27 +329,19 @@ Each batch of 12l appends its components' items under its own heading below.
         with `-std=c++23`, where the call does not compile. Wanted: one answer. `json` has
         the same (Batch 3); a concept that names `float`, `double` and `long double` may
         serve both.
-- [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
-      where they are named, a page into a string, and how long things took. Target
-      example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
-      `void*`, and a histogram of the waiting times.
-      - `emit("tickets", numbers);` breaks 1: wanted
-        `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
-      - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: wanted
-        `telemetry::text(page)`.
-      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a negative
-        number or a fraction does not compile.
-      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
-        the answer is dropped (`[[nodiscard]]`).
-      - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
-        lines of the same format.
+- [x] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
+      where they are named, a page into a string, and how long things took (decision
+      0256, items 14 to 19).
+      Target example: examples/telemetry_cinema.cpp.
+      - Holds 1: a part names its numbers where it hands them over, and a page is a string.
       - Holds 2: any sink, any emitter and any source can be the program's own.
+      - Holds 3: a negative count and a fraction do not compile, and a dropped answer of
+        `accumulate` draws a warning.
+      - Holds 4: a histogram with fixed steps says how long things took.
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
-        a reader, 2026-12-24): `gauge("temperature", temperature)` with an `int` of -5
-        prints 18446744073709551611, and 36.9 prints 36. Refuse a floating-point value at
-        compile time, and give a signed gauge a sign or refuse it too; then change the
-        guide ("Values are whole numbers") and the hazard.
+  - [x] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
+        a reader, 2026-12-24). A gauge has a sign now (text format 3); a signed variable
+        as a count and a fraction do not compile (`telemetry_refused_*`).
 - [x] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
       cannot be forgotten, no silent copies, and the standard's algorithms (decision 0256
       items 9 to 13). Target example: examples/random_example.cpp, with cards.hpp and
