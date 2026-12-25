@@ -33,8 +33,6 @@ def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
     data = samples.tobytes()
-    # The old form for 5.1 too, though it does not say which loudspeaker is which: the player in
-    # the machine (System.Media.SoundPlayer) takes no other.
     form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
     body = b'WAVEfmt ' + struct.pack('<I', len(form)) + form
     body += b'data' + struct.pack('<I', len(data)) + data
@@ -57,9 +55,8 @@ def read(path):
             if size < 16 or at + size > len(raw):
                 raise NoSound('its format is cut off')
             kind, channels, rate, _, frame, bits = struct.unpack_from('<HHIIHH', raw, at)
-            # QEMU says 4 bytes a frame also when there are six channels.
             if kind not in (1, 0xFFFE) or bits != 16 or not 1 <= channels <= 8 \
-                    or frame not in (2 * channels, 4) or not 8000 <= rate <= 192000:
+                    or frame != 2 * channels or not 8000 <= rate <= 192000:
                 raise NoSound('a format that is not expected')
             form = rate, channels
         elif name == b'data':
@@ -90,17 +87,14 @@ def _window(samples, begin, count, hertz, rate):
 
 
 def ends(path, hertz):
-    """How loud a tone is in the first two seconds that it plays, and in the last two: decibels
-    of the first channel, for a tone that changes meanwhile.
+    """How loud a tone is when it begins and when it ends, for one that changes meanwhile: the
+    decibels of the first and last second of it in the first channel. Other sounds do not count.
     """
     rate, channels = read(path)
-    samples = channels[0]
-    loud = [at for at in range(0, len(samples), 64) if abs(samples[at]) > 100]
-    if not loud:
-        return None
-    first = level(samples[loud[0]:loud[0] + 2 * rate], rate, hertz)
-    last = level(samples[max(0, loud[-1] - 2 * rate):loud[-1]], rate, hertz)
-    return [first and first['db'], last and last['db']]
+    parts = [level(channels[0][at:at + rate], rate, hertz)
+             for at in range(0, len(channels[0]), rate)]
+    whole = [part['db'] for part in parts if part and part['seconds'] > 0.8]
+    return [whole[0], whole[-1]] if whole else None
 
 
 def decibels(amplitude):

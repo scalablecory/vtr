@@ -41,11 +41,13 @@ PC_DRIVE = Path('/mnt/c')  # which holds WSL's disk file
 MEMORY_MIB = 8192
 CORES = 6
 USB_STICK = 'usb-storage,bus=usb.0,removable=on'
-# (channels of the recording, devices). The second leaves the volume to Windows.
+# The second leaves the volume to Windows. QEMU records two channels at most, so what the last one
+# plays is no sound in the recording.
 SOUND = {
-    'card': (2, ('intel-hda', 'hda-output,audiodev=sound')),
-    'card without volume': (2, ('intel-hda', 'hda-output,audiodev=sound,mixer=off')),
-    '5.1': (6, ('usb-audio,bus=usb.0,audiodev=sound,multi=on',)),
+    'card': ('intel-hda', 'hda-output,audiodev=sound'),
+    'card without volume': ('intel-hda', 'hda-output,audiodev=sound,mixer=off'),
+    'usb': ('usb-audio,bus=usb.0,audiodev=sound',),
+    'usb with 8 channels': ('usb-audio,bus=usb.0,audiodev=sound,multi=on',),
 }
 CHECK_S = 5  # between two looks at the space and at the machine
 
@@ -190,7 +192,7 @@ class Machine:
 
     def command(self, run, iso=None, more=(), stick_as=USB_STICK, sound_as='card'):
         """QEMU's command line for one start whose files go to the folder `run`."""
-        channels, sound = SOUND[sound_as]
+        sound = SOUND[sound_as]
         line = [
             qemu_binary('qemu-system-x86_64'), '-name', 'vtr-winvm', '-nodefaults',
             '-no-user-config',
@@ -214,7 +216,7 @@ class Machine:
             '-device', f'{stick_as},drive=stick',
             '-device', 'usb-tablet,bus=usb.0', '-device', 'usb-kbd,bus=usb.0',
             '-audiodev', f'wav,id=sound,path={run / "sound.wav"},out.frequency=48000,'
-                         f'out.channels={channels},out.format=s16',
+                         'out.channels=2,out.format=s16',
             *(part for device in sound for part in ('-device', device)),
             '-device', 'VGA', '-display', 'none', '-nic', 'none',
             '-chardev', f'file,id=com1,path={run / "console.txt"}',

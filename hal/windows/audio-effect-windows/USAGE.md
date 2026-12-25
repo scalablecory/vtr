@@ -5,12 +5,12 @@ effect for everything: the browser, the player, the game. In Windows that is a D
 audio engine loads, and writing one means COM, seven interfaces, and a thread that must not
 wait. Here you write only the effect.
 
-**You cannot install it with this library yet, and Windows has never loaded one of its
-DLLs.** You can write an effect, make the DLL, and try it in a program of your own, as below.
-Still open are how a DLL gets onto an output, and the signature that Windows wants on it.
-**For an effect on your PC tonight, take Equalizer APO**, which installs itself. **For the
-sound of your own program** you need no DLL: [`audio`](../../../libraries/media/audio/USAGE.md)
-changes it before it is played.
+**You cannot install it with this library yet.** You can write an effect, make the DLL,
+and try it in a program of your own, as below. A Windows 11 in a virtual machine has
+played through such DLLs, but a program that puts one onto your output, and takes it away
+again, is still to be written. **For an effect on your PC tonight, take Equalizer APO**,
+which installs itself. **For the sound of your own program** you need no DLL:
+[`audio`](../../../libraries/media/audio/USAGE.md) changes it before it is played.
 
 ## A first program
 
@@ -154,16 +154,12 @@ audio call must not call Windows, and it called HeapAlloc". Switch that off with
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-An effect can be written and tried. It cannot be used in Windows yet, and whether Windows
-takes it as it is we have not seen.
+An effect can be written and tried. Windows takes it, as a virtual machine showed, but there
+is no program yet that installs it.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Windows has not loaded an effect of this library yet" breaks 4: it is what a user wants
-  the DLL for. Wanted: a run in Windows' own engine.
 - "Installing: no INF files, no signature, no program that does it" breaks 4: a DLL alone
   does nothing. Wanted: one command that installs it, and one that removes it.
-- "**Not tested:** no memory at all (`E_OUTOFMEMORY`), the store of a real output" breaks
-  3: a program with knobs has only opened the engine's. Wanted: `examples/night_knobs.cpp`
-  with `default_output()`, run where the effect is installed, without administrator
-  rights.
+- "Little was seen in Windows' engine" breaks 4: some seconds of tones on one emulated sound
+  card are not an evening of films. Wanted: hours of sound, and a real computer.

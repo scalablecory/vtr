@@ -22,11 +22,10 @@ HERE = Path(__file__).resolve().parent
 SOFT, LOUD, BASS = 1000, 440, 60  # hertz; a tone is told from the others by its pitch
 TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
          'soft-bass': (BASS, -12.0)}
-SURROUND = tuple(500 + 100 * channel for channel in range(6))  # one pitch for each loudspeaker
 NEAR = 0.5  # dB
 # An output's identifier: in a device's name, and as a key of the registry.
 OUTPUT = re.compile(r'(\{0\.0\.0\.00000000\}\.|\\Audio\\Render\\)(\{[0-9a-f-]{36}\})', re.I)
-SCROLL =('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
+SCROLL = ('meta_l+up', *['tab'] * 5)  # the window as large as the screen, and on in its page
 SETUP_S, START_S = 90 * 60, 15 * 60
 # All that signtool's manifest names, or Windows does not start it.
 KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.dll.ini',
@@ -144,9 +143,6 @@ class Experiment:
         shutil.copytree(HERE / 'guest', folder / 'guest')
         for tone, (hertz, db) in TONES.items():
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
-        for channel, hertz in enumerate(SURROUND):
-            sound.tone(folder / f'tones/surround-{channel}.wav', hertz, -12, 2, channels=6,
-                       only=channel)
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
         shutil.copyfile(self.files.contour, folder / 'kit/contour.exe')
@@ -254,7 +250,7 @@ class Experiment:
         try:
             # The shortest that names the model.
             names = [name for name in cards[0]['hardware']
-                     if '&DEV_' in name and '&REV_' not in name]
+                     if re.search('&(DEV|PID)_', name) and '&REV_' not in name]
             return infs.Card(min(names, key=len), tuple(cards[0]['interfaces']))
         except ValueError as why:
             raise machine.Stopped(f'the sound card: {why}') from None
@@ -293,7 +289,7 @@ class Experiment:
         def removed():
             self._from_base(found['test_mode'])
             self._install(f'{form}-again', infs.QUIETER, form)
-            self.start(f'{form}-remove', step('remove', effect='quieter'),
+            self.start(f'{form}-remove', step('remove', effect='quieter', id=infs.QUIETER.id),
                        step('forget_certificate'))
             out = self.start(f'{form}-removed', step('wait', seconds=60), play('soft'),
                              step('state'))
@@ -322,42 +318,54 @@ class Experiment:
     def contour(self, form):
         self._from_base(self.results[f'{form}: alone']['test_mode'])
         self._install('contour-install', infs.CONTOUR, form)
-        knob = self.start('contour-knob', play('soft-bass'), step(
-            'as_user', commands=['status', 'treble 0', 'bass 5', 'status']))
-        after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
-        # The knob moves while the tone plays: half a second of it before, and at the end.
-        live = self.start('contour-live', step(
-            'turn', tone='soft-bass.wav', commands=['treble 0', 'bass 0']))
-        found = {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
-                 'soft bass at first': self.levels(knob, BASS),
-                 'soft bass when turned': self.levels(after, BASS),
-                 'turned while it plays': sound.ends(live.parent / 'sound.wav', BASS)}
-        for level in (1.0, 0.5):
+        found = {}
+        for level in (1.0, 0.5):  # with the 5 dB more that Contour has at first
             out = self.start('contour-loud', play('bass', level=level))
             found[f'loud bass at volume {level}'] = self.levels(out, BASS)
             found[f'volume {level}'] = (out / 'volume.txt').read_text(errors='replace')[:200]
+        knob = self.start('contour-knob', play('soft-bass', level=1.0), step(
+            'as_user', commands=['status', 'treble 0', 'bass 1', 'status']))
+        after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
+        # The knob moves while the tone plays.
+        live = self.start('contour-live', step(
+            'turn', tone='soft-bass.wav', commands=['treble 0', 'bass 0']))
+        found |= {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
+                  'soft bass at first': self.levels(knob, BASS),
+                  'soft bass when turned': self.levels(after, BASS),
+                  'turned while it plays': sound.ends(live.parent / 'sound.wav', BASS)}
         if form != 'card':  # to Windows this card is another one, which needs its own INF
             out = self.start('contour-by-windows', step('wait', seconds=60),
                              play('bass', level=0.5), sound_as='card without volume')
             found['loud bass at volume 0.5, by Windows'] = self.levels(out, BASS)
         return found
 
-    def surround(self, form):
-        self._from_base(self.results[f'{form}: alone']['test_mode'])
-        tones = [f'surround-{channel}' for channel in range(6)]
-
-        def heard(out):
-            return {hertz: [one and one['db'] for one in self.levels(out, hertz)]
-                    for hertz in SURROUND}
-        plain = self.start('surround-plain', step('wait', seconds=60), step('card'),
-                           play(*tones), step('report'), sound_as='5.1')
-        # This is another card, and it has to be there when its extension comes.
-        card = self.card(plain) if form == 'card' else None
-        self.start('surround-install', step('wait', seconds=30),
-                   step('install', effect='quieter', outside=False), sound_as='5.1',
-                   packages={infs.QUIETER: infs.package(infs.QUIETER, form, card)})
-        ours = self.start('surround-ours', play(*tones), step('report'), sound_as='5.1')
-        return {'plain': heard(plain), 'ours': heard(ours)}
+    # --- Another card: on USB, as headsets are, and then with 8 channels.
+    def usb(self):
+        """What each form does there. QEMU records two channels at most, so of the card with 8
+        only this is told: whether the effect is in the engine's process while it plays.
+        """
+        self._from_base(False)
+        plain = self.start('usb-plain', step('wait', seconds=60), step('card'), play('soft'),
+                           sound_as='usb')
+        found = {'plain': self._drop(plain)}
+        for form in infs.FORMS:
+            self._from_base(False)
+            card = self.card(plain) if form == 'card' else None
+            # The card has to be there when its extension comes.
+            self.start(f'usb-{form}-install', step('wait', seconds=30),
+                       step('install', effect='quieter', outside=False), sound_as='usb',
+                       packages={infs.QUIETER: infs.package(infs.QUIETER, form, card)})
+            out = self.start(f'usb-{form}-play', step('wait', seconds=30), play('soft'),
+                             step('report'), sound_as='usb')
+            found[form] = self._drop(out)
+        # The card's form is still installed.
+        out = self.start('usb-8-play', step('wait', seconds=60), play('soft'), step('report'),
+                         sound_as='usb with 8 channels')
+        said = (out / 'volume.txt').read_text(errors='replace')
+        engine = (out / 'modules.txt').read_text(errors='replace').partition('audiodg.exe')[2]
+        found['8 channels'] = {'channels': int(re.search(r'channels (\d+)', said)[1]),
+                               'in the engine': 'quieter_effect.dll' in engine.split('\n')[0]}
+        return found
 
     # --- Step 10: a DLL without any signature, and the engine's process unprotected.
     def unsigned(self, form):
@@ -376,7 +384,7 @@ class Experiment:
         works = [form for form in infs.FORMS if self.form(form)]
         if works:
             self.part('contour', lambda: self.contour(works[0]))
-            self.part('5.1', lambda: self.surround(works[0]))
+        self.part('usb', self.usb)
         # Without one that works, the form that Microsoft documents.
         self.part('unsigned', lambda: self.unsigned(works[0] if works else 'card'))
         return report(self.results)
@@ -402,7 +410,7 @@ def report(results):
         if beside:
             lines.append(f"  beside a vendor's effect: {beside['heard']} "
                          f'({beside["vendor"]} dB before, {beside["with ours"]} dB with ours)')
-    for name in ('contour', '5.1', 'unsigned'):
+    for name in ('contour', 'usb', 'unsigned'):
         lines.append(f'{name}: ' + (json.dumps(results[name]) if name in results else 'not run'))
     lines.append('spatial sound: not run (a person switches it on in the settings)')
     return re.sub(r'[^\x20-\x7e\n]', '?', '\n'.join(lines))
