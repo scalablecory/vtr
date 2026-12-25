@@ -160,6 +160,11 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
   `:status`, 100 as the final head), not a 500; one that writes first has its stream reset
   (H3_REQUEST_CANCELLED). `invalid_status` counts only the buffered and awaited kinds. A
   defect, open in phase 11 under the HTTP/3 item.
+- **A slow client can hold its slot, and one address every slot.** Nothing bounds a
+  response's whole time or the connections from one address: a client that reads a
+  little every few seconds stays served. Open in phase 11 under the HTTP/3 item.
+- **A stop sends no GOAWAY.** Stopping the server ends its connections without a GOAWAY
+  and without finishing the requests in flight. Open in phase 11 under the HTTP/3 item.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.

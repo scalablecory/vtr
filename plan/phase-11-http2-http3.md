@@ -361,6 +361,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         ended, and `invalid_status` stayed 0. Fix to check: answer 500 and count
         `invalid_status` in `end()` and `head()` as `http2`'s `server_stream.hpp` does,
         with a case in `http3_server_test`.
+  - [ ] A client that takes a little of a response every few seconds holds its slot for
+        as long as it likes, and one address can hold every slot: no bound on a
+        response's whole time and no per-address limit (the guide's sceptic, 2026-12-25;
+        a README hazard; filed by the lead, also a 12m friction). Wanted: run-time
+        configured bounds, a response deadline and connections per address, each
+        answered at once when reached; HTTP/2's open item on a response held back by
+        its window is the same family.
+  - [ ] A stop sends no GOAWAY and does not drain the requests in flight (the guide,
+        2026-12-25; a README hazard; filed by the lead). RFC 9114 5.2's level for a
+        server's graceful shutdown is quoted before the fix; then GOAWAY with the last
+        stream ID served, in-flight requests finished up to a bound, the rest refused.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

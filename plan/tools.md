@@ -2731,6 +2731,11 @@ Done:
   `ratchet.json`; `run_example.py --write` keeps `...` lines (three `.out` files written
   by hand); `frames.py chain BIN FUNC` prints the deepest frame total of one call, elided
   callees named. (12l usage9, 2026-12-25.)
+- [ ] **N26.** `usage.py lines NAME` checks that each `path:line` cell of a guide exists and
+  lands near the word its row quotes (14 checked by hand); `probe.py --link-for TARGET`
+  takes the link line of an existing CMake target; `rewrap.py` leaves text inside
+  backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
+  coroutine frames of a member such as `station::stream`. (12l usage10, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
