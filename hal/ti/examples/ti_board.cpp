@@ -7,6 +7,7 @@
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/timer.hpp>
+#include <vtr/rp2350/timer_clock.hpp>
 #include <vtr/ti/tmp117.hpp>
 
 bool thermometer(void (*show)(std::optional<double>));
@@ -16,16 +17,6 @@ namespace rp = vtr::rp2350;
 using registers = vtr::regs::mmio_bus<>;
 
 constexpr std::uint32_t clock_hz = 150'000'000;
-
-// The delay a driver asks for: a timer that counts the 150 MHz clock.
-struct timer_delay {
-  rp::timer<registers>* timer;
-  void wait_us(std::uint32_t us) noexcept {
-    const auto end = timer->count() + std::uint64_t{us} * (clock_hz / 1'000'000);
-    while (timer->count() < end) {
-    }
-  }
-};
 
 // Sets the board up once, then shows a temperature every second. The TMP117 is at address
 // 0x48, with SDA on GPIO 2 and SCL on GPIO 3. Returns false when the board does not start.
@@ -42,7 +33,7 @@ bool thermometer(void (*show)(std::optional<double>)) {
 
   rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
-  timer_delay delay{&timer};
+  rp::timer_clock delay(timer, clock_hz); // the pauses that a driver asks for
 
   rp::gpio<registers> pins(
       {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});

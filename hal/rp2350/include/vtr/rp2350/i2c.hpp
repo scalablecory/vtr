@@ -106,6 +106,8 @@ public:
     return open();
   }
   [[nodiscard]] const i2c_timing& timing() const noexcept { return timing_; }
+  // The rate of the bus: 0 while it is not open.
+  [[nodiscard]] std::uint32_t clock_hz() const noexcept { return timing_.ok ? timing_.hz : 0; }
 
   // serial_bus::i2c_controller. fault: an address past 0x7f, both spans empty (the block
   // cannot send an address alone), or the block not opened.

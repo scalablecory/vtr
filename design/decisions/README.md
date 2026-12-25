@@ -183,10 +183,10 @@ record needs only its file; the record holds the full status.
 | [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 | [0241](0241-a-volume-after-a-failed-flush.md) | After a failed flush, a volume writes again what it still holds, or says it is lost | auto-accepted |
 | [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
-| [0243](0243-a-chip-on-a-bus-in-one-line.md) | A chip on a bus in one line, the same on every board | proposed |
+| [0243](0243-a-chip-on-a-bus-in-one-line.md) | A chip on a bus in one line, the same on every board | auto-accepted |
 | [0244](0244-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
 | [0245](0245-a-place-on-a-medium-that-a-program-owns.md) | A place on a medium that a program owns, and a card that comes and goes | proposed |
 | [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md) | An address, a name and the neighbors in a line each | proposed |
 
-Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0243](0243-a-chip-on-a-bus-in-one-line.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md).
+Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md).
 <!-- end generated -->
