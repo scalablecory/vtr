@@ -10,7 +10,7 @@
  {
   "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "      if (!(state == seen))\n        co_return state;",
-  "to": "      if (!(state.address == seen.address))\n        co_return state;",
+  "to": "      bool same = state == seen;\n      if constexpr (requires { state.address; })\n        same = state.address == seen.address;\n      if (!same)\n        co_return state;",
   "test": "net_config_test",
   "filter": "a change between two waits",
   "why": "a change of any part is told"
@@ -76,7 +76,7 @@
   "from": "    before_ = counted;\n    trouble_ = address_trouble::pending;",
   "to": "    before_ = counted;",
   "test": "net_config_test",
-  "filter": "in another network the address goes at once and is asked",
+  "filter": "the trouble of the old network",
   "why": "another network makes what was known no matter"
  },
  {
@@ -84,7 +84,7 @@
   "from": "  void gone(const Stats& counted) noexcept { take(Judge(before_, counted, asked_in_), false); }",
   "to": "  void gone(const Stats& counted) noexcept { (void)counted; }",
   "test": "net_config_test",
-  "filter": "a lease that ends unrenewed",
+  "filter": "with both, the server's address is told",
   "why": "the reason is there as soon as the address has gone"
  },
  {
@@ -100,7 +100,7 @@
   "from": "    if (!leased_ || machine_->interface().address != lease.address) {",
   "to": "    if (!leased_) {",
   "test": "net_config_test",
-  "filter": "an address that another machine takes away",
+  "filter": "an address that the program takes",
   "why": "an address that the stack has lost is not told, though the client does not know yet"
  },
  {
@@ -189,7 +189,7 @@
   "from": "                                             this->loop().now() + patience_);",
   "to": "                                             this->loop().now() + patience_ * 0);",
   "test": "net_config_test",
-  "filter": "a server's address comes first",
+  "filter": "a machine alone gives itself",
   "why": "a server gets its time"
  },
  {

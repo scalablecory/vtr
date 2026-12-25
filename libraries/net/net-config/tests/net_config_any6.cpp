@@ -2,6 +2,7 @@
 // the name servers of both.
 #include "address_history.hpp"
 
+#include <cstddef>
 #include <vtr/core/failure.hpp>
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/testing/office.hpp>
@@ -94,6 +95,11 @@ TEST_CASE("net-config: with both, the server's address is told, and one's own wi
   t.office.dhcp6.now = manner::withdraws;
   t.office.run_for(seconds(3600 + 60)); // it renews after an hour
   CHECK(t.heard.had(address_trouble::taken_back));
+  // Told with the loss, not only when the client asks again, up to a second later.
+  std::size_t loss = 0;
+  while (loss + 1 < t.heard.told.size() && t.heard.told[loss].at < 3000)
+    ++loss;
+  CHECK(t.heard.told[loss].state.trouble == address_trouble::taken_back);
   bool own_with_reason = false;
   for (const auto& each : t.heard.told)
     own_with_reason |= each.state.trouble == address_trouble::taken_back &&

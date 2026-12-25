@@ -172,8 +172,7 @@ private:
     wake_all(*changed_);
   }
   void unbound() noexcept {
-    leased_ = false;
-    log_.gone(client_.stats());
+    leased_ = false; // why, the next question tells: the client asks it in the same turn
     wake_all(*changed_);
   }
 

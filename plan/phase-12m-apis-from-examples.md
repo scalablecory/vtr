@@ -1013,6 +1013,13 @@ and is not changed, so nothing that is new here is used by an image yet.
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
         text, as `net::machine_name` throws, with the same conversion.
+      - [ ] Numbers from a quiet machine: `mdns_bench` (a flood of invented services),
+        `net_config_bench` and `net_config_testing_bench`.
+      - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
+        second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
+      - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
+        bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
+        `net-config` looks at its lease first). The Linux lead's.
       - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0244,
         "Not now".
       - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.

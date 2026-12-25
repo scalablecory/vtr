@@ -190,6 +190,30 @@ TEST_CASE("net-config: in another network the address goes at once and is asked 
   CHECK(t.end());
 }
 
+TEST_CASE("net-config: the trouble of the old network is no matter in another") {
+  lab t;
+  t.office.dhcp.now = manner::silent;
+  t.start();
+  t.office.run_for(seconds(20));
+  REQUIRE(t.address.now().trouble == address_trouble::silence);
+  t.address.cable_in();
+  CHECK(t.address.now().trouble == address_trouble::pending);
+  t.office.run_for(time::milliseconds(100));
+  CHECK(t.address.now().trouble == address_trouble::pending);
+  CHECK(t.end());
+}
+
+TEST_CASE("net-config: an address that the program takes from the stack is not told") {
+  lab t;
+  t.start();
+  t.office.run_for(seconds(20));
+  REQUIRE(t.address.now().address == addr(50));
+  t.office.machine.configure({}); // the DHCP client does not know
+  CHECK(t.address.now().address.is_any());
+  CHECK(!t.address.now().from_server);
+  CHECK(t.end());
+}
+
 TEST_CASE("net-config: a second address object on a stack is refused, and the first goes on") {
   lab t;
   t.start();
@@ -279,6 +303,7 @@ TEST_CASE("net-config: the host name is copied, and one that is not allowed is r
   CHECK_EQ(std::string(copy.get()), "coffee-machine");
   CHECK(net::detail::host_name_copy(nullptr).get() == nullptr);
   const std::string longest(63, 'a');
+  CHECK(net::leased_address_config{.seed = secret, .hostname = longest.c_str()}.valid());
   CHECK_EQ(std::string(net::detail::host_name_copy(longest.c_str()).get()), longest);
   leased_address holder(office.machine, office.loop, {.seed = secret, .hostname = name});
   for (const std::string& bad :
