@@ -448,6 +448,9 @@ Done:
 
 ## B. check.py test, build and list
 
+- [ ] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and lists the
+  others at the end, and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
+  kept-and-drive self-reviews, 2026-12-24.)
 - [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
   workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -1154,7 +1157,10 @@ Done:
   others. (From the F-outer self-review, 2026-12-23.)
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
-  which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+  which the working rules allow. (From the F-outer self-review, 2026-12-23.) It misses `cp`
+  and `mv` onto a source file, by which a patch script's result got in, and refuses a
+  redirect to a scratch folder that starts with a shell variable. (From the blue-edge
+  self-review, 2026-12-24.)
 - [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
   with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
   time ("Unable to find build dependency", then "Failed test dependencies"), and the same
@@ -1798,6 +1804,12 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
+- [ ] **G73.** `rewrap.py` leaves alone a line that begins with a README field that
+  `check_release.py` reads (`Untrusted input:`, `Footprint gate:`, `Compliance matrices`) and a
+  changelog's "Versions follow", and checks its arguments before it writes a file. Two batches
+  met it. (From the 12m dns-windows and kept-and-drive self-reviews, 2026-12-24.)
+- [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
+  that were still needed. (From the 12m time self-review, 2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
   your own program", "The list below") when one stands beside it already. It inserted a
   second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
@@ -2095,6 +2107,9 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I62.** `campaign.py` keeps an earlier crash when it starts again, and does not merge its
+  finds into the corpus unless asked: one run left 1,409 files beside 7. (From the 12m time and
+  kept-and-drive self-reviews, 2026-12-24.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
@@ -2470,6 +2485,11 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N65.** `probe.py --test-main` for a probe that includes a test file. (From the 12m time
+  self-review, 2026-12-24.)
+- [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
+  PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
+  2026-12-24.)
 - [ ] **N63.** Who switches over an enumeration: from a type to the files that name its
   values, with those marked that `plan/claims.md` gives to somebody else. A new enumerator
   held up a finished merge, since it forced a line in two claimed files.

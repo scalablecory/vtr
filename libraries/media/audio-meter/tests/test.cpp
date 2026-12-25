@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <type_traits>
 #include <vtr/audio_meter/meter.hpp>
 #include <vtr/testing/error_texts.hpp>
@@ -8,7 +9,9 @@
 using namespace vtr::audio_meter;
 
 TEST_CASE("meter: each error has a text of its own") {
-  CHECK_EQ(vtr::testing::error_text_fault(error::unbound, error::count_overflow), "");
+  CHECK_EQ(vtr::testing::error_text_fault(error::unbound, error::no_loudness), "");
+  CHECK_EQ(std::string(domain_of(error::unbound).name), "audio-meter");
+  CHECK(to_errc(error::unbound) == vtr::errc::invalid_argument);
 }
 
 TEST_CASE("meter: contradictory finite caller state rejects all channels atomically") {

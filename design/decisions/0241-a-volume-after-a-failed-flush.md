@@ -3,7 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (a defect its guides for `fat` and `exfat` found)
-- Governs: `libraries/storage/fat/`, `libraries/storage/exfat/`, `libraries/storage/block/`
+- Governs: `libraries/storage/fat/`, `libraries/storage/exfat/`, `libraries/storage/block/`,
+  `libraries/storage/drive/`
 
 ## Context
 

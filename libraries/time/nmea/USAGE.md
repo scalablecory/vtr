@@ -16,27 +16,24 @@ Linux: `stty -F /dev/ttyUSB0 9600 raw -echo`, then `./nmea_where < /dev/ttyUSB0`
 <!-- example: examples/nmea_where.cpp -->
 ```cpp
 // Prints where you are, from what a GPS receiver sends to standard input.
+#include <chrono>
 #include <cstdio>
-#include <vtr/nmea/nmea.hpp>
+#include <vtr/nmea/receiver.hpp>
 
-namespace nmea = vtr::nmea;
+using namespace vtr;
 
-double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }
-
-void show_position(const nmea::sentence& s) {
-  const auto fix = nmea::parse(s).and_then(nmea::decode_gga);
-  if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)
-    return; // another kind of sentence, or no position yet
-  std::printf("%02d:%02d:%02d  %.6f, %.6f  %d satellites\n", fix->time->hour, fix->time->minute,
-              fix->time->second, degrees(*fix->latitude), degrees(*fix->longitude),
-              fix->satellites.value_or(0));
-}
+time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch().count()}; }
 
 int main() {
-  nmea::framer framer;
+  nmea::receiver gps({.released = {2026, 1, 1}}); // no date that it sends can be older
   for (int c; (c = std::getchar()) != EOF;) {
-    const char byte = char(c);
-    framer.feed_all({&byte, 1}, show_position);
+    if (!gps.feed(char(c), now()))
+      continue; // nothing new yet
+    if (const auto at = gps.position(now()))
+      std::printf("%.6f, %.6f, give or take %.0f m\n", at->latitude, at->longitude,
+                  at->within_metres);
+    else
+      std::puts(describe(at.error()));
   }
 }
 ```
@@ -46,43 +43,45 @@ west:
 
 <!-- output: examples/nmea_where.out -->
 ```text
-11:00:05  51.477785, 0.000417  7 satellites
-11:00:15  51.477788, 0.000225  8 satellites
-11:00:25  51.477792, 0.000033  9 satellites
-11:00:35  51.477787, -0.000158  10 satellites
-11:00:45  51.477790, -0.000350  10 satellites
+the receiver has no fix: does its antenna see the sky?
+the receiver has no fix: does its antenna see the sky?
+51.477785, 0.000417, give or take 51 m
+51.477788, 0.000225, give or take 10 m
+51.477792, 0.000033, give or take 10 m
+51.477787, -0.000158, give or take 10 m
+51.477790, -0.000350, give or take 10 m
 ```
 
-Paste a pair into any map. The `framer` finds the sentences and drops those with a wrong
-checksum; `parse` splits one into fields; `decode_gga` reads the kind called GGA, which
-has the position. The recording began in the middle of a sentence and had no fix at first:
-neither printed anything. `feed_all` takes a `std::string_view` of as many bytes as you
-have, one here; keep the end of each line in it, because that is what ends a sentence. The
-library is headers only and allocates nothing; link `vtr::nmea`.
+Paste a pair into any map. `feed` takes a byte, or as many as you have, and is true when
+the receiver has told its state again, once a second for most. `now` is a clock of your
+machine that never goes back; it need not know what time it is. The place is within the
+metres it gives 19 times in 20. The first line says 51, because this receiver tells how
+its satellites stand only in its second sentence, and before that the object assumes a
+poor sky. There are `height_m`, `kmh` and `course` too, for what the receiver tells.
+A place is an answer for five seconds, unless you set `.keeps_for`; then the error says
+that the receiver is silent, or that it has lost its fix.
+
+The library is headers only and allocates nothing (a `receiver` has about 1 KiB); link
+`vtr::nmea`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Set a clock
 
-RMC, another kind of sentence, has the date as well, and the position and the speed
-(`speed_knots`; a knot is 1.852 km/h), so one handler for it is often enough. It gives the
-year as two digits, and an old receiver gets even those wrong: GPS counts weeks to 1024,
-almost twenty years, and starts again. Your program knows one thing that corrects both,
-the date it was released.
+The same object knows the time. An old receiver gets the date wrong: GPS counts weeks to
+1024, almost twenty years, and starts again. Your program knows one thing that corrects
+it, the date it was released, and that is why `released` has no default.
 
 <!-- example: examples/nmea_clock.cpp#utc -->
 ```cpp
-constexpr sys_days released = 2026y / January / 1; // no time this program sees is older
-
-std::optional<sys_seconds> utc(const nmea::sentence& s) {
-  const auto fix = nmea::parse(s).and_then(nmea::decode_rmc);
-  if (!fix || !fix->fix_ok() || !fix->date || !fix->time)
-    return std::nullopt;
-  const nmea::civil_date date = fix->date->in_century_from(1980); // GPS began in 1980
-  sys_days day = year(date.year) / date.month / date.day;
-  while (day < released) // GPS counts weeks to 1024 and starts again
-    day += weeks(1024);
-  return day + seconds(fix->time->second_of_day());
+nmea::receiver gps({.released = {2026, 1, 1}});
+for (int c; (c = std::getchar()) != EOF;) {
+  gps.feed(char(c), now());
+  if (const auto time = gps.time(now())) {
+    std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
+                time->good_to.seconds());
+    return 0;
+  }
 }
 ```
 
@@ -91,20 +90,57 @@ Here is the walk, and then a receiver past its rollover, which said 5 November 2
 <!-- output: examples/nmea_clock.out -->
 ```text
 walk.nmea:
-2026-06-21 11:00:05 UTC, Unix time 1782039605
+2026-06-21 11:00:05 UTC, good to 4 s
 old_receiver.nmea:
-2026-06-21 11:00:45 UTC, Unix time 1782039645
+2026-06-21 11:00:45 UTC, good to 4 s
 ```
 
-`fix_ok()` is what makes the time worth taking: a receiver without a fix sends the time of
-its own small clock, or an estimate, and says so in the sentence. The same goes for the
-position in it. The program waits for the fix, for as long as that takes. The correction
-is good for 1024 weeks after the date you put in `released`.
+There is no time before the receiver has a fix: until then it sends the time of its own
+small clock. The correction is good for 1024 weeks after the date you put in `released`.
 
-The sentence names a second that has already begun, and arrives some tenths of a second
-into it; how late is the receiver's affair and the wire's. That does for a clock on the
-wall. For better, take the second's edge from the receiver's PPS pin and only its name
-from here.
+Four seconds are not much of a promise, and here is where they come from. A sentence names
+a second that has already begun, and comes up to a second after it. The other three are
+the leap seconds: a receiver just switched on may not know them, and its time then steps
+by some seconds minutes later. GPS sends them once in 12.5 minutes, so after that long
+with a fix the time is good to one second. If your receiver has a battery and has run
+before, say `.knows_leap_seconds = true`.
+
+Between the sentences, and when they stop, the time goes on by your machine's clock, and
+`good_to` grows by 0.36 s an hour, or by what you say of that clock with `.clock`. A
+receiver can also be wrong. When a sentence disagrees with the time so far, the time
+stays, and `good_to` covers both; after ten that agree with each other, the time is
+theirs, and `jumped()` tells you once by how much it moved. What nobody can see is a
+receiver that is wrong by a second from the start.
+
+## A clock right to some microseconds
+
+Most receivers have a pin that rises when the second begins, called PPS or 1PPS. Tell the
+object when that was by your clock, and how exactly you know it:
+
+<!-- example: examples/nmea_pulse.cpp#pulse -->
+```cpp
+// In the handler of the pin, or right after it: the moment that the pulse began.
+const time::instant caught = board_clock(second * 1'000'000);
+gps.pulse(caught, {.caught_within = timebase::us(5)});
+```
+
+The sentences say which second it was, and between two pulses the time is as good as your
+clock is over one second:
+
+<!-- output: examples/nmea_pulse.out -->
+```text
+2026-06-21 11:00:00.500020, good to 55 us
+2026-06-21 11:00:01.500020, good to 55 us
+2026-06-21 11:00:02.500020, good to 55 us
+an hour without the receiver:
+2026-06-21 12:00:02.144000, good to 360019 us
+```
+
+An interrupt handler of a small chip catches a pulse within some microseconds; a PC that
+watches a line of its serial port, within some milliseconds. Do not call `pulse` from the
+handler itself while another part of the program feeds the object: keep the moment and
+hand it over. To steer a quartz with the pulse, and get nanoseconds, take
+[gpsdo](../gpsdo/USAGE.md); `second(now)` is the name that it wants for each pulse.
 
 ## Draw the sky
 
@@ -114,13 +150,14 @@ signal, a ring is a satellite that should be there and is not heard.
 
 ![The sky: fifteen satellites of three systems around the zenith, two of them not heard](examples/nmea_sky.svg)
 
-GSV sentences carry four satellites each, a few sentences for each system; draw them as
-they come.
+This is below the `receiver`: a `framer` finds the sentences and drops the damaged ones,
+and `decode` reads one as the kind that you name, or says that it is another. GSV has the
+satellites, four in each, and a few for each system; draw them as they come.
 
 <!-- example: examples/nmea_sky.cpp#draw -->
 ```cpp
 void draw_satellites(const nmea::sentence& s) {
-  const auto view = nmea::parse(s).and_then(nmea::decode_gsv);
+  const auto view = nmea::decode<nmea::gsv>(s);
   if (!view)
     return;
   const auto [letter, color] = style_of(view->talker); // "GP" is GPS, "GL" GLONASS, "GA" Galileo
@@ -147,99 +184,85 @@ A field that the receiver left empty is an empty `std::optional`, so "not heard"
 signal of 0" stay apart. A receiver that hears a satellite on two frequencies sends it
 twice, at the same place, with another `signal_id`.
 
-The other decoders are `decode_gsa` (which satellites the position used, and how well they
-are spread), `decode_zda` (the date with a full year), `decode_gns` and `decode_gbs`.
+The main loop is `framer.feed_all(bytes, draw_satellites)`. It takes as many bytes as you
+have; keep the end of each line in them, because that is what ends a sentence.
+
+The other kinds are `rmc` (place, speed and time), `gga` and `gns` (place, height and
+satellites), `gll` (place), `vtg` (speed), `zda` (the date), `gsa` (which satellites the
+place used), `gst` and `gbs` (the receiver's own errors) and `txt`, where a receiver says
+in words that its antenna is off. `nmea::degrees(*fix->latitude)` is a coordinate as a map
+takes it.
 
 ## Read a sentence the library does not know
 
 There are many more kinds of sentence, and makers add their own. A decoder is a list of
-the fields in the order that the receiver's manual gives. This one reads course and speed
-from VTG (RMC has the speed too, in knots):
+the fields in the order that the receiver's manual gives. This one is Garmin's:
 
 <!-- example: examples/nmea_speed.cpp#decoder -->
 ```cpp
-// $--VTG,course,T,magnetic course,M,knots,N,km/h,K
-struct vtg {
-  std::optional<nmea::decimal> course, speed_kmh;
-};
+// $PGRME,horizontal,M,vertical,M,spherical,M: Garmin's estimate of its errors
+struct garmin_errors {
+  std::optional<nmea::decimal> on_the_ground, in_height;
 
-nmea::decoded<vtg> decode_vtg(const nmea::parsed& p) {
-  vtg out;
-  nmea::field_reader fields(p.fields);
-  if (p.type != "VTG") {
-    fields.fail_address(nmea::errc::wrong_sentence);
-  } else if (nmea::require_fields(p, 8, fields)) {
-    out.course = fields.next(nmea::parse_decimal);
-    fields.unit('T');
-    fields.next(nmea::parse_decimal); // the magnetic course
-    fields.unit('M');
-    fields.next(nmea::parse_decimal); // knots
-    fields.unit('N');
-    out.speed_kmh = fields.next(nmea::parse_decimal);
-    fields.unit('K');
+  static nmea::decoded<garmin_errors> from(const nmea::parsed& p) {
+    garmin_errors out;
+    nmea::field_reader fields(p.fields);
+    if (!nmea::is_proprietary(p, "GRM", "E")) {
+      fields.fail_address(nmea::errc::wrong_sentence);
+    } else if (nmea::require_fields(p, 4, fields)) {
+      out.on_the_ground = fields.next(nmea::parse_decimal);
+      fields.unit('M');
+      out.in_height = fields.next(nmea::parse_decimal);
+      fields.unit('M');
+    }
+    return fields.result(out);
   }
-  return fields.result(out);
-}
+};
 ```
 
-It is used as the built-in ones are:
+With a function `from` like this one, it is used as the built-in ones are:
 
 <!-- example: examples/nmea_speed.cpp#use -->
 ```cpp
-void show_speed(const nmea::sentence& s) {
-  const auto motion = nmea::parse(s).and_then(decode_vtg);
-  if (!motion || !motion->course || !motion->speed_kmh)
-    return;
-  const auto tenths = motion->speed_kmh->at_scale(1); // whole tenths of a km/h
-  const auto degrees = motion->course->at_scale(0);
-  if (tenths && degrees)
-    std::printf("%.1f km/h towards %.0f degrees\n", double(*tenths) / 10, double(*degrees));
+void show(const nmea::sentence& s) {
+  if (const auto errors = nmea::decode<garmin_errors>(s); errors && errors->on_the_ground) {
+    if (const auto decimetres = errors->on_the_ground->at_scale(1))
+      std::printf("within %.1f m\n", double(*decimetres) / 10);
+  } else if (const auto motion = nmea::decode<nmea::vtg>(s); motion && motion->speed_kmh) {
+    if (const auto tenths = motion->speed_kmh->at_scale(1)) // whole tenths of a km/h
+      std::printf("%.1f km/h\n", double(*tenths) / 10);
+  }
 }
 ```
 
 <!-- output: examples/nmea_speed.out -->
 ```text
-4.8 km/h towards 270 degrees
-4.8 km/h towards 270 degrees
-4.8 km/h towards 270 degrees
-4.8 km/h towards 270 degrees
-4.8 km/h towards 270 degrees
+within 3.1 m
+10.2 km/h
+within 2.4 m
 ```
 
 `next` takes a field and its parser; an empty field is an empty optional, and the first
 malformed one is what `result` returns as the error, with its place. A `decimal` is exact,
-digits and a scale, and `at_scale(1)` is the value in tenths, rounded. For a maker's own
-sentence, one that starts with `$P`, test `is_proprietary(p, "STM", "UTC")` in place of
-`p.type`.
+digits and a scale, and `at_scale(1)` is the value in tenths, rounded. For a sentence that
+does not start with `$P`, test `p.type != "DPT"` in place of `is_proprietary`.
 
 ## When it goes wrong
 
-Mostly, nothing is printed at all. The framer counts what it drops, and the counters tell
-the causes apart:
+Mostly, there is no position. The error says why, and the counters say what was lost on
+the way:
 
 <!-- example: examples/nmea_check.cpp#check -->
 ```cpp
-nmea::framer framer;
-int positions = 0;
-int bytes = 0;
-for (int c; bytes < 2000 && (c = std::getchar()) != EOF; ++bytes) {
-  const char byte = static_cast<char>(c);
-  framer.feed_all({&byte, 1}, [&](const nmea::sentence& s) {
-    const auto fix = nmea::parse(s).and_then(nmea::decode_gga);
-    positions += fix && fix->quality > 0;
-  });
-}
+nmea::receiver gps({.released = {2026, 1, 1}});
+for (int c, bytes = 0; bytes < 2000 && (c = std::getchar()) != EOF; ++bytes)
+  gps.feed(char(c), now());
 
-const nmea::framer_counters& seen = framer.counters();
-if (bytes == 0)
-  std::puts("nothing arrives: check the wire from the receiver's TX");
-else if (seen.sentences == 0)
-  std::puts("bytes, but no sentence: is the port's speed the receiver's?");
-else if (seen.rejected() > 0)
+if (const auto at = gps.position(now()); !at)
+  std::puts(describe(at.error()));
+else if (const auto damaged = gps.counters().rejected(); damaged > 0)
   std::printf("%d sentences arrived whole, %d damaged: look at the cable\n",
-              static_cast<int>(seen.sentences), static_cast<int>(seen.rejected()));
-else if (positions == 0)
-  std::puts("the receiver works and has no position yet: give it sky, and some minutes");
+              int(gps.counters().sentences), int(damaged));
 else
   std::puts("all is well");
 ```
@@ -247,17 +270,18 @@ else
 <!-- output: examples/nmea_check.out -->
 ```text
 a walk:      all is well
-indoors:     the receiver works and has no position yet: give it sky, and some minutes
-wrong speed: bytes, but no sentence: is the port's speed the receiver's?
+indoors:     the receiver has no fix: does its antenna see the sky?
+wrong speed: bytes come, but no sentence: is the port's speed the receiver's?
 loose cable: 15 sentences arrived whole, 4 damaged: look at the cable
-no cable:    nothing arrives: check the wire from the receiver's TX
+no cable:    nothing has come from the receiver yet: is its TX connected?
 ```
 
 (2000 bytes are about two seconds at 9600 baud. On a real port with no cable, `getchar`
 waits instead of ending.) `rejected()` is the number of damaged sentences; bytes outside
 of any, such as the half line at the start, are in `garbage_bytes`. `counters()` has one
-count for each reason. If `too_long` grows, the receiver sends sentences longer than the
-standard's 82 characters: make the framer a `nmea::basic_framer<256>`.
+count for each reason. A `receiver` takes sentences of up to 256 characters. If you use a
+`framer` and its `too_long` grows, the receiver sends sentences longer than the
+standard's 82: make it a `nmea::basic_framer<256>`.
 
 A decoder returns a `std::expected`. Its error is `wrong_sentence` for each sentence of
 another kind, so it is no news; `bad_value`, `out_of_range` and `too_few_fields` mean that
@@ -270,7 +294,8 @@ Numbers, times and coordinates are yours to keep.
 ## Testing your program
 
 No receiver is needed: `writer` builds any sentence with its checksum, so a test can say
-what the sky looks like today. `show` stands for the handler you want to test.
+what the sky looks like today. `show` stands for the handler you want to test. A
+`receiver` takes the time as an argument, so a test can also make an hour pass.
 
 <!-- example: examples/nmea_write.cpp#fake -->
 ```cpp
@@ -312,27 +337,12 @@ text files; `examples/nmea_play.py` plays one into a program.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The framing and the decoders are ready for a real wire: the stream parser is fuzzed, and
-tested on the samples of several makers. It has not run on a receiver yet. Turning what
-it decodes into what a program wants, degrees and a point in time, is still your part.
+Ready for a real wire: the parser and the `receiver` are fuzzed, and tested on the samples
+of several makers. It has not run on a receiver yet: how often the truth was within what
+it says is counted on made-up ones. It sends no settings of its own; you write them.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
-  breaks 4: each program that shows a position needs this line. Wanted:
-  `fix->latitude->degrees()`.
-- `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
-  breaks 1: five tests for "is there a position". Wanted:
-  `if (const auto at = fix->position())`.
-- `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: a step that each
-  handler repeats, and that means nothing to its reader. Wanted: `nmea::decode<gga>(s)`.
-- `sys_days day = year(date.year) / date.month / date.day;` breaks 4: from a sentence to
-  the time takes six lines and knowledge of the rollover. Wanted: `fix->utc(released)`.
-- "standard types (VTG, GLL, GST, TXT and so on" breaks 4: receivers send VTG and GLL from
-  the factory, and TXT is where they complain about their antenna. Wanted: a decoder for
-  each.
 - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
 - Held by the release check: `tests/fields_test.cpp`.
 - Held by the release check: `tests/framer_test.cpp`.

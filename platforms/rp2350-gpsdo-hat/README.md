@@ -93,8 +93,8 @@ bounded busy-waits on timer0.
 
 ## The image and its budget
 
-`gpsdo_hat_fw.elf` (preset `qemu-cortex-m`, `-Os`): flash 80.2 KiB of its 256 KiB
-(text 66.2 KiB, rodata 13.5 KiB), RAM 70.4 KiB of its 128 KiB (bss 53.8 KiB, of which the
+`gpsdo_hat_fw.elf` (preset `qemu-cortex-m`, `-Os`): flash 86.1 KiB of its 256 KiB
+(text 70.1 KiB, rodata 13.2 KiB), RAM 69.6 KiB of its 128 KiB (bss 53.4 KiB, of which the
 two code-density tables are 16 KiB, and a 16 KiB stack). `link.ld` fails the link past
 either budget. The footprint gate checks that the image holds the composition and the
 chip's drivers, and nothing of the twin, the simulated buses, another machine, a heap or a

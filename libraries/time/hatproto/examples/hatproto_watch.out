@@ -1,0 +1,9 @@
+2026-12-24 18:03:11 UTC, locked, good to 2.7 ns; the pulse of GPS came +3.1 ns after it
+12 satellites; all is well
+PPS was at your clock 123456789012.531250
+2026-12-24 18:03:12 UTC, locked, good to 2.7 ns; the pulse of GPS came -1.9 ns after it
+PPS was at your clock 123456889012.774301
+BAUD: OK
+2026-12-24 18:03:13 UTC, on its own, good to 2.7 ns
+0 satellites; the receiver says that something is wrong with the antenna or its cable
+1 damaged lines

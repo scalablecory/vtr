@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 244" width="760" height="244" font-family="system-ui, sans-serif">
+<title>Blue made lighter at one hue</title>
+<rect width="760" height="244" rx="6" fill="#f6f8fa"/>
+<text x="30.0" y="24.0" text-anchor="start" font-size="12" fill="#24292f">sRGB blue, made lighter along a line of one hue in four spaces</text>
+<image x="130" y="38" width="600" height="38" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD8AAAABCAIAAADmTeFVAAAAyUlEQVR42gG+AEH/AAAA/wAA/wAA/wAB/wAE/wAL/wAS/wAa/wAh/wAn/wAu/wA0/wE6/wQ//whF/w5K/xNQ/xhV/x1a/yJe/yhj/y1o/zJs/zdx/zx1/0F6/0d+/0yC/1GG/1aK/1uO/2CS/2aW/2ua/3Cd/3Wh/3ql/3+o/4Ss/4mw/46z/5O3/5i6/529/6LB/6fE/6zH/7HL/7bO/7rR/7/V/8TY/8nb/83e/9Lh/9fk/9zo/+Dr/+Xu/+nx/+70//P3//f6/58weUVqRHmTAAAAAElFTkSuQmCC"/>
+<text x="120.0" y="62.0" text-anchor="end" font-size="12" fill="#24292f">Oklab</text>
+<image x="130" y="84" width="600" height="38" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD8AAAABCAIAAADmTeFVAAAAyUlEQVR42gG+AEH/AAAA/wAA/wAA/wAB/wAE/wEK/wIS/wMZ/wUg/wgm/wst/w4z/xI5/xU+/xlE/x1J/yFO/yVT/ylY/y1d/zFi/zVn/zpr/z5w/0J0/0d5/0t9/1CB/1WF/1mJ/16O/2OS/2eV/2yZ/3Gd/3Wh/3ql/3+o/4Ss/4mw/46z/5K3/5e6/5y+/6HB/6bE/6rI/6/L/7TO/7nS/77V/8PY/8fb/8ze/9Hi/9bl/9vo/9/r/+Tu/+nx/+70//L3//f6/wi3efqi98fuAAAAAElFTkSuQmCC"/>
+<text x="120.0" y="108.0" text-anchor="end" font-size="12" fill="#24292f">JzAzBz</text>
+<image x="130" y="130" width="600" height="38" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD8AAAABCAIAAADmTeFVAAAAyUlEQVR42gG+AEH/AAAA/wAA/wAA/wEB/wID/wYJ/wsQ/xEX/xcd/xwj/yIp/ycv/yw0/zE6/zY//zpE/z9J/0RO/0hT/01X/1Jc/1Zg/1tl/19p/2Rt/2hy/212/3F6/3V+/3qC/36G/4KK/4aO/4uS/4+W/5Oa/5ee/5ui/5+l/6Op/6et/6yw/7C0/7S4/7e7/7u//7/C/8PG/8fJ/8vN/8/Q/9PU/9fX/9ra/97e/+Lh/+bl/+ro/+3r//Hu//Xy//j1//z4/6THfhD15MiQAAAAAElFTkSuQmCC"/>
+<text x="120.0" y="154.0" text-anchor="end" font-size="12" fill="#24292f">CAM16-UCS</text>
+<image x="130" y="176" width="600" height="38" preserveAspectRatio="none" style="image-rendering:pixelated" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD8AAAABCAIAAADmTeFVAAAAyUlEQVR42gG+AEH/AAAA/wAA/wAA/wMB/wcC/xIF/xwJ/yUP/y0U/zUZ/z0e/0Qj/0so/1It/1gx/142/2Q7/2o//29E/3RJ/3lN/35S/4NW/4db/4xf/5Bk/5Ro/5hs/5xx/6B1/6N5/6d+/6uC/66G/7GK/7WP/7iT/7uX/76b/8Gf/8Sj/8en/8qr/82v/9Cz/9K3/9W7/9i//9rD/93H/9/L/+LP/+TT/+fX/+na/+ve/+7i//Dm//Lq//Xt//fx//n1//v5/y/FgeTh+m21AAAAAElFTkSuQmCC"/>
+<text x="120.0" y="200.0" text-anchor="end" font-size="12" fill="#24292f">CIELAB</text>
+</svg>

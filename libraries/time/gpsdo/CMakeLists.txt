@@ -17,17 +17,26 @@ vtr_test(NAME gpsdo_capture_test SOURCES tests/capture_test.cpp DEPS gpsdo clock
 vtr_fuzz(NAME gpsdo_capture_fuzz SOURCES fuzz/capture_fuzz.cpp DEPS gpsdo
          CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_test(NAME gpsdo_ensemble_test SOURCES tests/clock_ensemble_test.cpp DEPS gpsdo clocksim)
-# The same for the capture and ensemble twins (days of simulated seconds): 90 s and 252 s
-# at -O0 under the outer tier's load; 12 s and 16 s at -O2 alone at load 4 to 10
-# (2026-12-13).
-foreach(t gpsdo_capture_test gpsdo_ensemble_test)
+vtr_test(NAME gpsdo_clock_test SOURCES tests/gpsdo_clock_test.cpp DEPS gpsdo clocksim)
+vtr_test(NAME gpsdo_coverage_test SOURCES tests/gpsdo_coverage_test.cpp DEPS gpsdo clocksim)
+vtr_test(NAME gpsdo_ensemble_clock_test SOURCES tests/gpsdo_ensemble_clock_test.cpp
+  DEPS gpsdo clocksim)
+# The same for the others that simulate days of seconds: the capture and ensemble twins
+# took 90 s and 252 s at -O0 under the outer tier's load; 12 s and 16 s at -O2 alone at
+# load 4 to 10 (2026-12-13).
+foreach(t gpsdo_capture_test gpsdo_ensemble_test gpsdo_clock_test gpsdo_coverage_test
+          gpsdo_ensemble_clock_test)
   if(TARGET ${t})
     target_compile_options(${t} PRIVATE -O2)
   endif()
 endforeach()
 vtr_benchmark(NAME gpsdo_bench SOURCES benchmarks/gpsdo_bench.cpp DEPS gpsdo)
-vtr_example(NAME gpsdo_first SOURCES examples/gpsdo_first.cpp DEPS gpsdo clocksim
+vtr_example(NAME gpsdo_first SOURCES examples/gpsdo_first.cpp DEPS gpsdo clocksim nmea
   OUTPUT examples/gpsdo_first.out FOOTPRINT gpsdo)
+vtr_example(NAME gpsdo_events SOURCES examples/gpsdo_events.cpp DEPS gpsdo clocksim nmea
+  OUTPUT examples/gpsdo_events.out)
+vtr_example(NAME gpsdo_three SOURCES examples/gpsdo_three.cpp DEPS gpsdo clocksim nmea
+  OUTPUT examples/gpsdo_three.out)
 vtr_example(NAME gpsdo_liar SOURCES examples/gpsdo_liar.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_liar.svg)
 vtr_example(NAME gpsdo_learn SOURCES examples/gpsdo_learn.cpp DEPS gpsdo clocksim
@@ -36,17 +45,18 @@ vtr_example(NAME gpsdo_dac SOURCES examples/gpsdo_dac.cpp DEPS gpsdo clocksim se
   OUTPUT examples/gpsdo_dac.out)
 vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_timer.out)
-vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
-  OUTPUT examples/gpsdo_trouble.out)
-if(CMAKE_CROSSCOMPILING_EMULATOR) # only built: emulated, it runs for over a minute
+if(CMAKE_CROSSCOMPILING_EMULATOR) # only built: emulated, each runs for over a minute
+  vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim)
   vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim)
 else()
+  vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
+    OUTPUT examples/gpsdo_trouble.out)
   vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim
     OUTPUT examples/gpsdo_days.out)
 endif()
 # They simulate days, and are optimized in every preset as the tests above: at -O0
 # gpsdo_trouble alone takes 30 s (linux-gcc, AMD Ryzen 9 5950X).
-foreach(t gpsdo_trouble gpsdo_days)
+foreach(t gpsdo_first gpsdo_events gpsdo_trouble gpsdo_days)
   if(TARGET ${t})
     target_compile_options(${t} PRIVATE -O2)
   endif()

@@ -62,6 +62,13 @@ template <class Effect>
 refusal refuse(error why, form like, const Effect& how, unsigned place) noexcept {
   refusal made{.why = why, .place = place};
   words say(made.text);
+  if constexpr (requires { how.rates(); }) { // an effect that does not run at every rate
+    if (why == error::rate) {
+      say << "the " << how.name() << " needs " << how.rates()
+          << " samples a second, and this sound has " << like.rate;
+      return made;
+    }
+  }
   if constexpr (requires { how.at.value; }) {
     if (why == error::pitch) {
       say << "the " << how.name() << " at " << how.at.value << " Hz needs more than "

@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <span>
 #include <vtr/audio_meter/meter.hpp>
 
 namespace audio = vtr::audio_meter;
@@ -22,17 +21,15 @@ float music(int i) {
 }
 
 int main() {
-  std::array<audio::channel_state, 1> channel;
-  audio::processor meter;
+  audio::meter level(audio::mono(24000));
   std::array<audio::reading, columns> readings;
-  if (!meter.bind(1, channel))
-    return 1;
+  std::array<float, per_column> column;
   for (int x = 0; x < columns; ++x) {
-    meter.reset();
-    for (int i = x * per_column; i < (x + 1) * per_column; ++i)
-      if (const float sample = music(i); !meter.process(std::span(&sample, 1)))
-        return 1;
-    readings[x] = *meter.read(0);
+    for (int i = 0; i < per_column; ++i)
+      column[i] = music(x * per_column + i);
+    level.reset();
+    level.process(column);
+    readings[x] = level.read(0);
   }
 
   std::puts("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 610 214\" width=\"610\" "

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `switcher<Sections, Channels>`: play these filters now, with both effects inside; a wish
+  during a change waits, and the last one wins (decision 0247 item 18).
+- `shape::equal_power` as a second argument of `processor`, and a third of `switcher`. The
+  default stays linear, and a program that does not choose it computes nothing new.
 - `describe(error)`: each error in words, for the person who runs the program.
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
   example that only called the API. The README has the common sections; its hazards are

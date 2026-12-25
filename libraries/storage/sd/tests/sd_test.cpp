@@ -384,6 +384,34 @@ TEST_CASE("sd: a card that stops answering mid-use fails with timed_out") {
   CHECK(c.status.error() == io::error::timed_out);
 }
 
+TEST_CASE("sd: a block that the card cannot correct is io_failure, and a write cures it") {
+  // Alone, and in the middle of others. The card sends nothing, and says so when it is asked.
+  for (const auto [lba, count] : {std::array{9u, 1u}, std::array{8u, 4u}}) {
+    fixture f;
+    REQUIRE(f.up);
+    f.sc.unreadable.insert(9);
+    auto bad = f.read(lba, count);
+    REQUIRE(!bad.status.has_value());
+    CHECK(bad.status.error() == io::error::io_failure);
+    CHECK_EQ(f.card.stats().status_errors, 1u);
+    CHECK(f.sc.state() == sd::card_state::tran);
+    CHECK(f.read(8).status.has_value()); // the card goes on
+    CHECK_EQ(f.card.stats().reidentified, 0u);
+    REQUIRE(f.write(9, 1, 0x44).status.has_value());
+    auto good = f.read(lba, count);
+    REQUIRE(good.status.has_value());
+    CHECK(good.buffer.bytes()[(9 - lba) * 512] == std::byte{0x44});
+    CHECK(f.sc.violations.empty());
+  }
+  // One whose data did not come for another reason stays timed_out.
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.data_stalls = 1;
+  auto late = f.read(9);
+  REQUIRE(!late.status.has_value());
+  CHECK(late.status.error() == io::error::timed_out);
+}
+
 TEST_CASE("sd: a controller that loses a block and reports success fails the read") {
   fixture f;
   REQUIRE(f.up);

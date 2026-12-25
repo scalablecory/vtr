@@ -5,8 +5,10 @@ vtr_library(NAME audio-dynamics KIND portable HEADER_ONLY DEPS core fmath filter
 vtr_test(NAME dynamics_test SOURCES tests/test.cpp DEPS audio-dynamics)
 vtr_test(NAME dynamics_control_test SOURCES tests/control.cpp DEPS audio-dynamics)
 vtr_benchmark(NAME dynamics_bench SOURCES benchmarks/bench.cpp DEPS audio-dynamics)
-vtr_example(NAME band_first SOURCES examples/band_first.cpp DEPS audio-dynamics
-  OUTPUT examples/band_first.out FOOTPRINT audio-dynamics)
+vtr_example(NAME band_first SOURCES examples/band_first.cpp DEPS audio-dynamics audio
+  OUTPUT examples/band_first.out)
+vtr_example(NAME band_notes SOURCES examples/band_notes.cpp DEPS audio-dynamics
+  OUTPUT examples/band_notes.out FOOTPRINT audio-dynamics)
 vtr_example(NAME band_picture SOURCES examples/band_picture.cpp DEPS audio-dynamics
   OUTPUT examples/band_picture.svg)
 vtr_example(NAME band_punch SOURCES examples/band_punch.cpp DEPS audio-dynamics

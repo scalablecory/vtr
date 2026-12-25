@@ -3,7 +3,8 @@
 //
 // - A range that is unspecified (vtr/flash/flash.hpp) reads differently each time: each
 //   program unit is, at random, what a part-done operation could have left, all ones, or
-//   noise. memory_config::unspecified can hold that value until the next start.
+//   noise. memory_config::unspecified can hold that value until the next start, and with
+//   memory_config::unspecified_fails some of them cannot be read.
 // - cut_at(step) cuts the power. Each piece of a program (a page) or of an erase (one
 //   erase unit) is two steps: 2n is while piece n runs, 2n + 1 is after it, before its
 //   caller hears of it. After the last piece of an operation that second step leaves the
@@ -63,6 +64,9 @@ struct memory_config {
   time::duration busy_limit = time::seconds(1);       // how long an operation waits when stuck
   cut_damage damage = cut_damage::own_range;
   unspecified_reads unspecified = unspecified_reads::vary;
+  // Whether an unspecified unit can also make a read fail, with io_failure: a part that checks
+  // its cells does that. Then half of them do, chosen anew when `unspecified` says.
+  bool unspecified_fails = false;
   bool read_only = false;
   std::uint64_t seed = 1; // of what unspecified units read as
 
@@ -95,7 +99,8 @@ public:
   memory_device& operator=(const memory_device&) = delete;
 
   [[nodiscard]] flash::geometry geometry() const noexcept {
-    return {media_.size(), config_.program_unit, config_.erase_unit};
+    return {media_.size(), config_.program_unit, config_.erase_unit,
+            config_.damage == cut_damage::whole_page ? config_.page : 0};
   }
   // flash::device's operations, values and throws. Each is one coroutine frame.
   task<io::completion<std::size_t>> read(std::uint64_t offset, std::uint32_t bytes, vtr::lease into,
@@ -155,6 +160,8 @@ private:
   void copy_out(std::uint64_t offset, std::span<std::byte> out) noexcept;
   // What the unspecified byte at `offset` reads as since the last start: settle_at_start.
   [[nodiscard]] std::byte settled(std::uint64_t offset) const noexcept;
+  // Whether this read fails for one of its units: unspecified_fails.
+  [[nodiscard]] bool unreadable(std::uint64_t offset, std::uint32_t bytes) noexcept;
 
   exec::executor* ex_;
   std::span<std::byte> media_;

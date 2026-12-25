@@ -88,7 +88,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (data[9] & 4)
       t.ensemble_offset = v[2];
     if (data[9] & 8)
-      t.uncertainty = static_cast<std::uint64_t>(v[3]);
+      t.sigma = static_cast<std::uint64_t>(v[3]);
   }
   check_sentence(buf, format_sentence(buf, t));
 

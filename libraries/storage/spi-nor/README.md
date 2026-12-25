@@ -128,8 +128,9 @@ itself.
 - **One protection bit makes the whole part read-only.** `read_only()` is true, and
   programs and erases throw, although only a part of the array may be protected, or none:
   bit 5 alone only says which end, on parts that use it so, and that is known here of the
-  W25Q128JV alone. `protection()` gives the bits, and `device_config::protection_bits` says
-  which ones count, for a program that knows its part. The driver never changes protection.
+  W25Q128JV alone. `protection()` gives the bits, and `device_config::protection_bits`
+  says which ones count, for a program that knows its part. The driver never changes
+  protection.
 - **Four-byte mode stays on.** A part that has no opcodes of its own for four address
   bytes is left in that mode, and a boot ROM that reads it with three then reads the wrong
   place after a reset of the board. When the part alone loses its power it is back at

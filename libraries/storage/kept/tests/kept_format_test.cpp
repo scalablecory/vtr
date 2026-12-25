@@ -26,28 +26,30 @@ std::vector<std::byte> bytes_of(std::string_view hex) {
 }
 
 // {19, 22}, saved as version 7 of "thermostat" with rank 3.
-constexpr std::string_view copy_3 = "76 74 72 6b 65 70 74 01 e8 0a 1f 69 08 00 00 00 "
+constexpr std::string_view copy_3 = "76 74 72 6b 65 70 74 02 a9 dd 48 ef 08 00 00 00 "
                                     "03 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 "
                                     "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
                                     "13 00 00 00 16 00 00 00 ";
-constexpr std::string_view mark_3 = "76 74 72 6d 61 72 6b 01 2b 79 a9 48 e8 0a 1f 69 "
+constexpr std::string_view mark_3 = "76 74 72 6d 61 72 6b 02 be 3c eb fe a9 dd 48 ef "
                                     "03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
-constexpr std::string_view mark_5 = "76 74 72 6d 61 72 6b 01 cf 10 38 1b e8 0a 1f 69 "
+constexpr std::string_view mark_5 = "76 74 72 6d 61 72 6b 02 5a 55 7a ad a9 dd 48 ef "
                                     "05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
-constexpr std::string_view mark_7 = "76 74 72 6d 61 72 6b 01 ac 35 98 9c e8 0a 1f 69 "
+constexpr std::string_view mark_7 = "76 74 72 6d 61 72 6b 02 39 70 da 2a a9 dd 48 ef "
                                     "07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
 // The same with rank 6.
-constexpr std::string_view copy_6 = "76 74 72 6b 65 70 74 01 63 56 de 02 08 00 00 00 "
+constexpr std::string_view copy_6 = "76 74 72 6b 65 70 74 02 22 81 89 84 08 00 00 00 "
                                     "06 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 "
                                     "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
                                     "13 00 00 00 16 00 00 00 ";
-// Claimed, rank 3.
-constexpr std::string_view claimed_3 = "76 74 72 6b 65 70 74 01 2c bb b6 7d 00 00 00 00 "
+// Claimed, rank 3, and its mark.
+constexpr std::string_view claimed_3 = "76 74 72 6b 65 70 74 02 ef 6b df fe 00 00 00 00 "
                                        "03 00 00 00 00 00 00 00 07 00 00 00 01 00 00 00 "
                                        "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                        "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
+constexpr std::string_view claimed_mark = "76 74 72 6d 61 72 6b 02 e3 7d 2a 8c ef 6b df fe "
+                                          "03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
 
 bool holds(std::span<const std::byte> medium, std::size_t at, std::string_view hex) {
   const std::vector<std::byte> wanted = bytes_of(hex);
@@ -89,7 +91,7 @@ TEST_CASE("kept: a smaller page moves the marks up, to whole program units") {
   for (const auto [unit, page, first, second] :
        {std::array{16u, 32u, 96u, 128u}, std::array{1u, 48u, 96u, 144u},
         std::array{64u, 32u, 128u, 192u}, std::array{16u, 1u, 96u, 128u}}) {
-    chip c(unit);
+    chip c(unit, flash::cut_damage::own_range);
     const auto place = [&] {
       return kept::value<settings>(c.dev,
                                    {.name = "thermostat", .at = 1, .version = 7, .page = page});
@@ -113,12 +115,32 @@ TEST_CASE("kept: the bytes on blocks") {
   const std::size_t one = disk::first, other = one + disk::area;
   CHECK(holds(d.bytes, one, claimed_3));
   CHECK(filled(d.bytes, one + 64, one + 512, std::byte{0}));
+  CHECK(holds(d.bytes, one + disk::mark, claimed_mark));
+  CHECK(filled(d.bytes, one + disk::mark + 32, one + disk::mark + 512, std::byte{0}));
+  CHECK(filled(d.bytes, one + disk::mark + 512, other, std::byte{0x77}));
   // The second area is claimed too, with a higher rank: nothing that was there can come back.
   CHECK_EQ(load_le64(d.bytes.data() + other + 16), 6u);
   REQUIRE(d.run(kept.save({.celsius = 19})).kind == thrown::none);
   CHECK_EQ(load_le64(d.bytes.data() + one + 16), 9u);
   CHECK(filled(d.bytes, one + 72, one + 512, std::byte{0}));
-  CHECK(filled(d.bytes, one + 512, other, std::byte{0x77})); // no more than the value's blocks
+  CHECK_EQ(load_le64(d.bytes.data() + one + disk::mark + 16), 9u);
+  // No more than the value's blocks.
+  CHECK(filled(d.bytes, one + 512, one + disk::mark, std::byte{0x77}));
+}
+
+TEST_CASE("kept: blocks of 4096 bytes have the same bytes in the same places") {
+  loop events;
+  std::vector<std::byte> bytes(8 * 4096, std::byte{0x77});
+  block::memory_device<> dev({.block_size = 4096, .volatile_cache = false}, bytes, {}, {});
+  const auto run = [&](auto work) { return exec::run(events.ex, settle(std::move(work)), dev); };
+  auto kept = kept::value<settings>(dev, {.at = 1, .name = "thermostat", .version = 7});
+  REQUIRE(run(kept.claim()).kind == thrown::none);
+  CHECK(holds(bytes, 4096, claimed_3));
+  CHECK(holds(bytes, 2 * 4096, claimed_mark));
+  CHECK_EQ(load_le64(bytes.data() + 3 * 4096 + 16), 6u);
+  CHECK_EQ(load_le64(bytes.data() + 4 * 4096 + 16), 6u);
+  CHECK(filled(bytes, 0, 4096, std::byte{0x77}));
+  CHECK(filled(bytes, 5 * 4096, bytes.size(), std::byte{0x77}));
 }
 
 TEST_CASE("kept: the bytes of the format are read, on each medium") {
@@ -137,6 +159,22 @@ TEST_CASE("kept: the bytes of the format are read, on each medium") {
   const auto found = e.run(claimed.load());
   CHECK(found.kind == thrown::none);
   CHECK(!found.value.has_value());
+}
+
+TEST_CASE("kept: a place of the first format is another version's, and claim() takes it") {
+  // The same as copy_3, as the first format had it.
+  std::vector<std::byte> old = bytes_of(copy_3);
+  old[7] = std::byte{1};
+  store_le32(old.data() + 8, 0x691f0ae8);
+  on_each_medium([&](auto& medium) {
+    medium.put(0, old);
+    auto kept = medium.template place<settings>("thermostat", 7);
+    CHECK(medium.run(kept.load()).why == kept::error::other_version);
+    CHECK(medium.run(kept.save({})).why == kept::error::other_version);
+    CHECK_EQ(medium.changes(), 0u);
+    CHECK(medium.run(kept.claim()).kind == thrown::none);
+    CHECK(!medium.run(kept.load()).value.has_value());
+  });
 }
 
 namespace {
