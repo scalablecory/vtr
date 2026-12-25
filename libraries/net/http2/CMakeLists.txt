@@ -32,7 +32,15 @@ vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS h
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)
 vtr_fuzz(NAME http2_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME http2_bench SOURCES benchmarks/http2_bench.cpp DEPS http2)
-vtr_example(NAME http2_hello SOURCES examples/hello.cpp DEPS http2 uring executor pools FOOTPRINT http2)
+vtr_example(NAME http2_first SOURCES examples/http2_first.cpp examples/station.hpp
+  DEPS http2 http uring executor pools OUTPUT examples/http2_first.out
+  DRIVER examples/http2_first.py)
+vtr_example(NAME http2_test SOURCES examples/http2_test.cpp examples/station.hpp
+  DEPS http2 http executor pools arena simulation OUTPUT examples/http2_test.out)
+# The interop tests' servers and the footprint gates' program (http2's own, and quic's
+# that checks it holds none of quic).
+vtr_example(NAME http2_hello SOURCES tests/http2_hello_server.cpp
+  DEPS http2 uring executor pools FOOTPRINT http2)
 if(TARGET http2_hello AND VTR_BUILD_TESTS)
   # h2spec (pinned by SHA-256, decision 0048) and curl against the server on io_uring
   # sockets; each tool that is absent is skipped, never passed. Not under qemu-user, which
@@ -53,7 +61,7 @@ if(TARGET http2_hello AND VTR_BUILD_TESTS)
 endif()
 # The same interop against a streaming handler (each body read as its DATA arrives):
 # h2spec's flow-control cases against stream windows reopened only as the handler reads.
-vtr_example(NAME http2_stream_hello SOURCES examples/stream_hello.cpp
+vtr_example(NAME http2_stream_hello SOURCES tests/http2_stream_hello_server.cpp
   DEPS http2 uring executor pools)
 if(TARGET http2_stream_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http2_stream_interop COMMAND ${Python3_EXECUTABLE}

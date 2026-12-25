@@ -405,7 +405,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
         `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
         `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
         Linux lead's files.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
@@ -890,6 +890,95 @@ Each batch of 12l appends its components' items under its own heading below.
         compile: "non-constant condition for static assertion", from
         `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
         fine). It is `web`'s, the Linux lead's.
+- [ ] `http2` ([guide](../libraries/net/http2/USAGE.md)): a client whose response bodies are
+      read in pieces, as `http`'s are, over the same buffers as the server; one call that
+      serves a handler over both versions.
+      Target example: examples/http2_target.cpp (new): the station served over HTTP/1.1
+      and HTTP/2 by one call, and asked for a log of a million rows by the client, read as
+      it comes, with no storage sized in advance and no buffer size chosen for the client.
+      - `vtr::http2::serve(*h2, executor, executor, connections, answers, handler, h2_config,`
+        breaks 1: wanted `http2::serve(listener, handler)`, the rest defaulted (as `http`'s
+        item).
+      - `executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,`
+        breaks 1: wanted one call for both versions, given a TLS listener.
+      - `std::vector<std::byte> room(paths.size() * 65536); // each body's, 64 KiB` breaks
+        4: wanted a response body read in pieces, as `http::client::read` does.
+      - `vtr::paged_buffer_pool<> client_buffers{16384 + 9}; // a whole frame and its header`
+        breaks 5: wanted the client taking frames in pieces as the server does, or a
+        failure that says why.
+      - `const char* said(http2::outcome result) {` breaks 2: wanted `to_string(outcome)`.
+      - "A streamed write that finds no response buffer is not answered" breaks 5: wanted
+        the stream reset, or answered 503 before its head, at once and counted.
+      - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
+            a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
+            ends nor resets it, so the client waits for `read_timeout` (the guide's
+            reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
+            30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
+            fix with a case in `http2_pool_test`.
+      - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
+        a field away, and the handler is `http`'s.
+- [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
+      library, so that a routed program outside the tree does not repeat `http`'s setup;
+      text answers formatted into the arena; state that wakes its events routes.
+      Target example: examples/web_target.cpp (new): the lamps, their switch and their
+      changes in thirty lines, with no pool, no `snprintf` and no polling loop.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
+        executor, at)`.
+      - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
+        a result that takes the literal.
+      - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted
+        `web::text(arena, "{}: {}\n", ...)`, the size found by the writer.
+      - `} else if (quiet == 150) {` breaks 4: wanted an events route that sends its own
+        keep-alive comment, so a vanished client is found without code in each handler.
+      - `#include <vtr/web/testing/ask.hpp>` breaks 3: wanted `ask` in `web` itself.
+      - `if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))`
+        breaks 4: wanted a change that wakes every listener.
+      - "The reason phrase of a status that `http` does not name" breaks 2: wanted every
+        RFC 9110 reason, `http`'s `reason_phrase`.
+      - "A coroutine handler that streams its response" breaks 4: wanted a route that
+        writes its answer in pieces, as `http`'s streaming handler does.
+      - Holds 5: the examples reach into no `detail/` and work around no defect.
+- [ ] `http` ([guide](../libraries/net/http/USAGE.md)): a server started from a listener
+      and a handler, with named body and response types, and a client that fetches a URL
+      and keeps its answer's head itself. Target example: examples/http_target.cpp (new):
+      the word counter, the report and the station's two questions in fifty lines, with
+      no pool sized by hand, no template over unnamed types and no arena for the client.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, counter,
+        config, stats, connections, stop.token())` breaks 1: wanted
+        `http::serve(listener, counter)`, the rest defaulted.
+      - `vtr::uring::legacy::listen(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});`
+        breaks 2: wanted the server over `uring::tcp_listener`, the throwing form.
+      - `template <class Body, class Out> vtr::task<void> stream(const
+        vtr::http::request_head& request, Body& body, Out& out)` breaks 2: wanted
+        `http::body_reader&` and `http::response_writer&`, types a reader can look up.
+      - `config.limits.max_body = 1ull << 30;` breaks 3: a body the handler reads itself is
+        held to the buffered kind's 64 KiB. Wanted: a limit the handler sets for its own.
+      - `vtr::alloc::arena heads{memory};` breaks 1: wanted `co_await client.receive()`, the
+        head kept by the client until the next request.
+      - `vtr::to_string(head.error())` breaks 2: a timeout reads `canceled`. Wanted:
+        `timed_out`.
+      - "connection pooling or name resolution (the composition connects the stream)"
+        breaks 4: wanted `co_await http::fetch(url)`, with redirects and cookies.
+      - `bool run_until(Done done)` breaks 3: wanted `http::testing::bench` with
+        `talk(request)`, so a test does not write the loop of the world.
+      - `if (!piece && piece.error() == vtr::io::error::connection_reset) {` breaks 3: a
+        cut-off body gets the handler's answer, an empty 200 unless it writes one. Wanted:
+        the server's 400 (the sub-item below).
+      - `config.body_timeout = vtr::time::seconds(600);` breaks 3: one deadline for the
+        whole body, spent by a slow handler too. Wanted: a bound on progress beside it.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 3: a slow reader is bounded per buffer only. Wanted: a bound on the
+        whole response or its progress.
+      - Holds 5: no example reaches into `detail/`; the cut upload's 400 is written by the
+        handler, which the friction above names.
+  - [ ] A body that the client ends early (its side closed before a declared length, or
+        before the last chunk) reaches a streaming handler as `connection_reset`, and the
+        server then sends the handler's answer: an empty `200` when the handler stopped
+        at the failure (`detail/server_body.hpp`, `body_reader::read`, status 0;
+        reproduced against `http_first` with a socket that sends 4 of 100 bytes and
+        `SHUT_WR`). RFC 9112 section 8 allows an error response or none; a success is
+        neither. The README's hazard says so until it is fixed.
 - [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
       with lengths, a section written whole, streams whose cut instructions and owed
       acknowledgments the library keeps, and the blocked-stream limit counted. Target

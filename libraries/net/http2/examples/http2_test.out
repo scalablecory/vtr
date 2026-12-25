@@ -1,0 +1,7 @@
+one exchange of 4 requests: done
+  /reading: complete 200, 23 bytes, first: "21.4 C, 48 %, 1013 hPa"
+  /log?rows=3: complete 200, 21 bytes, first: "0,15.0"
+  /log?rows=100000: complete 200, 65536 bytes (more than its room), first: "0,15.0"
+  /weather: complete 404, 49 bytes, first: "ask for /reading or /log"
+after the server stopped: done, refused
+server: 4 requests
