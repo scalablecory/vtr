@@ -2,6 +2,10 @@
 
 Status: experimental (0.1.0). Decision 0063.
 
+Names: target `vtr::quic`, include `<vtr/quic/...>`, namespace `vtr::quic`.
+
+How to use it, with tested examples: [USAGE.md](USAGE.md).
+
 QUIC version 1 (RFC 9000, RFC 8999's invariants) with its packet protection (RFC 9001)
 and loss recovery with NewReno (RFC 9002), for either role, sans-I/O over caller storage.
 The TLS 1.3 handshake plugs in through a narrow interface (`vtr/quic/tls.hpp`);
@@ -110,19 +114,28 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - Entropy (connection IDs, PATH_CHALLENGE data, stateless reset bytes) and the static
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
-## Limits
-- `max_frames_per_packet` (10) retransmittable frames recorded per packet; `max_local_cids`
-  (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16) packet number ranges
-  per space (the lowest is forgotten, and older packets count as duplicates);
-  `buffer_ranges` (8) byte ranges per stream direction: an out-of-order fragment past
-  that is dropped and the packet that carried it is not acknowledged, so the peer
-  declares it lost and sends it again.
+## Limits and frames
+- A connection's memory is its `connection_storage`, fixed when it is made: the default
+  (16 streams of 16 KiB each way, 8 KiB TLS flights, 128 sent-packet records) is 623 KiB
+  on x86-64, `connection_storage<4, 4096>` 135 KiB; the `connection` itself is 26 KiB,
+  a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
+- The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
+  `run` 208 bytes with `wait` 728, `send_all` 240 and `send_one` 480 on linux-gcc, 872 in
+  all on linux-clang, which folds them in; `serve` 1952 on linux-gcc, 2728 on linux-clang.
+  They come from the driver's `Frames` resource (`vtr::default_frames` by default, the
+  allocators' bucketed pool).
+- `max_frames_per_packet` (10) retransmittable frames recorded per packet;
+  `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
+  packet number ranges per space (the lowest is forgotten, and older packets count as
+  duplicates); `buffer_ranges` (8) byte ranges per stream direction: an out-of-order
+  fragment past that is dropped and the packet that carried it is not acknowledged, so the
+  peer declares it lost and sends it again.
 - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
 - A stream has at most its send ring on its way in a round trip, the peer's delay of its
-  ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has had
-  one ring acknowledged and is held back by it borrows a larger one until it ends.
+  ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has
+  had one ring acknowledged and is held back by it borrows a larger one until it ends.
 - When every sent-packet record of a space is live, new data waits as for the congestion
   window; a PTO probe then evicts the oldest record, whose frames are sent again.
 - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
@@ -135,14 +148,6 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   endpoint that `driver::serve` runs advertises its datagram pool's buffer size
   (`endpoint::limit_receive`: under a configured value, within `max_datagram_size` and
   65527); a client sets it itself.
-
-## Not supported
-0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
-validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
-version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
-into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
-their keys (they are dropped; the peer's retransmission recovers them), client
-certificates (the TLS library answers a CertificateRequest with an empty Certificate).
 
 ## Known hazards
 - **The TLS library is not independently reviewed** (its README): QUIC's handshake is as
@@ -167,30 +172,28 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   free record such a connection keeps its slot until its period ends. An established
   connection its peer abandoned holds its slot until the idle timeout.
 
+## Not supported
+0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
+validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
+version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
+into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
+their keys (they are dropped; the peer's retransmission recovers them), client
+certificates (the TLS library answers a CertificateRequest with an empty Certificate).
+
 ## Verification
-- RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
-  packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
-  9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (42 cases): handshakes, the advertised receive limit, transfers,
-  lent send rings, twelve lossy and corrupting link seeds, flow control, key updates,
-  migration, Retry, Version Negotiation, closing; the test link's `link_config::valid`.
+- RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every codec rule
+  (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
+- `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
+  link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
-  error, and resource exhaustion leaves the connection working. `quic_endpoint_test` (17):
-  routing, slots, stateless reset, Retry tokens, records of closed connections, the
-  advertised receive limit at each bound.
+  error. `quic_endpoint_test` (17): routing, slots, stateless reset, Retry tokens.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
-  and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
-  (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
-  ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221; the http3 case's server is
-  hello-web's `hello_web_qns`, so `examples/hello-web` registers it).
-- Fuzz targets `quic_packet_fuzz`, 22 seeds, and `quic_connection_fuzz`, 6; matrices
-  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. A harness boundary, not a coverage gap: a
-  packet injected into the client makes it acknowledge packet numbers the server never
-  sent (correct, RFC 9000 13.1), so `quic_connection_fuzz` stops passing each side's own
-  answers to the other; both sides' input paths are still reached.
+  aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
+  decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).
+- Fuzz targets `quic_packet_fuzz` (22 seeds) and `quic_connection_fuzz` (6); matrices
+  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. The usage guide's examples run in ctest.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
-  `tests/mutations.json`.
-- `partial: adversarial review not run`.
+  `tests/mutations.json`. `partial: adversarial review not run`.
 
 ## Benchmarks
 `benchmarks/quic_bench.cpp`: sealing and opening a 1200-byte packet under AES-128-GCM and

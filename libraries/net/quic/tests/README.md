@@ -38,7 +38,8 @@ detected as persistent congestion; a server resending its lost flight when a cli
 Initial repeats the ClientHello, at most three times (RFC 9002 6.2.3).
 
 The harness fails a run that floods (256 datagrams from one side at one instant) or
-stops virtual time, so a send loop is a failed check, not a hang.
+stops virtual time, so a send loop is a failed check, not a hang. The test link's own
+`link_config::valid` is checked too.
 
 ## quic_misbehaviour_test
 
@@ -103,12 +104,13 @@ data), as the driver lists them.
 ## quic_runner_<peer>_<case>
 
 Exit 77 without the QUIC interop runner, its pinned images or Docker (decision 0221;
-`tools/interop/fetch-interop-runner.sh`). Each is one runner case with `quic_hq serve`
-in its image as the server and quic-go's or ngtcp2's client, through
-`tools/interop/interop_runner.py`; labelled `interop-runner`, run in the last line's
-stage of that name, one at a time. 40 tests (20 cases against each peer), 571.9 s in
-all on 2026-12-23. Thirteen cases succeed against both, and rebind-port and rebind-addr
-against ngtcp2 (32.7 s and 33.9 s, since `quic_hq` advertises its 2048-octet buffers as
+`tools/interop/fetch-interop-runner.sh`). The http3 case's server is hello-web's
+`hello_web_qns`, so `examples/hello-web` registers it. Each is one runner case with
+`quic_hq serve` in its image as the server and quic-go's or ngtcp2's client, through
+`tools/interop/interop_runner.py`; labelled `interop-runner`, run in the last line's stage
+of that name, one at a time. 40 tests (20 cases against each peer), 571.9 s in all on
+2026-12-23. Thirteen cases succeed against both, and rebind-port and rebind-addr against
+ngtcp2 (32.7 s and 33.9 s, since `quic_hq` advertises its 2048-octet buffers as
 max_udp_payload_size); ecn, rebind-port and rebind-addr against quic-go, zerortt, v2 and
 connectionmigration are findings (the driver's `FINDINGS`, phase 11); handshakeloss and
 handshakecorruption take over a minute and are not registered.
@@ -121,7 +123,16 @@ Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`. Examp
 on io_uring; `--self-test` runs in ctest as `quic_hq_runs`: two fetches, then a crowd of
 one request stream more than the server's request slots, its server's stream limit raised
 for it, so the extra stream's refusal, STOP_SENDING and RESET_STREAM with the refused
-code, is seen and the others still answered).
+code, is seen and the others still answered; its output is `examples/hq.out`). The usage
+guide's examples, each compared with its `.out`: `quic_first_runs` (a question and its
+answer over io_uring with TLS, and a server name the certificate does not hold, refused
+with `bad_certificate`) and `quic_thermometer_test_runs` (the same applications over the
+harness's link, twenty seeds with 20% loss, each ending answered and closed with code 0).
+
+A harness boundary, not a coverage gap: a packet injected into the client makes it
+acknowledge packet numbers the server never sent (correct, RFC 9000 13.1), so
+`quic_connection_fuzz` stops passing each side's own answers to the other; both sides'
+input paths are still reached.
 
 ## Equivalent mutants
 

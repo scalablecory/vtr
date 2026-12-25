@@ -428,7 +428,7 @@ Since a596484f9:
   `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
   QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
 - **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
-  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  hal/linux/uring/examples/udp_echo.cpp:38 (removed since) then waits for ever;
   `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
   others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
 - **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
@@ -763,7 +763,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
   `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
   has none for a second `run`.
-- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+- **hal/linux/uring/examples/tcp_echo.cpp (removed since), near your claim:** its accept loop asks again at
   once after every failure. At the limit of open files `accept` answers `no_descriptors`
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:

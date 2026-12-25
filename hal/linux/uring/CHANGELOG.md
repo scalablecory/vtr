@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a usage guide (`USAGE.md`) and its examples, each checked against its output:
+  `uring_first` (200 echo visitors on one thread), `uring_udp` (a question with a time
+  limit, a taken port), `uring_disk` (a note kept only in an image that carries its mark).
+  `uring_udp` is the footprint gate's consumer now.
+- Removed: the examples `tcp_echo` and `udp_echo` and their test `uring_echo_examples`
+  (the contract suites cover what they did; `tcp_echo` accepted again at once after a
+  refusal, a spin at the descriptor limit).
+- README: in the common shape (the ratchet's headings and names-line entries removed),
+  per-test detail in `tests/README.md`; accept's values corrected (`no_descriptors` is a
+  value, not `io_failure`); new hazard: a peer that resets while a
+  `flush_and_shutdown_write` is in flight can make it throw `state_conflict`
+  (`not_connected`).
 - Added: `multishot_listener` (`multishot.hpp`), multishot accept
   (`IORING_ACCEPT_MULTISHOT`) over `tcp_listener` or `tcp6_listener`: one request,
   rearmed after the kernel ends it, its slot pending across completions; connections no
@@ -124,7 +136,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `io::is_datagram_outcome`'s values and throw `state_conflict` (`closed`),
   `invalid_argument` (`message_too_long`) and `io_failure`; `set_ttl` returns nothing and
   throws. `uring::legacy` gains `udp_socket`, `udp_socket_source` and `bind`;
-  `examples/udp_echo.cpp` uses the converted form. `uring_test`'s datagram fixture
+  examples/udp_echo.cpp (since removed) uses the converted form. `uring_test`'s datagram fixture
   declares `throws_failures` and runs `icmp_error_is_value` (a socket with `IP_RECVERR`
   sending to a closed port).
 

@@ -1,0 +1,61 @@
+# uring's tests
+
+What each test shows, in more detail than the README's Verification. All of them run
+rings, so they are registered only where io_uring works (`VTR_URING_RUNS`: not under
+qemu-user).
+
+- `uring_test` (58 cases): the stream, datagram, clock and socket source contracts over
+  loopback; abandonment; operations in flight growing the table past a chunk, and one that
+  cannot get memory failing at once; deferred submissions neither reaped inside `flush`
+  nor retried in a spin; cancels sent later when the submission queue is full; shutdown
+  writes that need two SQEs, to a reset peer, and abandoned; zero-copy sends, abandoned
+  and canceled; a persistent submission error panicking with its message.
+- `uring_descriptor_test` (8 cases): a stream closed with operations in flight keeps its
+  descriptor until their terminal completions, the next socket never shut down by a stale
+  linked shutdown; several receives on one socket each ended by close; at once with none;
+  at the ring's destruction; `descriptor_freed` firing at the deferred close, not at
+  `close()`; an accept with no descriptor free returning `no_descriptors`.
+- `uring_multishot_test` (11 cases): the listener contract over the plain and the
+  multishot listener; several connections from one submission; connections no accept
+  waits for queued in order; past the limit, and with the queue's memory refused, closed
+  and counted at once; a canceled accept and a close each ending the request with its
+  slot freed, queued connections closed; EMFILE ending the request and the next accept
+  rearming it; a second accept panicking.
+- `uring_ipv6_test` (22 cases): the stream, datagram, socket source and stream source
+  contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
+  port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
+- `uring_tap_netns` (`tap_test.cpp`, 24 cases): the packet contract on a TAP in a
+  namespace, the interface deleted under the device, the packet and segmentation contracts
+  on the segmenting TAP.
+- `uring_block_test` (`block_file_test.cpp`, 6 cases): the block contract on a file,
+  buffered and with `O_DIRECT` at 4096 bytes, a skip where the file system refuses it;
+  writes at the right offset; a file shrunk under it giving a short read, and
+  `RLIMIT_FSIZE` half-way through a write giving a short write, both thrown `io_failure`
+  with the lease back; refusals, each with its kind: a file under one block, block sizes
+  that are not a power of two or under 512, a transfer limit of 0, a character device, a
+  missing file, the partial last block, writes when read-only.
+- `uring_exchange_test` (27 cases, with `uring_exchange_progress.cpp`): decision 0054's
+  stream contract and its panics over loopback through `tcp_exchange_stream`; an idle
+  read holding no buffer; readers holding more buffers than the kernel's ring has slots; a
+  read ending `no_buffer_space` at once while the buffer ring is empty and the pool dry,
+  the next served once memory comes back; close ending a receive in the kernel, its
+  descriptor kept until then; the buffer ring's growth from its pool, what it gives back,
+  a receive with no spare taking one, ids past one block; its refusals and its panic when
+  destroyed with a lease out; bounded SEND length and scripted zero, negative and canceled
+  completions on real ring and socket state.
+- The guide's examples, each compared with its `.out`: `uring_first_runs` (200 echo
+  visitors on one thread, fewer system calls than operations), `uring_udp_runs` (a
+  question answered, one unanswered within its limit, a taken port refused),
+  `uring_disk_runs` (a note kept in a marked image; a file without the mark, and a missing
+  one, left alone). `uring_footprint` checks that `uring_udp` links nothing outside its
+  dependencies.
+
+## Mutations
+
+`mutations.json`: each killed but those whose `why` says why they survive (a cancel the
+kernel cuts short only under load; `set_ttl`'s closed check, equivalent because the closed
+handle's `EBADF` maps to `closed`; a buffer returned between an empty ring and its
+`ENOBUFS` completion; a slot leaving its descriptor's list after its handler; the buffer
+ring's full-ring and 16-bit id guards, which no case reaches; multishot's close of a
+connection completed between an abandon and its cancel, and its error check on a CQE
+flagged `F_MORE`, which the kernel never posts).
