@@ -444,7 +444,7 @@ time::duration client<Socket, Timers, Host, Store, Frames>::backoff(unsigned att
   if (d > cfg_.max_retransmit)
     d = cfg_.max_retransmit;
   // Uniform +/- 1 s randomization (RFC 2131 4.1).
-  return d + time::microseconds(rng_.between(-1'000'000, 1'000'000));
+  return d + time::microseconds(rng_.between(std::int64_t{-1'000'000}, 1'000'000));
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,

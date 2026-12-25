@@ -7,10 +7,10 @@ the servers that the system asks, completes a bare `printer` with the system's s
 domains, and knows the names in `/etc/hosts`.
 
 **It is not all that `getaddrinfo` knows.** What `/etc/nsswitch.conf` brings in, a
-company's directory for one, is not asked, and no server hears of a name under `.local`.
-The guide of [dns](../../../libraries/net/dns/USAGE.md) has a table of the differences.
-When a user must reach every name that their desktop knows, call `getaddrinfo` in a
-thread.
+company's directory for one, is not asked. Computers of the local network, such as
+`grinder.local`, are for [mdns](../../../libraries/net/mdns/USAGE.md). The guide of
+[dns](../../../libraries/net/dns/USAGE.md) has a table of the differences. When a user
+must reach every name that their desktop knows, call `getaddrinfo` in a thread.
 
 ## A first program
 
@@ -59,8 +59,9 @@ int main(int argc, char** argv) try {
 }
 ```
 
-It runs here with a printer in the hosts file and `example.com` as the search domain, and
-then three times with a first name server that is dead:
+It runs here with a printer in the hosts file and `example.com` as the search domain, then
+with the settings of a container in Kubernetes, and then three times with a first name
+server that is dead:
 
 <!-- output: examples/host.out -->
 ```text
@@ -70,6 +71,11 @@ printer has address 192.0.2.77
 shop.example.com has address 192.0.2.30
 www.example.com has address 192.0.2.10
 nowhere.example.com: there is no such name
+grinder.local: names under .local are asked for on the local network (mdns), not of a server
+$ host db.shop db.shop.svc.cluster.local www.example.com grinder.local
+db.shop.svc.cluster.local has address 192.0.2.40
+db.shop.svc.cluster.local has address 192.0.2.40
+www.example.com has address 192.0.2.10
 grinder.local: names under .local are asked for on the local network (mdns), not of a server
 $ host www.example.com
 www.example.com has address 192.0.2.10
@@ -89,9 +95,10 @@ shop.example.com has address 192.0.2.30
   without a dot is tried with each search domain in turn, and then as it is, which finds
   the other containers of a Docker network. A name with a dot is taken as whole, unless the
   system's file asks for more dots (`options ndots:5`).
-- **In Kubernetes it finds no service** as clusters are usually set up. Their names end in
-  `cluster.local`, and it asks no server about `.local`. Build a `dns::resolver` there, and
-  write `db.shop.svc.cluster.local`.
+- **In Kubernetes it finds the services,** `db.shop` as well as
+  `db.shop.svc.cluster.local`. Names under `.local` go to the servers only when they are
+  under a search domain of the system's file. So `grinder.local` goes to none, and neither
+  does `cluster.local` itself, which could be a computer of the local network.
 - **`describe` has the words** for each way that a lookup can end. `resolve` throws only
   when there is no memory. For IPv6 ask for `dns::family::ipv6` and read `found.v6(i)`.
 - **The four seconds are your limit.** Without it a lookup ends when the servers have had
@@ -165,8 +172,10 @@ where the kernel gives no IPv6 ones at all: there take
 - **"this machine has no socket or buffer free"** comes at once, so pause before you try
   again.
 - **A name that `ping` finds is not found here:** then the system knows it from elsewhere,
-  or asks its servers about a name under `.local`, or completes a name with a dot after it
-  was not found as written. Try the whole name.
+  or completes a name with a dot after it was not found as written. Try the whole name.
+- **Your company's `corp.local` is refused,** though `files.corp.local` is found. The
+  domain itself is taken for a computer of the local network. A `dns::resolver` asks the
+  servers for it.
 - **A new line in `/etc/hosts` has no effect:** `resolver.files_stats().failed` counts the
   times that a file could not be read again. The old answers stay then.
 
@@ -189,13 +198,12 @@ first lookup after such a file changed waits about 20 ms, and your loop goes on 
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Ready for a program whose names are in the DNS or in `/etc/hosts`.
+Ready for a program whose names are in the DNS or in `/etc/hosts`, in a container too. The
+settings of a Kubernetes cluster are tested with a server of our own, not yet in a real
+cluster, and a kernel that was built without IPv6 has not been tried.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "A domain under `.local`" breaks 4: the services of a Kubernetes cluster are under
-  `cluster.local`, and some companies have `corp.local`. Wanted: names under a search
-  domain of the system's file are asked of its servers. RFC 6762 advises against it, so it
-  waits for a decision.
+Names under a search domain that ends in `.local` are asked of the servers alone. RFC 6762
+wants every name under `.local` asked on the local network. That is left on purpose:
+everybody on that network would hear of your cluster's names and could answer for them.

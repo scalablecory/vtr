@@ -1,5 +1,5 @@
 """Runs host (the command given) in dns's small network, with a printer in /etc/hosts and
-example.com as the search domain; then
+example.com as the search domain; then with the settings of a container in Kubernetes; then
 with a first name server that is dead, and says how long that took in whole seconds."""
 import pathlib
 import sys
@@ -13,10 +13,16 @@ enter({
     'www.example.com': [(A, '192.0.2.10')],
     'mail.example.com': [(A, '192.0.2.25')],
     'shop.example.com': [(A, '192.0.2.30')],
+    'db.shop.svc.cluster.local': [(A, '192.0.2.40')],
 })
 put_file('/etc/hosts', '127.0.0.1 localhost\n192.0.2.77 printer.office printer\n')
 put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\nsearch example.com\n')
 run('localhost', 'printer', 'shop', 'www.example.com', 'nowhere.example.com', 'grinder.local')
+
+# As Kubernetes writes it for a pod of the namespace `web`.
+put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\n'
+         'search web.svc.cluster.local svc.cluster.local cluster.local\noptions ndots:5\n')
+run('db.shop', 'db.shop.svc.cluster.local', 'www.example.com', 'grinder.local')
 
 put_file('/etc/resolv.conf', 'nameserver 127.0.0.9\nnameserver 127.0.0.1\n')
 for names in (['www.example.com'], ['www.example.com', 'mail.example.com'],

@@ -57,6 +57,8 @@ the one that a real caller has over the one that shows a feature.
   (`design/decisions/README.md`): two asked for what decision 0124 refuses.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
+- A new or changed call goes to a fresh reader who is asked to write the program that breaks
+  it, before the guide is written: two guides were written twice for what that found.
 - Show the comparison that goes against the library too, with its numbers, and say what to
   use instead: `gheap`'s opening once promised what plain `malloc` does better. Before you
   settle on the first program, write and run it on what the reader has today: the
@@ -244,12 +246,12 @@ tools/usage/usage.py status NAME
 
 Every step says `ok`, and the component's `gate NAME --only release,lint` passes, after
 its own commit: a batch cut short then leaves its finished guides gated. Rewrap only with
-`rewrap.py FILE LINE` on the lines you wrote; `--fix` on a whole file rewraps other
-people's text. A worker takes three or four guides: each costs one or two context
-compactions. A brief's order is its cut order, and gives each guide's size (its README's
-lines and held headings); a worker that finds one will not fit says so at the start. For
-the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent review (the
-`anti-monkeys-paw` skill) with the rubric and the owner's words,
+`rewrap.py --fix FILE` before the commit, which takes the paragraphs you changed;
+`--whole` rewraps other people's text. A worker takes three or four guides: each costs one
+or two context compactions. A brief's order is its cut order, and gives each guide's size
+(its README's lines and held headings); a worker that finds one will not fit says so at
+the start. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent review
+(the `anti-monkeys-paw` skill) with the rubric and the owner's words,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
 

@@ -1,0 +1,7 @@
+[
+ {"file": "tools/sessions/waits.py", "why": "the model's own time is a wait", "from": " or record[\"type\"] != \"user\":", "to": ":", "cmd": "python3 -m unittest -q -f tools/tests/test_session_stats.py"},
+ {"file": "tools/sessions/waits.py", "why": "a record that is no message splits a wait", "from": "        if record.get(\"type\") not in (\"user\", \"assistant\") or not isinstance(message, dict):\n            continue", "to": "        if not isinstance(message, dict):\n            before = now\n            continue", "cmd": "python3 -m unittest -q -f tools/tests/test_session_stats.py"},
+ {"file": "tools/sessions/waits.py", "why": "a background job's notice is taken for a message", "from": "\"background\" if notice else \"message\"", "to": "\"message\"", "cmd": "python3 -m unittest -q -f tools/tests/test_session_stats.py"},
+ {"file": "tools/sessions/waits.py", "why": "a background job's wait does not name its command", "from": "calls.get(result or (notice and notice.group(1)), \"\")", "to": "calls.get(result, \"\")", "cmd": "python3 -m unittest -q -f tools/tests/test_session_stats.py"},
+ {"file": "tools/sessions/waits.py", "why": "the limit is not kept", "from": "(now - start).total_seconds() < limit or", "to": "now == start or", "cmd": "python3 -m unittest -q -f tools/tests/test_session_stats.py"}
+]

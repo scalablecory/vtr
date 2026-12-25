@@ -16,7 +16,8 @@ Linux.
 - Completes a name without a dot with the system's suffixes, and says which name was
   found.
 - Knows the names of the hosts file, and `localhost`. Names under `.local`, `.invalid` and
-  `.onion` go to no server.
+  `.onion` go to no server, but for those under a suffix of the system that ends in
+  `.local`, as a company's.
 - Sees another network and another hosts file by itself, and `reload` asks at once.
 
 API: `vtr/dns/system_resolver.hpp` (`system_resolver`, `system_files`). What the two
@@ -93,12 +94,19 @@ How a lookup ended is a value, `result::code`. What is thrown:
   most while names are looked up. It is `iphelper`'s "A read holds up its thread for
   milliseconds".
 - **An answer is not proof**, as for `dns`: let TLS tell who is there.
+- **A suffix that ends in `.local` is asked for, but not by its own name.** With the
+  suffix `corp.local` `files.corp.local` goes to the servers, and `corp.local` is refused,
+  as a computer of the local network may have that name. A suffix `local` lets no name
+  through. Whoever needs such a name asks a `dns::resolver`.
+- **Who gives the suffixes hears of the names under them,** under `.local` too, and can
+  answer. That may be a stranger's network, by DHCP.
 
 ## Not supported
 
 - Windows' memory of answers, and names on the local network without a server (LLMNR,
   NetBIOS, mDNS).
-- A company's domain under `.local`: its servers are not asked (RFC 6762 22.1).
+- Asking by multicast for a name under a suffix that ends in `.local`, as RFC 6762 3
+  wants: the servers alone are asked.
 - A hosts file that was moved with the registry's `DataBasePath`.
 - What `iphelper` leaves out: servers with a link-local IPv6 address, and the parents of
   the machine's domain as suffixes.
@@ -106,9 +114,10 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (14 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (17 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
-  sockets of the loopback: which source answers which name; suffixes; settings that change
+  sockets of the loopback: which source answers which name; suffixes, also those that end
+  in `.local`; settings that change
   or are refused; a hosts file that changes, vanishes, is locked, long or too long, or has
   no memory; TCP; `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with
   the system's own settings, without a question to a server.

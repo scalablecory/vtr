@@ -15,9 +15,8 @@ void show(const char* when, const std::map<int, picture>& cache) {
   std::size_t bytes = 0;
   for (const auto& [number, one] : cache)
     bytes += one.size();
-  const auto store = heap::stats().store;
   std::printf("%-21s %4zu pictures, %3zu MiB, in %3zu MiB of memory\n", when, cache.size(),
-              bytes >> 20, (store.held - store.returned) >> 20);
+              bytes >> 20, heap::footprint() >> 20);
 }
 
 int main() {

@@ -1,5 +1,10 @@
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
+#include <random>
+#include <type_traits>
+#include <utility>
 #include <vtr/random/entropy.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/hardware.hpp>
@@ -272,6 +277,116 @@ TEST_CASE("random: between draws the same small numbers as below") {
   random::generator a(random::key{7, 8}), b(random::key{7, 8});
   for (int i = 0; i < 1000; ++i)
     CHECK_EQ(a.between(-3, 6), std::int64_t{b.below(10)} - 3);
+}
+
+TEST_CASE("random: between gives the type of its ends, and the same numbers in each") {
+  random::generator wide(random::key{7, 8});
+  random::generator a = wide.copy(), b = wide.copy(), c = wide.copy();
+  static_assert(std::is_same_v<decltype(a.between(1, 6)), int>);
+  static_assert(std::is_same_v<decltype(a.between(1u, 6u)), unsigned>);
+  static_assert(std::is_same_v<decltype(a.between(std::int64_t{1}, 6)), std::int64_t>);
+  for (int i = 0; i < 1000; ++i) {
+    const std::int64_t expected = wide.between(std::int64_t{-128}, std::int64_t{127});
+    CHECK_EQ(std::int64_t{a.between(-128, 127)}, expected);
+    CHECK_EQ(std::int64_t{b.between(std::int8_t{-128}, std::int8_t{127})}, expected);
+    // An unsigned int past an int's largest value is no negative number.
+    CHECK_EQ(std::int64_t{c.between(0x7fffff80u, 0x8000007fu)}, 0x80000000 + expected);
+  }
+}
+
+TEST_CASE("random: between and below take unsigned numbers of 64 bits") {
+  constexpr std::uint64_t half = std::uint64_t{1} << 63;
+  constexpr std::uint64_t most = ~std::uint64_t{0};
+  random::generator g(random::key{9, 10});
+  int upper = 0;
+  for (int i = 0; i < 10000; ++i) {
+    upper += g.between(std::uint64_t{0}, most) >= half;
+    CHECK(g.between(half, most) >= half);
+    const std::uint64_t middle = g.between(half - 1, half);
+    CHECK(middle == half - 1 || middle == half);
+  }
+  CHECK(upper > 4700 && upper < 5300); // mean 5000, sd 50
+  // A small bound of 64 bits draws what one of 32 bits does, and a large one is not cut.
+  random::generator wide = g.copy();
+  int past = 0;
+  for (int i = 0; i < 1000; ++i) {
+    CHECK_EQ(wide.below(std::uint64_t{52}), std::uint64_t{g.below(52)});
+    const std::uint64_t drawn = wide.copy().below(std::uint64_t{1} << 33);
+    CHECK(drawn < std::uint64_t{1} << 33);
+    past += drawn > 0xffffffffu;
+  }
+  CHECK(past > 400 && past < 600);
+  CHECK_EQ(g.below(std::uint64_t{0}), std::uint64_t{0});
+  CHECK_EQ(g.below(std::uint64_t{1}), std::uint64_t{0});
+}
+
+namespace {
+template <class T>
+concept between_takes = requires(random::generator& g, T end) { g.between(end, end); };
+} // namespace
+
+TEST_CASE("random: between refuses a fraction") {
+  CHECK(between_takes<int>);
+  CHECK(!between_takes<double>);
+  CHECK(!between_takes<float>);
+}
+
+TEST_CASE("random: a generator is not copied unasked, and copy() repeats its numbers") {
+  CHECK(!std::is_copy_constructible_v<random::generator>);
+  CHECK(!std::is_copy_assignable_v<random::generator>);
+  static_assert(std::is_nothrow_move_constructible_v<random::generator>);
+  static_assert(std::is_nothrow_move_assignable_v<random::generator>);
+  random::generator ada(random::key{1, 2});
+  (void)ada.next(); // not only from the start
+  random::generator again = ada.copy();
+  random::generator taken = ada.copy();
+  random::generator moved = std::move(taken); // NOLINT(performance-move-const-arg): no copy
+  random::generator fresh(random::key{1, 2});
+  CHECK(again.copy().next() != fresh.next());
+  for (int i = 0; i < 100; ++i) {
+    const std::uint64_t number = ada.next();
+    CHECK_EQ(again.next(), number);
+    CHECK_EQ(moved.next(), number);
+  }
+}
+
+TEST_CASE("random: the standard's algorithms and distributions take a generator") {
+  static_assert(std::uniform_random_bit_generator<random::generator>);
+  static_assert((random::generator::min)() == 0);
+  static_assert((random::generator::max)() == ~std::uint64_t{0});
+  random::generator luck(random::key{3, 4});
+  random::generator same = luck.copy();
+  CHECK_EQ(luck(), same.next());
+  std::array<int, 6> first_place{};
+  for (int i = 0; i < 6000; ++i) {
+    std::array<int, 6> cards{0, 1, 2, 3, 4, 5};
+    std::ranges::shuffle(cards, luck);
+    ++first_place[static_cast<std::size_t>(cards[0])];
+    std::ranges::sort(cards);
+    CHECK((cards == std::array<int, 6>{0, 1, 2, 3, 4, 5}));
+  }
+  for (const int times : first_place) // mean 1000, sd 29
+    CHECK(times > 850 && times < 1150);
+}
+
+TEST_CASE("random: make_key gives a key, or throws when the source has nothing to give") {
+  random::seeded_source chance(7), same(7);
+  random::key filled{0, 0};
+  REQUIRE(random::make_key(same, filled));
+  CHECK(random::make_key(chance) == filled);
+  CHECK(random::make_key(random::seeded_source(7)) == filled); // from one made on the spot
+  random::entropy_ref any(same);
+  CHECK(!(random::make_key(any) == filled)); // the next sixteen bytes
+  struct {
+    bool fill(std::span<std::byte>) { return false; }
+  } broken;
+  bool caught = false;
+  try {
+    (void)random::make_key(broken);
+  } catch (const io_failure& failure) {
+    caught = failure.code() == errc::io_failure;
+  }
+  CHECK(caught);
 }
 
 TEST_CASE("random: generator rekeys and stays deterministic per key") {

@@ -319,7 +319,7 @@ namespace {
 
 // A concurrent policy whose compare-and-swap first runs a hook, once: it stands for another
 // thread running between a pop's read of the head and its compare-and-swap. Mirrored in
-// tests/family_test.cpp (`interleaved`): change both.
+// tests/allocators_family_test.cpp (`interleaved`): change both.
 struct interleaved {
   static constexpr bool is_concurrent = true;
   static inline void (*hook)() = nullptr;

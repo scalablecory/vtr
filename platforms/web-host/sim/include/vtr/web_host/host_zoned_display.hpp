@@ -3,6 +3,7 @@
 #pragma once
 
 #include <vtr/web/app.hpp>
+#include <vtr/web/zoned_display.hpp>
 
 namespace vtr::web::sim_host {
 

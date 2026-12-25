@@ -27,22 +27,18 @@ can be bounded. It replaces neither `default_pool` nor `malloc`: nothing here is
 
 API: `vtr/gheap/system_heap.hpp` (`system_heap<System>`, the heap a program shares);
 `vtr/gheap/heap.hpp` (`heap<Store>`, one heap); `vtr/gheap/store.hpp` (`segment_store`,
-`heap_policy`, `store_options`, `store_stats`). Linux's ready-made one is
-`vtr::gheap::general_heap` (`hal/linux/gheap-linux`).
+`heap_policy`, `store_options`, `store_stats`); `vtr/gheap/heap_over.hpp` (`heap_over`, a
+`system_heap` over a program's own pages and entropy). The ready-made ones are
+`vtr::gheap::general_heap` of `hal/linux/gheap-linux` and of `hal/windows/gheap-windows`.
 
 ```cpp
-struct my_system {                                     // what the heap is made of
-  using provider = my_paging_provider;                 // alloc::paging_provider
-  using policy = vtr::gheap::heap_policy<>;            // this build's, hardened
-  static provider& memory() noexcept;                  // lives as long as the program
-  static policy::hardening::seed keys() noexcept;      // from the host's entropy source
-};
-using heap = vtr::gheap::system_heap<my_system>;       // no state: every object is the same heap
+using heap = vtr::gheap::heap_over<my_pages, my_random_source>; // no state: one heap for all
 void* block = heap::allocate(5000);                    // nullptr when there is no memory
 block = heap::reallocate(block, 9000);
 heap::deallocate(block);                               // from any thread, size optional
 heap::collect();                                       // when idle; says when to call again
 heap::give_back();                                     // before a long time of little use
+heap::footprint();                                     // the bytes it has from the system now
 ```
 
 It is an allocator of the family (`vtr/allocators/allocator.hpp`): `create<T>`, the
@@ -61,6 +57,9 @@ Footprint gate: `gheap_heap_footprint`.
 
 - `include/vtr/gheap/system_heap.hpp`: the shared heap: a heap a thread or CPU, a thread's
   exit, and what a thread that is exiting may still do.
+- `include/vtr/gheap/heap_over.hpp`: `heap_over<Pages, Entropy, Policy>`, that heap over
+  pages and entropy of the program's own.
+- `include/vtr/gheap/pages_in.hpp`: `pages_in<Memory>`, an array as those pages.
 - `include/vtr/gheap/heap.hpp`: one heap: allocation, frees, `reallocate`, `collect()`;
   its comment has the order of the slow path.
 - `include/vtr/gheap/detail/heap_impl.hpp`: its bodies.
@@ -90,8 +89,10 @@ A block is the caller's from `allocate` to `deallocate`, whichever thread frees 
 is used by one thread or core at a time. The provider outlives the store and the store its
 heaps; a `system_heap` is never destroyed. Nothing waits but for two spin locks: one held
 for a few steps, one across a provider's call, which only a call that needs the provider
-takes. Nothing throws. An allocation that finds no memory answers null at once, leaves the
-heap as it was and is counted (`store_stats::refusals`). A free never fails.
+takes. Nothing throws. When the provider refuses, the heap first gives back the wholly
+free memory that it keeps for later, the oldest first, and asks again. An allocation that
+still finds none answers null at once and is counted (`store_stats::refusals`). A free
+never fails.
 
 With `hardened`, each of these panics: a double free, or a `reallocate` of a free block; a
 pointer the heap never gave out, or one into a block's middle; a block freed with a size
@@ -111,25 +112,25 @@ refusal there refuses the one allocation. The bounds that exist are of work or o
 - a heap keeps at most as many free pages in segments still in use as it has pages in use,
   or `heap_free_bytes` (8 MiB) if that is more, and up to 15 pages of 64 KiB over it. Past
   that, a page that empties sends back the free pages of one segment at most. Pages wanted
-  again within `purge_delay_ms` raise the bound by as many, never past what the program had
-  at its peak, and each `purge_delay_ms` halves the raise.
+  again within `purge_delay_ms` raise the bound by as many, never past what the program
+  had at its peak, and each `purge_delay_ms` halves the raise.
 
 `collect(n)` looks at `n` segments and gives back at most `n` cached runs, and answers
-`more::now` until every segment has been looked at since the last find (a
-`system_heap`: also every heap without a thread). `more::later` means that memory waits for
-its delay, an empty page for its class, or free pages for the raised bound to come down;
-`more::none`, that nothing is left to do. How far a round has come takes 4 bytes more per
-heap on 32-bit targets, and 0 on 64-bit; the hand-written heap of `gheap_heap_footprint`
-has the same word.
+`more::now` until every segment has been looked at since the last find (a `system_heap`:
+also every heap without a thread). `more::later` means that memory waits for its delay, an
+empty page for its class, or free pages for the raised bound to come down; `more::none`,
+that nothing is left to do. How far a round has come takes 4 bytes more per heap on 32-bit
+targets, and 0 on 64-bit; the hand-written heap of `gheap_heap_footprint` has the same
+word.
 
-**Time alone gives nothing back.** Every step is taken by a call: an allocation or a free on
-the slow path, `collect()` or `give_back()`. A program that goes idle keeps what it had until
-it makes one, and no executor of this tree calls `collect()` at its idle point yet
+**Time alone gives nothing back.** Every step is taken by a call: an allocation or a free
+on the slow path, `collect()` or `give_back()`. A program that goes idle keeps what it had
+until it makes one, and no executor of this tree calls `collect()` at its idle point yet
 (`plan/phase-13i-general-heap.md`, "Memory return"). After an idle hour one round of
 `collect()` brings the bound down.
 
-Over a provider that says it never takes pages back (`alloc::may_take_pages`), as those with
-no operating system, the bound is not compiled in: no field, no clock read, no code.
+Over a provider that says it never takes pages back (`alloc::may_take_pages`), as those
+with no operating system, the bound is not compiled in: no field, no clock read, no code.
 
 A request is rounded up to its class: to the next 16 bytes up to 128, above that at most a
 quarter more. With the default alignment, which grows with the size to 64 bytes, a small
@@ -142,16 +143,16 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
   double free whose block was handed out again frees the new owner's, and `usable_size` of
   a free block answers. A write to a freed block is found only in its first two words, and
   not at all in a freed large block.
-- **Most blocks freed is not most memory back.** With a tenth of a load of blocks to
-  300 kB left, the heap holds 129 MiB where glibc's `malloc` holds 83; `give_back()` brings
-  it to 54 (`gheap_cache`, resident; `USAGE.md`). Each thread's heap has a bound of its own.
-  Of blocks to 2 kB few pages empty, and there the bound changes nothing: 224 MiB, against
-  glibc's 199. Without an operating system no page goes back while its segment has a block
-  out.
+- **Most blocks freed is not most memory back.** With a tenth of a load of blocks to 300
+  kB left, the heap holds 129 MiB where glibc's `malloc` holds 83; `give_back()` brings it
+  to 54 (`gheap_cache`, resident; `USAGE.md`). Each thread's heap has a bound of its own.
+  Small blocks that stay cost more: of blocks to 2 kB few pages empty, and there the bound
+  changes nothing: 224 MiB, against glibc's 199. Without an operating system no page goes
+  back while its segment has a block out.
 - **The first swings of a load cost page faults.** A program that frees nine tenths of its
   memory and wants it again at once pays for the pages that went back until the bound has
-  learned to keep them: twenty such rounds take a fifth to a quarter longer than with a heap
-  that keeps everything, two hundred a twelfth (`hal/linux/gheap-linux`, "A load that
+  learned to keep them: twenty such rounds take a fifth to a quarter longer than with a
+  heap that keeps everything, two hundred a twelfth (`hal/linux/gheap-linux`, "A load that
   swings"). A larger `heap_free_bytes`, set in the system's options, avoids it.
 - **A free block's bytes give its page's key away.** They hold it for whoever knows the
   block's address; no other page's key follows from it. A block is handed
@@ -161,21 +162,26 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
   not stop an attacker who can read either.
 - **Remote frees wait for the owner.** Blocks other heaps freed count as used until their
   owner allocates in that class or calls `collect()`; a thread that stops for long without
-  either keeps them, and up to a chain of others' blocks. The bound on free pages holds for
-  them once the owner has taken them back.
+  either keeps them, and up to a chain of others' blocks. The bound on free pages holds
+  for them once the owner has taken them back.
 - **Not safe from an interrupt handler**: one that allocates or frees on the core it
   interrupted corrupts the lists, whatever the policy. Nor, without an operating system,
   may a task that another can preempt on its CPU use it.
+- **Pages of your own must join what comes back.** A provider that hands a run back out
+  only in the pieces it came back in, as `alloc::span_provider` does, soon refuses the
+  heap a run of 2 MiB while most of its memory is free. `pages_in` joins, over an array.
 - **A memory target breaks huge pages**, and so do `give_back()` and the bound on free
-  pages. Free pages inside segments in use go back too, and what is left of their huge page
-  is mapped in base pages. `give_back()` takes as long as the heap is large, and
-  does not reach the heaps other threads are using.
+  pages. Free pages inside segments in use go back too, and what is left of their huge
+  page is mapped in base pages. `give_back()` takes as long as the heap is large, and does
+  not reach the heaps other threads are using.
 
 ## Not supported
 
 - Global `operator new`: nothing routes to the heap. `malloc` does only where a program
   names `hal/linux/malloc-shim`.
-- A ready-made heap anywhere but on Linux: elsewhere a program writes the system itself.
+- A ready-made heap anywhere but on Linux and Windows: elsewhere a program names its pages
+  and its entropy (`heap_over`). Such a heap registers no fork handlers, spins on a lock
+  without giving up the processor, and reads no clock.
 - A limit on what the heap takes: `memory_target` makes it give back sooner, and refuses
   nothing.
 - A canary after each block, guard pages and randomized placement.
@@ -187,13 +193,17 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
 
 What each covers is in `tests/README.md`.
 
-- `gheap_page_test` (7 cases), `gheap_heap_test` (10), `gheap_store_test` (16): blocks
+- `gheap_page_test` (7 cases), `gheap_heap_test` (10), `gheap_store_test` (18): blocks
   whole and apart under churn, refusals at every provider call, the cache and its delay.
+- `gheap_pages_test` (7): an array as pages, under the providers' contract, its cut ends,
+  and the same load twelve times over in one.
 - `gheap_retention_test` (18): the bound on free pages after bursts, swings and idle time,
   whichever heap frees, and the provider's calls counted.
 - `gheap_hardening_test` (19): a panic for each check.
-- `gheap_remote_test` (5), `gheap_system_test` (17), `gheap_reentry_test` (1): threads
-  freeing each other's blocks, and threads that exit.
+- `gheap_remote_test` (5), `gheap_system_test` (20), `gheap_reentry_test` (1): threads
+  freeing each other's blocks, threads that exit, the footprint, and `heap_over`.
+- On Windows (`windows-clang`) all but `gheap_hardening_test`, `gheap_reentry_test`,
+  `gheap_model_test` and one case run too.
 - `gheap_model_test` (6): the interleavings of what threads share.
 - `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls, against a model.
 - `gheap_page_footprint`, `gheap_heap_footprint`: no larger than by hand.

@@ -171,9 +171,9 @@ set per profile, the same in every translation unit of an image.
   bounded per-CPU memory.
 
 ## Evidence
-- `libraries/core/allocators/tests/family_test.cpp` and `libraries/core/coro/tests/
-  coro_test.cpp` (linux-gcc, linux-clang, linux-asan, linux-tsan); benchmarks and the
-  freestanding images in the branch log.
+- `libraries/core/allocators/tests/allocators_family_test.cpp` and
+  `libraries/core/coro/tests/coro_test.cpp` (linux-gcc, linux-clang, linux-asan,
+  linux-tsan); benchmarks and the freestanding images in the branch log.
 
 ## Amendment (auto-accepted, 2026-12-23): no frames from `alloc::arena`
 An object named for a frame that is no `alloc::allocator` was ignored, and the frame came

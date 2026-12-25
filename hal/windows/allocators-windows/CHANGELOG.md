@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - First version (decision 0210): `virtual_provider`, the Windows memory provider over
   VirtualAlloc2, and the system page source of every Windows program
   (`vtr::system-pages`, which `vtr::allocators` links).
+- `virtual_provider` is a `paging_provider` too (decision 0256 item 26): `decommit` sends
+  pages inside a region back and leaves them usable, `allocate_huge` gives pages of 4 KiB.
+  `gheap-windows` is built on it. Any thread may call it.
 - A usage guide (`USAGE.md`), with an example whose output is checked.
 - Known hazards (README): Memory is charged when it is allocated;
   A small region takes 64 KiB of addresses;

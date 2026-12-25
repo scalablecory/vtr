@@ -102,8 +102,9 @@ each tick of 16 ms: `examples/gheap_linux_first.cpp` on this heap, with a `colle
 each tick, and `examples/gheap_linux_malloc.cpp` on glibc 2.39's `malloc`, with a
 `malloc_trim(0)` at the end. 2026-12-24, the machine and build above, under the
 measurement lock at a 1-minute load average of 0.42 to 0.97; medians of 5 runs, with the
-range of the times. MiB are what Linux counts as resident; `gheap_linux_first` itself
-prints what the heap holds, 392 and 42.
+range of the times. MiB are what Linux counts as resident. The table is from before the two
+programs reserved their vectors' room, when `gheap_linux_first` printed 392 and 42 for what
+the heap holds; it prints 374 and 34 now.
 
 | | full | closed | after the trim | longest tick | the trim |
 |---|---:|---:|---:|---:|---:|

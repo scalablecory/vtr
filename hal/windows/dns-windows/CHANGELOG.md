@@ -10,5 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   output is checked.
 - A hosts file over 4 KiB has a table of its names, made in short steps. A lookup searched
   the whole text, which held the loop for milliseconds with 100,000 lines.
+- A name under a suffix that ends in `.local`, as a company's `corp.local`, is asked of
+  the servers. It was refused with `local_name`.
 - Known hazards (README): Questions go out as they are; It does not know the rules for
-  single domains; A look at the system stops the loop; An answer is not proof.
+  single domains; A look at the system stops the loop; An answer is not proof; A suffix
+  that ends in `.local` is asked for, but not by its own name; Who gives the suffixes
+  hears of the names under them.

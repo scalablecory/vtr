@@ -27,7 +27,8 @@ the lead's messages are lost with it. This file stays.
   minutes for a loop while developing, 20 for the whole end of a batch. A run that would
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
-  tests, a new mutation entry beside the test that kills it; reruns of older entries,
+  tests, a new mutation entry run beside the test that kills it (seconds; until then the
+  commit does not say that a case is covered); reruns of older entries,
   footprints and repeats run once, at the end. So does the gate: one call that names all
   components, since each call repeats the deps step (100 s and more). With more than four,
   gate each group as it is finished with `--only lint,tests,release`, and in the closing
@@ -46,9 +47,18 @@ the lead's messages are lost with it. This file stays.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
-- **Early checks:** `check.py gate NAME --only lint` after a component's first code
-  commit. In the commit that changes a public template: its `_frames` test, and
-  `freestanding_link_probe` on a 32-bit and a 64-bit preset.
+- **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
+  mutant, and nothing refuses that yet (`plan/tools.md` A70).
+- **A change to when memory goes back**, or to anything that depends on time: run the
+  example programs of the libraries above it with several at once, before the gate.
+- **A new class needs a user:** one in the tree that takes it in this batch, or a program
+  outside that the record names. Without either, the few lines go into the guide.
+- **Early checks:** `check.py precheck NAME` and `check.py gate NAME --only standalone`
+  after a component's first code commit and after its last. In the commit that changes a
+  public template: its `_frames` test, and `freestanding_link_probe` on a 32-bit and a
+  64-bit preset.
+- **What will stop somebody else's gate or build** goes to the lead by message when you
+  find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no
   answer; then report once, with what you wait for. Not a report before and one after.
 - **A component that windows-clang builds** runs its tests there at its first build, and
@@ -310,18 +320,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   legacy mutation sweep. New regression mutations still run as their tests are written;
   the broad sweep should not precede known scenario-level failures.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
-  the files, and compile each changed public header alone (a scratch `.cpp` that includes
-  it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
+  the files, and compile each changed public header alone (`tools/sweep.py --alone
+  --changed`, which a gate runs too); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
-  `tools/lint/rewrap.py --check` on each file before the first edit, and rewrap old
-  overlong paragraphs in a commit of their own, so the work's diff holds only its words;
-  not `plan/briefs/windows-pc-notes.md`, which both leads write (wrap only what you add).
-  Before writing a rule or claim, grep for the text it replaces or contradicts; run
-  `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
-  documents alone it skips the configure and the tool tests that read no document. A file
-  that does not exist yet (a proposal) is written as plain text, not in backticks. Stage
-  intended tracked-file deletions before document scans that enumerate `git ls-files`, so
-  the scanner does not try to open a removed file.
+  `tools/lint/rewrap.py --fix FILE...` before each commit: it rewraps the paragraphs you
+  changed and leaves the others. Before writing a rule or claim, grep for the text it
+  replaces or contradicts; run `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits
+  it too: for a change of documents alone it skips the configure and the tool tests that
+  read no document. A file that does not exist yet (a proposal) is written as plain text,
+  not in backticks. Stage intended tracked-file deletions before document scans that
+  enumerate `git ls-files`, so the scanner does not try to open a removed file.
 - One writer per tree. `gate` and `lint --fix` rewrite files and `mutate.py` rewrites
   sources: while one runs, edit no source and build no preset in this tree, or a build may
   link a mutant. While `mutate.py` holds a mutant, a build is refused (`check.py build`,

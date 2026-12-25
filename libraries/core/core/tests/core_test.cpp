@@ -1,4 +1,6 @@
+#include <array>
 #include <ctime>
+#include <span>
 #include <type_traits>
 #include <vtr/core/address.hpp>
 #include <vtr/core/crc32.hpp>
@@ -146,6 +148,75 @@ TEST_CASE("core: pushing an element already in a queue panics") {
     q.push(a); // would make b's link point back at a: a cycle, and b lost on pop
     vtr::testing::exit_child(0);
   }));
+}
+
+namespace {
+constexpr std::array<std::byte, 9> one_to_nine() {
+  std::array<std::byte, 9> bytes{};
+  for (std::size_t i = 0; i < bytes.size(); ++i)
+    bytes[i] = static_cast<std::byte>(i + 1);
+  return bytes;
+}
+// Whether `use(bytes, at)` panics when the last of its `width` bytes would be the first past
+// the end, and at the largest place there is, and not at the last place inside.
+template <class Use>
+bool ends_with_the_bytes(std::size_t width, Use use) {
+  auto bytes = one_to_nine();
+  use(std::span(bytes), bytes.size() - width);
+  const auto refused = [&](std::size_t at) {
+    return vtr::testing::panics([&] {
+      use(std::span(bytes), at);
+      vtr::testing::exit_child(0);
+    });
+  };
+  return refused(bytes.size() - width + 1) && refused(~std::size_t{0});
+}
+} // namespace
+
+// So do the forms with a place, at a place that is not aligned.
+static_assert([] {
+  constexpr auto b = one_to_nine();
+  return vtr::load_be16(b, 1) == 0x0203 && vtr::load_be32(b, 1) == 0x02030405u &&
+         vtr::load_be64(b, 1) == 0x0203040506070809ull && vtr::load_le16(b, 1) == 0x0302 &&
+         vtr::load_le32(b, 1) == 0x05040302u && vtr::load_le64(b, 1) == 0x0908070605040302ull;
+}());
+
+TEST_CASE("core: a load or store at a place that is not wholly inside the bytes panics") {
+  using bytes = std::span<std::byte>;
+  CHECK(ends_with_the_bytes(2, [](bytes b, std::size_t at) { (void)vtr::load_be16(b, at); }));
+  CHECK(ends_with_the_bytes(4, [](bytes b, std::size_t at) { (void)vtr::load_be32(b, at); }));
+  CHECK(ends_with_the_bytes(8, [](bytes b, std::size_t at) { (void)vtr::load_be64(b, at); }));
+  CHECK(ends_with_the_bytes(2, [](bytes b, std::size_t at) { (void)vtr::load_le16(b, at); }));
+  CHECK(ends_with_the_bytes(4, [](bytes b, std::size_t at) { (void)vtr::load_le32(b, at); }));
+  CHECK(ends_with_the_bytes(8, [](bytes b, std::size_t at) { (void)vtr::load_le64(b, at); }));
+  CHECK(ends_with_the_bytes(2, [](bytes b, std::size_t at) { vtr::store_be16(b, at, 1); }));
+  CHECK(ends_with_the_bytes(4, [](bytes b, std::size_t at) { vtr::store_be32(b, at, 1); }));
+  CHECK(ends_with_the_bytes(8, [](bytes b, std::size_t at) { vtr::store_be64(b, at, 1); }));
+  CHECK(ends_with_the_bytes(2, [](bytes b, std::size_t at) { vtr::store_le16(b, at, 1); }));
+  CHECK(ends_with_the_bytes(4, [](bytes b, std::size_t at) { vtr::store_le32(b, at, 1); }));
+  CHECK(ends_with_the_bytes(8, [](bytes b, std::size_t at) { vtr::store_le64(b, at, 1); }));
+  const std::span<const std::byte> nothing;
+  CHECK(vtr::testing::panics([&] {
+    (void)vtr::load_be16(nothing, 0);
+    vtr::testing::exit_child(0);
+  }));
+}
+
+TEST_CASE("core: a store at a place writes its own bytes, in order, and no other") {
+  const auto after = [](auto store) {
+    std::array<std::byte, 10> b{};
+    store(b);
+    std::uint64_t digits = 0; // each byte is below 10
+    for (const std::byte one : b)
+      digits = digits * 10 + std::to_integer<std::uint64_t>(one);
+    return digits;
+  };
+  CHECK_EQ(after([](auto& b) { vtr::store_be16(b, 1, 0x0102); }), 120'000'000u);
+  CHECK_EQ(after([](auto& b) { vtr::store_be32(b, 1, 0x01020304); }), 123'400'000u);
+  CHECK_EQ(after([](auto& b) { vtr::store_be64(b, 1, 0x0102030405060708); }), 123'456'780u);
+  CHECK_EQ(after([](auto& b) { vtr::store_le16(b, 1, 0x0102); }), 210'000'000u);
+  CHECK_EQ(after([](auto& b) { vtr::store_le32(b, 1, 0x01020304); }), 432'100'000u);
+  CHECK_EQ(after([](auto& b) { vtr::store_le64(b, 1, 0x0102030405060708); }), 876'543'210u);
 }
 
 // The byte-order helpers run at compile time.

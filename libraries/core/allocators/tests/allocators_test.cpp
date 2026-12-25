@@ -1,12 +1,18 @@
+#include <vtr/allocators/first_of.hpp>
 #include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/limited.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/allocators/std_adapter.hpp>
+#include <vtr/allocators/testing/counting.hpp>
 #include <vtr/allocators/testing/provider_contract.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <atomic>
 #include <new>
 #include <random>
+#include <thread>
 #include <vector>
 #include <vtr/testing/panics.hpp>
 
@@ -374,25 +380,38 @@ TEST_CASE("allocators: free list heap random workload coalesces fully") {
   free_list_heap h(mem);
   const auto cap = h.stats().capacity;
   std::mt19937 rng(42);
-  std::vector<std::pair<void*, std::size_t>> live;
+  struct taken {
+    std::byte* p;
+    std::size_t n;
+    std::byte fill;
+  };
+  std::vector<taken> live;
+  std::size_t spoiled = 0;
+  const auto give_back = [&](const taken& t) {
+    for (std::size_t i = 0; i < t.n; ++i)
+      spoiled += t.p[i] != t.fill;
+    h.deallocate(t.p);
+  };
   for (int i = 0; i < 20000; ++i) {
     if (live.empty() || rng() % 3) {
-      std::size_t n = 1 + rng() % 2000;
-      void* p = h.allocate(n, 16);
-      if (p) {
-        CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % 16, 0u);
+      const std::size_t n = 1 + rng() % 2000;
+      const std::size_t align = std::size_t{16} << rng() % 6;
+      if (auto* p = static_cast<std::byte*>(h.allocate(n, align))) {
+        CHECK_EQ(reinterpret_cast<std::uintptr_t>(p) % align, 0u);
+        const taken t{p, n, static_cast<std::byte>(i)};
         std::memset(p, i & 0xff, n);
-        live.emplace_back(p, n);
+        live.push_back(t);
       }
     } else {
-      std::size_t k = rng() % live.size();
-      h.deallocate(live[k].first);
+      const std::size_t k = rng() % live.size();
+      give_back(live[k]);
       live[k] = live.back();
       live.pop_back();
     }
   }
-  for (auto& [p, n] : live)
-    h.deallocate(p);
+  for (const taken& t : live)
+    give_back(t);
+  CHECK_EQ(spoiled, 0u); // no two blocks shared a byte
   CHECK_EQ(h.stats().used, 0u);
   // Fully coalesced: one allocation of nearly the whole capacity succeeds.
   void* big = h.allocate(cap - 64, 16);
@@ -400,9 +419,215 @@ TEST_CASE("allocators: free list heap random workload coalesces fully") {
   h.deallocate(big);
 }
 
-TEST_CASE("allocators: heap rejects over-aligned requests") {
+TEST_CASE("allocators: free list heap aligns to what is asked, and keeps what lies before") {
+  alignas(1024) static std::byte mem[8192];
+  free_list_heap h(mem);
+  const auto at = [](const void* p) { return reinterpret_cast<std::uintptr_t>(p); };
+  for (const std::size_t align : {1u, 2u, 16u, 32u, 64u, 128u, 1024u}) {
+    void* p = h.allocate(10, align);
+    REQUIRE(p != nullptr);
+    CHECK_EQ(at(p) % align, 0u);
+    CHECK_EQ(at(p) % 16, 0u);
+    h.deallocate(p, 10, align);
+    CHECK_EQ(h.stats().used, 0u);
+  }
+  CHECK_EQ(at(h.allocate(40)) % 64, 0u); // natural: a block of 40 bytes on a cache line
+  void* high = h.allocate(10, 1024);
+  void* low = h.allocate(10, 16); // from the gap
+  CHECK(low < high);
+}
+
+TEST_CASE("allocators: free list heap refuses what it cannot hold or align") {
   alignas(64) static std::byte mem[4096];
   free_list_heap h(mem);
-  CHECK(h.allocate(10, 64) == nullptr);
-  CHECK_EQ(h.stats().failures, 1u);
+  const std::size_t whole = h.stats().capacity - 32;
+  CHECK(h.allocate(whole + 1, 16) == nullptr);
+  CHECK(h.allocate(whole, 64) == nullptr); // it would fit, but not on the boundary
+  CHECK(h.allocate(SIZE_MAX, 16) == nullptr);
+  CHECK(h.allocate(SIZE_MAX - 32, 16) == nullptr);
+  CHECK(h.allocate(1, SIZE_MAX / 2 + 1) == nullptr);
+  CHECK(h.allocate(1, 48) == nullptr); // no power of two
+  CHECK_EQ(h.stats().failures, 6u);
+  CHECK_EQ(h.stats().used, 0u);
+  CHECK(h.allocate(whole, 16) != nullptr);
+}
+
+TEST_CASE("allocators: a free list heap knows the addresses of its region") {
+  alignas(16) static std::byte mem[256];
+  const std::span<std::byte> middle = std::span<std::byte>(mem).subspan(16, 128);
+  free_list_heap h(middle);
+  CHECK(!h.owns(mem + 15));
+  CHECK(h.owns(mem + 16));
+  CHECK(h.owns(mem + 143));
+  CHECK(!h.owns(mem + 144));
+  CHECK(!h.owns(nullptr));
+}
+
+namespace {
+alignas(64) std::byte near_memory[1024];
+free_list_heap near_heap(near_memory);
+using near_first = first_of<global<near_heap>, default_pool>;
+} // namespace
+
+TEST_CASE("allocators: first_of takes from the first, then the second, and gives each its own") {
+  near_first both;
+  void* a = both.allocate(600, 16);
+  void* b = both.allocate(600, 16);
+  REQUIRE(a != nullptr && b != nullptr);
+  CHECK(near_heap.owns(a));
+  CHECK(!near_heap.owns(b));
+  both.deallocate(b, 600, 16);
+  CHECK(near_heap.stats().used != 0);
+  both.deallocate(a, 600, 16);
+  CHECK_EQ(near_heap.stats().used, 0u);
+  void* again = both.allocate(600, 16);
+  CHECK_EQ(again, a);
+  both.deallocate(again, 600, 16);
+  CHECK(both.allocate(SIZE_MAX, 16) == nullptr); // refused by both
+
+  CHECK_EQ(sizeof(std::vector<int, std_allocator<int, near_first>>), sizeof(std::vector<int>));
+  CHECK_EQ(sizeof(std::vector<int, std_allocator<int>>), sizeof(std::vector<int>));
+  testing::counting<> none, memory;
+  none.allow(0);
+  CHECK(!knows_its_own<allocator_ref<testing::counting<>>>);
+  first_of<global<near_heap>, allocator_ref<testing::counting<>>> counted{{}, memory};
+  void* large = counted.allocate(5000, 16);
+  CHECK_EQ(memory.out(), 1u);
+  counted.deallocate(large, 5000, 16);
+  CHECK_EQ(memory.out(), 0u);
+}
+
+TEST_CASE("allocators: first_of over a heap by reference, and over another first_of") {
+  alignas(64) std::byte far_memory[1024];
+  free_list_heap far_heap(far_memory);
+  using far = allocator_ref<free_list_heap>;
+  using two_heaps = first_of<global<near_heap>, far>;
+  CHECK(!knows_its_own<first_of<far, default_pool>>); // the pool cannot say
+  first_of<two_heaps, default_pool> three{two_heaps{{}, far_heap}, {}};
+  void* blocks[3];
+  for (void*& block : blocks) {
+    block = three.allocate(600, 16);
+    REQUIRE(block != nullptr);
+  }
+  CHECK(near_heap.owns(blocks[0]));
+  CHECK(far_heap.owns(blocks[1]));
+  CHECK(!near_heap.owns(blocks[2]) && !far_heap.owns(blocks[2]));
+  for (void* block : blocks)
+    three.deallocate(block, 600, 16);
+  CHECK_EQ(near_heap.stats().used, 0u);
+  CHECK_EQ(far_heap.stats().used, 0u);
+}
+
+namespace {
+constinit limited<> all_visitors(1000);
+} // namespace
+
+TEST_CASE("allocators: a limited allocator refuses past its limit and counts what comes back") {
+  limited<global<all_visitors>> hers(600);
+  void* a = hers.allocate(400);
+  REQUIRE(a != nullptr);
+  CHECK_EQ(hers.left(), 200u);
+  CHECK_EQ(all_visitors.left(), 600u);
+  CHECK(hers.allocate(201) == nullptr); // her own limit
+  CHECK(hers.allocate(SIZE_MAX) == nullptr);
+  CHECK_EQ(hers.left(), 200u);
+  limited<global<all_visitors>> his(1000);
+  CHECK(his.allocate(601) == nullptr); // the limit of all, which costs him nothing
+  CHECK_EQ(his.left(), 1000u);
+  void* b = his.allocate(600); // the last byte
+  REQUIRE(b != nullptr);
+  CHECK_EQ(all_visitors.left(), 0u);
+  his.deallocate(nullptr, 5);
+  his.deallocate(b, 600);
+  hers.deallocate(a, 400);
+  CHECK_EQ(his.left(), 1000u);
+  CHECK_EQ(hers.left(), 600u);
+  CHECK_EQ(all_visitors.left(), 1000u);
+}
+
+TEST_CASE("allocators: threads that ask a limited allocator at once never pass its limit") {
+  limited<default_pool, concurrent> few(100);
+  std::atomic<int> out{0}, most{0}, served{0};
+  {
+    std::vector<std::jthread> threads;
+    for (int t = 0; t < 4; ++t)
+      threads.emplace_back([&] {
+        for (int i = 0; i < 20'000; ++i)
+          if (void* block = few.allocate(60)) { // room for one at a time
+            const int now = ++out;
+            if (now > most)
+              most = now;
+            ++served;
+            --out;
+            few.deallocate(block, 60);
+          }
+      });
+  }
+  CHECK(served > 0);
+  CHECK_EQ(most.load(), 1);
+  CHECK_EQ(few.left(), 100u);
+}
+
+TEST_CASE("allocators: the counting allocator counts, refuses and finds a second free") {
+  testing::counting<> memory;
+  void* a = memory.allocate(100);
+  void* b = memory.allocate(28);
+  CHECK_EQ(memory.out(), 2u);
+  CHECK_EQ(memory.bytes_out(), 128u);
+  memory.allow(2);
+  CHECK(memory.allocate(1) == nullptr);
+  CHECK_EQ(memory.refused(), 1u);
+  memory.deallocate(a, 100);
+  CHECK_EQ(memory.out(), 1u);
+  CHECK_EQ(memory.bytes_out(), 28u);
+  a = memory.allocate(7);
+  CHECK(a != nullptr);
+  CHECK_EQ(memory.taken(), 3u);
+  memory.deallocate(a, 7);
+  memory.deallocate(b, 28);
+  memory.deallocate(nullptr, 0);
+  CHECK_EQ(memory.out(), 0u);
+  CHECK_EQ(memory.bytes_out(), 0u);
+  int not_taken = 0;
+  CHECK(panics([&] { memory.deallocate(&not_taken, 0); }));
+  void* c = memory.allocate(8);
+  CHECK(panics([&] { memory.deallocate(c, 9); }));
+  memory.deallocate(c, 8);
+  testing::counting<allocator_ref<free_list_heap>> small{near_heap};
+  CHECK(small.allocate(5000) == nullptr); // refused by the memory under it
+  CHECK_EQ(small.refused(), 1u);
+  CHECK_EQ(small.out(), 0u);
+}
+
+TEST_CASE("allocators: a container that finds no memory gets std::bad_alloc and stays as it was") {
+  testing::counting<> memory;
+  using counted = std_allocator<int, allocator_ref<testing::counting<>>>;
+  std::vector<int, counted> numbers({1, 2, 3}, counted(memory));
+  memory.allow(1);
+  bool refused = false;
+  try {
+    numbers.reserve(100);
+  } catch (const std::bad_alloc&) {
+    refused = true;
+  }
+  CHECK(refused);
+  CHECK_EQ(numbers.size(), 3u);
+  CHECK_EQ(numbers[2], 3);
+
+  bool too_many = false;
+  try {
+    (void)std_allocator<int>().allocate(SIZE_MAX / 2);
+  } catch (const std::bad_alloc&) {
+    too_many = true;
+  }
+  CHECK(too_many);
+
+  bool resource_refused = false;
+  memory_resource_adapter<allocator_ref<testing::counting<>>> resource(memory);
+  try {
+    (void)resource.allocate(10);
+  } catch (const std::bad_alloc&) {
+    resource_refused = true;
+  }
+  CHECK(resource_refused);
 }

@@ -16,29 +16,59 @@
 // std::allocator itself is asked for the exact size and alignment (aligned operator new,
 // hosted), with no over-allocation.
 // Running out: from_std and from_pmr return nullptr, whatever the Allocator or resource
-// throws; std_allocator and memory_resource_adapter, which have no such answer, panic.
+// throws; std_allocator and memory_resource_adapter throw std::bad_alloc, as the standard
+// asks of them, so a container on them may throw it from any call that makes it larger.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/allocators/provider.hpp>
-#include <vtr/core/panic.hpp>
 #if __STDC_HOSTED__
 #include <memory_resource>
 #endif
 
 namespace vtr::alloc {
 
+namespace adapter_detail {
+// The one place that throws, so that each container's code has a call and no more.
+[[noreturn, gnu::cold, gnu::noinline]] inline void refuse_memory() { throw std::bad_alloc(); }
+
+// An adapter's allocator, as its base: one without state is not kept, since even an empty
+// member makes each container a pointer larger on Windows.
+template <class A>
+class kept {
+public:
+  constexpr kept() noexcept = default;
+  constexpr explicit kept(A a) noexcept : a_(a) {}
+  constexpr A& get() noexcept { return a_; }
+  constexpr const A& get() const noexcept { return a_; }
+
+private:
+  A a_{};
+};
+template <class A>
+  requires is_stateless<A>
+class kept<A> {
+public:
+  constexpr kept() noexcept = default;
+  constexpr explicit kept(const A&) noexcept {}
+  static constexpr A get() noexcept { return A{}; }
+};
+} // namespace adapter_detail
+
 // A is stored by value: a stateless A is default constructed; a stateful allocator is
 // passed as allocator_ref<A> (a non-copyable one does not compile as A itself, a copyable
 // one would be copied), and the referenced allocator must outlive every container using it.
 template <class T, allocator A = default_pool>
-class std_allocator {
+class std_allocator : adapter_detail::kept<A> {
+  using memory = adapter_detail::kept<A>;
+
 public:
   using value_type = T;
   using is_always_equal = std::bool_constant<is_stateless<A>>;
@@ -53,23 +83,27 @@ public:
   constexpr std_allocator() noexcept
     requires std::is_default_constructible_v<A>
   = default;
-  constexpr explicit std_allocator(A a) noexcept : a_(a) {}
+  constexpr explicit std_allocator(A a) noexcept : memory(a) {}
   template <class U>
   constexpr std_allocator(
       const std_allocator<U, A>& o) noexcept // NOLINT(google-explicit-constructor)
-      : a_(o.underlying()) {}
+      : memory(o.underlying()) {}
 
+  // Throws: std::bad_alloc when A has no memory, or for more bytes than max_request.
   T* allocate(std::size_t n) {
-    if (n > SIZE_MAX / 4 / sizeof(T))
-      vtr::panic("std_allocator: size overflow");
-    void* p = a_.allocate(n * sizeof(T), alignof(T));
+    if (n > max_request / sizeof(T))
+      adapter_detail::refuse_memory();
+    void* p = memory::get().allocate(n * sizeof(T), alignof(T));
     if (!p)
-      vtr::panic("std_allocator: out of memory");
+      adapter_detail::refuse_memory();
     return static_cast<T*>(p);
   }
-  void deallocate(T* p, std::size_t n) noexcept { a_.deallocate(p, n * sizeof(T), alignof(T)); }
+  void deallocate(T* p, std::size_t n) noexcept {
+    memory::get().deallocate(p, n * sizeof(T), alignof(T));
+  }
 
-  [[nodiscard]] const A& underlying() const noexcept { return a_; }
+  // The allocator it was made with; a stateless one by value.
+  [[nodiscard]] constexpr decltype(auto) underlying() const noexcept { return memory::get(); }
   template <class U>
   friend bool operator==(const std_allocator& x, const std_allocator<U, A>& y) noexcept {
     if constexpr (is_stateless<A>)
@@ -77,9 +111,6 @@ public:
     else
       return x.underlying() == y.underlying();
   }
-
-private:
-  [[no_unique_address]] A a_{};
 };
 
 // A standard Allocator (of any value type; rebound to 16-byte units) as an allocator of
@@ -163,7 +194,7 @@ private:
   void* do_allocate(std::size_t bytes, std::size_t align) override {
     void* p = a_.allocate(bytes, align);
     if (!p)
-      vtr::panic("memory_resource_adapter: out of memory");
+      adapter_detail::refuse_memory();
     return p;
   }
   void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {

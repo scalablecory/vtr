@@ -19,7 +19,8 @@ are in `plan/rules.md`; this file is where things are recorded.
 - `plan/decisions-and-risks.md`: open decisions and risks.
 - `plan/upkeep.md`: repository upkeep outside the phases.
 - `plan/tools.md`: requests for tools, by bucket. The Windows PC's sessions number theirs
-  from 60 up in each bucket (E60, J60); every other session stays below 60.
+  from 60 up in each bucket (E60, J60); every other session stays below 60. A worker files
+  a new request as `N-new` (its bucket's letter), and the lead numbers it at the merge.
 - `plan/reviews/`: review reports. `plan/self-reviews/`: author retrospectives.
 
 Prose lines are wrapped at 90 characters (no check bounds them; tables are not wrapped).

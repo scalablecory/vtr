@@ -15,14 +15,17 @@
 #include <cstdint>
 #include <span>
 #include <type_traits>
+#include <vtr/core/failure.hpp>
 #include <vtr/random/siphash.hpp>
 
 namespace vtr::random {
 
 // fill() returns false if the source could not deliver (hardware failure, health-check
-// failure); the buffer contents are then unspecified and must not be used.
+// failure); the buffer contents are then unspecified and must not be used. It does not
+// throw: a source whose system reports by exceptions catches them, for `entropy_ref`, the
+// `make_key` with an `out` and `seed_from` are noexcept.
 template <class E>
-concept entropy_source = requires(E& e, std::span<std::byte> out) {
+concept entropy_source = requires(std::remove_reference_t<E>& e, std::span<std::byte> out) {
   { e.fill(out) } -> std::same_as<bool>;
 };
 
@@ -51,6 +54,17 @@ template <entropy_source E>
     return false;
   out = key{detail::load_le64(b), detail::load_le64(b + 8)};
   return true;
+}
+// The same, as a value: `const auto secret = make_key(chance);`, also from a source made on
+// the spot, `make_key(system_source{})`. For a program that ends without its secret; code
+// that must not throw takes the form above.
+// Throws: `io_failure` (`io_failure`) when the source has nothing to give.
+template <entropy_source E>
+[[nodiscard]] key make_key(E&& source) {
+  key made{0, 0};
+  if (!make_key(source, made))
+    raise<io_failure>();
+  return made;
 }
 
 // A deterministic source: SipHash-2-4 in counter mode under a key derived from `seed`. The

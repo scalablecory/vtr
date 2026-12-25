@@ -129,11 +129,11 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`, `x509-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`,
-`x509-linux`;
-and `malloc-shim`, which a program is started with and does not call. From batch 14
-`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
-buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
-chip is found, and no board here starts with it yet.
+`x509-linux`; `gheap-windows`, from phase 12m's batch 1, whose use `gheap`'s guide
+teaches; and `malloc-shim`, which a program is started with and does not call. From batch
+14 `sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins
+and buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is
+how the chip is found, and no board here starts with it yet.
 
 ## Who does it
 
@@ -659,8 +659,8 @@ parts of the same area, each closed as a batch.
         stops the clock, that the tables are not those of an image, and what the servers do
         not check. It doubted the grade "shippable", rightly.
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
-        `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
-        from `dns-windows`' guide yet.
+        `dns-linux`, shippable since 2026-12-25, and `dns-windows`, an informed demo. No fresh
+        agent has written a program from `dns-windows`' guide yet.
   - [x] `ntp`: an informed demo. Today: chronyd or systemd-timesyncd for the machine, and
         `chronyd -Q`, which measured the guide's server in a line in 0.2 s and said "No
         suitable source" for a refusal, an unsynchronized server and silence alike, after

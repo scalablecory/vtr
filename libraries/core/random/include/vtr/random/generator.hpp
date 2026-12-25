@@ -9,6 +9,7 @@
 #pragma once
 
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -17,12 +18,36 @@
 
 namespace vtr::random {
 
+// Two generators with one state give the same numbers, so a generator is not copied: pass it
+// by reference, `fork()` it where two are wanted, and `copy()` it to repeat what it gives.
+// It moves; the one that was moved from is not to be used again, for it would repeat the
+// other's numbers.
+//
+// It is one of the standard's uniform random bit generators, so `std::ranges::shuffle` and
+// the distributions take it. What they make of its bits differs between standard libraries;
+// `below` and `between` give the same everywhere.
 class generator {
 public:
   static constexpr std::uint64_t rekey_interval = 1u << 16;
 
   // There is no default constructor: a generator is always keyed by the caller.
   explicit constexpr generator(const key& k) noexcept : k_(k) {}
+  generator(generator&&) noexcept = default;
+  generator& operator=(generator&&) noexcept = default;
+  generator(const generator&) = delete; // take a generator&, or call fork() or copy()
+  generator& operator=(const generator&) = delete;
+  // A second one that will give the same numbers: to replay them, as in a test.
+  [[nodiscard]] constexpr generator copy() const noexcept {
+    generator twin(k_);
+    twin.counter_ = counter_;
+    return twin;
+  }
+
+  using result_type = std::uint64_t;
+  // In parentheses, for windows.h has macros of these names.
+  [[nodiscard]] static constexpr result_type(min)() noexcept { return 0; }
+  [[nodiscard]] static constexpr result_type(max)() noexcept { return ~result_type{0}; }
+  result_type operator()() noexcept { return next(); }
 
   std::uint64_t next() noexcept {
     if (counter_ == rekey_interval)
@@ -64,6 +89,29 @@ public:
       drawn = next() & mask;
     while (drawn > width);
     return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + drawn);
+  }
+  // The same numbers in the type of the ends: `between(1, 6)` is an int. Ends of two types
+  // take the form above, and a fraction does not compile.
+  template <std::integral T>
+    requires(!std::same_as<T, bool>)
+  T between(T least, T most) noexcept {
+    // Unsigned 64-bit ends move down by half their range, which keeps their order.
+    constexpr std::uint64_t moved =
+        std::unsigned_integral<T> && sizeof(T) == 8 ? std::uint64_t{1} << 63 : 0;
+    return static_cast<T>(
+        static_cast<std::uint64_t>(
+            between(static_cast<std::int64_t>(static_cast<std::uint64_t>(least) ^ moved),
+                    static_cast<std::int64_t>(static_cast<std::uint64_t>(most) ^ moved))) ^
+        moved);
+  }
+  template <class T, class U>
+    requires(std::floating_point<T> || std::floating_point<U>)
+  void between(T least, U most) = delete; // whole numbers only
+  // below() for a size of 64 bits: `cards[luck.below(cards.size())]`.
+  template <std::unsigned_integral T>
+    requires(sizeof(T) == 8)
+  T below(T bound) noexcept {
+    return bound == 0 ? 0 : between(T{0}, bound - 1);
   }
 
   void fill(std::span<std::byte> out) noexcept {

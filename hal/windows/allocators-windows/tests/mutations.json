@@ -156,5 +156,9 @@
   "filter": "an exception escaping a detached task with no hook panics, naming it",
   "preset": "windows-clang",
   "why": "the panic does not name the exception's type on Windows"
- }
+ },
+ {"file": "hal/windows/allocators-windows/src/virtual_provider.cpp", "from": "  return ::DiscardVirtualMemory(span.data(), span.size()) == ERROR_SUCCESS;", "to": "  return span.data() != nullptr;", "test": "allocators_windows_test", "filter": "a decommitted span leaves memory", "preset": "windows-clang", "why": "decommitted pages leave the process's memory"},
+ {"file": "hal/windows/allocators-windows/src/virtual_provider.cpp", "from": "  return ::DiscardVirtualMemory(span.data(), span.size()) == ERROR_SUCCESS;", "to": "  return ::VirtualFree(span.data(), span.size(), MEM_DECOMMIT) != 0;", "test": "allocators_windows_test", "filter": "a decommitted span leaves memory", "preset": "windows-clang", "why": "a decommitted span can be written again at once"},
+ {"file": "hal/windows/allocators-windows/src/virtual_provider.cpp", "from": "  VTR_ASSERT(whole_pages(span, page_size()));", "to": "  VTR_ASSERT(page_size() != 0);", "test": "allocators_windows_test", "filter": "a decommit of part of a page", "preset": "windows-clang", "why": "a decommit of part of a page panics"},
+ {"file": "hal/windows/allocators-windows/src/virtual_provider.cpp", "from": "  const auto run = allocate(bytes, align > page ? align : page);", "to": "  const auto run = allocate(bytes, align);", "test": "allocators_windows_test", "filter": "provider and paging contracts", "preset": "windows-clang", "why": "a request for a larger page is aligned to it"}
 ]

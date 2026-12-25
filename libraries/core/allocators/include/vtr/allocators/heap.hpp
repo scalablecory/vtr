@@ -1,13 +1,15 @@
 // Independent heaps (decision 0014). `heap` is the runtime interface for code that needs
 // variable-size allocation from a caller-chosen heap; there is no process-wide heap.
-// `free_list_heap` is the first implementation: address-ordered first fit with immediate
-// coalescing over one region. Adequate for coroutine frames and control objects in M1; a
-// size-class/TLSF heap with per-core caches is phase 7.
+// `free_list_heap` is an implementation over one region of the program's own, for one thread
+// or core: address-ordered first fit with immediate coalescing, so a call walks the free
+// blocks. It is an allocator of the family too (allocator.hpp), so containers take it
+// through allocator_ref or global (first_of.hpp).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/provider.hpp>
 
 namespace vtr::alloc {
@@ -47,18 +49,28 @@ public:
     stats_.capacity = free_->size;
   }
 
-  void* allocate(std::size_t n, std::size_t align) noexcept override {
-    if (n == 0)
-      n = 1;
-    if (!is_pow2(align) || align > granule) {
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept override {
+    if (n > max_request || align > max_request || !valid_alignment(align)) {
       ++stats_.failures;
-      return nullptr; // larger alignments come from a provider, not the heap
+      return nullptr;
     }
-    std::size_t need = align_up(n + header, granule);
+    const std::size_t boundary = resolve_alignment(n, align);
+    const std::size_t need = align_up((n == 0 ? 1 : n) + header, granule);
     block** link = &free_;
     for (block* b = free_; b; link = &b->next, b = b->next) {
-      if (b->size < need)
+      const std::size_t gap = gap_before(b, boundary);
+      if (b->size < need || b->size - need < gap)
         continue;
+      if (gap) {
+        // What lies before the boundary stays free.
+        auto* aligned = reinterpret_cast<block*>(reinterpret_cast<std::byte*>(b) + gap);
+        aligned->size = b->size - gap;
+        aligned->next = b->next;
+        b->size = gap;
+        b->next = aligned;
+        link = &b->next;
+        b = aligned;
+      }
       if (b->size - need >= min_block) {
         auto* rest = reinterpret_cast<block*>(reinterpret_cast<std::byte*>(b) + need);
         rest->size = b->size - need;
@@ -112,6 +124,18 @@ public:
     }
   }
 
+  // The allocator family's form. The block knows its size, so the two numbers are not read.
+  void deallocate(void* data, std::size_t /*bytes*/, std::size_t /*align*/ = natural) noexcept {
+    deallocate(data);
+  }
+
+  // Whether `data` lies in this heap's region, as each block of its own does.
+  [[nodiscard]] bool owns(const void* data) const noexcept {
+    const auto at = reinterpret_cast<std::uintptr_t>(data);
+    return at >= reinterpret_cast<std::uintptr_t>(begin_) &&
+           at < reinterpret_cast<std::uintptr_t>(end_);
+  }
+
   [[nodiscard]] heap_stats stats() const noexcept override { return stats_; }
 
 private:
@@ -120,6 +144,13 @@ private:
     block* next;      // free blocks only
     std::uint64_t tag;
   };
+  // How many bytes of `b` stay free so that a block after them lies on `boundary`: none, or
+  // enough for a block.
+  static std::size_t gap_before(const block* b, std::size_t boundary) noexcept {
+    const auto first = reinterpret_cast<std::uintptr_t>(b) + header;
+    const std::size_t gap = align_up(first, boundary) - first;
+    return gap == 0 || gap >= min_block ? gap : gap + align_up(min_block - gap, boundary);
+  }
   static constexpr std::size_t header = align_up(sizeof(block), granule);
   static constexpr std::size_t min_block = header + granule;
   static constexpr std::uint64_t free_tag = 0xf4eef4eef4eef4eeull;

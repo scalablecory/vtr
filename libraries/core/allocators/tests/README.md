@@ -8,11 +8,15 @@ The evidence behind the Verification summary in `../README.md`.
 (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and the
 simulated faulty provider), whose cases include 64 rounds of freeing the older of two
 chunks first and a run of four chunks returned chunk by chunk; the span provider's free
-list (a chunk freed out of order served first, a run from the bump though a chunk is
-free, the chunks an alignment skips reused), its bump lowered over the chunks freed
-below it, its span trimmed to chunk boundaries, and a chunk returned to its own region;
-a randomized heap workload that must coalesce back to one block, over-aligned requests
-refused.
+list (a chunk freed out of order served first, a run from the bump though a chunk is free,
+the chunks an alignment skips reused), its bump lowered over the chunks freed below it,
+its span trimmed to chunk boundaries, and a chunk returned to its own region; a randomized
+heap workload of sizes and alignments whose blocks keep their bytes and that must coalesce
+back to one block; the heap's refusals (a size near `SIZE_MAX`, a block that fits but not
+on the boundary) and the addresses it owns; `first_of` over a heap and the pool, over a
+reference and over another `first_of`; `limited`, one over another, and with four threads
+that ask at once for more than one can have; the counting allocator; `std::bad_alloc` from
+a vector, a size past the largest request and a pmr resource.
 
 The paging providers (`paging.hpp`): `page_size_set`'s queries; that a plain provider is
 not a `paging_provider`; `mapped_provider` over a span of pages, over one of 2 MiB chunks
@@ -111,7 +115,7 @@ Mutations: `mutations.json` (the entries whose test is `allocators_burst_test`).
 
 ## allocator_family_test
 
-`tests/family_test.cpp`, also under linux-asan and linux-tsan.
+`tests/allocators_family_test.cpp`, also under linux-asan and linux-tsan.
 
 - Every size's bucket.
 - The page heap's orders, reuse, alignment, exhaustion, and four threads allocating and
