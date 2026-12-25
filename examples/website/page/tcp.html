@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>Try to lose a letter: a TCP connection to break</title>
+<meta name="description" content="A real TCP connection in your browser, slowed down until you can see each packet, and knock it off the wire.">
+<link rel="stylesheet" href="tcp.css">
+<script type="module" src="tcp.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>Try to lose a letter</h1>
+  <p>A server sends a file to a client over TCP. Click a packet and it never arrives. Or cut the
+    wire. Can you make the file arrive with a letter missing?</p>
+</header>
+
+<main id="main">
+<section class="wire" aria-label="The connection">
+  <p id="without">This page runs vtr's TCP as WebAssembly, and it has not started. It needs a
+    browser with scripts and WebAssembly.</p>
+  <div id="stage" class="stage" hidden aria-hidden="true">
+    <span class="end">Server</span><span class="end">Client</span>
+    <span id="waiting" class="waiting"></span>
+    <div id="down" class="lane"></div>
+    <div id="up" class="lane thin"></div>
+  </div>
+  <div id="controls" class="controls" hidden>
+    <button type="button" id="lose">Lose a packet</button>
+    <button type="button" id="cut" aria-pressed="false">Cut the wire</button>
+    <button type="button" id="again">Start again</button>
+    <p id="pace"></p>
+  </div>
+  <p id="says" class="says" role="status"></p>
+  <dl id="counts" class="counts" hidden>
+    <div><dt>You destroyed</dt><dd id="destroyed">0</dd></div>
+    <div><dt>Sent again</dt><dd id="again-count">0</dd></div>
+    <div><dt>On the way, at most</dt><dd id="window">0</dd></div>
+    <div><dt>Letters lost or wrong</dt><dd id="lost">0</dd></div>
+  </dl>
+  <div class="file">
+    <p class="key"><b>What the client's program has of the file</b>
+      <span class="k held">here, but behind a gap: not given to the program</span>
+      <span class="k hole">the gap</span></p>
+    <pre id="text"><code>{{file}}</code></pre>
+  </div>
+</section>
+
+<section class="why" aria-labelledby="why-title">
+  <h2 id="why-title">Both ends are the TCP of the image</h2>
+  <p>Nothing here is a drawing of TCP. Two connections of vtr's TCP library, the source that
+    hello-web boots with, run in your browser and make real segments with real checksums. The
+    page carries them from one to the other, draws them on the way, and drops those that you
+    choose. What is sent, when, and when again is up to the library.</p>
+  <p>Only the wire and the time are the page's: {{latency}} ms each way, small packets of
+    {{payload}} bytes, and a clock that you can watch. The file is the end of
+    <code>hello.cpp</code>.</p>
+  <p><a href="{{repository}}/blob/main/libraries/net/tcp/USAGE.md">The guide of the TCP library</a>
+    measures what a lossy line does to a download.</p>
+</section>
+</main>
+{{footer}}
+</body>
+</html>

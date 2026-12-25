@@ -1,5 +1,5 @@
-// Two ends of a vtr::tcp connection and the wire between them, for the page "Break a TCP
-// connection" (page/wire.js). The server sends a text; the page runs the time, and a person takes
+// Two ends of a vtr::tcp connection and the wire between them, for the page "Try to lose a
+// letter" (page/tcp.html, page/tcp.js). The server sends a text; the page runs the time, and a person takes
 // packets away or cuts the wire. Everything that decides what is sent, and when, is vtr::tcp.
 //
 // The page asks for the packets on the wire and for what happened as tables of 32-bit numbers;
@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <utility>
 
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/wasm/module.hpp>

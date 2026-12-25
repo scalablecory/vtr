@@ -42,7 +42,7 @@
     "why": "a line's place is that of its text"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  const wanted = paused || chosen || !started ? still : moving;",
     "to": "  const wanted = chosen || !started ? still : moving;",
     "test": "website_page_test",
@@ -50,7 +50,7 @@
     "why": "Pause stops the recording"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  if (chosen && !oneColumn.matches) bringIntoView();",
     "to": "  if (chosen && !oneColumn.matches && false) bringIntoView();",
     "test": "website_page_test",
@@ -58,7 +58,7 @@
     "why": "the screen is whole beside the last line in a low window"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "    own.push(lightnessOf(color));",
     "to": "    own.push(lightnessOf(\"#ff0000\"), lightnessOf(color));",
     "test": "website_page_test",
@@ -90,14 +90,14 @@
     "why": "the page does not say that it runs vtr before the module has come"
   },
   {
-    "file": "examples/website/page/index.html",
-    "from": "    <a class=\"tag\" href=\"#notice\">",
-    "to": "    <a class=\"tag\" href=\"#whole\">",
+    "file": "examples/website/page/parts/nav.html",
+    "from": "    <a class=\"tag\" href=\"./#notice\">",
+    "to": "    <a class=\"tag\" href=\"./#whole\">",
     "test": "website_make_test",
     "why": "the marker in the header leads to the disclaimer"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  if (chosen && oneColumn.matches) chosen.after(answer);",
     "to": "  if (chosen && oneColumn.matches && false) chosen.after(answer);",
     "test": "website_page_test",
@@ -105,7 +105,7 @@
     "why": "on a telephone the words stand under the line that was chosen"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  studio.href = `${studioPage}#${module.ask(\"link\")}`;",
     "to": "  studio.href = `${studioPage}#`;",
     "test": "website_page_test",
@@ -137,7 +137,7 @@
     "why": "the ring is seen on the band, which has its color"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)} degrees`);",
     "to": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)}`);",
     "test": "website_keys_test",

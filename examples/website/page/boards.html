@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>The boards of vtr</title>
+<meta name="description" content="How far each board has come, by what a test has shown.">
+<link rel="stylesheet" href="lists.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>{{count}} boards, and what is shown on each</h1>
+  <p>{{hardware}} Every function of a board stands at the level that a test in the project
+    shows, and never at one that somebody claims.</p>
+</header>
+
+<main id="main">
+<section class="boards">
+  <dl class="levels">
+{{levels}}
+  </dl>
+{{boards}}
+</section>
+</main>
+{{footer}}
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>The libraries of vtr</title>
+<meta name="description" content="Each library with a sentence, its first program, and how far it has come.">
+<link rel="stylesheet" href="lists.css">
+<script type="module" src="libraries.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>{{count}} libraries, each usable alone</h1>
+  <p>Most open to the first program of their guide, a file that the project builds. The grade is the
+    project's own: with a <b>shippable</b> one, the program you want to write is the program you
+    can write. An <b>informed demo</b> works as its guide shows, and the guide lists what is
+    still in the way.</p>
+</header>
+
+<main id="main">
+<section class="find">
+  <p id="search" class="search" hidden><label for="words">Find one</label>
+    <input id="words" type="search" autocomplete="off" spellcheck="false">
+    <label><input id="ready" type="checkbox"> only shippable ones ({{shippable}})</label>
+    <span id="found" role="status"></span></p>
+  <nav class="areas" aria-label="Areas">{{areas}}</nav>
+{{libraries}}
+</section>
+</main>
+{{footer}}
+</body>
+</html>

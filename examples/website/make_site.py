@@ -2,15 +2,15 @@
 """Makes the website in a directory: page/ with what the tree knows filled in, and the theme
 studio beside it.
 
-    make_site.py --out DIR --studio DIR [--address URL]
+    make_site.py --out DIR --studio DIR --wire FILE [--address URL]
 
 The target `website` runs it. The studio's DIR is the folder that the target
-theme_studio_site makes. {{name}} in page/index.html stands for a value that is read from the
-tree: hello.cpp, the root README's license, the showcase's sizes, the recording and what its
-last frame says. Whatever is not found there, or has another shape than expected, ends the
-run with a message, and no site is made. ADDRESS is where the site will be, for the picture
-that a link to it shows elsewhere; nothing on the site depends on it. Tests:
-tests/make_site_test.py."""
+theme_studio_site makes, FILE the module of the target website_wire. {{name}} in a page stands
+for a value that is read from the tree: hello.cpp, the root README's license, the showcase's
+sizes, the recording and what its last frame says, and the lists of lists.py. Whatever is not
+found there, or has another shape than expected, ends the run with a message, and no site is
+made. ADDRESS is where the site will be, for the picture that a link to it shows elsewhere;
+nothing on the site depends on it. Tests: tests/make_site_test.py."""
 import argparse
 import html
 import importlib.util
@@ -23,10 +23,14 @@ import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import lists  # noqa: E402
+
 ROOT = HERE.parents[1]
 REPOSITORY = 'https://github.com/scalablecory/vtr'
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
+STUDIO_TITLE = '<h1>Theme studio</h1>'
 LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
 
 
@@ -47,8 +51,9 @@ def one(pattern, text, what, flags=0):
 
 
 def prose(markdown):
-    """MARKDOWN's bold and code as HTML, its lines joined."""
+    """MARKDOWN's bold and code as HTML, its lines joined, and of a link its words."""
     text = html.escape(' '.join(markdown.split()), quote=False)
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
     text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
     return re.sub(r'`(.+?)`', r'<code>\1</code>', text)
 
@@ -276,7 +281,7 @@ def icon(sheet):
 
 def values(address):
     """What the names in the page stand for."""
-    readme, showcase = read('README.md'), read('showcases/hello-web.md')
+    showcase = read('showcases/hello-web.md')
     program, record = read('examples/hello-web/hello.cpp'), read(DOCS + 'README.md')
     screen = Screen(ROOT / DOCS / 'event-log.png')
     groups, block = sizes(showcase)
@@ -289,7 +294,6 @@ def values(address):
                          record, "the recording's speed")
     return {
         'address': address, 'repository': REPOSITORY,
-        'wordmark': wordmark(' aria-hidden="true"')[0],
         'app_main': app_main, 'main_lines': str(main_lines),
         'all_lines': str(program.count('\n')), 'program': html.escape(program, quote=False),
         'options': explained, 'screen_text': html.escape(screen.text, quote=False),
@@ -303,9 +307,50 @@ def values(address):
         'measured': one(r'measured on (\d{4}-\d\d-\d\d)', block, "the sizes' date")[0],
         'sizes': size_groups(groups),
         'failure_width': str(failure[0]), 'failure_height': str(failure[1]),
-        'license': prose(one(r'\n## License\n\n(.*)', readme, "the README's license",
+    }
+
+
+def tcp_values():
+    """What the names of page/tcp.html stand for: the file that is sent is the end of hello.cpp,
+    as much as the module takes at a pace that somebody watches."""
+    program = read('examples/hello-web/hello.cpp')
+    module = (HERE / 'wire/wire.cpp').read_text(encoding='utf-8')
+    end = program[program.index('\n\n', max(0, len(program) - 3300)) + 2:]
+    if not end.isascii():
+        raise Stale('the end of hello.cpp has a letter of more than one byte')
+    return {
+        'repository': REPOSITORY, 'file': html.escape(end, quote=False),
+        'latency': one(r'latency = time::milliseconds\((\d+)\)', module, 'the latency')[0],
+        'payload': one(r'most_payload = (\d+)', module, 'the size of a packet')[0],
+    }
+
+
+def parts():
+    """What every page has: the lines of its head, the way to the others, and its end."""
+    known = {
+        'repository': REPOSITORY, 'wordmark': wordmark(' aria-hidden="true"')[0],
+        'license': prose(one(r'\n## License\n\n(.*)', read('README.md'), "the README's license",
                              re.S)[0]),
     }
+    text = {name: (HERE / 'page/parts' / (name + '.html')).read_text(encoding='utf-8').rstrip()
+            for name in ('head', 'nav', 'footer')}
+    fill(''.join(text.values()), known)  # refuses a name that no part has, or none knows
+    return {name: re.sub(r'\{\{(\w+)\}\}', lambda found: known[found[1]], part)
+            for name, part in text.items()}
+
+
+def pages(address):
+    """Each page as (its file, its text)."""
+    site = sys.modules[__name__]
+    shared = parts()
+    for name, known in (('index', values(address)), ('tcp', tcp_values()),
+                        ('libraries', lists.libraries(site)), ('boards', lists.boards(site))):
+        page = fill((HERE / 'page' / (name + '.html')).read_text(encoding='utf-8'),
+                    known | shared)
+        page = page.replace('<a href="%s.html">' % name,
+                            '<a href="%s.html" aria-current="page">' % name, 1)
+        check_links(page)
+        yield name + '.html', page
 
 
 def fill(page, known):
@@ -324,23 +369,34 @@ def check_links(page):
             raise Stale('the page links to %s, which is not there' % path)
 
 
-def make(out, studio, address):
+def make(out, studio, wire, address):
     """The site in OUT, which is emptied first."""
-    page = fill((HERE / 'page/index.html').read_text(encoding='utf-8'), values(address))
-    check_links(page)
+    made = list(pages(address))
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    (out / 'index.html').write_text(page, encoding='utf-8')
+    for name, page in made:
+        (out / name).write_text(page, encoding='utf-8')
     (out / 'icon.svg').write_text(icon((HERE / 'colors.css').read_text(encoding='utf-8')),
                                   encoding='utf-8')
-    for source, name in ((HERE / 'colors.css', 'colors.css'),
-                         (HERE / 'page/site.css', 'site.css'), (HERE / 'page/site.js', 'site.js'),
+    for source in (HERE / 'page').iterdir():
+        if source.suffix in ('.css', '.js'):
+            shutil.copyfile(source, out / source.name)
+    for source, name in ((HERE / 'colors.css', 'colors.css'), (wire, 'tcp.wasm'),
                          (ROOT / DOCS / 'event-log.gif', 'screen.gif'),
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
         shutil.copyfile(source, out / name)
     shutil.copytree(studio, out / 'theme-studio')
+    # The studio stands alone elsewhere, so only the site's copy has a way back.
+    page = (studio / 'index.html').read_text(encoding='utf-8')
+    if page.count(STUDIO_TITLE) != 1:
+        raise Stale("the title in the studio's page")
+    (out / 'theme-studio/index.html').write_text(page.replace(
+        STUDIO_TITLE, STUDIO_TITLE.replace('<h1>', '<h1><a href="../">vtr</a> ')),
+        encoding='utf-8')
+    with (out / 'theme-studio/studio.css').open('a', encoding='utf-8') as sheet:
+        sheet.write('h1 a { color: inherit }\n')
 
 
 def main(argv):
@@ -348,10 +404,11 @@ def main(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', required=True, type=Path, metavar='DIR')
     parser.add_argument('--studio', required=True, type=Path, metavar='DIR')
+    parser.add_argument('--wire', required=True, type=Path, metavar='FILE')
     parser.add_argument('--address', default=ADDRESS, metavar='URL')
     args = parser.parse_args(argv)
     try:
-        make(args.out, args.studio, args.address)
+        make(args.out, args.studio, args.wire, args.address)
     except Stale as stale:
         print('make_site.py: %s' % stale)
         return 1

@@ -56,8 +56,12 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 
 ## Files
 
-- `page/index.html`, `page/site.css`, `page/site.js`: the first page, with `{{names}}` to
-  fill in.
+- `page/index.html`, `page/first.js`: the first page, with `{{names}}` to fill in;
+  `page/site.css` and `page/parts/` are for every page.
+- `page/tcp.html`, `page/tcp.css`, `page/tcp.js`: a TCP connection to break, run by the module
+  of `wire/wire.cpp`.
+- `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
+  libraries with their first programs, and the boards; `lists.py` reads both from the tree.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `make_site.py`: makes the site.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
