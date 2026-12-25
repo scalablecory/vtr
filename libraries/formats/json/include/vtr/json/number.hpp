@@ -8,7 +8,8 @@
 // - `to_double`: correctly rounded (`charconv::to_double`). A magnitude over the largest
 //   double is `out_of_range` (JSON has no infinities); one under the smallest subnormal
 //   rounds to a signed zero.
-// The writer writes a double with `charconv::format_double`.
+// - `to_float`: the same for a float.
+// The writer writes a double with `charconv::format_double`, a float with `format_float`.
 #pragma once
 
 #include <cstddef>
@@ -102,6 +103,17 @@ constexpr std::expected<T, error> to_integer(std::string_view text) noexcept {
     return std::unexpected(error::invalid_number);
   const std::expected<double, charconv::error> value = charconv::to_double(text);
   if (!value.has_value()) // the grammar is checked: only the range is left
+    return std::unexpected(error::out_of_range);
+  return *value;
+}
+
+// The same as the nearest float, rounded once, from the text.
+[[nodiscard]] inline std::expected<float, error> to_float(std::string_view text) noexcept {
+  const detail::number_extent extent = detail::scan_number(text);
+  if (extent.end == 0 || extent.end != text.size())
+    return std::unexpected(error::invalid_number);
+  const auto value = charconv::to_float(text);
+  if (!value.has_value())
     return std::unexpected(error::out_of_range);
   return *value;
 }

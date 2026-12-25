@@ -271,6 +271,41 @@ token basic_reader<Options>::skip() noexcept {
 
 template <reader_options Options>
   requires(Options.valid())
+bool basic_reader<Options>::find(std::string_view name) noexcept {
+  if (next() != token::begin_object)
+    return false;
+  while (next() == token::key) {
+    if (raw_equals(text_, name))
+      return true;
+    if (skip() == token::error)
+      return false;
+  }
+  return false;
+}
+
+template <reader_options Options>
+  requires(Options.valid())
+bool basic_reader<Options>::more() const noexcept {
+  if (state_ == state::finished || state_ == state::top_done)
+    return false;
+  if (state_ != state::first_in_array && state_ != state::first_in_object &&
+      state_ != state::after_value)
+    return true; // a value or a name is due, whatever comes
+  const char* p = pos_;
+  while (p < end_ && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t'))
+    ++p;
+  return p == end_ || *p != (top_is_object() ? '}' : ']');
+}
+
+template <reader_options Options>
+  requires(Options.valid())
+void basic_reader<Options>::refuse(error why) noexcept {
+  if (current_ != token::error)
+    (void)fail(why, token_begin_);
+}
+
+template <reader_options Options>
+  requires(Options.valid())
 std::expected<std::string_view, error>
 basic_reader<Options>::string_value(std::span<char> out) const noexcept {
   if (!escaped_ || (current_ != token::key && current_ != token::string))
