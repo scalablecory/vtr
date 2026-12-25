@@ -129,6 +129,17 @@ class Symbolize(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertRegex(out, r'#3 0x[0-9a-f]+ fail\(\)\+0x4    route\(int\) at .*x\.cpp:5')
 
+    def test_an_error_pages_marked_frames_are_named_too(self):
+        # The application's: a return address, and a coroutine's start.
+        page = ('<div class="app">  #1 * 0x%x <b>route(int)</b>+0x4</div>\n'
+                '<div class="app">  #9 * 0x%x <b>route(int)</b> (awaited)</div>\n'
+                % (self.returns, self.route))
+        status, out, _ = self.run_tool([self.elf], page)
+        self.assertEqual(status, 0)
+        first, second = out.splitlines()
+        self.assertRegex(first, r'\+0x4</div>    route\(int\) at .*x\.cpp:5$')
+        self.assertRegex(second, r'\(awaited\)</div>    route\(int\) at .*x\.cpp:4$')
+
     def test_an_awaited_frame_is_named_at_its_functions_start(self):
         # One byte before route's start is fail's (or nothing's): only a lookup at the
         # address itself names route.
